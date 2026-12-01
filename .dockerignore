@@ -5,7 +5,7 @@ examples
 testdata
 skills
 *.md
-LICENSE
+LICENSE*
 Makefile
 **/.tartarus-*.json
 tools/tartarus-lint/build

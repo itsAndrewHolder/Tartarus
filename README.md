@@ -112,7 +112,7 @@ Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic r
 
 ## Licensing & Hygiene
 
-- **MIT License** — see [`LICENSE`](LICENSE).
+- **Dual-licensed under MIT OR Apache-2.0** — at your option, see [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE). Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
 - **Zero copyrighted MISRA prose:** Cppcheck MISRA findings are mapped in [`internal/diag/misra_map.go`](internal/diag/misra_map.go) to original Tartarus diagnostic IDs and engineering hints.
 - **No redistributed proprietary SDKs:** `tartarus setup-msvc --accept-ms-eula` downloads Windows SDK / UCRT headers strictly into the host user's local `~/.cache/tartarus/msvc-sdk` directory, mounted read-only when present.
 
