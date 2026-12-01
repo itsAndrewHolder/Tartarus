@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "llp64",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Test fixture 20_win_llp64_long",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "llp64.h",
+  "sources": [
+    "llp64.c"
+  ],
+  "tests": [
+    "test_llp64.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

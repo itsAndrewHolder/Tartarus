@@ -1,0 +1,286 @@
+package gates
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+var leon3ExitRe = regexp.MustCompile(`T_LEON3_EXIT:(-?\d+)`)
+var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
+
+// RunLayer3SPARC executes the dual 32-bit big-endian SPARC V8 gate:
+//   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
+//   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
+func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	if m.Triage == "foreign_quarantine" {
+		gateName := "L3-sparc-user"
+		if m.Env == "freestanding" {
+			gateName = "L3-sparc-leon3"
+		}
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    gateName,
+				Status:  diag.StatusSkipped,
+				Summary: "skipped (foreign_quarantine thin shell)",
+			},
+		}, TraceResult{Gate: gateName, Arch: "sparc32", Skipped: true}
+	}
+	if m.Env == "freestanding" {
+		return runSPARCLeon3(ctx, sliceDir, m)
+	}
+	return runSPARCUser(ctx, sliceDir, m)
+}
+
+func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	const gateName = "L3-sparc-leon3"
+	const archName = "sparc32-leon3"
+
+	tmpDir, err := os.MkdirTemp("", "tartarus-l3-leon3-*")
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "tartarus-runner", RuleID: "T-L3-SETUP",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+	defer os.RemoveAll(tmpDir)
+
+	elfPath := filepath.Join(tmpDir, "leon3.elf")
+	crt0 := filepath.Join(archDir(), "leon3", "crt0.S")
+	rtC := filepath.Join(archDir(), "leon3", "leon3_runtime.c")
+	ldScript := filepath.Join(archDir(), "leon3", "leon3.ld")
+
+	args := []string{
+		"-m32", "-mcpu=v8", "-O2", "-ffreestanding", "-nostdlib",
+		"-I" + includeDir(),
+		"-I" + sliceDir,
+		"-T", ldScript,
+		crt0,
+	}
+	// Compile C sources cleanly with strict C89 flags via separate step or unified gcc call.
+	// Assemble crt0.S into crt0.o first so -std=c89 -pedantic-errors -Werror applies cleanly to C files.
+	crt0Obj := filepath.Join(tmpDir, "crt0.o")
+	asmRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-fno-pie", "-c", crt0, "-o", crt0Obj)
+	if asmRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: asmRes.Duration.Milliseconds(), Summary: "crt0.S assembly failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
+				Severity: "error", Message: strings.TrimSpace(asmRes.Stderr),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	args = []string{
+		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		"-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-I" + includeDir(),
+		"-I" + sliceDir,
+		"-T", ldScript,
+		crt0Obj,
+		rtC,
+	}
+	args = append(args, sliceSourcePaths(sliceDir, m)...)
+	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, "-lgcc", "-o", elfPath)
+
+	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
+	if compRes.ExitCode != 0 {
+		ds := diag.ParseCompilerDiagnostics(gateName, "sparc64-linux-gnu-gcc", compRes.Stderr)
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-COMPILE",
+				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+			}}
+		}
+		return gateOutput{
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: compRes.Duration.Milliseconds(), Summary: "compile failed"},
+			Diags: ds,
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	qRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-sparc",
+		"-M", "leon3_generic",
+		"-m", "64M",
+		"-nographic",
+		"-no-reboot",
+		"-kernel", elfPath,
+	)
+	totalMs := compRes.Duration.Milliseconds() + qRes.Duration.Milliseconds()
+	serial := strings.ReplaceAll(qRes.Stdout, "\r\n", "\n")
+
+	if qRes.TimedOut {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "LEON3 timeout"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-TIMEOUT",
+				Severity: "error", Message: fmt.Sprintf("LEON3 execution timed out after %s.", ArchTimeout),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	if tm := leon3TrapRe.FindStringSubmatch(serial); tm != nil {
+		line := extractLineContaining(serial, "T_LEON3_TRAP:")
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "SPARC trap " + tm[1]},
+			Diags: []diag.Diagnostic{{
+				Gate:     gateName,
+				Tool:     "qemu-system-sparc",
+				RuleID:   "T-L3-SPARC-TRAP",
+				Severity: "error",
+				Message:  line,
+				Hint:     "Fix alignment, pointer bounds, stack depth, FPU, or divide-by-zero violation on 32-bit SPARC.",
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
+		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "assertion failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-ASSERT",
+				Severity: "error", Message: line,
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	em := leon3ExitRe.FindStringSubmatch(serial)
+	if em == nil {
+		detail := strings.TrimSpace(serial + "\n" + qRes.Stderr)
+		if len(detail) > 1500 {
+			detail = detail[len(detail)-1500:]
+		}
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "LEON3 failed to emit exit marker"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-BOOT",
+				Severity: "error", Message: "LEON3 kernel did not reach T_LEON3_EXIT: " + detail,
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	rc, _ := strconv.Atoi(em[1])
+	diffLines := ExtractDiffLines(serial)
+	trace := TraceResult{
+		Gate:      gateName,
+		Arch:      archName,
+		Ran:       true,
+		ExitCode:  rc,
+		DiffLines: diffLines,
+	}
+
+	if rc != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rc)},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-RUNTIME",
+				Severity: "error", Message: fmt.Sprintf("LEON3 test returned non-zero code %d.", rc),
+			}},
+		}, trace
+	}
+
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+			Summary:    "bare-metal LEON3 trap-checked",
+		},
+	}, trace
+}
+
+func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	const gateName = "L3-sparc-user"
+	const archName = "sparc32-glibc"
+
+	tmpDir, err := os.MkdirTemp("", "tartarus-l3-user-*")
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "tartarus-runner", RuleID: "T-L3-SETUP",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+	defer os.RemoveAll(tmpDir)
+
+	binPath := filepath.Join(tmpDir, "sparc32_test")
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	args := []string{
+		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
+	}
+	args = append(args, incArgs...)
+	args = append(args, sliceSourcePaths(sliceDir, m)...)
+	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, runtimeSourcePath(), "-o", binPath)
+
+	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
+	if compRes.ExitCode != 0 {
+		ds := diag.ParseCompilerDiagnostics(gateName, "sparc64-linux-gnu-gcc", compRes.Stderr)
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-COMPILE",
+				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+			}}
+		}
+		return gateOutput{
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: compRes.Duration.Milliseconds(), Summary: "compile failed"},
+			Diags: ds,
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	rRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-sparc32plus", "-L", DefaultSPARC32Sysroot, binPath)
+	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()
+	if rRes.TimedOut {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "timeout"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-TIMEOUT",
+				Severity: "error", Message: fmt.Sprintf("qemu-sparc32plus execution timed out after %s.", ArchTimeout),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	trace := TraceResult{
+		Gate:      gateName,
+		Arch:      archName,
+		Ran:       true,
+		ExitCode:  rRes.ExitCode,
+		DiffLines: ExtractDiffLines(rRes.Stdout),
+	}
+	if rRes.ExitCode != 0 {
+		detail := strings.TrimSpace(rRes.Stderr + "\n" + rRes.Stdout)
+		if detail == "" {
+			detail = fmt.Sprintf("qemu-sparc32plus exited %d", rRes.ExitCode)
+		}
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
+				Severity: "error", Message: detail,
+			}},
+		}, trace
+	}
+
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+			Summary:    "qemu-sparc32plus glibc",
+		},
+	}, trace
+}

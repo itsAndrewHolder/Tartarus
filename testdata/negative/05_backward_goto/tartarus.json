@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "bgoto",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 05_backward_goto",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "bgoto.h",
+  "sources": [
+    "bgoto.c"
+  ],
+  "tests": [
+    "test_bgoto.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

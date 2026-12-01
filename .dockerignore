@@ -1,0 +1,11 @@
+.git
+bin
+docs
+examples
+testdata
+skills
+*.md
+LICENSE
+Makefile
+**/.tartarus-*.json
+tools/tartarus-lint/build

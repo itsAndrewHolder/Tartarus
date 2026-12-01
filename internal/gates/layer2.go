@@ -1,0 +1,336 @@
+package gates
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
+
+// RunLayer2DOS compiles the slice using Open Watcom v2 (16-bit large model first,
+// with mechanical fallback to 32-bit DOS32A ONLY on >64KB segment/object overflow
+// or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
+// with COM1 capture and JPL Rule 10 canary guards.
+func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	if m.Triage == "foreign_quarantine" {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    "L2-dos",
+				Status:  diag.StatusSkipped,
+				Summary: "skipped (foreign_quarantine thin shell)",
+			},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
+	}
+	if m.Env == "hosted" && m.Concurrency == "concurrent" {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    "L2-dos",
+				Status:  diag.StatusSkipped,
+				Summary: "skipped (concurrent hosted slice requires POSIX threads)",
+			},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
+	}
+
+	tmpDir, err := os.MkdirTemp("", "tartarus-l2-*")
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: err.Error()},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "tartarus-runner", RuleID: "T-L2-SETUP",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos"}
+	}
+	defer os.RemoveAll(tmpDir)
+
+	modeLabel := "16-bit real mode"
+	exePath := filepath.Join(tmpDir, "TEST.EXE")
+
+	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, false)
+	if compErr != nil {
+		if is16BitOverflowOr64BitErr(compErr.Message) {
+			// Mechanical fallback to 32-bit extended DOS ONLY on >64KB / 64-bit limit
+			fallbackErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, true)
+			if fallbackErr != nil {
+				return gateOutput{
+					Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: fallbackErr.DurationMs, Summary: "32-bit DOS compile/link failed"},
+					Diags: []diag.Diagnostic{fallbackErr.Diag},
+				}, TraceResult{Gate: "L2-dos", Arch: "dos32"}
+			}
+			modeLabel = "32-bit extended fallback"
+		} else {
+			return gateOutput{
+				Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "16-bit DOS compile/link failed"},
+				Diags: []diag.Diagnostic{compErr.Diag},
+			}, TraceResult{Gate: "L2-dos", Arch: "dos16"}
+		}
+	}
+
+	archTag := "dos16"
+	if modeLabel == "32-bit extended fallback" {
+		archTag = "dos32"
+	}
+
+	// Prepare writable FreeDOS boot floppy copy in /tmp
+	imgPath := filepath.Join(tmpDir, "fd.img")
+	baseImg, err := os.ReadFile(DefaultDOSImage)
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "missing FreeDOS image"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-IMAGE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+	if err := os.WriteFile(imgPath, baseImg, 0644); err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: err.Error()},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-IMAGE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	autoBat := filepath.Join(tmpDir, "FDAUTO.BAT")
+	_ = os.WriteFile(autoBat, []byte("@ECHO OFF\r\nA:\\TEST.EXE\r\nA:\\HALT.COM\r\n"), 0644)
+
+	if mres := runCmd(ctx, 10*time.Second, nil, tmpDir, "mcopy", "-o", "-i", imgPath, exePath, "::/TEST.EXE"); mres.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "mcopy TEST.EXE failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "mtools", RuleID: "T-L2-FLOPPY",
+				Severity: "error", Message: strings.TrimSpace(mres.Stderr),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+	if mres := runCmd(ctx, 10*time.Second, nil, tmpDir, "mcopy", "-o", "-i", imgPath, autoBat, "::/FDAUTO.BAT"); mres.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "mcopy FDAUTO.BAT failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "mtools", RuleID: "T-L2-FLOPPY",
+				Severity: "error", Message: strings.TrimSpace(mres.Stderr),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	qres := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-i386",
+		"-M", "pc",
+		"-m", "32",
+		"-display", "none",
+		"-no-reboot",
+		"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+		"-serial", "stdio",
+		"-drive", "file="+imgPath+",format=raw,if=floppy",
+	)
+	totalMs := qres.Duration.Milliseconds()
+	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
+
+	if qres.TimedOut {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: "FreeDOS QEMU timeout"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-TIMEOUT",
+				Severity: "error", Message: fmt.Sprintf("DOS execution timed out after %s (%s).", ArchTimeout, modeLabel),
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	if strings.Contains(serial, "T_DOS_CANARY_CORRUPT") {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " canary corruption"},
+			Diags: []diag.Diagnostic{{
+				Gate:     "L2-dos",
+				Tool:     "qemu-system-i386",
+				RuleID:   "T-L2-DOS-CANARY",
+				Severity: "error",
+				Message:  "JPL Rule 10 canary sentinel corruption detected in FreeDOS execution (" + modeLabel + ").",
+				Hint:     "Check bounded buffer writes, array indices, and stack frame integrity.",
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
+		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " assertion failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-ASSERT",
+				Severity: "error", Message: line,
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	mExit := dosExitRe.FindStringSubmatch(serial)
+	if mExit == nil {
+		detail := strings.TrimSpace(serial + "\n" + qres.Stderr)
+		if len(detail) > 1500 {
+			detail = detail[len(detail)-1500:]
+		}
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " did not reach runtime exit"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-CRASH",
+				Severity: "error", Message: "DOS binary did not emit T_DOS_EXIT marker: " + detail,
+			}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
+	rc, _ := strconv.Atoi(mExit[1])
+	diffLines := ExtractDiffLines(serial)
+	trace := TraceResult{
+		Gate:      "L2-dos",
+		Arch:      archTag,
+		Ran:       true,
+		ExitCode:  rc,
+		DiffLines: diffLines,
+	}
+
+	if rc != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("%s exited %d", modeLabel, rc)},
+			Diags: []diag.Diagnostic{{
+				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-RUNTIME",
+				Severity: "error", Message: fmt.Sprintf("FreeDOS test returned non-zero code %d (%s).", rc, modeLabel),
+			}},
+		}, trace
+	}
+
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       "L2-dos",
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+			Summary:    modeLabel,
+		},
+	}, trace
+}
+
+type dosCompileErr struct {
+	DurationMs int64
+	Message    string
+	Diag       diag.Diagnostic
+}
+
+func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, exeOut string, use32 bool) *dosCompileErr {
+	cc := "wcc"
+	sysName := "dos"
+	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos"}
+	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos"}
+	if use32 {
+		cc = "wcc386"
+		sysName = "dos32a"
+		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
+		rtFlags = []string{"-wx", "-zq", "-bt=dos"}
+	}
+
+	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
+	var objs []string
+	var totalMs int64
+
+	compileOne := func(srcPath, objName string, extra []string, flags []string) *dosCompileErr {
+		objPath := filepath.Join(tmpDir, objName)
+		args := make([]string, 0, len(flags)+len(incArgs)+len(extra)+3)
+		args = append(args, flags...)
+		args = append(args, incArgs...)
+		args = append(args, extra...)
+		args = append(args, "-fo="+objPath, srcPath)
+
+		res := runCmd(ctx, CompileTimeout, nil, tmpDir, cc, args...)
+		totalMs += res.Duration.Milliseconds()
+		if res.ExitCode != 0 {
+			combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+			return &dosCompileErr{
+				DurationMs: totalMs,
+				Message:    combined,
+				Diag: diag.Diagnostic{
+					Gate: "L2-dos", Tool: cc, RuleID: "T-L2-DOS-COMPILE",
+					Severity: "error", File: filepath.Base(srcPath), Message: combined,
+				},
+			}
+		}
+		objs = append(objs, objPath)
+		return nil
+	}
+
+	for i, s := range sliceSourcePaths(sliceDir, m) {
+		if err := compileOne(s, fmt.Sprintf("s%d.obj", i), nil, baseFlags); err != nil {
+			return err
+		}
+	}
+	for i, t := range sliceTestPaths(sliceDir, m) {
+		if err := compileOne(t, fmt.Sprintf("t%d.obj", i), []string{"-dmain=t_dos_user_main"}, baseFlags); err != nil {
+			return err
+		}
+	}
+	dosRT := filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c")
+	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
+		return err
+	}
+
+	linkArgs := []string{"system", sysName, "option", "quiet"}
+	if use32 {
+		linkArgs = append(linkArgs, "option", "stub=/opt/watcom/binw/dos32a.exe")
+	}
+	linkArgs = append(linkArgs, "name", exeOut)
+	for _, o := range objs {
+		linkArgs = append(linkArgs, "file", o)
+	}
+	lres := runCmd(ctx, CompileTimeout, nil, tmpDir, "wlink", linkArgs...)
+	totalMs += lres.Duration.Milliseconds()
+	if lres.ExitCode != 0 {
+		combined := strings.TrimSpace(lres.Stdout + "\n" + lres.Stderr)
+		return &dosCompileErr{
+			DurationMs: totalMs,
+			Message:    combined,
+			Diag: diag.Diagnostic{
+				Gate: "L2-dos", Tool: "wlink", RuleID: "T-L2-DOS-LINK",
+				Severity: "error", Message: combined,
+			},
+		}
+	}
+	return nil
+}
+
+func is16BitOverflowOr64BitErr(msg string) bool {
+	lower := strings.ToLower(msg)
+	needles := []string{
+		"exceeds 64k",
+		"is 64k",
+		"too large",
+		"dgroup",
+		"segment",
+		"64-bit",
+		"e1098",
+		"e2028",
+		"e3033",
+		"e1054",
+		"offset exceeds",
+		"object size",
+	}
+	for _, n := range needles {
+		if strings.Contains(lower, n) {
+			return true
+		}
+	}
+	return false
+}
+
+func extractLineContaining(text, substr string) string {
+	for _, ln := range strings.Split(text, "\n") {
+		if strings.Contains(ln, substr) {
+			return strings.TrimSpace(ln)
+		}
+	}
+	return substr
+}

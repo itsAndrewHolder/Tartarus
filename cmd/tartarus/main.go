@@ -1,0 +1,965 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+)
+
+// Version is injected at build time via -ldflags "-X main.Version=...".
+var Version = "v0.1.0"
+
+func printUsage(sub string) {
+	switch sub {
+	case "doctor":
+		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json]")
+	case "init":
+		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+	case "check":
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--image tartarus:dev] [--json]")
+	case "amend":
+		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
+	case "triage":
+		fmt.Println("usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+	case "ratchet":
+		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
+	case "setup-msvc":
+		fmt.Println("usage: tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]")
+	default:
+		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
+
+Usage:
+  tartarus <command> [args...]
+
+Commands:
+  doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
+  init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
+  check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
+  amend       Record a justified Layer 0 contract update against amendment budget
+  triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
+  ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
+  setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
+  version     Print CLI version (%s)
+  help        Show help for a command
+
+Flags may appear either before or after positional arguments.
+Run 'tartarus help <command>' or 'tartarus <command> --help' for command flags.
+`, Version, Version)
+	}
+}
+
+func splitPositionalAndFlags(args []string, valueFlags map[string]bool) (pos, flagArgs []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flagArgs = append(flagArgs, a)
+			name := strings.TrimLeft(a, "-")
+			if strings.Contains(name, "=") {
+				continue
+			}
+			if valueFlags[name] && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return pos, flagArgs
+}
+
+func sanitizeCIdent(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("slice name cannot be empty")
+	}
+	s = strings.ReplaceAll(s, "-", "_")
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlpha := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isAlpha {
+			return "", fmt.Errorf("slice name %q must start with a letter or underscore for valid C89 identifiers", raw)
+		}
+		if !isAlpha && !isDigit {
+			return "", fmt.Errorf("slice name %q contains invalid C identifier character %q", raw, c)
+		}
+		b.WriteByte(c)
+	}
+	return b.String(), nil
+}
+
+func outputReport(rep diag.Report, asJSON bool) int {
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+	} else {
+		fmt.Print(rep.FormatHuman())
+	}
+	if rep.Status == diag.StatusPass {
+		return 0
+	}
+	return 1
+}
+
+func envDefaultImage() string {
+	if v := os.Getenv("TARTARUS_IMAGE"); v != "" {
+		return v
+	}
+	return docker.DefaultImage
+}
+
+func cmdDoctor(args []string) int {
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	rep, err := docker.RunInSandbox(context.Background(), *image, "", "doctor")
+	if err != nil {
+		rep = diag.Report{
+			Status: diag.StatusFail,
+			Phase:  diag.PhaseDoctor,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "doctor-sandbox",
+				Tool:     "docker",
+				RuleID:   "T-DOCTOR-SANDBOX",
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}
+	}
+	return outputReport(rep, *asJSON)
+}
+
+func cmdInit(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"name": true, "env": true, "concurrency": true, "memory": true,
+	})
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	name := fs.String("name", "", "Slice name")
+	env := fs.String("env", "freestanding", "freestanding or hosted")
+	conc := fs.String("concurrency", "pure", "pure or concurrent")
+	mem := fs.String("memory", "no_alloc", "no_alloc or explicit_allocator")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+		return 2
+	}
+	dir := pos[0]
+
+	switch *env {
+	case "freestanding", "hosted":
+	default:
+		fmt.Fprintf(os.Stderr, "invalid --env %q (expected freestanding or hosted)\n", *env)
+		return 2
+	}
+	switch *conc {
+	case "pure", "concurrent":
+	default:
+		fmt.Fprintf(os.Stderr, "invalid --concurrency %q (expected pure or concurrent)\n", *conc)
+		return 2
+	}
+	switch *mem {
+	case "no_alloc", "explicit_allocator":
+	default:
+		fmt.Fprintf(os.Stderr, "invalid --memory %q (expected no_alloc or explicit_allocator)\n", *mem)
+		return 2
+	}
+
+	if *name == "" {
+		*name = filepath.Base(filepath.Clean(dir))
+	}
+	ident, err := sanitizeCIdent(*name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 2
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "mkdir %s: %v\n", dir, err)
+		return 2
+	}
+
+	guard := strings.ToUpper(ident) + "_H"
+	headerName := ident + ".h"
+	sourceName := ident + ".c"
+	testName := "test_" + ident + ".c"
+
+	m := contract.Manifest{
+		SchemaVersion:      1,
+		Name:               ident,
+		Mode:               "greenfield",
+		Triage:             "tartarus_core",
+		Purpose:            "Describe the exact responsibility of " + ident,
+		Env:                *env,
+		Concurrency:        *conc,
+		Memory:             *mem,
+		Header:             headerName,
+		Sources:            []string{sourceName},
+		Tests:              []string{testName},
+		UnverifiedBoundary: "Caller validates external inputs before invoking slice",
+		MaxRetries:         contract.DefaultMaxRetries,
+		MaxAmendments:      contract.DefaultMaxAmendments,
+	}
+
+	mData, _ := json.MarshalIndent(m, "", "  ")
+	mData = append(mData, '\n')
+
+	headerBody := fmt.Sprintf(`#ifndef %s
+#define %s
+
+#include "tartarus.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+t_bool %s_ready(t_u32 value);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* %s */
+`, guard, guard, ident, guard)
+
+	stubBody := fmt.Sprintf(`#include "%s"
+
+t_bool %s_ready(t_u32 value)
+{
+    T_ASSERT(value <= 1000UL);
+    return T_FALSE;
+}
+`, headerName, ident)
+
+	testBody := fmt.Sprintf(`#include "%s"
+
+int main(void)
+{
+    if (%s_ready(1UL) != T_TRUE) {
+        return 1;
+    }
+    t_emit_u32("ready", (t_u32)1UL);
+    return 0;
+}
+`, headerName, ident)
+
+	files := map[string][]byte{
+		contract.ManifestFilename: mData,
+		headerName:                []byte(headerBody),
+		sourceName:                []byte(stubBody),
+		testName:                  []byte(testBody),
+	}
+	for fname, data := range files {
+		target := filepath.Join(dir, fname)
+		if _, err := os.Stat(target); err == nil {
+			continue
+		}
+		if err := os.WriteFile(target, data, 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "write %s: %v\n", target, err)
+			return 2
+		}
+	}
+
+	fmt.Printf("Initialized Tartarus slice %q in %s\n", ident, dir)
+	return 0
+}
+
+func cmdSetupMSVC(args []string) int {
+	fs := flag.NewFlagSet("setup-msvc", flag.ContinueOnError)
+	accept := fs.Bool("accept-ms-eula", false, "Explicitly accept Microsoft Visual Studio / Windows SDK license terms")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	outDir := fs.String("dir", "", "Optional target directory (defaults to ~/.cache/tartarus/msvc-sdk)")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	if !*accept {
+		fmt.Fprintln(os.Stderr, "error: Microsoft Windows SDK / CRT headers require your explicit license acceptance.")
+		fmt.Fprintln(os.Stderr, "Re-run with: tartarus setup-msvc --accept-ms-eula")
+		return 2
+	}
+
+	targetDir := *outDir
+	if targetDir == "" {
+		var err error
+		targetDir, err = docker.HostMSVCSDKDir()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "resolve cache dir: %v\n", err)
+			return 2
+		}
+	}
+
+	fmt.Printf("Downloading Windows SDK + UCRT into %s via xwin (MS EULA accepted by user)...\n", targetDir)
+	logOut, err := docker.RunSetupMSVC(context.Background(), *image, targetDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		return 1
+	}
+	if strings.TrimSpace(logOut) != "" {
+		fmt.Println(strings.TrimSpace(logOut))
+	}
+	fmt.Printf("MSVC SDK installed cleanly to %s. Subsequent 'tartarus doctor' and 'tartarus check' runs will automatically enable clang-cl UCRT checks.\n", targetDir)
+	return 0
+}
+
+func cmdCheck(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"phase": true, "image": true,
+	})
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--image tartarus:dev] [--json]")
+		return 2
+	}
+	dir := pos[0]
+
+	if *phase != diag.PhaseContract && *phase != diag.PhaseVerify {
+		fmt.Fprintf(os.Stderr, "invalid --phase %q (expected contract or verify)\n", *phase)
+		return 2
+	}
+
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  *phase,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	st, err := contract.LoadState(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  *phase,
+			Slice:  m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	if *phase == diag.PhaseContract {
+		rep, err := docker.RunInSandbox(context.Background(), *image, dir, "contract")
+		if err != nil {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+					Severity: "error", Message: err.Error(),
+				}},
+			}, *asJSON)
+		}
+		if rep.Status == diag.StatusPass {
+			lf, lerr := contract.ComputeLockWithOracle(dir, m, rep.OracleDiffLines)
+			if lerr != nil {
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
+					Severity: "error", Message: lerr.Error(),
+				})
+				return outputReport(rep, *asJSON)
+			}
+			if werr := contract.WriteLock(dir, lf); werr != nil {
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
+					Severity: "error", Message: werr.Error(),
+				})
+				return outputReport(rep, *asJSON)
+			}
+			st.Attempts = 0
+			_ = contract.SaveState(dir, st)
+		}
+		return outputReport(rep, *asJSON)
+	}
+
+	if m.Mode == "greenfield" && contract.RatchetExists(dir) {
+		return outputReport(diag.Report{
+			Status:        diag.StatusFail,
+			Phase:         diag.PhaseVerify,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Gates: []diag.GateResult{{
+				Name: "L0-ratchet-policy", Status: diag.StatusFail, Summary: "ratchet forbidden on greenfield",
+			}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-ratchet-policy",
+				Tool:     "tartarus",
+				RuleID:   "T-L0-RATCHET-FORBIDDEN",
+				Severity: "error",
+				Message:  "Ratchet baseline file (.tartarus-ratchet.json) is strictly forbidden on greenfield slices.",
+				Hint:     "Remove .tartarus-ratchet.json and fix all Layer 1 diagnostics in greenfield mode.",
+			}},
+		}, *asJSON)
+	}
+
+	// Verify phase: enforce lockfile + retry circuit-breaker before spawning container.
+	if err := contract.VerifyLock(dir, m); err != nil {
+		return outputReport(diag.Report{
+			Status:        diag.StatusFail,
+			Phase:         diag.PhaseVerify,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Gates: []diag.GateResult{{
+				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
+			}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-contract-lock",
+				Tool:     "tartarus",
+				RuleID:   "T-L0-CONTRACT-DRIFT",
+				Severity: "error",
+				Message:  err.Error(),
+				Hint:     "Restore locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract update is necessary.",
+			}},
+		}, *asJSON)
+	}
+
+	if st.Attempts >= m.MaxRetries {
+		return outputReport(diag.Report{
+			Status:        diag.StatusAbortAndEscalate,
+			Phase:         diag.PhaseVerify,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Gates: []diag.GateResult{{
+				Name: "L0-circuit-breaker", Status: diag.StatusFail, Summary: "retry budget exhausted",
+			}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-circuit-breaker",
+				Tool:     "tartarus",
+				RuleID:   "T-L0-CIRCUIT-BREAKER",
+				Severity: "error",
+				Message:  fmt.Sprintf("Retry budget exhausted (%d/%d failed verification attempts). Escalate to planner/human.", st.Attempts, m.MaxRetries),
+				Hint:     "Stop blind implementation retries; review architecture or submit an explicit contract amendment.",
+			}},
+		}, *asJSON)
+	}
+
+	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "verify")
+	if err != nil {
+		return outputReport(diag.Report{
+			Status:        diag.StatusFail,
+			Phase:         diag.PhaseVerify,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	if m.Mode == "brownfield" && contract.RatchetExists(dir) {
+		rf, rerr := contract.LoadRatchet(dir)
+		if rerr != nil {
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+				Severity: "error", Message: rerr.Error(),
+			})
+		} else if st.RatchetFloor != nil && rf.TotalDebt > *st.RatchetFloor {
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate:     "L1-ratchet",
+				Tool:     "tartarus-ratchet",
+				RuleID:   "T-RATCHET-INFLATE-FORBIDDEN",
+				Severity: "error",
+				Message:  fmt.Sprintf("Ratchet baseline total_debt (%d) exceeds recorded monotonic floor (%d).", rf.TotalDebt, *st.RatchetFloor),
+				Hint:     "Ratchet baselines are shrink-only and cannot be inflated.",
+			})
+		} else {
+			eval := contract.EvaluateRatchet(rf, rep)
+			rep.Ratchet = &diag.RatchetSummary{
+				BaselineBefore: eval.BaselineBefore,
+				BaselineAfter:  eval.BaselineAfter,
+				ShrunkBy:       eval.ShrunkBy,
+				Suppressed:     eval.SuppressedCount,
+				DebtCleared:    eval.DebtCleared,
+			}
+			if eval.Passed {
+				rep.Status = diag.StatusPass
+				rep.Diagnostics = nil
+				for i := range rep.Gates {
+					if contract.IsRatchetableGate(rep.Gates[i].Name) && rep.Gates[i].Status == diag.StatusFail {
+						rep.Gates[i].Status = diag.StatusPass
+						rep.Gates[i].Summary = fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter)
+					}
+				}
+				if eval.ShrunkBy > 0 {
+					rf.TotalDebt = eval.BaselineAfter
+					rf.Buckets = eval.NextBuckets
+					rf.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+					_ = contract.WriteRatchet(dir, rf)
+					newFloor := eval.BaselineAfter
+					st.RatchetFloor = &newFloor
+				}
+			} else {
+				rep.Status = diag.StatusFail
+				combined := make([]diag.Diagnostic, 0, len(eval.UnsafeFailures)+len(eval.Regressions)+len(eval.KeptDiags))
+				combined = append(combined, eval.UnsafeFailures...)
+				combined = append(combined, eval.Regressions...)
+				combined = append(combined, eval.KeptDiags...)
+				rep.Diagnostics = combined
+			}
+			rep.SortAndDedupe()
+		}
+	}
+
+	if rep.Status == diag.StatusPass {
+		st.Attempts = 0
+	} else {
+		st.Attempts++
+	}
+	_ = contract.SaveState(dir, st)
+
+	rep.Attempt = st.Attempts
+	rep.MaxRetries = m.MaxRetries
+	rep.Amendments = len(st.Amendments)
+	rep.MaxAmendments = m.MaxAmendments
+	return outputReport(rep, *asJSON)
+}
+
+func cmdAmend(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"reason": true, "image": true,
+	})
+	fs := flag.NewFlagSet("amend", flag.ContinueOnError)
+	reason := fs.String("reason", "", "Justification for contract amendment")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
+		return 2
+	}
+	dir := pos[0]
+
+	if strings.TrimSpace(*reason) == "" {
+		fmt.Fprintln(os.Stderr, "amend requires non-empty --reason")
+		return 2
+	}
+
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	st, err := contract.LoadState(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	if len(st.Amendments) >= m.MaxAmendments {
+		return outputReport(diag.Report{
+			Status:        diag.StatusAbortAndEscalate,
+			Phase:         diag.PhaseContract,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-circuit-breaker",
+				Tool:     "tartarus",
+				RuleID:   "T-L0-CIRCUIT-BREAKER",
+				Severity: "error",
+				Message:  fmt.Sprintf("Amendment budget exhausted (%d/%d). Escalate to planner/human.", len(st.Amendments), m.MaxAmendments),
+			}},
+		}, *asJSON)
+	}
+
+	prevDigest := ""
+	if prevLock, lerr := contract.LoadLock(dir); lerr == nil {
+		prevDigest = prevLock.LockDigest
+	}
+
+	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "contract")
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	if rep.Status == diag.StatusPass {
+		lf, lerr := contract.ComputeLockWithOracle(dir, m, rep.OracleDiffLines)
+		if lerr != nil {
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
+				Severity: "error", Message: lerr.Error(),
+			})
+			return outputReport(rep, *asJSON)
+		}
+		if werr := contract.WriteLock(dir, lf); werr != nil {
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
+				Severity: "error", Message: werr.Error(),
+			})
+			return outputReport(rep, *asJSON)
+		}
+		st.Amendments = append(st.Amendments, contract.Amendment{
+			Timestamp:  time.Now().UTC().Format(time.RFC3339),
+			Reason:     *reason,
+			PrevDigest: prevDigest,
+			NewDigest:  lf.LockDigest,
+		})
+		st.Attempts = 0
+		_ = contract.SaveState(dir, st)
+	}
+
+	rep.Attempt = st.Attempts
+	rep.MaxRetries = m.MaxRetries
+	rep.Amendments = len(st.Amendments)
+	rep.MaxAmendments = m.MaxAmendments
+	return outputReport(rep, *asJSON)
+}
+
+func cmdTriage(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+		return 2
+	}
+	dir := pos[0]
+
+	raw, err := docker.RunInSandboxRaw(context.Background(), *image, dir, "triage", "--root=/workspace/src")
+	var tr gates.TriageReport
+	if err != nil {
+		tr = gates.TriageReport{
+			Status: diag.StatusFail,
+			Phase:  diag.PhaseTriage,
+			Root:   dir,
+			Error:  err.Error(),
+		}
+	} else if uerr := json.Unmarshal(raw, &tr); uerr != nil {
+		tr = gates.TriageReport{
+			Status: diag.StatusFail,
+			Phase:  diag.PhaseTriage,
+			Root:   dir,
+			Error:  fmt.Sprintf("invalid triage JSON from runner: %v", uerr),
+		}
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(tr)
+	} else {
+		fmt.Print(tr.FormatHuman())
+	}
+	if tr.Status == diag.StatusPass {
+		return 0
+	}
+	return 1
+}
+
+func cmdRatchet(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
+		return 2
+	}
+	action := pos[0]
+	dir := pos[1]
+
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+	st, err := contract.LoadState(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}, *asJSON)
+	}
+
+	switch action {
+	case "status":
+		if m.Mode != "brownfield" {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-GREENFIELD-FORBIDDEN",
+					Severity: "error", Message: "Ratchet status applies only to brownfield slices.",
+				}},
+			}, *asJSON)
+		}
+		rf, rerr := contract.LoadRatchet(dir)
+		if rerr != nil {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-MISSING",
+					Severity: "error", Message: rerr.Error(),
+				}},
+			}, *asJSON)
+		}
+		return outputReport(diag.Report{
+			Status: diag.StatusPass,
+			Phase:  diag.PhaseRatchet,
+			Slice:  m.Name,
+			Ratchet: &diag.RatchetSummary{
+				BaselineBefore: rf.TotalDebt,
+				BaselineAfter:  rf.TotalDebt,
+				DebtCleared:    rf.TotalDebt == 0,
+			},
+			Gates: []diag.GateResult{{
+				Name:    "L1-ratchet",
+				Status:  diag.StatusPass,
+				Summary: fmt.Sprintf("total_debt=%d buckets=%d", rf.TotalDebt, len(rf.Buckets)),
+			}},
+		}, *asJSON)
+
+	case "init":
+		if m.Mode != "brownfield" {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L1-ratchet",
+					Tool:     "tartarus-ratchet",
+					RuleID:   "T-RATCHET-GREENFIELD-FORBIDDEN",
+					Severity: "error",
+					Message:  "Ratchet baseline initialization is strictly forbidden on greenfield slices.",
+					Hint:     "Only brownfield slices may baseline existing L1 style/MISRA/AST debt.",
+				}},
+			}, *asJSON)
+		}
+		if err := contract.VerifyLock(dir, m); err != nil {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L0-contract-lock", Tool: "tartarus", RuleID: "T-L0-CONTRACT-DRIFT",
+					Severity: "error", Message: err.Error(),
+				}},
+			}, *asJSON)
+		}
+		if contract.RatchetExists(dir) {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L1-ratchet",
+					Tool:     "tartarus-ratchet",
+					RuleID:   "T-RATCHET-ALREADY-EXISTS",
+					Severity: "error",
+					Message:  ".tartarus-ratchet.json already exists; re-initializing to inflate debt is forbidden.",
+					Hint:     "Ratchets only shrink automatically as L1 debt is fixed.",
+				}},
+			}, *asJSON)
+		}
+
+		rep, err := docker.RunInSandbox(context.Background(), *image, dir, "verify")
+		if err != nil {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+					Severity: "error", Message: err.Error(),
+				}},
+			}, *asJSON)
+		}
+
+		rf, unsafeDiags, berr := contract.BuildRatchetBaseline(m.Name, rep)
+		if berr != nil {
+			rep.Status = diag.StatusFail
+			rep.Phase = diag.PhaseRatchet
+			rep.Diagnostics = append(rep.Diagnostics, unsafeDiags...)
+			rep.SortAndDedupe()
+			return outputReport(rep, *asJSON)
+		}
+		if st.RatchetFloor != nil && rf.TotalDebt > *st.RatchetFloor {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L1-ratchet",
+					Tool:     "tartarus-ratchet",
+					RuleID:   "T-RATCHET-INFLATE-FORBIDDEN",
+					Severity: "error",
+					Message:  fmt.Sprintf("Computed debt (%d) exceeds recorded monotonic ratchet floor (%d); delete-and-reinit inflation blocked.", rf.TotalDebt, *st.RatchetFloor),
+					Hint:     "Fix excess L1 debt below the historical floor before initializing a baseline.",
+				}},
+			}, *asJSON)
+		}
+		if werr := contract.WriteRatchet(dir, rf); werr != nil {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-WRITE",
+					Severity: "error", Message: werr.Error(),
+				}},
+			}, *asJSON)
+		}
+		floor := rf.TotalDebt
+		st.RatchetFloor = &floor
+		_ = contract.SaveState(dir, st)
+
+		return outputReport(diag.Report{
+			Status: diag.StatusPass,
+			Phase:  diag.PhaseRatchet,
+			Slice:  m.Name,
+			Ratchet: &diag.RatchetSummary{
+				BaselineBefore: rf.TotalDebt,
+				BaselineAfter:  rf.TotalDebt,
+				DebtCleared:    rf.TotalDebt == 0,
+			},
+			Gates: []diag.GateResult{{
+				Name:    "L1-ratchet-init",
+				Status:  diag.StatusPass,
+				Summary: fmt.Sprintf("initialized shrink-only baseline (total_debt=%d buckets=%d)", rf.TotalDebt, len(rf.Buckets)),
+			}},
+		}, *asJSON)
+
+	default:
+		fmt.Fprintf(os.Stderr, "unknown ratchet subcommand %q (expected init or status)\n", action)
+		return 2
+	}
+}
+
+func runCLI(args []string) int {
+	if len(args) < 1 {
+		printUsage("")
+		return 2
+	}
+	sub := args[0]
+	switch sub {
+	case "-h", "--help":
+		printUsage("")
+		return 0
+	case "help":
+		topic := ""
+		if len(args) > 1 {
+			topic = args[1]
+		}
+		printUsage(topic)
+		return 0
+	case "-v", "--version", "version":
+		fmt.Printf("tartarus %s\n", Version)
+		return 0
+	case "doctor":
+		return cmdDoctor(args[1:])
+	case "init":
+		return cmdInit(args[1:])
+	case "check":
+		return cmdCheck(args[1:])
+	case "amend":
+		return cmdAmend(args[1:])
+	case "triage":
+		return cmdTriage(args[1:])
+	case "ratchet":
+		return cmdRatchet(args[1:])
+	case "setup-msvc":
+		return cmdSetupMSVC(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q (run 'tartarus --help' for usage)\n", sub)
+		return 2
+	}
+}
+
+func main() {
+	os.Exit(runCLI(os.Args[1:]))
+}

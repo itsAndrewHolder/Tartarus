@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "fmac",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 04_fn_macro",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "fmac.h",
+  "sources": [
+    "fmac.c"
+  ],
+  "tests": [
+    "test_fmac.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,492 @@
+package gates
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+// RunDoctor checks all Milestone 1 & Milestone 2 tools, emulators, formal verifiers,
+// and runs live fault-injection probes inside the sandboxed container environment.
+func RunDoctor(ctx context.Context) diag.Report {
+	rep := diag.Report{
+		Status:      diag.StatusPass,
+		Phase:       diag.PhaseDoctor,
+		Gates:       make([]diag.GateResult, 0, 20),
+		Diagnostics: make([]diag.Diagnostic, 0),
+	}
+
+	// 1. Verify toolchain binaries
+	type toolCheck struct {
+		Name   string
+		Bin    string
+		Args   []string
+		Allow1 bool // Watcom wcc -? exits 0 or 1 depending on version
+	}
+	tools := []toolCheck{
+		{"doc-gcc", "gcc", []string{"--version"}, false},
+		{"doc-clang", "clang-20", []string{"--version"}, false},
+		{"doc-clang-tidy", "clang-tidy-20", []string{"--version"}, false},
+		{"doc-cppcheck", "cppcheck", []string{"--version"}, false},
+		{"doc-musl-gcc", "musl-gcc", []string{"--version"}, false},
+		{"doc-tartarus-lint", "tartarus-lint", []string{"--help"}, false},
+		{"doc-watcom-16", "wcc", []string{"-?"}, true},
+		{"doc-watcom-32", "wcc386", []string{"-?"}, true},
+		{"doc-sparc-gcc", "sparc64-linux-gnu-gcc", []string{"--version"}, false},
+		{"doc-mingw-w64", "x86_64-w64-mingw32-gcc", []string{"--version"}, false},
+		{"doc-cbmc-version", "cbmc", []string{"--version"}, false},
+	}
+	for _, tc := range tools {
+		res := runCmd(ctx, 10*time.Second, nil, "", tc.Bin, tc.Args...)
+		firstLine := strings.Split(strings.TrimSpace(res.Stdout+"\n"+res.Stderr), "\n")[0]
+		g := diag.GateResult{Name: tc.Name, DurationMs: res.Duration.Milliseconds(), Summary: firstLine}
+		ok := res.ExitCode == 0 || (tc.Allow1 && (res.ExitCode == 1 || strings.Contains(res.Stdout+res.Stderr, "Open Watcom")))
+		if ok {
+			g.Status = diag.StatusPass
+		} else {
+			g.Status = diag.StatusFail
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: tc.Name, Tool: tc.Bin, RuleID: "T-DOCTOR-TOOL", Severity: "error",
+				Message: strings.TrimSpace(res.Stderr + " " + res.Stdout),
+			})
+		}
+		rep.Gates = append(rep.Gates, g)
+	}
+
+	tmpDir, err := os.MkdirTemp("", "tartarus-doc-*")
+	if err != nil {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "doc-setup", Tool: "tartarus-runner", RuleID: "T-DOCTOR-TMP",
+			Severity: "error", Message: err.Error(),
+		})
+		return rep
+	}
+	defer os.RemoveAll(tmpDir)
+
+	// 2. Verify Cppcheck MISRA addon loads cleanly
+	sampleC := filepath.Join(tmpDir, "ok.c")
+	_ = os.WriteFile(sampleC, []byte("int ok_fn(int x) { return x + 1; }\n"), 0644)
+	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, "--std=c89", "--addon=misra", "--xml", "--xml-version=2", sampleC)
+	misraGate := diag.GateResult{Name: "doc-cppcheck-misra", DurationMs: misraRes.Duration.Milliseconds()}
+	if misraRes.ExitCode == 0 && strings.Contains(misraRes.Stderr, "<results") {
+		misraGate.Status = diag.StatusPass
+		misraGate.Summary = "misra addon active"
+	} else {
+		misraGate.Status = diag.StatusFail
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "doc-cppcheck-misra", Tool: "cppcheck", RuleID: "T-DOCTOR-MISRA",
+			Severity: "error", Message: strings.TrimSpace(misraRes.Stderr),
+		})
+	}
+	rep.Gates = append(rep.Gates, misraGate)
+
+	// 3. Live Linux sanitizer probes
+	type sanProbe struct {
+		Gate           string
+		Code           string
+		Flags          []string
+		Env            []string
+		WantSubstr     string
+		RequireNonZero bool
+	}
+	probes := []sanProbe{
+		{
+			Gate: "doc-asan-lsan",
+			Code: `#include <stdlib.h>
+static void * volatile g_sink = NULL;
+int main(void) {
+    g_sink = malloc(32U);
+    if (g_sink != NULL) { ((char *)g_sink)[0] = 42; }
+    g_sink = NULL;
+    return 0;
+}
+`,
+			Flags:          []string{"-O1", "-g", "-fsanitize=address,undefined"},
+			Env:            []string{"ASAN_OPTIONS=detect_leaks=1:exitcode=1"},
+			WantSubstr:     "LeakSanitizer",
+			RequireNonZero: true,
+		},
+		{
+			Gate: "doc-msan",
+			Code: `#include <stdlib.h>
+int main(void) {
+    int * volatile p = (int *)malloc(2U * sizeof(int));
+    p[0] = 42;
+    if (p[1] > 0) { free(p); return 1; }
+    free(p);
+    return 0;
+}
+`,
+			Flags:          []string{"-O1", "-g", "-fsanitize=memory"},
+			Env:            []string{"MSAN_OPTIONS=halt_on_error=1"},
+			WantSubstr:     "MemorySanitizer",
+			RequireNonZero: true,
+		},
+		{
+			Gate: "doc-tysan",
+			Code: `static int read_as_int(void *vp) {
+    int *ip = (int *)vp;
+    return *ip;
+}
+int main(void) {
+    float f = 1.5f;
+    float * volatile fp = &f;
+    return read_as_int(fp) == 0 ? 1 : 0;
+}
+`,
+			Flags:          []string{"-O1", "-g", "-fsanitize=type"},
+			Env:            []string{"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1"},
+			WantSubstr:     "TypeSanitizer",
+			RequireNonZero: false,
+		},
+		{
+			Gate: "doc-tsan",
+			Code: `#define _POSIX_C_SOURCE 200112L
+#include <pthread.h>
+static int shared = 0;
+static void *worker(void *arg) { (void)arg; shared = shared + 1; return NULL; }
+int main(void) {
+    pthread_t t1, t2;
+    pthread_create(&t1, NULL, worker, NULL);
+    pthread_create(&t2, NULL, worker, NULL);
+    pthread_join(t1, NULL);
+    pthread_join(t2, NULL);
+    return 0;
+}
+`,
+			Flags:          []string{"-O1", "-g", "-fsanitize=thread", "-pthread"},
+			Env:            []string{"TSAN_OPTIONS=halt_on_error=1"},
+			WantSubstr:     "ThreadSanitizer",
+			RequireNonZero: true,
+		},
+	}
+
+	for _, sp := range probes {
+		srcFile := filepath.Join(tmpDir, sp.Gate+".c")
+		binFile := filepath.Join(tmpDir, sp.Gate+".bin")
+		_ = os.WriteFile(srcFile, []byte(sp.Code), 0644)
+
+		cargs := append(append([]string{"-std=c89"}, sp.Flags...), srcFile, "-o", binFile)
+		cRes := runCmd(ctx, CompileTimeout, nil, tmpDir, "clang-20", cargs...)
+		if cRes.ExitCode != 0 {
+			rep.Status = diag.StatusFail
+			rep.Gates = append(rep.Gates, diag.GateResult{
+				Name: sp.Gate, Status: diag.StatusFail, DurationMs: cRes.Duration.Milliseconds(), Summary: "compile failed",
+			})
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: sp.Gate, Tool: "clang-20", RuleID: "T-DOCTOR-SANITIZER-COMPILE",
+				Severity: "error", Message: strings.TrimSpace(cRes.Stderr),
+			})
+			continue
+		}
+
+		rRes := runCmd(ctx, TestRunTimeout, sp.Env, tmpDir, binFile)
+		combined := rRes.Stdout + "\n" + rRes.Stderr
+		detected := strings.Contains(combined, sp.WantSubstr) && (!sp.RequireNonZero || rRes.ExitCode != 0)
+		g := diag.GateResult{
+			Name:       sp.Gate,
+			DurationMs: cRes.Duration.Milliseconds() + rRes.Duration.Milliseconds(),
+		}
+		if detected {
+			g.Status = diag.StatusPass
+			g.Summary = fmt.Sprintf("%s runtime fault caught (exit %d)", sp.WantSubstr, rRes.ExitCode)
+		} else {
+			g.Status = diag.StatusFail
+			rep.Status = diag.StatusFail
+			g.Summary = fmt.Sprintf("expected %s detection, got exit %d", sp.WantSubstr, rRes.ExitCode)
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: sp.Gate, Tool: "clang-20", RuleID: "T-DOCTOR-SANITIZER-RUNTIME",
+				Severity: "error", Message: strings.TrimSpace(combined),
+			})
+		}
+		rep.Gates = append(rep.Gates, g)
+	}
+
+	// 4. Live FreeDOS QEMU 16-bit probe
+	rep.Gates = append(rep.Gates, runDoctorDOS(ctx, tmpDir, &rep))
+
+	// 5. Live LEON3 bare-metal QEMU probe (clean boot + unaligned trap)
+	rep.Gates = append(rep.Gates, runDoctorLEON3(ctx, tmpDir, &rep))
+
+	// 6. Live qemu-sparc user-mode probe
+	rep.Gates = append(rep.Gates, runDoctorSPARCUser(ctx, tmpDir, &rep))
+
+	// 7. Live CBMC probe (must detect T_ASSERT failure)
+	rep.Gates = append(rep.Gates, runDoctorCBMC(ctx, tmpDir, &rep))
+
+	// 8. Live dogfooded tartarus-cscan triage engine check
+	rep.Gates = append(rep.Gates, runDoctorCScan(ctx, tmpDir, &rep))
+
+	// 9. Host MSVC SDK mount check
+	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))
+
+	rep.SortAndDedupe()
+	return rep
+}
+
+func runDoctorDOS(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-freedos-qemu"
+	start := time.Now()
+	dosDir := filepath.Join(tmpDir, "dos")
+	_ = os.MkdirAll(dosDir, 0755)
+	probeC := filepath.Join(dosDir, "probe.c")
+	_ = os.WriteFile(probeC, []byte(`#include "tartarus.h"
+int main(void) { t_emit_u32("doc", 42UL); return 0; }
+`), 0644)
+
+	objUser := filepath.Join(dosDir, "u.obj")
+	objRT := filepath.Join(dosDir, "rt.obj")
+	exePath := filepath.Join(dosDir, "TEST.EXE")
+
+	r1 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
+		"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-dmain=t_dos_user_main",
+		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objUser, probeC)
+	r2 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
+		"-ml", "-wx", "-zq", "-bt=dos",
+		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objRT,
+		filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
+	r3 := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink",
+		"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT)
+	if r1.ExitCode != 0 || r2.ExitCode != 0 || r3.ExitCode != 0 {
+		rep.Status = diag.StatusFail
+		msg := strings.TrimSpace(r1.Stdout + r1.Stderr + r2.Stdout + r2.Stderr + r3.Stdout + r3.Stderr)
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "wcc", RuleID: "T-DOCTOR-DOS-BUILD", Severity: "error", Message: msg,
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "compile failed"}
+	}
+
+	fdImg := filepath.Join(dosDir, "fd.img")
+	baseImg, err := os.ReadFile(DefaultDOSImage)
+	if err != nil {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "qemu-system-i386", RuleID: "T-DOCTOR-DOS-IMG", Severity: "error", Message: err.Error(),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	}
+	_ = os.WriteFile(fdImg, baseImg, 0644)
+	bat := filepath.Join(dosDir, "FDAUTO.BAT")
+	_ = os.WriteFile(bat, []byte("@ECHO OFF\r\nA:\\TEST.EXE\r\nA:\\HALT.COM\r\n"), 0644)
+	_ = runCmd(ctx, 10*time.Second, nil, dosDir, "mcopy", "-o", "-i", fdImg, exePath, "::/TEST.EXE")
+	_ = runCmd(ctx, 10*time.Second, nil, dosDir, "mcopy", "-o", "-i", fdImg, bat, "::/FDAUTO.BAT")
+
+	qres := runCmd(ctx, ArchTimeout, nil, dosDir, "qemu-system-i386",
+		"-M", "pc", "-m", "32", "-display", "none", "-no-reboot",
+		"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
+		"-serial", "stdio",
+		"-drive", "file="+fdImg+",format=raw,if=floppy")
+	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
+	if strings.Contains(serial, "T_DIFF:doc=42") && strings.Contains(serial, "T_DOS_EXIT:0") {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "16-bit Open Watcom + FreeDOS COM1 ok",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "qemu-system-i386", RuleID: "T-DOCTOR-DOS-RUN",
+		Severity: "error", Message: strings.TrimSpace(serial + "\n" + qres.Stderr),
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "FreeDOS boot/run failed"}
+}
+
+func runDoctorLEON3(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-sparc-leon3"
+	start := time.Now()
+	ldir := filepath.Join(tmpDir, "leon3")
+	_ = os.MkdirAll(ldir, 0755)
+
+	crt0Obj := filepath.Join(ldir, "crt0.o")
+	rAsm := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-fno-pie", "-c", filepath.Join(archDir(), "leon3", "crt0.S"), "-o", crt0Obj)
+	if rAsm.ExitCode != 0 {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-LEON3-ASM", Severity: "error", Message: rAsm.Stderr,
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	}
+
+	helperC := filepath.Join(ldir, "u_helper.c")
+	_ = os.WriteFile(helperC, []byte(`#include "tartarus.h"
+t_u32 doc_read_u32(const void *p) {
+    return *(const volatile t_u32 *)p;
+}
+`), 0644)
+
+	probeC := filepath.Join(ldir, "trap_probe.c")
+	_ = os.WriteFile(probeC, []byte(`#include "tartarus.h"
+extern t_u32 doc_read_u32(const void *p);
+int main(void) {
+    t_u8 buf[8];
+    buf[1] = 1U;
+    return (doc_read_u32((const void *)(buf + 1)) == 0U) ? 1 : 0;
+}
+`), 0644)
+	elfPath := filepath.Join(ldir, "trap_probe.elf")
+	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-std=c89", "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
+		crt0Obj, filepath.Join(archDir(), "leon3", "leon3_runtime.c"), helperC, probeC, "-lgcc", "-o", elfPath)
+	if rComp.ExitCode != 0 {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-LEON3-BUILD", Severity: "error", Message: rComp.Stderr,
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	}
+
+	qRes := runCmd(ctx, ArchTimeout, nil, ldir, "qemu-system-sparc",
+		"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elfPath)
+	if strings.Contains(qRes.Stdout, "T_LEON3_TRAP:UNALIGNED_ACCESS") {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "LEON3 trap table caught live UNALIGNED_ACCESS fault",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-DOCTOR-LEON3-TRAP",
+		Severity: "error", Message: strings.TrimSpace(qRes.Stdout + "\n" + qRes.Stderr),
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "expected LEON3 trap"}
+}
+
+func runDoctorSPARCUser(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-sparc-user"
+	start := time.Now()
+	udir := filepath.Join(tmpDir, "sparcuser")
+	_ = os.MkdirAll(udir, 0755)
+	cPath := filepath.Join(udir, "u.c")
+	binPath := filepath.Join(udir, "u.bin")
+	_ = os.WriteFile(cPath, []byte(`#include "tartarus.h"
+int main(void) {
+    t_u32 x = 0x01020304UL;
+    t_u8 first = *((const t_u8 *)&x);
+    t_emit_u32("msb", (t_u32)first);
+    return (first == 1U) ? 0 : 1;
+}
+`), 0644)
+
+	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-std=c89", "-O2", "-I"+includeDir(),
+		cPath, runtimeSourcePath(), "-o", binPath)
+	if rComp.ExitCode != 0 {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-SPARC32-BUILD", Severity: "error", Message: rComp.Stderr,
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	}
+	rRun := runCmd(ctx, ArchTimeout, nil, udir, "qemu-sparc32plus", "-L", DefaultSPARC32Sysroot, binPath)
+	if rRun.ExitCode == 0 && strings.Contains(rRun.Stdout, "T_DIFF:msb=1") {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "32-bit big-endian SPARC glibc runtime ok",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-DOCTOR-SPARC32-RUN",
+		Severity: "error", Message: strings.TrimSpace(rRun.Stdout + "\n" + rRun.Stderr),
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+}
+
+func runDoctorCBMC(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-cbmc"
+	start := time.Now()
+	cPath := filepath.Join(tmpDir, "cbmc_probe.c")
+	_ = os.WriteFile(cPath, []byte(`#include "tartarus.h"
+int main(void) {
+    t_u32 x = t_nondet_u32();
+    T_ASSERT(x < 10U);
+    return 0;
+}
+`), 0644)
+	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc",
+		"--c89", "-D__CPROVER__", "-I"+includeDir(), cPath, runtimeSourcePath())
+	combined := res.Stdout + "\n" + res.Stderr
+	if res.ExitCode != 0 && strings.Contains(combined, "VERIFICATION FAILED") {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "CBMC caught symbolic T_ASSERT violation",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "cbmc", RuleID: "T-DOCTOR-CBMC", Severity: "error", Message: combined,
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+}
+
+func runDoctorCScan(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-tartarus-cscan"
+	start := time.Now()
+	probeC := filepath.Join(tmpDir, "cscan_probe.c")
+	_ = os.WriteFile(probeC, []byte("#include <iconv.h>\nint wrap_fn(void) { return 0; }\n"), 0644)
+	res := runCmd(ctx, 10*time.Second, nil, tmpDir, cscanBinPath(), probeC)
+	if res.ExitCode == 0 && strings.Contains(res.Stdout, "\"triage\":\"foreign_quarantine\"") {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "dogfooded C89 tartarus-cscan classifier active",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "tartarus-cscan", RuleID: "T-DOCTOR-CSCAN",
+		Severity: "error", Message: strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+}
+
+func runDoctorMSVC(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-msvc-sdk"
+	start := time.Now()
+	sdkDir := msvcSDKDir()
+	crtInc := filepath.Join(sdkDir, "crt", "include")
+	if _, err := os.Stat(crtInc); err != nil {
+		return diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusSkipped,
+			DurationMs: time.Since(start).Milliseconds(),
+			Summary:    "optional host MSVC SDK not mounted (run 'tartarus setup-msvc --accept-ms-eula')",
+		}
+	}
+	cPath := filepath.Join(tmpDir, "msvc_probe.c")
+	objPath := filepath.Join(tmpDir, "msvc_probe.obj")
+	_ = os.WriteFile(cPath, []byte(`#include <stdio.h>
+#include "tartarus.h"
+int msvc_probe(t_u32 x) { return x > 0U ? 1 : 0; }
+`), 0644)
+	res := runCmd(ctx, CompileTimeout, nil, tmpDir, "clang-cl-20",
+		"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
+		"-D_CRT_SECURE_NO_WARNINGS",
+		"/I"+includeDir(),
+		"/imsvc", crtInc,
+		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "ucrt"),
+		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "um"),
+		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "shared"),
+		"/Fo"+objPath, "--", cPath)
+	if res.ExitCode == 0 {
+		return diag.GateResult{
+			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: "clang-cl + host UCRT active",
+		}
+	}
+	rep.Status = diag.StatusFail
+	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+		Gate: gateName, Tool: "clang-cl", RuleID: "T-DOCTOR-MSVC",
+		Severity: "error", Message: strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
+	})
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+}

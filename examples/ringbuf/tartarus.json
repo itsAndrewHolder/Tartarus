@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "ringbuf",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Bounded fixed-capacity byte ring buffer with deterministic overflow/underflow checks",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ringbuf.h",
+  "sources": ["ringbuf.c"],
+  "tests": ["test_ringbuf.c"],
+  "unverified_boundary": "Caller supplies valid backing byte array matching declared capacity",
+  "max_retries": 10,
+  "max_amendments": 3
+}

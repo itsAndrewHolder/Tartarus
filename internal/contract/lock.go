@@ -1,0 +1,259 @@
+package contract
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+const (
+	LockFilename  = ".tartarus-lock.json"
+	StateFilename = ".tartarus-state.json"
+)
+
+// Lockfile pins SHA-256 digests for the Layer 0 contract (manifest + header + tests + oracle).
+type Lockfile struct {
+	SchemaVersion      int               `json:"schema_version"`
+	Slice              string            `json:"slice"`
+	LockedAt           string            `json:"locked_at"`
+	ManifestHash       string            `json:"manifest_hash"`
+	HeaderFile         string            `json:"header_file"`
+	HeaderHash         string            `json:"header_hash"`
+	TestHashes         map[string]string `json:"test_hashes"`
+	FormalHashes       map[string]string `json:"formal_hashes,omitempty"`
+	OracleSourceHashes map[string]string `json:"oracle_source_hashes,omitempty"`
+	OracleDiffLines    []string          `json:"oracle_diff_lines,omitempty"`
+	LockDigest         string            `json:"lock_digest"`
+}
+
+// Amendment records an explicit logged Layer 0 contract update.
+type Amendment struct {
+	Timestamp  string `json:"timestamp"`
+	Reason     string `json:"reason"`
+	PrevDigest string `json:"prev_digest"`
+	NewDigest  string `json:"new_digest"`
+}
+
+// State tracks verification retries, contract amendments, and monotonic ratchet floor.
+type State struct {
+	Attempts     int         `json:"attempts"`
+	Amendments   []Amendment `json:"amendments"`
+	RatchetFloor *int        `json:"ratchet_floor,omitempty"`
+}
+
+// ComputeLock builds a Lockfile from the current manifest, header, and test files.
+func ComputeLock(sliceDir string, m *Manifest) (*Lockfile, error) {
+	return ComputeLockWithOracle(sliceDir, m, nil)
+}
+
+// ComputeLockWithOracle builds a Lockfile including brownfield legacy oracle hashes and T_DIFF trace.
+func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []string) (*Lockfile, error) {
+	mHash, err := m.CanonicalHash()
+	if err != nil {
+		return nil, err
+	}
+	hHash, err := FileSHA256(sliceDir, m.Header)
+	if err != nil {
+		return nil, fmt.Errorf("hash header %s: %w", m.Header, err)
+	}
+	testHashes := make(map[string]string, len(m.Tests))
+	for _, tf := range m.Tests {
+		th, err := FileSHA256(sliceDir, tf)
+		if err != nil {
+			return nil, fmt.Errorf("hash test %s: %w", tf, err)
+		}
+		testHashes[tf] = th
+	}
+	var formalHashes map[string]string
+	if len(m.FormalHarnesses) > 0 {
+		formalHashes = make(map[string]string, len(m.FormalHarnesses))
+		for _, fh := range m.FormalHarnesses {
+			fhash, err := FileSHA256(sliceDir, fh)
+			if err != nil {
+				return nil, fmt.Errorf("hash formal_harness %s: %w", fh, err)
+			}
+			formalHashes[fh] = fhash
+		}
+	}
+	var oracleSourceHashes map[string]string
+	if m.LegacyOracle != nil && len(m.LegacyOracle.Sources) > 0 {
+		oracleSourceHashes = make(map[string]string, len(m.LegacyOracle.Sources))
+		for _, osf := range m.LegacyOracle.Sources {
+			oh, err := FileSHA256(sliceDir, osf)
+			if err != nil {
+				return nil, fmt.Errorf("hash legacy_oracle source %s: %w", osf, err)
+			}
+			oracleSourceHashes[osf] = oh
+		}
+	}
+
+	keys := make([]string, 0, len(testHashes))
+	for k := range testHashes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	h := sha256.New()
+	h.Write([]byte(mHash))
+	h.Write([]byte{'|'})
+	h.Write([]byte(hHash))
+	for _, k := range keys {
+		h.Write([]byte{'|'})
+		h.Write([]byte(k))
+		h.Write([]byte{'='})
+		h.Write([]byte(testHashes[k]))
+	}
+	if len(formalHashes) > 0 {
+		fkeys := make([]string, 0, len(formalHashes))
+		for k := range formalHashes {
+			fkeys = append(fkeys, k)
+		}
+		sort.Strings(fkeys)
+		for _, k := range fkeys {
+			h.Write([]byte("|formal:"))
+			h.Write([]byte(k))
+			h.Write([]byte{'='})
+			h.Write([]byte(formalHashes[k]))
+		}
+	}
+	if len(oracleSourceHashes) > 0 {
+		okeys := make([]string, 0, len(oracleSourceHashes))
+		for k := range oracleSourceHashes {
+			okeys = append(okeys, k)
+		}
+		sort.Strings(okeys)
+		for _, k := range okeys {
+			h.Write([]byte("|oracle_src:"))
+			h.Write([]byte(k))
+			h.Write([]byte{'='})
+			h.Write([]byte(oracleSourceHashes[k]))
+		}
+	}
+	for _, dl := range oracleDiffLines {
+		h.Write([]byte("|oracle_diff:"))
+		h.Write([]byte(dl))
+	}
+
+	var normDiff []string
+	if len(oracleDiffLines) > 0 {
+		normDiff = append([]string{}, oracleDiffLines...)
+	}
+
+	return &Lockfile{
+		SchemaVersion:      1,
+		Slice:              m.Name,
+		LockedAt:           time.Now().UTC().Format(time.RFC3339),
+		ManifestHash:       mHash,
+		HeaderFile:         m.Header,
+		HeaderHash:         hHash,
+		TestHashes:         testHashes,
+		FormalHashes:       formalHashes,
+		OracleSourceHashes: oracleSourceHashes,
+		OracleDiffLines:    normDiff,
+		LockDigest:         hex.EncodeToString(h.Sum(nil)),
+	}, nil
+}
+
+// WriteLock writes .tartarus-lock.json inside sliceDir.
+func WriteLock(sliceDir string, lf *Lockfile) error {
+	data, err := json.MarshalIndent(lf, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(filepath.Join(sliceDir, LockFilename), data, 0644)
+}
+
+// LoadLock reads .tartarus-lock.json inside sliceDir.
+func LoadLock(sliceDir string) (*Lockfile, error) {
+	data, err := os.ReadFile(filepath.Join(sliceDir, LockFilename))
+	if err != nil {
+		return nil, err
+	}
+	var lf Lockfile
+	if err := json.Unmarshal(data, &lf); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", LockFilename, err)
+	}
+	return &lf, nil
+}
+
+// VerifyLock checks that the current manifest, header, tests, and oracle inputs match the locked hashes.
+func VerifyLock(sliceDir string, m *Manifest) error {
+	lf, err := LoadLock(sliceDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("missing %s: run 'tartarus check --phase contract' first", LockFilename)
+		}
+		return err
+	}
+	cur, err := ComputeLockWithOracle(sliceDir, m, lf.OracleDiffLines)
+	if err != nil {
+		return err
+	}
+	if lf.ManifestHash != cur.ManifestHash {
+		return fmt.Errorf("tartarus.json changed since contract lock")
+	}
+	if lf.HeaderFile != cur.HeaderFile || lf.HeaderHash != cur.HeaderHash {
+		return fmt.Errorf("locked header %s modified after contract lock", m.Header)
+	}
+	if len(lf.TestHashes) != len(cur.TestHashes) {
+		return fmt.Errorf("locked test file list changed after contract lock")
+	}
+	for tf, hash := range cur.TestHashes {
+		if prev, ok := lf.TestHashes[tf]; !ok || prev != hash {
+			return fmt.Errorf("locked test %s modified after contract lock", tf)
+		}
+	}
+	if len(lf.FormalHashes) != len(cur.FormalHashes) {
+		return fmt.Errorf("locked formal_harnesses list changed after contract lock")
+	}
+	for fh, hash := range cur.FormalHashes {
+		if prev, ok := lf.FormalHashes[fh]; !ok || prev != hash {
+			return fmt.Errorf("locked formal_harness %s modified after contract lock", fh)
+		}
+	}
+	if len(lf.OracleSourceHashes) != len(cur.OracleSourceHashes) {
+		return fmt.Errorf("locked legacy_oracle sources list changed after contract lock")
+	}
+	for osf, hash := range cur.OracleSourceHashes {
+		if prev, ok := lf.OracleSourceHashes[osf]; !ok || prev != hash {
+			return fmt.Errorf("locked legacy_oracle source %s modified after contract lock", osf)
+		}
+	}
+	if lf.LockDigest != cur.LockDigest {
+		return fmt.Errorf("contract lock digest mismatch")
+	}
+	return nil
+}
+
+// LoadState loads .tartarus-state.json or initializes an empty State.
+func LoadState(sliceDir string) (*State, error) {
+	path := filepath.Join(sliceDir, StateFilename)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &State{}, nil
+		}
+		return nil, err
+	}
+	var st State
+	if err := json.Unmarshal(data, &st); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", StateFilename, err)
+	}
+	return &st, nil
+}
+
+// SaveState persists .tartarus-state.json inside sliceDir.
+func SaveState(sliceDir string, st *State) error {
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(filepath.Join(sliceDir, StateFilename), data, 0644)
+}

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "tys",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 13_strict_alias_tysan",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "tys.h",
+  "sources": [
+    "tys.c"
+  ],
+  "tests": [
+    "test_tys.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

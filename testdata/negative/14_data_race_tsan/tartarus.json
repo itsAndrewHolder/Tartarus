@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "race",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 14_data_race_tsan",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "race.h",
+  "sources": [
+    "race.c"
+  ],
+  "tests": [
+    "test_race.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,1095 @@
+#include "checks_ast.h"
+
+#include "clang/AST/Attr.h"
+#include "clang/AST/Expr.h"
+#include "clang/AST/PrettyPrinter.h"
+#include "clang/AST/Stmt.h"
+#include "clang/Basic/SourceManager.h"
+
+#include <algorithm>
+#include <functional>
+#include <sstream>
+
+namespace tartarus {
+
+namespace {
+
+bool endsWith(const std::string &s, const std::string &suffix) {
+    return s.size() >= suffix.size() &&
+           s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+bool startsWith(const std::string &s, const std::string &prefix) {
+    return s.rfind(prefix, 0) == 0;
+}
+
+const clang::Expr *stripExpr(const clang::Expr *E) {
+    while (E) {
+        if (const auto *PE = llvm::dyn_cast<clang::ParenExpr>(E)) {
+            E = PE->getSubExpr();
+        } else if (const auto *ICE = llvm::dyn_cast<clang::ImplicitCastExpr>(E)) {
+            E = ICE->getSubExpr();
+        } else {
+            break;
+        }
+    }
+    return E;
+}
+
+const clang::Expr *stripAllCasts(const clang::Expr *E) {
+    while (E) {
+        if (const auto *PE = llvm::dyn_cast<clang::ParenExpr>(E)) {
+            E = PE->getSubExpr();
+        } else if (const auto *CE = llvm::dyn_cast<clang::CastExpr>(E)) {
+            E = CE->getSubExpr();
+        } else {
+            break;
+        }
+    }
+    return E;
+}
+
+bool isBannedLibcName(const std::string &name) {
+    static const char *const kBanned[] = {
+        "gets", "strcpy", "strcat", "sprintf", "vsprintf",
+        "scanf", "fscanf", "sscanf", "vscanf", "vfscanf", "vsscanf",
+        "atoi", "atol", "atof", "strtok", "rand", "srand",
+        "system", "popen", "tmpnam", "mktemp", "setjmp", "longjmp"
+    };
+    for (const char *b : kBanned) {
+        if (name == b) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isMallocFamilyName(const std::string &name) {
+    return name == "malloc" || name == "calloc" || name == "realloc" ||
+           name == "free" || name == "alloca" || name == "__builtin_alloca" ||
+           name == "aligned_alloc";
+}
+
+bool isCtypeFuncName(const std::string &name) {
+    static const char *const kCtype[] = {
+        "isalnum", "isalpha", "isblank", "iscntrl", "isdigit", "isgraph",
+        "islower", "isprint", "ispunct", "isspace", "isupper", "isxdigit",
+        "tolower", "toupper"
+    };
+    for (const char *c : kCtype) {
+        if (name == c) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void collectExprVars(const clang::Stmt *S,
+                     std::set<const clang::VarDecl *> &Vars,
+                     std::set<std::string> &Fields) {
+    if (!S) {
+        return;
+    }
+    if (const auto *DRE = llvm::dyn_cast<clang::DeclRefExpr>(S)) {
+        if (const auto *VD = llvm::dyn_cast<clang::VarDecl>(DRE->getDecl())) {
+            Vars.insert(VD->getCanonicalDecl());
+        }
+    } else if (const auto *ME = llvm::dyn_cast<clang::MemberExpr>(S)) {
+        if (const auto *FD = llvm::dyn_cast<clang::FieldDecl>(ME->getMemberDecl())) {
+            Fields.insert(FD->getNameAsString());
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        collectExprVars(Child, Vars, Fields);
+    }
+}
+
+void collectModifiedVars(const clang::Stmt *S,
+                         std::set<const clang::VarDecl *> &ModVars,
+                         std::set<std::string> &ModFields) {
+    if (!S) {
+        return;
+    }
+    auto recordLVal = [&](const clang::Expr *LHS) {
+        LHS = stripAllCasts(LHS);
+        if (!LHS) {
+            return;
+        }
+        if (const auto *DRE = llvm::dyn_cast<clang::DeclRefExpr>(LHS)) {
+            if (const auto *VD = llvm::dyn_cast<clang::VarDecl>(DRE->getDecl())) {
+                ModVars.insert(VD->getCanonicalDecl());
+            }
+        } else if (const auto *ME = llvm::dyn_cast<clang::MemberExpr>(LHS)) {
+            if (const auto *FD = llvm::dyn_cast<clang::FieldDecl>(ME->getMemberDecl())) {
+                ModFields.insert(FD->getNameAsString());
+            }
+        }
+    };
+
+    if (const auto *BO = llvm::dyn_cast<clang::BinaryOperator>(S)) {
+        if (BO->isAssignmentOp()) {
+            recordLVal(BO->getLHS());
+        }
+    } else if (const auto *UO = llvm::dyn_cast<clang::UnaryOperator>(S)) {
+        if (UO->isIncrementDecrementOp() || UO->getOpcode() == clang::UO_AddrOf) {
+            recordLVal(UO->getSubExpr());
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        collectModifiedVars(Child, ModVars, ModFields);
+    }
+}
+
+} // namespace
+
+TartarusASTVisitor::TartarusASTVisitor(clang::ASTContext &Ctx,
+                                       const LintConfig &Cfg,
+                                       std::vector<LintDiagnostic> &Diags)
+    : Ctx_(Ctx), Cfg_(Cfg), Diags_(Diags) {}
+
+std::string TartarusASTVisitor::getFileForLoc(clang::SourceLocation Loc) const {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    clang::SourceLocation ExpLoc = SM.getExpansionLoc(Loc);
+    if (ExpLoc.isInvalid()) {
+        return "";
+    }
+    return SM.getFilename(ExpLoc).str();
+}
+
+bool TartarusASTVisitor::locInSlice(clang::SourceLocation Loc, bool skipTestFiles) const {
+    std::string f = getFileForLoc(Loc);
+    if (!isPathInSlice(f, Cfg_)) {
+        return false;
+    }
+    if (skipTestFiles && isTestFile(f, Cfg_)) {
+        return false;
+    }
+    return true;
+}
+
+void TartarusASTVisitor::addDiag(const std::string &RuleID,
+                                 clang::SourceLocation Loc,
+                                 const std::string &Msg,
+                                 const std::string &Hint) {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    clang::SourceLocation ExpLoc = SM.getExpansionLoc(Loc);
+    clang::PresumedLoc PL = SM.getPresumedLoc(ExpLoc);
+    if (PL.isInvalid()) {
+        return;
+    }
+    std::string file = PL.getFilename();
+    if (!isPathInSlice(file, Cfg_)) {
+        return;
+    }
+    LintDiagnostic d;
+    d.rule_id = RuleID;
+    d.severity = "error";
+    d.file = makeRelativeFile(file, Cfg_);
+    d.line = PL.getLine();
+    d.column = PL.getColumn();
+    d.message = Msg;
+    d.hint = Hint;
+    Diags_.push_back(d);
+}
+
+unsigned TartarusASTVisitor::countLogicalLines(clang::SourceRange Range) const {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    clang::SourceLocation B = SM.getExpansionLoc(Range.getBegin());
+    clang::SourceLocation E = SM.getExpansionLoc(Range.getEnd());
+    if (B.isInvalid() || E.isInvalid()) {
+        return 0;
+    }
+    clang::FileID FID = SM.getFileID(B);
+    if (FID != SM.getFileID(E)) {
+        return 0;
+    }
+    bool invalid = false;
+    llvm::StringRef buf = SM.getBufferData(FID, &invalid);
+    if (invalid) {
+        return 0;
+    }
+    unsigned offB = SM.getFileOffset(B);
+    unsigned offE = SM.getFileOffset(E);
+    if (offE < offB || offE >= buf.size()) {
+        return 0;
+    }
+    llvm::StringRef text = buf.substr(offB, offE - offB + 1);
+    unsigned count = 0;
+    bool inBlockComment = false;
+    std::istringstream iss(text.str());
+    std::string line;
+    while (std::getline(iss, line)) {
+        bool hasCode = false;
+        for (size_t i = 0; i < line.size(); ++i) {
+            char c = line[i];
+            if (inBlockComment) {
+                if (c == '*' && i + 1 < line.size() && line[i + 1] == '/') {
+                    inBlockComment = false;
+                    ++i;
+                }
+                continue;
+            }
+            if (c == ' ' || c == '\t' || c == '\r') {
+                continue;
+            }
+            if (c == '/' && i + 1 < line.size() && line[i + 1] == '*') {
+                inBlockComment = true;
+                ++i;
+                continue;
+            }
+            if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+                break;
+            }
+            hasCode = true;
+            break;
+        }
+        if (hasCode) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+unsigned TartarusASTVisitor::computeComplexity(const clang::Stmt *S) const {
+    unsigned score = 0;
+    if (!S) {
+        return 0;
+    }
+    if (llvm::isa<clang::IfStmt>(S) || llvm::isa<clang::ForStmt>(S) ||
+        llvm::isa<clang::WhileStmt>(S) || llvm::isa<clang::DoStmt>(S) ||
+        llvm::isa<clang::ConditionalOperator>(S) ||
+        llvm::isa<clang::SwitchStmt>(S)) {
+        // Flat switch case labels are intentionally exempted; nested control flow
+        // inside each case still increments score.
+        score += 1;
+    } else if (const auto *BO = llvm::dyn_cast<clang::BinaryOperator>(S)) {
+        if (BO->getOpcode() == clang::BO_LAnd || BO->getOpcode() == clang::BO_LOr) {
+            score += 1;
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        score += computeComplexity(Child);
+    }
+    return score;
+}
+
+unsigned TartarusASTVisitor::pointerDepth(clang::QualType QT) const {
+    unsigned depth = 0;
+    clang::QualType cur = QT.getCanonicalType();
+    while (const auto *PT = cur->getAs<clang::PointerType>()) {
+        ++depth;
+        cur = PT->getPointeeType().getCanonicalType();
+    }
+    return depth;
+}
+
+bool TartarusASTVisitor::containsAssertCall(const clang::Stmt *S) const {
+    if (!S) {
+        return false;
+    }
+    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
+        if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
+            if (Callee->getNameAsString() == "t_assert_fail") {
+                return true;
+            }
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        if (containsAssertCall(Child)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void TartarusASTVisitor::collectCallGraph(const clang::FunctionDecl *Caller,
+                                          const clang::Stmt *S) {
+    if (!S) {
+        return;
+    }
+    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
+        if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
+            CallGraph_[Caller->getCanonicalDecl()].insert(Callee->getCanonicalDecl());
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        collectCallGraph(Caller, Child);
+    }
+}
+
+void TartarusASTVisitor::checkGotoPolicy(const clang::FunctionDecl *FD) {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    const clang::CompoundStmt *Body = llvm::dyn_cast<clang::CompoundStmt>(FD->getBody());
+    if (!Body) {
+        return;
+    }
+
+    std::map<const clang::LabelDecl *, std::pair<unsigned, bool>> labels;
+    std::vector<const clang::GotoStmt *> gotos;
+
+    // Identify top-level labels inside the function body
+    std::set<const clang::LabelDecl *> topLevelLabels;
+    for (const clang::Stmt *TopS : Body->body()) {
+        const clang::Stmt *Cur = TopS;
+        while (const auto *LS = llvm::dyn_cast<clang::LabelStmt>(Cur)) {
+            topLevelLabels.insert(LS->getDecl());
+            Cur = LS->getSubStmt();
+            if (!Cur) {
+                break;
+            }
+        }
+    }
+
+    std::function<void(const clang::Stmt *)> walk = [&](const clang::Stmt *S) {
+        if (!S) {
+            return;
+        }
+        if (const auto *LS = llvm::dyn_cast<clang::LabelStmt>(S)) {
+            unsigned off = SM.getFileOffset(SM.getExpansionLoc(LS->getBeginLoc()));
+            bool isTop = topLevelLabels.count(LS->getDecl()) > 0;
+            labels[LS->getDecl()] = std::make_pair(off, isTop);
+        } else if (const auto *GS = llvm::dyn_cast<clang::GotoStmt>(S)) {
+            gotos.push_back(GS);
+        }
+        for (const clang::Stmt *Child : S->children()) {
+            walk(Child);
+        }
+    };
+    walk(Body);
+
+    for (const clang::GotoStmt *GS : gotos) {
+        const clang::LabelDecl *LD = GS->getLabel();
+        if (!LD) {
+            continue;
+        }
+        std::string lname = LD->getNameAsString();
+        unsigned gotoOff = SM.getFileOffset(SM.getExpansionLoc(GS->getGotoLoc()));
+        auto it = labels.find(LD);
+        if (it == labels.end()) {
+            continue;
+        }
+        unsigned labelOff = it->second.first;
+        bool isTop = it->second.second;
+        if (labelOff <= gotoOff) {
+            addDiag("T-L1-GOTO-POLICY", GS->getGotoLoc(),
+                    "Backward or self-targeting goto '" + lname + "' is forbidden.",
+                    "Use structured bounded loops instead of backward jumps.");
+        } else if (!startsWith(lname, "cleanup") || !isTop) {
+            addDiag("T-L1-GOTO-POLICY", GS->getGotoLoc(),
+                    "goto '" + lname + "' violates Tartarus policy: only forward-only goto cleanup* to top-level teardown is permitted.",
+                    "Name the teardown label 'cleanup' at the bottom of the function, or use early return guard clauses.");
+        }
+    }
+}
+
+bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
+    if (!FD || FD->isImplicit() || !locInSlice(FD->getLocation(), true)) {
+        return true;
+    }
+
+    std::string fname = FD->getNameAsString();
+    std::string file = getFileForLoc(FD->getLocation());
+
+    if (!Cfg_.quarantine) {
+        // T-L1-NO-TENTATIVE-DEF: explicit `extern` declaration inside .c file
+        if (endsWith(file, ".c") && FD->getStorageClass() == clang::SC_Extern &&
+            !FD->isThisDeclarationADefinition()) {
+            addDiag("T-L1-NO-TENTATIVE-DEF", FD->getLocation(),
+                    "Explicit extern function declaration '" + fname + "' inside .c file is forbidden.",
+                    "Declare cross-TU interfaces in the slice .h header file.");
+        }
+
+        if (FD->param_size() > 6) {
+            addDiag("T-L1-PARAMS", FD->getLocation(),
+                    "Function '" + fname + "' has " + std::to_string(FD->param_size()) +
+                        " parameters (limit is 6).",
+                    "Group related parameters into a validated struct.");
+        }
+
+        for (const clang::ParmVarDecl *PVD : FD->parameters()) {
+            if (!PVD) {
+                continue;
+            }
+            unsigned depth = pointerDepth(PVD->getType());
+            if (depth > 2) {
+                addDiag("T-L1-PTR-DEPTH", PVD->getLocation(),
+                        "Parameter '" + PVD->getNameAsString() + "' has pointer depth " +
+                            std::to_string(depth) + " (limit is 2).",
+                        "Avoid deep multi-level pointer indirection.");
+            }
+            if (PVD->getType().getCanonicalType()->isFunctionPointerType() &&
+                !PVD->getType().isConstQualified()) {
+                addDiag("T-L1-FNPTR-CONST", PVD->getLocation(),
+                        "Function pointer parameter '" + PVD->getNameAsString() +
+                            "' must be const-qualified.",
+                        "Declare parameter as 'ret (* const " + PVD->getNameAsString() + ")(...)'.");
+            }
+        }
+    }
+
+    if (!FD->isThisDeclarationADefinition() || !FD->hasBody()) {
+        return true;
+    }
+
+    const clang::FunctionDecl *CanonFD = FD->getCanonicalDecl();
+    SliceFuncs_.push_back(CanonFD);
+    collectCallGraph(CanonFD, FD->getBody());
+
+    unsigned lines = countLogicalLines(FD->getBody()->getSourceRange());
+    unsigned complexity = 1 + computeComplexity(FD->getBody());
+
+    if (Cfg_.quarantine) {
+        if (lines > Cfg_.max_func_lines) {
+            addDiag("T-L1-QUARANTINE-FUNC-LEN", FD->getLocation(),
+                    "Quarantine shell function '" + fname + "' has " + std::to_string(lines) +
+                        " logical lines (cap is " + std::to_string(Cfg_.max_func_lines) + ").",
+                    "Keep foreign_quarantine functions minimal; extract computational logic into C89 core.");
+        }
+        if (complexity > Cfg_.max_complexity) {
+            addDiag("T-L1-QUARANTINE-COMPLEXITY", FD->getLocation(),
+                    "Quarantine shell function '" + fname + "' has cyclomatic complexity " +
+                        std::to_string(complexity) + " (cap is " + std::to_string(Cfg_.max_complexity) + ").",
+                    "Flatten branching or move business rules into a Tartarus C89 core slice.");
+        }
+        return true;
+    }
+
+    if (lines > 120) {
+        addDiag("T-L1-FUNC-LEN", FD->getLocation(),
+                "Function '" + fname + "' has " + std::to_string(lines) +
+                    " logical lines (limit is 120).",
+                "Decompose large functions into cohesive, testable helpers.");
+    }
+
+    if (lines > 10 && !containsAssertCall(FD->getBody())) {
+        addDiag("T-L1-ASSERT-DENSITY", FD->getLocation(),
+                "Function '" + fname + "' (" + std::to_string(lines) +
+                    " logical lines) lacks a T_ASSERT(...) invariant check.",
+                "Add at least one T_ASSERT(...) precondition or invariant check (required for functions > 10 logical lines).");
+    }
+
+    if (complexity > 20) {
+        addDiag("T-L1-COMPLEXITY", FD->getLocation(),
+                "Function '" + fname + "' has cyclomatic complexity " +
+                    std::to_string(complexity) + " (limit is 20).",
+                "Split nested branches into helper functions or use a flat switch dispatch table.");
+    }
+
+    checkGotoPolicy(FD);
+
+    return true;
+}
+
+bool TartarusASTVisitor::isMutexVarDecl(const clang::VarDecl *VD) const {
+    if (!VD) {
+        return false;
+    }
+    std::string ts = VD->getType().getAsString();
+    std::string cts = VD->getType().getCanonicalType().getAsString();
+    return ts.find("t_mutex_t") != std::string::npos ||
+           cts.find("t_mutex_s") != std::string::npos;
+}
+
+bool TartarusASTVisitor::VisitVarDecl(clang::VarDecl *VD) {
+    if (Cfg_.quarantine || !VD || VD->isImplicit() || !locInSlice(VD->getLocation(), true)) {
+        return true;
+    }
+
+    std::string vname = VD->getNameAsString();
+    if (startsWith(vname, "t_static_assert_") || startsWith(vname, "t_sa_")) {
+        return true;
+    }
+
+    unsigned depth = pointerDepth(VD->getType());
+    if (depth > 2) {
+        addDiag("T-L1-PTR-DEPTH", VD->getLocation(),
+                "Variable '" + vname + "' has pointer depth " +
+                    std::to_string(depth) + " (limit is 2).",
+                "Avoid pointer indirection deeper than 2 levels.");
+    }
+
+    if (VD->getType().getCanonicalType()->isFunctionPointerType() &&
+        !VD->getType().isConstQualified()) {
+        addDiag("T-L1-FNPTR-CONST", VD->getLocation(),
+                "Function pointer variable '" + vname + "' must be const-qualified.",
+                "Mark function pointer variables as const.");
+    }
+
+    std::string file = getFileForLoc(VD->getLocation());
+    if (endsWith(file, ".h") && VD->isFileVarDecl() &&
+        !VD->hasInit() && VD->getStorageClass() != clang::SC_Extern) {
+        addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                "Tentative definition '" + vname + "' in header file is forbidden.",
+                "Use 'extern' in the header and define the object in exactly one .c file.");
+    }
+    if (endsWith(file, ".c") && VD->isFileVarDecl() &&
+        VD->getStorageClass() == clang::SC_Extern) {
+        addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                "Explicit extern declaration '" + vname + "' inside .c file is forbidden.",
+                "Place shared extern declarations in the slice .h header.");
+    }
+
+    if ((VD->isFileVarDecl() || VD->isStaticLocal()) &&
+        VD->getStorageClass() != clang::SC_Extern &&
+        !VD->getType().isConstQualified()) {
+        if (Cfg_.mode == "pure") {
+            addDiag("T-L1-PURE-GLOBALS", VD->getLocation(),
+                    "Mutable global or static state '" + vname +
+                        "' is forbidden in pure concurrency mode.",
+                    "Pass explicit state structs by pointer or declare read-only data 'const'.");
+        } else if (Cfg_.mode == "concurrent" && !isMutexVarDecl(VD)) {
+            SharedVars_.insert(VD->getCanonicalDecl());
+        }
+    }
+
+    return true;
+}
+
+bool TartarusASTVisitor::VisitFieldDecl(clang::FieldDecl *FD) {
+    if (Cfg_.quarantine || !FD || FD->isImplicit() || !locInSlice(FD->getLocation(), true)) {
+        return true;
+    }
+    std::string fname = FD->getNameAsString();
+
+    if (FD->hasAttr<clang::PackedAttr>()) {
+        addDiag("T-L1-NO-BITFIELD-PACK", FD->getLocation(),
+                "Packed struct field '" + fname + "' is forbidden.",
+                "Remove packed attributes and use natural field ordering.");
+    }
+    if (FD->isBitField() && FD->getType()->isSignedIntegerType()) {
+        addDiag("T-L1-NO-BITFIELD-PACK", FD->getLocation(),
+                "Signed bit-field '" + fname + "' has implementation-defined representation.",
+                "Use unsigned fixed-width fields with explicit bit masks.");
+    }
+
+    unsigned depth = pointerDepth(FD->getType());
+    if (depth > 2) {
+        addDiag("T-L1-PTR-DEPTH", FD->getLocation(),
+                "Struct field '" + fname + "' has pointer depth " +
+                    std::to_string(depth) + " (limit is 2).",
+                "Avoid pointer indirection deeper than 2 levels.");
+    }
+    if (FD->getType().getCanonicalType()->isFunctionPointerType() &&
+        !FD->getType().isConstQualified()) {
+        addDiag("T-L1-FNPTR-CONST", FD->getLocation(),
+                "Function pointer field '" + fname + "' must be const-qualified.",
+                "Declare function pointer struct fields as const.");
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitRecordDecl(clang::RecordDecl *RD) {
+    if (Cfg_.quarantine || !RD || RD->isImplicit() || !locInSlice(RD->getLocation(), true)) {
+        return true;
+    }
+    if (RD->hasAttr<clang::PackedAttr>() || RD->hasAttr<clang::MaxFieldAlignmentAttr>()) {
+        addDiag("T-L1-NO-BITFIELD-PACK", RD->getLocation(),
+                "Packed struct/union '" + RD->getNameAsString() + "' is forbidden.",
+                "Remove __attribute__((packed)) / #pragma pack and serialize fields explicitly.");
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitTypedefDecl(clang::TypedefDecl *TD) {
+    if (Cfg_.quarantine || !TD || TD->isImplicit() || !locInSlice(TD->getLocation(), true)) {
+        return true;
+    }
+    unsigned depth = pointerDepth(TD->getUnderlyingType());
+    if (depth > 2) {
+        addDiag("T-L1-PTR-DEPTH", TD->getLocation(),
+                "Typedef '" + TD->getNameAsString() + "' creates pointer depth " +
+                    std::to_string(depth) + " (limit is 2).",
+                "Limit pointer typedef nesting to at most 2 levels.");
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
+    if (!CE || !locInSlice(CE->getBeginLoc(), false)) {
+        return true;
+    }
+    const clang::FunctionDecl *Callee = CE->getDirectCallee();
+    if (!Callee) {
+        return true;
+    }
+    std::string cname = Callee->getNameAsString();
+
+    if (!Cfg_.quarantine && (cname == "signal" || cname == "raise")) {
+        addDiag("T-L1-NO-SIGNAL", CE->getBeginLoc(),
+                "Signal handler function '" + cname + "' is forbidden.",
+                "Handle errors synchronously via explicit return values.");
+    }
+
+    if (isBannedLibcName(cname)) {
+        addDiag("T-L1-BANNED-LIBC", CE->getBeginLoc(),
+                "Unsafe or nondeterministic libc function '" + cname + "' is forbidden.",
+                "Use bounded, checked C89 alternatives with explicit error handling.");
+    }
+
+    if (Cfg_.quarantine) {
+        return true;
+    }
+
+    if (isMallocFamilyName(cname)) {
+        if (Cfg_.memory == "no_alloc") {
+            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
+                    "Dynamic allocation '" + cname + "' is forbidden in no_alloc mode.",
+                    "Pass caller-owned bounded buffers instead of heap allocation.");
+        } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
+            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
+                    "Direct libc heap call '" + cname + "' is forbidden in explicit_allocator mode.",
+                    "Route allocations through an injected caller allocator interface.");
+        }
+    }
+
+    if (!locInSlice(CE->getBeginLoc(), true)) {
+        return true;
+    }
+
+    if (cname == "memcmp") {
+        for (unsigned i = 0; i < 2 && i < CE->getNumArgs(); ++i) {
+            const clang::Expr *Arg = stripAllCasts(CE->getArg(i));
+            if (Arg) {
+                clang::QualType ArgT = Arg->getType().getCanonicalType();
+                if (ArgT->isPointerType() &&
+                    ArgT->getPointeeType()->isRecordType()) {
+                    addDiag("T-L1-NO-MEMCMP-STRUCT", CE->getArg(i)->getBeginLoc(),
+                            "Calling memcmp() on struct/union pointer ignores uninitialized padding bytes.",
+                            "Compare struct fields explicitly field-by-field.");
+                    break;
+                }
+            }
+        }
+    }
+
+    if (isCtypeFuncName(cname) && CE->getNumArgs() >= 1) {
+        const clang::Expr *Arg = stripExpr(CE->getArg(0));
+        if (Arg) {
+            clang::QualType ArgT = Arg->getType().getCanonicalType();
+            if (const auto *BT = ArgT->getAs<clang::BuiltinType>()) {
+                if (BT->getKind() == clang::BuiltinType::Char_S ||
+                    BT->getKind() == clang::BuiltinType::Char_U ||
+                    BT->getKind() == clang::BuiltinType::SChar) {
+                    addDiag("T-L1-CTYPE-CAST", CE->getArg(0)->getBeginLoc(),
+                            "Passing raw 'char' directly to <ctype.h> function '" + cname +
+                                "()' triggers undefined behavior for negative char values.",
+                            "Cast explicitly to (unsigned char) before calling " + cname + "().");
+                }
+            } else if (const auto *Cast = llvm::dyn_cast<clang::CStyleCastExpr>(Arg)) {
+                clang::QualType SubT = Cast->getSubExpr()->getType().getCanonicalType();
+                if (const auto *SBT = SubT->getAs<clang::BuiltinType>()) {
+                    if ((SBT->getKind() == clang::BuiltinType::Char_S ||
+                         SBT->getKind() == clang::BuiltinType::SChar) &&
+                        !ArgT->isUnsignedIntegerType()) {
+                        addDiag("T-L1-CTYPE-CAST", CE->getArg(0)->getBeginLoc(),
+                                "Casting signed char to non-unsigned type for <ctype.h> function '" + cname + "()' can pass negative values.",
+                                "Cast to (unsigned char) instead.");
+                    }
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
+    if (Cfg_.quarantine || !BO || !locInSlice(BO->getOperatorLoc(), true)) {
+        return true;
+    }
+    if (BO->getOpcode() == clang::BO_EQ || BO->getOpcode() == clang::BO_NE) {
+        if (BO->getLHS()->getType()->isFloatingType() ||
+            BO->getRHS()->getType()->isFloatingType()) {
+            addDiag("T-L1-FLOAT-EQ", BO->getOperatorLoc(),
+                    "Direct == / != comparison on floating-point values is forbidden.",
+                    "Compare absolute difference against an explicit epsilon tolerance.");
+        }
+    }
+    return true;
+}
+
+void TartarusASTVisitor::checkLoopBounds(const clang::Stmt *LoopStmt,
+                                         const clang::Expr *Cond,
+                                         const clang::Stmt *Inc,
+                                         const clang::Stmt *Body) {
+    if (Cfg_.quarantine || !locInSlice(LoopStmt->getBeginLoc(), true)) {
+        return;
+    }
+    if (!Cond) {
+        addDiag("T-L1-BOUNDED-LOOP", LoopStmt->getBeginLoc(),
+                "Unbounded loop with empty condition is forbidden.",
+                "Specify an explicit upper bound and statically progressing termination condition.");
+        return;
+    }
+
+    clang::Expr::EvalResult Eval;
+    if (Cond->EvaluateAsInt(Eval, Ctx_)) {
+        if (Eval.Val.getInt().getBoolValue()) {
+            addDiag("T-L1-BOUNDED-LOOP", LoopStmt->getBeginLoc(),
+                    "Infinite constant-true loop condition is forbidden.",
+                    "Replace with a statically bounded loop counter or remaining-capacity check.");
+        }
+        return;
+    }
+
+    std::set<const clang::VarDecl *> CondVars;
+    std::set<std::string> CondFields;
+    collectExprVars(Cond, CondVars, CondFields);
+
+    std::set<const clang::VarDecl *> ModVars;
+    std::set<std::string> ModFields;
+    collectModifiedVars(Inc, ModVars, ModFields);
+    collectModifiedVars(Body, ModVars, ModFields);
+
+    bool progresses = false;
+    for (const clang::VarDecl *V : CondVars) {
+        if (ModVars.count(V) > 0) {
+            progresses = true;
+            break;
+        }
+    }
+    if (!progresses) {
+        for (const std::string &F : CondFields) {
+            if (ModFields.count(F) > 0) {
+                progresses = true;
+                break;
+            }
+        }
+    }
+    if (!progresses && (!CondVars.empty() || !CondFields.empty())) {
+        addDiag("T-L1-BOUNDED-LOOP", LoopStmt->getBeginLoc(),
+                "Loop condition variables do not appear to make progress inside the loop.",
+                "Ensure at least one loop-bound variable/field tested in the condition is modified per iteration.");
+    }
+}
+
+bool TartarusASTVisitor::VisitForStmt(clang::ForStmt *FS) {
+    if (FS) {
+        checkLoopBounds(FS, FS->getCond(), FS->getInc(), FS->getBody());
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitWhileStmt(clang::WhileStmt *WS) {
+    if (WS) {
+        checkLoopBounds(WS, WS->getCond(), nullptr, WS->getBody());
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitDoStmt(clang::DoStmt *DS) {
+    if (DS) {
+        checkLoopBounds(DS, DS->getCond(), nullptr, DS->getBody());
+    }
+    return true;
+}
+
+std::string TartarusASTVisitor::exprToKey(const clang::Expr *E) const {
+    if (!E) {
+        return "";
+    }
+    E = stripAllCasts(E);
+    if (const auto *UO = llvm::dyn_cast<clang::UnaryOperator>(E)) {
+        if (UO->getOpcode() == clang::UO_AddrOf) {
+            E = stripAllCasts(UO->getSubExpr());
+        }
+    }
+    std::string buf;
+    llvm::raw_string_ostream os(buf);
+    clang::PrintingPolicy PP(Ctx_.getLangOpts());
+    E->printPretty(os, nullptr, PP);
+    return os.str();
+}
+
+void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *FD,
+                                                    const clang::Stmt *S,
+                                                    const std::vector<std::string> &HeldLocks) {
+    (void)FD;
+    if (!S || !HeldLocks.empty()) {
+        return;
+    }
+    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
+        if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
+            std::string cn = Callee->getNameAsString();
+            if (cn == "t_mutex_init" || cn == "t_mutex_destroy" ||
+                cn == "t_mutex_lock" || cn == "t_mutex_unlock") {
+                return;
+            }
+        }
+    }
+    if (const auto *DRE = llvm::dyn_cast<clang::DeclRefExpr>(S)) {
+        if (const auto *VD = llvm::dyn_cast<clang::VarDecl>(DRE->getDecl())) {
+            const clang::VarDecl *CanonVD = VD->getCanonicalDecl();
+            if (SharedVars_.count(CanonVD) > 0) {
+                addDiag("T-L1-CONCURRENT-LOCK", DRE->getBeginLoc(),
+                        "Shared state '" + VD->getNameAsString() +
+                            "' accessed without holding a t_mutex_lock().",
+                        "Acquire the protecting mutex via t_mutex_lock() before reading or writing shared state.");
+                return;
+            }
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        checkExprForUnlockedShared(FD, Child, HeldLocks);
+    }
+}
+
+void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
+                                      const clang::Stmt *S,
+                                      std::vector<std::string> &HeldLocks,
+                                      bool &AlwaysReturns) {
+    if (!S) {
+        AlwaysReturns = false;
+        return;
+    }
+
+    if (const auto *CS = llvm::dyn_cast<clang::CompoundStmt>(S)) {
+        AlwaysReturns = false;
+        for (const clang::Stmt *Sub : CS->body()) {
+            bool subRet = false;
+            walkLockStmt(FD, Sub, HeldLocks, subRet);
+            if (subRet) {
+                AlwaysReturns = true;
+                break;
+            }
+        }
+        return;
+    }
+
+    if (const auto *RS = llvm::dyn_cast<clang::ReturnStmt>(S)) {
+        checkExprForUnlockedShared(FD, RS->getRetValue(), HeldLocks);
+        if (!HeldLocks.empty()) {
+            addDiag("T-L1-CONCURRENT-LOCK", RS->getBeginLoc(),
+                    "Function '" + FD->getNameAsString() +
+                        "' returns while mutex '" + HeldLocks.back() + "' is still locked.",
+                    "Call t_mutex_unlock() on every exit path before returning.");
+        }
+        AlwaysReturns = true;
+        return;
+    }
+
+    if (const auto *IS = llvm::dyn_cast<clang::IfStmt>(S)) {
+        checkExprForUnlockedShared(FD, IS->getCond(), HeldLocks);
+        std::vector<std::string> thenLocks = HeldLocks;
+        std::vector<std::string> elseLocks = HeldLocks;
+        bool thenRet = false;
+        bool elseRet = false;
+        walkLockStmt(FD, IS->getThen(), thenLocks, thenRet);
+        if (IS->getElse()) {
+            walkLockStmt(FD, IS->getElse(), elseLocks, elseRet);
+        }
+        if (thenRet && !elseRet) {
+            HeldLocks = elseLocks;
+            AlwaysReturns = false;
+        } else if (!thenRet && elseRet) {
+            HeldLocks = thenLocks;
+            AlwaysReturns = false;
+        } else if (thenRet && elseRet) {
+            AlwaysReturns = true;
+        } else {
+            if (thenLocks != elseLocks) {
+                addDiag("T-L1-CONCURRENT-LOCK", IS->getBeginLoc(),
+                        "Imbalanced mutex lock state across if/else branches in '" +
+                            FD->getNameAsString() + "'.",
+                        "Ensure both branches leave the same locks held.");
+            }
+            HeldLocks = thenLocks;
+            AlwaysReturns = false;
+        }
+        return;
+    }
+
+    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
+        if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
+            std::string cn = Callee->getNameAsString();
+            if (cn == "t_mutex_lock" && CE->getNumArgs() >= 1) {
+                std::string key = exprToKey(CE->getArg(0));
+                if (std::find(HeldLocks.begin(), HeldLocks.end(), key) != HeldLocks.end()) {
+                    addDiag("T-L1-CONCURRENT-LOCK", CE->getBeginLoc(),
+                            "Self-deadlock: mutex '" + key + "' is already locked in this path.",
+                            "Do not re-acquire a mutex that is already held.");
+                } else {
+                    for (const std::string &prev : HeldLocks) {
+                        LockOrderEdges_[prev].insert(key);
+                    }
+                    HeldLocks.push_back(key);
+                }
+                AlwaysReturns = false;
+                return;
+            }
+            if (cn == "t_mutex_unlock" && CE->getNumArgs() >= 1) {
+                std::string key = exprToKey(CE->getArg(0));
+                auto it = std::find(HeldLocks.begin(), HeldLocks.end(), key);
+                if (it == HeldLocks.end()) {
+                    addDiag("T-L1-CONCURRENT-LOCK", CE->getBeginLoc(),
+                            "Unlocking mutex '" + key + "' without holding it first.",
+                            "Pair every t_mutex_unlock() with a prior t_mutex_lock().");
+                } else {
+                    HeldLocks.erase(it);
+                }
+                AlwaysReturns = false;
+                return;
+            }
+        }
+    }
+
+    // Walk nested statements/expressions for mutex calls and shared variable accesses
+    if (llvm::isa<clang::ForStmt>(S) || llvm::isa<clang::WhileStmt>(S) ||
+        llvm::isa<clang::DoStmt>(S)) {
+        std::vector<std::string> loopLocks = HeldLocks;
+        bool loopRet = false;
+        const clang::Stmt *body = nullptr;
+        if (const auto *FS = llvm::dyn_cast<clang::ForStmt>(S)) {
+            checkExprForUnlockedShared(FD, FS->getInit(), HeldLocks);
+            checkExprForUnlockedShared(FD, FS->getCond(), HeldLocks);
+            checkExprForUnlockedShared(FD, FS->getInc(), HeldLocks);
+            body = FS->getBody();
+        } else if (const auto *WS = llvm::dyn_cast<clang::WhileStmt>(S)) {
+            checkExprForUnlockedShared(FD, WS->getCond(), HeldLocks);
+            body = WS->getBody();
+        } else if (const auto *DS = llvm::dyn_cast<clang::DoStmt>(S)) {
+            body = DS->getBody();
+            checkExprForUnlockedShared(FD, DS->getCond(), HeldLocks);
+        }
+        if (body) {
+            walkLockStmt(FD, body, loopLocks, loopRet);
+            if (!loopRet && loopLocks != HeldLocks) {
+                addDiag("T-L1-CONCURRENT-LOCK", S->getBeginLoc(),
+                        "Loop body alters mutex lock state without restoring it at loop end.",
+                        "Lock and unlock consistently around or within each iteration.");
+            }
+        }
+        AlwaysReturns = false;
+        return;
+    }
+
+    checkExprForUnlockedShared(FD, S, HeldLocks);
+    AlwaysReturns = false;
+}
+
+void TartarusASTVisitor::checkLockDiscipline(const clang::FunctionDecl *FD) {
+    if (!FD || !FD->hasBody()) {
+        return;
+    }
+    std::vector<std::string> heldLocks;
+    bool alwaysReturns = false;
+    walkLockStmt(FD, FD->getBody(), heldLocks, alwaysReturns);
+    if (!alwaysReturns && !heldLocks.empty()) {
+        addDiag("T-L1-CONCURRENT-LOCK", FD->getBody()->getEndLoc(),
+                "Function '" + FD->getNameAsString() +
+                    "' finishes while mutex '" + heldLocks.back() + "' remains locked.",
+                "Ensure every lock acquired in a function is unlocked before exiting.");
+    }
+}
+
+void TartarusASTVisitor::finalizeTranslationUnit() {
+    // Run concurrent lock discipline after all file-scope and static-local SharedVars_ are collected.
+    if (Cfg_.mode == "concurrent") {
+        for (const clang::FunctionDecl *fn : SliceFuncs_) {
+            checkLockDiscipline(fn);
+        }
+    }
+
+    // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION
+    std::map<const clang::FunctionDecl *, int> indexMap;
+    std::map<const clang::FunctionDecl *, int> lowLink;
+    std::set<const clang::FunctionDecl *> onStack;
+    std::vector<const clang::FunctionDecl *> stack;
+    int nextIndex = 0;
+
+    std::function<void(const clang::FunctionDecl *)> strongconnect =
+        [&](const clang::FunctionDecl *v) {
+            indexMap[v] = nextIndex;
+            lowLink[v] = nextIndex;
+            ++nextIndex;
+            stack.push_back(v);
+            onStack.insert(v);
+
+            auto it = CallGraph_.find(v);
+            if (it != CallGraph_.end()) {
+                for (const clang::FunctionDecl *w : it->second) {
+                    if (indexMap.find(w) == indexMap.end()) {
+                        strongconnect(w);
+                        lowLink[v] = std::min(lowLink[v], lowLink[w]);
+                    } else if (onStack.count(w) > 0) {
+                        lowLink[v] = std::min(lowLink[v], indexMap[w]);
+                    }
+                }
+            }
+
+            if (lowLink[v] == indexMap[v]) {
+                std::vector<const clang::FunctionDecl *> scc;
+                while (true) {
+                    const clang::FunctionDecl *w = stack.back();
+                    stack.pop_back();
+                    onStack.erase(w);
+                    scc.push_back(w);
+                    if (w == v) {
+                        break;
+                    }
+                }
+                bool hasCycle = scc.size() > 1;
+                if (!hasCycle && scc.size() == 1) {
+                    auto edgeIt = CallGraph_.find(v);
+                    if (edgeIt != CallGraph_.end() && edgeIt->second.count(v) > 0) {
+                        hasCycle = true;
+                    }
+                }
+                if (hasCycle) {
+                    for (const clang::FunctionDecl *fn : scc) {
+                        if (locInSlice(fn->getLocation(), true)) {
+                            addDiag("T-L1-NO-RECURSION", fn->getLocation(),
+                                    "Recursion detected involving function '" +
+                                        fn->getNameAsString() + "'.",
+                                    "Rewrite recursive calls as an explicit bounded iterative loop.");
+                        }
+                    }
+                }
+            }
+        };
+
+    for (const clang::FunctionDecl *fn : SliceFuncs_) {
+        if (indexMap.find(fn) == indexMap.end()) {
+            strongconnect(fn);
+        }
+    }
+
+    // 2. Lock-order cycle detection for T-L1-CONCURRENT-LOCK
+    if (Cfg_.mode == "concurrent" && !LockOrderEdges_.empty()) {
+        std::map<std::string, int> state; // 0=unvisited, 1=visiting, 2=done
+        std::function<bool(const std::string &)> hasLockCycle =
+            [&](const std::string &u) -> bool {
+                state[u] = 1;
+                auto it = LockOrderEdges_.find(u);
+                if (it != LockOrderEdges_.end()) {
+                    for (const std::string &v : it->second) {
+                        if (state[v] == 1) {
+                            return true;
+                        }
+                        if (state[v] == 0 && hasLockCycle(v)) {
+                            return true;
+                        }
+                    }
+                }
+                state[u] = 2;
+                return false;
+            };
+        for (const auto &kv : LockOrderEdges_) {
+            if (state[kv.first] == 0 && hasLockCycle(kv.first)) {
+                LintDiagnostic d;
+                d.rule_id = "T-L1-CONCURRENT-LOCK";
+                d.severity = "error";
+                d.file = Cfg_.slice_dir;
+                d.line = 1;
+                d.column = 1;
+                d.message = "Inconsistent multi-lock acquisition order detected (lock order inversion around '" +
+                            kv.first + "').";
+                d.hint = "Establish a strict global rank order for acquiring multiple mutexes.";
+                Diags_.push_back(d);
+                break;
+            }
+        }
+    }
+}
+
+} // namespace tartarus

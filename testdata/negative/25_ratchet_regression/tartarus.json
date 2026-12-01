@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "ratchet_regression",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Brownfield ratchet lifecycle fixture with L1 style debt only",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ratch.h",
+  "sources": ["ratch.c"],
+  "tests": ["test_ratch.c"],
+  "unverified_boundary": "Caller bounds x <= 1000",
+  "max_retries": 10,
+  "max_amendments": 3
+}

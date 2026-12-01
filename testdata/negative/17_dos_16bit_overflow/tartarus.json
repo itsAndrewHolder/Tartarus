@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "dos_16bit_overflow",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture proving L2-dos + L4-diff-exec catch 16-bit unsigned int wraparound ignored by 32/64-bit hosts",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "dos16.h",
+  "sources": ["dos16.c"],
+  "tests": ["test_dos16.c"],
+  "unverified_boundary": "Caller supplies bounded input <= 200",
+  "max_retries": 10,
+  "max_amendments": 3
+}

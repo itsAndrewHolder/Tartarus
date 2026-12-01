@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "uwrap",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 11_unsigned_wrap",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "uwrap.h",
+  "sources": [
+    "uwrap.c"
+  ],
+  "tests": [
+    "test_uwrap.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

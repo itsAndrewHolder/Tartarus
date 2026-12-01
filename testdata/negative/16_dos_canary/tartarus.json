@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "canary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Test fixture 16_dos_canary",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "canary.h",
+  "sources": [
+    "canary.c"
+  ],
+  "tests": [
+    "test_canary.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

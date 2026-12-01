@@ -1,0 +1,229 @@
+#include "checks_ast.h"
+#include "checks_pp.h"
+#include "json_out.h"
+#include "t_cscan.h"
+
+#include "clang/AST/ASTConsumer.h"
+#include "clang/Frontend/CompilerInstance.h"
+#include "clang/Frontend/FrontendAction.h"
+#include "clang/Tooling/CommonOptionsParser.h"
+#include "clang/Tooling/Tooling.h"
+#include "llvm/Support/CommandLine.h"
+
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+llvm::cl::OptionCategory TartarusLintCat("tartarus-lint options");
+
+llvm::cl::opt<std::string> OptMode(
+    "mode",
+    llvm::cl::desc("Concurrency mode: pure or concurrent"),
+    llvm::cl::init("pure"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<std::string> OptEnv(
+    "env",
+    llvm::cl::desc("Environment: freestanding or hosted"),
+    llvm::cl::init("freestanding"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<std::string> OptMemory(
+    "memory",
+    llvm::cl::desc("Memory policy: no_alloc or explicit_allocator"),
+    llvm::cl::init("no_alloc"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<std::string> OptSliceDir(
+    "slice-dir",
+    llvm::cl::desc("Root directory of the slice being verified"),
+    llvm::cl::init("."),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptTestFiles(
+    "test-file",
+    llvm::cl::desc("Test file relative path or basename (exempt from production density/pure checks)"),
+    llvm::cl::ZeroOrMore,
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<bool> OptQuarantine(
+    "quarantine",
+    llvm::cl::desc("Run mechanically verified foreign_quarantine thin-shell checks"),
+    llvm::cl::init(false),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<unsigned> OptMaxShellLOC(
+    "max-shell-loc",
+    llvm::cl::desc("Maximum logical LOC across quarantine source files"),
+    llvm::cl::init(150),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<unsigned> OptMaxFuncLines(
+    "max-func-lines",
+    llvm::cl::desc("Maximum logical lines per function in quarantine thin shells"),
+    llvm::cl::init(40),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<unsigned> OptMaxComplexity(
+    "max-complexity",
+    llvm::cl::desc("Maximum cyclomatic complexity per function in quarantine thin shells"),
+    llvm::cl::init(8),
+    llvm::cl::cat(TartarusLintCat));
+
+class TartarusASTConsumer : public clang::ASTConsumer {
+public:
+    TartarusASTConsumer(clang::ASTContext &Ctx,
+                        const tartarus::LintConfig &Cfg,
+                        std::vector<tartarus::LintDiagnostic> &Diags)
+        : Visitor_(Ctx, Cfg, Diags) {}
+
+    void HandleTranslationUnit(clang::ASTContext &Ctx) override {
+        Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
+        Visitor_.finalizeTranslationUnit();
+    }
+
+private:
+    tartarus::TartarusASTVisitor Visitor_;
+};
+
+class TartarusLintAction : public clang::ASTFrontendAction {
+public:
+    TartarusLintAction(const tartarus::LintConfig &Cfg,
+                       std::vector<tartarus::LintDiagnostic> &Diags)
+        : Cfg_(Cfg), Diags_(Diags) {}
+
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
+        clang::CompilerInstance &CI, llvm::StringRef InFile) override {
+        (void)InFile;
+        CI.getPreprocessor().addPPCallbacks(
+            std::make_unique<tartarus::TartarusPPCallbacks>(
+                CI.getPreprocessor(), Cfg_, Diags_));
+        return std::make_unique<TartarusASTConsumer>(
+            CI.getASTContext(), Cfg_, Diags_);
+    }
+
+private:
+    const tartarus::LintConfig &Cfg_;
+    std::vector<tartarus::LintDiagnostic> &Diags_;
+};
+
+class TartarusActionFactory : public clang::tooling::FrontendActionFactory {
+public:
+    TartarusActionFactory(const tartarus::LintConfig &Cfg,
+                          std::vector<tartarus::LintDiagnostic> &Diags)
+        : Cfg_(Cfg), Diags_(Diags) {}
+
+    std::unique_ptr<clang::FrontendAction> create() override {
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_);
+    }
+
+private:
+    const tartarus::LintConfig &Cfg_;
+    std::vector<tartarus::LintDiagnostic> &Diags_;
+};
+
+} // namespace
+
+int main(int argc, const char **argv) {
+    auto ExpectedParser = clang::tooling::CommonOptionsParser::create(
+        argc, argv, TartarusLintCat);
+    if (!ExpectedParser) {
+        llvm::errs() << ExpectedParser.takeError();
+        return 2;
+    }
+    clang::tooling::CommonOptionsParser &OptionsParser = ExpectedParser.get();
+
+    tartarus::LintConfig cfg;
+    cfg.mode = OptMode;
+    cfg.env = OptEnv;
+    cfg.memory = OptMemory;
+    cfg.slice_dir = OptSliceDir;
+    cfg.quarantine = OptQuarantine;
+    cfg.max_shell_loc = OptMaxShellLOC;
+    cfg.max_func_lines = OptMaxFuncLines;
+    cfg.max_complexity = OptMaxComplexity;
+    for (const std::string &tf : OptTestFiles) {
+        cfg.test_files.push_back(tf);
+    }
+
+    std::vector<tartarus::LintDiagnostic> diags;
+    if (cfg.quarantine) {
+        auto endsWithCI = [](const std::string &s, const std::string &sfx) -> bool {
+            return s.size() >= sfx.size() &&
+                   s.compare(s.size() - sfx.size(), sfx.size(), sfx) == 0;
+        };
+        bool anyForeignDep = false;
+        t_u32 totalLOC = 0;
+        std::string firstNonTestFile;
+
+        for (const std::string &srcPath : OptionsParser.getSourcePathList()) {
+            if (tartarus::isTestFile(srcPath, cfg)) {
+                continue;
+            }
+            if (firstNonTestFile.empty()) {
+                firstNonTestFile = tartarus::makeRelativeFile(srcPath, cfg);
+            }
+            std::ifstream ifs(srcPath, std::ios::binary);
+            if (!ifs.is_open()) {
+                continue;
+            }
+            std::ostringstream ss;
+            ss << ifs.rdbuf();
+            std::string raw = ss.str();
+            t_bool isCpp = (endsWithCI(srcPath, ".cpp") ||
+                            endsWithCI(srcPath, ".cc") ||
+                            endsWithCI(srcPath, ".cxx"))
+                               ? T_TRUE
+                               : T_FALSE;
+            t_cscan_result_t res;
+            if (t_cscan_buffer(reinterpret_cast<const t_u8 *>(raw.data()),
+                               raw.size(), isCpp, &res) == T_TRUE) {
+                totalLOC += res.logical_lines;
+                if (res.has_foreign_dep == T_TRUE) {
+                    anyForeignDep = true;
+                }
+            }
+        }
+        if (!anyForeignDep) {
+            tartarus::LintDiagnostic d;
+            d.rule_id = "T-L1-QUARANTINE-UNJUSTIFIED";
+            d.severity = "error";
+            d.file = firstNonTestFile;
+            d.line = 1;
+            d.column = 1;
+            d.message = "foreign_quarantine slice has no statically detected non-C89, OS, GNU, or C++ dependency.";
+            d.hint = "Move pure portable C89 code to triage='tartarus_core' or 'extract_core'; quarantine is only for genuine foreign boundaries.";
+            diags.push_back(d);
+        }
+        if (totalLOC > cfg.max_shell_loc) {
+            tartarus::LintDiagnostic d;
+            d.rule_id = "T-L1-QUARANTINE-LOC";
+            d.severity = "error";
+            d.file = firstNonTestFile;
+            d.line = 1;
+            d.column = 1;
+            d.message = "Quarantine thin shell has " + std::to_string(totalLOC) +
+                        " logical lines (cap is " + std::to_string(cfg.max_shell_loc) + ").";
+            d.hint = "Extract pure logic into a Tartarus-verified C89 core slice and keep only minimal foreign adapter glue in quarantine.";
+            diags.push_back(d);
+        }
+    }
+
+    clang::tooling::ClangTool Tool(
+        OptionsParser.getCompilations(),
+        OptionsParser.getSourcePathList());
+
+    // Suppress Clang's stderr diagnostics during AST linting so stdout remains clean JSON
+    // (Clang compilation errors are reported separately by the L1-clang gate).
+    TartarusActionFactory Factory(cfg, diags);
+    Tool.run(&Factory);
+
+    tartarus::dedupeAndSortDiagnostics(diags);
+    std::cout << tartarus::serializeDiagnosticsJSON(diags);
+    return diags.empty() ? 0 : 1;
+}

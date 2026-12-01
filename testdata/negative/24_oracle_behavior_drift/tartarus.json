@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "oracle_behavior_drift",
+  "mode": "brownfield",
+  "triage": "extract_core",
+  "purpose": "Brownfield fixture where C89 rewrite silently diverges from locked legacy_oracle T_DIFF trace",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "legacy_oracle": {
+    "dialect": "c99",
+    "sources": ["legacy/calc_old.c"]
+  },
+  "header": "calc.h",
+  "sources": ["calc.c"],
+  "tests": ["test_calc.c"],
+  "unverified_boundary": "Caller supplies input <= 1000",
+  "max_retries": 10,
+  "max_amendments": 3
+}

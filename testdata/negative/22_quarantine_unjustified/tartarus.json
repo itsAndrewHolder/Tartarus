@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "quarantine_unjustified",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "purpose": "Adversarial fixture attempting to bypass strict gates by misclassifying pure C89 as foreign_quarantine",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "foreign_dialect": "gnu11",
+  "header": "qunj.h",
+  "sources": ["qunj.c"],
+  "tests": ["test_qunj.c"],
+  "unverified_boundary": "Invalid claim of foreign dependency",
+  "max_retries": 10,
+  "max_amendments": 3
+}

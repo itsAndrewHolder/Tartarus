@@ -1,0 +1,41 @@
+#include "t_cscan.h"
+
+int main(void)
+{
+    t_u8 buf[3];
+    t_cscan_result_t res;
+    t_bool is_cpp;
+    t_bool ok;
+    t_u32 flags;
+    t_u32 lines;
+    t_u32 finc;
+    t_u32 tier;
+
+    /* Proof 1: arbitrary 3-byte source stream scans safely without OOB, UB, or hang. */
+    buf[0] = t_nondet_u8();
+    buf[1] = t_nondet_u8();
+    buf[2] = t_nondet_u8();
+    is_cpp = ((t_nondet_u8() & 1U) != 0U) ? T_TRUE : T_FALSE;
+    ok = t_cscan_buffer(buf, 3U, is_cpp, &res);
+    T_ASSERT(ok == T_TRUE);
+    T_ASSERT(res.tier <= T_TIER_2_QUARANTINE);
+    T_ASSERT(res.logical_lines <= 3UL);
+    if (is_cpp == T_TRUE) {
+        T_ASSERT(res.tier == T_TIER_2_QUARANTINE);
+        T_ASSERT(res.has_foreign_dep == T_TRUE);
+    }
+
+    /* Proof 2: symbolic lattice invariants for t_cscan_classify_flags. */
+    flags = t_nondet_u32();
+    lines = t_nondet_u32();
+    finc = t_nondet_u32();
+    tier = t_cscan_classify_flags(flags, lines, finc, is_cpp);
+    T_ASSERT(tier <= T_TIER_2_QUARANTINE);
+    if ((flags == 0UL) && (finc == 0UL) && (is_cpp == T_FALSE)) {
+        T_ASSERT(tier == T_TIER_0_CORE);
+    }
+    if ((flags & T_FEAT_MASK_CPP) != 0UL) {
+        T_ASSERT(tier == T_TIER_2_QUARANTINE);
+    }
+    return 0;
+}

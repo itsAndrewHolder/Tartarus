@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "drift",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 02_contract_drift",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "drift.h",
+  "sources": [
+    "drift.c"
+  ],
+  "tests": [
+    "test_drift.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

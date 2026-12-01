@@ -1,0 +1,328 @@
+package diag
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const (
+	StatusPass             = "pass"
+	StatusFail             = "fail"
+	StatusSkipped          = "skipped"
+	StatusAbortAndEscalate = "abort_and_escalate"
+
+	PhaseContract = "contract"
+	PhaseVerify   = "verify"
+	PhaseDoctor   = "doctor"
+	PhaseTriage   = "triage"
+	PhaseRatchet  = "ratchet"
+)
+
+// RatchetSummary describes shrink-only brownfield L1 baseline evaluation results.
+type RatchetSummary struct {
+	BaselineBefore int  `json:"baseline_before"`
+	BaselineAfter  int  `json:"baseline_after"`
+	ShrunkBy       int  `json:"shrunk_by"`
+	Suppressed     int  `json:"suppressed,omitempty"`
+	DebtCleared    bool `json:"debt_cleared"`
+}
+
+// Diagnostic represents a single normalized Tartarus finding across any gate.
+type Diagnostic struct {
+	Gate     string `json:"gate"`
+	Tool     string `json:"tool"`
+	RuleID   string `json:"rule_id"`
+	Severity string `json:"severity"`
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Column   int    `json:"column,omitempty"`
+	Message  string `json:"message"`
+	Hint     string `json:"hint,omitempty"`
+}
+
+// GateResult captures the outcome and timing of one mechanical verification gate.
+type GateResult struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	DurationMs int64  `json:"duration_ms"`
+	Summary    string `json:"summary,omitempty"`
+}
+
+// Report is the unified machine- and human-readable output emitted by tartarus.
+type Report struct {
+	Status          string          `json:"status"`
+	Phase           string          `json:"phase"`
+	Slice           string          `json:"slice,omitempty"`
+	Attempt         int             `json:"attempt,omitempty"`
+	MaxRetries      int             `json:"max_retries,omitempty"`
+	Amendments      int             `json:"amendments,omitempty"`
+	MaxAmendments   int             `json:"max_amendments,omitempty"`
+	OracleDiffLines []string        `json:"oracle_diff_lines,omitempty"`
+	Ratchet         *RatchetSummary `json:"ratchet,omitempty"`
+	Gates           []GateResult    `json:"gates"`
+	Diagnostics     []Diagnostic    `json:"diagnostics"`
+}
+
+// SortAndDedupe ensures deterministic ordering and removes identical findings.
+func (r *Report) SortAndDedupe() {
+	sort.Slice(r.Gates, func(i, j int) bool {
+		return r.Gates[i].Name < r.Gates[j].Name
+	})
+
+	sort.Slice(r.Diagnostics, func(i, j int) bool {
+		a, b := r.Diagnostics[i], r.Diagnostics[j]
+		if a.Gate != b.Gate {
+			return a.Gate < b.Gate
+		}
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column < b.Column
+		}
+		if a.RuleID != b.RuleID {
+			return a.RuleID < b.RuleID
+		}
+		return a.Message < b.Message
+	})
+
+	seen := make(map[string]struct{}, len(r.Diagnostics))
+	out := make([]Diagnostic, 0, len(r.Diagnostics))
+	for _, d := range r.Diagnostics {
+		key := fmt.Sprintf("%s|%s|%d|%d|%s|%s", d.Gate, d.File, d.Line, d.Column, d.RuleID, d.Message)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, d)
+	}
+	r.Diagnostics = out
+}
+
+// FormatHuman renders a concise terminal summary of the verification report.
+func (r *Report) FormatHuman() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Tartarus [%s] status=%s", r.Phase, strings.ToUpper(r.Status))
+	if r.Slice != "" {
+		fmt.Fprintf(&b, " slice=%s", r.Slice)
+	}
+	if r.MaxRetries > 0 {
+		fmt.Fprintf(&b, " attempt=%d/%d amendments=%d/%d", r.Attempt, r.MaxRetries, r.Amendments, r.MaxAmendments)
+	}
+	b.WriteByte('\n')
+	if r.Ratchet != nil {
+		fmt.Fprintf(&b, "  Ratchet: debt %d -> %d (shrunk_by=%d, suppressed=%d, cleared=%v)\n",
+			r.Ratchet.BaselineBefore, r.Ratchet.BaselineAfter,
+			r.Ratchet.ShrunkBy, r.Ratchet.Suppressed, r.Ratchet.DebtCleared)
+	}
+
+	for _, g := range r.Gates {
+		fmt.Fprintf(&b, "  - %-20s %-7s (%dms)", g.Name, g.Status, g.DurationMs)
+		if g.Summary != "" {
+			fmt.Fprintf(&b, "  %s", g.Summary)
+		}
+		b.WriteByte('\n')
+	}
+
+	if len(r.Diagnostics) > 0 {
+		b.WriteString("\nDiagnostics:\n")
+		for _, d := range r.Diagnostics {
+			loc := d.File
+			if loc != "" && d.Line > 0 {
+				loc = fmt.Sprintf("%s:%d", d.File, d.Line)
+				if d.Column > 0 {
+					loc = fmt.Sprintf("%s:%d", loc, d.Column)
+				}
+			}
+			if loc != "" {
+				fmt.Fprintf(&b, "  [%s] %s (%s) %s: %s\n", d.Gate, d.RuleID, d.Severity, loc, d.Message)
+			} else {
+				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, d.Message)
+			}
+			if d.Hint != "" {
+				fmt.Fprintf(&b, "      hint: %s\n", d.Hint)
+			}
+		}
+	}
+	return b.String()
+}
+
+var compilerDiagRe = regexp.MustCompile(`^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*(.+)$`)
+var tidyCheckRe = regexp.MustCompile(`\[([a-zA-Z0-9_.,-]+)\]\s*$`)
+
+// CleanSlicePath strips container prefixes so paths remain slice-relative.
+func CleanSlicePath(raw string) string {
+	p := strings.TrimSpace(raw)
+	p = strings.TrimPrefix(p, "/workspace/src/")
+	p = strings.TrimPrefix(p, "./")
+	return p
+}
+
+// ParseCompilerDiagnostics parses GCC, Clang, or Clang-Tidy stderr/stdout output.
+func ParseCompilerDiagnostics(gate, tool, output string) []Diagnostic {
+	var diags []Diagnostic
+	lines := strings.Split(output, "\n")
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		m := compilerDiagRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		sev := m[4]
+		if sev == "fatal error" {
+			sev = "error"
+		}
+		ln, _ := strconv.Atoi(m[2])
+		col := 0
+		if m[3] != "" {
+			col, _ = strconv.Atoi(m[3])
+		}
+		msg := strings.TrimSpace(m[5])
+		ruleID := fmt.Sprintf("T-%s", strings.ToUpper(tool))
+		if cm := tidyCheckRe.FindStringSubmatch(msg); cm != nil {
+			tag := strings.TrimSpace(cm[1])
+			tag = strings.TrimSuffix(tag, ",-warnings-as-errors")
+			if tag != "" {
+				ruleID = fmt.Sprintf("T-%s-%s", strings.ToUpper(tool), tag)
+			}
+		}
+		diags = append(diags, Diagnostic{
+			Gate:     gate,
+			Tool:     tool,
+			RuleID:   ruleID,
+			Severity: sev,
+			File:     CleanSlicePath(m[1]),
+			Line:     ln,
+			Column:   col,
+			Message:  msg,
+		})
+	}
+	return diags
+}
+
+// ParseTartarusLintJSON parses the JSON array emitted by tartarus-lint.
+func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return nil, nil
+	}
+	type lintItem struct {
+		RuleID   string `json:"rule_id"`
+		Severity string `json:"severity"`
+		File     string `json:"file"`
+		Line     int    `json:"line"`
+		Column   int    `json:"column"`
+		Message  string `json:"message"`
+		Hint     string `json:"hint"`
+	}
+	var items []lintItem
+	if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+		return nil, fmt.Errorf("parse tartarus-lint json: %w", err)
+	}
+	diags := make([]Diagnostic, 0, len(items))
+	for _, it := range items {
+		sev := it.Severity
+		if sev == "" {
+			sev = "error"
+		}
+		diags = append(diags, Diagnostic{
+			Gate:     gate,
+			Tool:     "tartarus-lint",
+			RuleID:   it.RuleID,
+			Severity: sev,
+			File:     CleanSlicePath(it.File),
+			Line:     it.Line,
+			Column:   it.Column,
+			Message:  it.Message,
+			Hint:     it.Hint,
+		})
+	}
+	return diags, nil
+}
+
+type cppcheckResults struct {
+	XMLName xml.Name        `xml:"results"`
+	Errors  []cppcheckError `xml:"errors>error"`
+}
+
+type cppcheckError struct {
+	ID        string             `xml:"id,attr"`
+	Severity  string             `xml:"severity,attr"`
+	Msg       string             `xml:"msg,attr"`
+	Verbose   string             `xml:"verbose,attr"`
+	Locations []cppcheckLocation `xml:"location"`
+}
+
+type cppcheckLocation struct {
+	File   string `xml:"file,attr"`
+	Line   int    `xml:"line,attr"`
+	Column int    `xml:"column,attr"`
+}
+
+// ParseCppcheckXML parses Cppcheck XML v2 output and maps MISRA IDs to original Tartarus IDs.
+func ParseCppcheckXML(gate, xmlData string) ([]Diagnostic, error) {
+	start := strings.Index(xmlData, "<results")
+	if start < 0 {
+		return nil, nil
+	}
+	var parsed cppcheckResults
+	if err := xml.Unmarshal([]byte(xmlData[start:]), &parsed); err != nil {
+		return nil, fmt.Errorf("parse cppcheck xml: %w", err)
+	}
+
+	var diags []Diagnostic
+	for _, e := range parsed.Errors {
+		// Suppress informational setup/system-include notices and intentionally overridden rules.
+		if e.ID == "missingIncludeSystem" || e.ID == "misra-config" ||
+			e.ID == "unmatchedSuppression" || e.ID == "toomanyconfigs" ||
+			e.ID == "checkersReport" || e.ID == "normalCheckLevelMaxBranches" {
+			continue
+		}
+		if IsSuppressedMisraID(e.ID) {
+			continue
+		}
+
+		// Ignore findings originating outside the slice headers/sources (e.g., runtime shim).
+		file := ""
+		line := 0
+		col := 0
+		if len(e.Locations) > 0 {
+			rawFile := e.Locations[0].File
+			if strings.HasPrefix(rawFile, "/opt/tartarus/include/") {
+				continue
+			}
+			file = CleanSlicePath(rawFile)
+			line = e.Locations[0].Line
+			col = e.Locations[0].Column
+		}
+
+		ruleID, msg, hint := TranslateCppcheckID(e.ID, e.Msg)
+		sev := "error"
+		if e.Severity == "information" {
+			continue
+		}
+		diags = append(diags, Diagnostic{
+			Gate:     gate,
+			Tool:     "cppcheck",
+			RuleID:   ruleID,
+			Severity: sev,
+			File:     file,
+			Line:     line,
+			Column:   col,
+			Message:  msg,
+			Hint:     hint,
+		})
+	}
+	return diags, nil
+}

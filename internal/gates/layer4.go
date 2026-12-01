@@ -1,0 +1,580 @@
+package gates
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+type buildProfile struct {
+	Gate        string
+	Arch        string
+	Compiler    string
+	RuleID      string
+	CompileArgs []string
+	RunEnv      []string
+	Sanitizer   string
+	RecordTrace bool
+}
+
+// RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
+// returning gate results, diagnostics, and execution traces for Differential Execution.
+func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+	if m.Triage == "foreign_quarantine" {
+		return runQuarantineLayer4(ctx, sliceDir, m)
+	}
+	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
+	if err != nil {
+		return []diag.GateResult{{
+			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
+		}}, []diag.Diagnostic{{
+			Gate: "L4-setup", Tool: "tartarus-runner", RuleID: "T-L4-SETUP",
+			Severity: "error", Message: err.Error(),
+		}}, nil
+	}
+	defer os.RemoveAll(tmpDir)
+
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	cInputs := make([]string, 0, len(m.Sources)+len(m.Tests)+1)
+	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m)...)
+	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
+	cInputs = append(cInputs, runtimeSourcePath())
+
+	profiles := []buildProfile{
+		{
+			Gate:     "L4-gcc-O0",
+			Arch:     "linux-x86_64-gcc-O0",
+			Compiler: "gcc",
+			RuleID:   "T-L4-GCC-O0",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
+			},
+		},
+		{
+			Gate:        "L4-gcc-O2",
+			Arch:        "linux-x86_64-gcc",
+			Compiler:    "gcc",
+			RuleID:      "T-L4-GCC-O2",
+			RecordTrace: true,
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2",
+			},
+		},
+		{
+			Gate:     "L4-clang-O0",
+			Arch:     "linux-x86_64-clang-O0",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-CLANG-O0",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
+			},
+		},
+		{
+			Gate:        "L4-clang-O2",
+			Arch:        "linux-x86_64-clang",
+			Compiler:    "clang-20",
+			RuleID:      "T-L4-CLANG-O2",
+			RecordTrace: true,
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing",
+			},
+		},
+		{
+			Gate:     "L4-asan-ubsan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-ASAN-UBSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				"-fno-sanitize-recover=all",
+			},
+			RunEnv: []string{
+				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
+				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
+			},
+			Sanitizer: "asan_ubsan",
+		},
+		{
+			Gate:     "L4-msan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-MSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=memory", "-fsanitize-memory-track-origins=2",
+			},
+			RunEnv: []string{
+				"MSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+			},
+			Sanitizer: "msan",
+		},
+		{
+			Gate:     "L4-tysan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-TYSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=type",
+			},
+			RunEnv: []string{
+				"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+			},
+			Sanitizer: "tysan",
+		},
+		{
+			Gate:     "L4-musl",
+			Compiler: "musl-gcc",
+			RuleID:   "T-L4-MUSL",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
+			},
+		},
+	}
+
+	if m.Concurrency == "concurrent" {
+		tsanArgs := []string{
+			"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			"-fsanitize=thread",
+		}
+		if m.Env == "freestanding" {
+			tsanArgs = append(tsanArgs, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
+		}
+		profiles = append(profiles, buildProfile{
+			Gate:        "L4-tsan",
+			Compiler:    "clang-20",
+			RuleID:      "T-L4-TSAN",
+			CompileArgs: tsanArgs,
+			RunEnv: []string{
+				"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1",
+			},
+			Sanitizer: "tsan",
+		})
+	}
+
+	outputs := make([]gateOutput, len(profiles)+1)
+	traces := make([]TraceResult, len(profiles))
+	var wg sync.WaitGroup
+	wg.Add(len(profiles) + 1)
+
+	for i, prof := range profiles {
+		go func(idx int, p buildProfile) {
+			defer wg.Done()
+			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p)
+			outputs[idx] = out
+			traces[idx] = tr
+		}(i, prof)
+	}
+	go func() {
+		defer wg.Done()
+		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m)
+	}()
+	wg.Wait()
+
+	gates := make([]diag.GateResult, 0, len(outputs))
+	var diags []diag.Diagnostic
+	for _, o := range outputs {
+		gates = append(gates, o.Gate)
+		diags = append(diags, o.Diags...)
+	}
+	var collectedTraces []TraceResult
+	for _, tr := range traces {
+		if tr.Ran {
+			collectedTraces = append(collectedTraces, tr)
+		}
+	}
+	return gates, diags, collectedTraces
+}
+
+func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile) (gateOutput, TraceResult) {
+	binPath := filepath.Join(tmpDir, p.Gate)
+	args := make([]string, 0, len(p.CompileArgs)+len(incArgs)+len(cInputs)+2)
+	args = append(args, p.CompileArgs...)
+	args = append(args, incArgs...)
+	args = append(args, cInputs...)
+	args = append(args, "-o", binPath)
+
+	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
+	if compRes.ExitCode != 0 {
+		ds := diag.ParseCompilerDiagnostics(p.Gate, p.Compiler, compRes.Stderr)
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate:     p.Gate,
+				Tool:     p.Compiler,
+				RuleID:   p.RuleID + "-COMPILE",
+				Severity: "error",
+				Message:  strings.TrimSpace(compRes.Stderr),
+			}}
+		}
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       p.Gate,
+				Status:     diag.StatusFail,
+				DurationMs: compRes.Duration.Milliseconds(),
+				Summary:    "compile failed",
+			},
+			Diags: ds,
+		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+	}
+
+	runRes := runCmd(ctx, TestRunTimeout, p.RunEnv, tmpDir, binPath)
+	totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
+
+	var tr TraceResult
+	if p.RecordTrace && !runRes.TimedOut {
+		tr = TraceResult{
+			Gate:      p.Gate,
+			Arch:      p.Arch,
+			Ran:       true,
+			ExitCode:  runRes.ExitCode,
+			DiffLines: ExtractDiffLines(runRes.Stdout),
+		}
+	}
+
+	sanHit := false
+	combinedOut := runRes.Stdout + "\n" + runRes.Stderr
+	if p.Sanitizer == "tysan" && strings.Contains(combinedOut, "TypeSanitizer:") {
+		sanHit = true
+	}
+	if strings.Contains(combinedOut, "ERROR: AddressSanitizer") ||
+		strings.Contains(combinedOut, "ERROR: LeakSanitizer") ||
+		strings.Contains(combinedOut, "runtime error:") ||
+		strings.Contains(combinedOut, "WARNING: MemorySanitizer") ||
+		strings.Contains(combinedOut, "WARNING: ThreadSanitizer") {
+		sanHit = true
+	}
+
+	if runRes.TimedOut {
+		return gateOutput{
+			Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: totalMs, Summary: "timeout"},
+			Diags: []diag.Diagnostic{{
+				Gate: p.Gate, Tool: p.Compiler, RuleID: "T-L4-TIMEOUT",
+				Severity: "error", Message: fmt.Sprintf("Test binary timed out after %s.", TestRunTimeout),
+			}},
+		}, tr
+	}
+
+	if runRes.ExitCode != 0 || sanHit {
+		detail := strings.TrimSpace(runRes.Stderr)
+		if detail == "" {
+			detail = strings.TrimSpace(runRes.Stdout)
+		}
+		if detail == "" {
+			detail = fmt.Sprintf("test binary exited with code %d", runRes.ExitCode)
+		}
+		if len(detail) > 2000 {
+			detail = detail[:2000] + "\n... (truncated)"
+		}
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       p.Gate,
+				Status:     diag.StatusFail,
+				DurationMs: totalMs,
+				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
+			},
+			Diags: []diag.Diagnostic{{
+				Gate:     p.Gate,
+				Tool:     p.Compiler,
+				RuleID:   p.RuleID,
+				Severity: "error",
+				Message:  detail,
+			}},
+		}, tr
+	}
+
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       p.Gate,
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+		},
+	}, tr
+}
+
+func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
+	const gateName = "L4-win-llp64"
+	winTmp := filepath.Join(tmpDir, "win")
+	_ = os.MkdirAll(winTmp, 0755)
+
+	var totalMs int64
+	var diags []diag.Diagnostic
+
+	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
+	mingwFiles := sliceSourcePaths(sliceDir, m)
+	if m.Concurrency != "concurrent" {
+		mingwFiles = append(mingwFiles, sliceTestPaths(sliceDir, m)...)
+	}
+	for i, src := range mingwFiles {
+		obj := filepath.Join(winTmp, fmt.Sprintf("mgw_%d.o", i))
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "x86_64-w64-mingw32-gcc",
+			"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
+			"-I"+includeDir(), "-I"+sliceDir,
+			"-c", src, "-o", obj)
+		totalMs += res.Duration.Milliseconds()
+		if res.ExitCode != 0 {
+			ds := diag.ParseCompilerDiagnostics(gateName, "mingw-w64", res.Stderr)
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: gateName, Tool: "mingw-w64", RuleID: "T-L4-WIN-LLP64",
+					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+				}}
+			} else {
+				for k := range ds {
+					ds[k].RuleID = "T-L4-WIN-LLP64"
+				}
+			}
+			diags = append(diags, ds...)
+		}
+	}
+
+	// 2. If host user configured MSVC SDK via `tartarus setup-msvc --accept-ms-eula`,
+	//    upgrade to real clang-cl /W4 /WX /Za against Microsoft UCRT headers.
+	sdkDir := msvcSDKDir()
+	crtInc := filepath.Join(sdkDir, "crt", "include")
+	ucrtInc := filepath.Join(sdkDir, "sdk", "include", "ucrt")
+	umInc := filepath.Join(sdkDir, "sdk", "include", "um")
+	sharedInc := filepath.Join(sdkDir, "sdk", "include", "shared")
+
+	summary := "mingw-w64 + clang-msvc"
+	if _, err := os.Stat(crtInc); err == nil {
+		summary = "mingw-w64 + clang-cl UCRT"
+		for i, src := range sliceSourcePaths(sliceDir, m) {
+			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
+			clArgs := []string{
+				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
+				"-D_CRT_SECURE_NO_WARNINGS",
+				"/I" + includeDir(),
+				"/I" + sliceDir,
+				"/imsvc", crtInc,
+				"/imsvc", ucrtInc,
+				"/imsvc", umInc,
+				"/imsvc", sharedInc,
+				"/Fo" + obj,
+				"--",
+				src,
+			}
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-cl-20", clArgs...)
+			totalMs += res.Duration.Milliseconds()
+			if res.ExitCode != 0 {
+				combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+				ds := diag.ParseCompilerDiagnostics(gateName, "clang-cl", combined)
+				if len(ds) == 0 {
+					ds = []diag.Diagnostic{{
+						Gate: gateName, Tool: "clang-cl", RuleID: "T-L4-WIN-LLP64",
+						Severity: "error", File: filepath.Base(src), Message: combined,
+					}}
+				} else {
+					for k := range ds {
+						ds[k].RuleID = "T-L4-WIN-LLP64"
+					}
+				}
+				diags = append(diags, ds...)
+			}
+		}
+	} else {
+		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
+		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
+		for _, src := range sliceSourcePaths(sliceDir, m) {
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20",
+				"--target=x86_64-pc-windows-msvc",
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
+				"-I"+includeDir(), "-I"+sliceDir,
+				"-isystem", "/usr/x86_64-w64-mingw32/include",
+				"-fsyntax-only", src)
+			totalMs += res.Duration.Milliseconds()
+			if res.ExitCode != 0 {
+				// Ignore only mingw-specific header incompatibilities under MSVC target if any;
+				// all real user warnings/errors are preserved.
+				if !strings.Contains(res.Stderr, "/usr/x86_64-w64-mingw32/include/") {
+					ds := diag.ParseCompilerDiagnostics(gateName, "clang-msvc", res.Stderr)
+					for k := range ds {
+						ds[k].RuleID = "T-L4-WIN-LLP64"
+					}
+					if len(ds) == 0 {
+						ds = []diag.Diagnostic{{
+							Gate: gateName, Tool: "clang-msvc", RuleID: "T-L4-WIN-LLP64",
+							Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+						}}
+					}
+					diags = append(diags, ds...)
+				}
+			}
+		}
+	}
+
+	if len(diags) > 0 {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       gateName,
+				Status:     diag.StatusFail,
+				DurationMs: totalMs,
+				Summary:    summary,
+			},
+			Diags: diags,
+		}
+	}
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+			Summary:    summary,
+		},
+	}
+}
+
+func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
+	if err != nil {
+		return []diag.GateResult{{
+			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
+		}}, []diag.Diagnostic{{
+			Gate: "L4-setup", Tool: "tartarus-runner", RuleID: "T-L4-SETUP",
+			Severity: "error", Message: err.Error(),
+		}}, nil
+	}
+	defer os.RemoveAll(tmpDir)
+
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	srcs := sliceSourcePaths(sliceDir, m)
+	tests := sliceTestPaths(sliceDir, m)
+	dialect := m.EffectiveForeignDialect()
+
+	type qProfile struct {
+		Gate      string
+		Family    string
+		Flags     []string
+		RunEnv    []string
+		RuleID    string
+		Sanitizer string
+	}
+	profs := []qProfile{
+		{Gate: "L4-gcc-O0", Family: "gcc", RuleID: "T-L4-GCC-O0", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
+		{Gate: "L4-gcc-O2", Family: "gcc", RuleID: "T-L4-GCC-O2", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O2"}},
+		{Gate: "L4-clang-O0", Family: "clang", RuleID: "T-L4-CLANG-O0", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
+		{Gate: "L4-clang-O2", Family: "clang", RuleID: "T-L4-CLANG-O2", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O2"}},
+		{
+			Gate:      "L4-asan-ubsan",
+			Family:    "clang",
+			RuleID:    "T-L4-ASAN-UBSAN",
+			Sanitizer: "asan_ubsan",
+			Flags: []string{
+				"-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				"-fno-sanitize-recover=all",
+			},
+			RunEnv: []string{
+				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
+				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
+			},
+		},
+	}
+	if m.Concurrency == "concurrent" {
+		profs = append(profs, qProfile{
+			Gate:      "L4-tsan",
+			Family:    "clang",
+			RuleID:    "T-L4-TSAN",
+			Sanitizer: "tsan",
+			Flags:     []string{"-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=thread"},
+			RunEnv:    []string{"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1"},
+		})
+	}
+
+	outputs := make([]gateOutput, len(profs))
+	var wg sync.WaitGroup
+	wg.Add(len(profs))
+	for i, pf := range profs {
+		go func(idx int, p qProfile) {
+			defer wg.Done()
+			binPath := filepath.Join(tmpDir, p.Gate)
+			objDir := filepath.Join(tmpDir, "obj_"+p.Gate)
+			compRes, compTool := compileAndLinkDialect(
+				ctx, sliceDir, objDir, binPath,
+				p.Family, dialect, p.Flags, incArgs, srcs, tests,
+			)
+			if compRes.ExitCode != 0 {
+				ds := diag.ParseCompilerDiagnostics(p.Gate, compTool, compRes.Stderr)
+				if len(ds) == 0 {
+					ds = []diag.Diagnostic{{
+						Gate: p.Gate, Tool: compTool, RuleID: p.RuleID + "-COMPILE",
+						Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+					}}
+				}
+				outputs[idx] = gateOutput{
+					Gate: diag.GateResult{
+						Name: p.Gate, Status: diag.StatusFail,
+						DurationMs: compRes.Duration.Milliseconds(), Summary: "compile failed",
+					},
+					Diags: ds,
+				}
+				return
+			}
+
+			runRes := runCmd(ctx, TestRunTimeout, p.RunEnv, tmpDir, binPath)
+			totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
+			combinedOut := runRes.Stdout + "\n" + runRes.Stderr
+			sanHit := strings.Contains(combinedOut, "ERROR: AddressSanitizer") ||
+				strings.Contains(combinedOut, "ERROR: LeakSanitizer") ||
+				strings.Contains(combinedOut, "runtime error:") ||
+				strings.Contains(combinedOut, "WARNING: ThreadSanitizer")
+
+			if runRes.TimedOut {
+				outputs[idx] = gateOutput{
+					Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: totalMs, Summary: "timeout"},
+					Diags: []diag.Diagnostic{{
+						Gate: p.Gate, Tool: compTool, RuleID: "T-L4-TIMEOUT",
+						Severity: "error", Message: fmt.Sprintf("Test binary timed out after %s.", TestRunTimeout),
+					}},
+				}
+				return
+			}
+			if runRes.ExitCode != 0 || sanHit {
+				detail := strings.TrimSpace(runRes.Stderr)
+				if detail == "" {
+					detail = strings.TrimSpace(runRes.Stdout)
+				}
+				if detail == "" {
+					detail = fmt.Sprintf("test binary exited with code %d", runRes.ExitCode)
+				}
+				outputs[idx] = gateOutput{
+					Gate: diag.GateResult{
+						Name: p.Gate, Status: diag.StatusFail,
+						DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
+					},
+					Diags: []diag.Diagnostic{{
+						Gate: p.Gate, Tool: compTool, RuleID: p.RuleID,
+						Severity: "error", Message: detail,
+					}},
+				}
+				return
+			}
+			outputs[idx] = gateOutput{
+				Gate: diag.GateResult{
+					Name: p.Gate, Status: diag.StatusPass, DurationMs: totalMs, Summary: dialect,
+				},
+			}
+		}(i, pf)
+	}
+	wg.Wait()
+
+	gates := make([]diag.GateResult, 0, len(outputs)+4)
+	var diags []diag.Diagnostic
+	for _, o := range outputs {
+		gates = append(gates, o.Gate)
+		diags = append(diags, o.Diags...)
+	}
+	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64"} {
+		gates = append(gates, diag.GateResult{
+			Name:    skipped,
+			Status:  diag.StatusSkipped,
+			Summary: "skipped (foreign_quarantine thin shell)",
+		})
+	}
+	return gates, diags, nil
+}

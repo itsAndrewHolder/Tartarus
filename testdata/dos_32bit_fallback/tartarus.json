@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "bigtbl",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Test fixture dos_32bit_fallback",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "bigtbl.h",
+  "sources": [
+    "bigtbl.c"
+  ],
+  "tests": [
+    "test_bigtbl.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,32 @@
+# Adversarial Negative Verification Fixtures
+
+Each directory under `testdata/negative/` injects a single intentional defect to prove Tartarus catches the targeted bug class:
+
+| Fixture | Phase | Expected Gate | Expected Rule ID |
+| :--- | :--- | :--- | :--- |
+| `01_vacuous_tests` | `contract` | `L0-red-phase` | `T-L0-RED-PHASE-FAIL` |
+| `02_contract_drift` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` |
+| `03_recursion` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` |
+| `04_fn_macro` | `verify` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` |
+| `05_backward_goto` | `verify` | `L1-tartarus-lint` | `T-L1-GOTO-POLICY` |
+| `06_no_assert` | `verify` | `L1-tartarus-lint` | `T-L1-ASSERT-DENSITY` |
+| `07_unbounded_loop` | `verify` | `L1-tartarus-lint` | `T-L1-BOUNDED-LOOP` |
+| `08_mutable_global` | `verify` | `L1-tartarus-lint` | `T-L1-PURE-GLOBALS` |
+| `09_memcmp_struct` | `verify` | `L1-tartarus-lint` | `T-L1-NO-MEMCMP-STRUCT` |
+| `10_unlocked_shared` | `verify` | `L1-tartarus-lint` | `T-L1-CONCURRENT-LOCK` |
+| `11_unsigned_wrap` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` |
+| `12_uninit_msan` | `verify` | `L4-msan` | `T-L4-MSAN` |
+| `13_strict_alias_tysan` | `verify` | `L4-tysan` | `T-L4-TYSAN` |
+| `14_data_race_tsan` | `verify` | `L4-tsan` | `T-L4-TSAN` |
+| `15_oob_asan` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` |
+| `16_dos_canary` | `verify` | `L2-dos` | `T-L2-DOS-CANARY` |
+| `17_dos_16bit_overflow` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
+| `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
+| `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
+| `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
+| `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |
+| `22_quarantine_unjustified` | `verify` | `L1-quarantine-shell` | `T-L1-QUARANTINE-UNJUSTIFIED` |
+| `23_quarantine_too_fat` | `verify` | `L1-quarantine-shell` | `T-L1-QUARANTINE-FUNC-LEN` |
+| `24_oracle_behavior_drift` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
+| `25_ratchet_regression` | `ratchet` + `verify` | `L1-ratchet` | `T-RATCHET-REGRESSION` |
+| `26_triage_mixed_repo` | `triage` | `triage` | Tier 0 / 1A / 1B / 1C / 2 classification |

@@ -1,0 +1,80 @@
+#ifndef TARTARUS_LINT_CHECKS_AST_H
+#define TARTARUS_LINT_CHECKS_AST_H
+
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/Frontend/CompilerInstance.h"
+
+#include "json_out.h"
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace tartarus {
+
+class TartarusASTVisitor : public clang::RecursiveASTVisitor<TartarusASTVisitor> {
+public:
+    TartarusASTVisitor(clang::ASTContext &Ctx,
+                       const LintConfig &Cfg,
+                       std::vector<LintDiagnostic> &Diags);
+
+    bool VisitFunctionDecl(clang::FunctionDecl *FD);
+    bool VisitVarDecl(clang::VarDecl *VD);
+    bool VisitFieldDecl(clang::FieldDecl *FD);
+    bool VisitRecordDecl(clang::RecordDecl *RD);
+    bool VisitTypedefDecl(clang::TypedefDecl *TD);
+    bool VisitCallExpr(clang::CallExpr *CE);
+    bool VisitBinaryOperator(clang::BinaryOperator *BO);
+    bool VisitForStmt(clang::ForStmt *FS);
+    bool VisitWhileStmt(clang::WhileStmt *WS);
+    bool VisitDoStmt(clang::DoStmt *DS);
+
+    void finalizeTranslationUnit();
+
+private:
+    clang::ASTContext &Ctx_;
+    const LintConfig &Cfg_;
+    std::vector<LintDiagnostic> &Diags_;
+
+    // Call graph across TU for T-L1-NO-RECURSION
+    std::map<const clang::FunctionDecl *, std::set<const clang::FunctionDecl *>> CallGraph_;
+    std::vector<const clang::FunctionDecl *> SliceFuncs_;
+
+    // Shared variables and lock order graph for T-L1-CONCURRENT-LOCK
+    std::set<const clang::VarDecl *> SharedVars_;
+    std::map<std::string, std::set<std::string>> LockOrderEdges_;
+
+    bool locInSlice(clang::SourceLocation Loc, bool skipTestFiles = false) const;
+    std::string getFileForLoc(clang::SourceLocation Loc) const;
+    void addDiag(const std::string &RuleID,
+                 clang::SourceLocation Loc,
+                 const std::string &Msg,
+                 const std::string &Hint);
+
+    unsigned countLogicalLines(clang::SourceRange Range) const;
+    unsigned computeComplexity(const clang::Stmt *S) const;
+    unsigned pointerDepth(clang::QualType QT) const;
+    bool containsAssertCall(const clang::Stmt *S) const;
+    void checkGotoPolicy(const clang::FunctionDecl *FD);
+    void checkLoopBounds(const clang::Stmt *LoopStmt,
+                         const clang::Expr *Cond,
+                         const clang::Stmt *Inc,
+                         const clang::Stmt *Body);
+    void collectCallGraph(const clang::FunctionDecl *Caller, const clang::Stmt *S);
+    void checkLockDiscipline(const clang::FunctionDecl *FD);
+    void walkLockStmt(const clang::FunctionDecl *FD,
+                      const clang::Stmt *S,
+                      std::vector<std::string> &HeldLocks,
+                      bool &AlwaysReturns);
+    std::string exprToKey(const clang::Expr *E) const;
+    bool isMutexVarDecl(const clang::VarDecl *VD) const;
+    void checkExprForUnlockedShared(const clang::FunctionDecl *FD,
+                                    const clang::Stmt *S,
+                                    const std::vector<std::string> &HeldLocks);
+};
+
+} // namespace tartarus
+
+#endif // TARTARUS_LINT_CHECKS_AST_H

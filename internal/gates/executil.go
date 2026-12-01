@@ -1,0 +1,276 @@
+package gates
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+)
+
+const (
+	DefaultIncludeDir     = "/opt/tartarus/include"
+	DefaultArchDir        = "/opt/tartarus/arch"
+	DefaultTidyConfig     = "/opt/tartarus/clang-tidy.yaml"
+	DefaultDOSImage       = "/opt/tartarus/dos/freedos-boot.img"
+	DefaultSPARC32Sysroot = "/opt/tartarus/sparc32-sysroot"
+	DefaultMSVCSDKDir     = "/opt/tartarus/msvc-sdk"
+	CompileTimeout        = 30 * time.Second
+	TestRunTimeout        = 10 * time.Second
+	ArchTimeout           = 15 * time.Second
+	FormalTimeout         = 30 * time.Second
+)
+
+type cmdResult struct {
+	ExitCode int
+	Stdout   string
+	Stderr   string
+	TimedOut bool
+	Err      error
+	Duration time.Duration
+}
+
+func includeDir() string {
+	if v := os.Getenv("TARTARUS_INCLUDE_DIR"); v != "" {
+		return v
+	}
+	return DefaultIncludeDir
+}
+
+func archDir() string {
+	if v := os.Getenv("TARTARUS_ARCH_DIR"); v != "" {
+		return v
+	}
+	return DefaultArchDir
+}
+
+func msvcSDKDir() string {
+	if v := os.Getenv("TARTARUS_MSVC_SDK_DIR"); v != "" {
+		return v
+	}
+	return DefaultMSVCSDKDir
+}
+
+func tidyConfigPath() string {
+	if v := os.Getenv("TARTARUS_TIDY_CONFIG"); v != "" {
+		return v
+	}
+	return DefaultTidyConfig
+}
+
+func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin string, args ...string) cmdResult {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := time.Now()
+	cmd := exec.CommandContext(cctx, bin, args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+
+	err := cmd.Run()
+	res := cmdResult{
+		Stdout:   outBuf.String(),
+		Stderr:   errBuf.String(),
+		Duration: time.Since(start),
+		Err:      err,
+	}
+	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+		res.TimedOut = true
+		res.ExitCode = -1
+		return res
+	}
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			res.ExitCode = ee.ExitCode()
+		} else {
+			res.ExitCode = -1
+		}
+	}
+	return res
+}
+
+func clangResourceDir(ctx context.Context) string {
+	res := runCmd(ctx, 5*time.Second, nil, "", "clang-20", "-print-resource-dir")
+	if res.ExitCode == 0 {
+		return strings.TrimSpace(res.Stdout)
+	}
+	return ""
+}
+
+func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
+	args := []string{
+		"-I" + includeDir(),
+		"-I" + sliceDir,
+	}
+	if m.Concurrency == "concurrent" && m.Env == "hosted" {
+		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
+	}
+	return args
+}
+
+func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
+	out := make([]string, 0, len(m.Sources))
+	for _, s := range m.Sources {
+		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
+	}
+	return out
+}
+
+func sliceTestPaths(sliceDir string, m *contract.Manifest) []string {
+	out := make([]string, 0, len(m.Tests))
+	for _, t := range m.Tests {
+		out = append(out, filepath.Join(sliceDir, filepath.Clean(t)))
+	}
+	return out
+}
+
+func runtimeSourcePath() string {
+	return filepath.Join(includeDir(), "tartarus_runtime.c")
+}
+
+func isCppPath(p string) bool {
+	return strings.HasSuffix(p, ".cpp") || strings.HasSuffix(p, ".cc") || strings.HasSuffix(p, ".cxx")
+}
+
+func sliceOracleSourcePaths(sliceDir string, m *contract.Manifest) []string {
+	if m.LegacyOracle == nil {
+		return nil
+	}
+	out := make([]string, 0, len(m.LegacyOracle.Sources))
+	for _, s := range m.LegacyOracle.Sources {
+		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
+	}
+	return out
+}
+
+func sliceOracleIncludeArgs(sliceDir string, m *contract.Manifest) []string {
+	var args []string
+	if m.LegacyOracle == nil {
+		return nil
+	}
+	for _, idir := range m.LegacyOracle.IncludeDirs {
+		args = append(args, "-I"+filepath.Join(sliceDir, filepath.Clean(idir)))
+	}
+	args = append(args, m.LegacyOracle.CFlags...)
+	return args
+}
+
+// compileAndLinkDialect compiles mixed C/C++ sources + strict C89 runtime/tests under compilerFamily ("gcc" or "clang")
+// and standard dialect ("c89", "c99", "c11", "gnu11", "c++17"), linking objects cleanly.
+func compileAndLinkDialect(
+	ctx context.Context,
+	workDir, objDir, outBin, compilerFamily, dialect string,
+	commonFlags, incArgs, sources, c89Tests []string,
+) (cmdResult, string) {
+	cBin := "gcc"
+	cppBin := "g++"
+	if strings.HasPrefix(compilerFamily, "clang") {
+		cBin = "clang-20"
+		cppBin = "clang++-20"
+	}
+
+	var cForeign, cppForeign []string
+	for _, s := range sources {
+		if isCppPath(s) {
+			cppForeign = append(cppForeign, s)
+		} else {
+			cForeign = append(cForeign, s)
+		}
+	}
+
+	// Fast single-command path when all files are C.
+	if len(cppForeign) == 0 && dialect != "c++17" {
+		args := []string{"-std=" + dialect}
+		args = append(args, commonFlags...)
+		args = append(args, incArgs...)
+		args = append(args, cForeign...)
+		args = append(args, c89Tests...)
+		args = append(args, runtimeSourcePath(), "-o", outBin)
+		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
+	}
+
+	// Mixed C89 tests/runtime + C++ implementation: compile .c as strict C89, .cpp as C++, link with C++ driver.
+	_ = os.MkdirAll(objDir, 0755)
+	var objs []string
+	var totalDur time.Duration
+
+	cRuntimeAndTests := append(append([]string{}, c89Tests...), runtimeSourcePath())
+	for i, cf := range cRuntimeAndTests {
+		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
+		cArgs := []string{"-std=c89", "-pedantic-errors"}
+		cArgs = append(cArgs, commonFlags...)
+		cArgs = append(cArgs, incArgs...)
+		cArgs = append(cArgs, "-c", cf, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, workDir, cBin, cArgs...)
+		totalDur += res.Duration
+		if res.ExitCode != 0 {
+			res.Duration = totalDur
+			return res, cBin
+		}
+		objs = append(objs, obj)
+	}
+
+	for i, cf := range cForeign {
+		cStd := dialect
+		if cStd == "c++17" {
+			cStd = "gnu11"
+		}
+		obj := filepath.Join(objDir, fmt.Sprintf("cf_%d.o", i))
+		cArgs := []string{"-std=" + cStd}
+		cArgs = append(cArgs, commonFlags...)
+		cArgs = append(cArgs, incArgs...)
+		cArgs = append(cArgs, "-c", cf, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, workDir, cBin, cArgs...)
+		totalDur += res.Duration
+		if res.ExitCode != 0 {
+			res.Duration = totalDur
+			return res, cBin
+		}
+		objs = append(objs, obj)
+	}
+
+	cppStd := dialect
+	if !strings.HasPrefix(cppStd, "c++") && !strings.HasPrefix(cppStd, "gnu++") {
+		cppStd = "c++17"
+	}
+	for i, pf := range cppForeign {
+		obj := filepath.Join(objDir, fmt.Sprintf("cpp_%d.o", i))
+		pArgs := []string{"-std=" + cppStd}
+		pArgs = append(pArgs, commonFlags...)
+		pArgs = append(pArgs, incArgs...)
+		pArgs = append(pArgs, "-c", pf, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, workDir, cppBin, pArgs...)
+		totalDur += res.Duration
+		if res.ExitCode != 0 {
+			res.Duration = totalDur
+			return res, cppBin
+		}
+		objs = append(objs, obj)
+	}
+
+	linkArgs := append([]string{}, commonFlags...)
+	linkArgs = append(linkArgs, objs...)
+	for _, fl := range incArgs {
+		if fl == "-pthread" || strings.HasPrefix(fl, "-l") {
+			linkArgs = append(linkArgs, fl)
+		}
+	}
+	linkArgs = append(linkArgs, "-o", outBin)
+	linkRes := runCmd(ctx, CompileTimeout, nil, workDir, cppBin, linkArgs...)
+	linkRes.Duration += totalDur
+	return linkRes, cppBin
+}

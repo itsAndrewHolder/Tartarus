@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "name": "concurrent_counter",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Mutex-protected saturating shared counter verified with TSan and lock discipline checks",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "counter.h",
+  "sources": ["counter.c"],
+  "tests": ["test_counter.c"],
+  "formal_harnesses": ["formal_counter.c"],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "Caller initializes counter_init before spawning worker threads and destroys after join",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "name": "t_cscan",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Freestanding C89 lexical scanner and brownfield tier classifier for Tartarus triage and quarantine verification",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_cscan.h",
+  "sources": [
+    "t_cscan_lex.c",
+    "t_cscan_classify.c"
+  ],
+  "tests": [
+    "test_t_cscan.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_cscan.c"
+  ],
+  "cbmc_unwind": 5,
+  "unverified_boundary": "Caller supplies valid readable byte buffer and bounded length; CLI wrapper reads files under 2 MB",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,583 @@
+package e2e
+
+import (
+	"bytes"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+)
+
+func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
+	t.Helper()
+	if os.Getenv("TARTARUS_E2E") != "1" {
+		t.Skip("set TARTARUS_E2E=1 to run Docker E2E verification")
+	}
+	binPath = os.Getenv("TARTARUS_BIN")
+	if binPath == "" {
+		binPath = "../../bin/tartarus"
+	}
+	absBin, err := filepath.Abs(binPath)
+	if err != nil {
+		t.Fatalf("resolve TARTARUS_BIN: %v", err)
+	}
+	imageName = os.Getenv("TARTARUS_IMAGE")
+	if imageName == "" {
+		imageName = "tartarus:dev"
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoRoot = filepath.Clean(filepath.Join(wd, "..", ".."))
+	return absBin, imageName, repoRoot
+}
+
+func copyDir(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0755)
+		}
+		base := filepath.Base(path)
+		if base == contract.LockFilename || base == contract.StateFilename || base == contract.RatchetFilename {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), data, 0644)
+	})
+	if err != nil {
+		t.Fatalf("copy dir %s -> %s: %v", src, dst, err)
+	}
+}
+
+func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			t.Fatalf("exec tartarus %v: %v (stderr=%s)", args, err, stderr.String())
+		}
+	}
+	var rep diag.Report
+	if uerr := json.Unmarshal(stdout.Bytes(), &rep); uerr != nil {
+		t.Fatalf("unmarshal report for %v: %v\nstdout:\n%s\nstderr:\n%s",
+			args, uerr, stdout.String(), stderr.String())
+	}
+	return code, rep, stdout.String()
+}
+
+func assertHasDiag(t *testing.T, rep diag.Report, gate, ruleID string) {
+	t.Helper()
+	for _, d := range rep.Diagnostics {
+		if (gate == "" || d.Gate == gate) && (ruleID == "" || d.RuleID == ruleID) {
+			return
+		}
+	}
+	raw, _ := json.MarshalIndent(rep, "", "  ")
+	t.Fatalf("expected diagnostic gate=%q rule_id=%q, got:\n%s", gate, ruleID, string(raw))
+}
+
+func TestDoctorE2E(t *testing.T) {
+	bin, image, _ := requireE2E(t)
+	code, rep, raw := runTartarusJSON(t, bin, "doctor", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("doctor failed (exit=%d):\n%s", code, raw)
+	}
+	foundCScan := false
+	for _, g := range rep.Gates {
+		if g.Name == "doc-tartarus-cscan" && g.Status == diag.StatusPass {
+			foundCScan = true
+			break
+		}
+	}
+	if !foundCScan {
+		t.Fatalf("expected doc-tartarus-cscan pass in doctor report:\n%s", raw)
+	}
+}
+
+func TestPositiveExamplesE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+
+	for _, name := range []string{"ringbuf", "concurrent_counter"} {
+		t.Run(name, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "examples", name), workDir)
+
+			// Lock contract via --phase contract on a temporary failing stub first
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatalf("load manifest: %v", err)
+			}
+			implPath := filepath.Join(workDir, m.Sources[0])
+			realImpl, err := os.ReadFile(implPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hdrData, err := os.ReadFile(filepath.Join(workDir, m.Header))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = hdrData
+
+			// Lock contract using a stub or directly lock when positive tests fail on stub
+			stub := "#include \"" + m.Header + "\"\n"
+			if name == "ringbuf" {
+				stub += `int rb_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RB_ERR_ARG; }
+int rb_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RB_ERR_ARG; }
+int rb_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
+int rb_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
+t_u32 rb_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
+t_u32 rb_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
+t_bool rb_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+t_bool rb_is_full(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+`
+			} else {
+				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
+int counter_add(t_u32 delta, t_u32 *out_value) { (void)delta; (void)out_value; return COUNTER_ERR_ARG; }
+int counter_get(t_u32 *out_value) { (void)out_value; return COUNTER_ERR_ARG; }
+void counter_destroy(void) {}
+`
+			}
+			if err := os.WriteFile(implPath, []byte(stub), 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("contract phase failed on %s stub:\n%s", name, raw)
+			}
+
+			// Restore full implementation and run batched Layer 1 + Layer 4 verification
+			if err := os.WriteFile(implPath, realImpl, 0644); err != nil {
+				t.Fatal(err)
+			}
+			code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("verify phase failed on %s:\n%s", name, raw)
+			}
+		})
+	}
+
+	for _, name := range []string{"brownfield_legacy_crc", "quarantine_iconv"} {
+		t.Run(name, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "examples", name), workDir)
+
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("contract phase failed on %s:\n%s", name, raw)
+			}
+
+			code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("verify phase failed on %s:\n%s", name, raw)
+			}
+		})
+	}
+}
+
+func TestDogfoodSelfVerifyE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
+
+	lexPath := filepath.Join(workDir, "t_cscan_lex.c")
+	realLex, err := os.ReadFile(lexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := `#include "t_cscan.h"
+void t_cscan_result_init(t_cscan_result_t *out) { (void)out; }
+t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) {
+    (void)buf; (void)len; (void)is_cpp_ext; (void)out;
+    return T_FALSE;
+}
+`
+	if err := os.WriteFile(lexPath, []byte(stub), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("contract phase failed on core/t_cscan stub:\n%s", raw)
+	}
+	if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("verify phase failed on core/t_cscan:\n%s", raw)
+	}
+}
+
+func TestNegativeFixturesE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+
+	// 01_vacuous_tests: contract red-phase check must fail
+	t.Run("01_vacuous_tests", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "01_vacuous_tests"), workDir)
+		code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected non-zero exit for vacuous tests")
+		}
+		assertHasDiag(t, rep, "L0-red-phase", "T-L0-RED-PHASE-FAIL")
+	})
+
+	// 02_contract_drift: lock contract, mutate test file, assert T-L0-CONTRACT-DRIFT
+	t.Run("02_contract_drift", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "02_contract_drift"), workDir)
+		code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 {
+			t.Fatalf("contract setup failed:\n%s", raw)
+		}
+		testFile := filepath.Join(workDir, "test_drift.c")
+		if err := os.WriteFile(testFile, []byte("#include \"drift.h\"\nint main(void) { return 0; }\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected verify to fail on contract drift")
+		}
+		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+	})
+
+	cases := []struct {
+		dir    string
+		gate   string
+		ruleID string
+	}{
+		{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+		{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+		{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
+		{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
+		{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
+		{"08_mutable_global", "L1-tartarus-lint", "T-L1-PURE-GLOBALS"},
+		{"09_memcmp_struct", "L1-tartarus-lint", "T-L1-NO-MEMCMP-STRUCT"},
+		{"10_unlocked_shared", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+		{"11_unsigned_wrap", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+		{"12_uninit_msan", "L4-msan", "T-L4-MSAN"},
+		{"13_strict_alias_tysan", "L4-tysan", "T-L4-TYSAN"},
+		{"14_data_race_tsan", "L4-tsan", "T-L4-TSAN"},
+		{"15_oob_asan", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+		{"16_dos_canary", "L2-dos", "T-L2-DOS-CANARY"},
+		{"17_dos_16bit_overflow", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+		{"18_sparc_unaligned", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+		{"19_endian_divergence", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+		{"20_win_llp64_long", "L4-win-llp64", "T-L4-WIN-LLP64"},
+		{"21_cbmc_symbolic_bug", "L5-cbmc", "T-L5-CBMC"},
+		{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
+		{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
+		{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.dir, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
+
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatalf("load manifest: %v", err)
+			}
+			if m.LegacyOracle != nil {
+				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+				if ccode != 0 {
+					t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
+				}
+			} else {
+				// Lock contract directly for single-defect verify tests
+				lf, err := contract.ComputeLock(workDir, m)
+				if err != nil {
+					t.Fatalf("compute lock: %v", err)
+				}
+				if err := contract.WriteLock(workDir, lf); err != nil {
+					t.Fatalf("write lock: %v", err)
+				}
+			}
+
+			code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("expected failure for %s", tc.dir)
+			}
+			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+		})
+	}
+}
+
+func TestCircuitBreakerE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "03_recursion"), workDir)
+
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.MaxRetries = 2
+	mData, _ := json.MarshalIndent(m, "", "  ")
+	if err := os.WriteFile(filepath.Join(workDir, contract.ManifestFilename), mData, 0644); err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 1; attempt <= 2; attempt++ {
+		code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status != diag.StatusFail {
+			t.Fatalf("attempt %d expected StatusFail, got %s", attempt, rep.Status)
+		}
+	}
+
+	// 3rd call must trigger abort_and_escalate without running container
+	code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status != diag.StatusAbortAndEscalate {
+		t.Fatalf("expected StatusAbortAndEscalate, got %s", rep.Status)
+	}
+	assertHasDiag(t, rep, "L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER")
+	if !strings.Contains(rep.Diagnostics[0].Message, "Retry budget exhausted") {
+		t.Fatalf("unexpected circuit breaker message: %s", rep.Diagnostics[0].Message)
+	}
+}
+
+func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+
+	t.Run("dos_32bit_fallback", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "dos_32bit_fallback"), workDir)
+		m, err := contract.LoadManifest(workDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(workDir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteLock(workDir, lf); err != nil {
+			t.Fatal(err)
+		}
+
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("expected dos_32bit_fallback pass, got code=%d:\n%s", code, raw)
+		}
+		foundFallback := false
+		for _, g := range rep.Gates {
+			if g.Name == "L2-dos" && g.Status == diag.StatusPass && strings.Contains(g.Summary, "32-bit extended fallback") {
+				foundFallback = true
+				break
+			}
+		}
+		if !foundFallback {
+			t.Fatalf("expected L2-dos to report 32-bit extended fallback:\n%s", raw)
+		}
+	})
+
+	t.Run("setup_msvc_requires_eula", func(t *testing.T) {
+		cmd := exec.Command(bin, "setup-msvc")
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected non-zero exit when --accept-ms-eula is omitted")
+		}
+		if !strings.Contains(string(out), "--accept-ms-eula") {
+			t.Fatalf("expected EULA prompt in stderr/stdout, got: %s", string(out))
+		}
+	})
+}
+
+func TestTriageMixedRepoE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	repoDir := filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo")
+
+	cmd := exec.Command(bin, "triage", repoDir, "--image", image, "--json")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("tartarus triage failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+	}
+
+	var tr gates.TriageReport
+	if err := json.Unmarshal(stdout.Bytes(), &tr); err != nil {
+		t.Fatalf("parse triage json: %v\n%s", err, stdout.String())
+	}
+	if tr.Status != diag.StatusPass || tr.Summary.TotalFiles != 7 {
+		t.Fatalf("unexpected triage summary: %+v", tr.Summary)
+	}
+
+	got := make(map[string]gates.TriageFileEntry, len(tr.Files))
+	for _, f := range tr.Files {
+		got[f.Path] = f
+	}
+	wantTriage := map[string]struct {
+		tier   uint32
+		triage string
+	}{
+		"tier0_math.h":     {0, "tartarus_core"},
+		"tier0_math.c":     {0, "tartarus_core"},
+		"tier1a_buf.c":     {1, "extract_core"},
+		"tier1b_fast.c":    {2, "extract_core"},
+		"tier1c_net.c":     {3, "extract_core"},
+		"tier2_iconv.c":    {4, "foreign_quarantine"},
+		"tier2_bridge.cpp": {4, "foreign_quarantine"},
+	}
+	for path, exp := range wantTriage {
+		f, ok := got[path]
+		if !ok {
+			t.Fatalf("missing file %s in triage output", path)
+		}
+		if f.Tier != exp.tier || f.Triage != exp.triage {
+			t.Fatalf("file %s got tier=%d triage=%q, want tier=%d triage=%q",
+				path, f.Tier, f.Triage, exp.tier, exp.triage)
+		}
+	}
+	if len(got["tier0_math.c"].RewriteChecklist) != 0 {
+		t.Fatalf("false positive checklist items on Tier 0 comment/string traps: %v", got["tier0_math.c"].RewriteChecklist)
+	}
+	if len(got["tier1a_buf.c"].RewriteChecklist) < 3 {
+		t.Fatalf("expected C99 rewrite checklist on tier1a_buf.c, got %v", got["tier1a_buf.c"].RewriteChecklist)
+	}
+}
+
+func TestRatchetLifecycleE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+
+	// 1. Greenfield rejection
+	t.Run("greenfield_rejected", func(t *testing.T) {
+		gDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "examples", "ringbuf"), gDir)
+		code, rep, _ := runTartarusJSON(t, bin, "ratchet", "init", gDir, "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected ratchet init to reject greenfield slice")
+		}
+		assertHasDiag(t, rep, "L1-ratchet", "T-RATCHET-GREENFIELD-FORBIDDEN")
+	})
+
+	// 2. Hard safety floor rejects unsafe baseline (ASan heap/ubsan error)
+	t.Run("hard_safety_floor", func(t *testing.T) {
+		unsafeDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "25_ratchet_regression"), unsafeDir)
+		m, err := contract.LoadManifest(unsafeDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(unsafeDir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = contract.WriteLock(unsafeDir, lf)
+
+		badSrc := `#include "ratch.h"
+t_u32 ratch_step_a(t_u32 x) {
+    t_u32 arr[2] = {10UL, 20UL};
+    volatile size_t idx = (x > 0UL) ? 4U : 0U;
+    return arr[idx];
+}
+t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
+`
+		if err := os.WriteFile(filepath.Join(unsafeDir, "ratch.c"), []byte(badSrc), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ := runTartarusJSON(t, bin, "ratchet", "init", unsafeDir, "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected hard floor rejection for ASan bug")
+		}
+		assertHasDiag(t, rep, "L4-asan-ubsan", "T-RATCHET-UNSAFE-BASELINE")
+	})
+
+	// 3. Full shrink-only lifecycle: init -> baselined verify -> regression fail -> auto-shrink -> delete-and-reinit blocked
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "25_ratchet_regression"), workDir)
+	ratchPath := filepath.Join(workDir, "ratch.c")
+	origSrc, err := os.ReadFile(ratchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("ratchet fixture contract phase failed:\n%s", raw)
+	}
+
+	// Verify without ratchet MUST fail with 2 L1-tartarus-lint findings
+	code, rep, _ = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected unratcheted verify to fail")
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-ASSERT-DENSITY")
+
+	// Initialize ratchet baseline -> TotalDebt == 2
+	code, rep, raw = runTartarusJSON(t, bin, "ratchet", "init", workDir, "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || rep.Ratchet == nil || rep.Ratchet.BaselineAfter != 2 {
+		t.Fatalf("expected ratchet init debt=2, got code=%d:\n%s", code, raw)
+	}
+
+	// Verify with ratchet -> PASS
+	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || rep.Ratchet == nil || rep.Ratchet.BaselineAfter != 2 {
+		t.Fatalf("expected ratcheted verify pass, got code=%d:\n%s", code, raw)
+	}
+
+	// Regression: add a function-like macro -> MUST FAIL T-RATCHET-REGRESSION
+	regSrc := "#define BAD_ADD(a, b) ((a) + (b))\n" + string(origSrc)
+	if err := os.WriteFile(ratchPath, []byte(regSrc), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, _ = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected ratchet regression to fail")
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-RATCHET-REGRESSION")
+
+	// Fix one function (add T_ASSERT in ratch_step_a) -> PASS & auto-shrink 2 -> 1
+	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    T_ASSERT(x <= 1000UL);\n    acc = x;\n", 1)
+	if err := os.WriteFile(ratchPath, []byte(fixedOne), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || rep.Ratchet == nil || rep.Ratchet.BaselineAfter != 1 || rep.Ratchet.ShrunkBy != 1 {
+		t.Fatalf("expected auto-shrink 2->1, got code=%d:\n%s", code, raw)
+	}
+
+	// Anti-gaming: delete .tartarus-ratchet.json, restore old 2-debt code, try ratchet init -> MUST FAIL T-RATCHET-INFLATE-FORBIDDEN
+	_ = os.Remove(filepath.Join(workDir, contract.RatchetFilename))
+	if err := os.WriteFile(ratchPath, origSrc, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, _ = runTartarusJSON(t, bin, "ratchet", "init", workDir, "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected delete-and-reinit inflation attempt to fail")
+	}
+	assertHasDiag(t, rep, "L1-ratchet", "T-RATCHET-INFLATE-FORBIDDEN")
+}

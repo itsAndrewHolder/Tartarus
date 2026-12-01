@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "oob",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 15_oob_asan",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "oob.h",
+  "sources": [
+    "oob.c"
+  ],
+  "tests": [
+    "test_oob.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

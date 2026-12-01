@@ -1,0 +1,109 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "t_cscan.h"
+
+#define CSCAN_CLI_MAX_BYTES (2097152UL)
+
+static int cscan_str_ends_with(const char *s, const char *sfx)
+{
+    size_t slen = 0U;
+    size_t xlen = 0U;
+    size_t i;
+
+    while (s[slen] != '\0') {
+        slen = slen + 1U;
+    }
+    while (sfx[xlen] != '\0') {
+        xlen = xlen + 1U;
+    }
+    if (slen < xlen) {
+        return 0;
+    }
+    for (i = 0U; i < xlen; ++i) {
+        if (s[slen - xlen + i] != sfx[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static t_bool cscan_is_cpp_filename(const char *path)
+{
+    if ((cscan_str_ends_with(path, ".cpp") != 0) ||
+        (cscan_str_ends_with(path, ".cc") != 0) ||
+        (cscan_str_ends_with(path, ".cxx") != 0) ||
+        (cscan_str_ends_with(path, ".hpp") != 0) ||
+        (cscan_str_ends_with(path, ".hh") != 0) ||
+        (cscan_str_ends_with(path, ".hxx") != 0)) {
+        return T_TRUE;
+    }
+    return T_FALSE;
+}
+
+int main(int argc, char **argv)
+{
+    const char *path;
+    FILE *fp;
+    t_u8 *buf;
+    size_t cap = (size_t)CSCAN_CLI_MAX_BYTES;
+    size_t total = 0U;
+    size_t nread;
+    t_cscan_result_t res;
+
+    if ((argc >= 2) && (argv[1][0] == '-') && (argv[1][1] == '-') && (argv[1][2] == 'h')) {
+        printf("usage: tartarus-cscan <source-file>\n");
+        return 0;
+    }
+    if (argc != 2) {
+        fprintf(stderr, "usage: tartarus-cscan <source-file>\n");
+        return 2;
+    }
+
+    path = argv[1];
+    fp = fopen(path, "rb");
+    if (fp == NULL) {
+        fprintf(stderr, "tartarus-cscan: failed to open %s\n", path);
+        return 2;
+    }
+
+    buf = (t_u8 *)malloc(cap);
+    if (buf == NULL) {
+        (void)fclose(fp);
+        fprintf(stderr, "tartarus-cscan: out of memory\n");
+        return 2;
+    }
+
+    while (total < cap) {
+        nread = fread(buf + total, 1U, cap - total, fp);
+        if (nread == 0U) {
+            break;
+        }
+        total = total + nread;
+    }
+    (void)fclose(fp);
+
+    if (t_cscan_buffer(buf, total, cscan_is_cpp_filename(path), &res) != T_TRUE) {
+        free(buf);
+        fprintf(stderr, "tartarus-cscan: scan failed\n");
+        return 2;
+    }
+    free(buf);
+
+    printf("{\"tier\":%lu,\"tier_name\":\"%s\",\"triage\":\"%s\","
+           "\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
+           "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
+           "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
+           (unsigned long)res.tier,
+           t_cscan_tier_name(res.tier),
+           t_cscan_triage_name(res.tier),
+           (unsigned long)res.feature_flags,
+           (unsigned long)res.logical_lines,
+           (unsigned long)res.comment_lines,
+           (unsigned long)res.max_brace_depth,
+           (unsigned long)res.std_c89_includes,
+           (unsigned long)res.foreign_includes,
+           (res.has_extern_c == T_TRUE) ? "true" : "false",
+           (res.has_foreign_dep == T_TRUE) ? "true" : "false");
+    return 0;
+}

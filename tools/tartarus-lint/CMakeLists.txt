@@ -1,0 +1,69 @@
+cmake_minimum_required(VERSION 3.20)
+project(tartarus-lint LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(LLVM REQUIRED CONFIG)
+find_package(Clang REQUIRED CONFIG)
+
+message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
+message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
+message(STATUS "Using ClangConfig.cmake in: ${Clang_DIR}")
+
+# Dogfooded C89 lexical scanner / classifier built cleanly as strict ISO C89
+add_library(t_cscan_c89 STATIC
+    ../../core/t_cscan/t_cscan_lex.c
+    ../../core/t_cscan/t_cscan_classify.c
+    ../../include/tartarus_runtime.c
+)
+set_target_properties(t_cscan_c89 PROPERTIES
+    C_STANDARD 90
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+)
+target_include_directories(t_cscan_c89 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_cscan
+)
+target_compile_options(t_cscan_c89 PRIVATE
+    -std=c89
+    -pedantic-errors
+    -Wall
+    -Wextra
+    -Werror
+)
+
+add_executable(tartarus-lint
+    src/main.cpp
+    src/json_out.cpp
+    src/checks_pp.cpp
+    src/checks_ast.cpp
+)
+
+target_include_directories(tartarus-lint SYSTEM PRIVATE
+    ${LLVM_INCLUDE_DIRS}
+    ${CLANG_INCLUDE_DIRS}
+)
+target_include_directories(tartarus-lint PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_cscan
+)
+
+separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
+target_compile_definitions(tartarus-lint PRIVATE ${LLVM_DEFINITIONS_LIST})
+
+target_compile_options(tartarus-lint PRIVATE
+    -Wall
+    -Wextra
+    -Werror
+    -fno-rtti
+)
+
+target_link_libraries(tartarus-lint PRIVATE
+    t_cscan_c89
+    clang-cpp
+    LLVM
+)

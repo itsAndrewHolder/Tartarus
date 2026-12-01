@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "mglob",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 08_mutable_global",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "mglob.h",
+  "sources": [
+    "mglob.c"
+  ],
+  "tests": [
+    "test_mglob.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

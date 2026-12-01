@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "quarantine_too_fat",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "purpose": "Adversarial fixture hiding bloated multi-branch business logic inside a foreign_quarantine shell",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "foreign_dialect": "gnu11",
+  "header": "qfat.h",
+  "sources": ["qfat.c"],
+  "tests": ["test_qfat.c"],
+  "unverified_boundary": "POSIX host environment variable lookup",
+  "max_retries": 10,
+  "max_amendments": 3
+}

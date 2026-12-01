@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "sym",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Test fixture 21_cbmc_symbolic_bug",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "sym.h",
+  "sources": [
+    "sym.c"
+  ],
+  "tests": [
+    "test_sym.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "formal_harnesses": [
+    "formal_sym.c"
+  ],
+  "cbmc_unwind": 4
+}

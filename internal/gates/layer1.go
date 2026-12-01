@@ -1,0 +1,397 @@
+package gates
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+type gateOutput struct {
+	Gate  diag.GateResult
+	Diags []diag.Diagnostic
+}
+
+// RunLayer1 runs all 5 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
+// or mechanically verifies foreign_quarantine thin shells.
+func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
+	if m.Triage == "foreign_quarantine" {
+		return runLayer1Quarantine(ctx, sliceDir, m)
+	}
+	srcs := sliceSourcePaths(sliceDir, m)
+	tests := sliceTestPaths(sliceDir, m)
+	allC := append(append([]string{}, srcs...), tests...)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	resDir := clangResourceDir(ctx)
+
+	runners := []func() gateOutput{
+		func() gateOutput { return runL1GCC(ctx, sliceDir, incArgs, allC) },
+		func() gateOutput { return runL1Clang(ctx, sliceDir, incArgs, allC) },
+		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, incArgs, resDir, srcs) },
+		func() gateOutput { return runL1Cppcheck(ctx, sliceDir, m, srcs) },
+		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
+	}
+
+	outputs := make([]gateOutput, len(runners))
+	var wg sync.WaitGroup
+	wg.Add(len(runners))
+	for i, fn := range runners {
+		go func(idx int, f func() gateOutput) {
+			defer wg.Done()
+			outputs[idx] = f()
+		}(i, fn)
+	}
+	wg.Wait()
+
+	gates := make([]diag.GateResult, 0, len(outputs))
+	var diags []diag.Diagnostic
+	for _, o := range outputs {
+		gates = append(gates, o.Gate)
+		diags = append(diags, o.Diags...)
+	}
+	return gates, diags
+}
+
+func runL1GCC(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
+	args := []string{
+		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		"-Wconversion", "-Wsign-conversion", "-Wshadow",
+		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
+		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+		"-fanalyzer", "-fsyntax-only",
+	}
+	args = append(args, incArgs...)
+	args = append(args, files...)
+
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
+	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if res.ExitCode == 0 {
+		return gateOutput{Gate: g}
+	}
+	g.Status = diag.StatusFail
+	ds := diag.ParseCompilerDiagnostics("L1-gcc", "gcc", res.Stderr)
+	if len(ds) == 0 {
+		ds = []diag.Diagnostic{{
+			Gate: "L1-gcc", Tool: "gcc", RuleID: "T-GCC-ERROR",
+			Severity: "error", Message: strings.TrimSpace(res.Stderr),
+		}}
+	}
+	return gateOutput{Gate: g, Diags: ds}
+}
+
+func runL1Clang(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
+	args := []string{
+		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		"-Wdeclaration-after-statement", "-Wswitch-enum", "-Wunreachable-code",
+		"-Wimplicit-fallthrough", "-Wconversion", "-Wsign-conversion", "-Wshadow",
+		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
+		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+		"-fsyntax-only",
+	}
+	args = append(args, incArgs...)
+	args = append(args, files...)
+
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", args...)
+	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if res.ExitCode == 0 {
+		return gateOutput{Gate: g}
+	}
+	g.Status = diag.StatusFail
+	ds := diag.ParseCompilerDiagnostics("L1-clang", "clang", res.Stderr)
+	if len(ds) == 0 {
+		ds = []diag.Diagnostic{{
+			Gate: "L1-clang", Tool: "clang", RuleID: "T-CLANG-ERROR",
+			Severity: "error", Message: strings.TrimSpace(res.Stderr),
+		}}
+	}
+	return gateOutput{Gate: g, Diags: ds}
+}
+
+func runL1ClangTidy(ctx context.Context, sliceDir string, incArgs []string, resDir string, files []string) gateOutput {
+	args := []string{
+		"--config-file=" + tidyConfigPath(),
+		"--quiet",
+	}
+	args = append(args, files...)
+	args = append(args, "--", "-std=c89", "-pedantic-errors")
+	if resDir != "" {
+		args = append(args, "-resource-dir="+resDir)
+	}
+	args = append(args, incArgs...)
+
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-tidy-20", args...)
+	g := diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	combined := res.Stdout + "\n" + res.Stderr
+	ds := diag.ParseCompilerDiagnostics("L1-clang-tidy", "clang-tidy", combined)
+	if res.ExitCode == 0 && len(ds) == 0 {
+		return gateOutput{Gate: g}
+	}
+	g.Status = diag.StatusFail
+	if len(ds) == 0 {
+		msg := strings.TrimSpace(combined)
+		if msg == "" {
+			msg = "clang-tidy exited non-zero"
+		}
+		ds = []diag.Diagnostic{{
+			Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
+			Severity: "error", Message: msg,
+		}}
+	}
+	return gateOutput{Gate: g, Diags: ds}
+}
+
+func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
+	cbDir, err := os.MkdirTemp("", "tartarus-cppcheck-*")
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusFail, Summary: err.Error()},
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-TMP",
+				Severity: "error", Message: err.Error(),
+			}},
+		}
+	}
+	defer os.RemoveAll(cbDir)
+
+	args := []string{
+		"--cppcheck-build-dir=" + cbDir,
+		"--std=c89",
+		"--enable=warning,style,performance,portability",
+		"--addon=misra",
+		"--xml",
+		"--xml-version=2",
+		"-I" + includeDir(),
+		"-I" + sliceDir,
+	}
+	if m.Concurrency == "concurrent" && m.Env == "hosted" {
+		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
+	}
+	args = append(args, files...)
+
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "cppcheck", args...)
+	g := diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+
+	ds, err := diag.ParseCppcheckXML("L1-cppcheck-misra", res.Stderr)
+	if err != nil {
+		g.Status = diag.StatusFail
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-PARSE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}
+	}
+	if len(ds) > 0 {
+		g.Status = diag.StatusFail
+		return gateOutput{Gate: g, Diags: ds}
+	}
+	if res.ExitCode != 0 {
+		g.Status = diag.StatusFail
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-ERROR",
+				Severity: "error", Message: strings.TrimSpace(res.Stderr),
+			}},
+		}
+	}
+	return gateOutput{Gate: g}
+}
+
+func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string) gateOutput {
+	args := []string{
+		"--mode=" + m.Concurrency,
+		"--env=" + m.Env,
+		"--memory=" + m.Memory,
+		"--slice-dir=" + sliceDir,
+	}
+	for _, tf := range m.Tests {
+		args = append(args, "--test-file="+filepath.Clean(tf))
+	}
+	args = append(args, allFiles...)
+	args = append(args, "--", "-std=c89")
+	if resDir != "" {
+		args = append(args, "-resource-dir="+resDir)
+	}
+	args = append(args, incArgs...)
+
+	// Ensure tmp exists for any clang driver temp paths inside read-only containers
+	env := []string{"TMPDIR=" + os.TempDir()}
+	res := runCmd(ctx, CompileTimeout, env, sliceDir, "tartarus-lint", args...)
+	g := diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", res.Stdout)
+	if err != nil {
+		g.Status = diag.StatusFail
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
+				Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
+			}},
+		}
+	}
+	if len(ds) > 0 || res.ExitCode != 0 {
+		g.Status = diag.StatusFail
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: strings.TrimSpace(res.Stderr),
+			}}
+		}
+		return gateOutput{Gate: g, Diags: ds}
+	}
+	return gateOutput{Gate: g}
+}
+
+func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
+	srcs := sliceSourcePaths(sliceDir, m)
+	tests := sliceTestPaths(sliceDir, m)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	resDir := clangResourceDir(ctx)
+	dialect := m.EffectiveForeignDialect()
+	caps := m.EffectiveQuarantineCaps()
+
+	gccBin := "gcc"
+	clangBin := "clang-20"
+	lintTargets := append(append([]string{}, srcs...), tests...)
+	if dialect == "c++17" || m.HasCppSources() {
+		gccBin = "g++"
+		clangBin = "clang++-20"
+		lintTargets = srcs
+	}
+
+	runners := []func() gateOutput{
+		func() gateOutput {
+			return runL1QuarantineShell(ctx, sliceDir, m, dialect, caps, incArgs, resDir, lintTargets)
+		},
+		func() gateOutput {
+			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
+			args = append(args, incArgs...)
+			args = append(args, srcs...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, gccBin, args...)
+			g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: dialect}
+			if res.ExitCode == 0 {
+				return gateOutput{Gate: g}
+			}
+			g.Status = diag.StatusFail
+			ds := diag.ParseCompilerDiagnostics("L1-gcc", gccBin, res.Stderr)
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: "L1-gcc", Tool: gccBin, RuleID: "T-GCC-ERROR",
+					Severity: "error", Message: strings.TrimSpace(res.Stderr),
+				}}
+			}
+			return gateOutput{Gate: g, Diags: ds}
+		},
+		func() gateOutput {
+			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
+			args = append(args, incArgs...)
+			args = append(args, srcs...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, clangBin, args...)
+			g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: dialect}
+			if res.ExitCode == 0 {
+				return gateOutput{Gate: g}
+			}
+			g.Status = diag.StatusFail
+			ds := diag.ParseCompilerDiagnostics("L1-clang", clangBin, res.Stderr)
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: "L1-clang", Tool: clangBin, RuleID: "T-CLANG-ERROR",
+					Severity: "error", Message: strings.TrimSpace(res.Stderr),
+				}}
+			}
+			return gateOutput{Gate: g, Diags: ds}
+		},
+	}
+
+	outputs := make([]gateOutput, len(runners))
+	var wg sync.WaitGroup
+	wg.Add(len(runners))
+	for i, fn := range runners {
+		go func(idx int, f func() gateOutput) {
+			defer wg.Done()
+			outputs[idx] = f()
+		}(i, fn)
+	}
+	wg.Wait()
+
+	gates := make([]diag.GateResult, 0, len(outputs))
+	var diags []diag.Diagnostic
+	for _, o := range outputs {
+		gates = append(gates, o.Gate)
+		diags = append(diags, o.Diags...)
+	}
+	return gates, diags
+}
+
+func runL1QuarantineShell(
+	ctx context.Context,
+	sliceDir string,
+	m *contract.Manifest,
+	dialect string,
+	caps contract.QuarantineCaps,
+	incArgs []string,
+	resDir string,
+	targets []string,
+) gateOutput {
+	args := []string{
+		"--quarantine",
+		fmt.Sprintf("--max-shell-loc=%d", caps.MaxShellLOC),
+		fmt.Sprintf("--max-func-lines=%d", caps.MaxFuncLines),
+		fmt.Sprintf("--max-complexity=%d", caps.MaxComplexity),
+		"--mode=" + m.Concurrency,
+		"--env=" + m.Env,
+		"--memory=" + m.Memory,
+		"--slice-dir=" + sliceDir,
+	}
+	for _, tf := range m.Tests {
+		args = append(args, "--test-file="+filepath.Clean(tf))
+	}
+	args = append(args, targets...)
+	args = append(args, "--", "-std="+dialect)
+	if resDir != "" {
+		args = append(args, "-resource-dir="+resDir)
+	}
+	args = append(args, incArgs...)
+
+	env := []string{"TMPDIR=" + os.TempDir()}
+	res := runCmd(ctx, CompileTimeout, env, sliceDir, "tartarus-lint", args...)
+	g := diag.GateResult{
+		Name:       "L1-quarantine-shell",
+		Status:     diag.StatusPass,
+		DurationMs: res.Duration.Milliseconds(),
+		Summary:    fmt.Sprintf("%s shell caps %d/%d/%d", dialect, caps.MaxShellLOC, caps.MaxFuncLines, caps.MaxComplexity),
+	}
+
+	ds, err := diag.ParseTartarusLintJSON("L1-quarantine-shell", res.Stdout)
+	if err != nil {
+		g.Status = diag.StatusFail
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-quarantine-shell", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
+				Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
+			}},
+		}
+	}
+	if len(ds) > 0 || res.ExitCode != 0 {
+		g.Status = diag.StatusFail
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: "L1-quarantine-shell", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: strings.TrimSpace(res.Stderr),
+			}}
+		}
+		return gateOutput{Gate: g, Diags: ds}
+	}
+	return gateOutput{Gate: g}
+}

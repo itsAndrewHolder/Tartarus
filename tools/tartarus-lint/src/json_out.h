@@ -1,0 +1,39 @@
+#ifndef TARTARUS_LINT_JSON_OUT_H
+#define TARTARUS_LINT_JSON_OUT_H
+
+#include <string>
+#include <vector>
+
+namespace tartarus {
+
+struct LintDiagnostic {
+    std::string rule_id;
+    std::string severity;
+    std::string file;
+    unsigned line;
+    unsigned column;
+    std::string message;
+    std::string hint;
+};
+
+struct LintConfig {
+    std::string mode;       // "pure" or "concurrent"
+    std::string env;        // "freestanding" or "hosted"
+    std::string memory;     // "no_alloc" or "explicit_allocator"
+    std::string slice_dir;  // canonical directory prefix for slice files
+    std::vector<std::string> test_files;
+    bool quarantine = false;
+    unsigned max_shell_loc = 150;
+    unsigned max_func_lines = 40;
+    unsigned max_complexity = 8;
+};
+
+bool isPathInSlice(const std::string &path, const LintConfig &cfg);
+bool isTestFile(const std::string &path, const LintConfig &cfg);
+std::string makeRelativeFile(const std::string &path, const LintConfig &cfg);
+std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags);
+void dedupeAndSortDiagnostics(std::vector<LintDiagnostic> &diags);
+
+} // namespace tartarus
+
+#endif // TARTARUS_LINT_JSON_OUT_H

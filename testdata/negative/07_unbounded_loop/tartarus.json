@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "uloop",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 07_unbounded_loop",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "uloop.h",
+  "sources": [
+    "uloop.c"
+  ],
+  "tests": [
+    "test_uloop.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

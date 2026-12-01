@@ -1,0 +1,344 @@
+package gates
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
+
+const DefaultCScanBin = "/usr/local/bin/tartarus-cscan"
+
+func cscanBinPath() string {
+	if v := os.Getenv("TARTARUS_CSCAN_BIN"); v != "" {
+		return v
+	}
+	return DefaultCScanBin
+}
+
+// Feature bitmasks matching core/t_cscan/t_cscan.h.
+const (
+	featLineComment       uint32 = 0x00000001
+	featStdintStdbool     uint32 = 0x00000002
+	featInlineRestrict    uint32 = 0x00000004
+	featStaticAssertKW    uint32 = 0x00000008
+	featC11ThreadsAtomics uint32 = 0x00000010
+	featDesignatedInit    uint32 = 0x00000020
+	featC23KW             uint32 = 0x00000040
+
+	featGNUAttr       uint32 = 0x00000100
+	featGNUBuiltin    uint32 = 0x00000200
+	featGNUTypeof     uint32 = 0x00000400
+	featGNUPragmaOnce uint32 = 0x00000800
+	featGNUAsm        uint32 = 0x00001000
+
+	featPOSIXHdr    uint32 = 0x00010000
+	featWin32Hdr    uint32 = 0x00020000
+	featIconvLocale uint32 = 0x00040000
+	featPthreadHdr  uint32 = 0x00080000
+	featSignalHdr   uint32 = 0x00100000
+
+	featCppHdr     uint32 = 0x01000000
+	featCppKW      uint32 = 0x02000000
+	featCppScopeOp uint32 = 0x04000000
+)
+
+type cscanRawResult struct {
+	Tier            uint32 `json:"tier"`
+	TierName        string `json:"tier_name"`
+	Triage          string `json:"triage"`
+	FeatureFlags    uint32 `json:"feature_flags"`
+	LogicalLines    uint32 `json:"logical_lines"`
+	CommentLines    uint32 `json:"comment_lines"`
+	MaxBraceDepth   uint32 `json:"max_brace_depth"`
+	StdC89Includes  uint32 `json:"std_c89_includes"`
+	ForeignIncludes uint32 `json:"foreign_includes"`
+	HasExternC      bool   `json:"has_extern_c"`
+	HasForeignDep   bool   `json:"has_foreign_dep"`
+}
+
+// TriageFileEntry reports the classification and C99-C23 rewrite checklist for one source/header file.
+type TriageFileEntry struct {
+	Path                     string   `json:"path"`
+	Tier                     uint32   `json:"tier"`
+	TierName                 string   `json:"tier_name"`
+	Triage                   string   `json:"triage"`
+	LogicalLines             uint32   `json:"logical_lines"`
+	CommentLines             uint32   `json:"comment_lines"`
+	FeatureFlags             uint32   `json:"feature_flags"`
+	HasForeignDep            bool     `json:"has_foreign_dep"`
+	HasExternC               bool     `json:"has_extern_c"`
+	RewriteChecklist         []string `json:"rewrite_checklist,omitempty"`
+	SuggestedUnverifiedBound string   `json:"suggested_unverified_boundary,omitempty"`
+	MigrationOrder           int      `json:"migration_order"`
+}
+
+// TriageSummary aggregates per-tier counts across a scanned codebase.
+type TriageSummary struct {
+	TotalFiles int `json:"total_files"`
+	Tier0Core  int `json:"tier_0_core"`
+	Tier1AMod  int `json:"tier_1a_modern_c"`
+	Tier1BGNU  int `json:"tier_1b_gnu_ext"`
+	Tier1CMix  int `json:"tier_1c_mixed_io"`
+	Tier2Quar  int `json:"tier_2_quarantine"`
+}
+
+// TriageReport is the structured brownfield triage plan emitted by `tartarus triage`.
+type TriageReport struct {
+	Status  string            `json:"status"`
+	Phase   string            `json:"phase"`
+	Root    string            `json:"root"`
+	Summary TriageSummary     `json:"summary"`
+	Files   []TriageFileEntry `json:"files"`
+	Error   string            `json:"error,omitempty"`
+}
+
+// FormatHuman renders a concise migration table and C99-C23 rewrite checklist.
+func (r *TriageReport) FormatHuman() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Tartarus [triage] status=%s files=%d (Tier0=%d Tier1A=%d Tier1B=%d Tier1C=%d Tier2=%d)\n",
+		strings.ToUpper(r.Status), r.Summary.TotalFiles,
+		r.Summary.Tier0Core, r.Summary.Tier1AMod, r.Summary.Tier1BGNU, r.Summary.Tier1CMix, r.Summary.Tier2Quar)
+	if r.Error != "" {
+		fmt.Fprintf(&b, "  error: %s\n", r.Error)
+		return b.String()
+	}
+	for _, f := range r.Files {
+		fmt.Fprintf(&b, "  #%02d [%-7s -> %-18s] (%3d LOC) %s\n",
+			f.MigrationOrder, f.TierName, f.Triage, f.LogicalLines, f.Path)
+		if f.SuggestedUnverifiedBound != "" {
+			fmt.Fprintf(&b, "       boundary: %s\n", f.SuggestedUnverifiedBound)
+		}
+		for _, item := range f.RewriteChecklist {
+			fmt.Fprintf(&b, "       - %s\n", item)
+		}
+	}
+	return b.String()
+}
+
+func isScannableCFile(name string) bool {
+	lower := strings.ToLower(name)
+	for _, ext := range []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldSkipTriageDir(name string) bool {
+	if name == "." {
+		return false
+	}
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, ".tartarus") {
+		return true
+	}
+	switch name {
+	case "bin", "build", "node_modules", "vendor", "out", "dist":
+		return true
+	default:
+		return false
+	}
+}
+
+// BuildRewriteChecklist translates t_cscan feature bitmasks into concrete C99-C23/GNU actions.
+func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
+	var items []string
+	if flags&featLineComment != 0 {
+		items = append(items, "Convert // line comments to strict C89 /* ... */ comments.")
+	}
+	if flags&featStdintStdbool != 0 {
+		items = append(items, "Replace <stdint.h>/<stdbool.h>/_Bool with pure-<limits.h> t_u8..t_i32 and t_bool from tartarus.h.")
+	}
+	if flags&featInlineRestrict != 0 {
+		items = append(items, "Remove C99 inline/restrict/complex keywords; split into clean static C89 helpers.")
+	}
+	if flags&featStaticAssertKW != 0 {
+		items = append(items, "Replace _Static_assert/static_assert with T_STATIC_ASSERT(cond, tag) from tartarus.h.")
+	}
+	if flags&featC11ThreadsAtomics != 0 {
+		items = append(items, "Migrate C11 <threads.h>/<stdatomic.h>/thread_local to tartarus_sync.h t_mutex_t with JPL Rules 6-9.")
+	}
+	if flags&featDesignatedInit != 0 {
+		items = append(items, "Replace C99 designated initializers (.field = v) with {0} + explicit ordered initialization.")
+	}
+	if flags&featC23KW != 0 {
+		items = append(items, "Rewrite C11/C23 keywords (constexpr/nullptr/_Alignas/_Generic) to strict C89 equivalents.")
+	}
+	if flags&featGNUAttr != 0 {
+		items = append(items, "Remove GNU __attribute__/__extension__ annotations.")
+	}
+	if flags&featGNUBuiltin != 0 {
+		items = append(items, "Replace GNU __builtin_* intrinsics with portable C89 helpers.")
+	}
+	if flags&featGNUTypeof != 0 {
+		items = append(items, "Replace GNU typeof/__typeof__ with explicit typedefs.")
+	}
+	if flags&featGNUPragmaOnce != 0 {
+		items = append(items, "Replace #pragma once with standard #ifndef / #define / #endif polyglot include guards.")
+	}
+	if flags&featGNUAsm != 0 {
+		items = append(items, "Quarantine inline assembly (__asm__) inside a thin architecture shell.")
+	}
+	if flags&featPOSIXHdr != 0 {
+		items = append(items, "Extract pure computation out of POSIX syscall wrappers; quarantine OS I/O.")
+	}
+	if flags&featWin32Hdr != 0 {
+		items = append(items, "Isolate Win32 API calls inside a thin foreign_quarantine shell.")
+	}
+	if flags&featIconvLocale != 0 {
+		items = append(items, "Quarantine <iconv.h>/<locale.h> transcoding or locale hooks behind explicit C89 boundary.")
+	}
+	if flags&featPthreadHdr != 0 {
+		items = append(items, "Route locking through tartarus_sync.h or quarantine OS thread creation.")
+	}
+	if flags&featSignalHdr != 0 {
+		items = append(items, "Remove <signal.h> or isolate OS signal setup in foreign_quarantine.")
+	}
+	if flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 {
+		items = append(items, "Isolate C++ STL/classes behind extern \"C\" polyglot boundary (foreign_quarantine).")
+	}
+
+	var boundary string
+	switch {
+	case flags&featIconvLocale != 0:
+		boundary = "OS locale/iconv tables and host charset conversion outside verified C89 core"
+	case flags&featPOSIXHdr != 0 || flags&featWin32Hdr != 0 || flags&featSignalHdr != 0 || flags&featPthreadHdr != 0:
+		boundary = "Host OS system calls, handles, and errno translations at process boundary"
+	case flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 || tier == 4:
+		boundary = "C++/foreign runtime objects across extern \"C\" thin-shell adapter"
+	case tier == 0:
+		boundary = "Caller-supplied validated input buffers"
+	default:
+		boundary = "Legacy dialect assumptions audited via L0 characterization oracle before C89 migration"
+	}
+	return items, boundary
+}
+
+// RunTriage walks rootDir and classifies every C/C++/header file using /usr/local/bin/tartarus-cscan.
+func RunTriage(ctx context.Context, rootDir string) TriageReport {
+	rep := TriageReport{
+		Status: diag.StatusPass,
+		Phase:  diag.PhaseTriage,
+		Root:   rootDir,
+		Files:  make([]TriageFileEntry, 0),
+	}
+
+	var paths []string
+	walkErr := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if shouldSkipTriageDir(name) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(name, ".tartarus") {
+			return nil
+		}
+		if isScannableCFile(name) {
+			rel, rerr := filepath.Rel(rootDir, path)
+			if rerr != nil {
+				return rerr
+			}
+			paths = append(paths, rel)
+		}
+		return nil
+	})
+	if walkErr != nil {
+		rep.Status = diag.StatusFail
+		rep.Error = walkErr.Error()
+		return rep
+	}
+	sort.Strings(paths)
+
+	cscan := cscanBinPath()
+	entries := make([]TriageFileEntry, len(paths))
+	errs := make([]string, len(paths))
+
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i, rel := range paths {
+		wg.Add(1)
+		go func(idx int, relPath string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			fullPath := filepath.Join(rootDir, relPath)
+			res := runCmd(ctx, 10*time.Second, nil, rootDir, cscan, fullPath)
+			if res.ExitCode != 0 {
+				errs[idx] = fmt.Sprintf("%s: cscan failed (%s)", relPath, strings.TrimSpace(res.Stderr))
+				return
+			}
+			var raw cscanRawResult
+			if uerr := json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &raw); uerr != nil {
+				errs[idx] = fmt.Sprintf("%s: parse cscan json: %v", relPath, uerr)
+				return
+			}
+			checklist, boundary := BuildRewriteChecklist(raw.FeatureFlags, raw.Tier)
+			entries[idx] = TriageFileEntry{
+				Path:                     filepath.ToSlash(relPath),
+				Tier:                     raw.Tier,
+				TierName:                 raw.TierName,
+				Triage:                   raw.Triage,
+				LogicalLines:             raw.LogicalLines,
+				CommentLines:             raw.CommentLines,
+				FeatureFlags:             raw.FeatureFlags,
+				HasForeignDep:            raw.HasForeignDep,
+				HasExternC:               raw.HasExternC,
+				RewriteChecklist:         checklist,
+				SuggestedUnverifiedBound: boundary,
+			}
+		}(i, rel)
+	}
+	wg.Wait()
+
+	for _, e := range errs {
+		if e != "" {
+			rep.Status = diag.StatusFail
+			rep.Error = e
+			return rep
+		}
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].Tier != entries[j].Tier {
+			return entries[i].Tier < entries[j].Tier
+		}
+		if entries[i].LogicalLines != entries[j].LogicalLines {
+			return entries[i].LogicalLines < entries[j].LogicalLines
+		}
+		return entries[i].Path < entries[j].Path
+	})
+
+	for i := range entries {
+		entries[i].MigrationOrder = i + 1
+		switch entries[i].Tier {
+		case 0:
+			rep.Summary.Tier0Core++
+		case 1:
+			rep.Summary.Tier1AMod++
+		case 2:
+			rep.Summary.Tier1BGNU++
+		case 3:
+			rep.Summary.Tier1CMix++
+		case 4:
+			rep.Summary.Tier2Quar++
+		}
+	}
+	rep.Summary.TotalFiles = len(entries)
+	rep.Files = entries
+	return rep
+}

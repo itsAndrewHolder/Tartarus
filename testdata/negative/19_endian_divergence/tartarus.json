@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "ediv",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Test fixture 19_endian_divergence",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ediv.h",
+  "sources": [
+    "ediv.c"
+  ],
+  "tests": [
+    "test_ediv.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

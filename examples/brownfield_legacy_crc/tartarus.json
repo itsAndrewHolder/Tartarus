@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "name": "brownfield_legacy_crc",
+  "mode": "brownfield",
+  "triage": "extract_core",
+  "purpose": "Incremental C99/GNU to strict C89 migration of IEEE CRC-32 verified against a locked legacy characterization oracle",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "legacy_oracle": {
+    "dialect": "gnu11",
+    "sources": [
+      "legacy/crc_old.c"
+    ],
+    "cflags": [
+      "-O2"
+    ]
+  },
+  "header": "crc32.h",
+  "sources": [
+    "crc32.c"
+  ],
+  "tests": [
+    "test_crc32.c"
+  ],
+  "cbmc_unwind": 16,
+  "unverified_boundary": "Caller supplies valid buffer pointer when len > 0",
+  "max_retries": 10,
+  "max_amendments": 3
+}
