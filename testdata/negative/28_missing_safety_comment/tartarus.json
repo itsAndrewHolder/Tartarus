@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "safec",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture testing missing SAFETY comment on pointer cast",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "safec.h",
+  "sources": ["safec.c"],
+  "tests": ["test_safec.c"],
+  "unverified_boundary": "none"
+}

@@ -59,8 +59,17 @@ func TestCmdInitFlagsBeforePathAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load generated manifest: %v", err)
 	}
-	if m.Name != "my_slice" || m.Header != "my_slice.h" || m.Env != "hosted" {
+	if m.Name != "my_slice" || m.Header != "my_slice.h" || m.Env != "hosted" || m.TartarusVersion == "" {
 		t.Fatalf("unexpected generated manifest: %+v", m)
+	}
+	for _, fn := range []string{"my_slice.h", "my_slice.c", "test_my_slice.c"} {
+		b, rerr := os.ReadFile(filepath.Join(dir, fn))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		if !strings.HasPrefix(string(b), "/* @tartarus-file ") {
+			t.Fatalf("expected provenance stamp in %s, got:\n%s", fn, string(b))
+		}
 	}
 	testData, err := os.ReadFile(filepath.Join(dir, "test_my_slice.c"))
 	if err != nil {
@@ -68,6 +77,10 @@ func TestCmdInitFlagsBeforePathAndValidation(t *testing.T) {
 	}
 	if !strings.Contains(string(testData), "t_emit_u32(\"ready\"") {
 		t.Fatalf("expected t_emit_u32 trace in generated test file:\n%s", string(testData))
+	}
+
+	if got := cmdCheck([]string{"--phase", "contract", "--fast", dir}); got != 2 {
+		t.Fatalf("expected exit 2 when combining --fast with --phase contract, got %d", got)
 	}
 
 	// Invalid enum flags MUST fail with exit 2 without creating slice files.

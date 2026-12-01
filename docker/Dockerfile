@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /src
 COPY include/ ./include/
 COPY core/t_cscan/ ./core/t_cscan/
+COPY core/t_json/ ./core/t_json/
 WORKDIR /src/tools/tartarus-lint
 COPY tools/tartarus-lint/ ./
 RUN cmake -G Ninja -B build \
@@ -37,15 +38,16 @@ RUN cmake -G Ninja -B build \
     && mkdir -p /out \
     && cp build/tartarus-lint /out/tartarus-lint \
     && clang-20 -std=c89 -pedantic-errors -Wall -Wextra -Werror -O2 \
-       -I/src/include -I/src/core/t_cscan \
+       -I/src/include -I/src/core/t_cscan -I/src/core/t_json \
        /src/core/t_cscan/cli/cscan_main.c \
        /src/core/t_cscan/t_cscan_lex.c \
        /src/core/t_cscan/t_cscan_classify.c \
+       /src/core/t_json/t_json.c \
        /src/include/tartarus_runtime.c \
        -o /out/tartarus-cscan
 
 FROM golang:1.24-bookworm AS go-builder
-ARG TARTARUS_VERSION=v0.1.0
+ARG TARTARUS_VERSION=v0.2.0
 WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/

@@ -43,6 +43,7 @@ type QuarantineCaps struct {
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion      int             `json:"schema_version"`
+	TartarusVersion    string          `json:"tartarus_version,omitempty"`
 	Name               string          `json:"name"`
 	Mode               string          `json:"mode"`
 	Triage             string          `json:"triage"`

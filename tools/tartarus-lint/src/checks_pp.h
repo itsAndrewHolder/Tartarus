@@ -41,12 +41,14 @@ private:
     const LintConfig &Cfg_;
     std::vector<LintDiagnostic> &Diags_;
     std::set<std::string> SeenHeaders_;
+    std::set<std::string> SeenSliceFiles_;
 
     void addDiag(const std::string &RuleID,
                  clang::SourceLocation Loc,
                  const std::string &Msg,
                  const std::string &Hint);
     void checkHeaderPolyglot(const std::string &AbsPath, const std::string &RelPath);
+    void checkFileHygiene(const std::string &AbsPath, const std::string &RelPath);
 };
 
 } // namespace tartarus

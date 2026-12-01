@@ -21,9 +21,9 @@
 Coding agents naturally take shortcuts when verification is weak: weakening assertions, mutating tests to match broken implementations, hiding business logic in OS wrappers, or relying on x86_64 Linux assumptions. **Tartarus closes those escape hatches mechanically:**
 
 - **Anti-gaming contract locks:** SHA-256 lockfiles freeze `tartarus.json`, polyglot headers, characterization tests, and formal harnesses before implementation starts, backed by retry/amendment circuit-breakers.
-- **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks.
+- **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks, while audited modular primitives (`t_wrap_*_u32`, `t_rotl_u32`, `t_rotr_u32`) support intentional wraparound without disabling UBSan checks.
 - **Brownfield incremental adoption:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), mechanically verified `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite without breaking working behavior.
-- **Dogfooded core (RSI):** Tartarus's own source scanner ([`core/t_cscan/`](core/t_cscan)) is written in freestanding `no_alloc` C89, verified across all 18 Tartarus gates including CBMC, and linked back into `tartarus-lint` and `/usr/local/bin/tartarus-cscan`.
+- **Dual dogfooded cores (RSI):** Tartarus's own source scanner ([`core/t_cscan/`](core/t_cscan)) and clean-room RFC 8259 JSON engine ([`core/t_json/`](core/t_json), from [`itsAndrewHolder/tartarus-json`](https://github.com/itsAndrewHolder/tartarus-json)) are written in freestanding `no_alloc` C89, verified across all 18 Tartarus gates including CBMC, and linked back into `tartarus-lint` (`t_cscan_c89` + `t_json_c89`) and `/usr/local/bin/tartarus-cscan`.
 
 ## Verification Architecture
 
@@ -48,9 +48,9 @@ flowchart LR
 
 | Layer | Gates | Toolchain / Target | Bug Classes Caught |
 | :--- | :--- | :--- | :--- |
-| **L0** | `L0-contract-compile`, `L0-polyglot-header`, `L0-red-phase`, `L0-brownfield-oracle`, `L0-contract-lock`, `L0-circuit-breaker` | Host Go CLI + Clang C89/C++17 | Missing contracts, non-polyglot headers, vacuous tests, silent test tampering, infinite retry loops |
-| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA, C++ LibTooling + `t_cscan_c89` | Recursion, unbounded loops, missing `T_ASSERT`, user fn-macros, deep pointers, backward `goto`, unsync shared state, MISRA/JSF-AV violations, fake quarantines |
-| **L2** | `L2-dos` | Open Watcom v2 (`wcc -ml -za`, mechanical `wcc386` DOS32A fallback) + headless FreeDOS 1.4 QEMU | 16-bit integer truncation, `>64KB` segment limits, COM1/stack/canary memory corruption |
+| **L0** | `L0-contract-compile`, `L0-polyglot-header`, `L0-red-phase`, `L0-amend-nonvacuous`, `L0-brownfield-oracle`, `L0-contract-lock`, `L0-circuit-breaker` | Host Go CLI + Clang C89/C++17 | Missing contracts, non-polyglot headers, vacuous tests, zero-clobber contract amendments, silent test tampering, infinite retry loops |
+| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA, C++ LibTooling + `t_cscan_c89` + `t_json_c89` | Recursion, unbounded loops, missing `T_ASSERT`, user fn-macros, deep pointers, backward `goto`, unsync shared state, `<=100`-col / provenance / `2 KB` stack / `SAFETY:` hygiene, MISRA/JSF-AV violations, fake quarantines |
+| **L2** | `L2-dos` | Open Watcom v2 (`wcc -ml -za`, 8 KB stack, mechanical `wcc386` DOS32A fallback) + headless FreeDOS 1.4 QEMU | 16-bit integer truncation, `>64KB` segment limits, COM1/stack/canary memory corruption |
 | **L3** | `L3-sparc-leon3`, `L3-sparc-user` | Bare-metal LEON3 QEMU (custom V8 trap table) & `qemu-sparc32plus` 32-bit glibc | Big-endian layout bugs, unaligned word traps (`v=07`), `-nostdlib` libc leaks, 32-bit pthread races |
 | **L4** | `L4-gcc-O0/O2`, `L4-clang-O0/O2`, `L4-asan-ubsan`, `L4-msan`, `L4-tysan`, `L4-tsan`, `L4-musl`, `L4-win-llp64`, `L4-diff-exec` | GCC 14.2, Clang 20 Sanitizers, musl, `mingw-w64` + `clang-msvc` (or `clang-cl` + UCRT) | UAF/OOB/leaks, unsigned overflow, uninitialized reads, strict-aliasing TBAA faults, data races, LLP64 `sizeof(long)==4` bugs, cross-arch trace divergence |
 | **L5** | `L5-cbmc` | Pluggable `FormalVerifier` backed by CBMC 6.6.0 | Symbolic edge cases (`T_ASSERT`, bounds, pointers, signed/unsigned overflow) missed by concrete tests |
@@ -74,7 +74,10 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Lock the Layer 0 contract and verify the red phase (stub tests must fail)
 ./bin/tartarus check ./my_slice --phase contract --json
 
-# Implement my_slice/my_slice.c and run all 18 batched verification gates
+# Implement my_slice/my_slice.c and iterate quickly on Layer 1 rules (~1.5s, zero retry burn)
+./bin/tartarus check ./my_slice --phase verify --fast --json
+
+# Run all 18 batched verification gates for full sign-off
 ./bin/tartarus check ./my_slice --phase verify --json
 ```
 
@@ -99,10 +102,10 @@ make build          # or `make build-docker` if Go is not installed on the host
 # (Requires explicit license acceptance; never redistributed inside git or Docker images)
 ./bin/tartarus setup-msvc --accept-ms-eula
 
-# Run Tartarus's own 18-gate self-verification against core/t_cscan/
+# Run Tartarus's own 18-gate self-verification against core/t_cscan/ and core/t_json/
 make dogfood
 
-# Run formatting/vet checks, unit tests, doctor, dogfood, and full 24-fixture E2E suite
+# Run formatting/vet checks, unit tests, doctor, dual dogfood, and full 30-fixture E2E suite
 make check-all
 ```
 

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "noprov",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture testing missing line-1 Tartarus provenance stamp",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "noprov.h",
+  "sources": ["noprov.c"],
+  "tests": ["test_noprov.c"],
+  "unverified_boundary": "none"
+}

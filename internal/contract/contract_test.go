@@ -203,3 +203,56 @@ func TestLegacyOracleAndQuarantineValidation(t *testing.T) {
 		t.Fatalf("expected quarantine ceiling breach to be rejected")
 	}
 }
+
+func TestProvenanceFieldsAndV010Compat(t *testing.T) {
+	dir := setupTestSlice(t)
+	m, err := LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v0.1.0 manifest (without tartarus_version) still locks & verifies with RulebookRev=2.
+	lf, err := ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if CurrentRulebookRev != 2 || lf.RulebookRev != CurrentRulebookRev {
+		t.Fatalf("expected RulebookRev=2, got %d", lf.RulebookRev)
+	}
+	if err := WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyLock(dir, m); err != nil {
+		t.Fatalf("v0.1.0 manifest compatibility check failed: %v", err)
+	}
+
+	// v0.2.0 manifest with tartarus_version round-trips cleanly.
+	v2 := `{
+  "schema_version": 1,
+  "tartarus_version": "0.2.0",
+  "name": "demo",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Demo v0.2.0 slice",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "demo.h",
+  "sources": ["demo.c"],
+  "tests": ["test_demo.c"],
+  "unverified_boundary": "Caller buffer"
+}`
+	if err := os.WriteFile(filepath.Join(dir, "tartarus.json"), []byte(v2), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m2, err := LoadManifest(dir)
+	if err != nil || m2.TartarusVersion != "0.2.0" {
+		t.Fatalf("expected tartarus_version=0.2.0, got m=%+v err=%v", m2, err)
+	}
+	lf2, err := ComputeLock(dir, m2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lf2.TartarusVersion != "0.2.0" || lf2.RulebookRev != 2 {
+		t.Fatalf("unexpected lock provenance: %+v", lf2)
+	}
+}

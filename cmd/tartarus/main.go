@@ -18,7 +18,7 @@ import (
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=...".
-var Version = "v0.1.0"
+var Version = "v0.2.0"
 
 func printUsage(sub string) {
 	switch sub {
@@ -27,7 +27,7 @@ func printUsage(sub string) {
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
@@ -214,6 +214,7 @@ func cmdInit(args []string) int {
 
 	m := contract.Manifest{
 		SchemaVersion:      1,
+		TartarusVersion:    Version,
 		Name:               ident,
 		Mode:               "greenfield",
 		Triage:             "tartarus_core",
@@ -232,7 +233,11 @@ func cmdInit(args []string) int {
 	mData, _ := json.MarshalIndent(m, "", "  ")
 	mData = append(mData, '\n')
 
-	headerBody := fmt.Sprintf(`#ifndef %s
+	stampVer := strings.TrimPrefix(Version, "v")
+	stamp := fmt.Sprintf("/* @tartarus-file version=%s schema=1 env=%s mem=%s */", stampVer, *env, *mem)
+
+	headerBody := fmt.Sprintf(`%s
+#ifndef %s
 #define %s
 
 #include "tartarus.h"
@@ -248,28 +253,30 @@ t_bool %s_ready(t_u32 value);
 #endif
 
 #endif /* %s */
-`, guard, guard, ident, guard)
+`, stamp, guard, guard, ident, guard)
 
-	stubBody := fmt.Sprintf(`#include "%s"
+	stubBody := fmt.Sprintf(`%s
+#include "%s"
 
 t_bool %s_ready(t_u32 value)
 {
-    T_ASSERT(value <= 1000UL);
+    T_ASSERT(value <= (t_u32)1000U);
     return T_FALSE;
 }
-`, headerName, ident)
+`, stamp, headerName, ident)
 
-	testBody := fmt.Sprintf(`#include "%s"
+	testBody := fmt.Sprintf(`%s
+#include "%s"
 
 int main(void)
 {
-    if (%s_ready(1UL) != T_TRUE) {
+    if (%s_ready((t_u32)1U) != T_TRUE) {
         return 1;
     }
-    t_emit_u32("ready", (t_u32)1UL);
+    t_emit_u32("ready", (t_u32)1U);
     return 0;
 }
-`, headerName, ident)
+`, stamp, headerName, ident)
 
 	files := map[string][]byte{
 		contract.ManifestFilename: mData,
@@ -339,6 +346,7 @@ func cmdCheck(args []string) int {
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
+	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -348,13 +356,17 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
 
 	if *phase != diag.PhaseContract && *phase != diag.PhaseVerify {
 		fmt.Fprintf(os.Stderr, "invalid --phase %q (expected contract or verify)\n", *phase)
+		return 2
+	}
+	if *fast && *phase != diag.PhaseVerify {
+		fmt.Fprintln(os.Stderr, "--fast is only valid with --phase verify")
 		return 2
 	}
 
@@ -465,7 +477,7 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	if st.Attempts >= m.MaxRetries {
+	if !*fast && st.Attempts >= m.MaxRetries {
 		return outputReport(diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseVerify,
@@ -488,7 +500,11 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "verify")
+	runnerMode := "verify"
+	if *fast {
+		runnerMode = "verify-fast"
+	}
+	rep, err := docker.RunInSandbox(context.Background(), *image, dir, runnerMode)
 	if err != nil {
 		return outputReport(diag.Report{
 			Status:        diag.StatusFail,
@@ -541,7 +557,7 @@ func cmdCheck(args []string) int {
 						rep.Gates[i].Summary = fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter)
 					}
 				}
-				if eval.ShrunkBy > 0 {
+				if !*fast && eval.ShrunkBy > 0 {
 					rf.TotalDebt = eval.BaselineAfter
 					rf.Buckets = eval.NextBuckets
 					rf.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -561,12 +577,14 @@ func cmdCheck(args []string) int {
 		}
 	}
 
-	if rep.Status == diag.StatusPass {
-		st.Attempts = 0
-	} else {
-		st.Attempts++
+	if !*fast {
+		if rep.Status == diag.StatusPass {
+			st.Attempts = 0
+		} else {
+			st.Attempts++
+		}
+		_ = contract.SaveState(dir, st)
 	}
-	_ = contract.SaveState(dir, st)
 
 	rep.Attempt = st.Attempts
 	rep.MaxRetries = m.MaxRetries
@@ -646,7 +664,7 @@ func cmdAmend(args []string) int {
 		prevDigest = prevLock.LockDigest
 	}
 
-	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "contract")
+	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "amend")
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,

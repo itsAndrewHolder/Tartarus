@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "t_json",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Freestanding pure no-alloc ISO C89 strict JSON tokenizer with parent links and bounded RFC 8259 string escaper",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_json.h",
+  "sources": [
+    "t_json.c"
+  ],
+  "tests": [
+    "test_t_json.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_json.c"
+  ],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "Caller supplies valid readable byte buffers of declared length and valid writable output buffers of declared capacity",
+  "max_retries": 6,
+  "max_amendments": 2
+}

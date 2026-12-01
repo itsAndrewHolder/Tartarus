@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
 #ifndef CRC32_H
 #define CRC32_H
 

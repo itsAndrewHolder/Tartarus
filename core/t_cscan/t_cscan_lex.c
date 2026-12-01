@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 
 #define CSCAN_TOK_CAP 64U
@@ -751,7 +752,8 @@ t_bool t_cscan_buffer(const t_u8 *buf,
         out->foreign_includes,
         is_cpp_ext);
 
-    dep_mask = (t_u32)(T_FEAT_MASK_MODERN_C | T_FEAT_MASK_GNU | T_FEAT_MASK_FOREIGN_OS | T_FEAT_MASK_CPP);
+    dep_mask = (t_u32)(T_FEAT_MASK_MODERN_C | T_FEAT_MASK_GNU |
+                       T_FEAT_MASK_FOREIGN_OS | T_FEAT_MASK_CPP);
     out->has_foreign_dep = ((is_cpp_ext == T_TRUE) ||
                             (out->foreign_includes > 0UL) ||
                             ((out->feature_flags & dep_mask) != 0UL))

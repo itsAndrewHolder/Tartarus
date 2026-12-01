@@ -182,6 +182,7 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-CRASH",
 				Severity: "error", Message: "DOS binary did not emit T_DOS_EXIT marker: " + detail,
+				Hint: "Check for 16-bit DOS stack overflow (move large local buffers to static storage) or wild pointer writes.",
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -281,6 +282,8 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	linkArgs := []string{"system", sysName, "option", "quiet"}
 	if use32 {
 		linkArgs = append(linkArgs, "option", "stub=/opt/watcom/binw/dos32a.exe")
+	} else {
+		linkArgs = append(linkArgs, "option", "stack=8192")
 	}
 	linkArgs = append(linkArgs, "name", exeOut)
 	for _, o := range objs {

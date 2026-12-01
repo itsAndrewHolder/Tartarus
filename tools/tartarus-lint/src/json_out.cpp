@@ -1,7 +1,7 @@
 #include "json_out.h"
+#include "t_json.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <filesystem>
 #include <set>
 #include <sstream>
@@ -65,42 +65,24 @@ std::string makeRelativeFile(const std::string &path, const LintConfig &cfg) {
 }
 
 static std::string escapeJSON(const std::string &s) {
-    std::ostringstream out;
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"':
-            out << "\\\"";
-            break;
-        case '\\':
-            out << "\\\\";
-            break;
-        case '\b':
-            out << "\\b";
-            break;
-        case '\f':
-            out << "\\f";
-            break;
-        case '\n':
-            out << "\\n";
-            break;
-        case '\r':
-            out << "\\r";
-            break;
-        case '\t':
-            out << "\\t";
-            break;
-        default:
-            if (c < 0x20) {
-                char buf[8];
-                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
-                out << buf;
-            } else {
-                out << static_cast<char>(c);
-            }
-            break;
-        }
+    if (s.empty()) {
+        return "";
     }
-    return out.str();
+    const t_u32 srcLen = static_cast<t_u32>(s.size());
+    const t_u32 dstCap = srcLen * 6U;
+    std::string out(dstCap, '\0');
+    t_u32 outLen = 0U;
+    t_bool ok = t_json_escape_str(
+        reinterpret_cast<const t_u8 *>(s.data()),
+        srcLen,
+        reinterpret_cast<t_u8 *>(&out[0]),
+        dstCap,
+        &outLen);
+    if (ok != T_TRUE) {
+        return "";
+    }
+    out.resize(outLen);
+    return out;
 }
 
 void dedupeAndSortDiagnostics(std::vector<LintDiagnostic> &diags) {

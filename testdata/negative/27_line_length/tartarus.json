@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "llen",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture testing 100-column line width enforcement",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "llen.h",
+  "sources": ["llen.c"],
+  "tests": ["test_llen.c"],
+  "unverified_boundary": "none"
+}

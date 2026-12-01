@@ -22,6 +22,13 @@ t_u8 t_nondet_u8(void);
 /* JPL Rule 10 guarded 64-byte scratch slot checked for canary integrity on DOS. */
 t_u8 *t_canary_scratch(void);
 
+/* Audited modular 32-bit wrapping arithmetic and bit-rotation primitives. */
+t_u32 t_wrap_add_u32(t_u32 a, t_u32 b);
+t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b);
+t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b);
+t_u32 t_rotl_u32(t_u32 x, t_u32 n);
+t_u32 t_rotr_u32(t_u32 x, t_u32 n);
+
 /*
  * Audited Tartarus Assertion Primitives (the only 2 function-like macros
  * permitted under Layer 1 rules). T_ASSERT remains active in all builds.

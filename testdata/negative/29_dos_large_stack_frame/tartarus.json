@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "bigstk",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture testing freestanding 2048-byte local stack frame limit",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "bigstk.h",
+  "sources": ["bigstk.c"],
+  "tests": ["test_bigstk.c"],
+  "unverified_boundary": "none"
+}

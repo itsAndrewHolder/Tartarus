@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
 #include "ringbuf.h"
 
 static t_u32 rb_advance(t_u32 idx, t_u32 cap)

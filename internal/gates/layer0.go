@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -12,11 +13,13 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
-// RunContract executes Layer 0B checks inside the sandbox:
-//  1. Polyglot C89 + C++17 compilation of the locked header.
-//  2. Strict C89 compilation of tests + sources + tartarus runtime.
-//  3. Greenfield Red-Phase Check: test binary MUST fail against the stub.
-func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+var (
+	blockCommentRe  = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	lineCommentRe   = regexp.MustCompile(`//[^\n]*`)
+	nonZeroReturnRe = regexp.MustCompile(`\breturn\s+\(?(?:[1-9]|-|[A-Za-z_])`)
+)
+
+func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) (diag.Report, string, bool) {
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseContract,
@@ -24,17 +27,6 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 		Gates:       make([]diag.GateResult, 0, 3),
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
-
-	tmpDir, err := os.MkdirTemp("", "tartarus-l0-*")
-	if err != nil {
-		rep.Status = diag.StatusFail
-		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: "L0-setup", Tool: "tartarus-runner", RuleID: "T-L0-INTERNAL",
-			Severity: "error", Message: err.Error(),
-		})
-		return rep
-	}
-	defer os.RemoveAll(tmpDir)
 
 	// 1. Polyglot header check (C89 + C++17)
 	startPoly := time.Now()
@@ -125,49 +117,15 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 		rep.Diagnostics = append(rep.Diagnostics, ds...)
 		rep.Gates = append(rep.Gates, compGate)
 		rep.SortAndDedupe()
-		return rep
+		return rep, binPath, false
 	}
 	rep.Gates = append(rep.Gates, compGate)
+	return rep, binPath, true
+}
 
-	// 3. Mode-specific Layer 0B behavioral check:
-	//    - greenfield: tests MUST fail against unimplemented stub (Red-Phase check)
-	//    - brownfield + legacy_oracle: legacy implementation compiles & passes locked tests and freezes T_DIFF trace
-	//    - brownfield without legacy_oracle: baseline tests pass in-place against existing code
-	if m.Mode == "greenfield" {
-		redRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
-		redGate := diag.GateResult{
-			Name:       "L0-red-phase",
-			Status:     diag.StatusPass,
-			DurationMs: redRes.Duration.Milliseconds(),
-			Summary:    fmt.Sprintf("stub test exited %d (red-phase verified)", redRes.ExitCode),
-		}
-		if redRes.TimedOut {
-			redGate.Status = diag.StatusFail
-			redGate.Summary = "stub test timed out"
-			rep.Status = diag.StatusFail
-			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-				Gate:     "L0-red-phase",
-				Tool:     "tartarus-runner",
-				RuleID:   "T-L0-RED-PHASE-TIMEOUT",
-				Severity: "error",
-				Message:  "Stub test binary timed out instead of failing cleanly.",
-				Hint:     "Ensure the stub returns explicit error codes without infinite loops.",
-			})
-		} else if redRes.ExitCode == 0 {
-			redGate.Status = diag.StatusFail
-			redGate.Summary = "stub test exited 0 (vacuous tests)"
-			rep.Status = diag.StatusFail
-			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-				Gate:     "L0-red-phase",
-				Tool:     "tartarus-runner",
-				RuleID:   "T-L0-RED-PHASE-FAIL",
-				Severity: "error",
-				Message:  "Tests passed (exit code 0) against the unimplemented stub; tests are vacuous or stub is already implemented.",
-				Hint:     "Write assertions in tests that fail until the real slice implementation is written.",
-			})
-		}
-		rep.Gates = append(rep.Gates, redGate)
-	} else if m.Mode == "brownfield" && m.LegacyOracle != nil {
+func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath string, m *contract.Manifest, rep *diag.Report) {
+	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	if m.LegacyOracle != nil {
 		startOracle := time.Now()
 		oracleBin := filepath.Join(tmpDir, "legacy_oracle_bin")
 		oracleObjDir := filepath.Join(tmpDir, "oracle_objs")
@@ -219,31 +177,189 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 			}
 		}
 		rep.Gates = append(rep.Gates, oracleGate)
-	} else if m.Mode == "brownfield" {
-		baseRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
-		baseGate := diag.GateResult{
-			Name:       "L0-brownfield-baseline-tests",
-			Status:     diag.StatusPass,
-			DurationMs: baseRes.Duration.Milliseconds(),
+		return
+	}
+
+	baseRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
+	baseGate := diag.GateResult{
+		Name:       "L0-brownfield-baseline-tests",
+		Status:     diag.StatusPass,
+		DurationMs: baseRes.Duration.Milliseconds(),
+	}
+	if baseRes.TimedOut || baseRes.ExitCode != 0 {
+		baseGate.Status = diag.StatusFail
+		baseGate.Summary = fmt.Sprintf("baseline tests failed (exit %d)", baseRes.ExitCode)
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "L0-brownfield-baseline-tests",
+			Tool:     "tartarus-runner",
+			RuleID:   "T-L0-BASELINE-TEST-FAIL",
+			Severity: "error",
+			Message:  fmt.Sprintf("Brownfield characterization tests failed against baseline code (exit=%d timeout=%v): %s", baseRes.ExitCode, baseRes.TimedOut, strings.TrimSpace(baseRes.Stderr+"\n"+baseRes.Stdout)),
+			Hint:     "Ensure existing brownfield characterization tests pass before locking the contract.",
+		})
+	} else {
+		diffs := ExtractDiffLines(baseRes.Stdout)
+		rep.OracleDiffLines = diffs
+		baseGate.Summary = fmt.Sprintf("baseline exited 0 (%d T_DIFF events captured)", len(diffs))
+	}
+	rep.Gates = append(rep.Gates, baseGate)
+}
+
+func testFileLooksNonVacuous(path string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	stripped := blockCommentRe.ReplaceAllString(string(data), " ")
+	stripped = lineCommentRe.ReplaceAllString(stripped, "")
+	if strings.Contains(stripped, "T_ASSERT(") {
+		return true, nil
+	}
+	return nonZeroReturnRe.MatchString(stripped), nil
+}
+
+// RunContract executes Layer 0B checks inside the sandbox:
+//  1. Polyglot C89 + C++17 compilation of the locked header.
+//  2. Strict C89 compilation of tests + sources + tartarus runtime.
+//  3. Greenfield Red-Phase Check: test binary MUST fail against the stub.
+func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+	tmpDir, err := os.MkdirTemp("", "tartarus-l0-*")
+	if err != nil {
+		return diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-setup", Tool: "tartarus-runner", RuleID: "T-L0-INTERNAL",
+				Severity: "error", Message: err.Error(),
+			}},
 		}
-		if baseRes.TimedOut || baseRes.ExitCode != 0 {
-			baseGate.Status = diag.StatusFail
-			baseGate.Summary = fmt.Sprintf("baseline tests failed (exit %d)", baseRes.ExitCode)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	rep, binPath, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
+	if !compiled {
+		return rep
+	}
+
+	if m.Mode == "greenfield" {
+		redRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
+		redGate := diag.GateResult{
+			Name:       "L0-red-phase",
+			Status:     diag.StatusPass,
+			DurationMs: redRes.Duration.Milliseconds(),
+			Summary:    fmt.Sprintf("stub test exited %d (red-phase verified)", redRes.ExitCode),
+		}
+		if redRes.TimedOut {
+			redGate.Status = diag.StatusFail
+			redGate.Summary = "stub test timed out"
 			rep.Status = diag.StatusFail
 			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-				Gate:     "L0-brownfield-baseline-tests",
+				Gate:     "L0-red-phase",
 				Tool:     "tartarus-runner",
-				RuleID:   "T-L0-BASELINE-TEST-FAIL",
+				RuleID:   "T-L0-RED-PHASE-TIMEOUT",
 				Severity: "error",
-				Message:  fmt.Sprintf("Brownfield characterization tests failed against baseline code (exit=%d timeout=%v): %s", baseRes.ExitCode, baseRes.TimedOut, strings.TrimSpace(baseRes.Stderr+"\n"+baseRes.Stdout)),
-				Hint:     "Ensure existing brownfield characterization tests pass before locking the contract.",
+				Message:  "Stub test binary timed out instead of failing cleanly.",
+				Hint:     "Ensure the stub returns explicit error codes without infinite loops.",
 			})
-		} else {
-			diffs := ExtractDiffLines(baseRes.Stdout)
-			rep.OracleDiffLines = diffs
-			baseGate.Summary = fmt.Sprintf("baseline exited 0 (%d T_DIFF events captured)", len(diffs))
+		} else if redRes.ExitCode == 0 {
+			redGate.Status = diag.StatusFail
+			redGate.Summary = "stub test exited 0 (vacuous tests)"
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate:     "L0-red-phase",
+				Tool:     "tartarus-runner",
+				RuleID:   "T-L0-RED-PHASE-FAIL",
+				Severity: "error",
+				Message:  "Tests passed (exit code 0) against the unimplemented stub; tests are vacuous or stub is already implemented.",
+				Hint:     "Write assertions in tests that fail until the real slice implementation is written.",
+			})
 		}
-		rep.Gates = append(rep.Gates, baseGate)
+		rep.Gates = append(rep.Gates, redGate)
+	} else if m.Mode == "brownfield" {
+		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
+	}
+
+	rep.SortAndDedupe()
+	return rep
+}
+
+// RunAmend verifies a contract amendment without clobbering existing implementation files:
+//   - Always enforces L0-polyglot-header and L0-contract-compile.
+//   - For greenfield slices, validates that every amended test file has non-vacuous
+//     T_ASSERT or non-zero failure return paths and terminates cleanly.
+//   - For brownfield slices, re-runs L0-brownfield-oracle or baseline tests.
+func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+	tmpDir, err := os.MkdirTemp("", "tartarus-l0-amend-*")
+	if err != nil {
+		return diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-setup", Tool: "tartarus-runner", RuleID: "T-L0-INTERNAL",
+				Severity: "error", Message: err.Error(),
+			}},
+		}
+	}
+	defer os.RemoveAll(tmpDir)
+
+	rep, binPath, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
+	if !compiled {
+		return rep
+	}
+
+	if m.Mode == "greenfield" {
+		startAmend := time.Now()
+		amendGate := diag.GateResult{
+			Name:    "L0-amend-nonvacuous",
+			Status:  diag.StatusPass,
+			Summary: "amended tests compiled and non-vacuous (zero-clobber)",
+		}
+		for _, tf := range m.Tests {
+			ok, rerr := testFileLooksNonVacuous(filepath.Join(sliceDir, filepath.Clean(tf)))
+			if rerr != nil {
+				amendGate.Status = diag.StatusFail
+				amendGate.Summary = rerr.Error()
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+					Gate: "L0-amend-nonvacuous", Tool: "tartarus-runner", RuleID: "T-L0-AMEND-READ",
+					Severity: "error", File: tf, Message: rerr.Error(),
+				})
+				break
+			}
+			if !ok {
+				amendGate.Status = diag.StatusFail
+				amendGate.Summary = fmt.Sprintf("vacuous test file %s", tf)
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+					Gate:     "L0-amend-nonvacuous",
+					Tool:     "tartarus-runner",
+					RuleID:   "T-L0-AMEND-VACUOUS",
+					Severity: "error",
+					File:     tf,
+					Message:  fmt.Sprintf("Amended test file %s appears vacuous (no T_ASSERT or non-zero failure return detected).", tf),
+					Hint:     "Add explicit T_ASSERT checks or non-zero failure return branches to the test file.",
+				})
+			}
+		}
+		if amendGate.Status == diag.StatusPass {
+			runRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
+			if runRes.TimedOut {
+				amendGate.Status = diag.StatusFail
+				amendGate.Summary = "amended test timed out"
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+					Gate:     "L0-amend-nonvacuous",
+					Tool:     "tartarus-runner",
+					RuleID:   "T-L0-AMEND-TIMEOUT",
+					Severity: "error",
+					Message:  "Amended test binary timed out instead of terminating.",
+					Hint:     "Ensure bounded execution inside test cases.",
+				})
+			}
+		}
+		amendGate.DurationMs = time.Since(startAmend).Milliseconds()
+		rep.Gates = append(rep.Gates, amendGate)
+	} else if m.Mode == "brownfield" {
+		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
 	}
 
 	rep.SortAndDedupe()

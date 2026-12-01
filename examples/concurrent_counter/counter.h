@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.2.0 schema=1 env=hosted mem=no_alloc */
 #ifndef COUNTER_H
 #define COUNTER_H
 

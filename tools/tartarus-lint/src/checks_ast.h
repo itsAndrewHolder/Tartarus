@@ -7,6 +7,7 @@
 
 #include "json_out.h"
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
@@ -26,6 +27,7 @@ public:
     bool VisitRecordDecl(clang::RecordDecl *RD);
     bool VisitTypedefDecl(clang::TypedefDecl *TD);
     bool VisitCallExpr(clang::CallExpr *CE);
+    bool VisitCStyleCastExpr(clang::CStyleCastExpr *CE);
     bool VisitBinaryOperator(clang::BinaryOperator *BO);
     bool VisitForStmt(clang::ForStmt *FS);
     bool VisitWhileStmt(clang::WhileStmt *WS);
@@ -57,6 +59,8 @@ private:
     unsigned computeComplexity(const clang::Stmt *S) const;
     unsigned pointerDepth(clang::QualType QT) const;
     bool containsAssertCall(const clang::Stmt *S) const;
+    uint64_t sumLocalStackBytes(const clang::Stmt *S) const;
+    bool hasNearbySafetyComment(clang::SourceLocation Loc) const;
     void checkGotoPolicy(const clang::FunctionDecl *FD);
     void checkLoopBounds(const clang::Stmt *LoopStmt,
                          const clang::Expr *Cond,

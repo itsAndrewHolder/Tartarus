@@ -27,7 +27,7 @@ func emitReport(rep diag.Report) int {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|verify|triage> [--slice-dir=/workspace/src]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|triage> [--slice-dir=/workspace/src]")
 		os.Exit(2)
 	}
 
@@ -55,7 +55,7 @@ func main() {
 		}
 		os.Exit(0)
 
-	case "contract", "verify":
+	case "contract", "amend", "verify", "verify-fast":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		_ = fs.Parse(os.Args[2:])
@@ -77,9 +77,14 @@ func main() {
 		}
 
 		var rep diag.Report
-		if sub == "contract" {
+		switch sub {
+		case "contract":
 			rep = gates.RunContract(ctx, *sliceDir, m)
-		} else {
+		case "amend":
+			rep = gates.RunAmend(ctx, *sliceDir, m)
+		case "verify-fast":
+			rep = gates.RunVerifyFast(ctx, *sliceDir, m)
+		default:
 			rep = gates.RunVerify(ctx, *sliceDir, m)
 		}
 		os.Exit(emitReport(rep))

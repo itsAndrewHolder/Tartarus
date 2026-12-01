@@ -50,11 +50,11 @@ var misraTranslations = map[string]ruleTranslation{
 	"c2012-9.3":   {"T-MISRA-9.3", "Array is partially initialized without explicit zero-tail intent.", "Initialize arrays cleanly or use '{0}'."},
 	"c2012-9.4":   {"T-MISRA-9.4", "Aggregate initializer initializes an element multiple times.", "Initialize each field/element at most once."},
 	"c2012-10.1":  {"T-MISRA-10.1", "Operator applied to inappropriate essential type (e.g., signed bitwise or mixed bool).", "Keep bitwise operations on unsigned types and boolean conditions pure."},
-	"c2012-10.3":  {"T-MISRA-10.3", "Implicit narrowing or signedness-changing assignment conversion.", "Use an explicit cast after verifying value range."},
+	"c2012-10.3":  {"T-MISRA-10.3", "Implicit narrowing or signedness-changing assignment conversion.", "Use an explicit cast after verifying value range (e.g., use (t_u32)0U rather than 0UL when assigning to t_u32)."},
 	"c2012-10.4":  {"T-MISRA-10.4", "Binary arithmetic/comparison mixes mismatched essential types (signed vs unsigned).", "Align operand types explicitly before arithmetic or comparison."},
 	"c2012-10.6":  {"T-MISRA-10.6", "Composite expression assigned to a wider essential type before widening.", "Cast operands to the wider type before computing the expression."},
 	"c2012-10.7":  {"T-MISRA-10.7", "Composite expression combined with wider operand without explicit cast.", "Cast narrower subexpressions explicitly to avoid overflow before promotion."},
-	"c2012-10.8":  {"T-MISRA-10.8", "Composite expression cast to a wider/different essential type category.", "Widen operands before the operation rather than casting the result."},
+	"c2012-10.8":  {"T-MISRA-10.8", "Composite expression cast to a wider/different essential type category.", "Compute composite t_u32 expressions in a typed local before casting to t_i32 or a wider type."},
 	"c2012-11.3":  {"T-MISRA-11.3", "Cast between pointers to incompatible object types.", "Avoid pointer punning; read/copy bytes cleanly or use typed structs."},
 	"c2012-11.4":  {"T-MISRA-11.4", "Conversion between pointer type and integer type.", "Keep pointer values and integer arithmetic strictly separated."},
 	"c2012-11.5":  {"T-MISRA-11.5", "Conversion from void* to typed object pointer requires caution.", "Validate alignment and contract boundary when converting void*."},
@@ -74,7 +74,7 @@ var misraTranslations = map[string]ruleTranslation{
 	"c2012-14.4":  {"T-MISRA-14.4", "Control condition does not use an explicit relational/boolean comparison.", "Write explicit comparisons such as 'x != 0' or 'ptr != NULL'."},
 	"c2012-15.2":  {"T-MISRA-15.2", "Backward goto jump detected.", "Use bounded structured loops instead of backward jumps."},
 	"c2012-15.3":  {"T-MISRA-15.3", "Goto jumps into a nested block.", "Keep teardown labels at outer/top-level function scope."},
-	"c2012-15.4":  {"T-MISRA-15.4", "Loop contains multiple break or goto exits.", "Simplify loop exit conditions cleanly."},
+	"c2012-15.4":  {"T-MISRA-15.4", "Loop contains multiple break or goto exits.", "Fold exit predicates directly into the loop condition or status variable instead of multiple break statements."},
 	"c2012-15.6":  {"T-MISRA-15.6", "Body of if/else/for/while is not enclosed in braces.", "Always wrap branch and loop bodies in { } braces."},
 	"c2012-15.7":  {"T-MISRA-15.7", "if / else-if chain lacks a final terminating else branch.", "Add a trailing else branch to handle unexpected cases explicitly."},
 	"c2012-16.1":  {"T-MISRA-16.1", "Switch statement structure violates well-formed switch constraints.", "Keep switch bodies cleanly structured with braces and breaks."},
@@ -115,6 +115,13 @@ func IsSuppressedMisraID(rawID string) bool {
 		norm == "c2012-8.7" || norm == "c2012-1.1" || norm == "c2012-1.2"
 }
 
+var cppcheckStyleHints = map[string]string{
+	"variableScope":           "Move the local variable declaration into the narrowest inner { } block where it is used.",
+	"redundantAssignment":     "Remove the redundant dead write or avoid rolling back state before an error is known.",
+	"knownConditionTrueFalse": "Simplify the always-true/always-false condition or validate inputs via an out-parameter.",
+	"unreadVariable":          "Remove the unread variable or consume its value in a test/assertion.",
+}
+
 // TranslateCppcheckID maps a Cppcheck ID (including misra-c2012-*) to an original
 // Tartarus rule ID, description, and hint without redistributing copyrighted prose.
 func TranslateCppcheckID(rawID, rawMsg string) (ruleID, desc, hint string) {
@@ -132,5 +139,5 @@ func TranslateCppcheckID(rawID, rawMsg string) (ruleID, desc, hint string) {
 	if cleanMsg == "" {
 		cleanMsg = fmt.Sprintf("Static analysis finding (%s).", rawID)
 	}
-	return "T-CPPCHECK-" + rawID, cleanMsg, ""
+	return "T-CPPCHECK-" + rawID, cleanMsg, cppcheckStyleHints[rawID]
 }

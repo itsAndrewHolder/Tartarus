@@ -12,13 +12,16 @@ import (
 )
 
 const (
-	LockFilename  = ".tartarus-lock.json"
-	StateFilename = ".tartarus-state.json"
+	LockFilename       = ".tartarus-lock.json"
+	StateFilename      = ".tartarus-state.json"
+	CurrentRulebookRev = 2
 )
 
 // Lockfile pins SHA-256 digests for the Layer 0 contract (manifest + header + tests + oracle).
 type Lockfile struct {
 	SchemaVersion      int               `json:"schema_version"`
+	TartarusVersion    string            `json:"tartarus_version,omitempty"`
+	RulebookRev        int               `json:"rulebook_rev,omitempty"`
 	Slice              string            `json:"slice"`
 	LockedAt           string            `json:"locked_at"`
 	ManifestHash       string            `json:"manifest_hash"`
@@ -146,6 +149,8 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 
 	return &Lockfile{
 		SchemaVersion:      1,
+		TartarusVersion:    m.TartarusVersion,
+		RulebookRev:        CurrentRulebookRev,
 		Slice:              m.Name,
 		LockedAt:           time.Now().UTC().Format(time.RFC3339),
 		ManifestHash:       mHash,

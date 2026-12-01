@@ -100,3 +100,37 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	rep.SortAndDedupe()
 	return rep
 }
+
+// RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
+// before running the full 18-gate hardware/sanitizer/CBMC verification suite.
+func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+	rep := diag.Report{
+		Status:      diag.StatusPass,
+		Phase:       diag.PhaseVerify,
+		Slice:       m.Name,
+		Gates:       make([]diag.GateResult, 0, 6),
+		Diagnostics: make([]diag.Diagnostic, 0),
+	}
+
+	l1Gates, l1Diags := RunLayer1(ctx, sliceDir, m)
+	rep.Gates = append(rep.Gates, l1Gates...)
+	rep.Gates = append(rep.Gates, diag.GateResult{
+		Name:    "L0-fast-mode",
+		Status:  diag.StatusPass,
+		Summary: "fast L1 pre-flight only; run full --phase verify before sign-off",
+	})
+	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
+
+	for _, g := range rep.Gates {
+		if g.Status == diag.StatusFail {
+			rep.Status = diag.StatusFail
+			break
+		}
+	}
+	if len(rep.Diagnostics) > 0 {
+		rep.Status = diag.StatusFail
+	}
+
+	rep.SortAndDedupe()
+	return rep
+}

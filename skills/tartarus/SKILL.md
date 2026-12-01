@@ -17,11 +17,11 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 1. Layer 0 Contract First (Greenfield Slices)
 
-1. Scaffold or author `tartarus.json` (`env`, `concurrency`, `memory`, `header`, `sources`, `tests`, `unverified_boundary`).
+1. Scaffold or author `tartarus.json` (`env`, `concurrency`, `memory`, `header`, `sources`, `tests`, `unverified_boundary`, `tartarus_version`).
    ```bash
    tartarus init ./my_slice --name my_slice --env freestanding --concurrency pure --memory no_alloc
    ```
-2. Write the **polyglot C89 header** (`#ifndef` include guard, `#ifdef __cplusplus extern "C" { #endif`, using `tartarus.h` and `tartarus_types.h`).
+2. Write the **polyglot C89 header** (`/* @tartarus-file ... */` provenance header on line 1, `#ifndef` include guard, `#ifdef __cplusplus extern "C" { #endif`, using `tartarus.h` and `tartarus_types.h`).
 3. Write **real failing tests** covering normal, boundary, and invalid-input cases against a **trivial stub** `.c` implementation.
 4. Lock the contract and verify the red phase:
    ```bash
@@ -62,31 +62,57 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 3. Tartarus C89 Coding Rules (Avoid Common Pitfalls)
 
+- **Provenance & Code Hygiene (Mandatory in v0.2.0):**
+  - Line 1 of every non-quarantine `.h` and `.c` file MUST be `/* @tartarus-file version=0.2.0 schema=1 env=<env> mem=<mem> */` (`T-L1-PROVENANCE-STAMP`).
+  - Keep every line `<= 100` columns (`T-L1-LINE-LEN`).
+  - Keep freestanding per-function local stack allocations `<= 2048` bytes, even in test files; place larger test arrays in `static` storage (`T-L1-STACK-FRAME`).
+  - Add a `/* SAFETY: ... */` comment on the same line or within 2 lines above any explicit pointer cast (other than `NULL` or `const`-addition) or raw pointer arithmetic (`T-L1-SAFETY-COMMENT`).
 - **Pure C89 syntax:** `/* ... */` comments only; declare all local variables at the top of each block before statements; zero VLAs; explicit `(void)` in empty parameter lists.
 - **Portable widths:** Use `t_u8`, `t_i8`, `t_u16`, `t_i16`, `t_u32`, `t_i32`, `t_bool` (`T_TRUE` / `T_FALSE`), and `size_t` from `tartarus.h`. Avoid `long long` and OS `#ifdef`s inside core slices.
 - **Only 2 function-like macros allowed:** `T_ASSERT(cond)` and `T_STATIC_ASSERT(cond, tag)`. Never define user function-like macros (`#define FOO(x)`), `#undef`, `#`, or `##`.
 - **Control flow:** Early-return guard clauses and **forward-only `goto cleanup;`** teardown are allowed; backward `goto` and `switch` fallthrough are forbidden. Every `if`/`else`/`for`/`while` body requires `{ }` braces (`if ... else if` needs trailing `else`).
 - **Bounded & iterative:** Zero direct or mutual recursion (`T-L1-NO-RECURSION`). Every loop needs an explicit bounded progress condition modifying the loop variable directly (`T-L1-BOUNDED-LOOP`).
 - **Assertions & limits:** Functions `> 10` logical lines need at least one `T_ASSERT(...)`; max `120` logical lines, `<= 6` parameters, cyclomatic complexity `<= 20` (flat `switch` dispatch excepted), pointer depth `<= 2`, `const` function pointers only. Never mutate function parameters directly (`T-MISRA-17.8`).
-- **Arithmetic & memory safety:** Unsigned arithmetic must never wrap (`-fsanitize=unsigned-integer-overflow` is fatal in Layer 4). Never call `memcmp` on structs; cast `<ctype.h>` inputs to `(unsigned char)`; avoid banned libc functions (`strcpy`, `sprintf`, `atoi`, `rand`, etc.). Keep integer literals within 16-bit DOS ranges (`U` max `65535`; use `UL` / `(t_u32)` for 32-bit constants) and never cast pointers to `long` (`Windows LLP64` has `sizeof(long) == 4`).
+- **Arithmetic & wrapping safety:** Unsigned arithmetic must never wrap (`-fsanitize=unsigned-integer-overflow` is fatal in Layer 4). When modular 32-bit wraparound or bit rotation is *intentionally* required (hashes, crypto, PRNGs), call the audited pure-C89 primitives in `tartarus.h`: `t_wrap_add_u32`, `t_wrap_sub_u32`, `t_wrap_mul_u32`, `t_rotl_u32`, `t_rotr_u32`.
+- **Memory & DOS/LLP64 hygiene:** Never call `memcmp` on structs; cast `<ctype.h>` inputs to `(unsigned char)`; avoid banned libc functions (`strcpy`, `sprintf`, `atoi`, `rand`, etc.). Keep integer literals within 16-bit DOS ranges (`U` max `65535`; use `UL` / `(t_u32)` for 32-bit constants) and never cast pointers to `long` (`Windows LLP64` has `sizeof(long) == 4`).
 - **Cross-arch & Differential Execution:** Use `t_emit_u32(tag, val)` / `t_emit_i32(tag, val)` in tests to cross-check deterministic execution across legacy oracles, 16/32-bit DOS, big-endian SPARC (bare-metal LEON3 or `qemu-sparc32plus`), and 64-bit Linux (`L4-diff-exec`). Avoid endian-dependent casts and unaligned word accesses (trapped on LEON3).
-- **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating large-domain invariants symbolically under CBMC.
+- **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating large-domain invariants symbolically under CBMC. Keep scanner/parser helpers flat so CBMC SAT unwinding stays fast.
 - **Concurrency (`pure` vs `concurrent`):**
   - `pure`: zero mutable globals or mutable local `static` state.
   - `concurrent`: wrap shared state access with `t_mutex_lock` / `t_mutex_unlock` from `tartarus_sync.h`, unlock on every exit path, and keep lock ordering consistent.
 
-## 4. Batched Verify & Remediate
+### Top 5 Layer 1 Gotchas (Zero-Retry Checklist)
+1. **`variableScope`:** Always declare loop counters and temporaries in the tightest inner `{ }` block where they are used.
+2. **`T-MISRA-10.3`:** Use `(t_u32)0U` (not `0UL`) when initializing or assigning `t_u32` variables (`unsigned int` on 64-bit).
+3. **`T-MISRA-10.8`:** Compute composite `t_u32` arithmetic into a typed `t_u32` local variable *before* casting to `t_i32`.
+4. **`T-MISRA-15.4`:** Avoid multiple `break` exits inside a loop; fold stop conditions into the loop condition or a single `status` variable.
+5. **`T-MISRA-15.7`:** End every `if ... else if` chain with an explicit trailing `else { ... }` branch.
 
-Run full Layer 1–5 verification in one command:
-```bash
-tartarus check ./my_slice --phase verify --json
-```
-Read **all** diagnostics across all gates together, fix every root cause cleanly in the `.c` implementation, and re-run `tartarus check --phase verify --json`.
+## 4. Fast Pre-Flight & Batched Verify
 
-## 5. Contract Amendments & Circuit Breaker
+1. **Fast Layer 1 pre-flight (~1.5s, does NOT consume retry budget):**
+   ```bash
+   tartarus check ./my_slice --phase verify --fast --json
+   ```
+   Iterate with `--fast` until all Layer 1 AST, MISRA, provenance, line-width, stack-frame, and `SAFETY:` checks pass.
+2. **Mandatory full 18-gate verification (required before sign-off):**
+   ```bash
+   tartarus check ./my_slice --phase verify --json
+   ```
+   Read **all** diagnostics across all gates together, fix every root cause cleanly in the `.c` implementation, and re-run `tartarus check --phase verify --json`.
+
+## 5. Zero-Clobber Contract Amendments & Circuit Breaker
 
 - If a legitimate spec bug forces updating `tartarus.json`, `header`, or `tests`, run:
   ```bash
   tartarus amend ./my_slice --reason "Specific justification for contract change" --json
   ```
+  `amend` verifies compilation, polyglot headers, and non-vacuous test checks (`L0-amend-nonvacuous`) without clobbering your existing `.c` implementation.
 - Respect circuit-breaker limits (`max_retries = 10`, `max_amendments = 3`). If Tartarus returns `"status": "abort_and_escalate"`, stop retrying and escalate to the user/planner with the last diagnostic report.
+
+## 6. Clean-Room Reimplementation Protocol
+
+When reimplementing an open-source reference C library cleanly under Tartarus (`MIT OR Apache-2.0`):
+1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.
+2. **Team B (Clean-Room Implementer):** Works isolated from the upstream repo, passing `--phase contract`, `--fast`, and full 18-gate `--phase verify`.
+3. **Team C (Parity & Hygiene Auditor):** Runs an isolated `/tmp` differential parity harness comparing upstream reference behavior against the clean-room slice under ASan/UBSan + polyglot C++ linkage + clean-room overlap audit before sign-off.

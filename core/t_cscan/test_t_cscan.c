@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 
 static size_t test_str_len(const char *s)

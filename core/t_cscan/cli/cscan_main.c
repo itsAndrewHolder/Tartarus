@@ -2,8 +2,27 @@
 #include <stdlib.h>
 
 #include "t_cscan.h"
+#include "t_json.h"
 
 #define CSCAN_CLI_MAX_BYTES (2097152UL)
+
+static void cscan_write_json_str(const char *s)
+{
+    t_u8 esc_buf[256];
+    t_u32 len = (t_u32)0U;
+    t_u32 out_len = (t_u32)0U;
+
+    while ((len < (t_u32)40U) && (s[len] != '\0')) {
+        len = len + (t_u32)1U;
+    }
+    (void)putchar('"');
+    if ((len > (t_u32)0U) &&
+        (t_json_escape_str((const t_u8 *)s, len, esc_buf,
+                           (t_u32)sizeof(esc_buf), &out_len) == T_TRUE)) {
+        (void)fwrite(esc_buf, 1U, (size_t)out_len, stdout);
+    }
+    (void)putchar('"');
+}
 
 static int cscan_str_ends_with(const char *s, const char *sfx)
 {
@@ -90,13 +109,13 @@ int main(int argc, char **argv)
     }
     free(buf);
 
-    printf("{\"tier\":%lu,\"tier_name\":\"%s\",\"triage\":\"%s\","
-           "\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
+    printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.tier);
+    cscan_write_json_str(t_cscan_tier_name(res.tier));
+    printf(",\"triage\":");
+    cscan_write_json_str(t_cscan_triage_name(res.tier));
+    printf(",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
            "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
            "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
-           (unsigned long)res.tier,
-           t_cscan_tier_name(res.tier),
-           t_cscan_triage_name(res.tier),
            (unsigned long)res.feature_flags,
            (unsigned long)res.logical_lines,
            (unsigned long)res.comment_lines,

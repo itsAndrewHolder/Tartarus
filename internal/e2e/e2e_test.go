@@ -203,35 +203,76 @@ void counter_destroy(void) {}
 
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
-	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
 
-	lexPath := filepath.Join(workDir, "t_cscan_lex.c")
-	realLex, err := os.ReadFile(lexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stub := `#include "t_cscan.h"
+	t.Run("core_t_cscan", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
+
+		lexPath := filepath.Join(workDir, "t_cscan_lex.c")
+		realLex, err := os.ReadFile(lexPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stub := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "t_cscan.h"
 void t_cscan_result_init(t_cscan_result_t *out) { (void)out; }
 t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) {
     (void)buf; (void)len; (void)is_cpp_ext; (void)out;
     return T_FALSE;
 }
 `
-	if err := os.WriteFile(lexPath, []byte(stub), 0644); err != nil {
-		t.Fatal(err)
-	}
-	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-	if code != 0 || rep.Status != diag.StatusPass {
-		t.Fatalf("contract phase failed on core/t_cscan stub:\n%s", raw)
-	}
-	if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
-		t.Fatal(err)
-	}
-	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-	if code != 0 || rep.Status != diag.StatusPass {
-		t.Fatalf("verify phase failed on core/t_cscan:\n%s", raw)
-	}
+		if err := os.WriteFile(lexPath, []byte(stub), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("contract phase failed on core/t_cscan stub:\n%s", raw)
+		}
+		if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("verify phase failed on core/t_cscan:\n%s", raw)
+		}
+	})
+
+	t.Run("core_t_json", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "core", "t_json"), workDir)
+
+		srcPath := filepath.Join(workDir, "t_json.c")
+		realSrc, err := os.ReadFile(srcPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stub := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "t_json.h"
+void t_json_init(t_json_parser_t *p) { (void)p; }
+t_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) {
+    (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens;
+    return T_JSON_ERR_INVAL;
+}
+t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) {
+    (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len;
+    return T_FALSE;
+}
+`
+		if err := os.WriteFile(srcPath, []byte(stub), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("contract phase failed on core/t_json stub:\n%s", raw)
+		}
+		if err := os.WriteFile(srcPath, realSrc, 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
+			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
+		}
+	})
 }
 
 func TestNegativeFixturesE2E(t *testing.T) {
@@ -294,6 +335,10 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
 		{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
 		{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+		{"27_line_length", "L1-tartarus-lint", "T-L1-LINE-LEN"},
+		{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
+		{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
+		{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	}
 
 	for _, tc := range cases {
@@ -580,4 +625,235 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 		t.Fatalf("expected delete-and-reinit inflation attempt to fail")
 	}
 	assertHasDiag(t, rep, "L1-ratchet", "T-RATCHET-INFLATE-FORBIDDEN")
+}
+
+func TestV020FeaturesE2E(t *testing.T) {
+	bin, image, _ := requireE2E(t)
+
+	t.Run("fast_and_zero_clobber_amend", func(t *testing.T) {
+		workDir := filepath.Join(t.TempDir(), "fast_demo")
+		cmd := exec.Command(bin, "init", workDir, "--name", "fdemo", "--env", "freestanding", "--concurrency", "pure", "--memory", "no_alloc")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("tartarus init failed: %v\n%s", err, string(out))
+		}
+
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("contract lock failed:\n%s", raw)
+		}
+
+		goodImpl := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "fdemo.h"
+
+t_bool fdemo_ready(t_u32 value)
+{
+    T_ASSERT(value <= (t_u32)1000U);
+    return (value > (t_u32)0U) ? T_TRUE : T_FALSE;
+}
+`
+		srcPath := filepath.Join(workDir, "fdemo.c")
+		if err := os.WriteFile(srcPath, []byte(goodImpl), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || rep.Attempt != 0 {
+			t.Fatalf("expected fast verify pass with attempt=0, got code=%d:\n%s", code, raw)
+		}
+		foundFastGate := false
+		for _, g := range rep.Gates {
+			if g.Name == "L0-fast-mode" && g.Status == diag.StatusPass {
+				foundFastGate = true
+				break
+			}
+		}
+		if !foundFastGate {
+			t.Fatalf("expected L0-fast-mode gate in fast verify report:\n%s", raw)
+		}
+
+		longLine := goodImpl + "/* " + strings.Repeat("x", 104) + " */\n"
+		if err := os.WriteFile(srcPath, []byte(longLine), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass || rep.Attempt != 0 {
+			t.Fatalf("expected fast verify fail with attempt=0 untouched, got code=%d:\n%s", code, raw)
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
+
+		if err := os.WriteFile(srcPath, []byte(goodImpl), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		// Zero-clobber amend: update test without overwriting real fdemo.c
+		amendedTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "fdemo.h"
+
+int main(void)
+{
+    if (fdemo_ready((t_u32)1U) != T_TRUE) {
+        return 1;
+    }
+    if (fdemo_ready((t_u32)0U) != T_FALSE) {
+        return 2;
+    }
+    t_emit_u32("ready", (t_u32)1U);
+    return 0;
+}
+`
+		testPath := filepath.Join(workDir, "test_fdemo.c")
+		if err := os.WriteFile(testPath, []byte(amendedTest), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 {
+			t.Fatalf("expected zero-clobber amend pass (amendments=1), got code=%d:\n%s", code, raw)
+		}
+
+		// Vacuous amend MUST be rejected
+		vacuousTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "fdemo.h"
+
+int main(void)
+{
+    return 0;
+}
+`
+		if err := os.WriteFile(testPath, []byte(vacuousTest), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected vacuous amend attempt to fail")
+		}
+		assertHasDiag(t, rep, "L0-amend-nonvacuous", "T-L0-AMEND-VACUOUS")
+
+		if err := os.WriteFile(testPath, []byte(amendedTest), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
+			t.Fatalf("expected full 18-gate verify pass after zero-clobber amend:\n%s", raw)
+		}
+	})
+
+	t.Run("audited_wrapping_primitives", func(t *testing.T) {
+		workDir := t.TempDir()
+		files := map[string]string{
+			"tartarus.json": `{
+  "schema_version": 1,
+  "tartarus_version": "v0.2.0",
+  "name": "wraptest",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "E2E test for audited wrapping arithmetic and rotation primitives",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "wraptest.h",
+  "sources": ["wraptest.c"],
+  "tests": ["test_wraptest.c"],
+  "formal_harnesses": ["formal_wraptest.c"],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none"
+}
+`,
+			"wraptest.h": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#ifndef WRAPTEST_H
+#define WRAPTEST_H
+
+#include "tartarus.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* WRAPTEST_H */
+`,
+			"wraptest.c": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "wraptest.h"
+
+t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
+{
+    (void)a;
+    (void)b;
+    (void)rot;
+    return (t_u32)0U;
+}
+`,
+			"test_wraptest.c": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "wraptest.h"
+
+int main(void)
+{
+    t_u32 s = t_wrap_add_u32((t_u32)0xFFFFFFFFUL, (t_u32)1U);
+    t_u32 d = t_wrap_sub_u32((t_u32)0U, (t_u32)1U);
+    t_u32 p = t_wrap_mul_u32((t_u32)0xFFFFFFFFUL, (t_u32)0xFFFFFFFFUL);
+    t_u32 rl = t_rotl_u32((t_u32)0x80000001UL, (t_u32)1U);
+    t_u32 rr = t_rotr_u32((t_u32)0x00000003UL, (t_u32)1U);
+    t_u32 mx = wraptest_step((t_u32)0xFFFFFFF0UL, (t_u32)0x30U, (t_u32)4U);
+
+    t_emit_u32("add", s);
+    t_emit_u32("sub", d);
+    t_emit_u32("mul", p);
+    t_emit_u32("rotl", rl);
+    t_emit_u32("rotr", rr);
+    t_emit_u32("mix", mx);
+    if ((s != (t_u32)0U) || (d != (t_u32)0xFFFFFFFFUL) || (p != (t_u32)1U) ||
+        (rl != (t_u32)3U) || (rr != (t_u32)0x80000001UL) || (mx != (t_u32)0x00000200UL)) {
+        return 1;
+    }
+    return 0;
+}
+`,
+			"formal_wraptest.c": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "wraptest.h"
+
+int main(void)
+{
+    t_u32 a = t_nondet_u32();
+    t_u32 b = t_nondet_u32();
+    t_u32 n = t_nondet_u32();
+    t_u32 sum = t_wrap_add_u32(a, b);
+
+    T_ASSERT(t_wrap_sub_u32(sum, b) == a);
+    T_ASSERT(t_rotr_u32(t_rotl_u32(a, n), n) == a);
+    T_ASSERT(t_wrap_mul_u32(a, (t_u32)1U) == a);
+    return 0;
+}
+`,
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(workDir, name), []byte(body), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("contract lock failed on wraptest stub:\n%s", raw)
+		}
+
+		realImpl := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+#include "wraptest.h"
+
+t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
+{
+    t_u32 sum = t_wrap_add_u32(a, b);
+    return t_rotl_u32(sum, rot);
+}
+`
+		if err := os.WriteFile(filepath.Join(workDir, "wraptest.c"), []byte(realImpl), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
+			t.Fatalf("wraptest full 18-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		}
+	})
 }

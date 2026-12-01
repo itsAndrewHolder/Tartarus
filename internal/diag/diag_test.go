@@ -58,3 +58,14 @@ func TestParseCompilerAndLint(t *testing.T) {
 		t.Fatalf("unexpected lint diags: %+v", ldiags)
 	}
 }
+
+func TestCppcheckStyleAndMisraHints(t *testing.T) {
+	id, _, hint := TranslateCppcheckID("variableScope", "The scope of the variable 'x' can be reduced.")
+	if id != "T-CPPCHECK-variableScope" || hint == "" {
+		t.Fatalf("expected non-empty hint for variableScope, got id=%q hint=%q", id, hint)
+	}
+	mid, _, mhint := TranslateCppcheckID("misra-c2012-10.8", "ignored")
+	if mid != "T-MISRA-10.8" || mhint == "" {
+		t.Fatalf("expected non-empty hint for misra-c2012-10.8, got id=%q hint=%q", mid, mhint)
+	}
+}

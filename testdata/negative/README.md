@@ -30,3 +30,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `24_oracle_behavior_drift` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `25_ratchet_regression` | `ratchet` + `verify` | `L1-ratchet` | `T-RATCHET-REGRESSION` |
 | `26_triage_mixed_repo` | `triage` | `triage` | Tier 0 / 1A / 1B / 1C / 2 classification |
+| `27_line_length` | `verify` | `L1-tartarus-lint` | `T-L1-LINE-LEN` |
+| `28_missing_safety_comment` | `verify` | `L1-tartarus-lint` | `T-L1-SAFETY-COMMENT` |
+| `29_dos_large_stack_frame` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-FRAME` |
+| `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |

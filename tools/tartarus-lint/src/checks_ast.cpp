@@ -382,12 +382,85 @@ void TartarusASTVisitor::checkGotoPolicy(const clang::FunctionDecl *FD) {
     }
 }
 
+uint64_t TartarusASTVisitor::sumLocalStackBytes(const clang::Stmt *S) const {
+    if (!S) {
+        return 0;
+    }
+    uint64_t total = 0;
+    if (const auto *DS = llvm::dyn_cast<clang::DeclStmt>(S)) {
+        for (const clang::Decl *D : DS->decls()) {
+            const auto *VD = llvm::dyn_cast<clang::VarDecl>(D);
+            if (!VD || VD->isStaticLocal() || VD->hasGlobalStorage() ||
+                llvm::isa<clang::ParmVarDecl>(VD)) {
+                continue;
+            }
+            clang::QualType QT = VD->getType();
+            if (!QT.isNull() && !QT->isDependentType() && !QT->isIncompleteType()) {
+                int64_t bytes = Ctx_.getTypeSizeInChars(QT).getQuantity();
+                if (bytes > 0) {
+                    total += static_cast<uint64_t>(bytes);
+                }
+            }
+        }
+    }
+    for (const clang::Stmt *Child : S->children()) {
+        total += sumLocalStackBytes(Child);
+    }
+    return total;
+}
+
+bool TartarusASTVisitor::hasNearbySafetyComment(clang::SourceLocation Loc) const {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    clang::SourceLocation ExpLoc = SM.getExpansionLoc(Loc);
+    if (ExpLoc.isInvalid()) {
+        return false;
+    }
+    clang::FileID FID = SM.getFileID(ExpLoc);
+    bool invalid = false;
+    llvm::StringRef buf = SM.getBufferData(FID, &invalid);
+    if (invalid) {
+        return false;
+    }
+    unsigned targetLine = SM.getExpansionLineNumber(ExpLoc);
+    unsigned startLine = (targetLine > 2) ? (targetLine - 2) : 1;
+    std::istringstream iss(buf.str());
+    std::string line;
+    unsigned cur = 0;
+    while (std::getline(iss, line)) {
+        ++cur;
+        if (cur >= startLine && cur <= targetLine) {
+            if (line.find("SAFETY:") != std::string::npos) {
+                return true;
+            }
+        }
+        if (cur >= targetLine) {
+            break;
+        }
+    }
+    return false;
+}
+
 bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
-    if (!FD || FD->isImplicit() || !locInSlice(FD->getLocation(), true)) {
+    if (!FD || FD->isImplicit()) {
         return true;
     }
 
     std::string fname = FD->getNameAsString();
+    if (!Cfg_.quarantine && Cfg_.env == "freestanding" &&
+        FD->isThisDeclarationADefinition() && FD->hasBody() &&
+        locInSlice(FD->getLocation(), false)) {
+        uint64_t stackBytes = sumLocalStackBytes(FD->getBody());
+        if (stackBytes > 2048) {
+            addDiag("T-L1-STACK-FRAME", FD->getLocation(),
+                    "Function '" + fname + "' allocates " + std::to_string(stackBytes) +
+                        " bytes of local stack variables (freestanding limit is 2048 bytes).",
+                    "Move large local arrays/structs to static storage or caller-owned buffers to prevent 16-bit DOS stack overflow.");
+        }
+    }
+
+    if (!locInSlice(FD->getLocation(), true)) {
+        return true;
+    }
     std::string file = getFileForLoc(FD->getLocation());
 
     if (!Cfg_.quarantine) {
@@ -693,6 +766,31 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
     return true;
 }
 
+bool TartarusASTVisitor::VisitCStyleCastExpr(clang::CStyleCastExpr *CE) {
+    if (Cfg_.quarantine || !CE || !locInSlice(CE->getBeginLoc(), true)) {
+        return true;
+    }
+    clang::QualType Dest = CE->getType().getCanonicalType();
+    clang::QualType Src = CE->getSubExpr()->getType().getCanonicalType();
+    if (!Dest->isPointerType() || !Src->isPointerType()) {
+        return true;
+    }
+    if (CE->getSubExpr()->isNullPointerConstant(Ctx_, clang::Expr::NPC_ValueDependentIsNull) !=
+        clang::Expr::NPCK_NotNull) {
+        return true;
+    }
+    if (Dest->getPointeeType().getUnqualifiedType() == Src->getPointeeType().getUnqualifiedType() &&
+        Dest->getPointeeType().isConstQualified()) {
+        return true;
+    }
+    if (!hasNearbySafetyComment(CE->getBeginLoc())) {
+        addDiag("T-L1-SAFETY-COMMENT", CE->getBeginLoc(),
+                "Explicit pointer cast lacks a nearby /* SAFETY: ... */ invariant comment.",
+                "Add a /* SAFETY: ... */ comment on this line or within 2 lines above explaining alignment, bounds, and aliasing.");
+    }
+    return true;
+}
+
 bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
     if (Cfg_.quarantine || !BO || !locInSlice(BO->getOperatorLoc(), true)) {
         return true;
@@ -703,6 +801,17 @@ bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
             addDiag("T-L1-FLOAT-EQ", BO->getOperatorLoc(),
                     "Direct == / != comparison on floating-point values is forbidden.",
                     "Compare absolute difference against an explicit epsilon tolerance.");
+        }
+    }
+    if (BO->getOpcode() == clang::BO_Add || BO->getOpcode() == clang::BO_Sub ||
+        BO->getOpcode() == clang::BO_AddAssign || BO->getOpcode() == clang::BO_SubAssign) {
+        if (BO->getLHS()->getType()->isPointerType() ||
+            BO->getRHS()->getType()->isPointerType()) {
+            if (!hasNearbySafetyComment(BO->getOperatorLoc())) {
+                addDiag("T-L1-SAFETY-COMMENT", BO->getOperatorLoc(),
+                        "Raw pointer arithmetic lacks a nearby /* SAFETY: ... */ invariant comment.",
+                        "Prefer bounded array indexing buf[idx], or add a /* SAFETY: ... */ comment within 2 lines proving pointer bounds.");
+            }
         }
     }
     return true;

@@ -160,8 +160,13 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
         }
     }
 
-    if (isPathInSlice(file, Cfg_) && !isTestFile(file, Cfg_)) {
-        if (file.size() >= 2 && file.substr(file.size() - 2) == ".h") {
+    if (isPathInSlice(file, Cfg_)) {
+        if (file.size() >= 2 &&
+            (file.substr(file.size() - 2) == ".c" || file.substr(file.size() - 2) == ".h")) {
+            SeenSliceFiles_.insert(file);
+        }
+        if (!isTestFile(file, Cfg_) && file.size() >= 2 &&
+            file.substr(file.size() - 2) == ".h") {
             SeenHeaders_.insert(file);
         }
     }
@@ -206,9 +211,62 @@ void TartarusPPCallbacks::checkHeaderPolyglot(const std::string &AbsPath,
     }
 }
 
+void TartarusPPCallbacks::checkFileHygiene(const std::string &AbsPath,
+                                           const std::string &RelPath) {
+    std::ifstream ifs(AbsPath);
+    if (!ifs.is_open()) {
+        return;
+    }
+    std::string line;
+    unsigned lineNo = 0;
+    while (std::getline(ifs, line)) {
+        ++lineNo;
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (lineNo == 1) {
+            bool hasStamp = line.rfind("/* @tartarus-file ", 0) == 0 &&
+                            line.find("version=") != std::string::npos &&
+                            line.find("schema=") != std::string::npos &&
+                            line.find("env=") != std::string::npos &&
+                            line.find("mem=") != std::string::npos &&
+                            line.find("*/") != std::string::npos;
+            if (!hasStamp) {
+                LintDiagnostic d;
+                d.rule_id = "T-L1-PROVENANCE-STAMP";
+                d.severity = "error";
+                d.file = RelPath;
+                d.line = 1;
+                d.column = 1;
+                d.message = "File is missing required Tartarus provenance stamp on line 1.";
+                d.hint = "Add line 1: /* @tartarus-file version=0.2.0 schema=1 env=" +
+                         Cfg_.env + " mem=" + Cfg_.memory + " */";
+                Diags_.push_back(d);
+            }
+        }
+        if (line.size() > 100) {
+            LintDiagnostic d;
+            d.rule_id = "T-L1-LINE-LEN";
+            d.severity = "error";
+            d.file = RelPath;
+            d.line = lineNo;
+            d.column = 101;
+            d.message = "Line exceeds 100-column limit (" +
+                        std::to_string(line.size()) + " columns).";
+            d.hint = "Wrap expressions, declarations, or string literals to <= 100 columns.";
+            Diags_.push_back(d);
+        }
+    }
+}
+
 void TartarusPPCallbacks::EndOfMainFile() {
     for (const std::string &hdr : SeenHeaders_) {
         checkHeaderPolyglot(hdr, makeRelativeFile(hdr, Cfg_));
+    }
+    if (!Cfg_.quarantine) {
+        for (const std::string &sf : SeenSliceFiles_) {
+            checkFileHygiene(sf, makeRelativeFile(sf, Cfg_));
+        }
     }
 }
 
