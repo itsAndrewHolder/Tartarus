@@ -1,7 +1,7 @@
 IMAGE ?= tartarus:dev
 VERSION ?= v0.3.0
 SKILL_SRC := $(abspath skills/tartarus)
-SKILL_DST := $(HOME)/.gemini/config/skills/tartarus
+SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
 .PHONY: all image build build-docker doctor lint-go test-unit test-e2e dogfood check-all install-skill clean
 

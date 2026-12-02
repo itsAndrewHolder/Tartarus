@@ -225,7 +225,7 @@ func formatDockerError(image string, runErr error, stderr string) error {
 	case strings.Contains(lower, "unable to find image") || strings.Contains(lower, "no such image"):
 		return fmt.Errorf("docker image %q not found locally: run 'make image' or pass --image <tag> (%s)", image, trimmed)
 	case strings.Contains(lower, "cannot connect to the docker daemon") || strings.Contains(lower, "is the docker daemon running"):
-		return fmt.Errorf("docker daemon is not reachable: start dockerd/systemctl start docker (%s)", trimmed)
+		return fmt.Errorf("docker daemon is not reachable: start your Docker daemon (e.g. Docker Desktop or systemctl start docker) (%s)", trimmed)
 	case strings.Contains(lower, "permission denied"):
 		return fmt.Errorf("permission denied talking to Docker: add your user to the docker group or adjust socket permissions (%s)", trimmed)
 	default:
@@ -280,13 +280,17 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		"--cpus=" + DefaultSandboxCPUs,
 		"--memory=" + DefaultSandboxMemory,
 		"--memory-swap=" + DefaultSandboxMemory,
-		"--user", fmt.Sprintf("%d:%d", uid, gid),
+	}
+	if uid >= 0 && gid >= 0 {
+		args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))
+	}
+	args = append(args,
 		"--env", "HOME=/tmp",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=512m",
-		"-v", absOut + ":/out:rw",
+		"-v", absOut+":/out:rw",
 		image,
 		"xwin", "--accept-license", "--cache-dir", "/out/.xwin-cache", "splat", "--output", "/out",
-	}
+	)
 	cmd := exec.CommandContext(ctx, dockerBin, args...)
 	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
