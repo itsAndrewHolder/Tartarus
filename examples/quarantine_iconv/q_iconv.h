@@ -7,6 +7,7 @@
 extern "C" {
 #endif
 
+/* Convert UTF-8 input buffer to ASCII//TRANSLIT via POSIX iconv. Returns 0 on success. */
 int q_iconv_utf8_to_ascii(const t_u8 *in_buf,
                           size_t in_len,
                           t_u8 *out_buf,

@@ -1,0 +1,439 @@
+package export
+
+// TartarusTypesH matches include/tartarus_types.h verbatim.
+const TartarusTypesH = `#ifndef TARTARUS_TYPES_H
+#define TARTARUS_TYPES_H
+
+/*
+ * Tartarus Portable Exact-Width C89 Types
+ *
+ * ISO C89 lacks <stdint.h> and <stdbool.h>. This header resolves exact 8/16/32-bit
+ * signed and unsigned integer types purely from <limits.h> so slices compile
+ * identically across 16-bit DOS, 32-bit SPARC, 64-bit Linux LP64, and Windows LLP64.
+ */
+
+#include <limits.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Exact 8-bit unsigned and signed integer types. */
+typedef unsigned char t_u8;
+typedef signed char t_i8;
+
+/* Exact 16-bit unsigned and signed integer types. */
+#if defined(USHRT_MAX) && (USHRT_MAX == 0xFFFFU)
+typedef unsigned short t_u16;
+typedef signed short t_i16;
+#elif defined(UINT_MAX) && (UINT_MAX == 0xFFFFU)
+typedef unsigned int t_u16;
+typedef signed int t_i16;
+#else
+#error "No 16-bit integer type found in <limits.h>"
+#endif
+
+/* Exact 32-bit unsigned and signed integer types (int on 32/64-bit, long on 16-bit DOS). */
+#if defined(UINT_MAX) && (UINT_MAX == 0xFFFFFFFFUL)
+typedef unsigned int t_u32;
+typedef signed int t_i32;
+#elif defined(ULONG_MAX) && (ULONG_MAX == 0xFFFFFFFFUL)
+typedef unsigned long t_u32;
+typedef signed long t_i32;
+#else
+#error "No 32-bit integer type found in <limits.h>"
+#endif
+
+/* Portable C89 boolean type (use T_FALSE and T_TRUE). */
+typedef int t_bool;
+
+#define T_FALSE 0
+#define T_TRUE  1
+
+/* Compile-time width verification using pure C89 constant array bounds. */
+extern int t_sa_char_bit_8[(CHAR_BIT == 8) ? 1 : -1];
+extern int t_sa_u8_size_1[(sizeof(t_u8) == 1U) ? 1 : -1];
+extern int t_sa_i8_size_1[(sizeof(t_i8) == 1U) ? 1 : -1];
+extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
+extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
+extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
+extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TARTARUS_TYPES_H */
+`
+
+// TartarusTypesBody is the inner body of tartarus_types.h (guarded by TARTARUS_TYPES_H).
+const TartarusTypesBody = `/* Exact 8-bit unsigned and signed integer types. */
+typedef unsigned char t_u8;
+typedef signed char t_i8;
+
+/* Exact 16-bit unsigned and signed integer types. */
+#if defined(USHRT_MAX) && (USHRT_MAX == 0xFFFFU)
+typedef unsigned short t_u16;
+typedef signed short t_i16;
+#elif defined(UINT_MAX) && (UINT_MAX == 0xFFFFU)
+typedef unsigned int t_u16;
+typedef signed int t_i16;
+#else
+#error "No 16-bit integer type found in <limits.h>"
+#endif
+
+/* Exact 32-bit unsigned and signed integer types (int on 32/64-bit, long on 16-bit DOS). */
+#if defined(UINT_MAX) && (UINT_MAX == 0xFFFFFFFFUL)
+typedef unsigned int t_u32;
+typedef signed int t_i32;
+#elif defined(ULONG_MAX) && (ULONG_MAX == 0xFFFFFFFFUL)
+typedef unsigned long t_u32;
+typedef signed long t_i32;
+#else
+#error "No 32-bit integer type found in <limits.h>"
+#endif
+
+/* Portable C89 boolean type (use T_FALSE and T_TRUE). */
+typedef int t_bool;
+
+#define T_FALSE 0
+#define T_TRUE  1
+
+/* Compile-time width verification using pure C89 constant array bounds. */
+extern int t_sa_char_bit_8[(CHAR_BIT == 8) ? 1 : -1];
+extern int t_sa_u8_size_1[(sizeof(t_u8) == 1U) ? 1 : -1];
+extern int t_sa_i8_size_1[(sizeof(t_i8) == 1U) ? 1 : -1];
+extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
+extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
+extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
+extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];`
+
+// TartarusH matches include/tartarus.h for standalone modular exports.
+const TartarusH = `#ifndef TARTARUS_H
+#define TARTARUS_H
+
+#include <stddef.h>
+#include "tartarus_types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void t_assert_fail(const char *file, unsigned long line, const char *expr);
+void t_secure_zero(void *ptr, size_t len);
+void t_emit_u32(const char *tag, t_u32 val);
+void t_emit_i32(const char *tag, t_i32 val);
+t_u32 t_nondet_u32(void);
+t_u8 t_nondet_u8(void);
+t_u8 *t_canary_scratch(void);
+
+#if !defined(TARTARUS_NO_INLINE_RTMATH) && \
+    (defined(__cplusplus) || (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L))
+#define TARTARUS_RTMATH_INLINE 1
+
+static inline t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
+{
+    t_u32 rem = (t_u32)0xFFFFFFFFUL - a;
+    if (b > rem) {
+        return (b - rem) - (t_u32)1U;
+    }
+    return a + b;
+}
+
+static inline t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
+{
+    if (a >= b) {
+        return a - b;
+    }
+    return ((t_u32)0xFFFFFFFFUL - (b - a)) + (t_u32)1U;
+}
+
+static inline t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
+{
+    t_u32 a_lo = a & (t_u32)0xFFFFU;
+    t_u32 a_hi = (a >> (t_u32)16U) & (t_u32)0xFFFFU;
+    t_u32 b_lo = b & (t_u32)0xFFFFU;
+    t_u32 b_hi = (b >> (t_u32)16U) & (t_u32)0xFFFFU;
+    t_u32 lo = a_lo * b_lo;
+    t_u32 mid = t_wrap_add_u32(a_hi * b_lo, a_lo * b_hi);
+    t_u32 mid_hi = (mid & (t_u32)0xFFFFU) << (t_u32)16U;
+    return t_wrap_add_u32(lo, mid_hi);
+}
+
+static inline t_u32 t_rotl_u32(t_u32 x, t_u32 n)
+{
+    t_u32 s = n & (t_u32)31U;
+    t_u32 shift_r;
+    if (s == (t_u32)0U) {
+        return x;
+    }
+    shift_r = (t_u32)32U - s;
+    return (t_u32)(((x & (((t_u32)1U << shift_r) - (t_u32)1U)) << s) | (x >> shift_r));
+}
+
+static inline t_u32 t_rotr_u32(t_u32 x, t_u32 n)
+{
+    t_u32 s = n & (t_u32)31U;
+    if (s == (t_u32)0U) {
+        return x;
+    }
+    return t_rotl_u32(x, (t_u32)32U - s);
+}
+
+#else
+
+t_u32 t_wrap_add_u32(t_u32 a, t_u32 b);
+t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b);
+t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b);
+t_u32 t_rotl_u32(t_u32 x, t_u32 n);
+t_u32 t_rotr_u32(t_u32 x, t_u32 n);
+
+#endif
+
+#define T_STATIC_ASSERT(cond, tag) \
+    extern int t_static_assert_##tag[(cond) ? 1 : -1]
+
+#ifdef __CPROVER__
+void __CPROVER_assert(int assertion, const char *description);
+#define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
+#else
+#define T_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            t_assert_fail(__FILE__, (unsigned long)__LINE__, #cond); \
+        } \
+    } while (0)
+#endif
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TARTARUS_H */
+`
+
+// TartarusSyncH matches include/tartarus_sync.h verbatim.
+const TartarusSyncH = `#ifndef TARTARUS_SYNC_H
+#define TARTARUS_SYNC_H
+
+#if defined(TARTARUS_SYNC_PTHREADS) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200112L
+#endif
+
+#include "tartarus.h"
+
+#ifdef TARTARUS_SYNC_PTHREADS
+#include <pthread.h>
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct t_mutex_s {
+#ifdef TARTARUS_SYNC_PTHREADS
+    pthread_mutex_t native_mtx;
+    int initialized;
+#else
+    int initialized;
+    int locked;
+#endif
+};
+
+typedef struct t_mutex_s t_mutex_t;
+
+int t_mutex_init(t_mutex_t *m);
+void t_mutex_lock(t_mutex_t *m);
+void t_mutex_unlock(t_mutex_t *m);
+void t_mutex_destroy(t_mutex_t *m);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TARTARUS_SYNC_H */
+`
+
+// TRtMathC matches core/t_rtmath/t_rtmath.c verbatim.
+const TRtMathC = `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+#include "t_rtmath.h"
+
+t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
+{
+    t_u32 rem = (t_u32)0xFFFFFFFFUL - a;
+    if (b > rem) {
+        return (b - rem) - (t_u32)1U;
+    }
+    return a + b;
+}
+
+t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
+{
+    if (a >= b) {
+        return a - b;
+    }
+    return ((t_u32)0xFFFFFFFFUL - (b - a)) + (t_u32)1U;
+}
+
+t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
+{
+    t_u32 a_lo = a & (t_u32)0xFFFFU;
+    t_u32 a_hi = (a >> (t_u32)16U) & (t_u32)0xFFFFU;
+    t_u32 b_lo = b & (t_u32)0xFFFFU;
+    t_u32 b_hi = (b >> (t_u32)16U) & (t_u32)0xFFFFU;
+    t_u32 lo = a_lo * b_lo;
+    t_u32 mid = t_wrap_add_u32(a_hi * b_lo, a_lo * b_hi);
+    t_u32 mid_hi = (mid & (t_u32)0xFFFFU) << (t_u32)16U;
+    return t_wrap_add_u32(lo, mid_hi);
+}
+
+t_u32 t_rotl_u32(t_u32 x, t_u32 n)
+{
+    t_u32 s = n & (t_u32)31U;
+    t_u32 shift_r;
+    if (s == (t_u32)0U) {
+        return x;
+    }
+    shift_r = (t_u32)32U - s;
+    return (t_u32)(((x & (((t_u32)1U << shift_r) - (t_u32)1U)) << s) | (x >> shift_r));
+}
+
+t_u32 t_rotr_u32(t_u32 x, t_u32 n)
+{
+    t_u32 s = n & (t_u32)31U;
+    if (s == (t_u32)0U) {
+        return x;
+    }
+    return t_rotl_u32(x, (t_u32)32U - s);
+}
+`
+
+// TartarusRuntimeCBase is the non-sync runtime implementation for modular non-concurrent exports.
+const TartarusRuntimeCBase = `#include <stdio.h>
+#include <stdlib.h>
+
+#include "tartarus.h"
+
+static t_u8 g_linux_scratch[64];
+
+void t_assert_fail(const char *file, unsigned long line, const char *expr)
+{
+    const char *safe_file = (file != NULL) ? file : "<unknown>";
+    const char *safe_expr = (expr != NULL) ? expr : "<unknown>";
+    (void)fprintf(stderr, "TARTARUS_ASSERT_FAIL: %s:%lu: %s\n",
+                  safe_file, line, safe_expr);
+    (void)fflush(stderr);
+    abort();
+}
+
+void t_secure_zero(void *ptr, size_t len)
+{
+    volatile unsigned char *p;
+    size_t i;
+
+    if (ptr == NULL) {
+        return;
+    }
+    p = (volatile unsigned char *)ptr;
+    for (i = 0U; i < len; ++i) {
+        p[i] = 0U;
+    }
+}
+
+void t_emit_u32(const char *tag, t_u32 val)
+{
+    const char *safe_tag = (tag != NULL) ? tag : "anon";
+    (void)printf("T_DIFF:%s=%lu\n", safe_tag, (unsigned long)val);
+    (void)fflush(stdout);
+}
+
+void t_emit_i32(const char *tag, t_i32 val)
+{
+    const char *safe_tag = (tag != NULL) ? tag : "anon";
+    (void)printf("T_DIFF:%s=%ld\n", safe_tag, (long)val);
+    (void)fflush(stdout);
+}
+
+t_u32 t_nondet_u32(void)
+{
+    return 0U;
+}
+
+t_u8 t_nondet_u8(void)
+{
+    return 0U;
+}
+
+t_u8 *t_canary_scratch(void)
+{
+    return g_linux_scratch;
+}
+`
+
+// TartarusRuntimeCSync adds mutex primitives when concurrency == "concurrent".
+const TartarusRuntimeCSync = `
+#include "tartarus_sync.h"
+
+int t_mutex_init(t_mutex_t *m)
+{
+    T_ASSERT(m != NULL);
+#ifdef TARTARUS_SYNC_PTHREADS
+    if (pthread_mutex_init(&m->native_mtx, NULL) != 0) {
+        m->initialized = 0;
+        return -1;
+    }
+    m->initialized = 1;
+    return 0;
+#else
+    m->initialized = 1;
+    m->locked = 0;
+    return 0;
+#endif
+}
+
+void t_mutex_lock(t_mutex_t *m)
+{
+    T_ASSERT(m != NULL);
+    T_ASSERT(m->initialized == 1);
+#ifdef TARTARUS_SYNC_PTHREADS
+    if (pthread_mutex_lock(&m->native_mtx) != 0) {
+        t_assert_fail(__FILE__, (unsigned long)__LINE__,
+                      "pthread_mutex_lock failed");
+    }
+#else
+    T_ASSERT(m->locked == 0);
+    m->locked = 1;
+#endif
+}
+
+void t_mutex_unlock(t_mutex_t *m)
+{
+    T_ASSERT(m != NULL);
+    T_ASSERT(m->initialized == 1);
+#ifdef TARTARUS_SYNC_PTHREADS
+    if (pthread_mutex_unlock(&m->native_mtx) != 0) {
+        t_assert_fail(__FILE__, (unsigned long)__LINE__,
+                      "pthread_mutex_unlock failed");
+    }
+#else
+    T_ASSERT(m->locked == 1);
+    m->locked = 0;
+#endif
+}
+
+void t_mutex_destroy(t_mutex_t *m)
+{
+    T_ASSERT(m != NULL);
+    T_ASSERT(m->initialized == 1);
+#ifdef TARTARUS_SYNC_PTHREADS
+    if (pthread_mutex_destroy(&m->native_mtx) != 0) {
+        t_assert_fail(__FILE__, (unsigned long)__LINE__,
+                      "pthread_mutex_destroy failed");
+    }
+    m->initialized = 0;
+#else
+    T_ASSERT(m->locked == 0);
+    m->initialized = 0;
+#endif
+}
+`

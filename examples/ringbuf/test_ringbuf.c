@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "ringbuf.h"
 
 int main(void)
@@ -8,74 +8,94 @@ int main(void)
     t_u8 out;
     t_u32 i;
 
-    if (rb_init(NULL, buf, 4U) != RB_ERR_ARG) {
+    if (ringbuf_init(NULL, buf, 4U) != RB_ERR_ARG) {
         return 1;
     }
-    if (rb_init(&rb, NULL, 4U) != RB_ERR_ARG) {
+    if (ringbuf_init(&rb, NULL, 4U) != RB_ERR_ARG) {
         return 2;
     }
-    if (rb_init(&rb, buf, 0U) != RB_ERR_ARG) {
+    if (ringbuf_init(&rb, buf, 0U) != RB_ERR_ARG) {
         return 3;
     }
-    if (rb_init(&rb, buf, 4U) != RB_OK) {
+    if (ringbuf_init(&rb, buf, 4U) != RB_OK) {
         return 4;
     }
-    if ((rb_is_empty(&rb) != T_TRUE) || (rb_is_full(&rb) != T_FALSE)) {
+    if ((ringbuf_is_empty(&rb) != T_TRUE) || (ringbuf_is_full(&rb) != T_FALSE)) {
         return 5;
     }
-    if (rb_capacity(&rb) != 4U) {
+    if (ringbuf_capacity(&rb) != 4U) {
         return 6;
     }
-    if (rb_pop(&rb, &out) != RB_ERR_EMPTY) {
+    if (ringbuf_pop(&rb, &out) != RB_ERR_EMPTY) {
         return 7;
     }
 
     for (i = 0U; i < 4U; ++i) {
-        if (rb_push(&rb, (t_u8)(10U + i)) != RB_OK) {
+        if (ringbuf_push(&rb, (t_u8)(10U + i)) != RB_OK) {
             return 8;
         }
     }
-    if ((rb_is_full(&rb) != T_TRUE) || (rb_count(&rb) != 4U)) {
+    if ((ringbuf_is_full(&rb) != T_TRUE) || (ringbuf_count(&rb) != 4U)) {
         return 9;
     }
-    t_emit_u32("rb_pushed", rb_count(&rb));
-    if (rb_push(&rb, 99U) != RB_ERR_FULL) {
+    t_emit_u32("rb_pushed", ringbuf_count(&rb));
+    if (ringbuf_push(&rb, 99U) != RB_ERR_FULL) {
         return 10;
     }
-    if ((rb_peek(&rb, &out) != RB_OK) || (out != 10U)) {
+    if ((ringbuf_peek(&rb, &out) != RB_OK) || (out != 10U)) {
         return 11;
     }
     t_emit_u32("rb_peek", (t_u32)out);
 
     /* Pop 2, wrap around, push 2 more */
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 10U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 10U)) {
         return 12;
     }
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 11U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 11U)) {
         return 13;
     }
-    if (rb_push(&rb, 42U) != RB_OK) {
+    if (ringbuf_push(&rb, 42U) != RB_OK) {
         return 14;
     }
-    if (rb_push(&rb, 43U) != RB_OK) {
+    if (ringbuf_push(&rb, 43U) != RB_OK) {
         return 15;
     }
 
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 12U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 12U)) {
         return 16;
     }
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 13U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 13U)) {
         return 17;
     }
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 42U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 42U)) {
         return 18;
     }
-    if ((rb_pop(&rb, &out) != RB_OK) || (out != 43U)) {
+    if ((ringbuf_pop(&rb, &out) != RB_OK) || (out != 43U)) {
         return 19;
     }
     t_emit_u32("rb_last_pop", (t_u32)out);
-    if (rb_is_empty(&rb) != T_TRUE) {
+    if (ringbuf_is_empty(&rb) != T_TRUE) {
         return 20;
+    }
+
+    /* Defensive NULL and empty-peek error paths */
+    if (ringbuf_peek(&rb, &out) != RB_ERR_EMPTY) {
+        return 21;
+    }
+    if (ringbuf_push(NULL, 1U) != RB_ERR_ARG) {
+        return 22;
+    }
+    if (ringbuf_pop(NULL, &out) != RB_ERR_ARG) {
+        return 23;
+    }
+    if (ringbuf_peek(NULL, &out) != RB_ERR_ARG) {
+        return 24;
+    }
+    if ((ringbuf_count(NULL) != 0U) || (ringbuf_capacity(NULL) != 0U)) {
+        return 25;
+    }
+    if ((ringbuf_is_empty(NULL) != T_TRUE) || (ringbuf_is_full(NULL) != T_FALSE)) {
+        return 26;
     }
 
     return 0;

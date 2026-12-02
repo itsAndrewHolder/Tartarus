@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "tartarus_version": "0.3.0",
   "name": "brownfield_legacy_crc",
   "mode": "brownfield",
   "triage": "extract_core",

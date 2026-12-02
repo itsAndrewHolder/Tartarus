@@ -8,7 +8,10 @@
 extern "C" {
 #endif
 
+/* Compute ratchet step A accumulation for x <= 1000. */
 t_u32 ratch_step_a(t_u32 x);
+
+/* Compute ratchet step B accumulation for x <= 1000. */
 t_u32 ratch_step_b(t_u32 x);
 
 #ifdef __cplusplus

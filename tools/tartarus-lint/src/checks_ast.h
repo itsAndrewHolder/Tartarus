@@ -19,13 +19,16 @@ class TartarusASTVisitor : public clang::RecursiveASTVisitor<TartarusASTVisitor>
 public:
     TartarusASTVisitor(clang::ASTContext &Ctx,
                        const LintConfig &Cfg,
-                       std::vector<LintDiagnostic> &Diags);
+                       std::vector<LintDiagnostic> &Diags,
+                       CrossTUState &CrossTU);
 
     bool VisitFunctionDecl(clang::FunctionDecl *FD);
     bool VisitVarDecl(clang::VarDecl *VD);
     bool VisitFieldDecl(clang::FieldDecl *FD);
     bool VisitRecordDecl(clang::RecordDecl *RD);
     bool VisitTypedefDecl(clang::TypedefDecl *TD);
+    bool VisitEnumConstantDecl(clang::EnumConstantDecl *ECD);
+    bool VisitDeclRefExpr(clang::DeclRefExpr *DRE);
     bool VisitCallExpr(clang::CallExpr *CE);
     bool VisitCStyleCastExpr(clang::CStyleCastExpr *CE);
     bool VisitBinaryOperator(clang::BinaryOperator *BO);
@@ -39,6 +42,7 @@ private:
     clang::ASTContext &Ctx_;
     const LintConfig &Cfg_;
     std::vector<LintDiagnostic> &Diags_;
+    CrossTUState &CrossTU_;
 
     // Call graph across TU for T-L1-NO-RECURSION
     std::map<const clang::FunctionDecl *, std::set<const clang::FunctionDecl *>> CallGraph_;
@@ -61,6 +65,8 @@ private:
     bool containsAssertCall(const clang::Stmt *S) const;
     uint64_t sumLocalStackBytes(const clang::Stmt *S) const;
     bool hasNearbySafetyComment(clang::SourceLocation Loc) const;
+    bool hasDocCommentAbove(clang::SourceLocation Loc) const;
+    bool isDeclaredInTartarusRuntime(const clang::FunctionDecl *FD) const;
     void checkGotoPolicy(const clang::FunctionDecl *FD);
     void checkLoopBounds(const clang::Stmt *LoopStmt,
                          const clang::Expr *Cond,

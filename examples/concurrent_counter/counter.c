@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.2.0 schema=1 env=hosted mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=1 env=hosted mem=no_alloc */
 #include "counter.h"
 
 static t_mutex_t g_counter_lock;

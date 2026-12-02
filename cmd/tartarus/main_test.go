@@ -99,6 +99,12 @@ func TestRunCLIHelpAndVersion(t *testing.T) {
 		{"-h"},
 		{"help"},
 		{"help", "check"},
+		{"help", "export"},
+		{"guide"},
+		{"guide", "--json"},
+		{"explain", "--list"},
+		{"explain", "T-L5-CBMC-TIMEOUT"},
+		{"explain", "T-L4-COVERAGE-LINE"},
 		{"--version"},
 		{"-v"},
 		{"version"},
@@ -106,5 +112,8 @@ func TestRunCLIHelpAndVersion(t *testing.T) {
 		if rc := runCLI(args); rc != 0 {
 			t.Fatalf("runCLI(%v) returned %d, want 0", args, rc)
 		}
+	}
+	if rc := runCLI([]string{"explain", "T-UNKNOWN-999"}); rc == 0 {
+		t.Fatalf("expected non-zero exit for unknown rule ID")
 	}
 }

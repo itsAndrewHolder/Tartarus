@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -68,8 +70,28 @@ type Report struct {
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
 }
 
-// SortAndDedupe ensures deterministic ordering and removes identical findings.
+// EnrichHints populates any empty diagnostic Hint from the centralized rule registry
+// so every emitted L0-L5 diagnostic is self-teaching.
+func (r *Report) EnrichHints() {
+	for i := range r.Diagnostics {
+		if strings.TrimSpace(r.Diagnostics[i].Hint) != "" {
+			continue
+		}
+		if doc, ok := LookupRule(r.Diagnostics[i].RuleID); ok && strings.TrimSpace(doc.Hint) != "" {
+			r.Diagnostics[i].Hint = doc.Hint
+			continue
+		}
+		if r.Diagnostics[i].RuleID != "" {
+			r.Diagnostics[i].Hint = fmt.Sprintf("Run 'tartarus explain %s' or 'tartarus guide' for remediation guidance.", r.Diagnostics[i].RuleID)
+		} else {
+			r.Diagnostics[i].Hint = "Run 'tartarus guide' for C89 verification rules and remediation guidance."
+		}
+	}
+}
+
+// SortAndDedupe ensures deterministic ordering, enriches hints, and removes identical findings.
 func (r *Report) SortAndDedupe() {
+	r.EnrichHints()
 	sort.Slice(r.Gates, func(i, j int) bool {
 		return r.Gates[i].Name < r.Gates[j].Name
 	})
@@ -272,6 +294,74 @@ type cppcheckLocation struct {
 
 // ParseCppcheckXML parses Cppcheck XML v2 output and maps MISRA IDs to original Tartarus IDs.
 func ParseCppcheckXML(gate, xmlData string) ([]Diagnostic, error) {
+	return ParseCppcheckXMLInDir(gate, "", xmlData)
+}
+
+func isTautologicalAssertArg(arg string) bool {
+	s := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
+			return -1
+		}
+		return r
+	}, arg)
+	s = strings.TrimPrefix(s, "(")
+	s = strings.TrimSuffix(s, ")")
+	switch s {
+	case "", "1", "0", "1U", "0U", "T_TRUE", "T_FALSE":
+		return true
+	default:
+		return false
+	}
+}
+
+func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line int, fileLines map[string][]string) bool {
+	switch e.ID {
+	case "knownConditionTrueFalse", "nullPointerRedundantCheck", "misra-c2012-14.3":
+	default:
+		return false
+	}
+	combinedMsg := strings.ToLower(e.Msg + " " + e.Verbose)
+	if strings.Contains(combinedMsg, "dereference") {
+		return false
+	}
+	if sliceDir == "" || relFile == "" || line <= 0 {
+		return false
+	}
+	lines, ok := fileLines[relFile]
+	if !ok {
+		data, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(relFile)))
+		if err != nil {
+			fileLines[relFile] = nil
+			return false
+		}
+		lines = strings.Split(string(data), "\n")
+		fileLines[relFile] = lines
+	}
+	if len(lines) == 0 || line > len(lines) {
+		return false
+	}
+	checkIdx := line - 1
+	stmt := strings.TrimSpace(lines[checkIdx])
+	if !strings.HasPrefix(stmt, "T_ASSERT(") && checkIdx > 0 {
+		prev := strings.TrimSpace(lines[checkIdx-1])
+		if strings.HasPrefix(prev, "T_ASSERT(") && !strings.HasSuffix(prev, ";") {
+			stmt = prev + " " + stmt
+		}
+	}
+	if !strings.HasPrefix(stmt, "T_ASSERT(") {
+		return false
+	}
+	inner := strings.TrimPrefix(stmt, "T_ASSERT(")
+	if endIdx := strings.LastIndex(inner, ");"); endIdx >= 0 {
+		inner = inner[:endIdx]
+	} else if endIdx := strings.LastIndex(inner, ")"); endIdx >= 0 {
+		inner = inner[:endIdx]
+	}
+	return !isTautologicalAssertArg(inner)
+}
+
+// ParseCppcheckXMLInDir parses Cppcheck XML v2 output with slice-local T_ASSERT precondition context.
+func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error) {
 	start := strings.Index(xmlData, "<results")
 	if start < 0 {
 		return nil, nil
@@ -281,6 +371,7 @@ func ParseCppcheckXML(gate, xmlData string) ([]Diagnostic, error) {
 		return nil, fmt.Errorf("parse cppcheck xml: %w", err)
 	}
 
+	fileLines := make(map[string][]string)
 	var diags []Diagnostic
 	for _, e := range parsed.Errors {
 		// Suppress informational setup/system-include notices and intentionally overridden rules.
@@ -299,12 +390,16 @@ func ParseCppcheckXML(gate, xmlData string) ([]Diagnostic, error) {
 		col := 0
 		if len(e.Locations) > 0 {
 			rawFile := e.Locations[0].File
-			if strings.HasPrefix(rawFile, "/opt/tartarus/include/") {
+			if strings.HasPrefix(rawFile, "/opt/tartarus/include/") || strings.HasPrefix(rawFile, "/deps/") {
 				continue
 			}
 			file = CleanSlicePath(rawFile)
 			line = e.Locations[0].Line
 			col = e.Locations[0].Column
+		}
+
+		if isBenignTAssertPrecondition(e, sliceDir, file, line, fileLines) {
+			continue
 		}
 
 		ruleID, msg, hint := TranslateCppcheckID(e.ID, e.Msg)

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "t_diff",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure no_alloc C89 T_DIFF trace parser and cross-architecture comparator.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_diff.h",
+  "sources": [
+    "t_diff.c"
+  ],
+  "tests": [
+    "test_t_diff.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_diff.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

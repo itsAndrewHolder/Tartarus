@@ -1,6 +1,10 @@
 package diag
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestParseCppcheckXMLSuppressionsAndTranslations(t *testing.T) {
 	xmlInput := `<?xml version="1.0" encoding="UTF-8"?>
@@ -67,5 +71,75 @@ func TestCppcheckStyleAndMisraHints(t *testing.T) {
 	mid, _, mhint := TranslateCppcheckID("misra-c2012-10.8", "ignored")
 	if mid != "T-MISRA-10.8" || mhint == "" {
 		t.Fatalf("expected non-empty hint for misra-c2012-10.8, got id=%q hint=%q", mid, mhint)
+	}
+}
+
+func TestParseCppcheckXMLSmartTAssertExemption(t *testing.T) {
+	dir := t.TempDir()
+	src := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+void f(const char *ptr, int x) {
+    T_ASSERT(ptr != NULL);
+    T_ASSERT(x > 0);
+    if (ptr != NULL) {
+        (void)x;
+    }
+    T_ASSERT(1);
+    x = 1UL;
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "demo.c"), []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	xmlInput := `<?xml version="1.0" encoding="UTF-8"?>
+<results version="2">
+  <errors>
+    <error id="knownConditionTrueFalse" severity="style" msg="Condition 'x>0' is always true">
+      <location file="/workspace/src/demo.c" line="4" column="5"/>
+    </error>
+    <error id="nullPointerRedundantCheck" severity="warning" msg="Condition 'ptr!=NULL' is always true">
+      <location file="/workspace/src/demo.c" line="3" column="5"/>
+    </error>
+    <error id="misra-c2012-14.3" severity="style" msg="invariant">
+      <location file="/workspace/src/demo.c" line="3" column="5"/>
+    </error>
+    <error id="nullPointerRedundantCheck" severity="warning" msg="Either the condition 'ptr!=NULL' is redundant or there is possible null pointer dereference: ptr.">
+      <location file="/workspace/src/demo.c" line="3" column="5"/>
+    </error>
+    <error id="knownConditionTrueFalse" severity="style" msg="Condition 'ptr!=NULL' is always true">
+      <location file="/workspace/src/demo.c" line="5" column="9"/>
+    </error>
+    <error id="knownConditionTrueFalse" severity="style" msg="Condition '1' is always true">
+      <location file="/workspace/src/demo.c" line="8" column="5"/>
+    </error>
+    <error id="misra-c2012-10.3" severity="style" msg="narrowing">
+      <location file="/workspace/src/demo.c" line="9" column="9"/>
+    </error>
+    <error id="misra-c2012-10.4" severity="style" msg="mismatch">
+      <location file="/workspace/src/demo.c" line="9" column="9"/>
+    </error>
+  </errors>
+</results>`
+
+	diags, err := ParseCppcheckXMLInDir("L1-cppcheck-misra", dir, xmlInput)
+	if err != nil {
+		t.Fatalf("ParseCppcheckXMLInDir failed: %v", err)
+	}
+	if len(diags) != 5 {
+		t.Fatalf("expected 5 non-exempt diagnostics (3 benign T_ASSERT skipped), got %d: %+v", len(diags), diags)
+	}
+	wantRules := []string{
+		"T-CPPCHECK-nullPointerRedundantCheck",
+		"T-CPPCHECK-knownConditionTrueFalse",
+		"T-CPPCHECK-knownConditionTrueFalse",
+		"T-MISRA-10.3",
+		"T-MISRA-10.4",
+	}
+	wantLines := []int{3, 5, 8, 9, 9}
+	for i := range wantRules {
+		if diags[i].RuleID != wantRules[i] || diags[i].Line != wantLines[i] {
+			t.Fatalf("diag[%d]: got (%s, line %d), want (%s, line %d)",
+				i, diags[i].RuleID, diags[i].Line, wantRules[i], wantLines[i])
+		}
 	}
 }

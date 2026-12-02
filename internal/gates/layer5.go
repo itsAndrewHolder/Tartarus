@@ -60,6 +60,9 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		"-D__CPROVER__",
 		"-I" + includeDir(),
 		"-I" + sliceDir,
+	}
+	args = append(args, depIncludeArgs(m)...)
+	args = append(args,
 		"--object-bits", "12",
 		"--bounds-check",
 		"--pointer-check",
@@ -69,9 +72,11 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		"--pointer-overflow-check",
 		"--unwind", fmt.Sprintf("%d", m.EffectiveCBMCUnwind()),
 		"--unwinding-assertions",
-	}
+	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, harnesses...)
+	args = append(args, depSourcePaths(m)...)
+	args = append(args, rtMathSourcePath(m)...)
 	args = append(args, runtimeSourcePath())
 
 	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)

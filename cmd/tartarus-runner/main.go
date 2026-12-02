@@ -6,11 +6,26 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
+
+type stringListFlag []string
+
+func (s *stringListFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringListFlag) Set(v string) error {
+	if strings.TrimSpace(v) != "" {
+		*s = append(*s, strings.TrimSpace(v))
+	}
+	return nil
+}
 
 func emitReport(rep diag.Report) int {
 	enc := json.NewEncoder(os.Stdout)
@@ -58,6 +73,9 @@ func main() {
 	case "contract", "amend", "verify", "verify-fast":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
+		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
+		var depNames stringListFlag
+		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
 		_ = fs.Parse(os.Args[2:])
 
 		m, err := contract.LoadManifest(*sliceDir)
@@ -74,6 +92,35 @@ func main() {
 				}},
 			}
 			os.Exit(emitReport(rep))
+		}
+
+		for _, dn := range depNames {
+			depPath := filepath.Join(*depsDir, dn)
+			dm, derr := contract.LoadManifest(depPath)
+			if derr != nil || dm.Name != dn {
+				msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
+				if derr == nil {
+					msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
+				}
+				rep := diag.Report{
+					Status: diag.StatusFail,
+					Phase:  sub,
+					Slice:  m.Name,
+					Diagnostics: []diag.Diagnostic{{
+						Gate:     "L0-deps",
+						Tool:     "tartarus-runner",
+						RuleID:   "T-L0-DEPS",
+						Severity: "error",
+						Message:  msg,
+					}},
+				}
+				os.Exit(emitReport(rep))
+			}
+			m.ResolvedDeps = append(m.ResolvedDeps, contract.ResolvedDep{
+				Name:     dn,
+				Dir:      depPath,
+				Manifest: dm,
+			})
 		}
 
 		var rep diag.Report

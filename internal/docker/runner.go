@@ -10,11 +10,92 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
-const DefaultImage = "tartarus:dev"
+const (
+	DefaultImage            = "tartarus:dev"
+	EphemeralLabel          = "tartarus.ephemeral=true"
+	DefaultSandboxTimeout   = 180 * time.Second
+	DefaultSandboxCPUs      = "2"
+	DefaultSandboxMemory    = "2g"
+	DefaultSandboxPidsLimit = "256"
+)
+
+var (
+	dockerBin         = "docker"
+	sandboxTimeout    = DefaultSandboxTimeout
+	removeContainerFn = forceRemoveContainer
+	containerSeq      uint64
+)
+
+func makeContainerName(prefix string) string {
+	seq := atomic.AddUint64(&containerSeq, 1)
+	return fmt.Sprintf("%s-%d-%d-%d", prefix, os.Getpid(), time.Now().UnixNano(), seq)
+}
+
+func forceRemoveContainer(cname string) error {
+	if strings.TrimSpace(cname) == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, dockerBin, "rm", "-f", cname)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("docker rm -f %s: %w (%s)", cname, err, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
+// CleanupOrphanedContainers removes any stray containers labeled tartarus.ephemeral=true.
+func CleanupOrphanedContainers(ctx context.Context) (int, error) {
+	listCtx, cancelList := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelList()
+	psCmd := exec.CommandContext(listCtx, dockerBin, "ps", "-aq", "--filter", "label="+EphemeralLabel)
+	var stdout, stderr bytes.Buffer
+	psCmd.Stdout = &stdout
+	psCmd.Stderr = &stderr
+	if err := psCmd.Run(); err != nil {
+		return 0, formatDockerError(DefaultImage, err, stderr.String())
+	}
+	raw := strings.TrimSpace(stdout.String())
+	if raw == "" {
+		return 0, nil
+	}
+	var ids []string
+	for _, line := range strings.Split(raw, "\n") {
+		id := strings.TrimSpace(line)
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	rmCtx, cancelRm := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancelRm()
+	rmArgs := append([]string{"rm", "-f"}, ids...)
+	rmCmd := exec.CommandContext(rmCtx, dockerBin, rmArgs...)
+	var rmErr bytes.Buffer
+	rmCmd.Stderr = &rmErr
+	if err := rmCmd.Run(); err != nil {
+		return 0, fmt.Errorf("remove orphaned containers (%v): %w (%s)", ids, err, strings.TrimSpace(rmErr.String()))
+	}
+	return len(ids), nil
+}
+
+// DepMount describes a read-only dependency slice bind-mounted at /deps/<Name>.
+type DepMount struct {
+	Name    string
+	HostDir string
+}
 
 // HostMSVCSDKDir returns ~/.cache/tartarus/msvc-sdk on the host (never redistributed).
 func HostMSVCSDKDir() (string, error) {
@@ -28,19 +109,27 @@ func HostMSVCSDKDir() (string, error) {
 // RunInSandboxRaw executes tartarus-runner inside a locked-down ephemeral Docker container
 // and returns raw stdout JSON bytes. If hostPath is non-empty, it is mounted read-only at /workspace/src.
 func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...string) ([]byte, error) {
+	return RunInSandboxRawWithDeps(ctx, image, hostPath, nil, runnerArgs...)
+}
+
+func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]string, error) {
 	if image == "" {
 		image = DefaultImage
 	}
 
 	args := []string{
-		"run", "--rm",
+		"run", "--rm", "--init",
+		"--name", containerName,
+		"--label", EphemeralLabel,
 		"--network=none",
 		"--read-only",
 		"--cap-drop=ALL",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=no-new-privileges",
-		"--memory=4g",
-		"--pids-limit=512",
+		"--cpus=" + DefaultSandboxCPUs,
+		"--memory=" + DefaultSandboxMemory,
+		"--memory-swap=" + DefaultSandboxMemory,
+		"--pids-limit=" + DefaultSandboxPidsLimit,
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
 	}
 
@@ -52,6 +141,14 @@ func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...
 		args = append(args, "-v", absPath+":/workspace/src:ro")
 	}
 
+	for _, d := range deps {
+		absDep, err := filepath.Abs(d.HostDir)
+		if err != nil {
+			return nil, fmt.Errorf("resolve dep %q path: %w", d.Name, err)
+		}
+		args = append(args, "-v", absDep+":/deps/"+d.Name+":ro")
+	}
+
 	if sdkDir, err := HostMSVCSDKDir(); err == nil {
 		if info, serr := os.Stat(filepath.Join(sdkDir, "crt", "include")); serr == nil && info.IsDir() {
 			args = append(args, "-v", sdkDir+":/opt/tartarus/msvc-sdk:ro")
@@ -60,18 +157,59 @@ func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...
 
 	args = append(args, image, "tartarus-runner")
 	args = append(args, runnerArgs...)
+	return args, nil
+}
 
-	cmd := exec.CommandContext(ctx, "docker", args...)
+// RunInSandboxRawWithDeps executes tartarus-runner inside a locked-down ephemeral Docker container
+// with optional read-only dependency slice mounts under /deps/<name>.
+func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]byte, error) {
+	if image == "" {
+		image = DefaultImage
+	}
+	cname := makeContainerName("tartarus-run")
+	args, err := buildSandboxArgs(cname, image, hostPath, deps, runnerArgs...)
+	if err != nil {
+		return nil, err
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, dockerBin, args...)
+	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
+	done := make(chan struct{})
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		select {
+		case <-runCtx.Done():
+			_ = removeContainerFn(cname)
+		case <-done:
+		}
+	}()
+
 	runErr := cmd.Run()
+	close(done)
+	<-watcherDone
+
+	if ctxErr := runCtx.Err(); ctxErr != nil {
+		_ = removeContainerFn(cname)
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("sandbox container %s timed out after %s", cname, sandboxTimeout)
+		}
+		return nil, fmt.Errorf("sandbox container %s cancelled: %w", cname, ctxErr)
+	}
+
 	rawOut := bytes.TrimSpace(stdout.Bytes())
 	if len(rawOut) > 0 {
 		return rawOut, nil
 	}
 	if runErr != nil {
+		_ = removeContainerFn(cname)
 		return nil, formatDockerError(image, runErr, stderr.String())
 	}
 	return nil, fmt.Errorf("empty output from tartarus-runner")
@@ -101,7 +239,13 @@ func formatDockerError(image string, runErr error, stderr string) error {
 // RunInSandbox executes tartarus-runner inside a locked-down ephemeral Docker container
 // and decodes a verification/doctor/contract diag.Report.
 func RunInSandbox(ctx context.Context, image, sliceDir string, runnerArgs ...string) (diag.Report, error) {
-	rawOut, err := RunInSandboxRaw(ctx, image, sliceDir, runnerArgs...)
+	return RunInSandboxWithDeps(ctx, image, sliceDir, nil, runnerArgs...)
+}
+
+// RunInSandboxWithDeps executes tartarus-runner with read-only /deps/<name> mounts
+// and decodes a verification/doctor/contract diag.Report.
+func RunInSandboxWithDeps(ctx context.Context, image, sliceDir string, deps []DepMount, runnerArgs ...string) (diag.Report, error) {
+	rawOut, err := RunInSandboxRawWithDeps(ctx, image, sliceDir, deps, runnerArgs...)
 	if err != nil {
 		return diag.Report{}, err
 	}
@@ -128,8 +272,14 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 
 	uid := os.Getuid()
 	gid := os.Getgid()
+	cname := makeContainerName("tartarus-msvc")
 	args := []string{
-		"run", "--rm",
+		"run", "--rm", "--init",
+		"--name", cname,
+		"--label", EphemeralLabel,
+		"--cpus=" + DefaultSandboxCPUs,
+		"--memory=" + DefaultSandboxMemory,
+		"--memory-swap=" + DefaultSandboxMemory,
 		"--user", fmt.Sprintf("%d:%d", uid, gid),
 		"--env", "HOME=/tmp",
 		"--tmpfs", "/tmp:rw,nosuid,nodev,size=512m",
@@ -137,12 +287,27 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		image,
 		"xwin", "--accept-license", "--cache-dir", "/out/.xwin-cache", "splat", "--output", "/out",
 	}
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, dockerBin, args...)
+	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	if err := cmd.Run(); err != nil {
-		return out.String(), fmt.Errorf("xwin setup failed (%v): %s", err, out.String())
+	done := make(chan struct{})
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		select {
+		case <-ctx.Done():
+			_ = removeContainerFn(cname)
+		case <-done:
+		}
+	}()
+	runErr := cmd.Run()
+	close(done)
+	<-watcherDone
+	if runErr != nil {
+		_ = removeContainerFn(cname)
+		return out.String(), fmt.Errorf("xwin setup failed (%v): %s", runErr, out.String())
 	}
 	_ = os.RemoveAll(filepath.Join(absOut, ".xwin-cache"))
 	return out.String(), nil

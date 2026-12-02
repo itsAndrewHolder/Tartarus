@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_rtmath",
+  "locked_at": "2026-12-02T02:51:13Z",
+  "manifest_hash": "d3fe761c504470dcfbe55aed1fe9175ec9d25fb109324a41f6880050dcced29b",
+  "header_file": "t_rtmath.h",
+  "header_hash": "d688b1f60eb6416e4b9472f471771e59154b33a82289bac4d3fa6adfccf33b13",
+  "test_hashes": {
+    "test_t_rtmath.c": "f151f8bc43911eb08165607aaf1310372a12075bbaf38a30ad603c79af4401e6"
+  },
+  "formal_hashes": {
+    "formal_t_rtmath.c": "94624bbeda55fcdcc821411a2b5bd3bd8658772a84d9dbf0d8a4a05ca6df2d54"
+  },
+  "lock_digest": "e8dcf618cd6679cc544dc18d65a0aca02f216c026b4d1a980ab583f6a32187b1"
+}

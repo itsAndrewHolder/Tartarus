@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
+
+const MinLineCoveragePercent = 85.0
 
 type buildProfile struct {
 	Gate        string
@@ -41,9 +44,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	defer os.RemoveAll(tmpDir)
 
 	incArgs := cIncludeRuntimeArgs(sliceDir, m)
-	cInputs := make([]string, 0, len(m.Sources)+len(m.Tests)+1)
+	cInputs := make([]string, 0, len(m.Sources)+len(m.Tests)+len(m.ResolvedDeps)+2)
 	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m)...)
 	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
+	cInputs = append(cInputs, depSourcePaths(m)...)
+	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath())
 
 	profiles := []buildProfile{
@@ -156,10 +161,10 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		})
 	}
 
-	outputs := make([]gateOutput, len(profiles)+1)
+	outputs := make([]gateOutput, len(profiles)+2)
 	traces := make([]TraceResult, len(profiles))
 	var wg sync.WaitGroup
-	wg.Add(len(profiles) + 1)
+	wg.Add(len(profiles) + 2)
 
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
@@ -172,6 +177,10 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	go func() {
 		defer wg.Done()
 		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m)
+	}()
+	go func() {
+		defer wg.Done()
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, cInputs)
 	}()
 	wg.Wait()
 
@@ -308,13 +317,17 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	if m.Concurrency != "concurrent" {
 		mingwFiles = append(mingwFiles, sliceTestPaths(sliceDir, m)...)
 	}
+	depIncs := depIncludeArgs(m)
 	for i, src := range mingwFiles {
 		obj := filepath.Join(winTmp, fmt.Sprintf("mgw_%d.o", i))
-		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "x86_64-w64-mingw32-gcc",
+		mgwArgs := []string{
 			"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-			"-I"+includeDir(), "-I"+sliceDir,
-			"-c", src, "-o", obj)
+			"-I" + includeDir(), "-I" + sliceDir,
+		}
+		mgwArgs = append(mgwArgs, depIncs...)
+		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "x86_64-w64-mingw32-gcc", mgwArgs...)
 		totalMs += res.Duration.Milliseconds()
 		if res.ExitCode != 0 {
 			ds := diag.ParseCompilerDiagnostics(gateName, "mingw-w64", res.Stderr)
@@ -348,16 +361,26 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			clArgs := []string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 				"-D_CRT_SECURE_NO_WARNINGS",
-				"/I" + includeDir(),
-				"/I" + sliceDir,
+			}
+			if m.Name == "t_rtmath" {
+				clArgs = append(clArgs, "-DTARTARUS_NO_INLINE_RTMATH")
+			}
+			clArgs = append(clArgs,
+				"/I"+includeDir(),
+				"/I"+sliceDir,
+			)
+			for _, d := range m.ResolvedDeps {
+				clArgs = append(clArgs, "/I"+d.Dir)
+			}
+			clArgs = append(clArgs,
 				"/imsvc", crtInc,
 				"/imsvc", ucrtInc,
 				"/imsvc", umInc,
 				"/imsvc", sharedInc,
-				"/Fo" + obj,
+				"/Fo"+obj,
 				"--",
 				src,
-			}
+			)
 			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-cl-20", clArgs...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
@@ -380,13 +403,18 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		for _, src := range sliceSourcePaths(sliceDir, m) {
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20",
+			clMsvcArgs := []string{
 				"--target=x86_64-pc-windows-msvc",
 				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I"+includeDir(), "-I"+sliceDir,
+				"-I" + includeDir(), "-I" + sliceDir,
+			}
+			clMsvcArgs = append(clMsvcArgs, depIncs...)
+			clMsvcArgs = append(clMsvcArgs,
 				"-isystem", "/usr/x86_64-w64-mingw32/include",
-				"-fsyntax-only", src)
+				"-fsyntax-only", src,
+			)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", clMsvcArgs...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
 				// Ignore only mingw-specific header incompatibilities under MSVC target if any;
@@ -444,6 +472,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	incArgs := cIncludeRuntimeArgs(sliceDir, m)
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
+	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
 	dialect := m.EffectiveForeignDialect()
 
 	type qProfile struct {
@@ -496,7 +525,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			objDir := filepath.Join(tmpDir, "obj_"+p.Gate)
 			compRes, compTool := compileAndLinkDialect(
 				ctx, sliceDir, objDir, binPath,
-				p.Family, dialect, p.Flags, incArgs, srcs, tests,
+				p.Family, dialect, p.Flags, incArgs, srcs, tests, extraC89,
 			)
 			if compRes.ExitCode != 0 {
 				ds := diag.ParseCompilerDiagnostics(p.Gate, compTool, compRes.Stderr)
@@ -569,7 +598,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
 	}
-	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64"} {
+	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage"} {
 		gates = append(gates, diag.GateResult{
 			Name:    skipped,
 			Status:  diag.StatusSkipped,
@@ -577,4 +606,247 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		})
 	}
 	return gates, diags, nil
+}
+
+type covMetrics struct {
+	FunctionsCovered int
+	FunctionsCount   int
+	LinesCovered     int
+	LinesCount       int
+	LinesPercent     float64
+	LowFiles         []string
+}
+
+type llvmCovExport struct {
+	Data []struct {
+		Files []struct {
+			Filename string `json:"filename"`
+			Summary  struct {
+				Lines struct {
+					Count   int     `json:"count"`
+					Covered int     `json:"covered"`
+					Percent float64 `json:"percent"`
+				} `json:"lines"`
+			} `json:"summary"`
+		} `json:"files"`
+		Functions []struct {
+			Name      string   `json:"name"`
+			Count     int      `json:"count"`
+			Filenames []string `json:"filenames"`
+		} `json:"functions"`
+		Totals struct {
+			Functions struct {
+				Count   int     `json:"count"`
+				Covered int     `json:"covered"`
+				Percent float64 `json:"percent"`
+			} `json:"functions"`
+			Lines struct {
+				Count   int     `json:"count"`
+				Covered int     `json:"covered"`
+				Percent float64 `json:"percent"`
+			} `json:"lines"`
+		} `json:"totals"`
+	} `json:"data"`
+}
+
+func evaluateLLVMCovSummary(gateName string, summaryJSON []byte) (covMetrics, []diag.Diagnostic, error) {
+	var parsed llvmCovExport
+	if err := json.Unmarshal(summaryJSON, &parsed); err != nil {
+		return covMetrics{}, nil, fmt.Errorf("parse llvm-cov summary JSON: %w", err)
+	}
+	if len(parsed.Data) == 0 {
+		return covMetrics{}, nil, fmt.Errorf("llvm-cov summary JSON contains no data entries")
+	}
+
+	d := parsed.Data[0]
+	metrics := covMetrics{
+		FunctionsCovered: d.Totals.Functions.Covered,
+		FunctionsCount:   d.Totals.Functions.Count,
+		LinesCovered:     d.Totals.Lines.Covered,
+		LinesCount:       d.Totals.Lines.Count,
+		LinesPercent:     d.Totals.Lines.Percent,
+	}
+	for _, f := range d.Files {
+		if f.Summary.Lines.Count > 0 && f.Summary.Lines.Percent < MinLineCoveragePercent {
+			metrics.LowFiles = append(metrics.LowFiles, fmt.Sprintf("%s (%.1f%%)", filepath.Base(f.Filename), f.Summary.Lines.Percent))
+		}
+	}
+
+	if metrics.FunctionsCount == 0 || metrics.LinesCount == 0 {
+		return metrics, []diag.Diagnostic{{
+			Gate:     gateName,
+			Tool:     "llvm-cov",
+			RuleID:   "T-L4-COVERAGE-EMPTY",
+			Severity: "error",
+			Message:  "Coverage export reported zero functions or executable lines for slice production sources.",
+			Hint:     "Ensure slice production .c files are compiled with -fprofile-instr-generate -fcoverage-mapping and exercised by tests.",
+		}}, nil
+	}
+
+	var diags []diag.Diagnostic
+	if metrics.FunctionsCovered < metrics.FunctionsCount {
+		diags = append(diags, diag.Diagnostic{
+			Gate:     gateName,
+			Tool:     "llvm-cov",
+			RuleID:   "T-L4-COVERAGE-FN",
+			Severity: "error",
+			Message:  fmt.Sprintf("Function coverage %d/%d (%.1f%%) is below required 100.0%%.", metrics.FunctionsCovered, metrics.FunctionsCount, d.Totals.Functions.Percent),
+			Hint:     "Add unit tests covering every production function in the slice (including internal helpers and error paths).",
+		})
+	}
+	if metrics.LinesPercent < MinLineCoveragePercent {
+		msg := fmt.Sprintf("Line coverage %d/%d (%.1f%%) is below required %.1f%%.", metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent, MinLineCoveragePercent)
+		if len(metrics.LowFiles) > 0 {
+			msg += " Low-coverage files: " + strings.Join(metrics.LowFiles, ", ") + "."
+		}
+		diags = append(diags, diag.Diagnostic{
+			Gate:     gateName,
+			Tool:     "llvm-cov",
+			RuleID:   "T-L4-COVERAGE-LINE",
+			Severity: "error",
+			Message:  msg,
+			Hint:     fmt.Sprintf("Exercise uncovered branches and error paths in tests until line coverage reaches >= %.1f%%.", MinLineCoveragePercent),
+		})
+	}
+	return metrics, diags, nil
+}
+
+func extractUncoveredFunctions(fullJSON []byte) []string {
+	var parsed llvmCovExport
+	if err := json.Unmarshal(fullJSON, &parsed); err != nil || len(parsed.Data) == 0 {
+		return nil
+	}
+	var out []string
+	for _, fn := range parsed.Data[0].Functions {
+		if fn.Count == 0 && fn.Name != "" {
+			out = append(out, fn.Name)
+		}
+	}
+	return out
+}
+
+func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, incArgs, cInputs []string) gateOutput {
+	const gateName = "L4-coverage"
+	covTmp := filepath.Join(tmpDir, "cov")
+	_ = os.MkdirAll(covTmp, 0755)
+
+	binPath := filepath.Join(covTmp, "cov_bin")
+	profrawPath := filepath.Join(covTmp, "default.profraw")
+	profdataPath := filepath.Join(covTmp, "default.profdata")
+
+	compArgs := []string{"-std=c89", "-pedantic-errors", "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping"}
+	compArgs = append(compArgs, incArgs...)
+	compArgs = append(compArgs, cInputs...)
+	compArgs = append(compArgs, "-o", binPath)
+
+	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", compArgs...)
+	totalMs := compRes.Duration.Milliseconds()
+	if compRes.ExitCode != 0 {
+		ds := diag.ParseCompilerDiagnostics(gateName, "clang-20", compRes.Stderr)
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-COMPILE",
+				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+			}}
+		}
+		return gateOutput{
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "compile failed"},
+			Diags: ds,
+		}
+	}
+
+	runRes := runCmd(ctx, TestRunTimeout, []string{"LLVM_PROFILE_FILE=" + profrawPath}, covTmp, binPath)
+	totalMs += runRes.Duration.Milliseconds()
+	if runRes.TimedOut {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "timeout"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-TIMEOUT",
+				Severity: "error", Message: fmt.Sprintf("Coverage test binary timed out after %s.", TestRunTimeout),
+			}},
+		}
+	}
+	if runRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode)},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-RUN",
+				Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d.", runRes.ExitCode),
+			}},
+		}
+	}
+
+	mergeRes := runCmd(ctx, CompileTimeout, nil, covTmp, "llvm-profdata-20", "merge", "-sparse", profrawPath, "-o", profdataPath)
+	totalMs += mergeRes.Duration.Milliseconds()
+	if mergeRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "profdata merge failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "llvm-profdata", RuleID: "T-L4-COVERAGE-PROFDATA",
+				Severity: "error", Message: strings.TrimSpace(mergeRes.Stderr),
+			}},
+		}
+	}
+
+	prodSrcs := sliceSourcePaths(sliceDir, m)
+	covArgs := []string{"export", "--summary-only", "-instr-profile=" + profdataPath, binPath}
+	covArgs = append(covArgs, prodSrcs...)
+	covRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", covArgs...)
+	totalMs += covRes.Duration.Milliseconds()
+	if covRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "llvm-cov export failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "llvm-cov", RuleID: "T-L4-COVERAGE-EXPORT",
+				Severity: "error", Message: strings.TrimSpace(covRes.Stderr),
+			}},
+		}
+	}
+
+	metrics, diags, err := evaluateLLVMCovSummary(gateName, []byte(covRes.Stdout))
+	if err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "coverage parse failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "llvm-cov", RuleID: "T-L4-COVERAGE-PARSE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}
+	}
+
+	if metrics.FunctionsCovered < metrics.FunctionsCount {
+		fullArgs := []string{"export", "-instr-profile=" + profdataPath, binPath}
+		fullArgs = append(fullArgs, prodSrcs...)
+		fullRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", fullArgs...)
+		totalMs += fullRes.Duration.Milliseconds()
+		if fullRes.ExitCode == 0 {
+			if uncov := extractUncoveredFunctions([]byte(fullRes.Stdout)); len(uncov) > 0 {
+				for idx := range diags {
+					if diags[idx].RuleID == "T-L4-COVERAGE-FN" {
+						diags[idx].Message += " Uncovered functions: " + strings.Join(uncov, ", ") + "."
+					}
+				}
+			}
+		}
+	}
+
+	if len(diags) > 0 {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       gateName,
+				Status:     diag.StatusFail,
+				DurationMs: totalMs,
+				Summary:    fmt.Sprintf("functions %d/%d, lines %.1f%%", metrics.FunctionsCovered, metrics.FunctionsCount, metrics.LinesPercent),
+			},
+			Diags: diags,
+		}
+	}
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusPass,
+			DurationMs: totalMs,
+			Summary:    fmt.Sprintf("functions %d/%d (100.0%%), lines %d/%d (%.1f%%)", metrics.FunctionsCovered, metrics.FunctionsCount, metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent),
+		},
+	}
 }

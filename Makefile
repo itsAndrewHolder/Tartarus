@@ -1,5 +1,5 @@
 IMAGE ?= tartarus:dev
-VERSION ?= v0.2.0
+VERSION ?= v0.3.0
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST := $(HOME)/.gemini/config/skills/tartarus
 
@@ -34,17 +34,25 @@ test-e2e: build
 
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
-		mkdir -p "$$TMPD/cscan" "$$TMPD/tjson"; \
-		cp -a core/t_cscan/. "$$TMPD/cscan/"; \
-		printf '/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */\n#include "t_cscan.h"\nvoid t_cscan_result_init(t_cscan_result_t *out) { (void)out; }\nt_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) { (void)buf; (void)len; (void)is_cpp_ext; (void)out; return T_FALSE; }\n' > "$$TMPD/cscan/t_cscan_lex.c"; \
-		./bin/tartarus check "$$TMPD/cscan" --phase contract --image $(IMAGE) --json >/dev/null; \
-		cp core/t_cscan/t_cscan_lex.c "$$TMPD/cscan/t_cscan_lex.c"; \
-		./bin/tartarus check "$$TMPD/cscan" --phase verify --image $(IMAGE); \
-		cp -a core/t_json/. "$$TMPD/tjson/"; \
-		printf '/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */\n#include "t_json.h"\nvoid t_json_init(t_json_parser_t *p) { (void)p; }\nt_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) { (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens; return T_JSON_ERR_INVAL; }\nt_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) { (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len; return T_FALSE; }\n' > "$$TMPD/tjson/t_json.c"; \
-		./bin/tartarus check "$$TMPD/tjson" --phase contract --image $(IMAGE) --json >/dev/null; \
-		cp core/t_json/t_json.c "$$TMPD/tjson/t_json.c"; \
-		./bin/tartarus check "$$TMPD/tjson" --phase verify --image $(IMAGE)
+		mkdir -p "$$TMPD/red_cscan" "$$TMPD/red_tjson" "$$TMPD/core"; \
+		cp -a core/t_cscan/. "$$TMPD/red_cscan/"; \
+		rm -f "$$TMPD/red_cscan/.tartarus-lock.json" "$$TMPD/red_cscan/.tartarus-state.json"; \
+		printf '/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include "t_cscan.h"\nvoid t_cscan_result_init(t_cscan_result_t *out) { (void)out; }\nt_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) { (void)buf; (void)len; (void)is_cpp_ext; (void)out; return T_FALSE; }\n' > "$$TMPD/red_cscan/t_cscan_lex.c"; \
+		./bin/tartarus check "$$TMPD/red_cscan" --phase contract --image $(IMAGE) --json >/dev/null; \
+		cp core/t_cscan/t_cscan_lex.c "$$TMPD/red_cscan/t_cscan_lex.c"; \
+		./bin/tartarus check "$$TMPD/red_cscan" --phase verify --image $(IMAGE); \
+		cp -a core/t_json/. "$$TMPD/red_tjson/"; \
+		rm -f "$$TMPD/red_tjson/.tartarus-lock.json" "$$TMPD/red_tjson/.tartarus-state.json"; \
+		printf '/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include "t_json.h"\nvoid t_json_init(t_json_parser_t *p) { (void)p; }\nt_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) { (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens; return T_JSON_ERR_INVAL; }\nt_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) { (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len; return T_FALSE; }\n' > "$$TMPD/red_tjson/t_json.c"; \
+		./bin/tartarus check "$$TMPD/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null; \
+		cp core/t_json/t_json.c "$$TMPD/red_tjson/t_json.c"; \
+		./bin/tartarus check "$$TMPD/red_tjson" --phase verify --image $(IMAGE); \
+		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock; do \
+			echo "=== Dogfood verifying core/$$s (20 gates) ==="; \
+			cp -a "core/$$s" "$$TMPD/core/$$s"; \
+			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \
+			./bin/tartarus check "$$TMPD/core/$$s" --phase verify --image $(IMAGE) || exit 1; \
+		done
 
 check-all: lint-go test-unit doctor dogfood test-e2e
 

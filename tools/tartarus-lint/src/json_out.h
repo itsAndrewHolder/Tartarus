@@ -1,10 +1,23 @@
 #ifndef TARTARUS_LINT_JSON_OUT_H
 #define TARTARUS_LINT_JSON_OUT_H
 
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace tartarus {
+
+struct ExportedFuncLoc {
+    std::string file;
+    unsigned line;
+    unsigned column;
+};
+
+struct CrossTUState {
+    std::map<std::string, ExportedFuncLoc> exported_header_funcs;
+    std::set<std::string> test_referenced_funcs;
+};
 
 struct LintDiagnostic {
     std::string rule_id;
@@ -21,6 +34,9 @@ struct LintConfig {
     std::string env;        // "freestanding" or "hosted"
     std::string memory;     // "no_alloc" or "explicit_allocator"
     std::string slice_dir;  // canonical directory prefix for slice files
+    std::string slice_name;
+    std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
+    std::string header_file;
     std::vector<std::string> test_files;
     bool quarantine = false;
     unsigned max_shell_loc = 150;

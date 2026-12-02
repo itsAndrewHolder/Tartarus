@@ -7,13 +7,21 @@ description: Enforce strict C89 verification with the Tartarus harness before ac
 
 Use **Tartarus** (`tartarus`) whenever writing, extracting, migrating, or verifying C89 slices so bugs are caught mechanically across static AST rules, MISRA/JPL/JSF-AV checks, strict C89 compilers, hostile architectures, runtime sanitizers, and CBMC formal proofs.
 
-## 0. Sandbox Sanity Check
+## 0. Sandbox Sanity Check & Host Safety
 
-Once per session or image update, confirm the sandbox, toolchains, emulators, `tartarus-cscan`, and CBMC work:
+**Host computer safety is paramount:** Always run verification through `tartarus` (never bare ad-hoc `docker run` probes). Every `tartarus` sandbox enforces `--init`, `--cpus=2`, `--memory=2g`, `--memory-swap=2g`, `--pids-limit=256`, a `180s` watchdog, and `SIGINT`/`SIGTERM` `docker rm -f` cleanup.
+
+Once per session or image update, confirm the sandbox, toolchains, emulators, `tartarus-core` (and `tartarus-cscan` compat shim), and CBMC work, and verify zero orphaned containers remain:
 ```bash
 tartarus doctor --json
+tartarus cleanup --json
 ```
 Require `"status": "pass"` before trusting verification runs.
+
+### Built-In Teacher Trio (`guide`, `explain`, `hint`)
+- Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
+- Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`)
+- Every failing diagnostic in `--json` and text output also includes an actionable `hint` automatically.
 
 ## 1. Layer 0 Contract First (Greenfield Slices)
 
@@ -62,11 +70,15 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 3. Tartarus C89 Coding Rules (Avoid Common Pitfalls)
 
-- **Provenance & Code Hygiene (Mandatory in v0.2.0):**
-  - Line 1 of every non-quarantine `.h` and `.c` file MUST be `/* @tartarus-file version=0.2.0 schema=1 env=<env> mem=<mem> */` (`T-L1-PROVENANCE-STAMP`).
+- **Provenance, Contract Quality & Code Hygiene (Mandatory in v0.3.0 / `rulebook_rev: 3`):**
+  - Line 1 of every non-quarantine `.h` and `.c` file MUST be `/* @tartarus-file version=0.3.0 schema=1 env=<env> mem=<mem> */` (`T-L1-PROVENANCE-STAMP`).
   - Keep every line `<= 100` columns (`T-L1-LINE-LEN`).
   - Keep freestanding per-function local stack allocations `<= 2048` bytes, even in test files; place larger test arrays in `static` storage (`T-L1-STACK-FRAME`).
   - Add a `/* SAFETY: ... */` comment on the same line or within 2 lines above any explicit pointer cast (other than `NULL` or `const`-addition) or raw pointer arithmetic (`T-L1-SAFETY-COMMENT`).
+  - Document every exported `.h` function prototype and `typedef struct`/`enum` with a `/* ... */` contract comment immediately above it (`T-L1-PUBLIC-DOC`).
+  - In `greenfield` slices, prefix every exported `.h` function with `<slice_name>_` and enum constants with `<SLICE_NAME>_` (`T-L1-API-PREFIX`; `brownfield` exempt).
+  - Exercise every exported `.h` function in `tests/*.c` (`T-L1-API-TESTED`), achieving `100%` function coverage (`T-L4-COVERAGE-FN`) and `>= 85%` line coverage (`T-L4-COVERAGE-LINE`) in `L4-coverage`.
+  - Entry `T_ASSERT(...)` defensive preconditions are smart-exempted from benign Cppcheck `knownConditionTrueFalse`/`nullPointerRedundantCheck`, while deref-before-check warnings, tautological `T_ASSERT(1)`, and `T-MISRA-10.3`/`10.4` remain strictly fatal.
 - **Pure C89 syntax:** `/* ... */` comments only; declare all local variables at the top of each block before statements; zero VLAs; explicit `(void)` in empty parameter lists.
 - **Portable widths:** Use `t_u8`, `t_i8`, `t_u16`, `t_i16`, `t_u32`, `t_i32`, `t_bool` (`T_TRUE` / `T_FALSE`), and `size_t` from `tartarus.h`. Avoid `long long` and OS `#ifdef`s inside core slices.
 - **Only 2 function-like macros allowed:** `T_ASSERT(cond)` and `T_STATIC_ASSERT(cond, tag)`. Never define user function-like macros (`#define FOO(x)`), `#undef`, `#`, or `##`.
@@ -74,9 +86,14 @@ Require `"status": "pass"` before trusting verification runs.
 - **Bounded & iterative:** Zero direct or mutual recursion (`T-L1-NO-RECURSION`). Every loop needs an explicit bounded progress condition modifying the loop variable directly (`T-L1-BOUNDED-LOOP`).
 - **Assertions & limits:** Functions `> 10` logical lines need at least one `T_ASSERT(...)`; max `120` logical lines, `<= 6` parameters, cyclomatic complexity `<= 20` (flat `switch` dispatch excepted), pointer depth `<= 2`, `const` function pointers only. Never mutate function parameters directly (`T-MISRA-17.8`).
 - **Arithmetic & wrapping safety:** Unsigned arithmetic must never wrap (`-fsanitize=unsigned-integer-overflow` is fatal in Layer 4). When modular 32-bit wraparound or bit rotation is *intentionally* required (hashes, crypto, PRNGs), call the audited pure-C89 primitives in `tartarus.h`: `t_wrap_add_u32`, `t_wrap_sub_u32`, `t_wrap_mul_u32`, `t_rotl_u32`, `t_rotr_u32`.
-- **Memory & DOS/LLP64 hygiene:** Never call `memcmp` on structs; cast `<ctype.h>` inputs to `(unsigned char)`; avoid banned libc functions (`strcpy`, `sprintf`, `atoi`, `rand`, etc.). Keep integer literals within 16-bit DOS ranges (`U` max `65535`; use `UL` / `(t_u32)` for 32-bit constants) and never cast pointers to `long` (`Windows LLP64` has `sizeof(long) == 4`).
+- **Memory & DOS/LLP64 hygiene:** Never call `memcmp` on structs; cast `<ctype.h>` inputs to `(unsigned char)`; avoid banned libc functions (`strcpy`, `sprintf`, `atoi`, `rand`, etc.). Keep integer literals within 16-bit DOS ranges (`U` max `65535`; use `UL` / `(t_u32)` for 32-bit constants), keep string literals `<= 509` characters (`-Woverlength-strings` in strict ISO C89), and never cast pointers to `long` (`Windows LLP64` has `sizeof(long) == 4`).
+- **Slice composition (`"deps"`):** Slices may declare `"deps": ["../dep_a", "../dep_b"]` in `tartarus.json`. Every dependency must have a valid `.tartarus-lock.json` (pinned in the parent's `dep_locks`); deps mount read-only at `/deps/<name>`. Layer 1 stays parent-only (`-I/deps/<name>`), while Layers 0 and 2–5 compile and link dependencies alongside the parent.
 - **Cross-arch & Differential Execution:** Use `t_emit_u32(tag, val)` / `t_emit_i32(tag, val)` in tests to cross-check deterministic execution across legacy oracles, 16/32-bit DOS, big-endian SPARC (bare-metal LEON3 or `qemu-sparc32plus`), and 64-bit Linux (`L4-diff-exec`). Avoid endian-dependent casts and unaligned word accesses (trapped on LEON3).
-- **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating large-domain invariants symbolically under CBMC. Keep scanner/parser helpers flat so CBMC SAT unwinding stays fast.
+- **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating invariants symbolically under CBMC:
+  - Keep loop-driving lengths concrete (symbolic `len` in streaming loops unrolls `cbmc_unwind` copies of inner functions before SAT starts, causing `T-L5-CBMC-TIMEOUT`).
+  - Avoid 3-level nested loops or 32×32 symbolic multiply equivalence miters in a single CBMC query.
+  - For composed multi-dep slices (`"deps"`), write **compositional** formal harnesses proving the parent's own invariants and boundary checks without re-unrolling already-verified heavy deps (e.g., `t_sha256` or `t_json_parse`) 66× inside one query.
+  - **Strict Container Orphan & Hardware Safety Rule:** NEVER run bare ad-hoc `docker run ... cbmc` probes. Always prefer `tartarus check`. If an ad-hoc `docker run` probe is ever strictly necessary, it MUST include `--rm --init --cpus=2 --memory=2g --memory-swap=2g --label tartarus.ephemeral=true --name tartarus-probe-$$`, wrap the inner command with `timeout 30s ...`, and remove the container in a shell `trap 'docker rm -f tartarus-probe-$$ >/dev/null 2>&1 || true' EXIT` so cancelled commands can NEVER orphan containers burning host CPU/RAM.
 - **Concurrency (`pure` vs `concurrent`):**
   - `pure`: zero mutable globals or mutable local `static` state.
   - `concurrent`: wrap shared state access with `t_mutex_lock` / `t_mutex_unlock` from `tartarus_sync.h`, unlock on every exit path, and keep lock ordering consistent.
@@ -95,11 +112,16 @@ Require `"status": "pass"` before trusting verification runs.
    tartarus check ./my_slice --phase verify --fast --json
    ```
    Iterate with `--fast` until all Layer 1 AST, MISRA, provenance, line-width, stack-frame, and `SAFETY:` checks pass.
-2. **Mandatory full 18-gate verification (required before sign-off):**
+2. **Mandatory full 20-gate verification (required before sign-off):**
    ```bash
    tartarus check ./my_slice --phase verify --json
    ```
-   Read **all** diagnostics across all gates together, fix every root cause cleanly in the `.c` implementation, and re-run `tartarus check --phase verify --json`.
+   Includes `L0-core-lock-verify` (self-hosted C89 `tartarus-core lock-verify`) and `L4-coverage` (`100%` function coverage, `>= 85%` line coverage via `llvm-cov-20`). Read **all** diagnostics across all gates together, fix every root cause cleanly in the `.c` implementation, and re-run `tartarus check --phase verify --json`.
+3. **Standalone Library Export (`tartarus export`):**
+   ```bash
+   tartarus export ./my_slice --out ./dist/my_slice
+   ```
+   Generates a self-contained SQLite-style 2-file amalgamation (`<slice>.h` + `<slice>.c` with `static` internal runtime and deps for zero symbol collisions across multiple exported slices) and auto-verifies standalone C89 + C++17 compilation. Pass `--modular` to keep separate headers/sources.
 
 ## 5. Zero-Clobber Contract Amendments & Circuit Breaker
 

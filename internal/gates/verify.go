@@ -21,12 +21,17 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 
 	var l1Gates, l4Gates, l5Gates []diag.GateResult
 	var l1Diags, l4Diags, l5Diags []diag.Diagnostic
-	var l2Out, l3Out gateOutput
+	var l2Out, l3Out, coreLockOut gateOutput
+	var coreLockRan bool
 	var l2Trace, l3Trace TraceResult
 	var l4Traces []TraceResult
 
 	var wg sync.WaitGroup
-	wg.Add(5)
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		coreLockOut, coreLockRan = VerifyLockIntegrityWithCore(ctx, sliceDir)
+	}()
 	go func() {
 		defer wg.Done()
 		l1Gates, l1Diags = RunLayer1(ctx, sliceDir, m)
@@ -74,6 +79,10 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		diffOut = RunDiffExec(allTraces)
 	}
 
+	if coreLockRan {
+		rep.Gates = append(rep.Gates, coreLockOut.Gate)
+		rep.Diagnostics = append(rep.Diagnostics, coreLockOut.Diags...)
+	}
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, l2Out.Gate, l3Out.Gate)
 	rep.Gates = append(rep.Gates, l4Gates...)

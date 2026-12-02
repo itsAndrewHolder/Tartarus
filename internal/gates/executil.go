@@ -21,6 +21,7 @@ const (
 	DefaultDOSImage       = "/opt/tartarus/dos/freedos-boot.img"
 	DefaultSPARC32Sysroot = "/opt/tartarus/sparc32-sysroot"
 	DefaultMSVCSDKDir     = "/opt/tartarus/msvc-sdk"
+	DefaultCoreBin        = "/usr/local/bin/tartarus-core"
 	CompileTimeout        = 30 * time.Second
 	TestRunTimeout        = 10 * time.Second
 	ArchTimeout           = 15 * time.Second
@@ -62,6 +63,18 @@ func tidyConfigPath() string {
 		return v
 	}
 	return DefaultTidyConfig
+}
+
+func coreBinPath() string {
+	if v := os.Getenv("TARTARUS_CORE_BIN"); v != "" {
+		return v
+	}
+	return DefaultCoreBin
+}
+
+func hasCoreBin() bool {
+	info, err := os.Stat(coreBinPath())
+	return err == nil && !info.IsDir()
 }
 
 func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin string, args ...string) cmdResult {
@@ -111,11 +124,50 @@ func clangResourceDir(ctx context.Context) string {
 	return ""
 }
 
+func depIncludeArgs(m *contract.Manifest) []string {
+	if m == nil || len(m.ResolvedDeps) == 0 {
+		return nil
+	}
+	args := make([]string, 0, len(m.ResolvedDeps))
+	for _, d := range m.ResolvedDeps {
+		args = append(args, "-I"+d.Dir)
+	}
+	return args
+}
+
+func depSourcePaths(m *contract.Manifest) []string {
+	if m == nil || len(m.ResolvedDeps) == 0 {
+		return nil
+	}
+	var out []string
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest == nil {
+			continue
+		}
+		for _, s := range d.Manifest.Sources {
+			out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
+		}
+	}
+	return out
+}
+
+func rtMathSourcePath(m *contract.Manifest) []string {
+	if m != nil && m.Name == "t_rtmath" {
+		return nil
+	}
+	p := filepath.Join(includeDir(), "t_rtmath.c")
+	if _, err := os.Stat(p); err == nil {
+		return []string{p}
+	}
+	return nil
+}
+
 func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 	args := []string{
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
+	args = append(args, depIncludeArgs(m)...)
 	if m.Concurrency == "concurrent" && m.Env == "hosted" {
 		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
 	}
@@ -174,7 +226,7 @@ func sliceOracleIncludeArgs(sliceDir string, m *contract.Manifest) []string {
 func compileAndLinkDialect(
 	ctx context.Context,
 	workDir, objDir, outBin, compilerFamily, dialect string,
-	commonFlags, incArgs, sources, c89Tests []string,
+	commonFlags, incArgs, sources, c89Tests, extraC89 []string,
 ) (cmdResult, string) {
 	cBin := "gcc"
 	cppBin := "g++"
@@ -195,10 +247,14 @@ func compileAndLinkDialect(
 	// Fast single-command path when all files are C.
 	if len(cppForeign) == 0 && dialect != "c++17" {
 		args := []string{"-std=" + dialect}
+		if dialect != "c89" && dialect != "" {
+			args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
+		}
 		args = append(args, commonFlags...)
 		args = append(args, incArgs...)
 		args = append(args, cForeign...)
 		args = append(args, c89Tests...)
+		args = append(args, extraC89...)
 		args = append(args, runtimeSourcePath(), "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
@@ -208,7 +264,10 @@ func compileAndLinkDialect(
 	var objs []string
 	var totalDur time.Duration
 
-	cRuntimeAndTests := append(append([]string{}, c89Tests...), runtimeSourcePath())
+	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+1)
+	cRuntimeAndTests = append(cRuntimeAndTests, c89Tests...)
+	cRuntimeAndTests = append(cRuntimeAndTests, extraC89...)
+	cRuntimeAndTests = append(cRuntimeAndTests, runtimeSourcePath())
 	for i, cf := range cRuntimeAndTests {
 		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
 		cArgs := []string{"-std=c89", "-pedantic-errors"}

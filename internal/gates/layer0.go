@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -81,6 +82,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	binPath := filepath.Join(tmpDir, "contract_test_bin")
 	var compRes cmdResult
 	compTool := "gcc"
+	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
 	if m.Triage == "foreign_quarantine" {
 		objDir := filepath.Join(tmpDir, "q_objs")
 		compRes, compTool = compileAndLinkDialect(
@@ -90,12 +92,14 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			incArgs,
 			sliceSourcePaths(sliceDir, m),
 			sliceTestPaths(sliceDir, m),
+			extraC89,
 		)
 	} else {
 		compArgs := []string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"}
 		compArgs = append(compArgs, incArgs...)
 		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m)...)
 		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)
+		compArgs = append(compArgs, extraC89...)
 		compArgs = append(compArgs, runtimeSourcePath(), "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", compArgs...)
 	}
@@ -130,13 +134,15 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		oracleBin := filepath.Join(tmpDir, "legacy_oracle_bin")
 		oracleObjDir := filepath.Join(tmpDir, "oracle_objs")
 		oracleIncArgs := append(append([]string{}, incArgs...), sliceOracleIncludeArgs(sliceDir, m)...)
+		extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
 		oComp, oTool := compileAndLinkDialect(
 			ctx, sliceDir, oracleObjDir, oracleBin,
 			"gcc", m.EffectiveOracleDialect(),
-			[]string{"-Wall", "-Wextra"},
+			[]string{"-Wall", "-Wextra", "-DTARTARUS_NO_INLINE_RTMATH"},
 			oracleIncArgs,
 			sliceOracleSourcePaths(sliceDir, m),
 			sliceTestPaths(sliceDir, m),
+			extraC89,
 		)
 		oracleGate := diag.GateResult{
 			Name:       "L0-brownfield-oracle",
@@ -364,4 +370,95 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 
 	rep.SortAndDedupe()
 	return rep
+}
+
+// VerifyLockIntegrityWithCore cross-checks .tartarus-lock.json using the verified C89
+// tartarus-core binary (t_lock + t_json + t_sha256) when present in the container.
+func VerifyLockIntegrityWithCore(ctx context.Context, sliceDir string) (gateOutput, bool) {
+	const gateName = "L0-core-lock-verify"
+	if !hasCoreBin() {
+		return gateOutput{}, false
+	}
+	lockPath := filepath.Join(sliceDir, contract.LockFilename)
+	if _, err := os.Stat(lockPath); err != nil {
+		return gateOutput{}, false
+	}
+
+	res := runCmd(ctx, 10*time.Second, nil, sliceDir, coreBinPath(), "lock-verify", lockPath)
+	raw := strings.TrimSpace(res.Stdout)
+	if raw == "" {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       gateName,
+				Status:     diag.StatusFail,
+				DurationMs: res.Duration.Milliseconds(),
+				Summary:    "empty tartarus-core output",
+			},
+			Diags: []diag.Diagnostic{{
+				Gate:     gateName,
+				Tool:     "tartarus-core",
+				RuleID:   "T-L0-CORE-LOCK-VERIFY",
+				Severity: "error",
+				File:     contract.LockFilename,
+				Message:  strings.TrimSpace(res.Stderr),
+			}},
+		}, true
+	}
+
+	var parsed struct {
+		Valid          bool   `json:"valid"`
+		Status         int    `json:"status"`
+		Kind           string `json:"kind"`
+		TestCount      uint32 `json:"test_count"`
+		FormalCount    uint32 `json:"formal_count"`
+		DepCount       uint32 `json:"dep_count"`
+		ComputedDigest string `json:"computed_digest"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       gateName,
+				Status:     diag.StatusFail,
+				DurationMs: res.Duration.Milliseconds(),
+				Summary:    "invalid JSON",
+			},
+			Diags: []diag.Diagnostic{{
+				Gate:     gateName,
+				Tool:     "tartarus-core",
+				RuleID:   "T-L0-CORE-LOCK-VERIFY",
+				Severity: "error",
+				File:     contract.LockFilename,
+				Message:  fmt.Sprintf("parse tartarus-core lock-verify output: %v", err),
+			}},
+		}, true
+	}
+
+	if parsed.Valid && res.ExitCode == 0 {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       gateName,
+				Status:     diag.StatusPass,
+				DurationMs: res.Duration.Milliseconds(),
+				Summary:    fmt.Sprintf("verified by tartarus-core (tests=%d deps=%d)", parsed.TestCount, parsed.DepCount),
+			},
+		}, true
+	}
+
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       gateName,
+			Status:     diag.StatusFail,
+			DurationMs: res.Duration.Milliseconds(),
+			Summary:    fmt.Sprintf("failed (%s)", parsed.Kind),
+		},
+		Diags: []diag.Diagnostic{{
+			Gate:     gateName,
+			Tool:     "tartarus-core",
+			RuleID:   "T-L0-CORE-LOCK-VERIFY",
+			Severity: "error",
+			File:     contract.LockFilename,
+			Message:  fmt.Sprintf("tartarus-core lock-verify rejected %s (kind=%s, status=%d, computed=%s).", contract.LockFilename, parsed.Kind, parsed.Status, parsed.ComputedDigest),
+			Hint:     "Re-lock the contract with 'tartarus check --phase contract' or 'tartarus amend'.",
+		}},
+	}, true
 }

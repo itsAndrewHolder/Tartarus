@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 
 static size_t test_str_len(const char *s)
@@ -144,6 +144,28 @@ int main(void)
         }
         if ((r.comment_lines != 1UL) || (r.logical_lines != 0UL)) {
             return 17;
+        }
+    }
+
+    /* 8. Result init and tier/triage name helpers */
+    {
+        static const t_u32 tiers[6] = {
+            T_TIER_0_CORE, T_TIER_1A_MODERN_C, T_TIER_1B_GNU_EXT,
+            T_TIER_1C_MIXED_IO, T_TIER_2_QUARANTINE, 99UL
+        };
+        size_t ti;
+
+        t_cscan_result_init(NULL);
+        t_cscan_result_init(&r);
+        if ((r.tier != T_TIER_0_CORE) || (r.logical_lines != 0UL)) {
+            return 18;
+        }
+        for (ti = 0U; ti < 6U; ++ti) {
+            const char *tn = t_cscan_tier_name(tiers[ti]);
+            const char *tr = t_cscan_triage_name(tiers[ti]);
+            if ((tn == NULL) || (tn[0] == '\0') || (tr == NULL) || (tr[0] == '\0')) {
+                return 19;
+            }
         }
     }
 

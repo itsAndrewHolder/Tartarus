@@ -1,4 +1,5 @@
 #include "checks_pp.h"
+#include "t_pcheck.h"
 
 #include "clang/Lex/MacroInfo.h"
 
@@ -71,65 +72,6 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
     }
 }
 
-void TartarusPPCallbacks::MacroUndefined(const clang::Token &MacroNameTok,
-                                         const clang::MacroDefinition &MD,
-                                         const clang::MacroDirective *Undef) {
-    (void)MD;
-    if (Cfg_.quarantine) {
-        return;
-    }
-    clang::SourceLocation Loc = Undef ? Undef->getLocation() : MacroNameTok.getLocation();
-    std::string name = MacroNameTok.getIdentifierInfo()
-                           ? MacroNameTok.getIdentifierInfo()->getName().str()
-                           : "<macro>";
-    addDiag("T-L1-NO-FN-MACRO", Loc,
-            "#undef '" + name + "' is forbidden in Tartarus C89 slices.",
-            "Remove #undef and avoid redefining preprocessor symbols.");
-}
-
-void TartarusPPCallbacks::PragmaDirective(clang::SourceLocation Loc,
-                                          clang::PragmaIntroducerKind Introducer) {
-    (void)Introducer;
-    if (Cfg_.quarantine) {
-        return;
-    }
-    clang::SourceManager &SM = PP_.getSourceManager();
-    clang::SourceLocation SpellLoc = SM.getSpellingLoc(Loc);
-    std::string file = SM.getFilename(SpellLoc).str();
-    if (!isPathInSlice(file, Cfg_)) {
-        return;
-    }
-    bool invalid = false;
-    const char *buf = SM.getCharacterData(SpellLoc, &invalid);
-    if (!invalid && buf) {
-        std::string snippet(buf, 32);
-        // Check text around #pragma location for "pack" or "once"
-        clang::FileID FID = SM.getFileID(SpellLoc);
-        unsigned line = SM.getSpellingLineNumber(SpellLoc);
-        llvm::StringRef fileBuf = SM.getBufferData(FID, &invalid);
-        if (!invalid) {
-            std::istringstream iss(fileBuf.str());
-            std::string curLine;
-            unsigned cur = 0;
-            while (std::getline(iss, curLine)) {
-                ++cur;
-                if (cur == line) {
-                    if (curLine.find("pack") != std::string::npos) {
-                        addDiag("T-L1-NO-BITFIELD-PACK", Loc,
-                                "#pragma pack is forbidden; structs must rely on natural portable alignment.",
-                                "Order struct fields from largest to smallest alignment instead of packing.");
-                    } else if (curLine.find("once") != std::string::npos) {
-                        addDiag("T-L1-HEADER-POLYGLOT", Loc,
-                                "#pragma once is non-C89; use standard #ifndef / #define include guards.",
-                                "Replace #pragma once with #ifndef NAME_H / #define NAME_H / #endif.");
-                    }
-                    break;
-                }
-            }
-        }
-    }
-}
-
 void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
                                       FileChangeReason Reason,
                                       clang::SrcMgr::CharacteristicKind FileType,
@@ -172,9 +114,10 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
     }
 }
 
-void TartarusPPCallbacks::checkHeaderPolyglot(const std::string &AbsPath,
-                                              const std::string &RelPath) {
-    std::ifstream ifs(AbsPath);
+void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
+                                              const std::string &RelPath,
+                                              bool IsHeader) {
+    std::ifstream ifs(AbsPath, std::ios::binary);
     if (!ifs.is_open()) {
         return;
     }
@@ -182,91 +125,89 @@ void TartarusPPCallbacks::checkHeaderPolyglot(const std::string &AbsPath,
     ss << ifs.rdbuf();
     std::string content = ss.str();
 
-    auto emit = [&](unsigned line, const std::string &msg, const std::string &hint) {
-        LintDiagnostic d;
-        d.rule_id = "T-L1-HEADER-POLYGLOT";
-        d.severity = "error";
-        d.file = RelPath;
-        d.line = line;
-        d.column = 1;
-        d.message = msg;
-        d.hint = hint;
-        Diags_.push_back(d);
-    };
-
-    if (content.find("#pragma once") != std::string::npos) {
-        emit(1, "Header uses #pragma once, which is not strict C89.",
-             "Use #ifndef GUARD_H / #define GUARD_H / #endif include guards.");
-    }
-    if (content.find("#ifndef") == std::string::npos ||
-        content.find("#define") == std::string::npos ||
-        content.find("#endif") == std::string::npos) {
-        emit(1, "Header is missing standard #ifndef / #define / #endif include guards.",
-             "Wrap header contents in #ifndef HEADER_H / #define HEADER_H ... #endif.");
-    }
-    if (content.find("__cplusplus") == std::string::npos ||
-        content.find("extern \"C\"") == std::string::npos) {
-        emit(1, "Header is missing #ifdef __cplusplus extern \"C\" polyglot guards.",
-             "Add #ifdef __cplusplus extern \"C\" { #endif around C declarations.");
-    }
-}
-
-void TartarusPPCallbacks::checkFileHygiene(const std::string &AbsPath,
-                                           const std::string &RelPath) {
-    std::ifstream ifs(AbsPath);
-    if (!ifs.is_open()) {
+    std::vector<t_pcheck_finding_t> findings(256);
+    t_pcheck_summary_t summary;
+    t_i32 rc = t_pcheck_scan_file(
+        reinterpret_cast<const t_u8 *>(content.data()),
+        static_cast<t_u32>(content.size()),
+        IsHeader ? T_TRUE : T_FALSE,
+        findings.data(),
+        static_cast<t_u32>(findings.size()),
+        &summary);
+    if (rc != static_cast<t_i32>(T_PCHECK_OK)) {
         return;
     }
-    std::string line;
-    unsigned lineNo = 0;
-    while (std::getline(ifs, line)) {
-        ++lineNo;
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (lineNo == 1) {
-            bool hasStamp = line.rfind("/* @tartarus-file ", 0) == 0 &&
-                            line.find("version=") != std::string::npos &&
-                            line.find("schema=") != std::string::npos &&
-                            line.find("env=") != std::string::npos &&
-                            line.find("mem=") != std::string::npos &&
-                            line.find("*/") != std::string::npos;
-            if (!hasStamp) {
-                LintDiagnostic d;
-                d.rule_id = "T-L1-PROVENANCE-STAMP";
-                d.severity = "error";
-                d.file = RelPath;
-                d.line = 1;
-                d.column = 1;
-                d.message = "File is missing required Tartarus provenance stamp on line 1.";
-                d.hint = "Add line 1: /* @tartarus-file version=0.2.0 schema=1 env=" +
-                         Cfg_.env + " mem=" + Cfg_.memory + " */";
-                Diags_.push_back(d);
+
+    for (t_u32 i = 0; i < summary.finding_count; ++i) {
+        const t_pcheck_finding_t &f = findings[i];
+        if (Cfg_.quarantine) {
+            if (f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_GUARD) &&
+                f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_EXTERN_C) &&
+                f.kind != static_cast<t_u32>(T_PCHECK_KIND_PRAGMA_ONCE)) {
+                continue;
             }
         }
-        if (line.size() > 100) {
-            LintDiagnostic d;
+        LintDiagnostic d;
+        d.severity = "error";
+        d.file = RelPath;
+        d.line = f.line;
+        d.column = f.column;
+
+        switch (f.kind) {
+        case T_PCHECK_KIND_PROVENANCE_STAMP:
+            d.rule_id = "T-L1-PROVENANCE-STAMP";
+            d.message = "File is missing required Tartarus provenance stamp on line 1.";
+            d.hint = "Add line 1: /* @tartarus-file version=0.3.0 schema=1 env=" +
+                     Cfg_.env + " mem=" + Cfg_.memory + " */";
+            break;
+        case T_PCHECK_KIND_LINE_LEN:
             d.rule_id = "T-L1-LINE-LEN";
-            d.severity = "error";
-            d.file = RelPath;
-            d.line = lineNo;
-            d.column = 101;
             d.message = "Line exceeds 100-column limit (" +
-                        std::to_string(line.size()) + " columns).";
+                        std::to_string(f.value) + " columns).";
             d.hint = "Wrap expressions, declarations, or string literals to <= 100 columns.";
-            Diags_.push_back(d);
+            break;
+        case T_PCHECK_KIND_PRAGMA_PACK:
+            d.rule_id = "T-L1-NO-BITFIELD-PACK";
+            d.message = "#pragma pack is forbidden; structs must rely on natural portable alignment.";
+            d.hint = "Order struct fields from largest to smallest alignment instead of packing.";
+            break;
+        case T_PCHECK_KIND_PRAGMA_ONCE:
+            d.rule_id = "T-L1-HEADER-POLYGLOT";
+            d.message = "Header uses #pragma once, which is not strict C89.";
+            d.hint = "Use #ifndef GUARD_H / #define GUARD_H / #endif include guards.";
+            break;
+        case T_PCHECK_KIND_UNDEF:
+            d.rule_id = "T-L1-NO-FN-MACRO";
+            d.message = "#undef is forbidden in Tartarus C89 slices.";
+            d.hint = "Remove #undef and avoid redefining preprocessor symbols.";
+            break;
+        case T_PCHECK_KIND_HEADER_GUARD:
+            d.rule_id = "T-L1-HEADER-POLYGLOT";
+            d.message = "Header is missing standard #ifndef / #define / #endif include guards.";
+            d.hint = "Wrap header contents in #ifndef HEADER_H / #define HEADER_H ... #endif.";
+            break;
+        case T_PCHECK_KIND_HEADER_EXTERN_C:
+            d.rule_id = "T-L1-HEADER-POLYGLOT";
+            d.message = "Header is missing #ifdef __cplusplus extern \"C\" polyglot guards.";
+            d.hint = "Add #ifdef __cplusplus extern \"C\" { #endif around C declarations.";
+            break;
+        default:
+            continue;
         }
+        Diags_.push_back(d);
     }
 }
 
 void TartarusPPCallbacks::EndOfMainFile() {
-    for (const std::string &hdr : SeenHeaders_) {
-        checkHeaderPolyglot(hdr, makeRelativeFile(hdr, Cfg_));
-    }
-    if (!Cfg_.quarantine) {
-        for (const std::string &sf : SeenSliceFiles_) {
-            checkFileHygiene(sf, makeRelativeFile(sf, Cfg_));
+    if (Cfg_.quarantine) {
+        for (const std::string &hdr : SeenHeaders_) {
+            checkFileWithPcheck(hdr, makeRelativeFile(hdr, Cfg_), true);
         }
+        return;
+    }
+    for (const std::string &sf : SeenSliceFiles_) {
+        bool isHdr = (SeenHeaders_.count(sf) > 0);
+        checkFileWithPcheck(sf, makeRelativeFile(sf, Cfg_), isHdr);
     }
 }
 

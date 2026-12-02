@@ -57,11 +57,13 @@ type Manifest struct {
 	Header             string          `json:"header"`
 	Sources            []string        `json:"sources"`
 	Tests              []string        `json:"tests"`
+	Deps               []string        `json:"deps,omitempty"`
 	FormalHarnesses    []string        `json:"formal_harnesses,omitempty"`
 	CBMCUnwind         int             `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string          `json:"unverified_boundary"`
 	MaxRetries         int             `json:"max_retries"`
 	MaxAmendments      int             `json:"max_amendments"`
+	ResolvedDeps       []ResolvedDep   `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
@@ -305,6 +307,28 @@ func (m *Manifest) Validate(sliceDir string) error {
 	}
 	if m.CBMCUnwind < 0 {
 		return fmt.Errorf("cbmc_unwind must be non-negative")
+	}
+	if len(m.Deps) > 0 {
+		seenDeps := make(map[string]struct{}, len(m.Deps))
+		for _, dep := range m.Deps {
+			if strings.TrimSpace(dep) == "" {
+				return fmt.Errorf("dep path cannot be empty")
+			}
+			if strings.ContainsRune(dep, '\x00') {
+				return fmt.Errorf("dep path %q contains NUL byte", dep)
+			}
+			if filepath.IsAbs(dep) {
+				return fmt.Errorf("dep path %q must be relative to slice directory", dep)
+			}
+			cleanDep := filepath.Clean(dep)
+			if cleanDep == "." {
+				return fmt.Errorf("dep path %q cannot reference the slice itself", dep)
+			}
+			if _, dup := seenDeps[cleanDep]; dup {
+				return fmt.Errorf("duplicate dep path %q", dep)
+			}
+			seenDeps[cleanDep] = struct{}{}
+		}
 	}
 	return nil
 }

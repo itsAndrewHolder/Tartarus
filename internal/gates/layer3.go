@@ -87,12 +87,17 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		"-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
 		"-I" + includeDir(),
 		"-I" + sliceDir,
+	}
+	args = append(args, depIncludeArgs(m)...)
+	args = append(args,
 		"-T", ldScript,
 		crt0Obj,
 		rtC,
-	}
+	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, depSourcePaths(m)...)
+	args = append(args, rtMathSourcePath(m)...)
 	args = append(args, "-lgcc", "-o", elfPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -225,6 +230,8 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	args = append(args, incArgs...)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, depSourcePaths(m)...)
+	args = append(args, rtMathSourcePath(m)...)
 	args = append(args, runtimeSourcePath(), "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)

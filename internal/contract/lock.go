@@ -14,7 +14,7 @@ import (
 const (
 	LockFilename       = ".tartarus-lock.json"
 	StateFilename      = ".tartarus-state.json"
-	CurrentRulebookRev = 2
+	CurrentRulebookRev = 3
 )
 
 // Lockfile pins SHA-256 digests for the Layer 0 contract (manifest + header + tests + oracle).
@@ -31,6 +31,7 @@ type Lockfile struct {
 	FormalHashes       map[string]string `json:"formal_hashes,omitempty"`
 	OracleSourceHashes map[string]string `json:"oracle_source_hashes,omitempty"`
 	OracleDiffLines    []string          `json:"oracle_diff_lines,omitempty"`
+	DepLocks           map[string]string `json:"dep_locks,omitempty"`
 	LockDigest         string            `json:"lock_digest"`
 }
 
@@ -95,6 +96,21 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 	}
 
+	var depLocks map[string]string
+	if len(m.Deps) > 0 {
+		deps, err := ResolveDeps(sliceDir, m)
+		if err != nil {
+			return nil, err
+		}
+		if err := VerifyDepsLocked(deps); err != nil {
+			return nil, err
+		}
+		depLocks = make(map[string]string, len(deps))
+		for _, d := range deps {
+			depLocks[d.Name] = d.Lock.LockDigest
+		}
+	}
+
 	keys := make([]string, 0, len(testHashes))
 	for k := range testHashes {
 		keys = append(keys, k)
@@ -141,6 +157,19 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		h.Write([]byte("|oracle_diff:"))
 		h.Write([]byte(dl))
 	}
+	if len(depLocks) > 0 {
+		dkeys := make([]string, 0, len(depLocks))
+		for k := range depLocks {
+			dkeys = append(dkeys, k)
+		}
+		sort.Strings(dkeys)
+		for _, k := range dkeys {
+			h.Write([]byte("|dep:"))
+			h.Write([]byte(k))
+			h.Write([]byte{'='})
+			h.Write([]byte(depLocks[k]))
+		}
+	}
 
 	var normDiff []string
 	if len(oracleDiffLines) > 0 {
@@ -160,6 +189,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		FormalHashes:       formalHashes,
 		OracleSourceHashes: oracleSourceHashes,
 		OracleDiffLines:    normDiff,
+		DepLocks:           depLocks,
 		LockDigest:         hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
@@ -228,6 +258,22 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 	for osf, hash := range cur.OracleSourceHashes {
 		if prev, ok := lf.OracleSourceHashes[osf]; !ok || prev != hash {
 			return fmt.Errorf("locked legacy_oracle source %s modified after contract lock", osf)
+		}
+	}
+	if len(lf.DepLocks) != len(cur.DepLocks) {
+		return &DepLockError{
+			DepName: m.Name,
+			RuleID:  "T-L0-DEP-DRIFT",
+			Err:     fmt.Errorf("locked dependency list changed after contract lock"),
+		}
+	}
+	for dn, hash := range cur.DepLocks {
+		if prev, ok := lf.DepLocks[dn]; !ok || prev != hash {
+			return &DepLockError{
+				DepName: dn,
+				RuleID:  "T-L0-DEP-DRIFT",
+				Err:     fmt.Errorf("dependency %q lock digest changed since parent contract lock", dn),
+			}
 		}
 	}
 	if lf.LockDigest != cur.LockDigest {

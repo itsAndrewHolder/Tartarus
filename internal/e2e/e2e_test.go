@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -147,14 +148,14 @@ func TestPositiveExamplesE2E(t *testing.T) {
 			// Lock contract using a stub or directly lock when positive tests fail on stub
 			stub := "#include \"" + m.Header + "\"\n"
 			if name == "ringbuf" {
-				stub += `int rb_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RB_ERR_ARG; }
-int rb_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RB_ERR_ARG; }
-int rb_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
-int rb_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
-t_u32 rb_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
-t_u32 rb_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
-t_bool rb_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
-t_bool rb_is_full(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+				stub += `int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RB_ERR_ARG; }
+int ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RB_ERR_ARG; }
+int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
+int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
+t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
+t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
+t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+t_bool ringbuf_is_full(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
 `
 			} else {
 				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
@@ -207,13 +208,15 @@ func TestDogfoodSelfVerifyE2E(t *testing.T) {
 	t.Run("core_t_cscan", func(t *testing.T) {
 		workDir := t.TempDir()
 		copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
+		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
+		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
 		lexPath := filepath.Join(workDir, "t_cscan_lex.c")
 		realLex, err := os.ReadFile(lexPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		stub := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		stub := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 void t_cscan_result_init(t_cscan_result_t *out) { (void)out; }
 t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) {
@@ -240,13 +243,15 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 	t.Run("core_t_json", func(t *testing.T) {
 		workDir := t.TempDir()
 		copyDir(t, filepath.Join(root, "core", "t_json"), workDir)
+		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
+		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
 		srcPath := filepath.Join(workDir, "t_json.c")
 		realSrc, err := os.ReadFile(srcPath)
 		if err != nil {
 			t.Fatal(err)
 		}
-		stub := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		stub := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_json.h"
 void t_json_init(t_json_parser_t *p) { (void)p; }
 t_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) {
@@ -269,7 +274,7 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -732,8 +737,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
-			t.Fatalf("expected full 18-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
+			t.Fatalf("expected full 20-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -742,7 +747,7 @@ int main(void)
 		files := map[string]string{
 			"tartarus.json": `{
   "schema_version": 1,
-  "tartarus_version": "v0.2.0",
+  "tartarus_version": "0.3.0",
   "name": "wraptest",
   "mode": "greenfield",
   "triage": "tartarus_core",
@@ -758,7 +763,7 @@ int main(void)
   "unverified_boundary": "none"
 }
 `,
-			"wraptest.h": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+			"wraptest.h": `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #ifndef WRAPTEST_H
 #define WRAPTEST_H
 
@@ -768,6 +773,7 @@ int main(void)
 extern "C" {
 #endif
 
+/* Add a + b modulo 2^32 and rotate left by rot bits. */
 t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot);
 
 #ifdef __cplusplus
@@ -776,7 +782,7 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot);
 
 #endif /* WRAPTEST_H */
 `,
-			"wraptest.c": `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+			"wraptest.c": `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "wraptest.h"
 
 t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
@@ -852,8 +858,248 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 18 {
-			t.Fatalf("wraptest full 18-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
+			t.Fatalf("wraptest full 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		}
+	})
+}
+
+func TestV030FeaturesE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+
+	t.Run("multidep_t_lock_verify", func(t *testing.T) {
+		base := t.TempDir()
+		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
+			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(base, s, contract.LockFilename), lockBytes, 0644); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
+		}
+		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
+			t.Fatalf("t_lock multi-dep 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		}
+		foundCoreLock := false
+		foundCov := false
+		for _, g := range rep.Gates {
+			if g.Name == "L0-core-lock-verify" && g.Status == diag.StatusPass {
+				foundCoreLock = true
+			}
+			if g.Name == "L4-coverage" && g.Status == diag.StatusPass {
+				foundCov = true
+			}
+		}
+		if !foundCoreLock || !foundCov {
+			t.Fatalf("expected L0-core-lock-verify and L4-coverage pass:\n%s", raw)
+		}
+	})
+
+	t.Run("dep_unlocked_and_drift", func(t *testing.T) {
+		base := t.TempDir()
+		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
+			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(base, s, contract.LockFilename), lockBytes, 0644); err != nil {
+				t.Fatal(err)
+			}
+			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
+		}
+		lockDir := filepath.Join(base, "t_lock")
+		jsonHdr := filepath.Join(base, "t_json", "t_json.h")
+		jsonLock := filepath.Join(base, "t_json", contract.LockFilename)
+		origHdr, err := os.ReadFile(jsonHdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Tamper with dep header -> T-L0-DEP-DRIFT
+		if err := os.WriteFile(jsonHdr, append(origHdr, []byte("\n/* drift */\n")...), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ := runTartarusJSON(t, bin, "check", lockDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected T-L0-DEP-DRIFT failure")
+		}
+		assertHasDiag(t, rep, "L0-deps", "T-L0-DEP-DRIFT")
+
+		// Remove dep lockfile -> T-L0-DEP-UNLOCKED
+		if err := os.Remove(jsonLock); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ = runTartarusJSON(t, bin, "check", lockDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected T-L0-DEP-UNLOCKED failure")
+		}
+		assertHasDiag(t, rep, "L0-deps", "T-L0-DEP-UNLOCKED")
+	})
+
+	t.Run("v030_contract_quality_and_coverage_gates", func(t *testing.T) {
+		makeSlice := func(mode, hdr, src, tst string) string {
+			dir := t.TempDir()
+			manifest := fmt.Sprintf(`{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "qdemo",
+  "mode": %q,
+  "triage": "tartarus_core",
+  "purpose": "v0.3.0 contract quality negative fixture",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "qdemo.h",
+  "sources": ["qdemo.c"],
+  "tests": ["test_qdemo.c"],
+  "unverified_boundary": "none"
+}
+`, mode)
+			for n, c := range map[string]string{
+				"tartarus.json": manifest,
+				"qdemo.h":       hdr,
+				"qdemo.c":       src,
+				"test_qdemo.c":  tst,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, n), []byte(c), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m, err := contract.LoadManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf, err := contract.ComputeLock(dir, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := contract.WriteLock(dir, lf); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}
+
+		// 1. Missing doc comment -> T-L1-PUBLIC-DOC
+		d1 := makeSlice("greenfield",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nt_u32 qdemo_ok(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+		)
+		code, rep, _ := runTartarusJSON(t, bin, "check", d1, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected T-L1-PUBLIC-DOC failure")
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PUBLIC-DOC")
+
+		// 2. Greenfield unprefixed exported function -> T-L1-API-PREFIX
+		d2 := makeSlice("greenfield",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 bad_fn(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 bad_fn(t_u32 x) { return x + (t_u32)1U; }\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (bad_fn((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+		)
+		code, rep, _ = runTartarusJSON(t, bin, "check", d2, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected T-L1-API-PREFIX failure")
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-PREFIX")
+
+		// 3. Exported function never called in tests -> T-L1-API-TESTED
+		d3 := makeSlice("greenfield",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 qdemo_ok(t_u32 x);\n/* Unused API. */\nt_u32 qdemo_unused(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\nt_u32 qdemo_unused(t_u32 x) { return x; }\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+		)
+		code, rep, _ = runTartarusJSON(t, bin, "check", d3, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected T-L1-API-TESTED failure")
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-TESTED")
+
+		// 4. Low line coverage (<85%) -> T-L4-COVERAGE-LINE
+		d4 := makeSlice("greenfield",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Branching step. */\nt_u32 qdemo_step(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_step(t_u32 x)\n{\n    if (x == (t_u32)1U) {\n        return (t_u32)10U;\n    }\n    if (x == (t_u32)2U) {\n        return (t_u32)20U;\n    }\n    if (x == (t_u32)3U) {\n        return (t_u32)30U;\n    }\n    if (x == (t_u32)4U) {\n        return (t_u32)40U;\n    }\n    if (x == (t_u32)5U) {\n        return (t_u32)50U;\n    }\n    return (t_u32)0U;\n}\n",
+			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { t_emit_u32(\"step\", qdemo_step((t_u32)1U)); return (qdemo_step((t_u32)1U) == (t_u32)10U) ? 0 : 1; }\n",
+		)
+		code, rep, _ = runTartarusJSON(t, bin, "check", d4, "--phase", "verify", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected T-L4-COVERAGE-LINE failure")
+		}
+		assertHasDiag(t, rep, "L4-coverage", "T-L4-COVERAGE-LINE")
+	})
+
+	t.Run("standalone_export_and_multi_lib_link", func(t *testing.T) {
+		outBase := t.TempDir()
+		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
+			expDir := filepath.Join(outBase, s)
+			cmd := exec.Command(bin, "export", filepath.Join(root, "core", s), "--out", expDir, "--json")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("export %s failed: %v\n%s", s, err, string(out))
+			}
+		}
+		// Compile and link all 3 amalgamated libraries together -> zero symbol collisions!
+		driver := `#include <stdio.h>
+#include "t_json/t_json.h"
+#include "t_sha256/t_sha256.h"
+#include "t_lock/t_lock.h"
+
+int main(void) {
+    t_u8 dig[32];
+    char hex[65];
+    t_json_parser_t p;
+    t_json_tok_t toks[8];
+    const t_u8 js[] = "{\"a\":1}";
+    if (t_sha256_hash((const t_u8 *)"abc", 3U, dig) != T_SHA256_OK) return 1;
+    if (t_sha256_to_hex(dig, hex, 65U) != T_SHA256_OK) return 2;
+    t_json_init(&p);
+    if (t_json_parse(&p, js, 7U, toks, 8U) <= 0) return 3;
+    if (t_lock_is_hex64(hex, 64U) != T_TRUE) return 4;
+    return 0;
+}
+`
+		driverPath := filepath.Join(outBase, "driver.c")
+		if err := os.WriteFile(driverPath, []byte(driver), 0644); err != nil {
+			t.Fatal(err)
+		}
+		binOut := filepath.Join(outBase, "multi_link")
+		gcc := exec.Command("gcc", "-std=c89", "-Wall", "-Wextra", "-Werror", "-I"+outBase,
+			driverPath,
+			filepath.Join(outBase, "t_json", "t_json.c"),
+			filepath.Join(outBase, "t_sha256", "t_sha256.c"),
+			filepath.Join(outBase, "t_lock", "t_lock.c"),
+			"-o", binOut)
+		if out, err := gcc.CombinedOutput(); err != nil {
+			t.Fatalf("multi-lib C89 link failed: %v\n%s", err, string(out))
+		}
+		if out, err := exec.Command(binOut).CombinedOutput(); err != nil {
+			t.Fatalf("multi-lib binary failed: %v\n%s", err, string(out))
+		}
+
+		// Modular export smoke check
+		modDir := filepath.Join(outBase, "t_lock_mod")
+		cmd := exec.Command(bin, "export", filepath.Join(root, "core", "t_lock"), "--out", modDir, "--modular", "--json")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("modular export failed: %v\n%s", err, string(out))
+		}
+	})
+
+	t.Run("built_in_teacher_cli", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"guide"},
+			{"guide", "--json"},
+			{"explain", "T-L1-PUBLIC-DOC"},
+			{"explain", "T-L1-PUBLIC-DOC", "--json"},
+			{"explain", "--list"},
+		} {
+			out, err := exec.Command(bin, args...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("tartarus %v failed: %v\n%s", args, err, string(out))
+			}
 		}
 	})
 }

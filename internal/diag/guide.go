@@ -1,0 +1,102 @@
+package diag
+
+import (
+	"fmt"
+	"strings"
+)
+
+// GuideSection represents one compact onboarding section for `tartarus guide`.
+type GuideSection struct {
+	Title string   `json:"title"`
+	Lines []string `json:"lines"`
+}
+
+// GuideDoc is the machine- and human-readable Tartarus onboarding playbook.
+type GuideDoc struct {
+	Version  string         `json:"version"`
+	Summary  string         `json:"summary"`
+	Sections []GuideSection `json:"sections"`
+}
+
+// BuildGuide returns the built-in zero-tribal-knowledge Tartarus onboarding playbook.
+func BuildGuide(version string) GuideDoc {
+	return GuideDoc{
+		Version: version,
+		Summary: "Tartarus C89 Verification Playbook (zero tribal knowledge)",
+		Sections: []GuideSection{
+			{
+				Title: "1. Core Workflow",
+				Lines: []string{
+					"tartarus doctor --json                  Verify container toolchains & emulators",
+					"tartarus init <dir>                     Scaffold greenfield C89 slice + header",
+					"tartarus check <dir> --phase contract   Lock manifest/header/tests (red-phase)",
+					"tartarus check <dir> --phase verify --fast   ~1.5s L1 pre-flight (0 retry cost)",
+					"tartarus check <dir> --phase verify     Full 20-gate L1-L5 verification",
+					"tartarus amend <dir> --reason \"...\"     Zero-clobber contract amendment",
+					"tartarus cleanup --json                 Sweep any orphaned ephemeral containers",
+				},
+			},
+			{
+				Title: "2. Mandatory C89 & rulebook_rev: 3 Rules",
+				Lines: []string{
+					"- Line 1 of every .h/.c: /* @tartarus-file version=0.3.0 schema=1 env=... mem=... */",
+					"- Keep lines <= 100 columns; freestanding local stack frames <= 2048 bytes.",
+					"- Pure C89: /* */ comments only, top-of-block decls, (void) empty params, no VLAs.",
+					"- Portable widths: t_u8..t_u32, t_i8..t_i32, t_bool (T_TRUE/T_FALSE) from tartarus.h.",
+					"- Only 2 function-like macros allowed: T_ASSERT(cond) and T_STATIC_ASSERT(cond, tag).",
+					"- Document every exported .h function & typedef struct/enum directly above it.",
+					"- Greenfield APIs: prefix functions <slice>_ and enums <SLICE>_; test every export.",
+					"- L4-coverage requires 100% function coverage and >= 85.0% line coverage.",
+					"- Pointer casts/arith require /* SAFETY: ... */ within 2 lines above.",
+					"- Mod-2^32 wrap/rotations: use t_wrap_add_u32/sub/mul & t_rotl_u32/t_rotr_u32.",
+				},
+			},
+			{
+				Title: "3. Top 5 Layer 1 Gotchas (Zero-Retry Checklist)",
+				Lines: []string{
+					"1) variableScope: declare locals in the tightest inner { } block.",
+					"2) T-MISRA-10.3:  use (t_u32)0U (not 0UL) for t_u32 values.",
+					"3) T-MISRA-10.8:  store composite t_u32 math in a local before casting to t_i32.",
+					"4) T-MISRA-15.4:  max 1 break per loop; fold stop conditions into loop predicate.",
+					"5) T-MISRA-15.7:  end every if / else-if chain with a trailing else { ... }.",
+				},
+			},
+			{
+				Title: "4. Composition, Standalone Export & Brownfield",
+				Lines: []string{
+					"- Deps: add \"deps\": [\"../dep\"] in tartarus.json (lock deps first).",
+					"- Export: tartarus export <dir> --out <dist> [--modular] (zero-collision 2-file C89).",
+					"- Brownfield: tartarus triage <dir> -> legacy_oracle -> tartarus ratchet init <dir>.",
+				},
+			},
+			{
+				Title: "5. Layer 5 CBMC Symex Rule (Avoid Timeouts)",
+				Lines: []string{
+					"- Keep loop-driving lengths concrete in formal_*.c (e.g. t_u8 buf[8] with nondet bytes).",
+					"- Avoid 3-level nested loops and use compositional harnesses for multi-dep slices.",
+				},
+			},
+			{
+				Title: "6. Self-Service Rule Docs",
+				Lines: []string{
+					"- tartarus explain <RULE_ID>   Detailed rationale, bad/good C89 example & exact fix",
+					"- tartarus explain --list      List all registered Tartarus rule IDs",
+				},
+			},
+		},
+	}
+}
+
+// FormatHuman renders the GuideDoc as a compact ~75-line terminal playbook.
+func (g GuideDoc) FormatHuman() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Tartarus %s — %s\n\n", g.Version, g.Summary)
+	for _, sec := range g.Sections {
+		fmt.Fprintf(&b, "%s\n", sec.Title)
+		for _, line := range sec.Lines {
+			fmt.Fprintf(&b, "  %s\n", line)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}

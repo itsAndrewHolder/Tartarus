@@ -8,7 +8,10 @@
 extern "C" {
 #endif
 
+/* Return constant-table entry at idx with offset tag. */
 t_u8 bigtbl_get(t_u32 idx);
+
+/* Return weighted sum of first count table entries (count <= 8). */
 t_u32 bigtbl_sum(t_u32 count);
 
 #ifdef __cplusplus

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_json",
+  "locked_at": "2026-12-02T02:51:14Z",
+  "manifest_hash": "93d2d500ceacda53cee46707f8d9153739d83cb553f47b6fc2a77c68a7199cbf",
+  "header_file": "t_json.h",
+  "header_hash": "5efb44924800fa43bce8a11940fdda30242e556260d9e8239a3e8146dcffd9fc",
+  "test_hashes": {
+    "test_t_json.c": "bc9b42352c9c446d275cfe47d99bbaf7dceff29432771b017f696f38f5425a78"
+  },
+  "formal_hashes": {
+    "formal_t_json.c": "007e1d0cf4bfec8286cd66a8b89e1489547d14e1f3d9e22562520eaa855a8277"
+  },
+  "lock_digest": "30230dc5e13281e7b1b22936450f1fcf7ce4a3cc33e3e76f62bedd32243ecf18"
+}

@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #ifndef T_CSCAN_H
 #define T_CSCAN_H
 
@@ -49,6 +49,7 @@ extern "C" {
 #define T_FEAT_MASK_FOREIGN_OS      0x00FF0000UL
 #define T_FEAT_MASK_CPP             0x0F000000UL
 
+/* Lexical feature flags, tier classification, and structural counts for a C/C++ buffer. */
 typedef struct t_cscan_result_s {
     t_u32 feature_flags;
     t_u32 tier;
@@ -61,19 +62,26 @@ typedef struct t_cscan_result_s {
     t_bool has_foreign_dep;
 } t_cscan_result_t;
 
+/* Reset all fields of a scan result struct to initial zero/false values. */
 void t_cscan_result_init(t_cscan_result_t *out);
 
+/* Lex and classify source buffer buf[0..len-1], writing metrics to out.
+ * Returns T_TRUE on success, or T_FALSE if out is NULL or len exceeds bounds. */
 t_bool t_cscan_buffer(const t_u8 *buf,
                       size_t len,
                       t_bool is_cpp_ext,
                       t_cscan_result_t *out);
 
+/* Compute the brownfield triage tier (T_TIER_*) from detected feature flags and metrics. */
 t_u32 t_cscan_classify_flags(t_u32 flags,
                              t_u32 logical_lines,
                              t_u32 foreign_includes,
                              t_bool is_cpp_ext);
 
+/* Return a short human-readable tier label (e.g. "tier_0_core") for tier. */
 const char *t_cscan_tier_name(t_u32 tier);
+
+/* Return the Tartarus triage action string (e.g. "tartarus_core") for tier. */
 const char *t_cscan_triage_name(t_u32 tier);
 
 #ifdef __cplusplus

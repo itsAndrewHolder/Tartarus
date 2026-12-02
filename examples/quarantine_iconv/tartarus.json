@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "tartarus_version": "0.3.0",
   "name": "quarantine_iconv",
   "mode": "brownfield",
   "triage": "foreign_quarantine",

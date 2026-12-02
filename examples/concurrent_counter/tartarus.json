@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
-  "name": "concurrent_counter",
+  "tartarus_version": "0.3.0",
+  "name": "counter",
   "mode": "greenfield",
   "triage": "tartarus_core",
   "purpose": "Mutex-protected saturating shared counter verified with TSan and lock discipline checks",

@@ -1,0 +1,115 @@
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+#include "t_diff.h"
+
+static t_u32 test_str_len(const char *s)
+{
+    t_u32 n = (t_u32)0U;
+    while (s[n] != '\0') {
+        ++n;
+    }
+    return n;
+}
+
+static void test_next_and_count(void)
+{
+    const char *raw =
+        "booting...\r\n"
+        "  \tT_DIFF:a=10  \r\n"
+        "noise line\r"
+        "T_DIFF:b=20\n"
+        "\tT_DIFF:c=30\t\n";
+    /* SAFETY: string literal byte view for t_diff parser test. */
+    const t_u8 *buf = (const t_u8 *)raw;
+    t_u32 len = test_str_len(raw);
+    t_u32 cursor = (t_u32)0U;
+    t_u32 count = (t_u32)0U;
+    t_diff_span_t sp;
+
+    T_ASSERT(t_diff_count_events(buf, len, &count) == (t_i32)T_DIFF_OK);
+    T_ASSERT(count == (t_u32)3U);
+    t_emit_u32("diff_cnt", count);
+
+    T_ASSERT(t_diff_next_event(buf, len, &cursor, &sp) == T_TRUE);
+    T_ASSERT(sp.len == (t_u32)11U);
+    T_ASSERT(buf[sp.offset] == (t_u8)'T');
+    T_ASSERT(buf[sp.offset + (t_u32)10U] == (t_u8)'0');
+
+    T_ASSERT(t_diff_next_event(buf, len, &cursor, &sp) == T_TRUE);
+    T_ASSERT(sp.len == (t_u32)11U);
+    T_ASSERT(t_diff_next_event(buf, len, &cursor, &sp) == T_TRUE);
+    T_ASSERT(sp.len == (t_u32)11U);
+    T_ASSERT(t_diff_next_event(buf, len, &cursor, &sp) == T_FALSE);
+}
+
+static void test_compare_and_errors(void)
+{
+    const char *ref_s = "T_DIFF:x=1\r\nT_DIFF:y=2\r\n";
+    const char *ok_s = "  T_DIFF:x=1\nother\nT_DIFF:y=2\t\n";
+    const char *bad_val_s = "T_DIFF:x=1\nT_DIFF:y=9\n";
+    const char *short_s = "T_DIFF:x=1\n";
+    t_diff_trace_t tr_ref;
+    t_diff_trace_t tr_ok;
+    t_diff_trace_t tr_bad;
+    t_diff_trace_t tr_short;
+    t_diff_trace_t tr_exit;
+    t_diff_result_t res;
+    t_diff_span_t s1;
+    t_diff_span_t s2;
+
+    /* SAFETY: string literal byte views for trace fixtures. */
+    tr_ref.buf = (const t_u8 *)ref_s;
+    tr_ref.len = test_str_len(ref_s);
+    tr_ref.exit_code = (t_i32)0;
+
+    /* SAFETY: string literal byte view for matching candidate trace. */
+    tr_ok.buf = (const t_u8 *)ok_s;
+    tr_ok.len = test_str_len(ok_s);
+    tr_ok.exit_code = (t_i32)0;
+
+    /* SAFETY: string literal byte view for mismatched candidate trace. */
+    tr_bad.buf = (const t_u8 *)bad_val_s;
+    tr_bad.len = test_str_len(bad_val_s);
+    tr_bad.exit_code = (t_i32)0;
+
+    /* SAFETY: string literal byte view for truncated candidate trace. */
+    tr_short.buf = (const t_u8 *)short_s;
+    tr_short.len = test_str_len(short_s);
+    tr_short.exit_code = (t_i32)0;
+
+    tr_exit = tr_ok;
+    tr_exit.exit_code = (t_i32)2;
+
+    T_ASSERT(t_diff_compare_traces(&tr_ref, &tr_ok, &res) == (t_i32)T_DIFF_OK);
+    T_ASSERT(res.ref_events == (t_u32)2U);
+    T_ASSERT(res.cand_events == (t_u32)2U);
+    t_emit_u32("diff_ok", (t_u32)res.ref_events);
+
+    s1.offset = (t_u32)0U;
+    s1.len = (t_u32)10U;
+    s2.offset = (t_u32)2U;
+    s2.len = (t_u32)10U;
+    T_ASSERT(t_diff_spans_equal(&tr_ref, s1, &tr_ok, s2) == T_TRUE);
+    T_ASSERT(t_diff_spans_equal(NULL, s1, &tr_ok, s2) == T_FALSE);
+
+    T_ASSERT(t_diff_compare_traces(&tr_ref, &tr_exit, &res) == (t_i32)T_DIFF_ERR_EXIT_CODE);
+    T_ASSERT(res.ref_exit == (t_i32)0);
+    T_ASSERT(res.cand_exit == (t_i32)2);
+
+    T_ASSERT(t_diff_compare_traces(&tr_ref, &tr_bad, &res) == (t_i32)T_DIFF_ERR_MISMATCH);
+    T_ASSERT(res.mismatch_index == (t_u32)1U);
+    T_ASSERT(res.ref_span.len == (t_u32)10U);
+    T_ASSERT(res.cand_span.len == (t_u32)10U);
+
+    T_ASSERT(t_diff_compare_traces(&tr_ref, &tr_short, &res) == (t_i32)T_DIFF_ERR_COUNT);
+    T_ASSERT(res.mismatch_index == (t_u32)1U);
+
+    T_ASSERT(t_diff_compare_traces(NULL, &tr_ok, &res) == (t_i32)T_DIFF_ERR_ARG);
+    T_ASSERT(t_diff_count_events(NULL, (t_u32)1U, &res.ref_events) == (t_i32)T_DIFF_ERR_ARG);
+}
+
+int main(void)
+{
+    test_next_and_count();
+    test_compare_and_errors();
+    return 0;
+}

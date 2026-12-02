@@ -160,6 +160,10 @@ _trap_win_ovf:
     sll %l4, 7, %l5
     or  %g1, %l5, %g1
     and %g1, 0xFF, %g1
+    wr  %g0, %wim
+    nop
+    nop
+    nop
     set _stack_limit, %g2
     save
     /* Inside window to spill: preserve all %l/%i registers until spilled. */
@@ -176,6 +180,9 @@ _trap_win_ovf:
     std %i6, [%sp + 56]
     restore
     wr  %g1, %wim
+    nop
+    nop
+    nop
     mov %l3, %g1
     mov %l6, %g2
     mov %l7, %g3
@@ -189,7 +196,7 @@ _trap_win_unf:
     srl %l3, 7, %l5
     or  %l4, %l5, %l3
     and %l3, 0xFF, %l3
-    wr  %l3, %wim
+    wr  %g0, %wim
     nop
     nop
     nop
@@ -205,6 +212,10 @@ _trap_win_unf:
     ldd [%sp + 56], %i6
     save
     save
+    wr  %l3, %wim
+    nop
+    nop
+    nop
     jmp %l1
     rett %l2
 

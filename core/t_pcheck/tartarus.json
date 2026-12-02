@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "t_pcheck",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure no_alloc C89 line, provenance, preprocessor, safety-comment, and doc-comment hygiene scanner.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_pcheck.h",
+  "sources": [
+    "t_pcheck.c"
+  ],
+  "tests": [
+    "test_t_pcheck.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_pcheck.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Caller supplies readable byte buffer and bounded length.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

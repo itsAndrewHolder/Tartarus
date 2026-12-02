@@ -170,6 +170,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
+	args = append(args, depIncludeArgs(m)...)
 	if m.Concurrency == "concurrent" && m.Env == "hosted" {
 		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
 	}
@@ -178,7 +179,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "cppcheck", args...)
 	g := diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
 
-	ds, err := diag.ParseCppcheckXML("L1-cppcheck-misra", res.Stderr)
+	ds, err := diag.ParseCppcheckXMLInDir("L1-cppcheck-misra", sliceDir, res.Stderr)
 	if err != nil {
 		g.Status = diag.StatusFail
 		return gateOutput{
@@ -212,6 +213,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--env=" + m.Env,
 		"--memory=" + m.Memory,
 		"--slice-dir=" + sliceDir,
+		"--slice-name=" + m.Name,
+		"--slice-mode=" + m.Mode,
+		"--header=" + filepath.Clean(m.Header),
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))

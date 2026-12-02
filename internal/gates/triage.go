@@ -263,7 +263,9 @@ func RunTriage(ctx context.Context, rootDir string) TriageReport {
 	}
 	sort.Strings(paths)
 
+	useCore := os.Getenv("TARTARUS_CSCAN_BIN") == "" && hasCoreBin()
 	cscan := cscanBinPath()
+	coreBin := coreBinPath()
 	entries := make([]TriageFileEntry, len(paths))
 	errs := make([]string, len(paths))
 
@@ -277,7 +279,12 @@ func RunTriage(ctx context.Context, rootDir string) TriageReport {
 			defer func() { <-sem }()
 
 			fullPath := filepath.Join(rootDir, relPath)
-			res := runCmd(ctx, 10*time.Second, nil, rootDir, cscan, fullPath)
+			var res cmdResult
+			if useCore {
+				res = runCmd(ctx, 10*time.Second, nil, rootDir, coreBin, "cscan", fullPath)
+			} else {
+				res = runCmd(ctx, 10*time.Second, nil, rootDir, cscan, fullPath)
+			}
 			if res.ExitCode != 0 {
 				errs[idx] = fmt.Sprintf("%s: cscan failed (%s)", relPath, strings.TrimSpace(res.Stderr))
 				return

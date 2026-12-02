@@ -45,6 +45,24 @@ llvm::cl::opt<std::string> OptSliceDir(
     llvm::cl::init("."),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<std::string> OptSliceName(
+    "slice-name",
+    llvm::cl::desc("Slice name for API prefix validation"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<std::string> OptSliceMode(
+    "slice-mode",
+    llvm::cl::desc("Slice mode: greenfield or brownfield"),
+    llvm::cl::init("greenfield"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<std::string> OptHeaderFile(
+    "header",
+    llvm::cl::desc("Slice public header file relative path"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptTestFiles(
     "test-file",
     llvm::cl::desc("Test file relative path or basename (exempt from production density/pure checks)"),
@@ -79,8 +97,9 @@ class TartarusASTConsumer : public clang::ASTConsumer {
 public:
     TartarusASTConsumer(clang::ASTContext &Ctx,
                         const tartarus::LintConfig &Cfg,
-                        std::vector<tartarus::LintDiagnostic> &Diags)
-        : Visitor_(Ctx, Cfg, Diags) {}
+                        std::vector<tartarus::LintDiagnostic> &Diags,
+                        tartarus::CrossTUState &CrossTU)
+        : Visitor_(Ctx, Cfg, Diags, CrossTU) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
@@ -94,8 +113,9 @@ private:
 class TartarusLintAction : public clang::ASTFrontendAction {
 public:
     TartarusLintAction(const tartarus::LintConfig &Cfg,
-                       std::vector<tartarus::LintDiagnostic> &Diags)
-        : Cfg_(Cfg), Diags_(Diags) {}
+                       std::vector<tartarus::LintDiagnostic> &Diags,
+                       tartarus::CrossTUState &CrossTU)
+        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
@@ -104,27 +124,30 @@ public:
             std::make_unique<tartarus::TartarusPPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_));
         return std::make_unique<TartarusASTConsumer>(
-            CI.getASTContext(), Cfg_, Diags_);
+            CI.getASTContext(), Cfg_, Diags_, CrossTU_);
     }
 
 private:
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
+    tartarus::CrossTUState &CrossTU_;
 };
 
 class TartarusActionFactory : public clang::tooling::FrontendActionFactory {
 public:
     TartarusActionFactory(const tartarus::LintConfig &Cfg,
-                          std::vector<tartarus::LintDiagnostic> &Diags)
-        : Cfg_(Cfg), Diags_(Diags) {}
+                          std::vector<tartarus::LintDiagnostic> &Diags,
+                          tartarus::CrossTUState &CrossTU)
+        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<TartarusLintAction>(Cfg_, Diags_);
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_);
     }
 
 private:
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
+    tartarus::CrossTUState &CrossTU_;
 };
 
 } // namespace
@@ -143,6 +166,9 @@ int main(int argc, const char **argv) {
     cfg.env = OptEnv;
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
+    cfg.slice_name = OptSliceName;
+    cfg.slice_mode = OptSliceMode;
+    cfg.header_file = OptHeaderFile;
     cfg.quarantine = OptQuarantine;
     cfg.max_shell_loc = OptMaxShellLOC;
     cfg.max_func_lines = OptMaxFuncLines;
@@ -220,8 +246,27 @@ int main(int argc, const char **argv) {
 
     // Suppress Clang's stderr diagnostics during AST linting so stdout remains clean JSON
     // (Clang compilation errors are reported separately by the L1-clang gate).
-    TartarusActionFactory Factory(cfg, diags);
+    tartarus::CrossTUState crossTU;
+    TartarusActionFactory Factory(cfg, diags, crossTU);
     Tool.run(&Factory);
+
+    if (!cfg.quarantine && !cfg.test_files.empty()) {
+        for (const auto &kv : crossTU.exported_header_funcs) {
+            if (crossTU.test_referenced_funcs.count(kv.first) == 0) {
+                tartarus::LintDiagnostic d;
+                d.rule_id = "T-L1-API-TESTED";
+                d.severity = "error";
+                d.file = kv.second.file;
+                d.line = kv.second.line;
+                d.column = kv.second.column;
+                d.message = "Exported header function '" + kv.first +
+                            "' is never called or referenced in slice tests.";
+                d.hint = "Add at least one test directly calling '" + kv.first +
+                         "' in the slice test file(s).";
+                diags.push_back(d);
+            }
+        }
+    }
 
     tartarus::dedupeAndSortDiagnostics(diags);
     std::cout << tartarus::serializeDiagnosticsJSON(diags);

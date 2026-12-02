@@ -16,6 +16,7 @@ message(STATUS "Using ClangConfig.cmake in: ${Clang_DIR}")
 add_library(t_cscan_c89 STATIC
     ../../core/t_cscan/t_cscan_lex.c
     ../../core/t_cscan/t_cscan_classify.c
+    ../../core/t_rtmath/t_rtmath.c
     ../../include/tartarus_runtime.c
 )
 set_target_properties(t_cscan_c89 PROPERTIES
@@ -26,6 +27,7 @@ set_target_properties(t_cscan_c89 PROPERTIES
 target_include_directories(t_cscan_c89 PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_cscan
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_rtmath
 )
 target_compile_options(t_cscan_c89 PRIVATE
     -std=c89
@@ -56,6 +58,27 @@ target_compile_options(t_json_c89 PRIVATE
     -Werror
 )
 
+# Dogfooded C89 line, provenance, preprocessor, safety-comment & doc hygiene scanner
+add_library(t_pcheck_c89 STATIC
+    ../../core/t_pcheck/t_pcheck.c
+)
+set_target_properties(t_pcheck_c89 PROPERTIES
+    C_STANDARD 90
+    C_STANDARD_REQUIRED ON
+    C_EXTENSIONS OFF
+)
+target_include_directories(t_pcheck_c89 PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_pcheck
+)
+target_compile_options(t_pcheck_c89 PRIVATE
+    -std=c89
+    -pedantic-errors
+    -Wall
+    -Wextra
+    -Werror
+)
+
 add_executable(tartarus-lint
     src/main.cpp
     src/json_out.cpp
@@ -72,6 +95,7 @@ target_include_directories(tartarus-lint PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../include
     ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_cscan
     ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_json
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../core/t_pcheck
 )
 
 separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
@@ -86,6 +110,7 @@ target_compile_options(tartarus-lint PRIVATE
 
 target_link_libraries(tartarus-lint PRIVATE
     t_json_c89
+    t_pcheck_c89
     t_cscan_c89
     clang-cpp
     LLVM

@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "t_pcheck.h"
 
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
@@ -7,6 +8,7 @@
 #include "clang/Basic/SourceManager.h"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <sstream>
 
@@ -144,8 +146,9 @@ void collectModifiedVars(const clang::Stmt *S,
 
 TartarusASTVisitor::TartarusASTVisitor(clang::ASTContext &Ctx,
                                        const LintConfig &Cfg,
-                                       std::vector<LintDiagnostic> &Diags)
-    : Ctx_(Ctx), Cfg_(Cfg), Diags_(Diags) {}
+                                       std::vector<LintDiagnostic> &Diags,
+                                       CrossTUState &CrossTU)
+    : Ctx_(Ctx), Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
 std::string TartarusASTVisitor::getFileForLoc(clang::SourceLocation Loc) const {
     const clang::SourceManager &SM = Ctx_.getSourceManager();
@@ -422,19 +425,39 @@ bool TartarusASTVisitor::hasNearbySafetyComment(clang::SourceLocation Loc) const
         return false;
     }
     unsigned targetLine = SM.getExpansionLineNumber(ExpLoc);
-    unsigned startLine = (targetLine > 2) ? (targetLine - 2) : 1;
-    std::istringstream iss(buf.str());
-    std::string line;
-    unsigned cur = 0;
-    while (std::getline(iss, line)) {
-        ++cur;
-        if (cur >= startLine && cur <= targetLine) {
-            if (line.find("SAFETY:") != std::string::npos) {
-                return true;
-            }
-        }
-        if (cur >= targetLine) {
-            break;
+    return t_pcheck_has_safety_comment(
+        reinterpret_cast<const t_u8 *>(buf.data()),
+        static_cast<t_u32>(buf.size()),
+        static_cast<t_u32>(targetLine)) == T_TRUE;
+}
+
+bool TartarusASTVisitor::hasDocCommentAbove(clang::SourceLocation Loc) const {
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    clang::SourceLocation ExpLoc = SM.getExpansionLoc(Loc);
+    if (ExpLoc.isInvalid()) {
+        return false;
+    }
+    clang::FileID FID = SM.getFileID(ExpLoc);
+    bool invalid = false;
+    llvm::StringRef buf = SM.getBufferData(FID, &invalid);
+    if (invalid) {
+        return false;
+    }
+    unsigned declLine = SM.getExpansionLineNumber(ExpLoc);
+    return t_pcheck_has_doc_comment_above(
+        reinterpret_cast<const t_u8 *>(buf.data()),
+        static_cast<t_u32>(buf.size()),
+        static_cast<t_u32>(declLine)) == T_TRUE;
+}
+
+bool TartarusASTVisitor::isDeclaredInTartarusRuntime(const clang::FunctionDecl *FD) const {
+    if (!FD) {
+        return false;
+    }
+    for (const clang::FunctionDecl *Redecl : FD->redecls()) {
+        std::string rfile = getFileForLoc(Redecl->getLocation());
+        if (rfile.find("/include/tartarus") != std::string::npos) {
+            return true;
         }
     }
     return false;
@@ -464,6 +487,32 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     std::string file = getFileForLoc(FD->getLocation());
 
     if (!Cfg_.quarantine) {
+        // Record & validate exported slice header functions (T-L1-PUBLIC-DOC, T-L1-API-PREFIX, T-L1-API-TESTED)
+        if (endsWith(file, ".h") && FD->getStorageClass() != clang::SC_Static) {
+            const clang::SourceManager &SM = Ctx_.getSourceManager();
+            clang::PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(FD->getBeginLoc()));
+            if (!PL.isInvalid()) {
+                ExportedFuncLoc &locEntry = CrossTU_.exported_header_funcs[fname];
+                if (locEntry.file.empty()) {
+                    locEntry.file = makeRelativeFile(file, Cfg_);
+                    locEntry.line = PL.getLine();
+                    locEntry.column = PL.getColumn();
+                }
+            }
+            if (!hasDocCommentAbove(FD->getBeginLoc())) {
+                addDiag("T-L1-PUBLIC-DOC", FD->getBeginLoc(),
+                        "Exported header function '" + fname + "' lacks a /* ... */ contract comment immediately above it.",
+                        "Add a C89 /* ... */ comment directly above '" + fname + "' documenting behavior and error returns.");
+            }
+            if (Cfg_.slice_mode == "greenfield" && !Cfg_.slice_name.empty() &&
+                !isDeclaredInTartarusRuntime(FD) &&
+                !startsWith(fname, Cfg_.slice_name + "_")) {
+                addDiag("T-L1-API-PREFIX", FD->getLocation(),
+                        "Exported function '" + fname + "' must use the '" + Cfg_.slice_name + "_' namespace prefix.",
+                        "Rename '" + fname + "' to '" + Cfg_.slice_name + "_" + fname + "' to prevent symbol collisions.");
+            }
+        }
+
         // T-L1-NO-TENTATIVE-DEF: explicit `extern` declaration inside .c file
         if (endsWith(file, ".c") && FD->getStorageClass() == clang::SC_Extern &&
             !FD->isThisDeclarationADefinition()) {
@@ -667,12 +716,60 @@ bool TartarusASTVisitor::VisitTypedefDecl(clang::TypedefDecl *TD) {
     if (Cfg_.quarantine || !TD || TD->isImplicit() || !locInSlice(TD->getLocation(), true)) {
         return true;
     }
+    std::string file = getFileForLoc(TD->getLocation());
+    if (endsWith(file, ".h")) {
+        clang::QualType UT = TD->getUnderlyingType();
+        if ((UT->isRecordType() || UT->isEnumeralType()) &&
+            !hasDocCommentAbove(TD->getBeginLoc())) {
+            addDiag("T-L1-PUBLIC-DOC", TD->getBeginLoc(),
+                    "Exported typedef '" + TD->getNameAsString() + "' lacks a /* ... */ contract comment immediately above it.",
+                    "Add a C89 /* ... */ comment directly above '" + TD->getNameAsString() + "'.");
+        }
+    }
     unsigned depth = pointerDepth(TD->getUnderlyingType());
     if (depth > 2) {
         addDiag("T-L1-PTR-DEPTH", TD->getLocation(),
                 "Typedef '" + TD->getNameAsString() + "' creates pointer depth " +
                     std::to_string(depth) + " (limit is 2).",
                 "Limit pointer typedef nesting to at most 2 levels.");
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitEnumConstantDecl(clang::EnumConstantDecl *ECD) {
+    if (Cfg_.quarantine || Cfg_.slice_mode != "greenfield" || Cfg_.slice_name.empty() ||
+        !ECD || ECD->isImplicit() || !locInSlice(ECD->getLocation(), true)) {
+        return true;
+    }
+    std::string file = getFileForLoc(ECD->getLocation());
+    if (!endsWith(file, ".h")) {
+        return true;
+    }
+    std::string upperPrefix;
+    upperPrefix.reserve(Cfg_.slice_name.size() + 1);
+    for (char ch : Cfg_.slice_name) {
+        upperPrefix.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+    }
+    upperPrefix.push_back('_');
+    std::string ename = ECD->getNameAsString();
+    if (!startsWith(ename, upperPrefix)) {
+        addDiag("T-L1-API-PREFIX", ECD->getLocation(),
+                "Exported enum constant '" + ename + "' must use the '" + upperPrefix + "' prefix.",
+                "Rename '" + ename + "' to '" + upperPrefix + ename + "' to prevent enum collisions.");
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
+    if (Cfg_.quarantine || !DRE || !locInSlice(DRE->getBeginLoc(), false)) {
+        return true;
+    }
+    std::string file = getFileForLoc(DRE->getBeginLoc());
+    if (!isTestFile(file, Cfg_)) {
+        return true;
+    }
+    if (const auto *FD = llvm::dyn_cast<clang::FunctionDecl>(DRE->getDecl())) {
+        CrossTU_.test_referenced_funcs.insert(FD->getNameAsString());
     }
     return true;
 }
@@ -686,6 +783,9 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         return true;
     }
     std::string cname = Callee->getNameAsString();
+    if (!Cfg_.quarantine && isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
+        CrossTU_.test_referenced_funcs.insert(cname);
+    }
 
     if (!Cfg_.quarantine && (cname == "signal" || cname == "raise")) {
         addDiag("T-L1-NO-SIGNAL", CE->getBeginLoc(),

@@ -22,13 +22,6 @@ public:
     void MacroDefined(const clang::Token &MacroNameTok,
                       const clang::MacroDirective *MD) override;
 
-    void MacroUndefined(const clang::Token &MacroNameTok,
-                        const clang::MacroDefinition &MD,
-                        const clang::MacroDirective *Undef) override;
-
-    void PragmaDirective(clang::SourceLocation Loc,
-                         clang::PragmaIntroducerKind Introducer) override;
-
     void FileChanged(clang::SourceLocation Loc,
                      FileChangeReason Reason,
                      clang::SrcMgr::CharacteristicKind FileType,
@@ -47,8 +40,9 @@ private:
                  clang::SourceLocation Loc,
                  const std::string &Msg,
                  const std::string &Hint);
-    void checkHeaderPolyglot(const std::string &AbsPath, const std::string &RelPath);
-    void checkFileHygiene(const std::string &AbsPath, const std::string &RelPath);
+    void checkFileWithPcheck(const std::string &AbsPath,
+                             const std::string &RelPath,
+                             bool IsHeader);
 };
 
 } // namespace tartarus

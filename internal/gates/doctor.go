@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
@@ -222,8 +223,9 @@ int main(void) {
 	// 7. Live CBMC probe (must detect T_ASSERT failure)
 	rep.Gates = append(rep.Gates, runDoctorCBMC(ctx, tmpDir, &rep))
 
-	// 8. Live dogfooded tartarus-cscan triage engine check
+	// 8. Live dogfooded tartarus-cscan + unified tartarus-core checks
 	rep.Gates = append(rep.Gates, runDoctorCScan(ctx, tmpDir, &rep))
+	rep.Gates = append(rep.Gates, runDoctorCore(ctx, tmpDir, &rep))
 
 	// 9. Host MSVC SDK mount check
 	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))
@@ -489,4 +491,113 @@ int msvc_probe(t_u32 x) { return x > 0U ? 1 : 0; }
 		Severity: "error", Message: strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
 	})
 	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+}
+
+func runDoctorCore(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	const gateName = "doc-tartarus-core"
+	start := time.Now()
+	cdir := filepath.Join(tmpDir, "coreprobe")
+	_ = os.MkdirAll(cdir, 0755)
+	bin := coreBinPath()
+
+	// 1. cscan
+	probeC := filepath.Join(cdir, "cscan_probe.c")
+	_ = os.WriteFile(probeC, []byte("#include <iconv.h>\nint wrap_fn(void) { return 0; }\n"), 0644)
+	rScan := runCmd(ctx, 10*time.Second, nil, cdir, bin, "cscan", probeC)
+	if rScan.ExitCode != 0 || !strings.Contains(rScan.Stdout, "\"triage\":\"foreign_quarantine\"") {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "tartarus-core", RuleID: "T-DOCTOR-CORE",
+			Severity: "error", Message: "cscan failed: " + strings.TrimSpace(rScan.Stdout+"\n"+rScan.Stderr),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "cscan failed"}
+	}
+
+	// 2. sha256 ("abc" NIST vector)
+	abcFile := filepath.Join(cdir, "abc.txt")
+	_ = os.WriteFile(abcFile, []byte("abc"), 0644)
+	rSha := runCmd(ctx, 10*time.Second, nil, cdir, bin, "sha256", abcFile)
+	const wantABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	if rSha.ExitCode != 0 || strings.TrimSpace(rSha.Stdout) != wantABC {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "tartarus-core", RuleID: "T-DOCTOR-CORE",
+			Severity: "error", Message: "sha256 mismatch: " + strings.TrimSpace(rSha.Stdout+"\n"+rSha.Stderr),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "sha256 failed"}
+	}
+
+	// 3. diff (match + mismatch)
+	refF := filepath.Join(cdir, "ref.txt")
+	candOK := filepath.Join(cdir, "cand_ok.txt")
+	candBad := filepath.Join(cdir, "cand_bad.txt")
+	_ = os.WriteFile(refF, []byte("T_DIFF:x=1\n"), 0644)
+	_ = os.WriteFile(candOK, []byte("T_DIFF:x=1\r\n"), 0644)
+	_ = os.WriteFile(candBad, []byte("T_DIFF:x=2\n"), 0644)
+
+	rDiffOK := runCmd(ctx, 10*time.Second, nil, cdir, bin, "diff", "0", refF, "0", candOK)
+	rDiffBad := runCmd(ctx, 10*time.Second, nil, cdir, bin, "diff", "0", refF, "0", candBad)
+	if rDiffOK.ExitCode != 0 || !strings.Contains(rDiffOK.Stdout, "\"match\":true") ||
+		rDiffBad.ExitCode != 1 || !strings.Contains(rDiffBad.Stdout, "\"kind\":\"mismatch\"") {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "tartarus-core", RuleID: "T-DOCTOR-CORE",
+			Severity: "error", Message: fmt.Sprintf("diff probe failed: ok=%s bad=%s", rDiffOK.Stdout, rDiffBad.Stdout),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "diff failed"}
+	}
+
+	// 4. lock-verify (valid + tampered)
+	m := &contract.Manifest{
+		SchemaVersion:      1,
+		TartarusVersion:    "0.3.0",
+		Name:               "doc_probe",
+		Mode:               "greenfield",
+		Triage:             "tartarus_core",
+		Purpose:            "doctor lock-verify probe",
+		Env:                "freestanding",
+		Concurrency:        "pure",
+		Memory:             "no_alloc",
+		Header:             "p.h",
+		Sources:            []string{"p.c"},
+		Tests:              []string{"test_p.c"},
+		UnverifiedBoundary: "none",
+		MaxRetries:         10,
+		MaxAmendments:      3,
+	}
+	_ = os.WriteFile(filepath.Join(cdir, "p.h"), []byte("/* hdr */\n"), 0644)
+	_ = os.WriteFile(filepath.Join(cdir, "p.c"), []byte("/* src */\n"), 0644)
+	_ = os.WriteFile(filepath.Join(cdir, "test_p.c"), []byte("int main(void){return 0;}\n"), 0644)
+	lf, lerr := contract.ComputeLock(cdir, m)
+	if lerr != nil || contract.WriteLock(cdir, lf) != nil {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "tartarus-core", RuleID: "T-DOCTOR-CORE",
+			Severity: "error", Message: fmt.Sprintf("build lock probe: %v", lerr),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "lock build failed"}
+	}
+	lockPath := filepath.Join(cdir, contract.LockFilename)
+	rLockOK := runCmd(ctx, 10*time.Second, nil, cdir, bin, "lock-verify", lockPath)
+
+	lf.LockDigest = strings.Repeat("0", 64)
+	_ = contract.WriteLock(cdir, lf)
+	rLockBad := runCmd(ctx, 10*time.Second, nil, cdir, bin, "lock-verify", lockPath)
+
+	if rLockOK.ExitCode != 0 || !strings.Contains(rLockOK.Stdout, "\"valid\":true") ||
+		rLockBad.ExitCode != 1 || !strings.Contains(rLockBad.Stdout, "\"kind\":\"digest\"") {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "tartarus-core", RuleID: "T-DOCTOR-CORE",
+			Severity: "error", Message: fmt.Sprintf("lock-verify probe failed: ok=%s bad=%s", rLockOK.Stdout, rLockBad.Stdout),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "lock-verify failed"}
+	}
+
+	return diag.GateResult{
+		Name:       gateName,
+		Status:     diag.StatusPass,
+		DurationMs: time.Since(start).Milliseconds(),
+		Summary:    "unified C89 tartarus-core (cscan/diff/lock-verify/sha256) active",
+	}
 }

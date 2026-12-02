@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_sha256",
+  "locked_at": "2026-12-02T02:54:23Z",
+  "manifest_hash": "fe3a9274d427466e67034f86b521b16bf65babfaf3eb68f7f83becc1f46a7668",
+  "header_file": "t_sha256.h",
+  "header_hash": "cd7ed0ac317f4896653d7cc5745debda1b04ebe4cc74ccdaf280ce2aa5ea9766",
+  "test_hashes": {
+    "test_t_sha256.c": "3fceec1e3d8b834648e8a04afe150686466f15cf8cb2ccc8f0ba031453ef7da2"
+  },
+  "formal_hashes": {
+    "formal_t_sha256.c": "e73748dcb108d04a9627b429ea7b06aa52629db1b1f3165b35fd4bde7a575264"
+  },
+  "lock_digest": "4736877ed4a6db399e6b9218792b9229a802e47072290a0f78bb52570eff8b01"
+}

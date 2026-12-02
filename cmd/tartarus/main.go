@@ -7,18 +7,25 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=...".
-var Version = "v0.2.0"
+var Version = "v0.3.0"
+
+func signalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
 
 func printUsage(sub string) {
 	switch sub {
@@ -36,6 +43,14 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
 		fmt.Println("usage: tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]")
+	case "cleanup":
+		fmt.Println("usage: tartarus cleanup [--json]")
+	case "export":
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+	case "explain":
+		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+	case "guide":
+		fmt.Println("usage: tartarus guide [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -49,10 +64,15 @@ Commands:
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
+  export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
+  explain     Show rationale, C89 example, and fix for any Tartarus rule ID
+  guide       Print the compact built-in Tartarus C89 & workflow playbook
+  cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
   version     Print CLI version (%s)
   help        Show help for a command
 
+First time here? Run 'tartarus guide' or 'tartarus explain <RULE_ID>'.
 Flags may appear either before or after positional arguments.
 Run 'tartarus help <command>' or 'tartarus <command> --help' for command flags.
 `, Version, Version)
@@ -106,6 +126,7 @@ func sanitizeCIdent(raw string) (string, error) {
 }
 
 func outputReport(rep diag.Report, asJSON bool) int {
+	rep.EnrichHints()
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -137,7 +158,10 @@ func cmdDoctor(args []string) int {
 		return 2
 	}
 
-	rep, err := docker.RunInSandbox(context.Background(), *image, "", "doctor")
+	ctx, stop := signalContext()
+	defer stop()
+
+	rep, err := docker.RunInSandbox(ctx, *image, "", "doctor")
 	if err != nil {
 		rep = diag.Report{
 			Status: diag.StatusFail,
@@ -246,6 +270,7 @@ func cmdInit(args []string) int {
 extern "C" {
 #endif
 
+/* Return T_TRUE when value satisfies slice readiness contract. */
 t_bool %s_ready(t_u32 value);
 
 #ifdef __cplusplus
@@ -296,6 +321,7 @@ int main(void)
 	}
 
 	fmt.Printf("Initialized Tartarus slice %q in %s\n", ident, dir)
+	fmt.Println("Tip: run 'tartarus guide' for the C89 playbook or 'tartarus explain <RULE_ID>' for any diagnostic.")
 	return 0
 }
 
@@ -327,8 +353,11 @@ func cmdSetupMSVC(args []string) int {
 		}
 	}
 
+	ctx, stop := signalContext()
+	defer stop()
+
 	fmt.Printf("Downloading Windows SDK + UCRT into %s via xwin (MS EULA accepted by user)...\n", targetDir)
-	logOut, err := docker.RunSetupMSVC(context.Background(), *image, targetDir)
+	logOut, err := docker.RunSetupMSVC(ctx, *image, targetDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
@@ -338,6 +367,49 @@ func cmdSetupMSVC(args []string) int {
 	}
 	fmt.Printf("MSVC SDK installed cleanly to %s. Subsequent 'tartarus doctor' and 'tartarus check' runs will automatically enable clang-cl UCRT checks.\n", targetDir)
 	return 0
+}
+
+func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, *diag.Diagnostic) {
+	if len(m.Deps) == 0 {
+		return nil, nil, nil
+	}
+	deps, err := contract.ResolveDeps(dir, m)
+	if err != nil {
+		ruleID := "T-L0-DEPS"
+		if strings.Contains(err.Error(), "dependency cycle") {
+			ruleID = "T-L0-DEP-CYCLE"
+		}
+		return nil, nil, &diag.Diagnostic{
+			Gate:     "L0-deps",
+			Tool:     "tartarus",
+			RuleID:   ruleID,
+			Severity: "error",
+			Message:  err.Error(),
+			Hint:     "Fix dependency paths or cycles in tartarus.json 'deps'.",
+		}
+	}
+	if err := contract.VerifyDepsLocked(deps); err != nil {
+		ruleID := "T-L0-DEP-DRIFT"
+		var dl *contract.DepLockError
+		if errors.As(err, &dl) && dl.RuleID != "" {
+			ruleID = dl.RuleID
+		}
+		return nil, nil, &diag.Diagnostic{
+			Gate:     "L0-deps",
+			Tool:     "tartarus",
+			RuleID:   ruleID,
+			Severity: "error",
+			Message:  err.Error(),
+			Hint:     "Run 'tartarus check --phase contract' on each dependency slice before locking or verifying the parent slice.",
+		}
+	}
+	mounts := make([]docker.DepMount, 0, len(deps))
+	flags := make([]string, 0, len(deps))
+	for _, d := range deps {
+		mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
+		flags = append(flags, "--dep="+d.Name)
+	}
+	return mounts, flags, nil
 }
 
 func cmdCheck(args []string) int {
@@ -395,8 +467,29 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
+	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
+	if depDiag != nil {
+		return outputReport(diag.Report{
+			Status:        diag.StatusFail,
+			Phase:         *phase,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Gates: []diag.GateResult{{
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+			}},
+			Diagnostics: []diag.Diagnostic{*depDiag},
+		}, *asJSON)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+
 	if *phase == diag.PhaseContract {
-		rep, err := docker.RunInSandbox(context.Background(), *image, dir, "contract")
+		runnerArgs := append([]string{"contract"}, depFlags...)
+		rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 		if err != nil {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
@@ -504,7 +597,8 @@ func cmdCheck(args []string) int {
 	if *fast {
 		runnerMode = "verify-fast"
 	}
-	rep, err := docker.RunInSandbox(context.Background(), *image, dir, runnerMode)
+	runnerArgs := append([]string{runnerMode}, depFlags...)
+	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputReport(diag.Report{
 			Status:        diag.StatusFail,
@@ -659,12 +753,33 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
+	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
+	if depDiag != nil {
+		return outputReport(diag.Report{
+			Status:        diag.StatusFail,
+			Phase:         diag.PhaseContract,
+			Slice:         m.Name,
+			Attempt:       st.Attempts,
+			MaxRetries:    m.MaxRetries,
+			Amendments:    len(st.Amendments),
+			MaxAmendments: m.MaxAmendments,
+			Gates: []diag.GateResult{{
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+			}},
+			Diagnostics: []diag.Diagnostic{*depDiag},
+		}, *asJSON)
+	}
+
 	prevDigest := ""
 	if prevLock, lerr := contract.LoadLock(dir); lerr == nil {
 		prevDigest = prevLock.LockDigest
 	}
 
-	rep, err := docker.RunInSandbox(context.Background(), *image, dir, "amend")
+	ctx, stop := signalContext()
+	defer stop()
+
+	runnerArgs := append([]string{"amend"}, depFlags...)
+	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
@@ -727,7 +842,10 @@ func cmdTriage(args []string) int {
 	}
 	dir := pos[0]
 
-	raw, err := docker.RunInSandboxRaw(context.Background(), *image, dir, "triage", "--root=/workspace/src")
+	ctx, stop := signalContext()
+	defer stop()
+
+	raw, err := docker.RunInSandboxRaw(ctx, *image, dir, "triage", "--root=/workspace/src")
 	var tr gates.TriageReport
 	if err != nil {
 		tr = gates.TriageReport{
@@ -871,7 +989,10 @@ func cmdRatchet(args []string) int {
 			}, *asJSON)
 		}
 
-		rep, err := docker.RunInSandbox(context.Background(), *image, dir, "verify")
+		ctx, stop := signalContext()
+		defer stop()
+
+		rep, err := docker.RunInSandbox(ctx, *image, dir, "verify")
 		if err != nil {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
@@ -938,6 +1059,177 @@ func cmdRatchet(args []string) int {
 	}
 }
 
+func cmdCleanup(args []string) int {
+	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	ctx, stop := signalContext()
+	defer stop()
+
+	removed, err := docker.CleanupOrphanedContainers(ctx)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  "cleanup",
+			Gates: []diag.GateResult{{
+				Name:    "docker-cleanup",
+				Status:  diag.StatusFail,
+				Summary: err.Error(),
+			}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "docker-cleanup",
+				Tool:     "docker",
+				RuleID:   "T-DOCKER-CLEANUP",
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}, *asJSON)
+	}
+	return outputReport(diag.Report{
+		Status: diag.StatusPass,
+		Phase:  "cleanup",
+		Gates: []diag.GateResult{{
+			Name:    "docker-cleanup",
+			Status:  diag.StatusPass,
+			Summary: fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed),
+		}},
+	}, *asJSON)
+}
+
+func cmdExport(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true})
+	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	outDir := fs.String("out", "", "Output directory for standalone exported files")
+	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
+	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+		return 2
+	}
+	res, err := export.Export(export.Options{
+		SliceDir: pos[0],
+		OutDir:   *outDir,
+		Version:  Version,
+		Modular:  *modular,
+		Verify:   !*noVerify,
+	})
+	if err != nil {
+		ruleID := "T-EXPORT-IO"
+		var ee *export.ExportError
+		if errors.As(err, &ee) && ee.RuleID != "" {
+			ruleID = ee.RuleID
+		}
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  "export",
+			Slice:  res.Slice,
+			Gates: []diag.GateResult{{
+				Name:    "export",
+				Status:  diag.StatusFail,
+				Summary: err.Error(),
+			}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "export",
+				Tool:     "tartarus-export",
+				RuleID:   ruleID,
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}, *asJSON)
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Printf("Exported %s (%s) -> %s\n", res.Slice, res.Mode, res.OutDir)
+	fmt.Printf("  lock_digest: %s\n", res.LockDigest)
+	if len(res.Deps) > 0 {
+		fmt.Printf("  deps:        %s\n", strings.Join(res.Deps, ", "))
+	}
+	fmt.Printf("  files:       %s\n", strings.Join(res.Files, ", "))
+	if res.Verified {
+		fmt.Println("  verified:    strict C89 (-std=c89 -pedantic-errors -Werror) & C++17")
+	}
+	return 0
+}
+
+func cmdExplain(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
+	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
+	listAll := fs.Bool("list", false, "List all registered Tartarus rule IDs")
+	asJSON := fs.Bool("json", false, "Emit JSON output")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *listAll {
+		rules := diag.AllRules()
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(rules)
+			return 0
+		}
+		for _, r := range rules {
+			fmt.Printf("%-34s [%-6s] %s\n", r.ID, r.Layer, r.Summary)
+		}
+		return 0
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+		return 2
+	}
+	doc, ok := diag.LookupRule(pos[0])
+	if !ok {
+		fmt.Fprintf(os.Stderr, "unknown rule ID %q (run 'tartarus explain --list' to see registered rules)\n", pos[0])
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(doc)
+		return 0
+	}
+	fmt.Print(diag.FormatRuleHuman(doc))
+	return 0
+}
+
+func cmdGuide(args []string) int {
+	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "Emit JSON output")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	g := diag.BuildGuide(Version)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(g)
+		return 0
+	}
+	fmt.Print(g.FormatHuman())
+	return 0
+}
+
 func runCLI(args []string) int {
 	if len(args) < 1 {
 		printUsage("")
@@ -970,6 +1262,14 @@ func runCLI(args []string) int {
 		return cmdTriage(args[1:])
 	case "ratchet":
 		return cmdRatchet(args[1:])
+	case "export":
+		return cmdExport(args[1:])
+	case "explain":
+		return cmdExplain(args[1:])
+	case "guide":
+		return cmdGuide(args[1:])
+	case "cleanup":
+		return cmdCleanup(args[1:])
 	case "setup-msvc":
 		return cmdSetupMSVC(args[1:])
 	default:

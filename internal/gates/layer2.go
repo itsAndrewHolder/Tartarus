@@ -236,6 +236,9 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 
 	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
+	for _, d := range m.ResolvedDeps {
+		incArgs = append(incArgs, "-i="+d.Dir)
+	}
 	var objs []string
 	var totalMs int64
 
@@ -271,6 +274,16 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 	for i, t := range sliceTestPaths(sliceDir, m) {
 		if err := compileOne(t, fmt.Sprintf("t%d.obj", i), []string{"-dmain=t_dos_user_main"}, baseFlags); err != nil {
+			return err
+		}
+	}
+	for i, ds := range depSourcePaths(m) {
+		if err := compileOne(ds, fmt.Sprintf("dep%d.obj", i), nil, baseFlags); err != nil {
+			return err
+		}
+	}
+	for i, rtMath := range rtMathSourcePath(m) {
+		if err := compileOne(rtMath, fmt.Sprintf("rtmath%d.obj", i), nil, baseFlags); err != nil {
 			return err
 		}
 	}

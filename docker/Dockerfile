@@ -26,6 +26,12 @@ WORKDIR /src
 COPY include/ ./include/
 COPY core/t_cscan/ ./core/t_cscan/
 COPY core/t_json/ ./core/t_json/
+COPY core/t_pcheck/ ./core/t_pcheck/
+COPY core/t_rtmath/ ./core/t_rtmath/
+COPY core/t_sha256/ ./core/t_sha256/
+COPY core/t_diff/ ./core/t_diff/
+COPY core/t_lock/ ./core/t_lock/
+COPY tools/tartarus-core/ ./tools/tartarus-core/
 WORKDIR /src/tools/tartarus-lint
 COPY tools/tartarus-lint/ ./
 RUN cmake -G Ninja -B build \
@@ -38,16 +44,23 @@ RUN cmake -G Ninja -B build \
     && mkdir -p /out \
     && cp build/tartarus-lint /out/tartarus-lint \
     && clang-20 -std=c89 -pedantic-errors -Wall -Wextra -Werror -O2 \
-       -I/src/include -I/src/core/t_cscan -I/src/core/t_json \
-       /src/core/t_cscan/cli/cscan_main.c \
+       -I/src/include -I/src/core/t_cscan -I/src/core/t_json -I/src/core/t_rtmath \
+       -I/src/core/t_sha256 -I/src/core/t_diff -I/src/core/t_lock \
+       /src/tools/tartarus-core/main.c \
        /src/core/t_cscan/t_cscan_lex.c \
        /src/core/t_cscan/t_cscan_classify.c \
        /src/core/t_json/t_json.c \
+       /src/core/t_sha256/t_sha256.c \
+       /src/core/t_diff/t_diff.c \
+       /src/core/t_lock/t_lock.c \
+       /src/core/t_rtmath/t_rtmath.c \
        /src/include/tartarus_runtime.c \
-       -o /out/tartarus-cscan
+       -o /out/tartarus-core \
+    && printf '#!/bin/sh\nif [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n  exec /usr/local/bin/tartarus-core --help\nfi\nexec /usr/local/bin/tartarus-core cscan "$@"\n' > /out/tartarus-cscan \
+    && chmod +x /out/tartarus-cscan
 
 FROM golang:1.24-bookworm AS go-builder
-ARG TARTARUS_VERSION=v0.2.0
+ARG TARTARUS_VERSION=v0.3.0
 WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/
@@ -146,12 +159,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=lint-builder /out/tartarus-lint /usr/local/bin/tartarus-lint
+COPY --from=lint-builder /out/tartarus-core /usr/local/bin/tartarus-core
 COPY --from=lint-builder /out/tartarus-cscan /usr/local/bin/tartarus-cscan
 COPY --from=go-builder /out/tartarus-runner /usr/local/bin/tartarus-runner
 COPY --from=watcom-extractor /out/watcom /opt/watcom
 COPY --from=freedos-extractor /out/freedos-boot.img /opt/tartarus/dos/freedos-boot.img
 COPY --from=xwin-extractor /out/xwin /usr/local/bin/xwin
 COPY include/ /opt/tartarus/include/
+COPY core/t_rtmath/t_rtmath.c /opt/tartarus/include/t_rtmath.c
+COPY core/t_rtmath/t_rtmath.h /opt/tartarus/include/t_rtmath.h
 COPY arch/ /opt/tartarus/arch/
 COPY docker/clang-tidy.yaml /opt/tartarus/clang-tidy.yaml
 
@@ -163,7 +179,10 @@ RUN ldconfig \
     && mkdir -p /opt/tartarus/sparc32-sysroot \
     && ln -sf /usr/sparc64-linux-gnu/lib32 /opt/tartarus/sparc32-sysroot/lib \
     && tartarus-lint --help >/dev/null \
+    && tartarus-core --help >/dev/null \
     && tartarus-cscan --help >/dev/null \
+    && llvm-profdata-20 --version >/dev/null || true \
+    && llvm-cov-20 --version >/dev/null \
     && wcc -\? >/dev/null || true \
     && wcc386 -\? >/dev/null || true \
     && sparc64-linux-gnu-gcc --version >/dev/null \
@@ -174,8 +193,8 @@ RUN ldconfig \
     && cbmc --version >/dev/null \
     && xwin --version >/dev/null \
     && useradd -m -u 1000 -s /bin/bash tartarus \
-    && mkdir -p /workspace/src \
-    && chown -R tartarus:tartarus /workspace
+    && mkdir -p /workspace/src /deps \
+    && chown -R tartarus:tartarus /workspace /deps
 
 USER tartarus
 WORKDIR /workspace/src

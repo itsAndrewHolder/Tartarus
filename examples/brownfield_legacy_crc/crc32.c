@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "crc32.h"
 
 static t_u32 crc_step_byte(t_u32 crc, t_u8 byte)

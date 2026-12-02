@@ -1,8 +1,13 @@
 package gates
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
@@ -15,6 +20,19 @@ type TraceResult struct {
 	Ran       bool
 	ExitCode  int
 	DiffLines []string
+}
+
+type coreDiffReport struct {
+	Match         bool   `json:"match"`
+	Status        int    `json:"status"`
+	Kind          string `json:"kind"`
+	RefExit       int    `json:"ref_exit"`
+	CandExit      int    `json:"cand_exit"`
+	RefEvents     uint32 `json:"ref_events"`
+	CandEvents    uint32 `json:"cand_events"`
+	MismatchIndex uint32 `json:"mismatch_index"`
+	RefEvent      string `json:"ref_event"`
+	CandEvent     string `json:"cand_event"`
 }
 
 // ExtractDiffLines returns normalized T_DIFF:<tag>=<val> lines from stdout/serial output.
@@ -30,6 +48,61 @@ func ExtractDiffLines(output string) []string {
 		}
 	}
 	return out
+}
+
+func compareTracesWithCore(ref, cand TraceResult) (*diag.Diagnostic, bool) {
+	tmpDir, err := os.MkdirTemp("", "tartarus-diff-*")
+	if err != nil {
+		return nil, false
+	}
+	defer os.RemoveAll(tmpDir)
+
+	refPath := filepath.Join(tmpDir, "ref.txt")
+	candPath := filepath.Join(tmpDir, "cand.txt")
+	if err := os.WriteFile(refPath, []byte(strings.Join(ref.DiffLines, "\n")), 0644); err != nil {
+		return nil, false
+	}
+	if err := os.WriteFile(candPath, []byte(strings.Join(cand.DiffLines, "\n")), 0644); err != nil {
+		return nil, false
+	}
+
+	res := runCmd(context.Background(), 10*time.Second, nil, tmpDir, coreBinPath(),
+		"diff", fmt.Sprintf("%d", ref.ExitCode), refPath, fmt.Sprintf("%d", cand.ExitCode), candPath)
+	raw := strings.TrimSpace(res.Stdout)
+	if raw == "" {
+		return nil, false
+	}
+	var parsed coreDiffReport
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil, false
+	}
+	if parsed.Match && res.ExitCode == 0 {
+		return nil, true
+	}
+
+	var msg, hint string
+	switch parsed.Kind {
+	case "exit_code":
+		msg = fmt.Sprintf("Cross-architecture exit code divergence between %s (%d) and %s (%d).",
+			ref.Arch, ref.ExitCode, cand.Arch, cand.ExitCode)
+		hint = "Inspect integer width, signedness, overflow, or endianness assumptions."
+	case "count":
+		msg = fmt.Sprintf("Cross-architecture T_DIFF event count divergence between %s (%d) and %s (%d).",
+			ref.Arch, parsed.RefEvents, cand.Arch, parsed.CandEvents)
+		hint = "Ensure deterministic control flow emits identical T_DIFF events on every architecture."
+	default:
+		msg = fmt.Sprintf("Cross-architecture T_DIFF trace divergence at event #%d between %s (%q) and %s (%q).",
+			parsed.MismatchIndex, ref.Arch, parsed.RefEvent, cand.Arch, parsed.CandEvent)
+		hint = "Eliminate host-endian, word-size, or alignment-dependent behavior across DOS, SPARC, and Linux."
+	}
+	return &diag.Diagnostic{
+		Gate:     "L4-diff-exec",
+		Tool:     "tartarus-core",
+		RuleID:   "T-L4-DIFF-DIVERGENCE",
+		Severity: "error",
+		Message:  msg,
+		Hint:     hint,
+	}, true
 }
 
 // RunDiffExec compares deterministic outputs and exit codes across DOS, SPARC, and Linux.
@@ -59,6 +132,7 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 		}
 	}
 
+	useCore := hasCoreBin()
 	var diags []diag.Diagnostic
 	compared := 0
 	for _, tr := range traces {
@@ -66,6 +140,14 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 			continue
 		}
 		compared++
+		if useCore {
+			if d, ok := compareTracesWithCore(*ref, tr); ok {
+				if d != nil {
+					diags = append(diags, *d)
+				}
+				continue
+			}
+		}
 		if tr.ExitCode != ref.ExitCode {
 			diags = append(diags, diag.Diagnostic{
 				Gate:     "L4-diff-exec",

@@ -210,13 +210,13 @@ func TestProvenanceFieldsAndV010Compat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// v0.1.0 manifest (without tartarus_version) still locks & verifies with RulebookRev=2.
+	// v0.1.0 manifest (without tartarus_version) still locks & verifies with RulebookRev=3.
 	lf, err := ComputeLock(dir, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if CurrentRulebookRev != 2 || lf.RulebookRev != CurrentRulebookRev {
-		t.Fatalf("expected RulebookRev=2, got %d", lf.RulebookRev)
+	if CurrentRulebookRev != 3 || lf.RulebookRev != CurrentRulebookRev {
+		t.Fatalf("expected RulebookRev=3, got %d", lf.RulebookRev)
 	}
 	if err := WriteLock(dir, lf); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestProvenanceFieldsAndV010Compat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lf2.TartarusVersion != "0.2.0" || lf2.RulebookRev != 2 {
+	if lf2.TartarusVersion != "0.2.0" || lf2.RulebookRev != 3 {
 		t.Fatalf("unexpected lock provenance: %+v", lf2)
 	}
 }

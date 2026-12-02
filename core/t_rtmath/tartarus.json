@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "t_rtmath",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure C89 modular 32-bit wrapping arithmetic and bit-rotation runtime primitives.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_rtmath.h",
+  "sources": [
+    "t_rtmath.c"
+  ],
+  "tests": [
+    "test_t_rtmath.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_rtmath.c"
+  ],
+  "cbmc_unwind": 40,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}
