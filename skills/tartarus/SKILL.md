@@ -1,11 +1,11 @@
 ---
 name: tartarus
-description: Enforce strict C89 verification with the Tartarus harness before accepting C code. Covers Layer 0 contract creation and locking, strict C89/MISRA/JPL/JSF-AV/Zig coding discipline, batched Layer 1 static analysis, Layer 2 DOS (16/32-bit Open Watcom + FreeDOS), Layer 3 32-bit SPARC (LEON3 / glibc), Layer 4 Linux sanitizers/musl/Windows LLP64/Diff-Exec, Layer 5 CBMC formal verification, brownfield triage/oracle/ratchet adoption, and retry circuit-breakers.
+description: Enforce strict C89 verification with the Tartarus harness before accepting C code. Covers Layer 0 contract creation and locking, strict C89/MISRA C:2025/JPL/JSF-AV/Zig coding discipline, batched Layer 1 static analysis, Layer 2 DOS (16/32-bit Open Watcom + FreeDOS), Layer 3 32-bit SPARC (LEON3 / glibc), Layer 4 Linux sanitizers/musl/Windows LLP64/Diff-Exec, Layer 5 CBMC formal verification, brownfield triage/oracle/ratchet adoption, and retry circuit-breakers.
 ---
 
 # Tartarus C89 Verification Playbook
 
-Use **Tartarus** (`tartarus`) whenever writing, extracting, migrating, or verifying C89 slices so bugs are caught mechanically across static AST rules, MISRA/JPL/JSF-AV checks, strict C89 compilers, hostile architectures, runtime sanitizers, and CBMC formal proofs.
+Use **Tartarus** (`tartarus`) whenever writing, extracting, migrating, or verifying C89 slices so bugs are caught mechanically across static AST rules, MISRA C:2025/JPL/JSF-AV checks, strict C89 compilers, hostile architectures, runtime sanitizers, and CBMC formal proofs.
 
 ## 0. Sandbox Sanity Check & Host Safety
 
@@ -70,6 +70,7 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 3. Tartarus C89 Coding Rules (Avoid Common Pitfalls)
 
+- **Authoritative Compliance Target (`MISRA C:2025`):** Tartarus enforces **MISRA C:2025** (including Rules `8.18`, `8.19`, `11.11`, `19.3`, `11.4` Required, and `15.5` disapplied—expressed in original clean-room engineering terms with zero copyrighted MISRA prose). Open-source Cppcheck's `misra-c2012-*` IDs are only a partial legacy static baseline—never infer or write "MISRA C:2012" as Tartarus's target standard.
 - **Provenance, Contract Quality & Code Hygiene (Mandatory in v0.3.0 / `rulebook_rev: 3`):**
   - Line 1 of every non-quarantine `.h` and `.c` file MUST be `/* @tartarus-file version=0.3.0 schema=1 env=<env> mem=<mem> */` (`T-L1-PROVENANCE-STAMP`).
   - Keep every line `<= 100` columns (`T-L1-LINE-LEN`).
