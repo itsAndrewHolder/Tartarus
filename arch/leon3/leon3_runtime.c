@@ -150,6 +150,8 @@ void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;
     size_t i;
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    T_ASSERT((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -256,6 +258,8 @@ int memcmp(const void *a, const void *b, size_t n)
     /* SAFETY: see above. */
     const unsigned char *pb = (const unsigned char *)b;
     size_t i;
+    /* Both buffers must exist unless there is nothing to compare. */
+    T_ASSERT(((pa != NULL) && (pb != NULL)) || (n == 0U));
     for (i = 0U; i < n; ++i) {
         if (pa[i] != pb[i]) {
             return (pa[i] < pb[i]) ? -1 : 1;

@@ -5,9 +5,9 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2 merged 4341cb8; publish/GHCR/tag open) |
+| Milestone | M1: Agent interface (in progress, branch `m1`); M0 closed 2026-12-04 (tag `v0.4.0-m0` at ea79b19) |
 | **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
-| **Next** | **RT-1: Runtime precondition asserts (grill-me Q1)**, then CP 1.3 |
+| **Next** | **CP 1.3: Feed repeated fingerprints into the circuit breaker** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m1` (local, from `m0`; Andrew pushes once at the end of M1). `m0` stays open only for M0-close fixes, merged into `m1` after each fix |
 | Last tag | `v0.3.0` |
@@ -32,6 +32,7 @@
 | 2026-12-04 | 0.13 | `com1_putc`/`uart_putc` iterative via `com1_raw`/`uart_raw` (same byte order); `scripts/lint-runtimes.sh` + `make lint-runtimes` (in `check-all` and nightly) lint the 3 runtimes with the image's `tartarus-lint`, conio.h stub, findings limited to the linted file; stamps, SAFETY comments and private extern headers fixed; 15 findings recorded in `docs/runtime-findings.md` (5 PURE-GLOBALS → 13.20, 10 ASSERT-DENSITY → 3.5) plus 21.6/21.8 (cppcheck-only) → 2.12/3.5; fixture `runtime_recursion` fails with `T-L1-NO-RECURSION`; image rebuilt; fixture 29, positive examples (ringbuf), doctor, go test pass. |
 | 2026-12-04 | 1.1 | Diagnostic v2 (`fingerprint`, `related[]`, `fixes[]`, reserved `fault_class`/`provenance`) and `report_schema: 2` on every `--json` (check/amend/ratchet/cleanup/export via `Report.Stamp()`, runner, triage, image report); `schemas/report.v2.json` + stdlib validator (`internal/diag/schema.go`); `TestSchemaEveryRule`, `TestFingerprintStable`, `TestFingerprintIgnoresLine`, `TestSchemaRejectsBadReports`; `TestReportSchemaE2E` validates all 30 fixtures 01-30 (table + 01, 02, 25 ratchet, 26 triage), fixture 65 and doctor (32 subtests); the image report gets fingerprints too. Drafted by subagents (Flash), reviewed by a Flash pass, fixes applied. |
 | 2026-12-04 | 1.2 | `--max-diagnostics` (default 50, 0 = unlimited) on check/triage/ratchet/doctor via one `addBudgetFlag` + `outputReport`; `Report.ApplyBudget` groups by fingerprint (`occurrences`, up to 3 `related` locations), orders severity then gate (stable), keeps N groups; `summary{by_rule,by_gate,total,shown,truncated}` always pre-budget; status and exit codes unchanged; human `+N similar` / `... M more findings not shown`; schema: `occurrences` required, `summary` added; unit `TestBudget*` (7) + `TestBudgetE2E` (fixture 27, budgets 1 and 0); fixture/ratchet/triage/breaker e2e pass at the default budget. Drafted and reviewed by Flash subagents. |
+| 2026-12-04 | RT-1 | Grill-me Q1: `T_ASSERT((ptr != NULL) || (len == 0U))` in `t_secure_zero` (Linux, DOS, LEON3 runtimes and both export copies in `internal/export`) and a both-pointers precondition in LEON3 `memcmp`; four `docs/runtime-findings.md` rows deleted, DOS `main` re-pinned 236→238; `make lint-runtimes` 11 recorded findings (was 15); `go test ./...` and `make dogfood` pass. Subagent (Flash) checked callers: none pass NULL with a length; CBMC proves the Linux copy on `t_sha256`. |
 
 ## Deferred to the milestone CI gate
 
@@ -42,9 +43,9 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.4 | `nightly` workflow runs once (PR trigger on `nightly.yml`, then one `workflow_dispatch` after merge) and concludes `success` | open |
 | 0.4 | The nightly run's "Orphan check (always)" step reports `removed 0 ` | open |
 | 0.5 | Nightly "Image report" step passes on the CI-built image (see the size-drift note) | open |
-| 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | open |
-| 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | open |
-| 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | open |
+| 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | done (run 47379374695) |
+| 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | done (PR #3) |
+| 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | done |
 | 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | runner part done: PR #2 `ci` run 47369616445 success at 45bafaf; first real install open (after the v0.4.0 tag) |
 | 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
@@ -57,20 +58,20 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 | :- | :- | :- |
 | PR #2 `nightly` green | CI | done: ci run 47375798697 and nightly run 47375798653 green at bf2811a (after the 586591e timeout fix) |
 | Merge PR #2 | agent | done 2026-12-04: merge commit 4341cb8 on `main` |
-| `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | after merge |
-| Make the GHCR `tartarus` package public | Andrew | open |
+| `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | done: run 47379374695; digest `sha256:2d6284…` pinned by PR #3 (merged ea79b19) |
+| Make the GHCR `tartarus` package public | Andrew | done; anonymous `docker-bounded.sh pull` of the digest and its SBOM verified |
 | Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | done 2026-12-04 (grill-me: `docs/v0.4.0/runtime_findings_grill_me_questions_decisions.md`); tag may proceed with findings open |
-| Tag `v0.4.0-m0` | Andrew's go-ahead | after the items above |
-| EverOS M0 milestone note | agent | after the tag |
+| Tag `v0.4.0-m0` | Andrew's go-ahead | done 2026-12-04: annotated tag on ea79b19 (release.yml stops by design: tag != v$(VERSION)) |
+| EverOS M0 milestone note | agent | done 2026-12-04 |
 
-## M0 milestone close (2026-12-04, in progress)
+## M0 milestone close (2026-12-04, closed)
 
 - PR #2 (`m0` → `main`) opened at 45bafaf: https://github.com/itsAndrewHolder/Tartarus/pull/2. `ci` success (run 47369616445); `nightly` (run 47369616649) was still running at the local close.
 - Local full verification, all bounded, 0 orphans: `go test ./...`, `make lint-go`, `make image-report`, `make doctor dogfood test-e2e lint-runtimes`, `go test ./internal/ledger/... ./internal/version/...`, `sh scripts/test-install.sh`, and the `doctor --image-report --json` cap/ratchet check all pass.
 - Image ratchet: `tartarus:dev` at 45bafaf was 13,865 bytes over `release_bytes` (code growth from 0.10-0.13). Recorded as a measured addition in `docker/image-budget.json` (milestone-close commit). The PR #2 nightly built 45bafaf without it, so its "Image report" step is expected to fail until that commit is pushed.
 - Walkthrough evidence: fresh clone of `m0` builds (`tartarus v0.3.0`, internal tests pass); `test-install.sh` installs a fake release and rejects a tampered one; `doctor --image-report` passes; the ledger test fails on an injected `apt:cowsay` (Dockerfile line 89); fixture 65 fails before and passes after the CP 0.10 fix (done log).
-- Exit conditions not yet met: green nightly on PR #2; merge; `publish-image` dispatch, digest commit, GHCR package public (Andrew); first real `install.sh` run after the release tag; Andrew's review of the CP 0.13 deviations (15 recorded runtime findings beyond 21.6/21.8); tag `v0.4.0-m0` (Andrew's go-ahead, D1).
-- Remaining order: Andrew pushes `m0` → nightly re-runs → if green, merge PR #2 (`git-app.sh merge 2`) → publish dispatch (Andrew) → digest PR → tag go-ahead → EverOS milestone note → Next = CP 1.1.
+- Exit conditions: all met 2026-12-04 (nightly green on PR #2, merged; publish run 47379374695; digest pinned via PR #3; GHCR public; deviation review; tag `v0.4.0-m0`). The first real `install.sh` run still waits for the v0.4.0 release tag, as planned.
+- Remaining order: none; M0 is closed.
 
 ## Post-v0.4.0 direction (Andrew, 2026-12-04)
 
@@ -93,7 +94,6 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 - CP 1.1: the card's Verify runs `check testdata/negative/03_recursion` straight from the repo, which reports `T-L0-CONTRACT-DRIFT` (fixtures ship without locks; the e2e suite writes them). Verified instead through `TestNegativeFixturesE2E/03_recursion` (rule) and `TestReportSchemaE2E/03_recursion` (schema 2, 16-hex fingerprint enforced by the schema pattern). Same class as the CP 0.13 ringbuf note: card Verify lines that check fixtures need a lock step. Empty `gates`/`diagnostics` now marshal as `[]`, not `null` (the schema requires arrays); the host stamps triage reports because an older image's runner does not.
 - For CP 1.2 (from the CP 1.1 review): `SortAndDedupe` still dedupes on `gate|file|line|column|rule_id|message` with an unstable `sort.Slice`, so two findings that differ only in `hint`/`fixes`/`related` collapse arbitrarily. Fingerprint grouping in 1.2 should define which one survives (or merge them) and use a stable sort. The stdlib schema validator lives in `internal/diag/schema.go` (not a `_test.go`) so `internal/e2e` can reuse it.
 - CP 1.2 notes: grouping runs in `ApplyBudget` at print time, not in `SortAndDedupe`, so ratchet, retry and circuit-breaker accounting always see the full list (the card said `SortAndDedupe`; this keeps the Do-not "status follows the full set" safe). `--max-diagnostics` is accepted by `triage` for a uniform CLI but is a no-op there (`TriageReport` has no diagnostics), and `doctor --image-report` prints its few diagnostics unbudgeted. Card Verify's direct `check testdata/negative/27_line_length` needs a lock, so it runs as `TestBudgetE2E` (locks the fixture like the suite does).
-- RT-1 (side step, grill-me Q1, before CP 1.3): add `T_ASSERT((ptr != NULL) || (len == 0U))`-style preconditions to `t_secure_zero` in `include/tartarus_runtime.c`, `arch/dos/tartarus_dos_runtime.c`, `arch/leon3/leon3_runtime.c`, and to LEON3 `memcmp` (both pointers). Behavior change: NULL with nonzero length traps. Delete the four RT-1 rows from `docs/runtime-findings.md` and update moved line numbers. Verify: `make lint-runtimes`, `go test ./...`, `make dogfood` (DOS/LEON3 lanes), 0 orphans.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.
