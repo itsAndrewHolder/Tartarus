@@ -34,12 +34,14 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
 	if err != nil {
-		return []diag.GateResult{{
+		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
-		}}, []diag.Diagnostic{{
+		}}
+		ds := []diag.Diagnostic{{
 			Gate: "L4-setup", Tool: "tartarus-runner", RuleID: "T-L4-SETUP",
 			Severity: "error", Message: err.Error(),
-		}}, nil
+		}}
+		return res, ds, nil
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -460,12 +462,14 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
 	if err != nil {
-		return []diag.GateResult{{
+		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
-		}}, []diag.Diagnostic{{
+		}}
+		ds := []diag.Diagnostic{{
 			Gate: "L4-setup", Tool: "tartarus-runner", RuleID: "T-L4-SETUP",
 			Severity: "error", Message: err.Error(),
-		}}, nil
+		}}
+		return res, ds, nil
 	}
 	defer os.RemoveAll(tmpDir)
 

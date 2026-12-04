@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.3: Add the CI pull-request job** |
+| **Next** | **CP 0.4: Add the nightly image CI job** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Last tag | `v0.3.0` |
 
@@ -18,6 +18,7 @@
 | 2026-12-04 | 0.0 | Plan pack installed at `docs/v0.4.0/` (19 checkpoint files); repo copy is canonical. |
 | 2026-12-04 | 0.1 | `VERSION` is the single version source; `internal/version` (generated `Number`/`Tag`) replaces 32 Go literals, Makefile and Dockerfile read it; literal test guards regressions. |
 | 2026-12-04 | 0.2 | All 6 `FROM`s pinned by digest; 5 downloads `sha256sum -c` checked (tamper test fails as intended); `scripts/docker-bounded.sh` (cgroup-capped buildx builder 6 GiB/2 CPU, timeouts, orphan trap) drives `make image`; doctor green. |
+| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. Merge of PR #1 is Andrew's (workflow file). |
 
 ## Notes for later
 
@@ -30,3 +31,6 @@
 - CP 0.2 choices: checksums are global `ARG`s at the top of `docker/Dockerfile`, redeclared per stage; the LLVM key is now saved, checked, then `gpg --dearmor`ed (was piped straight from `wget`). Builds run in the buildx builder `tartarus-bounded` (docker-container driver, memory=6g, cpu-quota 200000/100000, verified on the container) and `--load` the result; `make image` now depends on `build` so the cleanup trap has a binary; `make build-docker` also uses the helper. BuildKit warns `SecretsUsedInArgOrEnv` for `LLVM_KEY_SHA256` (name contains KEY; the value is a public checksum): harmless, name kept per the card.
 - CP 0.2 card fix: the `systemd-run --user --scope` fallback bounds only the docker CLI client, not dockerd or the build containers; the card now says so and the helper warns when it falls back.
 - Card audit of CP 0.3-0.13 (subagent, spot-checked), fixed in `M0.md`: CP 0.3 `gh run list --workflow ci.yml` cannot resolve a workflow that is only on a PR branch (now `--branch`); CP 0.6 Verify calls `docker-bounded.sh` before `./bin/tartarus` exists (now `make build` first); CP 0.7 Verify `doctor --json | head -c 400` dies of SIGPIPE under pipefail (now via a file), and its `make image` check would fail on 33 hint strings in `internal/diag/rules.go` that the card never touched (now in Do 4 and Files); CP 0.11 Verify required the `66_unchecked_write` subtest even when Do 3's documented second path is taken (now conditional).
+- CP 0.3: `ci.yml` installs LLVM 20 from apt.llvm.org `noble` with the Dockerfile's key checksum and builds `tartarus-lint` with the Dockerfile's exact CMake line (build dir in `$RUNNER_TEMP`); registry/schema tests are `./internal/diag/...`, `./internal/contract/...`, `./internal/export/...`. actionlint is not installed and running it as a container was refused by the harness, so validation used the card's YAML-parse fallback.
+- CP 0.3 card fix: Verify built `tools/tartarus-lint` on the host, which has no LLVM 20 (Arch host); it now builds the Dockerfile's `lint-builder` stage through `docker-bounded.sh`.
+- CP 0.3 first CI run failed at `make lint-go`: gofmt 1.24 (CI, from `go.mod`) and gofmt 1.27 (local host) format a multi-line composite literal inside a `return` list differently (`internal/gates/layer4.go`, two sites). Restructured to build the values first, which both versions format identically; checked with the pinned `golang:1.24` image through `docker-bounded.sh`. Lesson: run `make lint-go` under the `go.mod` Go version before pushing. CI warnings left for later (need a workflow push): Node 20 deprecation for `actions/checkout@v4`/`setup-go@v5`; setup-go cache warns because the repo has no `go.sum`.
