@@ -6,7 +6,7 @@ VERSION_TAG := v$(VERSION_NUM)
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor lint-go test-unit test-e2e dogfood check-all install-skill clean
+.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all install-skill clean
 
 all: build image
 
@@ -22,6 +22,10 @@ build:
 build-docker:
 	mkdir -p bin
 	scripts/docker-bounded.sh build --build-arg TARTARUS_VERSION=$(VERSION_TAG) --target cli-export --output ./bin -f docker/Dockerfile .
+
+# Regenerate embedded inputs (docker/image.digest -> internal/docker/image.digest, VERSION).
+generate:
+	go generate ./internal/docker ./internal/version
 
 doctor: build
 	./bin/tartarus doctor --image $(IMAGE)

@@ -141,11 +141,24 @@ func outputReport(rep diag.Report, asJSON bool) int {
 	return 1
 }
 
+// envDefaultImage is the --image default: TARTARUS_IMAGE, then the pinned
+// GHCR digest, then tartarus:dev while unpublished (docker.DefaultImage).
 func envDefaultImage() string {
-	if v := os.Getenv("TARTARUS_IMAGE"); v != "" {
-		return v
-	}
-	return docker.DefaultImage
+	return docker.DefaultImage()
+}
+
+// imagePullFailure renders a command's failure report when the sandbox image
+// is missing and cannot be pulled (T-IMAGE-PULL).
+func imagePullFailure(phase, slice string, err error, asJSON bool) int {
+	return outputReport(diag.Report{
+		Status: diag.StatusFail,
+		Phase:  phase,
+		Slice:  slice,
+		Gates:  []diag.GateResult{{Name: "image", Status: diag.StatusFail, Summary: err.Error()}},
+		Diagnostics: []diag.Diagnostic{{
+			Gate: "image", Tool: "docker", RuleID: "T-IMAGE-PULL", Severity: "error", Message: err.Error(),
+		}},
+	}, asJSON)
 }
 
 func cmdDoctor(args []string) int {
@@ -166,6 +179,9 @@ func cmdDoctor(args []string) int {
 
 	if *imageReport {
 		return runImageReport(ctx, *image, *budgetFile, *asJSON)
+	}
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseDoctor, "", err, *asJSON)
 	}
 
 	rep, err := docker.RunInSandbox(ctx, *image, "", "doctor")
@@ -392,6 +408,9 @@ func cmdSetupMSVC(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure("setup-msvc", "", err, false)
+	}
 
 	fmt.Printf("Downloading Windows SDK + UCRT into %s via xwin (MS EULA accepted by user)...\n", targetDir)
 	logOut, err := docker.RunSetupMSVC(ctx, *image, targetDir)
@@ -523,6 +542,9 @@ func cmdCheck(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(*phase, m.Name, err, *asJSON)
+	}
 
 	if *phase == diag.PhaseContract {
 		runnerArgs := append([]string{"contract"}, depFlags...)
@@ -814,6 +836,9 @@ func cmdAmend(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseContract, m.Name, err, *asJSON)
+	}
 
 	runnerArgs := append([]string{"amend"}, depFlags...)
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
@@ -881,6 +906,9 @@ func cmdTriage(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseTriage, "", err, *asJSON)
+	}
 
 	raw, err := docker.RunInSandboxRaw(ctx, *image, dir, "triage", "--root=/workspace/src")
 	var tr gates.TriageReport
@@ -1028,6 +1056,9 @@ func cmdRatchet(args []string) int {
 
 		ctx, stop := signalContext()
 		defer stop()
+		if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+			return imagePullFailure(diag.PhaseRatchet, m.Name, err, *asJSON)
+		}
 
 		rep, err := docker.RunInSandbox(ctx, *image, dir, "verify")
 		if err != nil {

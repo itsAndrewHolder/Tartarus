@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	DefaultImage            = "tartarus:dev"
 	EphemeralLabel          = "tartarus.ephemeral=true"
 	DefaultSandboxTimeout   = 180 * time.Second
 	DefaultSandboxCPUs      = "2"
@@ -62,7 +61,7 @@ func CleanupOrphanedContainers(ctx context.Context) (int, error) {
 	psCmd.Stdout = &stdout
 	psCmd.Stderr = &stderr
 	if err := psCmd.Run(); err != nil {
-		return 0, formatDockerError(DefaultImage, err, stderr.String())
+		return 0, formatDockerError(DefaultImage(), err, stderr.String())
 	}
 	raw := strings.TrimSpace(stdout.String())
 	if raw == "" {
@@ -114,7 +113,7 @@ func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...
 
 func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]string, error) {
 	if image == "" {
-		image = DefaultImage
+		image = DefaultImage()
 	}
 
 	args := []string{
@@ -164,7 +163,7 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 // with optional read-only dependency slice mounts under /deps/<name>.
 func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]byte, error) {
 	if image == "" {
-		image = DefaultImage
+		image = DefaultImage()
 	}
 	cname := makeContainerName("tartarus-run")
 	args, err := buildSandboxArgs(cname, image, hostPath, deps, runnerArgs...)
@@ -218,12 +217,12 @@ func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps [
 func formatDockerError(image string, runErr error, stderr string) error {
 	trimmed := strings.TrimSpace(stderr)
 	if errors.Is(runErr, exec.ErrNotFound) {
-		return fmt.Errorf("docker CLI not found in PATH (%v). Install Docker and run 'make image'", runErr)
+		return fmt.Errorf("docker CLI not found in PATH (%v). Install Docker; for a local build run 'TARTARUS_IMAGE=tartarus:dev make image'", runErr)
 	}
 	lower := strings.ToLower(trimmed)
 	switch {
 	case strings.Contains(lower, "unable to find image") || strings.Contains(lower, "no such image"):
-		return fmt.Errorf("docker image %q not found locally: run 'make image' or pass --image <tag> (%s)", image, trimmed)
+		return fmt.Errorf("docker image %q not found locally: re-run without --image to pull the pinned image, pass --image <ref>, or build locally with 'TARTARUS_IMAGE=tartarus:dev make image' (%s)", image, trimmed)
 	case strings.Contains(lower, "cannot connect to the docker daemon") || strings.Contains(lower, "is the docker daemon running"):
 		return fmt.Errorf("docker daemon is not reachable: start your Docker daemon (e.g. Docker Desktop or systemctl start docker) (%s)", trimmed)
 	case strings.Contains(lower, "permission denied"):
@@ -260,7 +259,7 @@ func RunInSandboxWithDeps(ctx context.Context, image, sliceDir string, deps []De
 // after the user explicitly accepts the Microsoft EULA.
 func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error) {
 	if image == "" {
-		image = DefaultImage
+		image = DefaultImage()
 	}
 	if err := os.MkdirAll(hostOutDir, 0755); err != nil {
 		return "", fmt.Errorf("mkdir %s: %w", hostOutDir, err)
