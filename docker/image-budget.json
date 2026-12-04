@@ -1,4 +1,5 @@
 {
+  "_note": "Image size budget (CP 0.5, Q12). Every component counted here is listed in docs/foreign-deps.json (CP 0.9); a new component needs a ledger entry and a measured addition.",
   "cap_bytes": 4500000000,
   "release_bytes": 3519517397,
   "additions": [],

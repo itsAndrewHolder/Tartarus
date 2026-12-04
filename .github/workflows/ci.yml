@@ -81,3 +81,4 @@ jobs:
           go test -v ./internal/diag/...      # rule registry (rules_test.go)
           go test -v ./internal/contract/...  # tartarus.json schema_version validation
           go test -v ./internal/export/...    # manifest schema consumption
+          go test -v ./internal/ledger/...    # foreign-dependency ledger (CP 0.9, Q26)
