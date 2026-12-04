@@ -324,6 +324,46 @@ var negativeFixtures = []struct {
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
+	// 60_fingerprint_repeat (CP 1.3): the same defect verified three times
+	// unchanged. Run 2 marks the surviving findings repeat_of_attempt: 1;
+	// run 3 trips the breaker (max_retries 2), whose message names them.
+	t.Run("60_fingerprint_repeat", func(t *testing.T) {
+		workDir := lockFixture(t, root, "60_fingerprint_repeat")
+		verify := func() diag.Report {
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code == 0 {
+				t.Fatalf("expected verify to fail:\n%s", raw)
+			}
+			return rep
+		}
+		first := verify()
+		for _, d := range first.Diagnostics {
+			if d.RepeatOfAttempt != 0 {
+				t.Fatalf("run 1 must not mark repeats: %+v", d)
+			}
+		}
+		second := verify()
+		var repeatedFP string
+		for _, d := range second.Diagnostics {
+			if d.RepeatOfAttempt == 1 {
+				repeatedFP = d.Fingerprint
+				break
+			}
+		}
+		if repeatedFP == "" {
+			t.Fatalf("run 2: no diagnostic with repeat_of_attempt 1: %+v", second.Diagnostics)
+		}
+		third := verify()
+		assertHasDiag(t, third, "L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER")
+		for _, d := range third.Diagnostics {
+			if d.RuleID == "T-L0-CIRCUIT-BREAKER" {
+				if !strings.Contains(d.Message, "repeated unchanged since attempt 1") || !strings.Contains(d.Message, repeatedFP) {
+					t.Fatalf("breaker message does not name the repeated findings: %q (want %s)", d.Message, repeatedFP)
+				}
+			}
+		}
+	})
+
 	// 01_vacuous_tests: contract red-phase check must fail
 	t.Run("01_vacuous_tests", func(t *testing.T) {
 		workDir := t.TempDir()

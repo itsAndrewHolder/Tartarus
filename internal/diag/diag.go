@@ -72,21 +72,24 @@ type Summary struct {
 // Occurrences is 1 for a finding that stands alone and N for a group of N
 // findings that share one fingerprint (D3).
 type Diagnostic struct {
-	Gate        string      `json:"gate"`
-	Tool        string      `json:"tool"`
-	RuleID      string      `json:"rule_id"`
-	Severity    string      `json:"severity"`
-	File        string      `json:"file,omitempty"`
-	Line        int         `json:"line,omitempty"`
-	Column      int         `json:"column,omitempty"`
-	Message     string      `json:"message"`
-	Hint        string      `json:"hint,omitempty"`
-	Fingerprint string      `json:"fingerprint"`
-	Occurrences int         `json:"occurrences"`
-	Related     []Location  `json:"related,omitempty"`
-	Fixes       []Fix       `json:"fixes,omitempty"`
-	FaultClass  string      `json:"fault_class,omitempty"`
-	Provenance  *Provenance `json:"provenance,omitempty"`
+	Gate        string `json:"gate"`
+	Tool        string `json:"tool"`
+	RuleID      string `json:"rule_id"`
+	Severity    string `json:"severity"`
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	Column      int    `json:"column,omitempty"`
+	Message     string `json:"message"`
+	Hint        string `json:"hint,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Occurrences int    `json:"occurrences"`
+	// RepeatOfAttempt (CP 1.3) is the earlier failed verify attempt in which
+	// this fingerprint already appeared; 0 (omitted) when it is new.
+	RepeatOfAttempt int         `json:"repeat_of_attempt,omitempty"`
+	Related         []Location  `json:"related,omitempty"`
+	Fixes           []Fix       `json:"fixes,omitempty"`
+	FaultClass      string      `json:"fault_class,omitempty"`
+	Provenance      *Provenance `json:"provenance,omitempty"`
 }
 
 // Location is a secondary place a diagnostic points at. Only Message is
@@ -238,6 +241,57 @@ func FingerprintAll(ds []Diagnostic) {
 			ds[i].Occurrences = 1
 		}
 	}
+}
+
+// MarkRepeats (CP 1.3) compares diagnostics with the fingerprint set of the
+// previous failed attempt. It returns the sorted, de-duplicated fingerprints of
+// ds and how many of them were already in last; when lastAttempt > 0 every
+// such diagnostic gets RepeatOfAttempt = lastAttempt.
+func MarkRepeats(ds []Diagnostic, last []string, lastAttempt int) ([]string, int) {
+	prev := make(map[string]struct{}, len(last))
+	for _, fp := range last {
+		if fp != "" {
+			prev[fp] = struct{}{}
+		}
+	}
+	seen := make(map[string]struct{}, len(ds))
+	repeated := 0
+	for i := range ds {
+		if ds[i].Fingerprint == "" {
+			ds[i].Fingerprint = computeFingerprint(ds[i])
+		}
+		fp := ds[i].Fingerprint
+		_, wasPrev := prev[fp]
+		if _, dup := seen[fp]; !dup {
+			seen[fp] = struct{}{}
+			if wasPrev {
+				repeated++
+			}
+		}
+		if wasPrev && lastAttempt > 0 {
+			ds[i].RepeatOfAttempt = lastAttempt
+		}
+	}
+	fps := make([]string, 0, len(seen))
+	for fp := range seen {
+		fps = append(fps, fp)
+	}
+	sort.Strings(fps)
+	return fps, repeated
+}
+
+// RuleIDs maps each fingerprint in ds to the rule id of its first diagnostic.
+func RuleIDs(ds []Diagnostic) map[string]string {
+	m := make(map[string]string, len(ds))
+	for i := range ds {
+		if ds[i].Fingerprint == "" {
+			ds[i].Fingerprint = computeFingerprint(ds[i])
+		}
+		if _, ok := m[ds[i].Fingerprint]; !ok {
+			m[ds[i].Fingerprint] = ds[i].RuleID
+		}
+	}
+	return m
 }
 
 // SortAndDedupe ensures deterministic ordering, enriches hints, stamps the
@@ -442,10 +496,14 @@ func (r *Report) FormatHuman() string {
 					loc = fmt.Sprintf("%s:%d", loc, d.Column)
 				}
 			}
+			msg := d.Message
+			if d.RepeatOfAttempt > 0 {
+				msg += fmt.Sprintf(" (repeat of attempt %d)", d.RepeatOfAttempt)
+			}
 			if loc != "" {
-				fmt.Fprintf(&b, "  [%s] %s (%s) %s: %s\n", d.Gate, d.RuleID, d.Severity, loc, d.Message)
+				fmt.Fprintf(&b, "  [%s] %s (%s) %s: %s\n", d.Gate, d.RuleID, d.Severity, loc, msg)
 			} else {
-				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, d.Message)
+				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, msg)
 			}
 			if d.Occurrences > 1 {
 				fmt.Fprintf(&b, "    +%d similar\n", d.Occurrences-1)

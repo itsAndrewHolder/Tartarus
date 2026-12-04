@@ -139,6 +139,28 @@ func addBudgetFlag(fs *flag.FlagSet) {
 		"Show at most N diagnostic groups (grouped by fingerprint); 0 = unlimited. Full counts stay in summary.")
 }
 
+// breakerMessage (CP 1.3) explains a tripped circuit breaker: when the last
+// failed attempts kept repeating the same findings it names up to three of
+// them, so an agent sees why it is stuck. The threshold itself is unchanged.
+func breakerMessage(st *contract.State, maxRetries int) string {
+	if len(st.LastFingerprints) == 0 || st.LastFailedAttempt == 0 {
+		return fmt.Sprintf("Retry budget exhausted (%d/%d failed verification attempts). Escalate to planner/human.", st.Attempts, maxRetries)
+	}
+	top := make([]string, 0, 3)
+	for _, fp := range st.LastFingerprints {
+		if len(top) == 3 {
+			break
+		}
+		if rule := st.LastFingerprintRules[fp]; rule != "" {
+			top = append(top, fmt.Sprintf("%s (%s)", fp, rule))
+		} else {
+			top = append(top, fp)
+		}
+	}
+	return fmt.Sprintf("Retry budget exhausted (%d/%d). %d of %d findings repeated unchanged since attempt %d: %s.",
+		st.Attempts, maxRetries, st.LastRepeated, len(st.LastFingerprints), st.RepeatSinceAttempt(), strings.Join(top, ", "))
+}
+
 func outputReport(rep diag.Report, asJSON bool) int {
 	rep.EnrichHints()
 	rep.Stamp()
@@ -599,6 +621,7 @@ func cmdCheck(args []string) int {
 				return outputReport(rep, *asJSON)
 			}
 			st.Attempts = 0
+			st.ClearRepeats()
 			_ = contract.SaveState(dir, st)
 		}
 		return outputReport(rep, *asJSON)
@@ -668,7 +691,7 @@ func cmdCheck(args []string) int {
 				Tool:     "tartarus",
 				RuleID:   "T-L0-CIRCUIT-BREAKER",
 				Severity: "error",
-				Message:  fmt.Sprintf("Retry budget exhausted (%d/%d failed verification attempts). Escalate to planner/human.", st.Attempts, m.MaxRetries),
+				Message:  breakerMessage(st, m.MaxRetries),
 				Hint:     "Stop blind implementation retries; review architecture or submit an explicit contract amendment.",
 			}},
 		}, *asJSON)
@@ -755,7 +778,21 @@ func cmdCheck(args []string) int {
 	if !*fast {
 		if rep.Status == diag.StatusPass {
 			st.Attempts = 0
+			st.ClearRepeats()
 		} else {
+			// CP 1.3: mark findings that survived unchanged from the previous
+			// failed attempt and remember this attempt's set for the breaker.
+			rep.Stamp()
+			fps, repeated := diag.MarkRepeats(rep.Diagnostics, st.LastFingerprints, st.LastFailedAttempt)
+			if repeated > 0 {
+				st.RepeatStreak++
+			} else {
+				st.RepeatStreak = 0
+			}
+			st.LastFingerprints = fps
+			st.LastRepeated = repeated
+			st.LastFailedAttempt = st.Attempts + 1
+			st.LastFingerprintRules = diag.RuleIDs(rep.Diagnostics)
 			st.Attempts++
 		}
 		_ = contract.SaveState(dir, st)
@@ -899,6 +936,7 @@ func cmdAmend(args []string) int {
 			NewDigest:  lf.LockDigest,
 		})
 		st.Attempts = 0
+		st.ClearRepeats()
 		_ = contract.SaveState(dir, st)
 	}
 

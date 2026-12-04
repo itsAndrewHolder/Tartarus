@@ -44,10 +44,59 @@ type Amendment struct {
 }
 
 // State tracks verification retries, contract amendments, and monotonic ratchet floor.
+//
+// CP 1.3 (agent thrash signal) adds the fingerprint history of the last failed
+// verify attempt so the circuit breaker can explain *which* findings keep
+// repeating. Every field is optional: an older .tartarus-state.json without them
+// loads unchanged (missing = empty slice / 0 / nil), and the state file is never
+// part of the contract lock (ComputeLock hashes only manifest, header, tests,
+// formal harnesses, legacy-oracle inputs and dep locks).
 type State struct {
 	Attempts     int         `json:"attempts"`
 	Amendments   []Amendment `json:"amendments"`
 	RatchetFloor *int        `json:"ratchet_floor,omitempty"`
+
+	// LastFingerprints is the sorted, de-duplicated fingerprint set of the most
+	// recent failed verify attempt.
+	LastFingerprints []string `json:"last_fingerprints,omitempty"`
+	// LastFailedAttempt is the attempt number the fingerprints above belong to,
+	// i.e. the attempt a surviving finding "repeated since".
+	LastFailedAttempt int `json:"last_failed_attempt,omitempty"`
+	// RepeatStreak counts consecutive failed attempts whose findings overlapped
+	// the previous attempt's set (0 = nothing repeated last time).
+	RepeatStreak int `json:"repeat_streak,omitempty"`
+	// LastRepeated is how many findings of LastFailedAttempt were unchanged
+	// since the attempt before it. Render-only: it lets the breaker message say
+	// "X of Y findings repeated" without re-running any gate.
+	LastRepeated int `json:"last_repeated,omitempty"`
+	// LastFingerprintRules maps each fingerprint of LastFailedAttempt to its
+	// rule id, so the breaker message can name the repeat as
+	// "<fingerprint> (<RULE_ID>)". Render-only, like LastRepeated.
+	LastFingerprintRules map[string]string `json:"last_fingerprint_rules,omitempty"`
+}
+
+// ClearRepeats forgets the recorded fingerprint history (CP 1.3). Called on a
+// clean verify pass and on a fresh contract lock: a clean slate ends the streak.
+func (s *State) ClearRepeats() {
+	s.LastFingerprints = nil
+	s.LastFailedAttempt = 0
+	s.RepeatStreak = 0
+	s.LastRepeated = 0
+	s.LastFingerprintRules = nil
+}
+
+// RepeatSinceAttempt is the 1-based attempt number since which the surviving
+// findings have not changed: the first attempt of the current repeat streak.
+// It returns 0 when no failed attempt has been recorded.
+func (s *State) RepeatSinceAttempt() int {
+	if s.LastFailedAttempt <= 0 {
+		return 0
+	}
+	since := s.LastFailedAttempt - s.RepeatStreak
+	if since < 1 {
+		since = 1
+	}
+	return since
 }
 
 // ComputeLock builds a Lockfile from the current manifest, header, and test files.
@@ -283,6 +332,8 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 }
 
 // LoadState loads .tartarus-state.json or initializes an empty State.
+// A file written by an older Tartarus (without the CP 1.3 fingerprint fields)
+// decodes into zero values, so old state files keep working.
 func LoadState(sliceDir string) (*State, error) {
 	path := filepath.Join(sliceDir, StateFilename)
 	data, err := os.ReadFile(path)

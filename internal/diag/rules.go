@@ -86,7 +86,7 @@ var ruleRegistry = map[string]RuleDoc{
 		ID: "T-L0-CIRCUIT-BREAKER", Layer: "L0",
 		Summary:   "Retry or amendment budget exhausted (abort_and_escalate).",
 		Rationale: "Stops infinite blind retry loops and forces architectural review.",
-		Hint:      "Stop retrying blindly; inspect all diagnostics, fix the root design flaw, or escalate to a human/planner.",
+		Hint:      "Stop retrying unchanged code: the message lists the findings that repeated since an earlier attempt. Fix their root cause, or escalate to a human/planner.",
 		Example:   "Default budgets: max_retries=10, max_amendments=3",
 	},
 	"T-L0-SANDBOX": {
