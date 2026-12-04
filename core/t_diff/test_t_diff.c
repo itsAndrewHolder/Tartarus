@@ -107,9 +107,50 @@ static void test_compare_and_errors(void)
     T_ASSERT(t_diff_count_events(NULL, (t_u32)1U, &res.ref_events) == (t_i32)T_DIFF_ERR_ARG);
 }
 
+/* CP 0.10: an argument error must still leave every result field defined. */
+static void test_arg_error_initializes_result(void)
+{
+    t_diff_trace_t tr_null;
+    t_diff_trace_t tr_ok;
+    t_diff_result_t res;
+    /* SAFETY: byte view of a local struct to poison it before the call. */
+    t_u8 *raw = (t_u8 *)&res;
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)sizeof(res); ++i) {
+        raw[i] = (t_u8)0xA5U;
+    }
+    tr_null.buf = NULL;
+    tr_null.len = (t_u32)4U;
+    tr_null.exit_code = (t_i32)0;
+    tr_ok.buf = NULL;
+    tr_ok.len = (t_u32)0U;
+    tr_ok.exit_code = (t_i32)0;
+
+    T_ASSERT(t_diff_compare_traces(&tr_null, &tr_ok, &res) == (t_i32)T_DIFF_ERR_ARG);
+    T_ASSERT(res.status == (t_i32)T_DIFF_ERR_ARG);
+    T_ASSERT(res.ref_exit == (t_i32)0);
+    T_ASSERT(res.cand_exit == (t_i32)0);
+    T_ASSERT(res.ref_events == (t_u32)0U);
+    T_ASSERT(res.cand_events == (t_u32)0U);
+    T_ASSERT(res.mismatch_index == (t_u32)0U);
+    T_ASSERT(res.ref_span.offset == (t_u32)0U);
+    T_ASSERT(res.ref_span.len == (t_u32)0U);
+    T_ASSERT(res.cand_span.offset == (t_u32)0U);
+    T_ASSERT(res.cand_span.len == (t_u32)0U);
+
+    for (i = (t_u32)0U; i < (t_u32)sizeof(res); ++i) {
+        raw[i] = (t_u8)0xA5U;
+    }
+    T_ASSERT(t_diff_compare_traces(NULL, &tr_ok, &res) == (t_i32)T_DIFF_ERR_ARG);
+    T_ASSERT(res.status == (t_i32)T_DIFF_ERR_ARG);
+    T_ASSERT(res.mismatch_index == (t_u32)0U);
+}
+
 int main(void)
 {
     test_next_and_count();
     test_compare_and_errors();
+    test_arg_error_initializes_result();
     return 0;
 }

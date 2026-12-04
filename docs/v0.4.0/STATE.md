@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.10: Fix the uninitialized `res` read in `cmd_diff`** |
+| **Next** | **CP 0.11: Check the ignored `fwrite`/`putchar` returns in `tartarus-core`** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
@@ -26,6 +26,7 @@
 | 2026-12-04 | 0.7 | `docker.DefaultImage()` (`--image` > `TARTARUS_IMAGE` > embedded pinned digest > `tartarus:dev` while unpublished); `EnsureImage` inspects, pulls once (20 min, progress on stderr), never pulls local names, offline/auth/daemon error `T-IMAGE-PULL`; wired into check, amend, triage, doctor, ratchet, setup-msvc; 32 `make image` hints now the developer form; `make generate`. Verify green. |
 | 2026-12-04 | 0.8 | `.github/workflows/release.yml` (tag `v*`: tag must equal `v$(cat VERSION)`, 6 CGO-free builds, tar.gz/zip, `SHA256SUMS`, `gh release`); `install.sh` (POSIX, no sudo, checksum-verified, latest or `TARTARUS_VERSION`); `scripts/test-install.sh` (offline, tamper fails); `ci.yml` cross-compile + shellcheck step. Six targets build, shellcheck clean (pinned container), `go install` prints v0.3.0. |
 | 2026-12-04 | 0.9 | `docs/foreign-deps.json` (18 entries covering all 39 apt packages, 4 downloads and 2 base images; libclang replace by v0.6.0, Cppcheck replace by v0.5.0, the rest keep_oracle with reasons; `llvm_baseline` v0.3.0) and generated `docs/foreign-deps.md`; `internal/ledger` tests (coverage both ways, schema, no new LLVM, md sync; extra `apt-get install foo` fails); `scripts/gen-foreign-deps-md.sh`; ci.yml step. Verify green. |
+| 2026-12-04 | 0.10 | `t_diff_compare_traces` initializes `out_res` (status `T_DIFF_ERR_ARG`) before argument checks return; `cmd_diff` zeroes `res`; unit test poisons `res` with 0xA5 and checks every field; `core/t_diff` re-locked via `tartarus amend` (1/3); fixture `65_diff_uninit_res` (pre-fix shape) fails with `T-L4-MSAN`. `core/t_diff` verify: all 20 gates pass. |
 
 ## Deferred to the milestone CI gate
 
@@ -42,6 +43,12 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
 
+## Post-v0.4.0 direction (Andrew, 2026-12-04)
+
+- After xr0 ingestion (xr0-derived front end, target v0.6.0) or the release after it, retire the Go host code (`cmd/`, `internal/`) and rewrite it as true Tier 0 C89 Tartarus code throughout.
+- Standing rule for every release upgrade: all C code Tartarus relies on is raised to the new release's quality standard as part of the upgrade (the RSI path).
+- Feed both into the next release's plan; the foreign-dependency ledger (`docs/foreign-deps.json`, CP 0.9) gains a `go-toolchain` replace target when that release is planned.
+
 ## Notes for later
 
 - CP 0.4 choices: the job also runs on a PR that changes `nightly.yml` (schedule/dispatch only see `main`, so the PR proves it before merge); `make build` runs before the image build because the helper's cleanup trap needs `bin/tartarus`; build step sets `DOCKER_TIMEOUT=5400` for cold builds. Both workflows moved to `actions/checkout@v7`, `setup-go@v7` (`cache: false`, no `go.sum`), `setup-buildx-action@v4`, `login-action@v4` (clears the CP 0.3 warnings; confirm at the gate).
@@ -50,6 +57,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 - CP 0.7 choices: `export` gets no `EnsureImage` (card Do 3 lists it) because it never runs the sandbox (it compiles with host `cc`/`c++`), so it must not trigger a 4 GB pull; `ratchet` and `setup-msvc` do run the sandbox and were added. Local image names (no registry host) are never pulled; a missing one gets a build hint. The embedded copy is `internal/docker/image.digest` (`go generate ./internal/docker`, `make generate`; `TestEmbeddedDigestMatchesRepo`). When the M0 gate commits the real digest, run `make generate` in the same commit.
 - CP 0.8 choices: Do 3 needed no code (CP 0.1 already defaults `main.Version` to `version.Tag`, so `go install` reports the right version). The host has no shellcheck; it ran in `koalaman/shellcheck@sha256:c9a9cafa…c00f` through `docker-bounded.sh` (no network); CI uses the runner's shellcheck.
 - CP 0.9 choices: covers use `apt:<pkg>`, `url:<basename>`, `from:<name:tag>`; the test also fails on stale covers (a removed tool must leave the ledger, which keeps it shrink-only). The LLVM baseline lives in the JSON (`llvm_baseline`) because CP 0.1's literal guard forbids the current version string in Go files; probes use v90/v91. The md renderer is in the test (`FOREIGN_DEPS_WRITE=1`), so generator and check cannot disagree. `image_bytes` are 0 until measured per component (CP 0.5 measures only the whole image). `docker/image-budget.json` gained a `_note` pointing at the ledger.
+- CP 0.10: the `tartarus-core` binary in `tartarus:dev` still has the old `cmd_diff` until the next `make image`; the slice fix is what the gates check. Fixture 65 keeps `formal_t_diff.c` and the manifest unchanged; its test reads `res` after a NULL-argument call without writing it first.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.

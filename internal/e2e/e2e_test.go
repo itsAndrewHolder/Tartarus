@@ -345,6 +345,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
 		{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
 		{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
+		{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	}
 
 	for _, tc := range cases {

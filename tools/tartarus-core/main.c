@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "t_cscan.h"
 #include "t_diff.h"
@@ -234,6 +235,7 @@ static int cmd_diff(int argc, char **argv)
     t_diff_result_t res;
     t_i32 rc;
 
+    (void)memset(&res, 0, sizeof(res));
     if (argc != 6) {
         fprintf(stderr, "usage: tartarus-core diff <ref_exit> <ref_file> <cand_exit> <cand_file>\n");
         return 2;
