@@ -26,7 +26,7 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
 ## 3. Verify
 
-- Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
+- Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep … || false` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
 - Run every command in the card's **Verify** block. All must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
 - If a check fails twice for the same reason, stop and report the failure with its output. Do not weaken a test, a gate or a rule to make it pass.
 

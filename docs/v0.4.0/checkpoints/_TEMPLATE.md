@@ -13,7 +13,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 
 **Verify conventions (all cards):**
 - Run the block as one script under `set -euo pipefail`, from the Tartarus repo root. Every line must succeed.
-- Expected-empty searches are written `! grep …` or `test "$(… | grep -c …)" -eq 0`, never a bare `grep` that exits 1 on success.
+- Expected-empty searches are written `! grep … || false` or `test "$(… | grep -c …)" -eq 0`, never a bare `grep` that exits 1 on success. The `|| false` is required: bash never applies `set -e` to a `!`-negated pipeline, so a bare `! grep …` line cannot fail the script.
 - Go fixture tests are selected as `go test ./internal/e2e -run 'TestName/<exact subtest>' -v` and confirmed with `grep -q -- '--- PASS: TestName/<exact subtest>'`, so a filter that matches nothing cannot pass silently.
 - `tartarus` commands bound their own containers (`internal/docker`: `--init`, memory, CPU and PID limits); wrap them only in `timeout`. Any *raw* Docker build or run goes through `scripts/docker-bounded.sh` (added in CP 0.2): `timeout`, `--init`, `--cpus`, `--memory` and `--pids-limit` for runs; cgroup-limited builds; and a cleanup trap. Before CP 0.2 exists, use those flags directly.
 - The last line is always the orphan assertion: `./bin/tartarus cleanup --json | jq -e '.status == "pass" and (.gates[0].summary | startswith("removed 0 "))'`. The command removes orphans and reports how many it removed, and a nonzero count means the checkpoint leaked a container (fix the leak; never ignore it). CP 0.12 or later may replace this with a dedicated `orphans` field.
