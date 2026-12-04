@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2 merged 4341cb8; publish/GHCR/tag open) |
 | **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
-| **Next** | **CP 1.3: Feed repeated fingerprints into the circuit breaker** |
+| **Next** | **RT-1: Runtime precondition asserts (grill-me Q1)**, then CP 1.3 |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m1` (local, from `m0`; Andrew pushes once at the end of M1). `m0` stays open only for M0-close fixes, merged into `m1` after each fix |
 | Last tag | `v0.3.0` |
@@ -59,7 +59,7 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 | Merge PR #2 | agent | done 2026-12-04: merge commit 4341cb8 on `main` |
 | `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | after merge |
 | Make the GHCR `tartarus` package public | Andrew | open |
-| Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | open |
+| Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | done 2026-12-04 (grill-me: `docs/v0.4.0/runtime_findings_grill_me_questions_decisions.md`); tag may proceed with findings open |
 | Tag `v0.4.0-m0` | Andrew's go-ahead | after the items above |
 | EverOS M0 milestone note | agent | after the tag |
 
@@ -93,6 +93,7 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 - CP 1.1: the card's Verify runs `check testdata/negative/03_recursion` straight from the repo, which reports `T-L0-CONTRACT-DRIFT` (fixtures ship without locks; the e2e suite writes them). Verified instead through `TestNegativeFixturesE2E/03_recursion` (rule) and `TestReportSchemaE2E/03_recursion` (schema 2, 16-hex fingerprint enforced by the schema pattern). Same class as the CP 0.13 ringbuf note: card Verify lines that check fixtures need a lock step. Empty `gates`/`diagnostics` now marshal as `[]`, not `null` (the schema requires arrays); the host stamps triage reports because an older image's runner does not.
 - For CP 1.2 (from the CP 1.1 review): `SortAndDedupe` still dedupes on `gate|file|line|column|rule_id|message` with an unstable `sort.Slice`, so two findings that differ only in `hint`/`fixes`/`related` collapse arbitrarily. Fingerprint grouping in 1.2 should define which one survives (or merge them) and use a stable sort. The stdlib schema validator lives in `internal/diag/schema.go` (not a `_test.go`) so `internal/e2e` can reuse it.
 - CP 1.2 notes: grouping runs in `ApplyBudget` at print time, not in `SortAndDedupe`, so ratchet, retry and circuit-breaker accounting always see the full list (the card said `SortAndDedupe`; this keeps the Do-not "status follows the full set" safe). `--max-diagnostics` is accepted by `triage` for a uniform CLI but is a no-op there (`TriageReport` has no diagnostics), and `doctor --image-report` prints its few diagnostics unbudgeted. Card Verify's direct `check testdata/negative/27_line_length` needs a lock, so it runs as `TestBudgetE2E` (locks the fixture like the suite does).
+- RT-1 (side step, grill-me Q1, before CP 1.3): add `T_ASSERT((ptr != NULL) || (len == 0U))`-style preconditions to `t_secure_zero` in `include/tartarus_runtime.c`, `arch/dos/tartarus_dos_runtime.c`, `arch/leon3/leon3_runtime.c`, and to LEON3 `memcmp` (both pointers). Behavior change: NULL with nonzero length traps. Delete the four RT-1 rows from `docs/runtime-findings.md` and update moved line numbers. Verify: `make lint-runtimes`, `go test ./...`, `make dogfood` (DOS/LEON3 lanes), 0 orphans.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.
