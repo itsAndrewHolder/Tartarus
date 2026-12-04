@@ -3,6 +3,7 @@ package export
 import (
 	"bytes"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -429,7 +430,7 @@ static T_EXPORT_UNUSED t_u32 t_rotr_u32(t_u32 x, t_u32 n)
 // of a contract-locked Tartarus slice, and verifies compilation under strict C89 and C++17.
 func Export(opts Options) (Result, error) {
 	if opts.Version == "" {
-		opts.Version = "0.3.0"
+		opts.Version = version.Number
 	}
 	ver := strings.TrimPrefix(opts.Version, "v")
 

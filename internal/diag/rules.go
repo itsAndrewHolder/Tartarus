@@ -2,6 +2,7 @@ package diag
 
 import (
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"sort"
 	"strings"
 )
@@ -192,8 +193,8 @@ var ruleRegistry = map[string]RuleDoc{
 		ID: "T-L1-PROVENANCE-STAMP", Layer: "L1",
 		Summary:   "Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp.",
 		Rationale: "Embeds Tartarus version, schema, env, and memory contract directly in every source file.",
-		Hint:      "Add line 1: /* @tartarus-file version=0.3.0 schema=1 env=<env> mem=<mem> */",
-		Example:   "/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */",
+		Hint:      "Add line 1: /* @tartarus-file version=" + version.Number + " schema=1 env=<env> mem=<mem> */",
+		Example:   "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */",
 	},
 	"T-L1-LINE-LEN": {
 		ID: "T-L1-LINE-LEN", Layer: "L1",

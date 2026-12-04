@@ -1,5 +1,7 @@
 package export
 
+import "github.com/itsAndrewHolder/Tartarus/internal/version"
+
 // TartarusTypesH matches include/tartarus_types.h verbatim.
 const TartarusTypesH = `#ifndef TARTARUS_TYPES_H
 #define TARTARUS_TYPES_H
@@ -255,7 +257,7 @@ void t_mutex_destroy(t_mutex_t *m);
 `
 
 // TRtMathC matches core/t_rtmath/t_rtmath.c verbatim.
-const TRtMathC = `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+const TRtMathC = `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #include "t_rtmath.h"
 
 t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)

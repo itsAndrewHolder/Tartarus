@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"path/filepath"
 	"strings"
@@ -550,7 +551,7 @@ func runDoctorCore(ctx context.Context, tmpDir string, rep *diag.Report) diag.Ga
 	// 4. lock-verify (valid + tampered)
 	m := &contract.Manifest{
 		SchemaVersion:      1,
-		TartarusVersion:    "0.3.0",
+		TartarusVersion:    version.Number,
 		Name:               "doc_probe",
 		Mode:               "greenfield",
 		Triage:             "tartarus_core",

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -216,7 +217,7 @@ func TestDogfoodSelfVerifyE2E(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		stub := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+		stub := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 void t_cscan_result_init(t_cscan_result_t *out) { (void)out; }
 t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) {
@@ -251,7 +252,7 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 		if err != nil {
 			t.Fatal(err)
 		}
-		stub := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+		stub := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #include "t_json.h"
 void t_json_init(t_json_parser_t *p) { (void)p; }
 t_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) {
@@ -747,7 +748,7 @@ int main(void)
 		files := map[string]string{
 			"tartarus.json": `{
   "schema_version": 1,
-  "tartarus_version": "0.3.0",
+  "tartarus_version": "` + version.Number + `",
   "name": "wraptest",
   "mode": "greenfield",
   "triage": "tartarus_core",
@@ -763,7 +764,7 @@ int main(void)
   "unverified_boundary": "none"
 }
 `,
-			"wraptest.h": `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+			"wraptest.h": `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #ifndef WRAPTEST_H
 #define WRAPTEST_H
 
@@ -782,7 +783,7 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot);
 
 #endif /* WRAPTEST_H */
 `,
-			"wraptest.c": `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+			"wraptest.c": `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #include "wraptest.h"
 
 t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
@@ -946,11 +947,11 @@ func TestV030FeaturesE2E(t *testing.T) {
 			dir := t.TempDir()
 			manifest := fmt.Sprintf(`{
   "schema_version": 1,
-  "tartarus_version": "0.3.0",
+  "tartarus_version": "`+version.Number+`",
   "name": "qdemo",
   "mode": %q,
   "triage": "tartarus_core",
-  "purpose": "v0.3.0 contract quality negative fixture",
+  "purpose": "`+version.Tag+` contract quality negative fixture",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",
@@ -986,9 +987,9 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 1. Missing doc comment -> T-L1-PUBLIC-DOC
 		d1 := makeSlice("greenfield",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nt_u32 qdemo_ok(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nt_u32 qdemo_ok(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
 		code, rep, _ := runTartarusJSON(t, bin, "check", d1, "--phase", "verify", "--fast", "--image", image, "--json")
 		if code == 0 {
@@ -998,9 +999,9 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 2. Greenfield unprefixed exported function -> T-L1-API-PREFIX
 		d2 := makeSlice("greenfield",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 bad_fn(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 bad_fn(t_u32 x) { return x + (t_u32)1U; }\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (bad_fn((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 bad_fn(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 bad_fn(t_u32 x) { return x + (t_u32)1U; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (bad_fn((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
 		code, rep, _ = runTartarusJSON(t, bin, "check", d2, "--phase", "verify", "--fast", "--image", image, "--json")
 		if code == 0 {
@@ -1010,9 +1011,9 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 3. Exported function never called in tests -> T-L1-API-TESTED
 		d3 := makeSlice("greenfield",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 qdemo_ok(t_u32 x);\n/* Unused API. */\nt_u32 qdemo_unused(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\nt_u32 qdemo_unused(t_u32 x) { return x; }\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 qdemo_ok(t_u32 x);\n/* Unused API. */\nt_u32 qdemo_unused(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\nt_u32 qdemo_unused(t_u32 x) { return x; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
 		code, rep, _ = runTartarusJSON(t, bin, "check", d3, "--phase", "verify", "--fast", "--image", image, "--json")
 		if code == 0 {
@@ -1022,9 +1023,9 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 4. Low line coverage (<85%) -> T-L4-COVERAGE-LINE
 		d4 := makeSlice("greenfield",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Branching step. */\nt_u32 qdemo_step(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_step(t_u32 x)\n{\n    if (x == (t_u32)1U) {\n        return (t_u32)10U;\n    }\n    if (x == (t_u32)2U) {\n        return (t_u32)20U;\n    }\n    if (x == (t_u32)3U) {\n        return (t_u32)30U;\n    }\n    if (x == (t_u32)4U) {\n        return (t_u32)40U;\n    }\n    if (x == (t_u32)5U) {\n        return (t_u32)50U;\n    }\n    return (t_u32)0U;\n}\n",
-			"/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { t_emit_u32(\"step\", qdemo_step((t_u32)1U)); return (qdemo_step((t_u32)1U) == (t_u32)10U) ? 0 : 1; }\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Branching step. */\nt_u32 qdemo_step(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_step(t_u32 x)\n{\n    if (x == (t_u32)1U) {\n        return (t_u32)10U;\n    }\n    if (x == (t_u32)2U) {\n        return (t_u32)20U;\n    }\n    if (x == (t_u32)3U) {\n        return (t_u32)30U;\n    }\n    if (x == (t_u32)4U) {\n        return (t_u32)40U;\n    }\n    if (x == (t_u32)5U) {\n        return (t_u32)50U;\n    }\n    return (t_u32)0U;\n}\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { t_emit_u32(\"step\", qdemo_step((t_u32)1U)); return (qdemo_step((t_u32)1U) == (t_u32)10U) ? 0 : 1; }\n",
 		)
 		code, rep, _ = runTartarusJSON(t, bin, "check", d4, "--phase", "verify", "--image", image, "--json")
 		if code == 0 {

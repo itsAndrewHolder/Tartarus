@@ -2,6 +2,7 @@ package diag
 
 import (
 	"fmt"
+	tver "github.com/itsAndrewHolder/Tartarus/internal/version"
 	"strings"
 )
 
@@ -39,7 +40,7 @@ func BuildGuide(version string) GuideDoc {
 			{
 				Title: "2. Mandatory C89 & rulebook_rev: 3 Rules",
 				Lines: []string{
-					"- Line 1 of every .h/.c: /* @tartarus-file version=0.3.0 schema=1 env=... mem=... */",
+					"- Line 1 of every .h/.c: /* @tartarus-file version=" + tver.Number + " schema=1 env=... mem=... */",
 					"- Keep lines <= 100 columns; freestanding local stack frames <= 2048 bytes.",
 					"- Pure C89: /* */ comments only, top-of-block decls, (void) empty params, no VLAs.",
 					"- Portable widths: t_u8..t_u32, t_i8..t_i32, t_bool (T_TRUE/T_FALSE) from tartarus.h.",

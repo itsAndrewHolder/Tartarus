@@ -60,7 +60,8 @@ RUN cmake -G Ninja -B build \
     && chmod +x /out/tartarus-cscan
 
 FROM golang:1.24-bookworm AS go-builder
-ARG TARTARUS_VERSION=v0.3.0
+ARG TARTARUS_VERSION
+RUN test -n "$TARTARUS_VERSION" || { echo 'TARTARUS_VERSION build-arg is required (make passes v$(cat VERSION))' >&2; exit 1; }
 WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/

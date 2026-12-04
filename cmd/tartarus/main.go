@@ -18,10 +18,11 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
 // Version is injected at build time via -ldflags "-X main.Version=...".
-var Version = "v0.3.0"
+var Version = version.Tag
 
 func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

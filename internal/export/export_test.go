@@ -1,6 +1,7 @@
 package export
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +36,7 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 		resA, err := Export(Options{
 			SliceDir: sliceDir,
 			OutDir:   amalgOut,
-			Version:  "0.3.0",
+			Version:  version.Number,
 			Modular:  false,
 			Verify:   true,
 		})
@@ -46,7 +47,7 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 			t.Fatalf("unexpected amalgamated result for %s: %+v", s, resA)
 		}
 		hBytes, _ := os.ReadFile(filepath.Join(amalgOut, s+".h"))
-		if !strings.Contains(string(hBytes), "@tartarus-export version=0.3.0 slice="+s) {
+		if !strings.Contains(string(hBytes), "@tartarus-export version="+version.Number+" slice="+s) {
 			t.Fatalf("missing provenance banner in %s.h", s)
 		}
 
@@ -54,7 +55,7 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 		resM, err := Export(Options{
 			SliceDir: sliceDir,
 			OutDir:   modOut,
-			Version:  "0.3.0",
+			Version:  version.Number,
 			Modular:  true,
 			Verify:   true,
 		})
@@ -73,7 +74,7 @@ func TestExportMultiLibraryZeroSymbolCollisions(t *testing.T) {
 		if _, err := Export(Options{
 			SliceDir: filepath.Join("..", "..", "core", s),
 			OutDir:   outDir,
-			Version:  "0.3.0",
+			Version:  version.Number,
 			Modular:  false,
 			Verify:   true,
 		}); err != nil {

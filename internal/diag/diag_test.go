@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"path/filepath"
 	"testing"
@@ -76,7 +77,7 @@ func TestCppcheckStyleAndMisraHints(t *testing.T) {
 
 func TestParseCppcheckXMLSmartTAssertExemption(t *testing.T) {
 	dir := t.TempDir()
-	src := `/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+	src := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 void f(const char *ptr, int x) {
     T_ASSERT(ptr != NULL);
     T_ASSERT(x > 0);
