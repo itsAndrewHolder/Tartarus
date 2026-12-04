@@ -5,12 +5,12 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M1: Agent interface (local close done 2026-12-04, branch `m1`; waiting on Andrew's push, CI and the tag go-ahead); M0 closed 2026-12-04 (tag `v0.4.0-m0` at ea79b19) |
+| Milestone | M2 in progress on local branch `m2` (from `main` after the M1 merge). M1 (Agent interface) closed 2026-12-04: tag `v0.4.0-m1` on 9a7fc98, PR #4 merged (d6a6c52). M0 closed with tag `v0.4.0-m0` at ea79b19 |
 | **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
-| **Next** | **M1 close, remote part (see "M1 milestone close"): Andrew pushes `m1` and opens the PR; when `ci` + `nightly` are green, tag `v0.4.0-m1` (go-ahead), merge, EverOS note; then CP 2.1: Symbolize sanitizer traces to `file:line:col`** |
+| **Next** | **CP 2.1: Symbolize sanitizer traces to `file:line:col`** (Flash brief: `~/Work/.subagent-drafts/cp21/brief.md`) |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
-| Branch | `m1` (local, from `m0`; Andrew pushes once at the end of M1). `m0` stays open only for M0-close fixes, merged into `m1` after each fix |
-| Last tag | `v0.4.0-m0` (ea79b19, main) |
+| Branch | `m2` (local, from `main` at d6a6c52; Andrew pushes once at the end of M2) |
+| Last tag | `v0.4.0-m1` (9a7fc98); release.yml stops on it by design (tag != v$(VERSION)), as for M0 |
 
 ## Done log
 
@@ -47,17 +47,17 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | CP | Check | Status |
 | :- | :- | :- |
 | 0.4 | `nightly` workflow runs once (PR trigger on `nightly.yml`, then one `workflow_dispatch` after merge) and concludes `success` | open |
-| 0.4 | The nightly run's "Orphan check (always)" step reports `removed 0 ` | open |
-| 0.5 | Nightly "Image report" step passes on the CI-built image (see the size-drift note) | open |
+| 0.4 | The nightly run's "Orphan check (always)" step reports `removed 0 ` | done (PR #4 nightly run 47423083815) |
+| 0.5 | Nightly "Image report" step passes on the CI-built image (see the size-drift note) | done (PR #4 nightly run 47423083815) |
 | 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | done (run 47379374695) |
 | 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | done (PR #3) |
 | 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | done |
 | 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | runner part done: PR #2 `ci` run 47369616445 success at 45bafaf; first real install open (after the v0.4.0 tag) |
-| 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
+| 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | done (PR #4 nightly run 47423083815) |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
-| 1.4 | Nightly "SARIF validate" step (`make sarif-validate`) passes on the runner | open |
-| 1.6 | `ci` step "Every rule is agent-native (CP 1.6)" passes | open |
-| M1 | `ci` and `nightly` green on the `m1` → `main` PR; then tag `v0.4.0-m1` (Andrew's go-ahead) and merge | open |
+| 1.4 | Nightly "SARIF validate" step (`make sarif-validate`) passes on the runner | done (nightly run 47423083815, 9a7fc98) |
+| 1.6 | `ci` step "Every rule is agent-native (CP 1.6)" passes | done (ci run 47423083713, 9a7fc98) |
+| M1 | `ci` and `nightly` green on the `m1` → `main` PR; then tag `v0.4.0-m1` (Andrew's go-ahead) and merge | done: PR #4 merged (d6a6c52), tag `v0.4.0-m1` on 9a7fc98 |
 
 ## M0 close: open items (run in parallel with M1)
 
@@ -82,14 +82,14 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 - Exit conditions: all met 2026-12-04 (nightly green on PR #2, merged; publish run 47379374695; digest pinned via PR #3; GHCR public; deviation review; tag `v0.4.0-m0`). The first real `install.sh` run still waits for the v0.4.0 release tag, as planned.
 - Remaining order: none; M0 is closed.
 
-## M1 milestone close (2026-12-04, local part done)
+## M1 milestone close (2026-12-04, closed)
 
 - Full local verification, all bounded, 0 orphans, 0 core dumps: `go test ./...`, `make lint-go`, `TestEveryRuleIsAgentNative`, `go test ./internal/mcp/... ./internal/ledger/...`, `make sarif-validate`, and `make doctor dogfood test-e2e` (17 e2e suites incl. the new `TestMCPBinaryE2E`, which runs `mcp --print-config` and an MCP exchange on the built binary; Flash's exit audit found that clause tested only in-process).
 - `t_json`'s CBMC proof takes 25-30 s against the 30 s default (27.3 s and 29.6 s at the close); two local dogfood runs timed out at 30 s. The close passed with `TARTARUS_FORMAL_TIMEOUT=120`, the value nightly CI already uses. Follow-up (open, needs a decision): raise the default or shrink the `t_json` harness, so a plain local `make dogfood` has headroom.
 - Image ratchet: `tartarus:dev` at 394f42a was 103,822 bytes over the allowance (Go runner growth in M1, no new component). Recorded as the `1.1-1.8` addition in `docker/image-budget.json`; `doctor --image-report` passes.
 - Exit conditions (`milestones.md` M1): reports validate against `report.v2.json`; agent-native gate is a named `ci.yml` step; `fix`, `repro`, `--format sarif` and `mcp` (`--print-config claude`) work end to end. Met locally; CI green is remote (rows in "Deferred to the milestone CI gate").
 - Walkthrough: `docs/v0.4.0/M1-walkthrough.md` (v2 JSON, 200-repeat grouping, SARIF, repro, `fix` dry run / `--apply` / locked refusal, MCP exchange), captured live.
-- Remaining, in order: Andrew pushes `m1` and opens the PR → `ci` + `nightly` green → Andrew's tag go-ahead → `git tag v0.4.0-m1` + push the tag → merge the PR → EverOS M1 note → Next = CP 2.1.
+- Closed: Andrew pushed `m1` and opened PR #4; the skill update (9a7fc98) was pushed with git-app.sh; `ci` 47423083713 and `nightly` 47423083815 green on 9a7fc98; annotated tag `v0.4.0-m1` pushed; PR #4 merged (d6a6c52); EverOS M1 note written. The PR #4 nightly also closed the 0.4 orphan, 0.5 image-report and 0.13 lint-runtimes rows; only the 0.4 `workflow_dispatch`-on-`main` run stays open (optional manual dispatch).
 
 ## Post-v0.4.0 direction (Andrew, 2026-12-04)
 
