@@ -54,6 +54,12 @@ func sanitizerDiagnostic(gate, tool, rule, stdout, stderr string, exitCode int, 
 	d := diag.Diagnostic{Gate: gate, Tool: tool, RuleID: rule, Severity: "error"}
 	primary, rest := ParseSanitizerTrace(stdout+"\n"+stderr, tmpDir)
 	d.Related = rest
+	// CP 2.2: a host-side T_ASSERT failure prints the guest marker; its
+	// file:line is the fault, any parsed frames stay in related[].
+	if f, l, expr, ok := ParseAssertMarker(stdout + "\n" + stderr); ok {
+		d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, tmpDir+"/")), l, assertMessage(expr)
+		return d
+	}
 	if primary != nil {
 		d.File, d.Line, d.Column = primary.File, primary.Line, primary.Column
 		if h := sanitizerHeadline(stdout + "\n" + stderr); h != "" {

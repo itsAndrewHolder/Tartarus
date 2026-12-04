@@ -152,11 +152,18 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
 		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
+		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
+		var aFile string
+		var aLine int
+		if f, l, expr, ok := ParseAssertMarker(serial); ok {
+			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
+		}
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "assertion failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-ASSERT",
 				Severity: "error", Message: line,
+				File: aFile, Line: aLine,
 			}},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
@@ -273,12 +280,17 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		if detail == "" {
 			detail = fmt.Sprintf("qemu-sparc32plus exited %d", rRes.ExitCode)
 		}
+		d := diag.Diagnostic{
+			Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
+			Severity: "error", Message: detail,
+		}
+		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
+		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {
+			d.File, d.Line, d.Message = diag.CleanSlicePath(f), l, assertMessage(expr)
+		}
 		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
-			Diags: []diag.Diagnostic{{
-				Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
-				Severity: "error", Message: detail,
-			}},
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
+			Diags: []diag.Diagnostic{d},
 		}, trace
 	}
 

@@ -322,6 +322,7 @@ var negativeFixtures = []struct {
 	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -1708,5 +1709,35 @@ func TestMCPBinaryE2E(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], `"name":"check"`) || !strings.Contains(lines[2], "T-L1-NO-RECURSION") || strings.Contains(lines[2], `"isError":true`) {
 		t.Fatalf("unexpected tools/list or explain reply:\n%s", raw)
+	}
+}
+
+// TestGuestAssertLocatedE2E (CP 2.2, D4): a T_ASSERT that fails on a known
+// line is reported with that file and line by the DOS and LEON3 gates, which
+// read the guest marker through the shared ParseAssertMarker.
+func TestGuestAssertLocatedE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "67_guest_assert_located")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure:\n%s", raw)
+	}
+	for _, want := range []struct{ gate, rule string }{
+		{"L2-dos", "T-L2-DOS-ASSERT"},
+		{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
+	} {
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate != want.gate || d.RuleID != want.rule {
+				continue
+			}
+			found = true
+			if d.File != "gassert.c" || d.Line != 5 || !strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+				t.Errorf("%s: got file=%q line=%d message=%q, want gassert.c:5 \"assertion failed: v < 8U\"", want.rule, d.File, d.Line, d.Message)
+			}
+		}
+		if !found {
+			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
+		}
 	}
 }
