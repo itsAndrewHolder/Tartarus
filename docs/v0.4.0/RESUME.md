@@ -1,0 +1,62 @@
+# How to resume Tartarus v0.4.0 work from a clean context
+
+This file is for **any model** (Claude, Gemini, or another) starting with an empty context window. Andrew starts a session with something like:
+
+> `/goal Work until the next checkpoint.`
+
+Follow this procedure exactly. Do not read the whole plan; it is not needed.
+
+## 1. Orient (2 minutes, read-only)
+
+0. Check that `STATE.md` records Andrew's sign-off of the plan revision. If it doesn't, stop and ask; no checkpoint starts before sign-off.
+1. Read `STATE.md` (same folder). It names the **current** checkpoint (in progress, if any) and the **next** checkpoint.
+2. Tell Andrew in one line: **"We are on CP <id>: <title>. Next after it: CP <id>: <title>."**
+3. Open the card for that checkpoint: `checkpoints/M<n>.md`, heading `### CP <id>:`. Read **only** that card, plus the milestone header at the top of the same file.
+4. If the card's *Depends on* lists a checkpoint that `STATE.md` does not show as done, stop and tell Andrew which dependency is missing.
+
+## 2. Work the checkpoint
+
+- Do the card's **Do** steps in order, inside the Tartarus repo (`~/Work/Tartarus`, GitHub `itsAndrewHolder/Tartarus`).
+- Stay inside the card. Anything outside its scope goes into `STATE.md` → *Notes for later*, not into the code.
+- Never reopen a locked decision. The decision log is `questions_decisions.md`; the card quotes what you need.
+- **Earlier checkpoints are already done.** When a card names an earlier checkpoint's artifact ("the registry from 6.5", "`kt_run_ref` (12.27)", "field names per 10.12"), that artifact exists in the repo. Read its code, and if needed the earlier card in `docs/v0.4.0/checkpoints/M<n>.md`, before building on it. Don't re-implement it. A card restates decisions and numbers; it does not repeat earlier checkpoints' designs.
+- **Undecided details:** if the card leaves a name, path or field to you, choose one, record it in the card's **Files** evidence and in `STATE.md` → *Notes for later*, and keep it consistent. If a choice would change a locked decision or the card's scope, stop and ask Andrew.
+- **Scope guard:** if a step turns out much larger than the card suggests (for example "fix every slice below 80%" finds more than 3 slices), finish what fits, record the remainder as a proposed new checkpoint in *Notes for later*, and stop with a report. Never silently grow a checkpoint.
+- Large reading (≥ 3 files or > 300 lines) can be delegated to a read-only subagent if your harness has one; you still verify its claims before acting.
+
+## 3. Verify
+
+- Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
+- Run every command in the card's **Verify** block. All must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
+- If a check fails twice for the same reason, stop and report the failure with its output. Do not weaken a test, a gate or a rule to make it pass.
+
+## 4. Record and stop
+
+1. Update `STATE.md`: move the checkpoint to *Done* with today's date and a one-line result; set **Current** to none and **Next** to the card's *Next*.
+2. Report to Andrew: **"Done CP <id>. Next: CP <id>: <title>."** and list anything placed in *Notes for later*.
+3. Stop. One `/goal Work until the next checkpoint.` = one checkpoint.
+
+## Standing rules (always apply)
+
+| Rule | What it means |
+| :- | :- |
+| **Git go-ahead** | Ask Andrew for an explicit "go-ahead" before `git add/commit/tag/push` or any GitHub write on the Tartarus repo. One go-ahead per milestone covers that milestone's checkpoint commits (D1); milestone tags and pushes are confirmed separately. Without a go-ahead, stop after the work is verified and uncommitted. |
+| **Host safety** | Every Docker run or build is bounded: timeouts, `--init`, CPU/RAM/PID caps and a cleanup trap. After any Docker use, `./bin/tartarus cleanup --json` must report 0 orphans. An orphaned container is a critical failure. |
+| **MISRA licence** | Andrew owns a licensed MISRA C:2025 PDF. Never copy its text into code, docs, commits, memory, prompts or subagent tasks. Use guideline numbers, categories and Tartarus's own paraphrase only. The facts table `c2025-table.json` (from CP 2.5) is the only source of rule facts in the repo. |
+| **No secrets** | Never write API keys, tokens, private keys, `.env` files or hostnames into the repo or into a subagent task. |
+| **Zero deviations** | Tier 0 is MISRA C:2025 compliant with **zero deviations and no permits**. Capability comes from compliant mechanisms (see `plan.md` §3, Axiom 11), never from suppressing a finding. |
+| **Tier 0 is the source of truth** | Every new C core is born Tier 0 (D20): all gates, CBMC, bench and fuzz harness. |
+
+## Where things are
+
+| File | Purpose |
+| :- | :- |
+| `STATE.md` | Progress pointer, done log, notes for later. **The only file a worker edits besides code.** |
+| `checkpoints/index.md` | One line per checkpoint: id, title, dependencies, decisions, status. |
+| `checkpoints/M<n>.md` | The self-contained cards, one file per milestone. |
+| `checkpoints/milestones.md` | Purpose, entry and exit condition of each milestone. |
+| `plan.md` | Overview, exit criteria, axioms, risks, scope. Read only when a card points to it. |
+| `questions_decisions.md` | The locked grill-me decisions (authoritative). |
+| `mission.md`, `evidence.md` | Background: mission statement and the audits behind the plan. |
+
+The pack lives in the Tartarus repo at `docs/v0.4.0/`; this copy is canonical. (The build folder `~/Work/tries/tartarus-v040-review/` is superseded since CP 0.0.)
