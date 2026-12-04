@@ -1379,3 +1379,72 @@ func TestBudgetE2E(t *testing.T) {
 	}
 	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
 }
+
+// TestSarifE2E (CP 1.4) runs fixture 03 (locked copy) with --format sarif and
+// checks the SARIF 2.1.0 shape: results reference declared rules, fingerprints
+// are present, URIs are relative. With TARTARUS_SARIF_OUT set it also writes
+// the document there for `make sarif-validate` (pinned check-jsonschema).
+func TestSarifE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "03_recursion")
+	code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--format", "sarif")
+	if code == 0 {
+		t.Fatalf("expected verify of 03 to fail")
+	}
+	if out := os.Getenv("TARTARUS_SARIF_OUT"); out != "" {
+		if err := os.WriteFile(out, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Tool struct {
+				Driver struct {
+					Rules []struct {
+						ID string `json:"id"`
+					} `json:"rules"`
+				} `json:"driver"`
+			} `json:"tool"`
+			Results []struct {
+				RuleID              string            `json:"ruleId"`
+				PartialFingerprints map[string]string `json:"partialFingerprints"`
+				Locations           []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(raw), &log); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, raw)
+	}
+	if log.Version != "2.1.0" || len(log.Runs) != 1 || len(log.Runs[0].Results) == 0 {
+		t.Fatalf("bad SARIF shape:\n%s", raw)
+	}
+	declared := map[string]bool{}
+	for _, r := range log.Runs[0].Tool.Driver.Rules {
+		declared[r.ID] = true
+	}
+	sawRecursion := false
+	for _, r := range log.Runs[0].Results {
+		if !declared[r.RuleID] {
+			t.Fatalf("result rule %s not declared in driver.rules", r.RuleID)
+		}
+		if len(r.PartialFingerprints["tartarus/v1"]) != 16 {
+			t.Fatalf("result %s: missing tartarus/v1 fingerprint", r.RuleID)
+		}
+		for _, l := range r.Locations {
+			if u := l.PhysicalLocation.ArtifactLocation.URI; strings.HasPrefix(u, "/") {
+				t.Fatalf("absolute URI %q", u)
+			}
+		}
+		sawRecursion = sawRecursion || r.RuleID == "T-L1-NO-RECURSION"
+	}
+	if !sawRecursion {
+		t.Fatalf("T-L1-NO-RECURSION missing from SARIF results")
+	}
+}

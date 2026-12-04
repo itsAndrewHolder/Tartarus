@@ -137,6 +137,42 @@ var maxDiagnostics = diag.DefaultMaxDiagnostics
 func addBudgetFlag(fs *flag.FlagSet) {
 	fs.IntVar(&maxDiagnostics, "max-diagnostics", diag.DefaultMaxDiagnostics,
 		"Show at most N diagnostic groups (grouped by fingerprint); 0 = unlimited. Full counts stay in summary.")
+	fs.StringVar(&outputFormat, "format", "",
+		"Output format: text, json or sarif (SARIF 2.1.0). --json is an alias of --format json.")
+}
+
+// outputFormat is the --format value (CP 1.4); "" means text unless --json.
+var outputFormat string
+
+// resolveFormat folds --json into --format: --json alone means json, and an
+// explicit different --format alongside --json is a usage error.
+func resolveFormat(asJSON bool) (string, error) {
+	f := strings.ToLower(strings.TrimSpace(outputFormat))
+	switch f {
+	case "", "text", "json", "sarif":
+	default:
+		return "", fmt.Errorf("unknown --format %q (want text, json or sarif)", outputFormat)
+	}
+	if asJSON {
+		if f != "" && f != "json" {
+			return "", fmt.Errorf("--json conflicts with --format %s", f)
+		}
+		return "json", nil
+	}
+	if f == "" {
+		return "text", nil
+	}
+	return f, nil
+}
+
+// printSARIF writes rep as SARIF 2.1.0 to stdout.
+func printSARIF(rep *diag.Report) {
+	out, err := rep.SARIF(version.Tag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sarif: %v\n", err)
+		return
+	}
+	fmt.Println(string(out))
 }
 
 // breakerMessage (CP 1.3) explains a tripped circuit breaker: when the last
@@ -167,7 +203,14 @@ func outputReport(rep diag.Report, asJSON bool) int {
 	// Status and the exit code follow the full set; the budget only trims
 	// what is printed.
 	rep.ApplyBudget(maxDiagnostics)
-	if asJSON {
+	format, ferr := resolveFormat(asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if format == "sarif" {
+		printSARIF(&rep)
+	} else if format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
@@ -218,7 +261,12 @@ func cmdDoctor(args []string) int {
 	defer stop()
 
 	if *imageReport {
-		return runImageReport(ctx, *image, *budgetFile, *asJSON)
+		format, ferr := resolveFormat(*asJSON)
+		if ferr != nil {
+			fmt.Fprintln(os.Stderr, ferr)
+			return 2
+		}
+		return runImageReport(ctx, *image, *budgetFile, format)
 	}
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
 		return imagePullFailure(diag.PhaseDoctor, "", err, *asJSON)
@@ -242,7 +290,8 @@ func cmdDoctor(args []string) int {
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).
-func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) int {
+func runImageReport(ctx context.Context, image, budgetFile, format string) int {
+	asJSON := format == "json"
 	fail := func(ruleID, msg string) gates.ImageReport {
 		return gates.ImageReport{
 			ReportSchema: diag.ReportSchemaVersion,
@@ -260,7 +309,9 @@ func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) 
 	}
 	rep.EnrichHints()
 	diag.FingerprintAll(rep.Diagnostics)
-	if asJSON {
+	if format == "sarif" {
+		printSARIF(&diag.Report{Status: rep.Status, Diagnostics: rep.Diagnostics})
+	} else if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
@@ -512,8 +563,8 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
-		"max-diagnostics": true,
-		"phase":           true, "image": true,
+		"max-diagnostics": true, "format": true,
+		"phase": true, "image": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
@@ -948,7 +999,7 @@ func cmdAmend(args []string) int {
 }
 
 func cmdTriage(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -993,7 +1044,15 @@ func cmdTriage(args []string) int {
 	// The runner may predate schema 2 (an older image): stamp on the host.
 	tr.ReportSchema = diag.ReportSchemaVersion
 
-	if *asJSON {
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if format == "sarif" {
+		// Triage classifies files and has no findings: a valid, empty run.
+		printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase})
+	} else if format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(tr)
@@ -1007,7 +1066,7 @@ func cmdTriage(args []string) int {
 }
 
 func cmdRatchet(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")

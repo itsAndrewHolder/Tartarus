@@ -87,6 +87,9 @@ jobs:
       - name: Lint runtimes
         run: timeout 1800 make lint-runtimes IMAGE="${IMAGE}"
 
+      - name: Validate SARIF output
+        run: timeout 1800 make sarif-validate IMAGE="${IMAGE}"
+
       - name: E2E suite
         env:
           TARTARUS_FORMAL_TIMEOUT: "120" # 2-vCPU runner: t_json's CBMC takes ~25s of 30s locally
