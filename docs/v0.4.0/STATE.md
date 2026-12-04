@@ -6,7 +6,7 @@
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
-| **Current** | none |
+| **Current** | M0 milestone close (in progress: local verification done; awaiting push of the budget fix, green PR #2 nightly, merge, publish dispatch, tag go-ahead) |
 | **Next** | **M0 milestone close** (end of `checkpoints/M0.md`: full verification, exit-condition check, walkthrough, tag `v0.4.0-m0` on Andrew's go-ahead), then CP 1.1: Define Diagnostic v2 and report schema 2 |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
@@ -43,9 +43,18 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | open |
 | 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | open |
 | 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | open |
-| 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | open |
+| 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | runner part done: PR #2 `ci` run 47369616445 success at 45bafaf; first real install open (after the v0.4.0 tag) |
 | 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
+
+## M0 milestone close (2026-12-04, in progress)
+
+- PR #2 (`m0` → `main`) opened at 45bafaf: https://github.com/itsAndrewHolder/Tartarus/pull/2. `ci` success (run 47369616445); `nightly` (run 47369616649) was still running at the local close.
+- Local full verification, all bounded, 0 orphans: `go test ./...`, `make lint-go`, `make image-report`, `make doctor dogfood test-e2e lint-runtimes`, `go test ./internal/ledger/... ./internal/version/...`, `sh scripts/test-install.sh`, and the `doctor --image-report --json` cap/ratchet check all pass.
+- Image ratchet: `tartarus:dev` at 45bafaf was 13,865 bytes over `release_bytes` (code growth from 0.10-0.13). Recorded as a measured addition in `docker/image-budget.json` (milestone-close commit). The PR #2 nightly built 45bafaf without it, so its "Image report" step is expected to fail until that commit is pushed.
+- Walkthrough evidence: fresh clone of `m0` builds (`tartarus v0.3.0`, internal tests pass); `test-install.sh` installs a fake release and rejects a tampered one; `doctor --image-report` passes; the ledger test fails on an injected `apt:cowsay` (Dockerfile line 89); fixture 65 fails before and passes after the CP 0.10 fix (done log).
+- Exit conditions not yet met: green nightly on PR #2; merge; `publish-image` dispatch, digest commit, GHCR package public (Andrew); first real `install.sh` run after the release tag; Andrew's review of the CP 0.13 deviations (15 recorded runtime findings beyond 21.6/21.8); tag `v0.4.0-m0` (Andrew's go-ahead, D1).
+- Remaining order: Andrew pushes `m0` → nightly re-runs → if green, merge PR #2 (`git-app.sh merge 2`) → publish dispatch (Andrew) → digest PR → tag go-ahead → EverOS milestone note → Next = CP 1.1.
 
 ## Post-v0.4.0 direction (Andrew, 2026-12-04)
 
