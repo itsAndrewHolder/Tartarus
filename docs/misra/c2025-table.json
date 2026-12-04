@@ -1,0 +1,2942 @@
+{
+ "standard": "MISRA C:2025",
+ "note": "Facts plus Tartarus's own one-line summaries; no MISRA text (CP 2.5, Q4).",
+ "guidelines": [
+  {
+   "id": "Dir 1.1",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Record every implementation-defined behaviour the program's output relies on."
+  },
+  {
+   "id": "Dir 1.2",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Keep compiler-specific language extensions to a minimum."
+  },
+  {
+   "id": "Dir 2.1",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Every source file builds with zero compiler errors."
+  },
+  {
+   "id": "Dir 3.1",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Each piece of code maps back to a written requirement."
+  },
+  {
+   "id": "Dir 4.1",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Show that run-time failures such as overflow are prevented."
+  },
+  {
+   "id": "Dir 4.2",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Write down every place assembly is used."
+  },
+  {
+   "id": "Dir 4.3",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Keep assembly isolated inside dedicated functions or files."
+  },
+  {
+   "id": "Dir 4.4",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Do not leave disabled code behind in comments."
+  },
+  {
+   "id": "Dir 4.5",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Visible names in one name space must not look alike."
+  },
+  {
+   "id": "Dir 4.6",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Prefer fixed-width typedefs over plain int, short, long."
+  },
+  {
+   "id": "Dir 4.7",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Check error results that a called function reports."
+  },
+  {
+   "id": "Dir 4.8",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Hide struct layout when a unit only passes the pointer around."
+  },
+  {
+   "id": "Dir 4.9",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Prefer a real function to a function-like macro."
+  },
+  {
+   "id": "Dir 4.10",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Guard every header against being included twice."
+  },
+  {
+   "id": "Dir 4.11",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Validate arguments before handing them to library functions."
+  },
+  {
+   "id": "Dir 4.12",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "No heap allocation at run time."
+  },
+  {
+   "id": "Dir 4.13",
+   "kind": "directive",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Call resource operations (open, use, close) in a valid order."
+  },
+  {
+   "id": "Dir 4.14",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Validate all data arriving from outside the program."
+  },
+  {
+   "id": "Dir 4.15",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Floating-point results must not silently become infinity or NaN."
+  },
+  {
+   "id": "Dir 5.1",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Threads must not race on shared data."
+  },
+  {
+   "id": "Dir 5.2",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Threads must not be able to deadlock."
+  },
+  {
+   "id": "Dir 5.3",
+   "kind": "directive",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "n/a",
+   "scope": "n/a",
+   "summary": "Create all threads up front, never while running."
+  },
+  {
+   "id": "Rule 1.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Code stays within standard C syntax, constraints and translation limits."
+  },
+  {
+   "id": "Rule 1.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "No undefined or critical unspecified behaviour."
+  },
+  {
+   "id": "Rule 1.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid newly introduced language features."
+  },
+  {
+   "id": "Rule 1.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Avoid language features marked obsolescent."
+  },
+  {
+   "id": "Rule 2.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "No code that can never execute."
+  },
+  {
+   "id": "Rule 2.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "No operations whose removal would not change behaviour."
+  },
+  {
+   "id": "Rule 2.3",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Remove type declarations nothing uses."
+  },
+  {
+   "id": "Rule 2.4",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Remove struct, union or enum tags nothing uses."
+  },
+  {
+   "id": "Rule 2.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Remove macros nothing uses."
+  },
+  {
+   "id": "Rule 2.6",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Remove labels nothing jumps to."
+  },
+  {
+   "id": "Rule 2.7",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Every function parameter should be used."
+  },
+  {
+   "id": "Rule 2.8",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Remove object definitions nothing uses."
+  },
+  {
+   "id": "Rule 3.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Comments must not contain comment-opening sequences."
+  },
+  {
+   "id": "Rule 3.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No backslash line continuation inside // comments."
+  },
+  {
+   "id": "Rule 4.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Octal and hex escapes in literals must end clearly."
+  },
+  {
+   "id": "Rule 4.2",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use trigraphs."
+  },
+  {
+   "id": "Rule 5.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "External names must differ within the significant-character limit."
+  },
+  {
+   "id": "Rule 5.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Names in one scope and name space must differ."
+  },
+  {
+   "id": "Rule 5.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Inner declarations must not shadow outer names."
+  },
+  {
+   "id": "Rule 5.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Macro names must differ within the significant-character limit."
+  },
+  {
+   "id": "Rule 5.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Ordinary names and macro names must not collide."
+  },
+  {
+   "id": "Rule 5.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Each typedef name is used for exactly one thing."
+  },
+  {
+   "id": "Rule 5.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Each tag name is used for exactly one thing."
+  },
+  {
+   "id": "Rule 5.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "External-linkage object and function names are never reused."
+  },
+  {
+   "id": "Rule 5.9",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Internal-linkage object and function names should not be reused."
+  },
+  {
+   "id": "Rule 5.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not declare names reserved for the implementation."
+  },
+  {
+   "id": "Rule 6.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Bit-fields use only suitable integer types."
+  },
+  {
+   "id": "Rule 6.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "One-bit named bit-fields must be unsigned."
+  },
+  {
+   "id": "Rule 6.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Unions may not have bit-field members."
+  },
+  {
+   "id": "Rule 7.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not write octal constants."
+  },
+  {
+   "id": "Rule 7.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Unsigned integer constants carry a U suffix."
+  },
+  {
+   "id": "Rule 7.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Use uppercase L, never lowercase l, in literal suffixes."
+  },
+  {
+   "id": "Rule 7.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "String literals only go to pointers to const char."
+  },
+  {
+   "id": "Rule 7.5",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Integer-constant macros get a well-formed argument."
+  },
+  {
+   "id": "Rule 7.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use the small minimum-width integer-constant macros."
+  },
+  {
+   "id": "Rule 8.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": false,
+    "c11": false
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Always spell out types; no implicit int."
+  },
+  {
+   "id": "Rule 8.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Functions use full prototypes with named parameters."
+  },
+  {
+   "id": "Rule 8.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Repeated declarations use identical names and qualifiers."
+  },
+  {
+   "id": "Rule 8.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "An external definition needs a compatible declaration in view."
+  },
+  {
+   "id": "Rule 8.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Declare each external object or function once, in one file."
+  },
+  {
+   "id": "Rule 8.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Each external-linkage name has exactly one definition."
+  },
+  {
+   "id": "Rule 8.7",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Use internal linkage when only one translation unit refers to it."
+  },
+  {
+   "id": "Rule 8.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Internal-linkage declarations all carry static."
+  },
+  {
+   "id": "Rule 8.9",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "Move objects used by a single function into that function."
+  },
+  {
+   "id": "Rule 8.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Inline functions must be static."
+  },
+  {
+   "id": "Rule 8.11",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "External arrays should state their size."
+  },
+  {
+   "id": "Rule 8.12",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Implicit enumerator values must not duplicate other values."
+  },
+  {
+   "id": "Rule 8.13",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Point to const whenever the target is not modified."
+  },
+  {
+   "id": "Rule 8.14",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use restrict."
+  },
+  {
+   "id": "Rule 8.15",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "system",
+   "summary": "All declarations of an aligned object agree on alignment."
+  },
+  {
+   "id": "Rule 8.16",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not declare objects with a zero alignment."
+  },
+  {
+   "id": "Rule 8.17",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Use at most one alignment specifier per object."
+  },
+  {
+   "id": "Rule 8.18",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Headers must not hold tentative definitions."
+  },
+  {
+   "id": "Rule 8.19",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Source files should not declare external names; use headers."
+  },
+  {
+   "id": "Rule 9.1",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never read a local variable before giving it a value."
+  },
+  {
+   "id": "Rule 9.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Aggregate and union initializers sit inside braces."
+  },
+  {
+   "id": "Rule 9.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Initialize arrays fully or not at all."
+  },
+  {
+   "id": "Rule 9.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Initialize each element at most once."
+  },
+  {
+   "id": "Rule 9.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Arrays using designated initializers state their size."
+  },
+  {
+   "id": "Rule 9.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Chained-designator initializers must not mix undesignated entries."
+  },
+  {
+   "id": "Rule 9.7",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Initialize atomic objects properly before any access."
+  },
+  {
+   "id": "Rule 10.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Operands must have a suitable essential type."
+  },
+  {
+   "id": "Rule 10.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Restrict arithmetic on character-typed values."
+  },
+  {
+   "id": "Rule 10.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No assignment to a narrower or different essential type category."
+  },
+  {
+   "id": "Rule 10.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Balanced operators take operands of one essential type category."
+  },
+  {
+   "id": "Rule 10.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid casts to an unsuitable essential type."
+  },
+  {
+   "id": "Rule 10.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not widen a compound expression by assignment."
+  },
+  {
+   "id": "Rule 10.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not widen a compound operand through balancing."
+  },
+  {
+   "id": "Rule 10.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not cast a compound expression to another category or wider type."
+  },
+  {
+   "id": "Rule 11.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No conversions between function pointers and other types."
+  },
+  {
+   "id": "Rule 11.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No conversions involving pointers to incomplete types."
+  },
+  {
+   "id": "Rule 11.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No casts between pointers to different object types."
+  },
+  {
+   "id": "Rule 11.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid converting between pointers and integers."
+  },
+  {
+   "id": "Rule 11.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid turning void pointers into object pointers."
+  },
+  {
+   "id": "Rule 11.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No casts between void pointers and arithmetic types."
+  },
+  {
+   "id": "Rule 11.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Casts must keep const, volatile and _Atomic on the target."
+  },
+  {
+   "id": "Rule 11.9",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Write null pointer constants only as NULL."
+  },
+  {
+   "id": "Rule 11.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Never apply _Atomic to void."
+  },
+  {
+   "id": "Rule 11.11",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Compare pointers with NULL explicitly, not by truthiness."
+  },
+  {
+   "id": "Rule 12.1",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Use parentheses so operator precedence is obvious."
+  },
+  {
+   "id": "Rule 12.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Shift counts stay below the left operand's bit width."
+  },
+  {
+   "id": "Rule 12.3",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid the comma operator."
+  },
+  {
+   "id": "Rule 12.4",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Constant expressions should not wrap unsigned values."
+  },
+  {
+   "id": "Rule 12.5",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Never take sizeof of an array-declared parameter."
+  },
+  {
+   "id": "Rule 12.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not access members of atomic structs or unions directly."
+  },
+  {
+   "id": "Rule 13.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Initializer lists must not have lasting side effects."
+  },
+  {
+   "id": "Rule 13.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Results must not depend on evaluation order."
+  },
+  {
+   "id": "Rule 13.3",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Keep ++ and -- out of expressions with other side effects."
+  },
+  {
+   "id": "Rule 13.4",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use an assignment's result as a value."
+  },
+  {
+   "id": "Rule 13.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Right side of && or || must not have lasting side effects."
+  },
+  {
+   "id": "Rule 13.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "sizeof operands must not contain side effects."
+  },
+  {
+   "id": "Rule 14.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Loop counters must not be floating point."
+  },
+  {
+   "id": "Rule 14.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "for loops follow the simple counter-loop shape."
+  },
+  {
+   "id": "Rule 14.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Conditions must not be constant."
+  },
+  {
+   "id": "Rule 14.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "if and loop conditions are essentially Boolean."
+  },
+  {
+   "id": "Rule 15.1",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid goto."
+  },
+  {
+   "id": "Rule 15.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "goto only jumps forward within its function."
+  },
+  {
+   "id": "Rule 15.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "goto targets lie in the same or an enclosing block."
+  },
+  {
+   "id": "Rule 15.4",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "At most one break or goto leaves any loop."
+  },
+  {
+   "id": "Rule 15.5",
+   "kind": "rule",
+   "category": "disapplied",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "One return, at the end of the function."
+  },
+  {
+   "id": "Rule 15.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Loop and branch bodies are always braced blocks."
+  },
+  {
+   "id": "Rule 15.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Every else-if chain ends with a final else."
+  },
+  {
+   "id": "Rule 16.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "switch statements follow the structured shape."
+  },
+  {
+   "id": "Rule 16.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "case labels belong directly to their switch body."
+  },
+  {
+   "id": "Rule 16.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Each switch clause ends with break; no fall-through."
+  },
+  {
+   "id": "Rule 16.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Every switch has a default label."
+  },
+  {
+   "id": "Rule 16.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "default is the first or last label."
+  },
+  {
+   "id": "Rule 16.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "A switch needs at least two clauses."
+  },
+  {
+   "id": "Rule 16.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not switch on a Boolean value."
+  },
+  {
+   "id": "Rule 17.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use <stdarg.h> variadic machinery."
+  },
+  {
+   "id": "Rule 17.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "No recursion, direct or indirect."
+  },
+  {
+   "id": "Rule 17.3",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Every called function must be declared first."
+  },
+  {
+   "id": "Rule 17.4",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Non-void functions return a value on every path."
+  },
+  {
+   "id": "Rule 17.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Array-parameter arguments supply enough elements."
+  },
+  {
+   "id": "Rule 17.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Use or explicitly discard every non-void return value."
+  },
+  {
+   "id": "Rule 17.8",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Do not modify function parameters."
+  },
+  {
+   "id": "Rule 17.9",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "_Noreturn functions really never return."
+  },
+  {
+   "id": "Rule 17.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "_Noreturn functions return void."
+  },
+  {
+   "id": "Rule 17.11",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Mark functions that never return as _Noreturn."
+  },
+  {
+   "id": "Rule 17.12",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Name a function only to call it or take its address with &."
+  },
+  {
+   "id": "Rule 17.13",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Function types are never qualified."
+  },
+  {
+   "id": "Rule 18.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Pointer arithmetic stays within the original array."
+  },
+  {
+   "id": "Rule 18.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Subtract pointers only within one array."
+  },
+  {
+   "id": "Rule 18.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Order-compare pointers only within one object."
+  },
+  {
+   "id": "Rule 18.4",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Prefer indexing to pointer arithmetic operators."
+  },
+  {
+   "id": "Rule 18.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "At most two levels of pointer indirection in declarations."
+  },
+  {
+   "id": "Rule 18.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never let a local's address outlive the local."
+  },
+  {
+   "id": "Rule 18.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No flexible array members."
+  },
+  {
+   "id": "Rule 18.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No variable-length arrays."
+  },
+  {
+   "id": "Rule 18.9",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Temporary-lifetime arrays must not decay to pointers."
+  },
+  {
+   "id": "Rule 18.10",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "No pointers to variably modified array types."
+  },
+  {
+   "id": "Rule 19.1",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never copy an object onto storage that overlaps it."
+  },
+  {
+   "id": "Rule 19.2",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid unions."
+  },
+  {
+   "id": "Rule 19.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Read only the union member that was last written."
+  },
+  {
+   "id": "Rule 20.1",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "#include lines come before any code."
+  },
+  {
+   "id": "Rule 20.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Header names avoid quotes, backslashes and comment markers."
+  },
+  {
+   "id": "Rule 20.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "#include takes a proper <name> or \"name\" form."
+  },
+  {
+   "id": "Rule 20.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not define macros named after keywords."
+  },
+  {
+   "id": "Rule 20.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid #undef."
+  },
+  {
+   "id": "Rule 20.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Macro arguments must not contain directive-like tokens."
+  },
+  {
+   "id": "Rule 20.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Parenthesize macro parameters in expansions."
+  },
+  {
+   "id": "Rule 20.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "#if and #elif conditions evaluate to 0 or 1."
+  },
+  {
+   "id": "Rule 20.9",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Identifiers in #if conditions are defined before use."
+  },
+  {
+   "id": "Rule 20.10",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid the # and ## operators."
+  },
+  {
+   "id": "Rule 20.11",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "A stringized parameter must not then be pasted."
+  },
+  {
+   "id": "Rule 20.12",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Parameters used with # or ## are not also expanded elsewhere."
+  },
+  {
+   "id": "Rule 20.13",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Lines starting with # are valid directives."
+  },
+  {
+   "id": "Rule 20.14",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Conditional directive groups start and end in the same file."
+  },
+  {
+   "id": "Rule 20.15",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not #define or #undef reserved names."
+  },
+  {
+   "id": "Rule 21.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use malloc, calloc, realloc or free."
+  },
+  {
+   "id": "Rule 21.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use <setjmp.h>."
+  },
+  {
+   "id": "Rule 21.5",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use <signal.h>."
+  },
+  {
+   "id": "Rule 21.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use standard input/output functions."
+  },
+  {
+   "id": "Rule 21.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use the ato* string conversion functions."
+  },
+  {
+   "id": "Rule 21.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use the stdlib program-termination functions."
+  },
+  {
+   "id": "Rule 21.9",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use bsearch or qsort."
+  },
+  {
+   "id": "Rule 21.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use the standard time and date functions."
+  },
+  {
+   "id": "Rule 21.11",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Avoid <tgmath.h>."
+  },
+  {
+   "id": "Rule 21.12",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use <fenv.h>."
+  },
+  {
+   "id": "Rule 21.13",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "<ctype.h> arguments fit unsigned char or equal EOF."
+  },
+  {
+   "id": "Rule 21.14",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Do not compare C strings with memcmp."
+  },
+  {
+   "id": "Rule 21.15",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "memcpy, memmove, memcmp pointers share a compatible pointee type."
+  },
+  {
+   "id": "Rule 21.16",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "memcmp only compares types where byte equality is meaningful."
+  },
+  {
+   "id": "Rule 21.17",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "String functions must not read or write out of bounds."
+  },
+  {
+   "id": "Rule 21.18",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Size arguments to <string.h> functions are in range."
+  },
+  {
+   "id": "Rule 21.19",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Treat pointers from localeconv, getenv and similar as read-only."
+  },
+  {
+   "id": "Rule 21.20",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Stop using a returned library pointer once the same function is called again."
+  },
+  {
+   "id": "Rule 21.21",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not call system."
+  },
+  {
+   "id": "Rule 21.22",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "<tgmath.h> macro arguments have a suitable essential type."
+  },
+  {
+   "id": "Rule 21.23",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Multi-argument <tgmath.h> macros get operands of one standard type."
+  },
+  {
+   "id": "Rule 21.24",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Do not use rand or srand."
+  },
+  {
+   "id": "Rule 21.25",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Atomic operations use sequentially consistent ordering only."
+  },
+  {
+   "id": "Rule 21.26",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Use mtx_timedlock only on timed mutexes."
+  },
+  {
+   "id": "Rule 22.1",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Release every dynamically acquired library resource."
+  },
+  {
+   "id": "Rule 22.2",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Free only memory the library allocated, once."
+  },
+  {
+   "id": "Rule 22.3",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never open one file for reading and writing on two streams."
+  },
+  {
+   "id": "Rule 22.4",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Do not write to read-only streams."
+  },
+  {
+   "id": "Rule 22.5",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never dereference a FILE pointer."
+  },
+  {
+   "id": "Rule 22.6",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Do not use a FILE pointer after closing its stream."
+  },
+  {
+   "id": "Rule 22.7",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Compare with EOF only the untouched result of an EOF-returning call."
+  },
+  {
+   "id": "Rule 22.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Zero errno before calling a function that sets it."
+  },
+  {
+   "id": "Rule 22.9",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Check errno after calling a function that sets it."
+  },
+  {
+   "id": "Rule 22.10",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": true,
+    "c99": true,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Check errno only right after an errno-setting call."
+  },
+  {
+   "id": "Rule 22.11",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never join or detach a thread twice."
+  },
+  {
+   "id": "Rule 22.12",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Touch thread and sync objects only through the thread library."
+  },
+  {
+   "id": "Rule 22.13",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Thread and sync objects need suitable storage duration."
+  },
+  {
+   "id": "Rule 22.14",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Initialize synchronization objects before use."
+  },
+  {
+   "id": "Rule 22.15",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Destroy sync objects only after all users have finished."
+  },
+  {
+   "id": "Rule 22.16",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "The locking thread unlocks every mutex it locked."
+  },
+  {
+   "id": "Rule 22.17",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Unlock or wait only on mutexes the thread holds."
+  },
+  {
+   "id": "Rule 22.18",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Never relock a non-recursive mutex."
+  },
+  {
+   "id": "Rule 22.19",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Pair each condition variable with a single mutex."
+  },
+  {
+   "id": "Rule 22.20",
+   "kind": "rule",
+   "category": "mandatory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "undecidable",
+   "scope": "system",
+   "summary": "Create thread-specific storage before using it."
+  },
+  {
+   "id": "Rule 23.1",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Generic selections should come only from macros."
+  },
+  {
+   "id": "Rule 23.2",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Non-macro generic selections have side-effect-free controlling expressions."
+  },
+  {
+   "id": "Rule 23.3",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "A generic selection needs a non-default association."
+  },
+  {
+   "id": "Rule 23.4",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Generic associations name suitable types."
+  },
+  {
+   "id": "Rule 23.5",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Generic selections should not rely on implicit pointer conversion."
+  },
+  {
+   "id": "Rule 23.6",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "The controlling expression's essential and standard types agree."
+  },
+  {
+   "id": "Rule 23.7",
+   "kind": "rule",
+   "category": "advisory",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "Macro-expanded generic selections evaluate the argument once."
+  },
+  {
+   "id": "Rule 23.8",
+   "kind": "rule",
+   "category": "required",
+   "applies_to": {
+    "c90": false,
+    "c99": false,
+    "c11": true
+   },
+   "decidability": "decidable",
+   "scope": "single-tu",
+   "summary": "default association is first or last."
+  }
+ ],
+ "withdrawn": [
+  {
+   "id": "Rule 1.2",
+   "kind": "rule",
+   "withdrawn": {
+    "successor": "Dir 1.2"
+   }
+  },
+  {
+   "id": "Rule 11.7",
+   "kind": "rule",
+   "withdrawn": {
+    "successor": "Rule 11.4"
+   }
+  },
+  {
+   "id": "Rule 17.6",
+   "kind": "rule",
+   "withdrawn": {
+    "successor": "Rule 17.5"
+   }
+  },
+  {
+   "id": "Rule 21.1",
+   "kind": "rule",
+   "withdrawn": {
+    "successor": "Rule 20.15"
+   }
+  },
+  {
+   "id": "Rule 21.2",
+   "kind": "rule",
+   "withdrawn": {
+    "successor": "Rule 5.10"
+   }
+  }
+ ]
+}
