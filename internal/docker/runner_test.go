@@ -37,6 +37,7 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 		"--memory=" + DefaultSandboxMemory,
 		"--memory-swap=" + DefaultSandboxMemory,
 		"--pids-limit=" + DefaultSandboxPidsLimit,
+		"--ulimit " + NoCoreDumpUlimit,
 		":/workspace/src:ro",
 		":/deps/t_json:ro",
 		"tartarus:dev tartarus-runner verify --dep=t_json",

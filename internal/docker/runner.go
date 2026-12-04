@@ -106,6 +106,11 @@ func HostMSVCSDKDir() (string, error) {
 	return filepath.Join(home, ".cache", "tartarus", "msvc-sdk"), nil
 }
 
+// NoCoreDumpUlimit disables core dumps in every sandbox container. With a
+// pipe kernel.core_pattern (systemd-coredump) only a limit of 1 is skipped
+// by the kernel; 0 still runs the host crash handler.
+const NoCoreDumpUlimit = "core=1:1"
+
 // RunInSandboxRaw executes tartarus-runner inside a locked-down ephemeral Docker container
 // and returns raw stdout JSON bytes. If hostPath is non-empty, it is mounted read-only at /workspace/src.
 func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...string) ([]byte, error) {
@@ -130,6 +135,11 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		"--memory=" + DefaultSandboxMemory,
 		"--memory-swap=" + DefaultSandboxMemory,
 		"--pids-limit=" + DefaultSandboxPidsLimit,
+		// RLIMIT_CORE=1 makes the kernel skip core dumps even when the host
+		// pipes them to systemd-coredump (a 0 limit does not stop a pipe):
+		// gates crash on purpose, and those crashes must not reach the host
+		// crash reporter or its desktop notifications.
+		"--ulimit", NoCoreDumpUlimit,
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
 	}
 
@@ -284,6 +294,7 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		"--cpus=" + DefaultSandboxCPUs,
 		"--memory=" + DefaultSandboxMemory,
 		"--memory-swap=" + DefaultSandboxMemory,
+		"--ulimit", NoCoreDumpUlimit,
 	}
 	if uid >= 0 && gid >= 0 {
 		args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))

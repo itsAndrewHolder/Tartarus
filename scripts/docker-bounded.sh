@@ -30,7 +30,7 @@ usage: docker-bounded.sh build|run|pull|inspect [docker args...]
 
   build    docker buildx build --builder "$TARTARUS_BUILDER" ... [--load]
            (falls back to systemd-run --user --scope around `docker build`)
-  run      docker run --init --cpus 2 --memory 4g --pids-limit 512 ...
+  run      docker run --init --cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 ...
   pull     docker pull ...
   inspect  docker buildx imagetools inspect ...
 
@@ -166,9 +166,11 @@ main() {
 		do_build "$@"
 		;;
 	run)
+		# core=1:1: no core dumps reach the host crash reporter (a pipe
+		# core_pattern ignores a 0 limit; the kernel skips the dump at 1).
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
 		timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-			docker run --init --cpus 2 --memory 4g --pids-limit 512 "$@"
+			docker run --init --cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
 		;;
 	pull)
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
