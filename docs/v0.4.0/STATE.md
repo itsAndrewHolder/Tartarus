@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.12: Rename `t_cscan`'s `T_TIER_*` constants to triage classes** |
+| **Next** | **CP 0.13: Make the runtime UART output iterative and put the runtimes under L1** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
@@ -28,6 +28,7 @@
 | 2026-12-04 | 0.9 | `docs/foreign-deps.json` (18 entries covering all 39 apt packages, 4 downloads and 2 base images; libclang replace by v0.6.0, Cppcheck replace by v0.5.0, the rest keep_oracle with reasons; `llvm_baseline` v0.3.0) and generated `docs/foreign-deps.md`; `internal/ledger` tests (coverage both ways, schema, no new LLVM, md sync; extra `apt-get install foo` fails); `scripts/gen-foreign-deps-md.sh`; ci.yml step. Verify green. |
 | 2026-12-04 | 0.10 | `t_diff_compare_traces` initializes `out_res` (status `T_DIFF_ERR_ARG`) before argument checks return; `cmd_diff` zeroes `res`; unit test poisons `res` with 0xA5 and checks every field; `core/t_diff` re-locked via `tartarus amend` (1/3); fixture `65_diff_uninit_res` (pre-fix shape) fails with `T-L4-MSAN`. `core/t_diff` verify: all 20 gates pass. |
 | 2026-12-04 | 0.11 | `tartarus-core` and `core/t_cscan/cli/cscan_main.c` check every `putchar`/`fwrite` return (sticky flag), flush stdout and exit 2 on a write error (`diff > /dev/full`: 0 before, 2 after); `tartarus:dev` rebuilt; `TestTartarusCoreFullDisk` (diff, cscan, sha256) passes; fixture `66_unchecked_write` takes the second path (no gate flags it yet). |
+| 2026-12-04 | 0.12 | `T_TIER_*` → `T_TRIAGE_CLASS_*` (values 0–4 unchanged), field `tier` → `triage_class`, `t_cscan_tier_name` → `t_cscan_triage_class_name`, test trace keys `*_tier` → `*_class`; `core/t_cscan` re-locked via amend; verify all gates (CBMC included) and `make dogfood` pass; no `T_TIER_` in .c/.h/.go. |
 
 ## Deferred to the milestone CI gate
 
@@ -60,6 +61,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 - CP 0.9 choices: covers use `apt:<pkg>`, `url:<basename>`, `from:<name:tag>`; the test also fails on stale covers (a removed tool must leave the ledger, which keeps it shrink-only). The LLVM baseline lives in the JSON (`llvm_baseline`) because CP 0.1's literal guard forbids the current version string in Go files; probes use v90/v91. The md renderer is in the test (`FOREIGN_DEPS_WRITE=1`), so generator and check cannot disagree. `image_bytes` are 0 until measured per component (CP 0.5 measures only the whole image). `docker/image-budget.json` gained a `_note` pointing at the ledger.
 - CP 0.10: the `tartarus-core` binary in `tartarus:dev` still has the old `cmd_diff` until the next `make image`; the slice fix is what the gates check. Fixture 65 keeps `formal_t_diff.c` and the manifest unchanged; its test reads `res` after a NULL-argument call without writing it first.
 - CP 0.11: fixture `66_unchecked_write` took the card's second path. No v0.4.0 gate flags a discarded `fwrite`/`putchar` return; the only L1 hits on a hosted copy were Rule 21.6 (stdio), header and stamp findings. MISRA C:2025 Rule 17.7 checking lands in M8. The fixture is the `cscan` input for `TestTartarusCoreFullDisk` and is not in the `cases` table. `core/t_cscan/cli/cscan_main.c` is not built anywhere (superseded by `tartarus-core cscan`); it got the same fix, and M13 can delete it.
+- CP 0.12: the JSON keys `tier`/`tier_name`, the label strings ("Tier 0" … "Tier 2") and the Go `TriageSummary` fields (`tier_0_core` …) are unchanged, as the card asks; renaming that output is an M3 candidate when compliance tiers land. `core/t_cscan` shows amendments 2/3: the first amend failed L1 line length on two header comments; the local `.tartarus-state.json` is gitignored. The `t_cscan.h` macro value columns are slightly misaligned; fixing that needs another amend, so it waits for the next real header change.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.

@@ -127,10 +127,10 @@ static int cscan_run(int argc, char **argv)
     }
     free(buf);
 
-    printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.tier);
-    cscan_write_json_str(t_cscan_tier_name(res.tier));
+    printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.triage_class);
+    cscan_write_json_str(t_cscan_triage_class_name(res.triage_class));
     printf(",\"triage\":");
-    cscan_write_json_str(t_cscan_triage_name(res.tier));
+    cscan_write_json_str(t_cscan_triage_name(res.triage_class));
     printf(",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
            "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
            "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
