@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +27,7 @@ const (
 
 var (
 	dockerBin         = "docker"
-	sandboxTimeout    = DefaultSandboxTimeout
+	sandboxTimeout    = DefaultSandboxTimeout + envcfg.FormalTimeoutExtra()
 	removeContainerFn = forceRemoveContainer
 	containerSeq      uint64
 )
@@ -146,6 +147,10 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 			return nil, fmt.Errorf("resolve dep %q path: %w", d.Name, err)
 		}
 		args = append(args, "-v", absDep+":/deps/"+d.Name+":ro")
+	}
+
+	if v := os.Getenv(envcfg.FormalTimeoutEnv); v != "" {
+		args = append(args, "-e", envcfg.FormalTimeoutEnv+"="+v)
 	}
 
 	if sdkDir, err := HostMSVCSDKDir(); err == nil {

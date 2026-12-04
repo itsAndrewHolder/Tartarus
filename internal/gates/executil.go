@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,8 +26,11 @@ const (
 	CompileTimeout        = 30 * time.Second
 	TestRunTimeout        = 10 * time.Second
 	ArchTimeout           = 15 * time.Second
-	FormalTimeout         = 30 * time.Second
+	// FormalTimeout lives in a var below: it honours TARTARUS_FORMAL_TIMEOUT.
 )
+
+// FormalTimeout bounds one CBMC run (30s, raised by TARTARUS_FORMAL_TIMEOUT).
+var FormalTimeout = envcfg.FormalTimeout()
 
 type cmdResult struct {
 	ExitCode int
