@@ -1270,8 +1270,69 @@ func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
 	if errs := diag.ValidateJSON(root, v); len(errs) > 0 {
 		t.Fatalf("report does not match %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
 	}
-	if m, ok := v.(map[string]any); !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
+	m, ok := v.(map[string]any)
+	if !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
 		t.Fatalf("report_schema is not %d", diag.ReportSchemaVersion)
+	}
+	// CP 1.7: every failed verify gate the runner produced carries a repro.
+	if m["phase"] == diag.PhaseVerify {
+		gs, _ := m["gates"].([]any)
+		for _, gv := range gs {
+			g, _ := gv.(map[string]any)
+			name, _ := g["name"].(string)
+			if g["status"] == diag.StatusFail && gates.IsVerifyGate(name) {
+				if r, _ := g["repro"].(string); r == "" {
+					t.Fatalf("failed gate %s has no repro", name)
+				}
+			}
+		}
+	}
+}
+
+// TestReproOnEveryFailedGateE2E (CP 1.7): fixture 03's failing L1 gate
+// carries a repro; running it (plus --json) fails with the same rule, and
+// neither the repro nor --only consumes a retry.
+func TestReproOnEveryFailedGateE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "03_recursion")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected 03 to fail")
+	}
+	repro := ""
+	for _, g := range rep.Gates {
+		if g.Status == diag.StatusFail && gates.IsVerifyGate(g.Name) && g.Repro == "" {
+			t.Fatalf("failed gate %s has no repro:\n%s", g.Name, raw)
+		}
+		if g.Name == "L1-tartarus-lint" {
+			repro = g.Repro
+		}
+	}
+	if repro == "" {
+		t.Fatalf("L1-tartarus-lint did not fail with a repro:\n%s", raw)
+	}
+	before, err := contract.LoadState(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", repro+" --json").Output()
+	if err == nil {
+		t.Fatalf("repro %q passed; expected the same failure", repro)
+	}
+	var rr diag.Report
+	if err := json.Unmarshal(out, &rr); err != nil {
+		t.Fatalf("repro output is not a report: %v\n%s", err, out)
+	}
+	assertHasDiag(t, rr, "L1-tartarus-lint", "T-L1-NO-RECURSION")
+	if len(rr.Gates) > 2 {
+		t.Fatalf("--only ran more than the gate and its setup: %+v", rr.Gates)
+	}
+	after, err := contract.LoadState(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Attempts != before.Attempts {
+		t.Fatalf("repro consumed a retry: attempts %d -> %d", before.Attempts, after.Attempts)
 	}
 }
 

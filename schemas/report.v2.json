@@ -93,6 +93,11 @@
         },
         "summary": {
           "type": "string"
+        },
+        "repro": {
+          "description": "CP 1.7: shell command that reruns only this failed verify gate (tartarus check <dir> --phase verify --only <gate>).",
+          "type": "string",
+          "minLength": 1
         }
       }
     },

@@ -39,7 +39,7 @@ func printUsage(sub string) {
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
@@ -177,6 +177,33 @@ func printSARIF(rep *diag.Report) {
 		return
 	}
 	fmt.Println(string(out))
+}
+
+// stampRepro (CP 1.7) gives every failed verify gate the one-line command
+// that reruns just that gate (check --phase verify --only <gate>).
+func stampRepro(rep *diag.Report, dir, image string) {
+	bin := "tartarus"
+	if self, err := os.Executable(); err == nil {
+		onPath, perr := exec.LookPath("tartarus")
+		same := false
+		if perr == nil {
+			a, _ := filepath.EvalSymlinks(onPath)
+			b, _ := filepath.EvalSymlinks(self)
+			same = a != "" && a == b
+		}
+		if !same {
+			bin = self
+		}
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	for i := range rep.Gates {
+		g := &rep.Gates[i]
+		if g.Status == diag.StatusFail && gates.IsVerifyGate(g.Name) {
+			g.Repro = diag.ReproCommand(bin, dir, g.Name, image)
+		}
+	}
 }
 
 // breakerMessage (CP 1.3) explains a tripped circuit breaker: when the last
@@ -568,12 +595,13 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"max-diagnostics": true, "format": true,
-		"phase": true, "image": true,
+		"phase": true, "image": true, "only": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
+	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -583,7 +611,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -596,6 +624,19 @@ func cmdCheck(args []string) int {
 		fmt.Fprintln(os.Stderr, "--fast is only valid with --phase verify")
 		return 2
 	}
+	if *only != "" {
+		if *phase != diag.PhaseVerify || *fast {
+			fmt.Fprintln(os.Stderr, "--only is only valid with --phase verify (and without --fast)")
+			return 2
+		}
+		if !gates.IsVerifyGate(*only) {
+			fmt.Fprintf(os.Stderr, "unknown gate %q for --only; valid gates: %s (and L4-gcc-*, L4-clang-*)\n",
+				*only, strings.Join(gates.VerifyGateNames, ", "))
+			return 2
+		}
+	}
+	// --fast and --only are previews: no attempt, breaker or ratchet writes.
+	noCount := *fast || *only != ""
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
@@ -729,7 +770,7 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	if !*fast && st.Attempts >= m.MaxRetries {
+	if !noCount && st.Attempts >= m.MaxRetries {
 		return outputReport(diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseVerify,
@@ -757,6 +798,9 @@ func cmdCheck(args []string) int {
 		runnerMode = "verify-fast"
 	}
 	runnerArgs := append([]string{runnerMode}, depFlags...)
+	if *only != "" {
+		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
+	}
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputReport(diag.Report{
@@ -774,7 +818,9 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	if m.Mode == "brownfield" && contract.RatchetExists(dir) {
+	// --only reruns one gate: the ratchet compares whole reports, so it is
+	// skipped rather than judged on a one-gate subset.
+	if *only == "" && m.Mode == "brownfield" && contract.RatchetExists(dir) {
 		rf, rerr := contract.LoadRatchet(dir)
 		if rerr != nil {
 			rep.Status = diag.StatusFail
@@ -810,7 +856,7 @@ func cmdCheck(args []string) int {
 						rep.Gates[i].Summary = fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter)
 					}
 				}
-				if !*fast && eval.ShrunkBy > 0 {
+				if !noCount && eval.ShrunkBy > 0 {
 					rf.TotalDebt = eval.BaselineAfter
 					rf.Buckets = eval.NextBuckets
 					rf.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -830,7 +876,10 @@ func cmdCheck(args []string) int {
 		}
 	}
 
-	if !*fast {
+	// After the ratchet verdict, so a gate it turned green gets no repro.
+	stampRepro(&rep, dir, *image)
+
+	if !noCount {
 		if rep.Status == diag.StatusPass {
 			st.Attempts = 0
 			st.ClearRepeats()

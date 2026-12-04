@@ -110,6 +110,7 @@ type sarifResultProperties struct {
 	Occurrences     int    `json:"occurrences,omitempty"`
 	RepeatOfAttempt int    `json:"repeat_of_attempt,omitempty"`
 	Tool            string `json:"tool,omitempty"`
+	Repro           string `json:"repro,omitempty"`
 }
 
 // SARIF renders the report as an indented (2 spaces) SARIF 2.1.0 log for
@@ -156,7 +157,15 @@ func (r *Report) SARIF(toolVersion string) ([]byte, error) {
 			run.Tool.Driver.Rules = append(run.Tool.Driver.Rules, sarifRuleFor(d, id))
 		}
 		for _, d := range diags {
-			run.Results = append(run.Results, sarifResultFor(d, indexByRule[strings.TrimSpace(d.RuleID)]))
+			res := sarifResultFor(d, indexByRule[strings.TrimSpace(d.RuleID)])
+			// CP 1.7: the command that reruns this finding's gate alone.
+			for _, g := range r.Gates {
+				if g.Name == d.Gate && g.Repro != "" {
+					res.Properties.Repro = g.Repro
+					break
+				}
+			}
+			run.Results = append(run.Results, res)
 		}
 	}
 

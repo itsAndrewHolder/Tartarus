@@ -132,6 +132,42 @@ type GateResult struct {
 	Status     string `json:"status"`
 	DurationMs int64  `json:"duration_ms"`
 	Summary    string `json:"summary,omitempty"`
+	// Repro (CP 1.7) is set on failed verify gates: one shell command that
+	// reruns just this gate in the sandbox without consuming a retry.
+	Repro string `json:"repro,omitempty"`
+}
+
+// ShellQuote quotes s for a POSIX shell: plain words pass through, anything
+// else is wrapped in single quotes with embedded quotes escaped.
+func ShellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	safe := true
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/._-+=:@,%", c)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
+}
+
+// ReproCommand is the `repro` line of a failed gate (CP 1.7): bin is the
+// tartarus binary ("tartarus" when it is on PATH, else an absolute path);
+// image is included only when it is not empty.
+func ReproCommand(bin, dir, gate, image string) string {
+	if bin == "" {
+		bin = "tartarus"
+	}
+	cmd := ShellQuote(bin) + " check " + ShellQuote(dir) + " --phase verify --only " + ShellQuote(gate)
+	if image != "" {
+		cmd += " --image " + ShellQuote(image)
+	}
+	return cmd
 }
 
 // Report is the unified machine- and human-readable output emitted by tartarus.
@@ -484,6 +520,9 @@ func (r *Report) FormatHuman() string {
 			fmt.Fprintf(&b, "  %s", g.Summary)
 		}
 		b.WriteByte('\n')
+		if g.Repro != "" {
+			fmt.Fprintf(&b, "      repro: %s\n", g.Repro)
+		}
 	}
 
 	if len(r.Diagnostics) > 0 {

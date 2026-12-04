@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -140,6 +141,101 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 		rep.Status = diag.StatusFail
 	}
 
+	rep.SortAndDedupe()
+	return rep
+}
+
+// VerifyGateNames lists the gates `check --phase verify --only <gate>` can
+// rerun (CP 1.7). L4-gcc-* and L4-clang-* compile gates are also accepted by
+// prefix (see IsVerifyGate).
+var VerifyGateNames = []string{
+	"L0-core-lock-verify",
+	"L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-quarantine-shell", "L1-tartarus-lint",
+	"L2-dos",
+	"L3-sparc-leon3", "L3-sparc-user",
+	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-tsan", "L4-tysan", "L4-win-llp64",
+	"L5-cbmc",
+}
+
+// IsVerifyGate reports whether gate can be rerun alone with --only.
+func IsVerifyGate(gate string) bool {
+	for _, g := range VerifyGateNames {
+		if g == gate {
+			return true
+		}
+	}
+	return strings.HasPrefix(gate, "L4-gcc-") || strings.HasPrefix(gate, "L4-clang-")
+}
+
+// RunVerifyOnly (CP 1.7) reruns one verify gate: it runs only the layer that
+// produces the gate and keeps that gate, its layer's setup gate and their
+// diagnostics. L4-diff-exec compares traces from L2, L3 and L4, so it reruns
+// the full verify and filters. It never touches the lock, state or ratchet.
+func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
+	var gs []diag.GateResult
+	var ds []diag.Diagnostic
+	switch {
+	case gate == "L0-core-lock-verify":
+		if out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir); ran {
+			gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		}
+	case gate == "L4-diff-exec":
+		full := RunVerify(ctx, sliceDir, m)
+		gs, ds = full.Gates, full.Diagnostics
+	case strings.HasPrefix(gate, "L1-"):
+		gs, ds = RunLayer1(ctx, sliceDir, m)
+	case gate == "L2-dos":
+		out, _ := RunLayer2DOS(ctx, sliceDir, m)
+		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+	case strings.HasPrefix(gate, "L3-"):
+		out, _ := RunLayer3SPARC(ctx, sliceDir, m)
+		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+	case strings.HasPrefix(gate, "L4-"):
+		gs, ds, _ = RunLayer4(ctx, sliceDir, m)
+	case strings.HasPrefix(gate, "L5-"):
+		gs, ds = RunLayer5(ctx, sliceDir, m)
+	}
+	// Only L4 has a setup gate today; it explains a failed toolchain step.
+	setup := map[string]string{"L4": "L4-setup"}[gate[:strings.Index(gate, "-")]]
+	keep := func(name string) bool { return name == gate || (setup != "" && name == setup) }
+
+	rep := diag.Report{
+		Status:      diag.StatusPass,
+		Phase:       diag.PhaseVerify,
+		Slice:       m.Name,
+		Gates:       make([]diag.GateResult, 0, 2),
+		Diagnostics: make([]diag.Diagnostic, 0),
+	}
+	for _, g := range gs {
+		if keep(g.Name) {
+			rep.Gates = append(rep.Gates, g)
+			if g.Status == diag.StatusFail {
+				rep.Status = diag.StatusFail
+			}
+		}
+	}
+	for _, d := range ds {
+		if keep(d.Gate) {
+			rep.Diagnostics = append(rep.Diagnostics, d)
+		}
+	}
+	// A gate that does not apply to this slice (env, triage) is reported as
+	// skipped, never as a silent pass.
+	produced := false
+	for _, g := range rep.Gates {
+		if g.Name == gate {
+			produced = true
+		}
+	}
+	if !produced {
+		rep.Gates = append(rep.Gates, diag.GateResult{
+			Name: gate, Status: diag.StatusSkipped,
+			Summary: "gate does not run for this slice (its env, triage or toolchain excludes it)",
+		})
+	}
+	if len(rep.Diagnostics) > 0 {
+		rep.Status = diag.StatusFail
+	}
 	rep.SortAndDedupe()
 	return rep
 }
