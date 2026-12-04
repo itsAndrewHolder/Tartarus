@@ -9,3 +9,7 @@ LICENSE*
 Makefile
 **/.tartarus-*.json
 tools/tartarus-lint/build
+
+# CP 2.6: licence-holder MISRA notes never enter the image
+**/misra-texts*
+**/*.misra-notes.json

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -320,6 +322,8 @@ func cmdDoctor(args []string) int {
 			}},
 		}
 	}
+	// CP 2.6: host-side, never inside the image; always passes.
+	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
 	return outputReport(rep, *asJSON)
 }
 
@@ -1417,10 +1421,11 @@ func cmdExport(args []string) int {
 }
 
 func cmdExplain(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"misra-texts": true})
 	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
 	listAll := fs.Bool("list", false, "List all registered Tartarus rule IDs")
 	asJSON := fs.Bool("json", false, "Emit JSON output")
+	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -1445,18 +1450,90 @@ func cmdExplain(args []string) int {
 		return 2
 	}
 	doc, ok := diag.LookupRule(pos[0])
+	var num string
+	directive := false
+	if ok && strings.HasPrefix(doc.ID, "T-MISRA-") {
+		num = strings.TrimPrefix(doc.ID, "T-MISRA-")
+	}
+	var g misra.Guideline
 	if !ok {
-		fmt.Fprintf(os.Stderr, "unknown rule ID %q (run 'tartarus explain --list' to see registered rules)\n", pos[0])
-		return 1
+		// CP 2.6: MISRA C:2025 guideline ids ("8.1", "Rule 8.1", "Dir 4.1")
+		// resolve through the facts-only table (CP 2.5).
+		var gok bool
+		g, gok = lookupGuideline(pos[0])
+		if !gok {
+			fmt.Fprintf(os.Stderr, "unknown rule ID %q (run 'tartarus explain --list' to see registered rules)\n", pos[0])
+			return 1
+		}
+		directive = g.Kind == "directive"
+		num = strings.Fields(g.ID)[1]
 	}
 	if *asJSON {
+		// The licence holder's notes never enter JSON (it is often captured
+		// into reports or agent transcripts).
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(doc)
+		if ok {
+			_ = enc.Encode(doc)
+		} else {
+			_ = enc.Encode(g)
+		}
 		return 0
 	}
-	fmt.Print(diag.FormatRuleHuman(doc))
+	if ok {
+		fmt.Print(diag.FormatRuleHuman(doc))
+	} else {
+		fmt.Print(formatGuidelineHuman(g))
+	}
+	// CP 2.6: the opt-in licence-holder notes, printed only here.
+	note, err := diag.LookupMisraNote(diag.MisraTextsPath(*misraTexts), num, directive)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	fmt.Print(diag.FormatMisraNote(note))
 	return 0
+}
+
+// lookupGuideline resolves "8.1", "Rule 8.1", "R8.1", "Dir 4.1" or "D4.1"
+// to a MISRA C:2025 guideline. A bare number means a rule ("4.1" is Rule
+// 4.1; write "Dir 4.1" for the directive).
+func lookupGuideline(arg string) (misra.Guideline, bool) {
+	tb, err := misra.Load()
+	if err != nil {
+		return misra.Guideline{}, false
+	}
+	m := guidelineArgRe.FindStringSubmatch(strings.TrimSpace(arg))
+	if m == nil {
+		return misra.Guideline{}, false
+	}
+	kind := "Rule "
+	switch strings.ToLower(m[1]) {
+	case "", "r", "rule", "misra-":
+	case "d", "dir", "directive":
+		kind = "Dir "
+	default:
+		return misra.Guideline{}, false
+	}
+	return tb.Lookup(kind + m[2])
+}
+
+// guidelineArgRe splits "Dir4.1", "rule 8.1", "R8.1", "8.1" into an optional
+// kind word and the number.
+var guidelineArgRe = regexp.MustCompile(`^(?i)(directive|dir|d|rule|r|misra-)?\s*([0-9]+\.[0-9]+)$`)
+
+// formatGuidelineHuman prints Tartarus's own facts for a MISRA guideline.
+func formatGuidelineHuman(g misra.Guideline) string {
+	var std []string
+	for _, s := range []struct {
+		on   bool
+		name string
+	}{{g.AppliesTo.C90, "C90"}, {g.AppliesTo.C99, "C99"}, {g.AppliesTo.C11, "C11"}} {
+		if s.on {
+			std = append(std, s.name)
+		}
+	}
+	return fmt.Sprintf("%s (MISRA C:2025, %s %s)\n\n  %s\n\n  Applies to:   %s\n  Decidability: %s\n  Scope:        %s\n",
+		g.ID, g.Category, g.Kind, g.Summary, strings.Join(std, ", "), g.Decidability, g.Scope)
 }
 
 func cmdGuide(args []string) int {
