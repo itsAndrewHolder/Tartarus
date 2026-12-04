@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | M0 milestone close (in progress: local verification done; awaiting push of the budget fix, green PR #2 nightly, merge, publish dispatch, tag go-ahead) |
-| **Next** | **M0 milestone close** (end of `checkpoints/M0.md`: full verification, exit-condition check, walkthrough, tag `v0.4.0-m0` on Andrew's go-ahead), then CP 1.1: Define Diagnostic v2 and report schema 2 |
+| **Next** | **M0 close step A** (agent-only): when PR #2's `ci` and `nightly` runs at 3515179 or later are green, merge PR #2 with `git-app.sh merge 2`; if a run fails, fix it on `m0` and hand Andrew one push command. Stop there. Step B (publish dispatch, digest commit, GHCR public), step C (CP 0.13 deviation review + tag go-ahead) and step D (EverOS note, Next = CP 1.1) each need Andrew. |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
