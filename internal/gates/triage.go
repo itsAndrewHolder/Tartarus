@@ -93,12 +93,13 @@ type TriageSummary struct {
 
 // TriageReport is the structured brownfield triage plan emitted by `tartarus triage`.
 type TriageReport struct {
-	Status  string            `json:"status"`
-	Phase   string            `json:"phase"`
-	Root    string            `json:"root"`
-	Summary TriageSummary     `json:"summary"`
-	Files   []TriageFileEntry `json:"files"`
-	Error   string            `json:"error,omitempty"`
+	ReportSchema int               `json:"report_schema"`
+	Status       string            `json:"status"`
+	Phase        string            `json:"phase"`
+	Root         string            `json:"root"`
+	Summary      TriageSummary     `json:"summary"`
+	Files        []TriageFileEntry `json:"files"`
+	Error        string            `json:"error,omitempty"`
 }
 
 // FormatHuman renders a concise migration table and C99-C23 rewrite checklist.
@@ -226,10 +227,11 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 // RunTriage walks rootDir and classifies every C/C++/header file using /usr/local/bin/tartarus-cscan.
 func RunTriage(ctx context.Context, rootDir string) TriageReport {
 	rep := TriageReport{
-		Status: diag.StatusPass,
-		Phase:  diag.PhaseTriage,
-		Root:   rootDir,
-		Files:  make([]TriageFileEntry, 0),
+		ReportSchema: diag.ReportSchemaVersion,
+		Status:       diag.StatusPass,
+		Phase:        diag.PhaseTriage,
+		Root:         rootDir,
+		Files:        make([]TriageFileEntry, 0),
 	}
 
 	var paths []string

@@ -1,0 +1,269 @@
+package diag
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// schemaPath is the report schema shared with the C-side runner and the e2e
+// tests (schemas/report.v2.json at the repo root).
+const schemaPath = "../../schemas/report.v2.json"
+
+// loadReportSchema decodes schemas/report.v2.json into generic JSON values.
+func loadReportSchema(t *testing.T) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Clean(schemaPath))
+	if err != nil {
+		t.Fatalf("read schema %s: %v", schemaPath, err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatalf("parse schema %s: %v", schemaPath, err)
+	}
+	if _, ok := root["$schema"].(string); !ok {
+		t.Fatalf("schema %s has no $schema declaration", schemaPath)
+	}
+	return root
+}
+
+// validateReportAgainstSchema marshals rep and validates the resulting document
+// against schemas/report.v2.json with the stdlib-only validator below.
+func validateReportAgainstSchema(t *testing.T, rep Report) {
+	t.Helper()
+	root := loadReportSchema(t)
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("re-decode report: %v", err)
+	}
+	var errs []string
+	validateValue(root, root, doc, "report", &errs)
+	if len(errs) > 0 {
+		t.Fatalf("report does not validate against %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
+	}
+}
+
+// TestSchemaEveryRule builds a report with one diagnostic per registered rule,
+// normalizes it, and validates it against schemas/report.v2.json.
+func TestSchemaEveryRule(t *testing.T) {
+	rules := AllRules()
+	if len(rules) == 0 {
+		t.Fatal("rule registry is empty")
+	}
+
+	rep := Report{
+		Status: StatusPass,
+		Phase:  PhaseVerify,
+		Slice:  "schema_fixture",
+		Gates: []GateResult{{
+			Name:       "L1-tartarus-lint",
+			Status:     StatusPass,
+			DurationMs: 3,
+			Summary:    fmt.Sprintf("%d rules checked", len(rules)),
+		}},
+		Diagnostics: make([]Diagnostic, 0, len(rules)),
+	}
+	for i, doc := range rules {
+		d := Diagnostic{
+			Gate:     "L1-tartarus-lint",
+			Tool:     "tartarus-lint",
+			RuleID:   doc.ID,
+			Severity: "error",
+			File:     "schema_fixture.c",
+			Line:     i + 1,
+			Column:   1,
+			Message:  fmt.Sprintf("%s: %s", doc.ID, doc.Summary),
+			Hint:     doc.Hint,
+		}
+		if i == 0 {
+			// Exercise the optional $defs the later cards build on.
+			d.Related = []Location{{File: "schema_fixture.h", Line: 4, Column: 2, Message: "declared here"}}
+			d.Fixes = []Fix{{
+				ID:            "fix-1",
+				Range:         Range{StartLine: 1, StartCol: 1, EndLine: 1, EndCol: 5},
+				Replacement:   "x",
+				Applicability: ApplicabilityMachine,
+			}}
+			d.FaultClass = "correctness"
+			d.Provenance = &Provenance{}
+		}
+		rep.Diagnostics = append(rep.Diagnostics, d)
+	}
+
+	rep.SortAndDedupe()
+
+	if rep.ReportSchema != ReportSchemaVersion {
+		t.Fatalf("report_schema = %d, want %d", rep.ReportSchema, ReportSchemaVersion)
+	}
+	if got := len(rep.Diagnostics); got != len(rules) {
+		t.Fatalf("report has %d diagnostics, want one per registered rule (%d)", got, len(rules))
+	}
+	for _, d := range rep.Diagnostics {
+		if len(d.Fingerprint) != 16 {
+			t.Fatalf("rule %s fingerprint %q is not 16 hex characters", d.RuleID, d.Fingerprint)
+		}
+		if _, err := hex.DecodeString(d.Fingerprint); err != nil {
+			t.Fatalf("rule %s fingerprint %q is not hexadecimal: %v", d.RuleID, d.Fingerprint, err)
+		}
+	}
+
+	validateReportAgainstSchema(t, rep)
+}
+
+// TestFingerprintStable requires identical input to give an identical value
+// across runs and across repeated normalization.
+func TestFingerprintStable(t *testing.T) {
+	build := func() Report {
+		return Report{
+			Status: StatusFail,
+			Phase:  PhaseVerify,
+			Gates:  []GateResult{{Name: "L1-gcc", Status: StatusFail, DurationMs: 12}},
+			Diagnostics: []Diagnostic{{
+				Gate:     "L1-gcc",
+				Tool:     "gcc",
+				RuleID:   "T-GCC",
+				Severity: "error",
+				File:     "slice.c",
+				Line:     12,
+				Column:   3,
+				Message:  "ISO C90 forbids mixed declarations and code",
+			}},
+		}
+	}
+
+	first, second := build(), build()
+	first.SortAndDedupe()
+	second.SortAndDedupe()
+
+	a, b := first.Diagnostics[0].Fingerprint, second.Diagnostics[0].Fingerprint
+	if a != b {
+		t.Fatalf("fingerprint not stable: %q != %q", a, b)
+	}
+	if len(a) != 16 {
+		t.Fatalf("fingerprint %q length = %d, want 16", a, len(a))
+	}
+	if _, err := hex.DecodeString(a); err != nil {
+		t.Fatalf("fingerprint %q is not hexadecimal: %v", a, err)
+	}
+
+	first.SortAndDedupe()
+	if again := first.Diagnostics[0].Fingerprint; again != a {
+		t.Fatalf("fingerprint changed on re-normalization: %q != %q", again, a)
+	}
+}
+
+// TestFingerprintIgnoresLine requires moving a finding (line/column only) to
+// keep the fingerprint, while a different rule changes it.
+func TestFingerprintIgnoresLine(t *testing.T) {
+	fingerprintOf := func(d Diagnostic) string {
+		t.Helper()
+		rep := Report{
+			Status:      StatusFail,
+			Phase:       PhaseVerify,
+			Gates:       []GateResult{{Name: "L1-tartarus-lint", Status: StatusFail}},
+			Diagnostics: []Diagnostic{d},
+		}
+		rep.SortAndDedupe()
+		if len(rep.Diagnostics) != 1 {
+			t.Fatalf("expected 1 diagnostic, got %d", len(rep.Diagnostics))
+		}
+		return rep.Diagnostics[0].Fingerprint
+	}
+
+	base := Diagnostic{
+		Gate:     "L1-tartarus-lint",
+		Tool:     "tartarus-lint",
+		RuleID:   "T-L1-NO-RECURSION",
+		Severity: "error",
+		File:     "slice.c",
+		Line:     10,
+		Column:   3,
+		Message:  `cannot open "./src/slice.c" at line 10`,
+	}
+	baseFP := fingerprintOf(base)
+
+	moved := base
+	moved.Line = 99
+	moved.Column = 42
+	if got := fingerprintOf(moved); got != baseFP {
+		t.Fatalf("fingerprint changed when only line/column moved: %q != %q", got, baseFP)
+	}
+
+	renumbered := base
+	renumbered.Message = `cannot open "./src/slice.c" at line 4242`
+	if got := fingerprintOf(renumbered); got != baseFP {
+		t.Fatalf("fingerprint changed on digit-only message edits: %q != %q", got, baseFP)
+	}
+
+	otherPath := base
+	otherPath.Message = `cannot open "./src/other_file.c" at line 10`
+	if got := fingerprintOf(otherPath); got != baseFP {
+		t.Fatalf("fingerprint changed on quoted path edits: %q != %q", got, baseFP)
+	}
+
+	sameFile := base
+	sameFile.File = "./slice.c"
+	if got := fingerprintOf(sameFile); got != baseFP {
+		t.Fatalf("fingerprint changed on a leading ./ in file: %q != %q", got, baseFP)
+	}
+
+	otherRule := base
+	otherRule.RuleID = "T-L1-NO-GOTO"
+	if got := fingerprintOf(otherRule); got == baseFP {
+		t.Fatalf("different rules share fingerprint %q", got)
+	}
+}
+
+// TestSchemaRejectsBadReports guards the validator against going vacuous: an
+// unknown diagnostic field, a missing fingerprint and a wrong schema version
+// must each be rejected.
+func TestSchemaRejectsBadReports(t *testing.T) {
+	root := loadReportSchema(t)
+	good := Report{Status: StatusFail, Phase: PhaseVerify, Diagnostics: []Diagnostic{{
+		Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-NO-RECURSION",
+		Severity: "error", Message: "Recursion detected",
+	}}}
+	good.SortAndDedupe()
+	raw, err := json.Marshal(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutate := map[string]func(m map[string]any){
+		"unknown diagnostic field": func(m map[string]any) {
+			m["diagnostics"].([]any)[0].(map[string]any)["bogus"] = 1
+		},
+		"missing fingerprint": func(m map[string]any) {
+			delete(m["diagnostics"].([]any)[0].(map[string]any), "fingerprint")
+		},
+		"wrong schema version": func(m map[string]any) { m["report_schema"] = 1 },
+	}
+	for name, fn := range mutate {
+		var doc map[string]any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		fn(doc)
+		var errs []string
+		validateValue(root, root, doc, "$", &errs)
+		if len(errs) == 0 {
+			t.Errorf("%s: validator accepted an invalid report", name)
+		}
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var errs []string
+	validateValue(root, root, doc, "$", &errs)
+	if len(errs) != 0 {
+		t.Fatalf("valid report rejected: %v", errs)
+	}
+}

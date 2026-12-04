@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tartarus.dev/schemas/report.v2.json",
+  "title": "Tartarus report (wire schema 2)",
+  "description": "Wire schema for `tartarus ... --json` (CP 1.1). `report_schema` is always 2; diagnostics carry a stable 16-hex `fingerprint`, optional `related[]` and `fixes[]`, and reserve `fault_class` (CP 3.3) and `provenance` (CP 3.6) as optional so those cards add values without another schema change.",
+  "type": "object",
+  "required": ["report_schema", "status", "phase", "gates", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "report_schema": {
+      "description": "Wire schema version emitted by this binary.",
+      "type": "integer",
+      "enum": [2]
+    },
+    "status": {
+      "$ref": "#/$defs/status"
+    },
+    "phase": {
+      "description": "Free-form phase label: contract, verify, doctor, triage, ratchet, cleanup, export.",
+      "type": "string",
+      "minLength": 1
+    },
+    "slice": {
+      "type": "string"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "max_retries": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "amendments": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "max_amendments": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "oracle_diff_lines": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ratchet": {
+      "$ref": "#/$defs/ratchet"
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/gate"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    }
+  },
+  "$defs": {
+    "status": {
+      "type": "string",
+      "enum": ["pass", "fail", "skipped", "abort_and_escalate"]
+    },
+    "severity": {
+      "description": "Values produced today are `error` (every Go gate) and `warning` (compiler stderr parsed by parseCompilerDiagnostics). `note` and `info` are reserved for the SARIF level mapping (CP 1.4) and for tartarus-lint JSON pass-through.",
+      "type": "string",
+      "enum": ["error", "warning", "note", "info"]
+    },
+    "gate": {
+      "description": "One mechanical verification gate (diag.GateResult).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "status", "duration_ms"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "ratchet": {
+      "description": "Shrink-only brownfield L1 baseline evaluation (diag.RatchetSummary).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline_before", "baseline_after", "shrunk_by", "debt_cleared"],
+      "properties": {
+        "baseline_before": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baseline_after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shrunk_by": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "suppressed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "debt_cleared": {
+          "type": "boolean"
+        }
+      }
+    },
+    "diagnostic": {
+      "description": "One normalized finding (diag.Diagnostic). `fingerprint` is the first 16 hex characters of SHA-256 over rule_id|gate|file|normalized message; it deliberately excludes line and column so it survives pure code movement.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "tool", "rule_id", "severity", "message", "fingerprint"],
+      "properties": {
+        "gate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "severity": {
+          "$ref": "#/$defs/severity"
+        },
+        "file": {
+          "description": "Slice-relative, slash-normalized path.",
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "related": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/related"
+          }
+        },
+        "fixes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fix"
+          }
+        },
+        "fault_class": {
+          "description": "Reserved for CP 3.3 (D18: typed fault class); unused today.",
+          "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/$defs/provenance"
+        }
+      }
+    },
+    "related": {
+      "description": "A secondary location a diagnostic points at. Only `message` is required so later cards can attach address or instruction text without a file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["message"],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "fix": {
+      "description": "A machine- or human-applicable repair (diag.Fix).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "replacement", "applicability"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "range": {
+          "$ref": "#/$defs/range"
+        },
+        "replacement": {
+          "type": "string"
+        },
+        "applicability": {
+          "type": "string",
+          "enum": ["machine", "suggested", "none"]
+        },
+        "no_mechanical_fix_reason": {
+          "type": "string"
+        }
+      }
+    },
+    "range": {
+      "description": "1-based source range rewritten by a fix (diag.Range).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start_line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "start_col": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_col": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "provenance": {
+      "description": "Reserved for CP 3.6 (D18: full typed provenance on every gate result, user_supplied and substitute toolchains never merged). Marshals as {} today; extra members are allowed so CP 3.6 fills it without a schema change.",
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

@@ -284,6 +284,43 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 	})
 }
 
+// negativeFixtures is the table of single-defect fixtures under
+// testdata/negative/ verified by TestNegativeFixturesE2E and schema-checked by
+// TestReportSchemaE2E. Keep it in sync with testdata/negative/README.md.
+var negativeFixtures = []struct {
+	dir    string
+	gate   string
+	ruleID string
+}{
+	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
+	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
+	{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
+	{"08_mutable_global", "L1-tartarus-lint", "T-L1-PURE-GLOBALS"},
+	{"09_memcmp_struct", "L1-tartarus-lint", "T-L1-NO-MEMCMP-STRUCT"},
+	{"10_unlocked_shared", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"11_unsigned_wrap", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"12_uninit_msan", "L4-msan", "T-L4-MSAN"},
+	{"13_strict_alias_tysan", "L4-tysan", "T-L4-TYSAN"},
+	{"14_data_race_tsan", "L4-tsan", "T-L4-TSAN"},
+	{"15_oob_asan", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"16_dos_canary", "L2-dos", "T-L2-DOS-CANARY"},
+	{"17_dos_16bit_overflow", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"18_sparc_unaligned", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+	{"19_endian_divergence", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"20_win_llp64_long", "L4-win-llp64", "T-L4-WIN-LLP64"},
+	{"21_cbmc_symbolic_bug", "L5-cbmc", "T-L5-CBMC"},
+	{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
+	{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
+	{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"27_line_length", "L1-tartarus-lint", "T-L1-LINE-LEN"},
+	{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
+	{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
+	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
+	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
+}
+
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
@@ -317,41 +354,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 	})
 
-	cases := []struct {
-		dir    string
-		gate   string
-		ruleID string
-	}{
-		{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
-		{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
-		{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
-		{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
-		{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
-		{"08_mutable_global", "L1-tartarus-lint", "T-L1-PURE-GLOBALS"},
-		{"09_memcmp_struct", "L1-tartarus-lint", "T-L1-NO-MEMCMP-STRUCT"},
-		{"10_unlocked_shared", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
-		{"11_unsigned_wrap", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
-		{"12_uninit_msan", "L4-msan", "T-L4-MSAN"},
-		{"13_strict_alias_tysan", "L4-tysan", "T-L4-TYSAN"},
-		{"14_data_race_tsan", "L4-tsan", "T-L4-TSAN"},
-		{"15_oob_asan", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
-		{"16_dos_canary", "L2-dos", "T-L2-DOS-CANARY"},
-		{"17_dos_16bit_overflow", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"18_sparc_unaligned", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
-		{"19_endian_divergence", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"20_win_llp64_long", "L4-win-llp64", "T-L4-WIN-LLP64"},
-		{"21_cbmc_symbolic_bug", "L5-cbmc", "T-L5-CBMC"},
-		{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
-		{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
-		{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"27_line_length", "L1-tartarus-lint", "T-L1-LINE-LEN"},
-		{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
-		{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
-		{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
-		{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
-	}
-
-	for _, tc := range cases {
+	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
@@ -1175,4 +1178,116 @@ func TestTartarusCoreFullDisk(t *testing.T) {
 			}
 		})
 	}
+}
+
+// validateAgainstSchema checks one `--json` document against
+// schemas/report.v2.json with the stdlib validator in internal/diag.
+func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
+	t.Helper()
+	root, err := diag.LoadSchemaFile(schemaPath)
+	if err != nil {
+		t.Fatalf("load schema: %v", err)
+	}
+	var v any
+	if err := json.Unmarshal(doc, &v); err != nil {
+		t.Fatalf("report is not JSON: %v\n%s", err, doc)
+	}
+	if errs := diag.ValidateJSON(root, v); len(errs) > 0 {
+		t.Fatalf("report does not match %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
+	}
+	if m, ok := v.(map[string]any); !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
+		t.Fatalf("report_schema is not %d", diag.ReportSchemaVersion)
+	}
+}
+
+// TestReportSchemaE2E (CP 1.1) validates the `--json` report of all 30
+// negative fixtures 01-30 (01, 02, 25, 26 and the negativeFixtures table) against
+// schemas/report.v2.json, and checks that doctor --json carries report_schema 2.
+func TestReportSchemaE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
+
+	t.Run("01_vacuous_tests", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "01_vacuous_tests"), workDir)
+		_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
+
+	t.Run("02_contract_drift", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "02_contract_drift"), workDir)
+		code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 {
+			t.Fatalf("contract setup failed:\n%s", raw)
+		}
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+		if err := os.WriteFile(filepath.Join(workDir, "test_drift.c"), []byte("#include \"drift.h\"\nint main(void) { return 0; }\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
+
+	for _, tc := range negativeFixtures {
+		t.Run(tc.dir, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatalf("load manifest: %v", err)
+			}
+			if m.LegacyOracle != nil {
+				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+				if ccode != 0 {
+					t.Fatalf("oracle contract lock failed:\n%s", craw)
+				}
+			} else {
+				lf, err := contract.ComputeLock(workDir, m)
+				if err != nil {
+					t.Fatalf("compute lock: %v", err)
+				}
+				if err := contract.WriteLock(workDir, lf); err != nil {
+					t.Fatalf("write lock: %v", err)
+				}
+			}
+			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			validateAgainstSchema(t, schemaPath, []byte(raw))
+		})
+	}
+
+	// 25: the brownfield ratchet fixture (contract, failing verify, ratchet init).
+	t.Run("25_ratchet_regression", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "25_ratchet_regression"), workDir)
+		for _, args := range [][]string{
+			{"check", workDir, "--phase", "contract"},
+			{"check", workDir, "--phase", "verify"},
+			{"ratchet", "init", workDir},
+		} {
+			_, _, raw := runTartarusJSON(t, bin, append(args, "--image", image, "--json")...)
+			validateAgainstSchema(t, schemaPath, []byte(raw))
+		}
+	})
+
+	// 26: triage emits its own payload (not a diag.Report); it must carry
+	// report_schema 2 as well.
+	t.Run("26_triage_mixed_repo", func(t *testing.T) {
+		out, err := exec.Command(bin, "triage", filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), "--image", image, "--json").Output()
+		if err != nil && len(out) == 0 {
+			t.Fatalf("triage: %v", err)
+		}
+		var tr map[string]any
+		if err := json.Unmarshal(out, &tr); err != nil {
+			t.Fatalf("triage output is not JSON: %v\n%s", err, out)
+		}
+		if tr["report_schema"] != float64(diag.ReportSchemaVersion) {
+			t.Fatalf("triage report_schema = %v, want %d", tr["report_schema"], diag.ReportSchemaVersion)
+		}
+	})
+
+	t.Run("doctor", func(t *testing.T) {
+		_, _, raw := runTartarusJSON(t, bin, "doctor", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
 }

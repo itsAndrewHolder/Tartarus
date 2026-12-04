@@ -128,6 +128,7 @@ func sanitizeCIdent(raw string) (string, error) {
 
 func outputReport(rep diag.Report, asJSON bool) int {
 	rep.EnrichHints()
+	rep.Stamp()
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -205,7 +206,8 @@ func cmdDoctor(args []string) int {
 func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) int {
 	fail := func(ruleID, msg string) gates.ImageReport {
 		return gates.ImageReport{
-			Image: image, Layers: []gates.ImageLayer{}, Status: diag.StatusFail, Phase: diag.PhaseDoctor,
+			ReportSchema: diag.ReportSchemaVersion,
+			Image:        image, Layers: []gates.ImageLayer{}, Status: diag.StatusFail, Phase: diag.PhaseDoctor,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: gates.ImageGateName, Tool: "docker", RuleID: ruleID, Severity: "error", Message: msg,
 			}},
@@ -218,6 +220,7 @@ func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) 
 		rep = fail("T-DOCTOR-SANDBOX", err.Error())
 	}
 	rep.EnrichHints()
+	diag.FingerprintAll(rep.Diagnostics)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -914,19 +917,23 @@ func cmdTriage(args []string) int {
 	var tr gates.TriageReport
 	if err != nil {
 		tr = gates.TriageReport{
-			Status: diag.StatusFail,
-			Phase:  diag.PhaseTriage,
-			Root:   dir,
-			Error:  err.Error(),
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        diag.PhaseTriage,
+			Root:         dir,
+			Error:        err.Error(),
 		}
 	} else if uerr := json.Unmarshal(raw, &tr); uerr != nil {
 		tr = gates.TriageReport{
-			Status: diag.StatusFail,
-			Phase:  diag.PhaseTriage,
-			Root:   dir,
-			Error:  fmt.Sprintf("invalid triage JSON from runner: %v", uerr),
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        diag.PhaseTriage,
+			Root:         dir,
+			Error:        fmt.Sprintf("invalid triage JSON from runner: %v", uerr),
 		}
 	}
+	// The runner may predate schema 2 (an older image): stamp on the host.
+	tr.ReportSchema = diag.ReportSchemaVersion
 
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)

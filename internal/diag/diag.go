@@ -1,6 +1,8 @@
 package diag
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -25,6 +27,17 @@ const (
 	PhaseRatchet  = "ratchet"
 )
 
+// ReportSchemaVersion is the wire schema version stamped into every Report
+// (report_schema) and described by schemas/report.v2.json.
+const ReportSchemaVersion = 2
+
+// Fix applicability values (Diagnostic.Fixes[].applicability).
+const (
+	ApplicabilityMachine   = "machine"
+	ApplicabilitySuggested = "suggested"
+	ApplicabilityNone      = "none"
+)
+
 // RatchetSummary describes shrink-only brownfield L1 baseline evaluation results.
 type RatchetSummary struct {
 	BaselineBefore int  `json:"baseline_before"`
@@ -36,16 +49,55 @@ type RatchetSummary struct {
 
 // Diagnostic represents a single normalized Tartarus finding across any gate.
 type Diagnostic struct {
-	Gate     string `json:"gate"`
-	Tool     string `json:"tool"`
-	RuleID   string `json:"rule_id"`
-	Severity string `json:"severity"`
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Column   int    `json:"column,omitempty"`
-	Message  string `json:"message"`
-	Hint     string `json:"hint,omitempty"`
+	Gate        string      `json:"gate"`
+	Tool        string      `json:"tool"`
+	RuleID      string      `json:"rule_id"`
+	Severity    string      `json:"severity"`
+	File        string      `json:"file,omitempty"`
+	Line        int         `json:"line,omitempty"`
+	Column      int         `json:"column,omitempty"`
+	Message     string      `json:"message"`
+	Hint        string      `json:"hint,omitempty"`
+	Fingerprint string      `json:"fingerprint"`
+	Related     []Location  `json:"related,omitempty"`
+	Fixes       []Fix       `json:"fixes,omitempty"`
+	FaultClass  string      `json:"fault_class,omitempty"`
+	Provenance  *Provenance `json:"provenance,omitempty"`
 }
+
+// Location is a secondary place a diagnostic points at. Only Message is
+// required, so a finding can reference an address or instruction text that has
+// no file position.
+type Location struct {
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Column  int    `json:"column,omitempty"`
+	Message string `json:"message"`
+}
+
+// Range is the 1-based source range a Fix rewrites.
+type Range struct {
+	StartLine int `json:"start_line"`
+	StartCol  int `json:"start_col"`
+	EndLine   int `json:"end_line"`
+	EndCol    int `json:"end_col"`
+}
+
+// Fix is a repair proposal for a diagnostic. Applicability is one of
+// ApplicabilityMachine, ApplicabilitySuggested or ApplicabilityNone;
+// NoMechanicalFixReason explains ApplicabilityNone.
+type Fix struct {
+	ID                    string `json:"id"`
+	Range                 Range  `json:"range"`
+	Replacement           string `json:"replacement"`
+	Applicability         string `json:"applicability"`
+	NoMechanicalFixReason string `json:"no_mechanical_fix_reason,omitempty"`
+}
+
+// Provenance is reserved: CP 3.6 (D18) fills in full typed provenance for every
+// gate result (including whether a toolchain was user_supplied or substitute).
+// It is an empty placeholder today and therefore always marshals as {}.
+type Provenance struct{}
 
 // GateResult captures the outcome and timing of one mechanical verification gate.
 type GateResult struct {
@@ -57,6 +109,7 @@ type GateResult struct {
 
 // Report is the unified machine- and human-readable output emitted by tartarus.
 type Report struct {
+	ReportSchema    int             `json:"report_schema"`
 	Status          string          `json:"status"`
 	Phase           string          `json:"phase"`
 	Slice           string          `json:"slice,omitempty"`
@@ -89,9 +142,77 @@ func (r *Report) EnrichHints() {
 	}
 }
 
-// SortAndDedupe ensures deterministic ordering, enriches hints, and removes identical findings.
+var (
+	fingerprintQuotedRe = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	fingerprintDigitsRe = regexp.MustCompile(`[0-9]+`)
+)
+
+// fingerprintPath normalizes a slice-relative path: slash separators and no
+// leading "./".
+func fingerprintPath(file string) string {
+	p := filepath.ToSlash(strings.TrimSpace(file))
+	for strings.HasPrefix(p, "./") {
+		p = p[2:]
+	}
+	return p
+}
+
+// fingerprintMessage strips the volatile parts of a message: quoted paths and
+// digit runs, so fixes that only move or renumber code keep the fingerprint.
+func fingerprintMessage(msg string) string {
+	msg = fingerprintQuotedRe.ReplaceAllStringFunc(msg, func(quoted string) string {
+		if strings.ContainsRune(quoted, '/') {
+			return "<path>"
+		}
+		return quoted
+	})
+	return fingerprintDigitsRe.ReplaceAllString(msg, "#")
+}
+
+// computeFingerprint returns the first 16 hex characters of SHA-256 over
+// rule_id|gate|file|normalized message. Line and column are deliberately
+// excluded: the fingerprint must survive edits that only move code.
+func computeFingerprint(d Diagnostic) string {
+	key := strings.Join([]string{
+		d.RuleID,
+		d.Gate,
+		fingerprintPath(d.File),
+		fingerprintMessage(d.Message),
+	}, "|")
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// Stamp makes a report schema-2 complete without reordering it: it sets
+// report_schema, turns nil gate/diagnostic lists into empty ones, and
+// fingerprints every diagnostic. Every --json emit path calls it.
+func (r *Report) Stamp() {
+	// Always the current version: a report decoded from an older runner may
+	// carry 0 or a stale value, but its diagnostics are re-fingerprinted here.
+	r.ReportSchema = ReportSchemaVersion
+	// Empty lists marshal as [] (not null): the schema requires arrays.
+	if r.Gates == nil {
+		r.Gates = []GateResult{}
+	}
+	if r.Diagnostics == nil {
+		r.Diagnostics = []Diagnostic{}
+	}
+	FingerprintAll(r.Diagnostics)
+}
+
+// FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
+// diagnostics outside a Report (the image report).
+func FingerprintAll(ds []Diagnostic) {
+	for i := range ds {
+		ds[i].Fingerprint = computeFingerprint(ds[i])
+	}
+}
+
+// SortAndDedupe ensures deterministic ordering, enriches hints, stamps the
+// schema version and fingerprints, and removes identical findings.
 func (r *Report) SortAndDedupe() {
 	r.EnrichHints()
+	r.Stamp()
 	sort.Slice(r.Gates, func(i, j int) bool {
 		return r.Gates[i].Name < r.Gates[j].Name
 	})

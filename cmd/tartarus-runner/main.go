@@ -28,6 +28,7 @@ func (s *stringListFlag) Set(v string) error {
 }
 
 func emitReport(rep diag.Report) int {
+	rep.Stamp()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rep); err != nil {
