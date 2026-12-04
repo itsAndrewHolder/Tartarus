@@ -1,0 +1,92 @@
+# Nightly image CI (CP 0.4): build the image through scripts/docker-bounded.sh
+# with a GHCR registry build cache, then doctor, dogfood and the E2E suite, and
+# fail if any ephemeral container is left behind. Publishing a release image
+# (tag/digest) is CP 0.6; this job pushes only the build cache.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily, 03:17 UTC
+  workflow_dispatch:
+  # Runs once on a PR that changes this file, so the job is proven before merge
+  # (schedule and workflow_dispatch only see the default branch).
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: tartarus:dev
+  CACHE_REF: ghcr.io/itsandrewholder/tartarus:buildcache
+
+jobs:
+  image:
+    name: image build, doctor, dogfood, e2e
+    # Axiom 13 (no silent cost): never run on forks.
+    if: github.repository == 'itsAndrewHolder/Tartarus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Free disk (Android, dotnet, Haskell toolchains)
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # no go.sum (stdlib-only module), so nothing to cache
+
+      - name: Build the CLI (needed by the bounded helper's cleanup trap)
+        run: make build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build image (bounded, registry cache)
+        env:
+          DOCKER_TIMEOUT: "5400" # cold builds can exceed the helper's 3600 s default
+        run: |
+          set -euo pipefail
+          scripts/docker-bounded.sh build --load \
+            --cache-from "type=registry,ref=${CACHE_REF}" \
+            --cache-to "type=registry,ref=${CACHE_REF},mode=max" \
+            --build-arg "TARTARUS_VERSION=v$(cat VERSION)" \
+            -t "${IMAGE}" -f docker/Dockerfile .
+
+      - name: Doctor
+        run: timeout 600 make doctor IMAGE="${IMAGE}"
+
+      - name: Dogfood
+        run: timeout 3600 make dogfood IMAGE="${IMAGE}"
+
+      - name: E2E suite
+        run: timeout 3600 make test-e2e IMAGE="${IMAGE}"
+
+      - name: Orphan check (always)
+        if: always()
+        run: |
+          set -euo pipefail
+          [ -x ./bin/tartarus ] || make build
+          ./bin/tartarus cleanup --json | tee "$RUNNER_TEMP/cleanup.json"
+          jq -e '.status == "pass" and (.gates[0].summary | startswith("removed 0 "))' "$RUNNER_TEMP/cleanup.json" >/dev/null \
+            || { echo "::error::orphaned ephemeral containers were found (see cleanup report above)"; exit 1; }

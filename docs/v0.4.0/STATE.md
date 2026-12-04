@@ -7,8 +7,9 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.4: Add the nightly image CI job** |
+| **Next** | **CP 0.5: Report image layer sizes and enforce the 4.5 GB cap with a per-release ratchet** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
+| Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
 
 ## Done log
@@ -18,9 +19,23 @@
 | 2026-12-04 | 0.0 | Plan pack installed at `docs/v0.4.0/` (19 checkpoint files); repo copy is canonical. |
 | 2026-12-04 | 0.1 | `VERSION` is the single version source; `internal/version` (generated `Number`/`Tag`) replaces 32 Go literals, Makefile and Dockerfile read it; literal test guards regressions. |
 | 2026-12-04 | 0.2 | All 6 `FROM`s pinned by digest; 5 downloads `sha256sum -c` checked (tamper test fails as intended); `scripts/docker-bounded.sh` (cgroup-capped buildx builder 6 GiB/2 CPU, timeouts, orphan trap) drives `make image`; doctor green. |
-| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. Merge of PR #1 is Andrew's (workflow file). |
+| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. PR #1 merged to `main` as `4188a95`. |
+| 2026-12-04 | 0.4 | `.github/workflows/nightly.yml` (daily + dispatch + PR-on-self; free disk, bounded buildx build with GHCR registry cache, doctor, dogfood, e2e, `if: always()` orphan check). Local Verify green: image, doctor, dogfood (all gates), e2e 196 s, 0 orphans. Remote run deferred to the M0 CI gate. |
+
+## Deferred to the milestone CI gate
+
+Checked after Andrew's single end-of-milestone push, against the PR for the milestone branch.
+
+| CP | Check | Status |
+| :- | :- | :- |
+| 0.4 | `nightly` workflow runs once (PR trigger on `nightly.yml`, then one `workflow_dispatch` after merge) and concludes `success` | open |
+| 0.4 | The nightly run's "Orphan check (always)" step reports `removed 0 ` | open |
+| 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
 
 ## Notes for later
+
+- CP 0.4 choices: the job also runs on a PR that changes `nightly.yml` (schedule/dispatch only see `main`, so the PR proves it before merge); `make build` runs before the image build because the helper's cleanup trap needs `bin/tartarus`; build step sets `DOCKER_TIMEOUT=5400` for cold builds. Both workflows moved to `actions/checkout@v7`, `setup-go@v7` (`cache: false`, no `go.sum`), `setup-buildx-action@v4`, `login-action@v4` (clears the CP 0.3 warnings; confirm at the gate).
+- Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.
 - CP 0.0: `evidence.md` §4.3 still named the removed Rev 7 permits (Done-when bullet 5 failed). Replaced the 6 permit answers and the 19.2 "permit" row with the Rev 8 compliant mechanisms from `plan.md` §1, in both the pack and the repo copy (still byte-identical).
