@@ -30,7 +30,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c arch/dos/tartarus_dos_runtime.c arch/leon3/leon3_runtime.c"
+	files="include/tartarus_runtime.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 
@@ -54,7 +54,8 @@ for f in $files; do
 	# meant to expand there, not here.
 	# shellcheck disable=SC2016
 	# One file per tartarus-lint run, as a pure/freestanding/no_alloc unit; the
-	# conio.h stub dir only satisfies the DOS runtime's Watcom include.
+	# conio.h/dos.h stub dir only satisfies the DOS runtime's Watcom includes;
+	# -D__interrupt= -D__far= strip the two Watcom keywords for the host parse.
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 		--network=none --read-only --label tartarus.ephemeral=true \
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
@@ -62,7 +63,7 @@ for f in $files; do
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
 			--slice-dir=/src --slice-name=t --slice-mode=greenfield "$1" -- -std=c89
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
-		exec tartarus-lint "$@" -I/src/include -I/src/testdata/runtime_stubs' sh "$f" \
+		exec tartarus-lint "$@" -I/src/include -I/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true
 	if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/out.json" 2>/dev/null &&
 		[ -s "$tmp/out.json" ]; then

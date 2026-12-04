@@ -136,12 +136,20 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	totalMs := qres.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
 
+	if strings.Contains(serial, "T_DOS_FAULT:") {
+		// CP 2.4 (D4): locate the fault through the wlink map + OMF line records.
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " CPU fault"},
+			Diags: []diag.Diagnostic{dosFaultDiagnostic(ctx, serial, dosMapPath(tmpDir))},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
 	if qres.TimedOut {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: "FreeDOS QEMU timeout"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-TIMEOUT",
-				Severity: "error", Message: fmt.Sprintf("DOS execution timed out after %s (%s).", ArchTimeout, modeLabel),
+				Severity: "error", Message: dos32Unlocated(archTag) + fmt.Sprintf("DOS execution timed out after %s (%s).", ArchTimeout, modeLabel),
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -188,7 +196,7 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " did not reach runtime exit"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-CRASH",
-				Severity: "error", Message: "DOS binary did not emit T_DOS_EXIT marker: " + detail,
+				Severity: "error", Message: dos32Unlocated(archTag) + "DOS binary did not emit T_DOS_EXIT marker: " + detail,
 				Hint: "Check for 16-bit DOS stack overflow (move large local buffers to static storage) or wild pointer writes.",
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
@@ -233,13 +241,18 @@ type dosCompileErr struct {
 func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, exeOut string, use32 bool) *dosCompileErr {
 	cc := "wcc"
 	sysName := "dos"
-	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos"}
-	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos"}
+	// -d1 adds OMF line records only (codegen is byte-identical, checked
+	// with wdis); CP 2.4 reads them back with dmpobj to locate a fault.
+	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-d1"}
+	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
+	faultRT := "t_dos_fault16.c"
 	if use32 {
 		cc = "wcc386"
 		sysName = "dos32a"
+		// No -d1: the 32-bit lane has no fault handler, so no line lookup.
 		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
 		rtFlags = []string{"-wx", "-zq", "-bt=dos"}
+		faultRT = "t_dos_fault32.c"
 	}
 
 	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
@@ -298,8 +311,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
+	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
+		return err
+	}
 
-	linkArgs := []string{"system", sysName, "option", "quiet"}
+	linkArgs := []string{"system", sysName, "option", "quiet", "option", "map=" + dosMapPath(tmpDir)}
 	if use32 {
 		linkArgs = append(linkArgs, "option", "stub=/opt/watcom/binw/dos32a.exe")
 	} else {
@@ -356,4 +373,19 @@ func extractLineContaining(text, substr string) string {
 		}
 	}
 	return substr
+}
+
+// dosMapPath is where compileAndLinkDOS asks wlink for the map (CP 2.4).
+func dosMapPath(tmpDir string) string {
+	return filepath.Join(tmpDir, "TEST.MAP")
+}
+
+// dos32Unlocated prefixes a 32-bit DOS crash or timeout: DOS/32A runs in
+// protected mode and the runtime installs no fault handler there, so the
+// fault is not located and Tartarus says so instead of guessing (CP 2.4).
+func dos32Unlocated(archTag string) string {
+	if archTag == "dos32" {
+		return "unlocated (no fault handler in 32-bit mode): "
+	}
+	return ""
 }

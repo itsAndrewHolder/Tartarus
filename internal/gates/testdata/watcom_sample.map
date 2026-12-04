@@ -1,0 +1,160 @@
+Open Watcom Linker Version 2.0 beta Nov  1 2026 06:43:53 (64-bit)
+Copyright (c) 2002-2026 The Open Watcom Contributors. All Rights Reserved.
+Portions Copyright (c) 1985-2002 Sybase, Inc. All Rights Reserved.
+Created on:       26/12/04 21:47:48
+Executable Image: t.exe
+creating a DOS executable
+
+
+                        +------------+
+                        |   Groups   |
+                        +------------+
+
+Group                           Address              Size
+=====                           =======              ====
+
+DGROUP                          00b8:0000            000021d0
+
+
+
+                        +--------------+
+                        |   Segments   |
+                        +--------------+
+
+Segment                Class          Group          Address         Size
+=======                =====          =====          =======         ====
+
+dos16_TEXT             CODE           AUTO           0000:0000       0000004c
+tartarus_dos_runtime_TEXT CODE        AUTO           0000:004c       00000596
+test_dos16_TEXT        CODE           AUTO           0000:05e2       00000032
+_TEXT                  CODE           AUTO           0000:0614       00000561
+FAR_DATA               FAR_DATA       AUTO           00b7:0005       00000000
+_NULL                  BEGDATA        DGROUP         00b8:0000       00000020
+_AFTERNULL             BEGDATA        DGROUP         00ba:0000       00000002
+CONST                  DATA           DGROUP         00ba:0002       000000f7
+CONST2                 DATA           DGROUP         00c9:000a       00000000
+_DATA                  DATA           DGROUP         00c9:000a       0000003b
+XIB                    DATA           DGROUP         00cd:0006       00000000
+XI                     DATA           DGROUP         00cd:0006       00000006
+XIE                    DATA           DGROUP         00cd:000c       00000000
+YIB                    DATA           DGROUP         00cd:000c       00000000
+YI                     DATA           DGROUP         00cd:000c       00000000
+YIE                    DATA           DGROUP         00cd:000c       00000000
+DATA                   DATA           DGROUP         00cd:000c       00000000
+_BSS                   BSS            DGROUP         00cd:000c       00000066
+STACK                  STACK          DGROUP         00d5:0000       00002000
+
+
+                        +----------------+
+                        |   Memory Map   |
+                        +----------------+
+
+* = unreferenced symbol
++ = symbol only referenced locally
+
+Address        Symbol
+=======        ======
+
+Module: dos16.obj(dos16.obj)
+0000:0000      dos16_scale_
+Module: dosrt.obj(dosrt.obj)
+0000:026d*     t_canary_scratch_
+0000:027b      t_assert_fail_
+0000:02ef*     t_secure_zero_
+0000:034b      t_emit_u32_
+0000:038f*     t_emit_i32_
+0000:03cc*     t_nondet_u32_
+0000:03d9*     t_nondet_u8_
+0000:03e4*     t_mutex_init_
+0000:0423*     t_mutex_lock_
+0000:048e*     t_mutex_unlock_
+0000:04fa*     t_mutex_destroy_
+0000:0565      main_
+Module: test_dos16.obj(test_dos16.obj)
+0000:05e2      t_dos_user_main_
+Module: /opt/watcom/lib286/dos/clibl.lib(stk)
+0000:0619      __STK
+0000:0639*     __STKOVERFLOW_
+Module: /opt/watcom/lib286/dos/clibl.lib(cmodel)
+0000:0654      _big_code_
+0000:0654*     CodeModelMismatch
+Module: /opt/watcom/lib286/dos/clibl.lib(outp.c)
+0000:0654      outp_
+Module: /opt/watcom/lib286/dos/clibl.lib(inp.c)
+0000:065e      inp_
+Module: /opt/watcom/lib286/dos/clibl.lib(i4d)
+0000:0666*     __I4D
+0000:06b5      __U4D
+Module: /opt/watcom/lib286/dos/clibl.lib(exit.c)
+0000:0739+     __null_int23_exit_
+0000:073a      exit_
+0000:0765*     _exit_
+00b8:011e+     ___int23_exit
+00b8:0120+     ___FPE_handler_exit
+Module: /opt/watcom/lib286/dos/clibl.lib(cstart)
+00b8:0000*     __nullarea
+00b8:0122*     __ovlflag
+00b8:0123*     __intno
+00b8:0124*     __ovlvec
+0000:077e      _cstart_
+0000:0929      __exit_
+0000:0946      __do_exit_with_msg_
+0000:0a23      __GETDS
+Module: /opt/watcom/lib286/dos/clibl.lib(xmsg.c)
+0000:0a2d*     __exit_with_msg_
+0000:0a30      __fatal_runtime_error_
+Module: /opt/watcom/lib286/dos/clibl.lib(crwdata)
+00b8:0128      __curbrk
+00b8:0130      __STACKLOW
+00b8:0132      __STACKTOP
+00b8:0134      __cbyte
+00b8:0136      __child
+00b8:0138      __no87
+00b8:0145      ___FPE_handler
+00b8:012a      __psp
+00b8:0139      __get_ovl_stack
+00b8:013d      __restore_ovl_stack
+00b8:0141      __close_ovl_file
+00b8:0149      __LpCmdLine
+00b8:014d      __LpPgmName
+00b8:012c      __osmajor
+00b8:012d      __osminor
+00b8:012e      __osmode
+00b8:012f      __HShift
+Module: /opt/watcom/lib286/dos/clibl.lib(initrtns.c)
+0000:0a7c      __InitRtns
+0000:0ad3      __FiniRtns
+Module: /opt/watcom/lib286/dos/clibl.lib(cmain086.c)
+0000:0b33      __CMain
+Module: /opt/watcom/lib286/dos/clibl.lib(uselfn.c)
+00b8:0152      ___uselfn
+Module: /opt/watcom/lib286/dos/clibl.lib(dosseg)
+0000:0b50      __DOSseg__
+Module: /opt/watcom/lib286/dos/clibl.lib(enterdb.c)
+0000:0b51      __EnterWVIDEO_
+00b8:0154+     __WD_Present
+Module: /opt/watcom/lib286/dos/clibl.lib(sgdef086)
+00b8:0156      __Start_XI
+00b8:015c      __End_XI
+00b8:015c      __Start_YI
+00b8:015c      __End_YI
+Module: /opt/watcom/lib286/dos/clibl.lib(___argc.c)
+00b8:01bc      ____Argv
+00b8:01c0      ____Argc
+
+
+                        +--------------------+
+                        |   Libraries Used   |
+                        +--------------------+
+
+/opt/watcom/lib286/dos/clibl.lib
+
+
+                        +-----------------------+
+                        |   Linker Statistics   |
+                        +-----------------------+
+
+Stack size:  2000 (8192.)
+Memory size:  2d50 (11600.)
+Entry point address: 0000:077e
+Link time: 00:00.10

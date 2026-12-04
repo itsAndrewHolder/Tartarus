@@ -808,6 +808,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "locating the out-of-bounds write needs investigative debugging by a developer",
 	},
+	"T-L2-DOS-FAULT": {
+		ID: "T-L2-DOS-FAULT", Layer: "L2",
+		Summary:           "A CPU fault (divide error, INT 0) stopped the 16-bit DOS binary.",
+		Rationale:         "The 16-bit runtime hooks INT 0 and reports the faulting cs:ip; Tartarus maps it through the wlink map and the objects' line records to the function, file and line (D4). 32-bit DOS/32A builds have no handler and report the crash as unlocated.",
+		Hint:              "Guard the divisor at the reported line: check it is non-zero (and that the quotient fits 16 bits) before dividing.",
+		Example:           "tartarus check ./my_slice --phase verify --only L2-dos",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the right guard for a zero divisor depends on the slice's contract (reject, clamp or report)",
+	},
 	"T-L2-DOS-CRASH": {
 		ID: "T-L2-DOS-CRASH", Layer: "L2",
 		Summary:           "DOS test binary crashed before emitting T_DOS_EXIT.",

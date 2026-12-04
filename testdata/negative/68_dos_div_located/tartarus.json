@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "dos_div_located",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 68: a 16-bit divide by a runtime zero is located through the wlink map (CP 2.4)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "divz.h",
+  "sources": [
+    "divz.c"
+  ],
+  "tests": [
+    "test_divz.c"
+  ],
+  "unverified_boundary": "Caller passes a non-zero divisor",
+  "max_retries": 10,
+  "max_amendments": 3
+}

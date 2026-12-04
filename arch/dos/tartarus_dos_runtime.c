@@ -243,6 +243,7 @@ int main(void)
 
     com1_init();
     init_canaries();
+    t_dos_fault_install();
 
     rc = t_dos_user_main();
 
@@ -259,4 +260,26 @@ int main(void)
     com1_putc('\n');
     qemu_halt_code(rc == 0 ? 0x10 : 0x11);
     return rc;
+}
+
+/* Four upper-case hex digits, most significant first (iterative). */
+static void com1_put_hex4(unsigned int v)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    unsigned int shift;
+    for (shift = 16U; shift > 0U; shift -= 4U) {
+        com1_putc(digits[(v >> (shift - 4U)) & 0x0FU]);
+    }
+}
+
+void t_dos_report_fault(unsigned int cs, unsigned int ip, unsigned int base)
+{
+    com1_puts("T_DOS_FAULT:DIV_BY_ZERO cs=");
+    com1_put_hex4(cs);
+    com1_puts(" ip=");
+    com1_put_hex4(ip);
+    com1_puts(" base=");
+    com1_put_hex4(base);
+    com1_putc('\n');
+    qemu_halt_code(0x12);
 }

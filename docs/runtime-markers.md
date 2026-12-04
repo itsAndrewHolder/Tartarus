@@ -29,6 +29,15 @@ Printed by `t_emit_u32`/`t_emit_i32` in all three runtimes; collected by `Extrac
 
 Printed by the DOS runtime's sentinel check after `main`; consumed by `L2-dos` (`internal/gates/layer2.go`) as `T-L2-DOS-CANARY`.
 
+## T_DOS_FAULT
+
+```
+"T_DOS_FAULT:" name " cs=" 4HEXDIG " ip=" 4HEXDIG " base=" 4HEXDIG LF
+name = "DIV_BY_ZERO"
+```
+
+Printed by `t_dos_report_fault` in `arch/dos/tartarus_dos_runtime.c`, called from the INT 0 handler in `arch/dos/t_dos_fault16.c` (16-bit lane only; the 32-bit DOS/32A lane links the no-op `t_dos_fault32.c`). `base` is the load segment (PSP + 0x10), so `(cs - base) * 16 + ip` is the address in the wlink map. The runtime halts QEMU with exit code 0x12 and never returns to the faulting instruction. Consumed by `dosFaultDiagnostic` (`internal/gates/watcommap.go`) as `T-L2-DOS-FAULT` (checked before the timeout branch): function and module from the map (`option map`), `file`/`line` from the object's OMF line records (`-d1`, read with `dmpobj`). A 32-bit crash or timeout is reported with the prefix "unlocated (no fault handler in 32-bit mode)".
+
 ## T_DOS_EXIT
 
 ```
@@ -67,4 +76,4 @@ The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; 
 
 - CP 3.5 replaces the C printer with a trap-based assert in isolated `.S`; the printed format above does not change.
 - CP 5.7/5.8 add `TARTARUS_ASSERT site=<hex>` with hidden site IDs, decoded on the host through the per-build `assert_sites.json`; the diagnostic's `file`, `line` and message stay as described here.
-- `TestRuntimesKeepMarker` (`internal/gates/markers_test.go`) fails if any runtime or exported copy drops the `TARTARUS_ASSERT_FAIL: ` prefix, or the LEON3/DOS runtimes drop `T_LEON3_TRAP:` / `T_DOS_CANARY_CORRUPT`.
+- `TestRuntimesKeepMarker` (`internal/gates/markers_test.go`) fails if any runtime or exported copy drops the `TARTARUS_ASSERT_FAIL: ` prefix, or the LEON3/DOS runtimes drop `T_LEON3_TRAP:` / `T_DOS_CANARY_CORRUPT` / `T_DOS_FAULT:`.

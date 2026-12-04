@@ -61,10 +61,12 @@ func TestRuntimesKeepMarker(t *testing.T) {
 			t.Errorf("%s no longer prints %q", rel, AssertMarkerPrefix+" ")
 		}
 	}
-	for rel, marker := range map[string]string{
-		"arch/leon3/leon3_runtime.c":      "T_LEON3_TRAP:",
-		"arch/dos/tartarus_dos_runtime.c": "T_DOS_CANARY_CORRUPT",
+	for _, rm := range []struct{ rel, marker string }{
+		{"arch/leon3/leon3_runtime.c", "T_LEON3_TRAP:"},
+		{"arch/dos/tartarus_dos_runtime.c", "T_DOS_CANARY_CORRUPT"},
+		{"arch/dos/tartarus_dos_runtime.c", "T_DOS_FAULT:DIV_BY_ZERO cs="},
 	} {
+		rel, marker := rm.rel, rm.marker
 		b, _ := os.ReadFile(filepath.Join(root, rel))
 		if !strings.Contains(string(b), marker) {
 			t.Errorf("%s no longer prints %q", rel, marker)

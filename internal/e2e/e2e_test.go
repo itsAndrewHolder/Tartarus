@@ -324,6 +324,7 @@ var negativeFixtures = []struct {
 	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -1749,6 +1750,58 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
+		}
+	}
+}
+
+// dosOnlyDiag runs one fixture through L2-dos only and returns the L2-dos
+// diagnostics (CP 2.4).
+func dosOnlyDiag(t *testing.T, fixture string) ([]diag.Diagnostic, string) {
+	t.Helper()
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, fixture)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure:\n%s", raw)
+	}
+	var out []diag.Diagnostic
+	for _, d := range rep.Diagnostics {
+		if d.Gate == "L2-dos" {
+			out = append(out, d)
+		}
+	}
+	return out, raw
+}
+
+// TestDosFaultLocatedE2E (CP 2.4): a 16-bit divide by a runtime zero is
+// located through the wlink map and the OMF line records at divz.c:6.
+func TestDosFaultLocatedE2E(t *testing.T) {
+	ds, raw := dosOnlyDiag(t, "68_dos_div_located")
+	for _, d := range ds {
+		if d.RuleID != "T-L2-DOS-FAULT" {
+			continue
+		}
+		if !strings.Contains(d.Message, "divz_ratio") || d.File != "divz.c" || d.Line != 6 {
+			t.Fatalf("got file=%q line=%d message=%q, want divz.c:6 naming divz_ratio", d.File, d.Line, d.Message)
+		}
+		return
+	}
+	t.Fatalf("no L2-dos/T-L2-DOS-FAULT diagnostic:\n%s", raw)
+}
+
+// TestDos32Unlocated (CP 2.4): the 32-bit DOS/32A fallback has no fault
+// handler, so its divide by zero is reported as unlocated, never as located.
+func TestDos32Unlocated(t *testing.T) {
+	ds, raw := dosOnlyDiag(t, "69_dos32_div_unlocated")
+	if len(ds) == 0 {
+		t.Fatalf("no L2-dos diagnostic:\n%s", raw)
+	}
+	for _, d := range ds {
+		if d.RuleID == "T-L2-DOS-FAULT" || d.File != "" || d.Line != 0 {
+			t.Fatalf("32-bit fault claimed as located: %+v", d)
+		}
+		if !strings.HasPrefix(d.Message, "unlocated (no fault handler in 32-bit mode)") {
+			t.Fatalf("want the unlocated prefix, got rule=%s message=%q", d.RuleID, d.Message)
 		}
 	}
 }
