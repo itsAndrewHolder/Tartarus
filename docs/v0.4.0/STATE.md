@@ -5,10 +5,11 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M0: Trust baseline and repo hygiene (in progress) |
-| **Current** | none |
-| **Next** | **CP 0.4: Add the nightly image CI job** |
+| Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2) |
+| **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
+| **Next** | **CP 1.1: Define Diagnostic v2 and report schema 2** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
+| Branch | `m1` (local, from `m0`; Andrew pushes once at the end of M1). `m0` stays open only for M0-close fixes, merged into `m1` after each fix |
 | Last tag | `v0.3.0` |
 
 ## Done log
@@ -18,9 +19,76 @@
 | 2026-12-04 | 0.0 | Plan pack installed at `docs/v0.4.0/` (19 checkpoint files); repo copy is canonical. |
 | 2026-12-04 | 0.1 | `VERSION` is the single version source; `internal/version` (generated `Number`/`Tag`) replaces 32 Go literals, Makefile and Dockerfile read it; literal test guards regressions. |
 | 2026-12-04 | 0.2 | All 6 `FROM`s pinned by digest; 5 downloads `sha256sum -c` checked (tamper test fails as intended); `scripts/docker-bounded.sh` (cgroup-capped buildx builder 6 GiB/2 CPU, timeouts, orphan trap) drives `make image`; doctor green. |
-| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. Merge of PR #1 is Andrew's (workflow file). |
+| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. PR #1 merged to `main` as `4188a95`. |
+| 2026-12-04 | 0.4 | `.github/workflows/nightly.yml` (daily + dispatch + PR-on-self; free disk, bounded buildx build with GHCR registry cache, doctor, dogfood, e2e, `if: always()` orphan check). Local Verify green: image, doctor, dogfood (all gates), e2e 196 s, 0 orphans. Remote run deferred to the M0 CI gate. |
+| 2026-12-04 | 0.5 | `tartarus doctor --image-report [--budget-file]` (`internal/gates/imagereport.go`): per-layer sizes, `T-IMAGE-OVER-BUDGET` (cap + Wine allowance, release + additions) and `T-IMAGE-BUDGET-FILE`; `docker/image-budget.json` cap 4500000000, release 3519517397 (measured); `make image-report`; nightly step. Verify green, tiny budget fails as intended. |
+| 2026-12-04 | 0.6 | `.github/workflows/publish-image.yml` (tags `v*` + dispatch: bounded build, image budget, `scripts/check-image-contents.sh` (no MS SDK/MISRA text; negative test fails as intended), push with SBOM + `provenance=mode=max`, `attest-build-provenance`, SBOM SPDX check, digest to summary and artifact); `docker/image.digest` = `unpublished`; `image_digest_test.go`. Local checks green; publish deferred to the M0 CI gate. |
+| 2026-12-04 | 0.7 | `docker.DefaultImage()` (`--image` > `TARTARUS_IMAGE` > embedded pinned digest > `tartarus:dev` while unpublished); `EnsureImage` inspects, pulls once (20 min, progress on stderr), never pulls local names, offline/auth/daemon error `T-IMAGE-PULL`; wired into check, amend, triage, doctor, ratchet, setup-msvc; 32 `make image` hints now the developer form; `make generate`. Verify green. |
+| 2026-12-04 | 0.8 | `.github/workflows/release.yml` (tag `v*`: tag must equal `v$(cat VERSION)`, 6 CGO-free builds, tar.gz/zip, `SHA256SUMS`, `gh release`); `install.sh` (POSIX, no sudo, checksum-verified, latest or `TARTARUS_VERSION`); `scripts/test-install.sh` (offline, tamper fails); `ci.yml` cross-compile + shellcheck step. Six targets build, shellcheck clean (pinned container), `go install` prints v0.3.0. |
+| 2026-12-04 | 0.9 | `docs/foreign-deps.json` (18 entries covering all 39 apt packages, 4 downloads and 2 base images; libclang replace by v0.6.0, Cppcheck replace by v0.5.0, the rest keep_oracle with reasons; `llvm_baseline` v0.3.0) and generated `docs/foreign-deps.md`; `internal/ledger` tests (coverage both ways, schema, no new LLVM, md sync; extra `apt-get install foo` fails); `scripts/gen-foreign-deps-md.sh`; ci.yml step. Verify green. |
+| 2026-12-04 | 0.10 | `t_diff_compare_traces` initializes `out_res` (status `T_DIFF_ERR_ARG`) before argument checks return; `cmd_diff` zeroes `res`; unit test poisons `res` with 0xA5 and checks every field; `core/t_diff` re-locked via `tartarus amend` (1/3); fixture `65_diff_uninit_res` (pre-fix shape) fails with `T-L4-MSAN`. `core/t_diff` verify: all 20 gates pass. |
+| 2026-12-04 | 0.11 | `tartarus-core` and `core/t_cscan/cli/cscan_main.c` check every `putchar`/`fwrite` return (sticky flag), flush stdout and exit 2 on a write error (`diff > /dev/full`: 0 before, 2 after); `tartarus:dev` rebuilt; `TestTartarusCoreFullDisk` (diff, cscan, sha256) passes; fixture `66_unchecked_write` takes the second path (no gate flags it yet). |
+| 2026-12-04 | 0.12 | `T_TIER_*` → `T_TRIAGE_CLASS_*` (values 0–4 unchanged), field `tier` → `triage_class`, `t_cscan_tier_name` → `t_cscan_triage_class_name`, test trace keys `*_tier` → `*_class`; `core/t_cscan` re-locked via amend; verify all gates (CBMC included) and `make dogfood` pass; no `T_TIER_` in .c/.h/.go. |
+| 2026-12-04 | 0.13 | `com1_putc`/`uart_putc` iterative via `com1_raw`/`uart_raw` (same byte order); `scripts/lint-runtimes.sh` + `make lint-runtimes` (in `check-all` and nightly) lint the 3 runtimes with the image's `tartarus-lint`, conio.h stub, findings limited to the linted file; stamps, SAFETY comments and private extern headers fixed; 15 findings recorded in `docs/runtime-findings.md` (5 PURE-GLOBALS → 13.20, 10 ASSERT-DENSITY → 3.5) plus 21.6/21.8 (cppcheck-only) → 2.12/3.5; fixture `runtime_recursion` fails with `T-L1-NO-RECURSION`; image rebuilt; fixture 29, positive examples (ringbuf), doctor, go test pass. |
+
+## Deferred to the milestone CI gate
+
+Checked after Andrew's single end-of-milestone push, against the PR for the milestone branch.
+
+| CP | Check | Status |
+| :- | :- | :- |
+| 0.4 | `nightly` workflow runs once (PR trigger on `nightly.yml`, then one `workflow_dispatch` after merge) and concludes `success` | open |
+| 0.4 | The nightly run's "Orphan check (always)" step reports `removed 0 ` | open |
+| 0.5 | Nightly "Image report" step passes on the CI-built image (see the size-drift note) | open |
+| 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | open |
+| 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | open |
+| 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | open |
+| 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | runner part done: PR #2 `ci` run 47369616445 success at 45bafaf; first real install open (after the v0.4.0 tag) |
+| 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
+| 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
+
+## M0 close: open items (run in parallel with M1)
+
+At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are green on the pushed `m0` head, merge PR #2 (`git-app.sh merge 2`). If one failed, fix it on `m0`, merge `m0` into `m1`, and give Andrew one push command.
+
+| Item | Who | Status |
+| :- | :- | :- |
+| PR #2 `nightly` green | CI | run 47371188803 at 3515179 failed in Dogfood (t_json CBMC timed out at 30s on the 2-vCPU runner); fixed by 586591e (bounded `TARTARUS_FORMAL_TIMEOUT`, 120s in nightly); needs Andrew's push of `m0` |
+| Merge PR #2 | agent | after green CI |
+| `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | after merge |
+| Make the GHCR `tartarus` package public | Andrew | open |
+| Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | open |
+| Tag `v0.4.0-m0` | Andrew's go-ahead | after the items above |
+| EverOS M0 milestone note | agent | after the tag |
+
+## M0 milestone close (2026-12-04, in progress)
+
+- PR #2 (`m0` → `main`) opened at 45bafaf: https://github.com/itsAndrewHolder/Tartarus/pull/2. `ci` success (run 47369616445); `nightly` (run 47369616649) was still running at the local close.
+- Local full verification, all bounded, 0 orphans: `go test ./...`, `make lint-go`, `make image-report`, `make doctor dogfood test-e2e lint-runtimes`, `go test ./internal/ledger/... ./internal/version/...`, `sh scripts/test-install.sh`, and the `doctor --image-report --json` cap/ratchet check all pass.
+- Image ratchet: `tartarus:dev` at 45bafaf was 13,865 bytes over `release_bytes` (code growth from 0.10-0.13). Recorded as a measured addition in `docker/image-budget.json` (milestone-close commit). The PR #2 nightly built 45bafaf without it, so its "Image report" step is expected to fail until that commit is pushed.
+- Walkthrough evidence: fresh clone of `m0` builds (`tartarus v0.3.0`, internal tests pass); `test-install.sh` installs a fake release and rejects a tampered one; `doctor --image-report` passes; the ledger test fails on an injected `apt:cowsay` (Dockerfile line 89); fixture 65 fails before and passes after the CP 0.10 fix (done log).
+- Exit conditions not yet met: green nightly on PR #2; merge; `publish-image` dispatch, digest commit, GHCR package public (Andrew); first real `install.sh` run after the release tag; Andrew's review of the CP 0.13 deviations (15 recorded runtime findings beyond 21.6/21.8); tag `v0.4.0-m0` (Andrew's go-ahead, D1).
+- Remaining order: Andrew pushes `m0` → nightly re-runs → if green, merge PR #2 (`git-app.sh merge 2`) → publish dispatch (Andrew) → digest PR → tag go-ahead → EverOS milestone note → Next = CP 1.1.
+
+## Post-v0.4.0 direction (Andrew, 2026-12-04)
+
+- After xr0 ingestion (xr0-derived front end, target v0.6.0) or the release after it, retire the Go host code (`cmd/`, `internal/`) and rewrite it as true Tier 0 C89 Tartarus code throughout.
+- Standing rule for every release upgrade: all C code Tartarus relies on is raised to the new release's quality standard as part of the upgrade (the RSI path).
+- Feed both into the next release's plan; the foreign-dependency ledger (`docs/foreign-deps.json`, CP 0.9) gains a `go-toolchain` replace target when that release is planned.
 
 ## Notes for later
+
+- CP 0.4 choices: the job also runs on a PR that changes `nightly.yml` (schedule/dispatch only see `main`, so the PR proves it before merge); `make build` runs before the image build because the helper's cleanup trap needs `bin/tartarus`; build step sets `DOCKER_TIMEOUT=5400` for cold builds. Both workflows moved to `actions/checkout@v7`, `setup-go@v7` (`cache: false`, no `go.sum`), `setup-buildx-action@v4`, `login-action@v4` (clears the CP 0.3 warnings; confirm at the gate).
+- CP 0.5 choices: a missing or invalid budget file is its own error (`T-IMAGE-BUDGET-FILE`), never a guessed zero budget; history is read with `--human=false` so sizes are exact bytes; `release_bytes` = `docker image inspect` Size of today's local `tartarus:dev`. **Size-drift risk:** apt packages are not version-pinned and the CI runner may use a different image store, so the CI-built image can differ from 3519517397 bytes and trip the ratchet. If it does at the M0 gate, record the measured difference as an addition with its reason (or re-baseline `release_bytes` at the v0.4.0 release); do not add slack.
+- CP 0.6 choices: the workflow does **not** open the digest PR itself (card Do 3); that would need `contents: write`, `pull-requests: write` and the repo setting that lets Actions create PRs. It writes the digest to the job summary and an `image-digest` artifact, and the agent commits it with the App. Dispatch builds are tagged `sha-<12 hex>`, tag pushes use the tag name. The content check targets the xwin SDK layout and MS `.lib` names (Open Watcom and mingw-w64 ship their own free `windows.h`, which are allowed). The push build reuses the loaded build's cache in the same job, so the budget/content checks see the pushed bytes. Subagent review applied: `--cache-to` on the first build, SPDX-presence SBOM check, wider `.lib` patterns.
+- CP 0.7 choices: `export` gets no `EnsureImage` (card Do 3 lists it) because it never runs the sandbox (it compiles with host `cc`/`c++`), so it must not trigger a 4 GB pull; `ratchet` and `setup-msvc` do run the sandbox and were added. Local image names (no registry host) are never pulled; a missing one gets a build hint. The embedded copy is `internal/docker/image.digest` (`go generate ./internal/docker`, `make generate`; `TestEmbeddedDigestMatchesRepo`). When the M0 gate commits the real digest, run `make generate` in the same commit.
+- CP 0.8 choices: Do 3 needed no code (CP 0.1 already defaults `main.Version` to `version.Tag`, so `go install` reports the right version). The host has no shellcheck; it ran in `koalaman/shellcheck@sha256:c9a9cafa…c00f` through `docker-bounded.sh` (no network); CI uses the runner's shellcheck.
+- CP 0.9 choices: covers use `apt:<pkg>`, `url:<basename>`, `from:<name:tag>`; the test also fails on stale covers (a removed tool must leave the ledger, which keeps it shrink-only). The LLVM baseline lives in the JSON (`llvm_baseline`) because CP 0.1's literal guard forbids the current version string in Go files; probes use v90/v91. The md renderer is in the test (`FOREIGN_DEPS_WRITE=1`), so generator and check cannot disagree. `image_bytes` are 0 until measured per component (CP 0.5 measures only the whole image). `docker/image-budget.json` gained a `_note` pointing at the ledger.
+- CP 0.10: the `tartarus-core` binary in `tartarus:dev` still has the old `cmd_diff` until the next `make image`; the slice fix is what the gates check. Fixture 65 keeps `formal_t_diff.c` and the manifest unchanged; its test reads `res` after a NULL-argument call without writing it first.
+- CP 0.11: fixture `66_unchecked_write` took the card's second path. No v0.4.0 gate flags a discarded `fwrite`/`putchar` return; the only L1 hits on a hosted copy were Rule 21.6 (stdio), header and stamp findings. MISRA C:2025 Rule 17.7 checking lands in M8. The fixture is the `cscan` input for `TestTartarusCoreFullDisk` and is not in the `cases` table. `core/t_cscan/cli/cscan_main.c` is not built anywhere (superseded by `tartarus-core cscan`); it got the same fix, and M13 can delete it.
+- CP 0.12: the JSON keys `tier`/`tier_name`, the label strings ("Tier 0" … "Tier 2") and the Go `TriageSummary` fields (`tier_0_core` …) are unchanged, as the card asks; renaming that output is an M3 candidate when compliance tiers land. `core/t_cscan` shows amendments 2/3: the first amend failed L1 line length on two header comments; the local `.tartarus-state.json` is gitignored. The `t_cscan.h` macro value columns are slightly misaligned; fixing that needs another amend, so it waits for the next real header change.
+- CP 0.13 deviations from the card, for Andrew's review at milestone close: (1) the card expected only the 21.6/21.8 findings to remain, but `tartarus-lint` reported 15 more in the runtime `.c` files. They are recorded, not fixed: every ASSERT-DENSITY fix would make a runtime assert re-enter its own `t_assert_fail` output path (a Rule 17.2 cycle) until the `.S` assert of 3.5, and the PURE-GLOBALS state (canary arenas, scratch buffers, the COM ready flag) is harness state that 13.20 restructures. (2) Verify's `check examples/ringbuf --phase verify` cannot pass on a clean tree (no committed lock, and contract red-phase fails on an implemented example), so ringbuf was verified with `TestPositiveExamplesE2E`, which writes the lock and runs every lane. (3) The findings list pins exact line numbers, so any edit to a runtime fails `make lint-runtimes` until the row moves, which forces a review.
+- Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.
 - CP 0.0: `evidence.md` §4.3 still named the removed Rev 7 permits (Done-when bullet 5 failed). Replaced the 6 permit answers and the 19.2 "permit" row with the Rev 8 compliant mechanisms from `plan.md` §1, in both the pack and the repo copy (still byte-identical).

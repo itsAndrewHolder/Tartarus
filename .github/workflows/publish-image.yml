@@ -1,0 +1,136 @@
+# Publish the Tartarus image to GHCR (CP 0.6, Q36): digest-pinned, with an
+# SBOM, BuildKit provenance and a GitHub build-provenance attestation. The
+# image must pass the size budget (CP 0.5) and must not contain the Microsoft
+# SDK or MISRA text. The digest is printed to the job summary and uploaded as
+# the `image-digest` artifact; it is committed to docker/image.digest by a
+# follow-up PR (no write access to contents or PRs is granted here).
+name: publish-image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REPO_IMAGE: ghcr.io/itsandrewholder/tartarus
+  CACHE_REF: ghcr.io/itsandrewholder/tartarus:buildcache
+
+jobs:
+  publish:
+    name: build, check, push, attest
+    if: github.repository == 'itsAndrewHolder/Tartarus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Free disk (Android, dotnet, Haskell toolchains)
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # no go.sum (stdlib-only module)
+
+      - name: Build the CLI (image report, cleanup trap)
+        run: make build
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Choose the tag
+        id: tag
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then t="${GITHUB_REF_NAME}"; else t="sha-${GITHUB_SHA::12}"; fi
+          echo "tag=$t" >> "$GITHUB_OUTPUT"
+
+      - name: Build and load (bounded, registry cache)
+        env:
+          DOCKER_TIMEOUT: "5400"
+        run: |
+          set -euo pipefail
+          scripts/docker-bounded.sh build --load \
+            --cache-from "type=registry,ref=${CACHE_REF}" \
+            --cache-to "type=registry,ref=${CACHE_REF},mode=max" \
+            --build-arg "TARTARUS_VERSION=v$(cat VERSION)" \
+            -t tartarus:dev -f docker/Dockerfile .
+
+      - name: Image size budget (CP 0.5)
+        run: timeout 300 make image-report IMAGE=tartarus:dev
+
+      - name: No MS SDK, no MISRA text
+        run: timeout 600 scripts/check-image-contents.sh tartarus:dev
+
+      # Same job, same builder, same inputs: the push reuses the loaded build's
+      # cached layers, so the checked image and the pushed image are the same bytes.
+      - name: Push with SBOM and provenance (bounded, same cache)
+        env:
+          DOCKER_TIMEOUT: "5400"
+        run: |
+          set -euo pipefail
+          scripts/docker-bounded.sh build --push \
+            --sbom=true --provenance=mode=max \
+            --cache-from "type=registry,ref=${CACHE_REF}" \
+            --metadata-file "$RUNNER_TEMP/build-meta.json" \
+            --build-arg "TARTARUS_VERSION=v$(cat VERSION)" \
+            -t "${REPO_IMAGE}:${{ steps.tag.outputs.tag }}" -f docker/Dockerfile .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/build-meta.json")
+          echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "${REPO_IMAGE}@${digest}" > "$RUNNER_TEMP/image.digest"
+          {
+            echo "### Published image"
+            echo
+            echo "\`${REPO_IMAGE}@${digest}\` (tag \`${{ steps.tag.outputs.tag }}\`)"
+            echo
+            echo "Commit this line to \`docker/image.digest\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.REPO_IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+
+      - name: Check the SBOM is attached
+        run: |
+          set -euo pipefail
+          scripts/docker-bounded.sh inspect "${REPO_IMAGE}@${DIGEST}" --format '{{json .SBOM}}' > "$RUNNER_TEMP/sbom.json"
+          # .SBOM is {"SPDX": ...} for one platform or a map keyed by platform.
+          jq -e '[.. | objects | select(has("SPDX"))] | length > 0' "$RUNNER_TEMP/sbom.json" >/dev/null
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-digest
+          path: ${{ runner.temp }}/image.digest
+
+      - name: Orphan check (always)
+        if: always()
+        run: |
+          set -euo pipefail
+          [ -x ./bin/tartarus ] || make build
+          ./bin/tartarus cleanup --json | tee "$RUNNER_TEMP/cleanup.json"
+          jq -e '.status == "pass" and (.gates[0].summary | startswith("removed 0 "))' "$RUNNER_TEMP/cleanup.json" >/dev/null

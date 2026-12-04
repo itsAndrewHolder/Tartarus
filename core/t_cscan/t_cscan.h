@@ -8,12 +8,12 @@
 extern "C" {
 #endif
 
-/* Brownfield triage tiers */
-#define T_TIER_0_CORE        0UL
-#define T_TIER_1A_MODERN_C   1UL
-#define T_TIER_1B_GNU_EXT    2UL
-#define T_TIER_1C_MIXED_IO   3UL
-#define T_TIER_2_QUARANTINE  4UL
+/* Brownfield triage classes (not compliance tiers) */
+#define T_TRIAGE_CLASS_CORE        0UL
+#define T_TRIAGE_CLASS_MODERN_C   1UL
+#define T_TRIAGE_CLASS_GNU_EXT    2UL
+#define T_TRIAGE_CLASS_MIXED_IO   3UL
+#define T_TRIAGE_CLASS_QUARANTINE  4UL
 
 /* Modern C99-C23 feature flags (bits 0..6) */
 #define T_FEAT_LINE_COMMENT         0x00000001UL
@@ -49,10 +49,10 @@ extern "C" {
 #define T_FEAT_MASK_FOREIGN_OS      0x00FF0000UL
 #define T_FEAT_MASK_CPP             0x0F000000UL
 
-/* Lexical feature flags, tier classification, and structural counts for a C/C++ buffer. */
+/* Lexical feature flags, triage classification, and structural counts for a C/C++ buffer. */
 typedef struct t_cscan_result_s {
     t_u32 feature_flags;
-    t_u32 tier;
+    t_u32 triage_class;
     t_u32 logical_lines;
     t_u32 comment_lines;
     t_u32 max_brace_depth;
@@ -72,17 +72,17 @@ t_bool t_cscan_buffer(const t_u8 *buf,
                       t_bool is_cpp_ext,
                       t_cscan_result_t *out);
 
-/* Compute the brownfield triage tier (T_TIER_*) from detected feature flags and metrics. */
+/* Compute the brownfield triage class (T_TRIAGE_CLASS_*) from feature flags and metrics. */
 t_u32 t_cscan_classify_flags(t_u32 flags,
                              t_u32 logical_lines,
                              t_u32 foreign_includes,
                              t_bool is_cpp_ext);
 
-/* Return a short human-readable tier label (e.g. "tier_0_core") for tier. */
-const char *t_cscan_tier_name(t_u32 tier);
+/* Return the human-readable label of triage_class (JSON key "tier_name", kept stable). */
+const char *t_cscan_triage_class_name(t_u32 triage_class);
 
-/* Return the Tartarus triage action string (e.g. "tartarus_core") for tier. */
-const char *t_cscan_triage_name(t_u32 tier);
+/* Return the Tartarus triage action string (e.g. "tartarus_core") for triage_class. */
+const char *t_cscan_triage_name(t_u32 triage_class);
 
 #ifdef __cplusplus
 }

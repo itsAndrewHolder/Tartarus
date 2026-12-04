@@ -10,7 +10,7 @@ int main(void)
     t_u32 flags;
     t_u32 lines;
     t_u32 finc;
-    t_u32 tier;
+    t_u32 triage_class;
 
     /* Proof 1: arbitrary 3-byte source stream scans safely without OOB, UB, or hang. */
     buf[0] = t_nondet_u8();
@@ -19,10 +19,10 @@ int main(void)
     is_cpp = ((t_nondet_u8() & 1U) != 0U) ? T_TRUE : T_FALSE;
     ok = t_cscan_buffer(buf, 3U, is_cpp, &res);
     T_ASSERT(ok == T_TRUE);
-    T_ASSERT(res.tier <= T_TIER_2_QUARANTINE);
+    T_ASSERT(res.triage_class <= T_TRIAGE_CLASS_QUARANTINE);
     T_ASSERT(res.logical_lines <= 3UL);
     if (is_cpp == T_TRUE) {
-        T_ASSERT(res.tier == T_TIER_2_QUARANTINE);
+        T_ASSERT(res.triage_class == T_TRIAGE_CLASS_QUARANTINE);
         T_ASSERT(res.has_foreign_dep == T_TRUE);
     }
 
@@ -30,13 +30,13 @@ int main(void)
     flags = t_nondet_u32();
     lines = t_nondet_u32();
     finc = t_nondet_u32();
-    tier = t_cscan_classify_flags(flags, lines, finc, is_cpp);
-    T_ASSERT(tier <= T_TIER_2_QUARANTINE);
+    triage_class = t_cscan_classify_flags(flags, lines, finc, is_cpp);
+    T_ASSERT(triage_class <= T_TRIAGE_CLASS_QUARANTINE);
     if ((flags == 0UL) && (finc == 0UL) && (is_cpp == T_FALSE)) {
-        T_ASSERT(tier == T_TIER_0_CORE);
+        T_ASSERT(triage_class == T_TRIAGE_CLASS_CORE);
     }
     if ((flags & T_FEAT_MASK_CPP) != 0UL) {
-        T_ASSERT(tier == T_TIER_2_QUARANTINE);
+        T_ASSERT(triage_class == T_TRIAGE_CLASS_QUARANTINE);
     }
     return 0;
 }

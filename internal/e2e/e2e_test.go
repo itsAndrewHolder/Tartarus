@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"io/fs"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -345,6 +348,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
 		{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
 		{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
+		{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	}
 
 	for _, tc := range cases {
@@ -1103,4 +1107,72 @@ int main(void) {
 			}
 		}
 	})
+}
+
+// TestTartarusCoreFullDisk (CP 0.11) runs the image's tartarus-core with
+// stdout redirected to /dev/full inside the container and requires exit code
+// 2: every putchar/fwrite return is checked and stdout is flushed before exit.
+// The cscan input is fixture 66, which shows the pre-fix unchecked-write shape
+// (no v0.4.0 gate flags it; Rule 17.7 checking lands in M8).
+func TestTartarusCoreFullDisk(t *testing.T) {
+	_, imageName, repoRoot := requireE2E(t)
+
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "ref.txt"), []byte("T_DIFF:x=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(repoRoot, "testdata", "negative", "66_unchecked_write", "unchecked_write.c")
+	src, err := os.ReadFile(fixture)
+	if err != nil {
+		t.Fatalf("read fixture 66: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "in.c"), src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		cmd  string
+	}{
+		{"diff", "tartarus-core diff 0 /w/ref.txt 0 /w/ref.txt"},
+		{"cscan", "tartarus-core cscan /w/in.c"},
+		{"sha256", "tartarus-core sha256 /w/ref.txt"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(redirect string) (int, string) {
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--init",
+					"--label", "tartarus.ephemeral=true",
+					"--network=none", "--read-only", "--cpus=1", "--memory=256m", "--pids-limit=32",
+					"--entrypoint", "/bin/sh",
+					"-v", work+":/w:ro", imageName,
+					"-c", tc.cmd+" "+redirect)
+				out, err := cmd.CombinedOutput()
+				if err == nil {
+					return 0, string(out)
+				}
+				var ee *exec.ExitError
+				if errors.As(err, &ee) {
+					return ee.ExitCode(), string(out)
+				}
+				t.Fatalf("docker run: %v\n%s", err, out)
+				return -1, ""
+			}
+			if code, out := run(">/dev/null"); code != 0 {
+				t.Fatalf("%s to /dev/null: exit %d, want 0\n%s", tc.cmd, code, out)
+			}
+			code, out := run(">/dev/full")
+			if code != 2 {
+				t.Fatalf("%s to /dev/full: exit %d, want 2\n%s", tc.cmd, code, out)
+			}
+			if !strings.Contains(out, "write to stdout failed") {
+				t.Fatalf("%s to /dev/full: missing write-failure message\n%s", tc.cmd, out)
+			}
+		})
+	}
 }

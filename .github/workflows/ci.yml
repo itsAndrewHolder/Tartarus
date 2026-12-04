@@ -26,18 +26,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: false # no go.sum (stdlib-only module), so nothing to cache
 
       - name: Go format and vet
         run: make lint-go
 
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
+
+      - name: Cross-compile release targets and lint install.sh (CP 0.8)
+        run: |
+          set -euo pipefail
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/tartarus
+          done
+          shellcheck -s sh install.sh scripts/test-install.sh
+          timeout 120 sh scripts/test-install.sh
 
       - name: Install LLVM 20 from apt.llvm.org
         run: |
@@ -71,3 +81,4 @@ jobs:
           go test -v ./internal/diag/...      # rule registry (rules_test.go)
           go test -v ./internal/contract/...  # tartarus.json schema_version validation
           go test -v ./internal/export/...    # manifest schema consumption
+          go test -v ./internal/ledger/...    # foreign-dependency ledger (CP 0.9, Q26)

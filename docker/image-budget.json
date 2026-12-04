@@ -1,0 +1,13 @@
+{
+  "_note": "Image size budget (CP 0.5, Q12). Every component counted here is listed in docs/foreign-deps.json (CP 0.9); a new component needs a ledger entry and a measured addition.",
+  "cap_bytes": 4500000000,
+  "release_bytes": 3519517397,
+  "additions": [
+    {
+      "checkpoint": "0.10-0.13",
+      "bytes": 13865,
+      "reason": "Measured 2026-12-04 on tartarus:dev at 45bafaf vs release_bytes: tartarus-core checked stdout writes (0.11), t_diff result init (0.10), triage-class rename (0.12), iterative runtimes + private headers + SAFETY comments (0.13). Code growth only; no new component, so no ledger entry."
+    }
+  ],
+  "wine_allowance_bytes": 0
+}

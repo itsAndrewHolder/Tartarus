@@ -706,7 +706,7 @@ void t_cscan_result_init(t_cscan_result_t *out)
         return;
     }
     out->feature_flags = 0UL;
-    out->tier = T_TIER_0_CORE;
+    out->triage_class = T_TRIAGE_CLASS_CORE;
     out->logical_lines = 0UL;
     out->comment_lines = 0UL;
     out->max_brace_depth = 0UL;
@@ -714,7 +714,7 @@ void t_cscan_result_init(t_cscan_result_t *out)
     out->foreign_includes = 0UL;
     out->has_extern_c = T_FALSE;
     out->has_foreign_dep = T_FALSE;
-    T_ASSERT(out->tier == T_TIER_0_CORE);
+    T_ASSERT(out->triage_class == T_TRIAGE_CLASS_CORE);
 }
 
 t_bool t_cscan_buffer(const t_u8 *buf,
@@ -746,7 +746,7 @@ t_bool t_cscan_buffer(const t_u8 *buf,
         cscan_inc_counter(&out->logical_lines);
     }
 
-    out->tier = t_cscan_classify_flags(
+    out->triage_class = t_cscan_classify_flags(
         out->feature_flags,
         out->logical_lines,
         out->foreign_includes,

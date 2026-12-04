@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 /*
  * Tartarus Layer 2 Bare-DOS Runtime (Open Watcom 16-bit & 32-bit)
  * Compiled without -za so <conio.h> port I/O works cleanly while user
@@ -27,7 +28,7 @@ struct t_dos_canary_arena_s {
 static struct t_dos_canary_arena_s g_canary_arena;
 static int g_com_ready = 0;
 
-extern int t_dos_user_main(void);
+#include "t_dos_runtime.h"
 
 static void com1_init(void)
 {
@@ -43,21 +44,28 @@ static void com1_init(void)
     g_com_ready = 1;
 }
 
-static void com1_putc(char c)
+/* Write one byte to COM1 after a bounded wait for the transmit holding register. */
+static void com1_raw(char c)
 {
     unsigned long spin;
-    if (g_com_ready == 0) {
-        com1_init();
-    }
-    if (c == '\n') {
-        com1_putc('\r');
-    }
     for (spin = 0UL; spin < 100000UL; ++spin) {
         if ((inp(COM1_LSR) & 0x20) != 0) {
             break;
         }
     }
     outp(COM1_DATA, (unsigned char)c);
+}
+
+/* Iterative (Rule 17.2): '\n' is sent as "\r\n" through com1_raw, never by recursion. */
+static void com1_putc(char c)
+{
+    if (g_com_ready == 0) {
+        com1_init();
+    }
+    if (c == '\n') {
+        com1_raw('\r');
+    }
+    com1_raw(c);
 }
 
 static void com1_puts(const char *s)
@@ -158,6 +166,7 @@ void t_secure_zero(void *ptr, size_t len)
     if (ptr == NULL) {
         return;
     }
+    /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;

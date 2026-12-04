@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "llvm_baseline": "v0.3.0",
+  "entries": [
+    {
+      "id": "debian-base",
+      "component": "Debian trixie-slim base image",
+      "pin": "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "role": "OS substrate (glibc, shell, dpkg) for every image stage.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "OS substrate; not a verification component",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "from:debian:trixie-slim"
+      ]
+    },
+    {
+      "id": "base-utilities",
+      "component": "Debian base utilities (python3, curl, wget, gnupg, ca-certificates, xz-utils, unzip)",
+      "pin": "debian trixie apt",
+      "role": "Downloads, key handling, archive extraction and helper scripts during image assembly and runs.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "OS substrate; not a verification component",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:ca-certificates",
+        "apt:curl",
+        "apt:gnupg",
+        "apt:python3",
+        "apt:unzip",
+        "apt:wget",
+        "apt:xz-utils"
+      ]
+    },
+    {
+      "id": "cmake-ninja-buildchain",
+      "component": "CMake and Ninja build chain (cmake, ninja-build, pkg-config, zlib1g-dev, libzstd-dev)",
+      "pin": "debian trixie apt",
+      "role": "Builds tartarus-lint against LLVM 20 in the lint-builder stage.",
+      "scope": "build_only",
+      "disposition": "keep_oracle",
+      "reason": "build-time only for the C++ lint tool; absent from the runtime stage",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:cmake",
+        "apt:ninja-build",
+        "apt:pkg-config",
+        "apt:zlib1g-dev",
+        "apt:libzstd-dev"
+      ]
+    },
+    {
+      "id": "clang-llvm-20",
+      "component": "Clang/LLVM 20 toolchain (clang, clang++, clang-tidy, lld, LLVM libraries, sanitizer runtimes)",
+      "pin": "apt.llvm.org llvm-toolchain-trixie-20 (key sha256:8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d)",
+      "role": "Compiler oracle: sanitizer, coverage and clang-tidy lanes, and the compiler that builds tartarus-lint.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent compiler oracle for differential testing; supplies the sanitizer, coverage and clang-tidy lanes (Q26: kept as compiler and oracle)",
+      "llvm_based": true,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:clang-20",
+        "apt:clang++-20",
+        "apt:clang-tidy-20",
+        "apt:libclang-rt-20-dev",
+        "apt:libllvm20",
+        "apt:lld-20",
+        "apt:llvm-20",
+        "apt:llvm-20-dev",
+        "url:llvm-snapshot.gpg.key"
+      ]
+    },
+    {
+      "id": "libclang-frontend",
+      "component": "libclang / clang-cpp front-end libraries linked into tartarus-lint",
+      "pin": "apt.llvm.org llvm-toolchain-trixie-20 (key sha256:8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d)",
+      "role": "C/C++ front end (preprocessor and AST) that tartarus-lint runs its checks on.",
+      "scope": "image",
+      "disposition": "replace",
+      "target_version": "v0.6.0",
+      "reason": "a foreign front end inside a Tartarus tool; replaced by the xr0-derived front end (Q26)",
+      "llvm_based": true,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:libclang-20-dev",
+        "apt:libclang-cpp20-dev",
+        "apt:libclang-cpp20"
+      ]
+    },
+    {
+      "id": "gcc",
+      "component": "GNU GCC/G++ with glibc headers (gcc, g++, libc6-dev)",
+      "pin": "debian trixie apt",
+      "role": "Second compiler for the hosted lanes and reference builds.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent compiler oracle (GCC vs Clang) for differential testing",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:g++",
+        "apt:gcc",
+        "apt:libc6-dev"
+      ]
+    },
+    {
+      "id": "sparc-cross-toolchain",
+      "component": "SPARC cross toolchain (sparc64-linux-gnu GCC, multilib, SPARC glibc)",
+      "pin": "debian trixie apt",
+      "role": "Cross-compiles the LEON3/SPARC32 lanes that QEMU executes.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "target coverage for the SPARC/LEON3 lane; Tartarus owns no compiler for that ISA",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:gcc-multilib-sparc64-linux-gnu",
+        "apt:gcc-sparc64-linux-gnu",
+        "apt:libc6-dev-sparc-sparc64-cross",
+        "apt:libc6-sparc-sparc64-cross"
+      ]
+    },
+    {
+      "id": "mingw-w64",
+      "component": "MinGW-w64 x86_64 cross compiler",
+      "pin": "debian trixie apt",
+      "role": "Cross-compiles the Windows LLP64 lane.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "target coverage for the Windows LLP64 lane; independent cross-compiler oracle",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:gcc-mingw-w64-x86-64"
+      ]
+    },
+    {
+      "id": "qemu",
+      "component": "QEMU (qemu-system-x86, qemu-system-sparc, qemu-user)",
+      "pin": "debian trixie apt",
+      "role": "Runs the FreeDOS, LEON3 and user-mode SPARC lanes.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent execution oracle for the cross-target lanes",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:qemu-system-sparc",
+        "apt:qemu-system-x86",
+        "apt:qemu-user"
+      ]
+    },
+    {
+      "id": "cbmc",
+      "component": "CBMC bounded model checker",
+      "pin": "debian trixie apt",
+      "role": "Layer 5 bounded proofs of slice properties.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent formal oracle; bounded proofs are checked by CBMC, not by Tartarus itself",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:cbmc"
+      ]
+    },
+    {
+      "id": "cppcheck",
+      "component": "Cppcheck static analyser (MISRA addon)",
+      "pin": "debian trixie apt",
+      "role": "Legacy Layer 1 input mapped to Tartarus rules (D17; never the label).",
+      "scope": "image",
+      "disposition": "replace",
+      "target_version": "v0.5.0",
+      "reason": "legacy input in v0.4.0 next to the native MISRA C:2025 engine (M8); retired once the native engine covers its findings",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:cppcheck"
+      ]
+    },
+    {
+      "id": "musl",
+      "component": "musl libc tooling (musl-tools)",
+      "pin": "debian trixie apt",
+      "role": "Builds the musl lane to expose glibc-vs-musl divergence.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent libc oracle for libc-divergence testing",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:musl-tools"
+      ]
+    },
+    {
+      "id": "dos-image-tools",
+      "component": "FAT image tooling (mtools, dosfstools)",
+      "pin": "debian trixie apt",
+      "role": "Assembles the FAT floppy images for the DOS lane.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "media assembly for the DOS lane; verifies nothing itself",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "apt:dosfstools",
+        "apt:mtools"
+      ]
+    },
+    {
+      "id": "open-watcom",
+      "component": "Open Watcom V2 (wcc, wcc386 and libraries)",
+      "pin": "sha256:89e90b7544cf3ea4a38124ec4c104a5027f31101405d7115c3f833daa465bb48 (2026-11-01 build)",
+      "role": "16/32-bit DOS compiler for Layer 2.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "independent DOS compiler oracle; target coverage for 16-bit real mode",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "url:ow-snapshot.tar.xz"
+      ]
+    },
+    {
+      "id": "freedos",
+      "component": "FreeDOS 1.4 floppy edition",
+      "pin": "sha256:45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a",
+      "role": "Boot image that runs Watcom-built tests under QEMU.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "the DOS execution environment under test; independent runtime oracle",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "url:FD14-FloppyEdition.zip"
+      ]
+    },
+    {
+      "id": "xwin",
+      "component": "xwin 0.10.0 (Windows SDK downloader)",
+      "pin": "sha256:d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88",
+      "role": "Fetches the opt-in Windows SDK/UCRT into the user's cache for `tartarus setup-msvc`.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "downloader for the opt-in MS SDK; the SDK itself is never shipped",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "url:xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+      ]
+    },
+    {
+      "id": "msvc-sdk",
+      "component": "Microsoft Windows SDK and UCRT",
+      "pin": "not pinned; fetched by the user via xwin",
+      "role": "MSVC-ABI headers and libraries for the opt-in clang-cl lane.",
+      "scope": "user_supplied",
+      "disposition": "keep_oracle",
+      "reason": "fetched by the user with tartarus setup-msvc; licence forbids redistribution",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": []
+    },
+    {
+      "id": "go-toolchain",
+      "component": "Go toolchain 1.24 (golang:1.24-bookworm)",
+      "pin": "sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac",
+      "role": "Builds the tartarus CLI and tartarus-runner; only the static binaries reach the runtime image.",
+      "scope": "build_only",
+      "disposition": "keep_oracle",
+      "reason": "builds the host CLI only; not in the runtime image",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.3.0",
+      "covers": [
+        "from:golang:1.24-bookworm"
+      ]
+    }
+  ]
+}

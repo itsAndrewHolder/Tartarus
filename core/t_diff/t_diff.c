@@ -174,7 +174,13 @@ t_i32 t_diff_compare_traces(const t_diff_trace_t *ref_trace,
     t_u32 idx = (t_u32)0U;
     t_bool done = T_FALSE;
 
-    if ((ref_trace == NULL) || (cand_trace == NULL) || (out_res == NULL)) {
+    if (out_res == NULL) {
+        return (t_i32)T_DIFF_ERR_ARG;
+    }
+    /* Defined result on every return path, including argument errors. */
+    diff_init_result(out_res, (t_i32)0, (t_i32)0);
+    out_res->status = (t_i32)T_DIFF_ERR_ARG;
+    if ((ref_trace == NULL) || (cand_trace == NULL)) {
         return (t_i32)T_DIFF_ERR_ARG;
     }
     if (((ref_trace->buf == NULL) && (ref_trace->len > (t_u32)0U)) ||

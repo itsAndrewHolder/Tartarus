@@ -4,7 +4,7 @@
   "name": "t_cscan",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Freestanding C89 lexical scanner and brownfield tier classifier for Tartarus triage and quarantine verification",
+  "purpose": "Freestanding C89 lexical scanner and brownfield triage-class classifier for Tartarus triage and quarantine verification",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",

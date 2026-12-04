@@ -1,0 +1,102 @@
+# Release (CP 0.8, Q36): on a v* tag, cross-compile the CLI for
+# linux/darwin/windows x amd64/arm64 (CGO off, stdlib-only module), archive,
+# checksum (SHA256SUMS) and publish the assets to the GitHub release that
+# install.sh downloads from. Tags are pushed by Andrew only.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+    if: github.repository == 'itsAndrewHolder/Tartarus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        goos: [linux, darwin, windows]
+        goarch: [amd64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Tag must match VERSION
+        run: test "${GITHUB_REF_NAME}" = "v$(cat VERSION)"
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # no go.sum (stdlib-only module)
+
+      - name: Build and package
+        id: pack
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          name="tartarus_${GITHUB_REF_NAME}_${GOOS}_${GOARCH}"
+          bin=tartarus
+          [ "$GOOS" = windows ] && bin=tartarus.exe
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -X main.Version=${GITHUB_REF_NAME}" -o "dist/$bin" ./cmd/tartarus
+          if [ "$GOOS" = windows ]; then
+            (cd dist && zip -q "$name.zip" "$bin")
+            echo "archive=dist/$name.zip" >> "$GITHUB_OUTPUT"
+          else
+            (cd dist && tar -czf "$name.tar.gz" "$bin")
+            echo "archive=dist/$name.tar.gz" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.goos }}-${{ matrix.goarch }}
+          path: ${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: publish release
+    needs: build
+    if: github.repository == 'itsAndrewHolder/Tartarus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum tartarus_*.tar.gz tartarus_*.zip > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 6
+          cat SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*
+          fi

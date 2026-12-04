@@ -135,3 +135,32 @@ exit 1
 		t.Fatalf("unexpected docker rm args: %q", string(logged))
 	}
 }
+
+// TestSandboxForwardsFormalTimeout checks that TARTARUS_FORMAL_TIMEOUT reaches
+// the in-container runner (slow CI runners raise the CBMC limit with it).
+func TestSandboxForwardsFormalTimeout(t *testing.T) {
+	t.Setenv("TARTARUS_FORMAL_TIMEOUT", "120")
+	args, err := buildSandboxArgs("c", "img", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "-e" && args[i+1] == "TARTARUS_FORMAL_TIMEOUT=120" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("TARTARUS_FORMAL_TIMEOUT not forwarded: %v", args)
+	}
+	t.Setenv("TARTARUS_FORMAL_TIMEOUT", "")
+	args, err = buildSandboxArgs("c", "img", t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "TARTARUS_FORMAL_TIMEOUT=") {
+			t.Fatalf("forwarded an unset override: %v", args)
+		}
+	}
+}
