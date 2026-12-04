@@ -20,6 +20,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -36,6 +37,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]]")
 	case "fix":
 		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
+	case "mcp":
+		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
@@ -1506,6 +1509,8 @@ func runCLI(args []string) int {
 		return cmdAmend(args[1:])
 	case "fix":
 		return cmdFix(args[1:])
+	case "mcp":
+		return cmdMCP(args[1:])
 	case "triage":
 		return cmdTriage(args[1:])
 	case "ratchet":
@@ -1671,4 +1676,37 @@ func cmdFix(args []string) int {
 		fmt.Printf("fix: applied %d fix(es); re-verify (check --fast): %s\n", len(plan.Edits), res.Reverify.Status)
 	}
 	return code
+}
+
+// cmdMCP serves the Tartarus tools over MCP (stdio, JSON-RPC 2.0), or with
+// --print-config prints a client configuration. Logs go to stderr only.
+func cmdMCP(args []string) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	printCfg := fs.String("print-config", "", "Print the MCP client configuration for a harness (claude, gemini, cursor, codex) and exit")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *printCfg != "" {
+		out, err := mcp.PrintConfig(*printCfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		fmt.Println(out)
+		return 0
+	}
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+		return 2
+	}
+	mcp.Version = Version
+	srv := &mcp.Server{Bin: self, Out: os.Stdout, Log: os.Stderr}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := srv.Serve(ctx, os.Stdin); err != nil {
+		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+		return 1
+	}
+	return 0
 }
