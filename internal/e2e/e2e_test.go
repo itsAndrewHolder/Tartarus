@@ -1627,3 +1627,51 @@ func TestFixApplyUnlockedE2E(t *testing.T) {
 		t.Fatalf("fix consumed a retry: attempts %d -> %d", stBefore.Attempts, stAfter.Attempts)
 	}
 }
+
+// TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
+// prints a usable Claude config; stdout carries only protocol lines.
+func TestMCPBinaryE2E(t *testing.T) {
+	bin, _, _ := requireE2E(t)
+	out, err := exec.Command(bin, "mcp", "--print-config", "claude").Output()
+	if err != nil {
+		t.Fatalf("print-config claude: %v", err)
+	}
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(out, &cfg); err != nil || cfg.MCPServers["tartarus"].Command != "tartarus" {
+		t.Fatalf("print-config claude: bad output %q (%v)", out, err)
+	}
+	if err := exec.Command(bin, "mcp", "--print-config", "nosuchharness").Run(); err == nil {
+		t.Fatal("unknown harness must exit non-zero")
+	} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 2 {
+		t.Fatalf("unknown harness: want exit 2, got %v", err)
+	}
+	cmd := exec.Command(bin, "mcp")
+	cmd.Stdin = strings.NewReader(strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"T-L1-NO-RECURSION"}}}`,
+	}, "\n") + "\n")
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mcp serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want 3 reply lines, got %d:\n%s", len(lines), raw)
+	}
+	for _, l := range lines {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil || m["jsonrpc"] != "2.0" {
+			t.Fatalf("not a JSON-RPC line: %q", l)
+		}
+	}
+	if !strings.Contains(lines[1], `"name":"check"`) || !strings.Contains(lines[2], "T-L1-NO-RECURSION") || strings.Contains(lines[2], `"isError":true`) {
+		t.Fatalf("unexpected tools/list or explain reply:\n%s", raw)
+	}
+}
