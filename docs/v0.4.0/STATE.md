@@ -6,8 +6,8 @@
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
-| **Current** | CP 0.3: verified locally on branch `ci/cp-0.3`; waiting for Andrew to push it (workflows scope) and for the PR run to go green |
-| **Next** | **CP 0.3: Add the CI pull-request job** |
+| **Current** | none |
+| **Next** | **CP 0.4: Add the nightly image CI job** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Last tag | `v0.3.0` |
 
@@ -18,6 +18,7 @@
 | 2026-12-04 | 0.0 | Plan pack installed at `docs/v0.4.0/` (19 checkpoint files); repo copy is canonical. |
 | 2026-12-04 | 0.1 | `VERSION` is the single version source; `internal/version` (generated `Number`/`Tag`) replaces 32 Go literals, Makefile and Dockerfile read it; literal test guards regressions. |
 | 2026-12-04 | 0.2 | All 6 `FROM`s pinned by digest; 5 downloads `sha256sum -c` checked (tamper test fails as intended); `scripts/docker-bounded.sh` (cgroup-capped buildx builder 6 GiB/2 CPU, timeouts, orphan trap) drives `make image`; doctor green. |
+| 2026-12-04 | 0.3 | `.github/workflows/ci.yml` (lint-go, unit, tartarus-lint on LLVM 20, registry/schema tests; no image) green on PR #1, run 47315743900. Merge of PR #1 is Andrew's (workflow file). |
 
 ## Notes for later
 
