@@ -5,7 +5,7 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2) |
+| Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2 merged 4341cb8; publish/GHCR/tag open) |
 | **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
 | **Next** | **CP 1.3: Feed repeated fingerprints into the circuit breaker** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
@@ -55,8 +55,8 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 
 | Item | Who | Status |
 | :- | :- | :- |
-| PR #2 `nightly` green | CI | run 47371188803 at 3515179 failed in Dogfood (t_json CBMC timed out at 30s on the 2-vCPU runner); fixed by 586591e (bounded `TARTARUS_FORMAL_TIMEOUT`, 120s in nightly); needs Andrew's push of `m0` |
-| Merge PR #2 | agent | after green CI |
+| PR #2 `nightly` green | CI | done: ci run 47375798697 and nightly run 47375798653 green at bf2811a (after the 586591e timeout fix) |
+| Merge PR #2 | agent | done 2026-12-04: merge commit 4341cb8 on `main` |
 | `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | after merge |
 | Make the GHCR `tartarus` package public | Andrew | open |
 | Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | open |
