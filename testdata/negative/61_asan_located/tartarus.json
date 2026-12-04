@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "located",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 61_asan_located",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "located.h",
+  "sources": [
+    "located.c"
+  ],
+  "tests": [
+    "test_located.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -232,7 +232,11 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
-	runRes := runCmd(ctx, TestRunTimeout, p.RunEnv, tmpDir, binPath)
+	runEnv := p.RunEnv
+	if p.Sanitizer != "" {
+		runEnv = withSymbolizer(runEnv)
+	}
+	runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
 	totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 
 	var tr TraceResult
@@ -270,16 +274,6 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}
 
 	if runRes.ExitCode != 0 || sanHit {
-		detail := strings.TrimSpace(runRes.Stderr)
-		if detail == "" {
-			detail = strings.TrimSpace(runRes.Stdout)
-		}
-		if detail == "" {
-			detail = fmt.Sprintf("test binary exited with code %d", runRes.ExitCode)
-		}
-		if len(detail) > 2000 {
-			detail = detail[:2000] + "\n... (truncated)"
-		}
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:       p.Gate,
@@ -287,13 +281,8 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				DurationMs: totalMs,
 				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 			},
-			Diags: []diag.Diagnostic{{
-				Gate:     p.Gate,
-				Tool:     p.Compiler,
-				RuleID:   p.RuleID,
-				Severity: "error",
-				Message:  detail,
-			}},
+			Diags: []diag.Diagnostic{sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
+				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir)},
 		}, tr
 	}
 
@@ -549,7 +538,11 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				return
 			}
 
-			runRes := runCmd(ctx, TestRunTimeout, p.RunEnv, tmpDir, binPath)
+			runEnv := p.RunEnv
+			if p.Sanitizer != "" {
+				runEnv = withSymbolizer(runEnv)
+			}
+			runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
 			totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 			combinedOut := runRes.Stdout + "\n" + runRes.Stderr
 			sanHit := strings.Contains(combinedOut, "ERROR: AddressSanitizer") ||
@@ -568,22 +561,13 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				return
 			}
 			if runRes.ExitCode != 0 || sanHit {
-				detail := strings.TrimSpace(runRes.Stderr)
-				if detail == "" {
-					detail = strings.TrimSpace(runRes.Stdout)
-				}
-				if detail == "" {
-					detail = fmt.Sprintf("test binary exited with code %d", runRes.ExitCode)
-				}
 				outputs[idx] = gateOutput{
 					Gate: diag.GateResult{
 						Name: p.Gate, Status: diag.StatusFail,
 						DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 					},
-					Diags: []diag.Diagnostic{{
-						Gate: p.Gate, Tool: compTool, RuleID: p.RuleID,
-						Severity: "error", Message: detail,
-					}},
+					Diags: []diag.Diagnostic{sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
+						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir)},
 				}
 				return
 			}

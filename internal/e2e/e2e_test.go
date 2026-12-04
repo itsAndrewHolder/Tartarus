@@ -321,6 +321,38 @@ var negativeFixtures = []struct {
 	{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
 	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
+	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+}
+
+// sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
+// carry the first in-slice frame. line 0 means "any line > 0"; 61 pins the
+// exact bad write and requires related[] frames.
+var sanitizerLocated = map[string]struct {
+	file string
+	line int
+}{
+	"11_unsigned_wrap":      {"uwrap.c", 0},
+	"12_uninit_msan":        {"", 0},
+	"13_strict_alias_tysan": {"", 0},
+	"14_data_race_tsan":     {"", 0},
+	"15_oob_asan":           {"oob.c", 9},
+	"61_asan_located":       {"located.c", 8},
+}
+
+// assertSanitizerLocated checks the location fields CP 2.1 adds.
+func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file string, line int, wantRelated bool) {
+	t.Helper()
+	for _, d := range rep.Diagnostics {
+		if d.Gate != gate || d.RuleID != ruleID {
+			continue
+		}
+		if d.File == "" || d.Line <= 0 || (file != "" && d.File != file) || (line > 0 && d.Line != line) || (wantRelated && len(d.Related) == 0) {
+			raw, _ := json.MarshalIndent(d, "", "  ")
+			t.Fatalf("%s diagnostic not located as %s:%d (related wanted=%v):\n%s", ruleID, file, line, wantRelated, raw)
+		}
+		return
+	}
+	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
 }
 
 func TestNegativeFixturesE2E(t *testing.T) {
@@ -459,6 +491,9 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if loc, ok := sanitizerLocated[tc.dir]; ok {
+				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, loc.file, loc.line, tc.dir == "61_asan_located")
+			}
 		})
 	}
 }
