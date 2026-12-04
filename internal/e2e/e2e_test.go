@@ -323,6 +323,7 @@ var negativeFixtures = []struct {
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
+	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -492,6 +493,16 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "62_leon3_trap_located" {
+				// CP 2.3: the trap PC maps to the misaligned load, with a
+				// 9-instruction excerpt around it.
+				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, "trapload.c", 8, true)
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && len(d.Related) < 9 {
+						t.Fatalf("want >= 9 excerpt lines, got %d: %+v", len(d.Related), d.Related)
+					}
+				}
+			}
 			if loc, ok := sanitizerLocated[tc.dir]; ok {
 				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, loc.file, loc.line, tc.dir == "61_asan_located")
 			}

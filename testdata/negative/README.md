@@ -24,6 +24,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `16_dos_canary` | `verify` | `L2-dos` | `T-L2-DOS-CANARY` |
 | `17_dos_16bit_overflow` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
+| `62_leon3_trap_located` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` (asserts `file` = `trapload.c`, `line` = 8, ≥ 9 excerpt lines in `related[]`; CP 2.3) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
 | `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |

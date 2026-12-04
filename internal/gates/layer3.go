@@ -84,7 +84,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	args = []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-O2", "-g", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
@@ -137,16 +137,10 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	if tm := leon3TrapRe.FindStringSubmatch(serial); tm != nil {
 		line := extractLineContaining(serial, "T_LEON3_TRAP:")
+		// CP 2.3 (D4): map the trap PC to file:line and add an excerpt.
 		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "SPARC trap " + tm[1]},
-			Diags: []diag.Diagnostic{{
-				Gate:     gateName,
-				Tool:     "qemu-system-sparc",
-				RuleID:   "T-L3-SPARC-TRAP",
-				Severity: "error",
-				Message:  line,
-				Hint:     "Fix alignment, pointer bounds, stack depth, FPU, or divide-by-zero violation on 32-bit SPARC.",
-			}},
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "SPARC trap " + tm[1]},
+			Diags: []diag.Diagnostic{leon3TrapDiagnostic(ctx, gateName, elfPath, line)},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 

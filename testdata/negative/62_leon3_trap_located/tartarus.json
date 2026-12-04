@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "trapload",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 62_leon3_trap_located",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "trapload.h",
+  "sources": [
+    "trapload.c"
+  ],
+  "tests": [
+    "test_trapload.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}
