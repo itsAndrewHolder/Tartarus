@@ -6,7 +6,7 @@ VERSION_TAG := v$(VERSION_NUM)
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all install-skill clean
+.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all lint-runtimes install-skill clean
 
 all: build image
 
@@ -66,7 +66,7 @@ dogfood: build
 			./bin/tartarus check "$$TMPD/core/$$s" --phase verify --image $(IMAGE) || exit 1; \
 		done
 
-check-all: lint-go test-unit doctor dogfood test-e2e
+check-all: lint-go test-unit doctor dogfood test-e2e lint-runtimes
 
 install-skill:
 	mkdir -p $(dir $(SKILL_DST))
@@ -75,3 +75,8 @@ install-skill:
 
 clean:
 	rm -rf bin tools/tartarus-lint/build
+
+# CP 0.13: tartarus-lint over the runtime sources (bounded Docker); fails on any
+# finding not recorded in docs/runtime-findings.md.
+lint-runtimes: build
+	TARTARUS_IMAGE=$(IMAGE) scripts/lint-runtimes.sh

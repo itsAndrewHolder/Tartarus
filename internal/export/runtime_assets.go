@@ -336,6 +336,7 @@ void t_secure_zero(void *ptr, size_t len)
     if (ptr == NULL) {
         return;
     }
+    /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;

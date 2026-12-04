@@ -1,3 +1,4 @@
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 /*
  * Tartarus Layer 3 Bare-Metal SPARC V8 (LEON3) Freestanding Runtime
  */
@@ -15,8 +16,7 @@
 
 static t_u8 g_leon3_scratch[64];
 
-extern int main(void);
-extern void _leon3_halt(void);
+#include "t_leon3_runtime.h"
 void t_leon3_start(void);
 void t_leon3_report_trap(unsigned int tt, unsigned int pc);
 void *memcpy(void *dst, const void *src, size_t n);
@@ -29,18 +29,25 @@ static void uart_init(void)
     APBUART_CTRL |= UART_CTRL_TE;
 }
 
-static void uart_putc(char c)
+/* Write one byte to APBUART0 after a bounded wait for the transmit holding register. */
+static void uart_raw(char c)
 {
     unsigned long spin;
-    if (c == '\n') {
-        uart_putc('\r');
-    }
     for (spin = 0UL; spin < 100000UL; ++spin) {
         if ((APBUART_STATUS & UART_SR_THE) != 0UL) {
             break;
         }
     }
     APBUART_DATA = (t_u32)(unsigned char)c;
+}
+
+/* Iterative (Rule 17.2): '\n' is sent as "\r\n" through uart_raw, never by recursion. */
+static void uart_putc(char c)
+{
+    if (c == '\n') {
+        uart_raw('\r');
+    }
+    uart_raw(c);
 }
 
 static void uart_puts(const char *s)
@@ -146,6 +153,7 @@ void t_secure_zero(void *ptr, size_t len)
     if (ptr == NULL) {
         return;
     }
+    /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;
@@ -219,7 +227,9 @@ void t_mutex_destroy(t_mutex_t *m)
 
 void *memcpy(void *dst, const void *src, size_t n)
 {
+    /* SAFETY: byte views of caller buffers that hold at least n bytes each (memcpy contract). */
     unsigned char *d = (unsigned char *)dst;
+    /* SAFETY: see above; src is only read. */
     const unsigned char *s = (const unsigned char *)src;
     size_t i;
     for (i = 0U; i < n; ++i) {
@@ -230,6 +240,7 @@ void *memcpy(void *dst, const void *src, size_t n)
 
 void *memset(void *dst, int c, size_t n)
 {
+    /* SAFETY: byte view of a caller buffer that holds at least n bytes (memset contract). */
     unsigned char *d = (unsigned char *)dst;
     size_t i;
     for (i = 0U; i < n; ++i) {
@@ -240,7 +251,9 @@ void *memset(void *dst, int c, size_t n)
 
 int memcmp(const void *a, const void *b, size_t n)
 {
+    /* SAFETY: read-only byte views of n-byte caller buffers (memcmp contract). */
     const unsigned char *pa = (const unsigned char *)a;
+    /* SAFETY: see above. */
     const unsigned char *pb = (const unsigned char *)b;
     size_t i;
     for (i = 0U; i < n; ++i) {

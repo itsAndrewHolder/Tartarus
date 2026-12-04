@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.13: Make the runtime UART output iterative and put the runtimes under L1** |
+| **Next** | **M0 milestone close** (end of `checkpoints/M0.md`: full verification, exit-condition check, walkthrough, tag `v0.4.0-m0` on Andrew's go-ahead), then CP 1.1: Define Diagnostic v2 and report schema 2 |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
@@ -29,6 +29,7 @@
 | 2026-12-04 | 0.10 | `t_diff_compare_traces` initializes `out_res` (status `T_DIFF_ERR_ARG`) before argument checks return; `cmd_diff` zeroes `res`; unit test poisons `res` with 0xA5 and checks every field; `core/t_diff` re-locked via `tartarus amend` (1/3); fixture `65_diff_uninit_res` (pre-fix shape) fails with `T-L4-MSAN`. `core/t_diff` verify: all 20 gates pass. |
 | 2026-12-04 | 0.11 | `tartarus-core` and `core/t_cscan/cli/cscan_main.c` check every `putchar`/`fwrite` return (sticky flag), flush stdout and exit 2 on a write error (`diff > /dev/full`: 0 before, 2 after); `tartarus:dev` rebuilt; `TestTartarusCoreFullDisk` (diff, cscan, sha256) passes; fixture `66_unchecked_write` takes the second path (no gate flags it yet). |
 | 2026-12-04 | 0.12 | `T_TIER_*` → `T_TRIAGE_CLASS_*` (values 0–4 unchanged), field `tier` → `triage_class`, `t_cscan_tier_name` → `t_cscan_triage_class_name`, test trace keys `*_tier` → `*_class`; `core/t_cscan` re-locked via amend; verify all gates (CBMC included) and `make dogfood` pass; no `T_TIER_` in .c/.h/.go. |
+| 2026-12-04 | 0.13 | `com1_putc`/`uart_putc` iterative via `com1_raw`/`uart_raw` (same byte order); `scripts/lint-runtimes.sh` + `make lint-runtimes` (in `check-all` and nightly) lint the 3 runtimes with the image's `tartarus-lint`, conio.h stub, findings limited to the linted file; stamps, SAFETY comments and private extern headers fixed; 15 findings recorded in `docs/runtime-findings.md` (5 PURE-GLOBALS → 13.20, 10 ASSERT-DENSITY → 3.5) plus 21.6/21.8 (cppcheck-only) → 2.12/3.5; fixture `runtime_recursion` fails with `T-L1-NO-RECURSION`; image rebuilt; fixture 29, positive examples (ringbuf), doctor, go test pass. |
 
 ## Deferred to the milestone CI gate
 
@@ -43,6 +44,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | open |
 | 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | open |
 | 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | open |
+| 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
 
 ## Post-v0.4.0 direction (Andrew, 2026-12-04)
@@ -62,6 +64,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 - CP 0.10: the `tartarus-core` binary in `tartarus:dev` still has the old `cmd_diff` until the next `make image`; the slice fix is what the gates check. Fixture 65 keeps `formal_t_diff.c` and the manifest unchanged; its test reads `res` after a NULL-argument call without writing it first.
 - CP 0.11: fixture `66_unchecked_write` took the card's second path. No v0.4.0 gate flags a discarded `fwrite`/`putchar` return; the only L1 hits on a hosted copy were Rule 21.6 (stdio), header and stamp findings. MISRA C:2025 Rule 17.7 checking lands in M8. The fixture is the `cscan` input for `TestTartarusCoreFullDisk` and is not in the `cases` table. `core/t_cscan/cli/cscan_main.c` is not built anywhere (superseded by `tartarus-core cscan`); it got the same fix, and M13 can delete it.
 - CP 0.12: the JSON keys `tier`/`tier_name`, the label strings ("Tier 0" … "Tier 2") and the Go `TriageSummary` fields (`tier_0_core` …) are unchanged, as the card asks; renaming that output is an M3 candidate when compliance tiers land. `core/t_cscan` shows amendments 2/3: the first amend failed L1 line length on two header comments; the local `.tartarus-state.json` is gitignored. The `t_cscan.h` macro value columns are slightly misaligned; fixing that needs another amend, so it waits for the next real header change.
+- CP 0.13 deviations from the card, for Andrew's review at milestone close: (1) the card expected only the 21.6/21.8 findings to remain, but `tartarus-lint` reported 15 more in the runtime `.c` files. They are recorded, not fixed: every ASSERT-DENSITY fix would make a runtime assert re-enter its own `t_assert_fail` output path (a Rule 17.2 cycle) until the `.S` assert of 3.5, and the PURE-GLOBALS state (canary arenas, scratch buffers, the COM ready flag) is harness state that 13.20 restructures. (2) Verify's `check examples/ringbuf --phase verify` cannot pass on a clean tree (no committed lock, and contract red-phase fails on an implemented example), so ringbuf was verified with `TestPositiveExamplesE2E`, which writes the lock and runs every lane. (3) The findings list pins exact line numbers, so any edit to a runtime fails `make lint-runtimes` until the row moves, which forces a review.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.

@@ -82,6 +82,9 @@ jobs:
       - name: Dogfood
         run: timeout 3600 make dogfood IMAGE="${IMAGE}"
 
+      - name: Lint runtimes
+        run: timeout 1800 make lint-runtimes IMAGE="${IMAGE}"
+
       - name: E2E suite
         run: timeout 3600 make test-e2e IMAGE="${IMAGE}"
 
