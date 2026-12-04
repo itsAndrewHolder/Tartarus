@@ -1291,3 +1291,51 @@ func TestReportSchemaE2E(t *testing.T) {
 		validateAgainstSchema(t, schemaPath, []byte(raw))
 	})
 }
+
+// lockFixture copies a negative fixture into a temp dir and writes its
+// contract lock the way TestNegativeFixturesE2E does (fixtures ship unlocked).
+func lockFixture(t *testing.T, root, name string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", name), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	return workDir
+}
+
+// TestBudgetE2E (CP 1.2) runs the card's --max-diagnostics checks on fixture
+// 27: with a budget of 1 the shown list matches summary.shown and the totals
+// stay complete; with 0 nothing is truncated; the exit code stays non-zero.
+func TestBudgetE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
+	workDir := lockFixture(t, root, "27_line_length")
+
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--max-diagnostics", "1", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure with a budget of 1")
+	}
+	validateAgainstSchema(t, schemaPath, []byte(raw))
+	if rep.Summary == nil || rep.Summary.Total < rep.Summary.Shown || len(rep.Diagnostics) != rep.Summary.Shown || rep.Summary.Shown > 1 {
+		t.Fatalf("budget 1: bad summary %+v with %d diagnostics", rep.Summary, len(rep.Diagnostics))
+	}
+
+	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--max-diagnostics", "0", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure with an unlimited budget")
+	}
+	validateAgainstSchema(t, schemaPath, []byte(raw))
+	if rep.Summary == nil || rep.Summary.Truncated {
+		t.Fatalf("budget 0: truncated or missing summary: %+v", rep.Summary)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tartarus.dev/schemas/report.v2.json",
   "title": "Tartarus report (wire schema 2)",
-  "description": "Wire schema for `tartarus ... --json` (CP 1.1). `report_schema` is always 2; diagnostics carry a stable 16-hex `fingerprint`, optional `related[]` and `fixes[]`, and reserve `fault_class` (CP 3.3) and `provenance` (CP 3.6) as optional so those cards add values without another schema change.",
+  "description": "Wire schema for `tartarus ... --json` (CP 1.1). `report_schema` is always 2; diagnostics carry a stable 16-hex `fingerprint`, a `occurrences` count (CP 1.2: 1 for a single finding, N for a fingerprint group), optional `related[]` and `fixes[]`, and reserve `fault_class` (CP 3.3) and `provenance` (CP 3.6) as optional so those cards add values without another schema change. `summary` (CP 1.2, D3) carries the pre-budget totals, so a report trimmed by `--max-diagnostics` still reports the full counts.",
   "type": "object",
   "required": ["report_schema", "status", "phase", "gates", "diagnostics"],
   "additionalProperties": false,
@@ -47,6 +47,9 @@
     },
     "ratchet": {
       "$ref": "#/$defs/ratchet"
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
     },
     "gates": {
       "type": "array",
@@ -120,11 +123,36 @@
         }
       }
     },
-    "diagnostic": {
-      "description": "One normalized finding (diag.Diagnostic). `fingerprint` is the first 16 hex characters of SHA-256 over rule_id|gate|file|normalized message; it deliberately excludes line and column so it survives pure code movement.",
+    "summary": {
+      "description": "Pre-budget totals (diag.Summary, CP 1.2 / D3). `total` counts individual findings before grouping and before the diagnostic budget, `shown` counts the groups actually printed, `by_rule`/`by_gate` count individual findings per rule id and per gate. The stdlib validator implements `additionalProperties` only as a boolean, so by_rule/by_gate are declared as objects without validating their values; they are string -> integer maps (a diagnostic count per rule id / gate name).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["gate", "tool", "rule_id", "severity", "message", "fingerprint"],
+      "required": ["by_rule", "by_gate", "total", "shown", "truncated"],
+      "properties": {
+        "by_rule": {
+          "type": "object"
+        },
+        "by_gate": {
+          "type": "object"
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "diagnostic": {
+      "description": "One normalized finding (diag.Diagnostic). `fingerprint` is the first 16 hex characters of SHA-256 over rule_id|gate|file|normalized message; it deliberately excludes line and column so it survives pure code movement. `occurrences` is 1 for a single finding and N for a group of N findings sharing that fingerprint (CP 1.2 / D3); the group's other locations (up to 3) appear in `related[]`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "tool", "rule_id", "severity", "message", "fingerprint", "occurrences"],
       "properties": {
         "gate": {
           "type": "string",
@@ -162,6 +190,11 @@
         "fingerprint": {
           "type": "string",
           "pattern": "^[0-9a-f]{16}$"
+        },
+        "occurrences": {
+          "description": "Number of individual findings this entry stands for (1 = single finding, N = fingerprint group).",
+          "type": "integer",
+          "minimum": 1
         },
         "related": {
           "type": "array",

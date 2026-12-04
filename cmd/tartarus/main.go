@@ -35,11 +35,11 @@ func printUsage(sub string) {
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
-		fmt.Println("usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "ratchet":
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
@@ -126,9 +126,25 @@ func sanitizeCIdent(raw string) (string, error) {
 	return b.String(), nil
 }
 
+// maxDiagnostics is the diagnostic budget (D3): at most this many fingerprint
+// groups are printed, 0 means unlimited. Commands that take
+// --max-diagnostics register it with addBudgetFlag; every other command
+// prints with the default.
+var maxDiagnostics = diag.DefaultMaxDiagnostics
+
+// addBudgetFlag registers --max-diagnostics on fs (check, triage, ratchet,
+// doctor), writing into maxDiagnostics for outputReport.
+func addBudgetFlag(fs *flag.FlagSet) {
+	fs.IntVar(&maxDiagnostics, "max-diagnostics", diag.DefaultMaxDiagnostics,
+		"Show at most N diagnostic groups (grouped by fingerprint); 0 = unlimited. Full counts stay in summary.")
+}
+
 func outputReport(rep diag.Report, asJSON bool) int {
 	rep.EnrichHints()
 	rep.Stamp()
+	// Status and the exit code follow the full set; the budget only trims
+	// what is printed.
+	rep.ApplyBudget(maxDiagnostics)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -164,6 +180,7 @@ func imagePullFailure(phase, slice string, err error, asJSON bool) int {
 
 func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	imageReport := fs.Bool("image-report", false, "Report image layer sizes against the image budget (skips the probes)")
@@ -473,9 +490,11 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
-		"phase": true, "image": true,
+		"max-diagnostics": true,
+		"phase":           true, "image": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -487,7 +506,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -891,8 +910,9 @@ func cmdAmend(args []string) int {
 }
 
 func cmdTriage(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true})
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -902,7 +922,7 @@ func cmdTriage(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -949,8 +969,9 @@ func cmdTriage(args []string) int {
 }
 
 func cmdRatchet(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true})
 	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {

@@ -31,6 +31,14 @@ const (
 // (report_schema) and described by schemas/report.v2.json.
 const ReportSchemaVersion = 2
 
+// DefaultMaxDiagnostics is the D3 default diagnostic budget: at most this many
+// fingerprint groups are shown. 0 means unlimited (--max-diagnostics 0).
+const DefaultMaxDiagnostics = 50
+
+// maxRelatedPerGroup is how many further locations of a grouped finding are
+// listed in related[] (D3: "up to 3 further locations").
+const maxRelatedPerGroup = 3
+
 // Fix applicability values (Diagnostic.Fixes[].applicability).
 const (
 	ApplicabilityMachine   = "machine"
@@ -47,7 +55,22 @@ type RatchetSummary struct {
 	DebtCleared    bool `json:"debt_cleared"`
 }
 
+// Summary carries the pre-budget totals of a report (D3): the budget only trims
+// what is printed, so an agent can always see how much work remains.
+// ByRule and ByGate count individual findings (not groups), Total is the number
+// of individual findings before grouping and budget, Shown is the number of
+// groups actually printed, and Truncated reports whether groups were dropped.
+type Summary struct {
+	ByRule    map[string]int `json:"by_rule"`
+	ByGate    map[string]int `json:"by_gate"`
+	Total     int            `json:"total"`
+	Shown     int            `json:"shown"`
+	Truncated bool           `json:"truncated"`
+}
+
 // Diagnostic represents a single normalized Tartarus finding across any gate.
+// Occurrences is 1 for a finding that stands alone and N for a group of N
+// findings that share one fingerprint (D3).
 type Diagnostic struct {
 	Gate        string      `json:"gate"`
 	Tool        string      `json:"tool"`
@@ -59,6 +82,7 @@ type Diagnostic struct {
 	Message     string      `json:"message"`
 	Hint        string      `json:"hint,omitempty"`
 	Fingerprint string      `json:"fingerprint"`
+	Occurrences int         `json:"occurrences"`
 	Related     []Location  `json:"related,omitempty"`
 	Fixes       []Fix       `json:"fixes,omitempty"`
 	FaultClass  string      `json:"fault_class,omitempty"`
@@ -119,6 +143,7 @@ type Report struct {
 	MaxAmendments   int             `json:"max_amendments,omitempty"`
 	OracleDiffLines []string        `json:"oracle_diff_lines,omitempty"`
 	Ratchet         *RatchetSummary `json:"ratchet,omitempty"`
+	Summary         *Summary        `json:"summary,omitempty"`
 	Gates           []GateResult    `json:"gates"`
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
 }
@@ -184,8 +209,9 @@ func computeFingerprint(d Diagnostic) string {
 }
 
 // Stamp makes a report schema-2 complete without reordering it: it sets
-// report_schema, turns nil gate/diagnostic lists into empty ones, and
-// fingerprints every diagnostic. Every --json emit path calls it.
+// report_schema, turns nil gate/diagnostic lists into empty ones, fingerprints
+// every diagnostic and gives every ungrouped finding occurrences: 1.
+// Every --json emit path calls it.
 func (r *Report) Stamp() {
 	// Always the current version: a report decoded from an older runner may
 	// carry 0 or a stale value, but its diagnostics are re-fingerprinted here.
@@ -197,19 +223,27 @@ func (r *Report) Stamp() {
 	if r.Diagnostics == nil {
 		r.Diagnostics = []Diagnostic{}
 	}
+	// FingerprintAll also sets occurrences: 1 where it is still 0.
 	FingerprintAll(r.Diagnostics)
 }
 
 // FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
-// diagnostics outside a Report (the image report).
+// diagnostics outside a Report (the image report). It also fills in
+// Occurrences = 1 for a finding that has not been grouped yet, so the wire
+// document always satisfies the schema's `occurrences >= 1`.
 func FingerprintAll(ds []Diagnostic) {
 	for i := range ds {
 		ds[i].Fingerprint = computeFingerprint(ds[i])
+		if ds[i].Occurrences == 0 {
+			ds[i].Occurrences = 1
+		}
 	}
 }
 
 // SortAndDedupe ensures deterministic ordering, enriches hints, stamps the
 // schema version and fingerprints, and removes identical findings.
+// Budgeting and fingerprint grouping are a separate step (ApplyBudget), so a
+// caller that never budgets still sees the complete list.
 func (r *Report) SortAndDedupe() {
 	r.EnrichHints()
 	r.Stamp()
@@ -248,6 +282,129 @@ func (r *Report) SortAndDedupe() {
 		out = append(out, d)
 	}
 	r.Diagnostics = out
+}
+
+// severityRank orders grouped findings for display: error, warning, note, info
+// and everything else last (D3: severity, then gate, then original order).
+func severityRank(severity string) int {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "error":
+		return 0
+	case "warning":
+		return 1
+	case "note":
+		return 2
+	case "info":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// occurrencesOf is the number of individual findings a diagnostic stands for.
+func occurrencesOf(d Diagnostic) int {
+	if d.Occurrences > 0 {
+		return d.Occurrences
+	}
+	return 1
+}
+
+// diagGroup accumulates the members of one fingerprint group while ApplyBudget
+// walks the report.
+type diagGroup struct {
+	diag    Diagnostic
+	related []Location
+	seen    map[Location]struct{}
+}
+
+// ApplyBudget applies the D3 diagnostic budget: diagnostics are grouped by
+// fingerprint (so only findings with the same rule_id, gate, file and
+// normalized message collapse together), the first of a group is kept and its
+// Occurrences set to the group size, up to three further distinct locations of
+// the group are appended to related[], and the groups are ordered by severity,
+// then gate, then existing order. If max > 0 only the first max groups are
+// kept; max <= 0 means unlimited.
+//
+// Summary always counts the pre-budget totals. Status is never changed: the
+// exit code follows the full set, the budget only trims what is printed.
+// ApplyBudget is idempotent: once Summary is set it returns immediately.
+func (r *Report) ApplyBudget(max int) {
+	// Invariant: only ApplyBudget sets Summary (runners never budget), so a
+	// non-nil Summary means this report has already been budgeted.
+	if r.Summary != nil {
+		return
+	}
+
+	summary := &Summary{
+		ByRule: make(map[string]int, len(r.Diagnostics)),
+		ByGate: make(map[string]int, len(r.Gates)+1),
+		Total:  len(r.Diagnostics),
+	}
+
+	groups := make([]*diagGroup, 0, len(r.Diagnostics))
+	byFingerprint := make(map[string]*diagGroup, len(r.Diagnostics))
+	for i := range r.Diagnostics {
+		d := r.Diagnostics[i]
+		if d.Fingerprint == "" {
+			// Stamp normally set it; recompute for payloads that skipped it.
+			d.Fingerprint = computeFingerprint(d)
+		}
+		summary.ByRule[d.RuleID]++
+		summary.ByGate[d.Gate]++
+
+		g, ok := byFingerprint[d.Fingerprint]
+		if !ok {
+			g = &diagGroup{
+				diag: d,
+				seen: map[Location]struct{}{{File: d.File, Line: d.Line, Column: d.Column}: {}},
+			}
+			g.diag.Occurrences = 1
+			byFingerprint[d.Fingerprint] = g
+			groups = append(groups, g)
+			continue
+		}
+
+		g.diag.Occurrences++
+		loc := Location{File: d.File, Line: d.Line, Column: d.Column}
+		if _, dup := g.seen[loc]; dup {
+			continue
+		}
+		g.seen[loc] = struct{}{}
+		if len(g.related) < maxRelatedPerGroup {
+			loc.Message = "similar finding"
+			g.related = append(g.related, loc)
+		}
+	}
+
+	// Severity, then gate, then the order the groups first appeared in.
+	sort.SliceStable(groups, func(i, j int) bool {
+		a, b := groups[i].diag, groups[j].diag
+		if ra, rb := severityRank(a.Severity), severityRank(b.Severity); ra != rb {
+			return ra < rb
+		}
+		return a.Gate < b.Gate
+	})
+
+	kept := groups
+	if max > 0 && len(groups) > max {
+		kept = groups[:max]
+	}
+
+	out := make([]Diagnostic, 0, len(kept))
+	for _, g := range kept {
+		d := g.diag
+		if len(g.related) > 0 {
+			related := make([]Location, 0, len(d.Related)+len(g.related))
+			related = append(related, d.Related...)
+			d.Related = append(related, g.related...)
+		}
+		out = append(out, d)
+	}
+	r.Diagnostics = out
+
+	summary.Shown = len(out)
+	summary.Truncated = len(groups) > len(out)
+	r.Summary = summary
 }
 
 // FormatHuman renders a concise terminal summary of the verification report.
@@ -290,9 +447,25 @@ func (r *Report) FormatHuman() string {
 			} else {
 				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, d.Message)
 			}
+			if d.Occurrences > 1 {
+				fmt.Fprintf(&b, "    +%d similar\n", d.Occurrences-1)
+			}
 			if d.Hint != "" {
 				fmt.Fprintf(&b, "      hint: %s\n", d.Hint)
 			}
+		}
+	}
+
+	// The budget only trims the printed list; say how much was withheld so the
+	// agent knows the exit status still reflects every finding.
+	if r.Summary != nil && r.Summary.Truncated {
+		shown := 0
+		for _, d := range r.Diagnostics {
+			shown += occurrencesOf(d)
+		}
+		hidden := r.Summary.Total - shown
+		if hidden > 0 {
+			fmt.Fprintf(&b, "\n... %d more findings not shown (use --max-diagnostics 0)\n", hidden)
 		}
 	}
 	return b.String()
