@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.8: Ship release binaries with `install.sh` and `go install`** |
+| **Next** | **CP 0.9: Commit the foreign-dependency ledger with a shrink-only CI check** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
 | Last tag | `v0.3.0` |
@@ -24,6 +24,7 @@
 | 2026-12-04 | 0.5 | `tartarus doctor --image-report [--budget-file]` (`internal/gates/imagereport.go`): per-layer sizes, `T-IMAGE-OVER-BUDGET` (cap + Wine allowance, release + additions) and `T-IMAGE-BUDGET-FILE`; `docker/image-budget.json` cap 4500000000, release 3519517397 (measured); `make image-report`; nightly step. Verify green, tiny budget fails as intended. |
 | 2026-12-04 | 0.6 | `.github/workflows/publish-image.yml` (tags `v*` + dispatch: bounded build, image budget, `scripts/check-image-contents.sh` (no MS SDK/MISRA text; negative test fails as intended), push with SBOM + `provenance=mode=max`, `attest-build-provenance`, SBOM SPDX check, digest to summary and artifact); `docker/image.digest` = `unpublished`; `image_digest_test.go`. Local checks green; publish deferred to the M0 CI gate. |
 | 2026-12-04 | 0.7 | `docker.DefaultImage()` (`--image` > `TARTARUS_IMAGE` > embedded pinned digest > `tartarus:dev` while unpublished); `EnsureImage` inspects, pulls once (20 min, progress on stderr), never pulls local names, offline/auth/daemon error `T-IMAGE-PULL`; wired into check, amend, triage, doctor, ratchet, setup-msvc; 32 `make image` hints now the developer form; `make generate`. Verify green. |
+| 2026-12-04 | 0.8 | `.github/workflows/release.yml` (tag `v*`: tag must equal `v$(cat VERSION)`, 6 CGO-free builds, tar.gz/zip, `SHA256SUMS`, `gh release`); `install.sh` (POSIX, no sudo, checksum-verified, latest or `TARTARUS_VERSION`); `scripts/test-install.sh` (offline, tamper fails); `ci.yml` cross-compile + shellcheck step. Six targets build, shellcheck clean (pinned container), `go install` prints v0.3.0. |
 
 ## Deferred to the milestone CI gate
 
@@ -37,6 +38,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.6 | After merge: one `publish-image` `workflow_dispatch`; it passes (budget, contents, SBOM, attestation) | open |
 | 0.6 | Commit the run's digest line to `docker/image.digest` and `make generate` (PR via `git-app.sh`); `TestImageDigestPinned` passes on the real digest | open |
 | 0.6 | **Andrew:** make the `tartarus` GHCR package public (GitHub → Packages → tartarus → settings); then anonymous `scripts/docker-bounded.sh pull` of the digest and `inspect … '{{json .SBOM}}'` succeed | open |
+| 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
 
 ## Notes for later
@@ -45,6 +47,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 - CP 0.5 choices: a missing or invalid budget file is its own error (`T-IMAGE-BUDGET-FILE`), never a guessed zero budget; history is read with `--human=false` so sizes are exact bytes; `release_bytes` = `docker image inspect` Size of today's local `tartarus:dev`. **Size-drift risk:** apt packages are not version-pinned and the CI runner may use a different image store, so the CI-built image can differ from 3519517397 bytes and trip the ratchet. If it does at the M0 gate, record the measured difference as an addition with its reason (or re-baseline `release_bytes` at the v0.4.0 release); do not add slack.
 - CP 0.6 choices: the workflow does **not** open the digest PR itself (card Do 3); that would need `contents: write`, `pull-requests: write` and the repo setting that lets Actions create PRs. It writes the digest to the job summary and an `image-digest` artifact, and the agent commits it with the App. Dispatch builds are tagged `sha-<12 hex>`, tag pushes use the tag name. The content check targets the xwin SDK layout and MS `.lib` names (Open Watcom and mingw-w64 ship their own free `windows.h`, which are allowed). The push build reuses the loaded build's cache in the same job, so the budget/content checks see the pushed bytes. Subagent review applied: `--cache-to` on the first build, SPDX-presence SBOM check, wider `.lib` patterns.
 - CP 0.7 choices: `export` gets no `EnsureImage` (card Do 3 lists it) because it never runs the sandbox (it compiles with host `cc`/`c++`), so it must not trigger a 4 GB pull; `ratchet` and `setup-msvc` do run the sandbox and were added. Local image names (no registry host) are never pulled; a missing one gets a build hint. The embedded copy is `internal/docker/image.digest` (`go generate ./internal/docker`, `make generate`; `TestEmbeddedDigestMatchesRepo`). When the M0 gate commits the real digest, run `make generate` in the same commit.
+- CP 0.8 choices: Do 3 needed no code (CP 0.1 already defaults `main.Version` to `version.Tag`, so `go install` reports the right version). The host has no shellcheck; it ran in `koalaman/shellcheck@sha256:c9a9cafa…c00f` through `docker-bounded.sh` (no network); CI uses the runner's shellcheck.
 - Plan change (Andrew, 2026-12-04): RESUME standing rule **Milestone CI gate**: remote CI is batched per milestone branch; one push from Andrew per milestone.
 
 - CP 0.0 card: Do step 3 (edit repo `RESUME.md`) conflicts with Verify (repo `RESUME.md` byte-identical to the pack). Resolved by applying the same one-paragraph edit to the pack's `RESUME.md`; no test weakened. The pack folder is superseded.

@@ -40,6 +40,15 @@ jobs:
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
 
+      - name: Cross-compile release targets and lint install.sh (CP 0.8)
+        run: |
+          set -euo pipefail
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/tartarus
+          done
+          shellcheck -s sh install.sh scripts/test-install.sh
+          timeout 120 sh scripts/test-install.sh
+
       - name: Install LLVM 20 from apt.llvm.org
         run: |
           set -euo pipefail
