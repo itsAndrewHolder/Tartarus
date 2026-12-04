@@ -1,6 +1,14 @@
 # syntax=docker/dockerfile:1
 
-FROM debian:trixie-slim AS lint-builder
+# Pinned inputs (CP 0.2): every download is checked with sha256sum -c.
+# Change a value only together with the URL it verifies.
+ARG LLVM_KEY_SHA256=8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d
+ARG OW_SHA256=89e90b7544cf3ea4a38124ec4c104a5027f31101405d7115c3f833daa465bb48
+ARG FREEDOS_SHA256=45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a
+ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS lint-builder
+ARG LLVM_KEY_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,7 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     wget \
     zlib1g-dev \
     libzstd-dev \
-    && wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg \
+    && wget -qO /tmp/llvm.key https://apt.llvm.org/llvm-snapshot.gpg.key \
+    && echo "${LLVM_KEY_SHA256}  /tmp/llvm.key" | sha256sum -c - \
+    && gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg /tmp/llvm.key \
+    && rm -f /tmp/llvm.key \
     && echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-20 main" > /etc/apt/sources.list.d/llvm.list \
     && apt-get update && apt-get install -y --no-install-recommends \
     clang-20 \
@@ -59,7 +70,7 @@ RUN cmake -G Ninja -B build \
     && printf '#!/bin/sh\nif [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n  exec /usr/local/bin/tartarus-core --help\nfi\nexec /usr/local/bin/tartarus-core cscan "$@"\n' > /out/tartarus-cscan \
     && chmod +x /out/tartarus-cscan
 
-FROM golang:1.24-bookworm AS go-builder
+FROM golang:1.24-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac AS go-builder
 ARG TARTARUS_VERSION
 RUN test -n "$TARTARUS_VERSION" || { echo 'TARTARUS_VERSION build-arg is required (make passes v$(cat VERSION))' >&2; exit 1; }
 WORKDIR /src
@@ -72,13 +83,15 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o
 FROM scratch AS cli-export
 COPY --from=go-builder /out/tartarus /tartarus
 
-FROM debian:trixie-slim AS watcom-extractor
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS watcom-extractor
+ARG OW_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates wget xz-utils \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /tmp/ow /out/watcom/lib286 /out/watcom/lib386 /out/watcom/binw \
     && wget -qO /tmp/ow.tar.xz https://github.com/open-watcom/open-watcom-v2/releases/download/2026-11-01-Build/ow-snapshot.tar.xz \
+    && echo "${OW_SHA256}  /tmp/ow.tar.xz" | sha256sum -c - \
     && tar -xJf /tmp/ow.tar.xz -C /tmp/ow \
     && SRC=/tmp/ow \
     && if [ ! -d "$SRC/binl64" ]; then SRC=$(find /tmp/ow -maxdepth 2 -type d -name binl64 | head -n1 | xargs dirname); fi \
@@ -91,13 +104,15 @@ RUN mkdir -p /tmp/ow /out/watcom/lib286 /out/watcom/lib386 /out/watcom/binw \
     && if [ -f "$SRC/binw/cwstub.exe" ]; then cp -a "$SRC/binw/cwstub.exe" /out/watcom/binw/; fi \
     && rm -rf /tmp/ow /tmp/ow.tar.xz
 
-FROM debian:trixie-slim AS freedos-extractor
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS freedos-extractor
+ARG FREEDOS_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates wget unzip mtools python3 \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /out \
     && wget -qO /tmp/fd.zip https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/FD14-FloppyEdition.zip \
+    && echo "${FREEDOS_SHA256}  /tmp/fd.zip" | sha256sum -c - \
     && unzip -j -q /tmp/fd.zip 144m/x86BOOT.img -d /out/ \
     && mv /out/x86BOOT.img /out/freedos-boot.img \
     && rm -f /tmp/fd.zip \
@@ -110,20 +125,23 @@ RUN mkdir -p /out \
     && mcopy -o -i /out/freedos-boot.img /tmp/HALT.COM ::/HALT.COM \
     && rm -f /tmp/FDCONFIG.SYS /tmp/FDAUTO.BAT /tmp/HALT.COM
 
-FROM debian:trixie-slim AS xwin-extractor
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS xwin-extractor
+ARG XWIN_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -4 -fSL --retry 5 --retry-delay 2 --max-time 60 -o /tmp/xwin.tar.gz \
       https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/xwin-0.10.0-x86_64-unknown-linux-musl.tar.gz \
+    && echo "${XWIN_SHA256}  /tmp/xwin.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/xwin.tar.gz -C /tmp \
     && mkdir -p /out \
     && mv /tmp/xwin-*/xwin /out/xwin \
     && chmod +x /out/xwin \
     && rm -rf /tmp/xwin*
 
-FROM debian:trixie-slim AS runtime
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
+ARG LLVM_KEY_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -147,7 +165,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-x86 \
     qemu-user \
     wget \
-    && wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg \
+    && wget -qO /tmp/llvm.key https://apt.llvm.org/llvm-snapshot.gpg.key \
+    && echo "${LLVM_KEY_SHA256}  /tmp/llvm.key" | sha256sum -c - \
+    && gpg --dearmor -o /usr/share/keyrings/llvm-archive-keyring.gpg /tmp/llvm.key \
+    && rm -f /tmp/llvm.key \
     && echo "deb [signed-by=/usr/share/keyrings/llvm-archive-keyring.gpg] http://apt.llvm.org/trixie/ llvm-toolchain-trixie-20 main" > /etc/apt/sources.list.d/llvm.list \
     && apt-get update && apt-get install -y --no-install-recommends \
     clang-20 \

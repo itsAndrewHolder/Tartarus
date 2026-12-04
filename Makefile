@@ -10,8 +10,10 @@ SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
 all: build image
 
-image:
-	docker build --build-arg TARTARUS_VERSION=$(VERSION_TAG) -t $(IMAGE) -f docker/Dockerfile .
+# All Docker builds go through the bounded helper (timeout, cgroup-limited
+# builder, orphan-cleanup trap); see scripts/docker-bounded.sh.
+image: build
+	scripts/docker-bounded.sh build --build-arg TARTARUS_VERSION=$(VERSION_TAG) -t $(IMAGE) -f docker/Dockerfile .
 
 build:
 	mkdir -p bin
@@ -19,7 +21,7 @@ build:
 
 build-docker:
 	mkdir -p bin
-	docker build --build-arg TARTARUS_VERSION=$(VERSION_TAG) --target cli-export --output ./bin -f docker/Dockerfile .
+	scripts/docker-bounded.sh build --build-arg TARTARUS_VERSION=$(VERSION_TAG) --target cli-export --output ./bin -f docker/Dockerfile .
 
 doctor: build
 	./bin/tartarus doctor --image $(IMAGE)

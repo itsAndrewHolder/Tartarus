@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
 | Milestone | M0: Trust baseline and repo hygiene (in progress) |
 | **Current** | none |
-| **Next** | **CP 0.2: Pin base images by digest and checksum toolchain downloads** |
+| **Next** | **CP 0.3: Add the CI pull-request job** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
 | Last tag | `v0.3.0` |
 
@@ -17,6 +17,7 @@
 | :- | :- | :- |
 | 2026-12-04 | 0.0 | Plan pack installed at `docs/v0.4.0/` (19 checkpoint files); repo copy is canonical. |
 | 2026-12-04 | 0.1 | `VERSION` is the single version source; `internal/version` (generated `Number`/`Tag`) replaces 32 Go literals, Makefile and Dockerfile read it; literal test guards regressions. |
+| 2026-12-04 | 0.2 | All 6 `FROM`s pinned by digest; 5 downloads `sha256sum -c` checked (tamper test fails as intended); `scripts/docker-bounded.sh` (cgroup-capped buildx builder 6 GiB/2 CPU, timeouts, orphan trap) drives `make image`; doctor green. |
 
 ## Notes for later
 
@@ -26,3 +27,6 @@
 - 2026-12-04, plan fix applied at Andrew's request: all 72 negated Verify checks in `M*.md` now end in `|| false`; `_TEMPLATE.md` and `RESUME.md` state the rule. Also fixed 3 M10 Verify blocks (10.x cards at M10.md lines ~281/333/385) where a check had been spliced inside the `trap '…cleanup…' EXIT` string; all 279 Verify blocks now pass `bash -n`.
 - CP 0.1 choices: generator lives at `internal/version/gen/main.go` (`//go:generate go run ./gen` is emitted into `version.go`; bootstrap with `go run ./gen` if `version.go` is ever deleted). Makefile variables are `VERSION_NUM` and `VERSION_TAG` (the old `VERSION ?=` override is gone; override with `make build VERSION_TAG=…`). `internal/diag/guide.go` imports the package as `tver` because `BuildGuide` has a `version` parameter. Test files (`diag_test.go`, `e2e_test.go`, `export_test.go`) also use `version.Number`, as the Done-when grep covers every `*.go` file.
 - CP 0.1 card fix: GNU grep 3.8+ prints `grep -rn … .` paths without `./`, so the card's `grep -v '^./internal/version/version.go:'` never matched; changed to `'^\(\./\)\?internal/version/version.go:'` (both forms). Also, `git diff --exit-code internal/version` cannot see a stale untracked file; CP 0.1 was additionally checked with `cmp` before/after `go generate`.
+- CP 0.2 choices: checksums are global `ARG`s at the top of `docker/Dockerfile`, redeclared per stage; the LLVM key is now saved, checked, then `gpg --dearmor`ed (was piped straight from `wget`). Builds run in the buildx builder `tartarus-bounded` (docker-container driver, memory=6g, cpu-quota 200000/100000, verified on the container) and `--load` the result; `make image` now depends on `build` so the cleanup trap has a binary; `make build-docker` also uses the helper. BuildKit warns `SecretsUsedInArgOrEnv` for `LLVM_KEY_SHA256` (name contains KEY; the value is a public checksum): harmless, name kept per the card.
+- CP 0.2 card fix: the `systemd-run --user --scope` fallback bounds only the docker CLI client, not dockerd or the build containers; the card now says so and the helper warns when it falls back.
+- Card audit of CP 0.3-0.13 (subagent, spot-checked), fixed in `M0.md`: CP 0.3 `gh run list --workflow ci.yml` cannot resolve a workflow that is only on a PR branch (now `--branch`); CP 0.6 Verify calls `docker-bounded.sh` before `./bin/tartarus` exists (now `make build` first); CP 0.7 Verify `doctor --json | head -c 400` dies of SIGPIPE under pipefail (now via a file), and its `make image` check would fail on 33 hint strings in `internal/diag/rules.go` that the card never touched (now in Do 4 and Files); CP 0.11 Verify required the `66_unchecked_write` subtest even when Do 3's documented second path is taken (now conditional).
