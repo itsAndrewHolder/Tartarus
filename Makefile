@@ -6,7 +6,7 @@ VERSION_TAG := v$(VERSION_NUM)
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image build build-docker doctor lint-go test-unit test-e2e dogfood check-all install-skill clean
+.PHONY: all image image-report build build-docker doctor lint-go test-unit test-e2e dogfood check-all install-skill clean
 
 all: build image
 
@@ -25,6 +25,9 @@ build-docker:
 
 doctor: build
 	./bin/tartarus doctor --image $(IMAGE)
+
+image-report: build
+	./bin/tartarus doctor --image $(IMAGE) --image-report
 
 lint-go:
 	@unfmt=$$(gofmt -s -l .); if [ -n "$$unfmt" ]; then echo "Unformatted Go files:"; echo "$$unfmt"; exit 1; fi

@@ -73,6 +73,9 @@ jobs:
             --build-arg "TARTARUS_VERSION=v$(cat VERSION)" \
             -t "${IMAGE}" -f docker/Dockerfile .
 
+      - name: Image report (4.5 GB cap, per-release ratchet)
+        run: timeout 300 make image-report IMAGE="${IMAGE}"
+
       - name: Doctor
         run: timeout 600 make doctor IMAGE="${IMAGE}"
 

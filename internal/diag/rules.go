@@ -962,6 +962,20 @@ var ruleRegistry = map[string]RuleDoc{
 		Hint:      "Re-run 'tartarus setup-msvc --accept-ms-eula' if SDK cache is incomplete.",
 		Example:   "tartarus setup-msvc --accept-ms-eula",
 	},
+	"T-IMAGE-OVER-BUDGET": {
+		ID: "T-IMAGE-OVER-BUDGET", Layer: "Doctor",
+		Summary:   "The image is larger than its budget: the 4.5 GB cap (plus the Wine lane's measured allowance) or the previous release's size plus recorded additions.",
+		Rationale: "Image size is paid on every pull and CI run. Q12 caps v0.4.0 at 4.5 GB and makes size shrink-only between releases except for measured, justified additions (Axiom 8).",
+		Hint:      "record a measured, justified addition in docker/image-budget.json or remove content",
+		Example:   "{\"cap_bytes\": 4500000000, \"release_bytes\": 3519517397, \"additions\": [{\"checkpoint\": \"12.8\", \"bytes\": 400000000, \"reason\": \"Wine\"}], \"wine_allowance_bytes\": 400000000}",
+	},
+	"T-IMAGE-BUDGET-FILE": {
+		ID: "T-IMAGE-BUDGET-FILE", Layer: "Doctor",
+		Summary:   "The image budget file (default docker/image-budget.json) is missing or is not valid JSON.",
+		Rationale: "The image report enforces cap_bytes, release_bytes, additions and wine_allowance_bytes from this file and never guesses a budget.",
+		Hint:      "Run from the repo root or pass --budget-file <path>, and check the file parses as JSON.",
+		Example:   "tartarus doctor --image tartarus:dev --image-report --budget-file docker/image-budget.json --json",
+	},
 	"T-DOCKER-CLEANUP": {
 		ID: "T-DOCKER-CLEANUP", Layer: "Docker",
 		Summary:   "Failed to list or remove orphaned tartarus.ephemeral=true containers.",
