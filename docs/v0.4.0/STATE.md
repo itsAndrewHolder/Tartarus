@@ -5,11 +5,11 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M0: Trust baseline and repo hygiene (in progress) |
-| **Current** | M0 milestone close (in progress: local verification done; awaiting push of the budget fix, green PR #2 nightly, merge, publish dispatch, tag go-ahead) |
-| **Next** | **M0 close step A** (agent-only): when PR #2's `ci` and `nightly` runs at 3515179 or later are green, merge PR #2 with `git-app.sh merge 2`; if a run fails, fix it on `m0` and hand Andrew one push command. Stop there. Step B (publish dispatch, digest commit, GHCR public), step C (CP 0.13 deviation review + tag go-ahead) and step D (EverOS note, Next = CP 1.1) each need Andrew. |
+| Milestone | M1: Agent interface (in progress, branch `m1`); M0 close in parallel (PR #2) |
+| **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
+| **Next** | **CP 1.1: Define Diagnostic v2 and report schema 2** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
-| Branch | `m0` (local; Andrew pushes once at the end of M0, see RESUME "Milestone CI gate") |
+| Branch | `m1` (local, from `m0`; Andrew pushes once at the end of M1). `m0` stays open only for M0-close fixes, merged into `m1` after each fix |
 | Last tag | `v0.3.0` |
 
 ## Done log
@@ -46,6 +46,20 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 0.8 | `ci.yml` cross-compile + shellcheck + `test-install.sh` step passes on the runner; first real `install.sh` run happens after the v0.4.0 release tag (Andrew) | runner part done: PR #2 `ci` run 47369616445 success at 45bafaf; first real install open (after the v0.4.0 tag) |
 | 0.13 | Nightly "Lint runtimes" step (`make lint-runtimes`) passes on the CI-built image | open |
 | 0.3 | Clear CI warnings: Node 20 deprecation (`actions/checkout@v4`, `setup-go@v5`) and setup-go cache warning (no `go.sum`) | fixed on `m0` (checkout@v7, setup-go@v7 with `cache: false`); confirm no warnings in the PR run |
+
+## M0 close: open items (run in parallel with M1)
+
+At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are green on the pushed `m0` head, merge PR #2 (`git-app.sh merge 2`). If one failed, fix it on `m0`, merge `m0` into `m1`, and give Andrew one push command.
+
+| Item | Who | Status |
+| :- | :- | :- |
+| PR #2 `nightly` green | CI | run 47371188803 at 3515179 failed in Dogfood (t_json CBMC timed out at 30s on the 2-vCPU runner); fixed by 586591e (bounded `TARTARUS_FORMAL_TIMEOUT`, 120s in nightly); needs Andrew's push of `m0` |
+| Merge PR #2 | agent | after green CI |
+| `publish-image` dispatch, then commit the digest + `make generate` | Andrew, then agent | after merge |
+| Make the GHCR `tartarus` package public | Andrew | open |
+| Review CP 0.13 deviations (15 recorded runtime findings) | Andrew | open |
+| Tag `v0.4.0-m0` | Andrew's go-ahead | after the items above |
+| EverOS M0 milestone note | agent | after the tag |
 
 ## M0 milestone close (2026-12-04, in progress)
 
