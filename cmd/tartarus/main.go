@@ -1426,11 +1426,15 @@ func cmdExplain(args []string) int {
 	listAll := fs.Bool("list", false, "List all registered Tartarus rule IDs")
 	asJSON := fs.Bool("json", false, "Emit JSON output")
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
+	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if *misraMode {
+		return explainMisra(pos, *listAll, *asJSON, *misraTexts)
 	}
 	if *listAll {
 		rules := diag.AllRules()
@@ -1785,5 +1789,102 @@ func cmdMCP(args []string) int {
 		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
 		return 1
 	}
+	return 0
+}
+
+// misraCoverageView is one guideline's facts plus its Tartarus coverage, as
+// printed by `explain --misra` (CP 2.7).
+type misraCoverageView struct {
+	ID               string   `json:"id"`
+	Category         string   `json:"category"`
+	Severity         string   `json:"severity"`
+	Status           string   `json:"status"`
+	EvidenceKind     []string `json:"evidence_kind"`
+	EnforcingRuleIDs []string `json:"enforcing_rule_ids"`
+	Fixture          string   `json:"fixture,omitempty"`
+	OwnerCheckpoint  string   `json:"owner_checkpoint,omitempty"`
+	Summary          string   `json:"summary"`
+	Note             string   `json:"note,omitempty"`
+}
+
+// explainMisra implements `tartarus explain --misra <id>` and
+// `explain --misra --list` (CP 2.7).
+func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
+	tb, err := misra.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	cov, err := misra.LoadCoverage()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	view := func(r misra.CoverageRow) misraCoverageView {
+		g, _ := tb.Lookup(r.ID)
+		sev, _ := tb.Severity(r.ID)
+		return misraCoverageView{
+			ID: r.ID, Category: g.Category, Severity: sev, Status: r.Status,
+			EvidenceKind: r.EvidenceKind, EnforcingRuleIDs: r.EnforcingRuleIDs,
+			Fixture: r.Fixture, OwnerCheckpoint: r.OwnerCheckpoint,
+			Summary: g.Summary, Note: r.Note,
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if list {
+		views := make([]misraCoverageView, 0, len(cov.Rows))
+		for _, r := range cov.Rows {
+			views = append(views, view(r))
+		}
+		if asJSON {
+			_ = enc.Encode(views)
+			return 0
+		}
+		for _, v := range views {
+			fmt.Printf("%-10s %-10s %-12s %-28s %s\n", v.ID, v.Category, v.Status, strings.Join(v.EvidenceKind, ","), v.Summary)
+		}
+		return 0
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus explain --misra <guideline id> [--json] | tartarus explain --misra --list [--json]")
+		return 2
+	}
+	arg := strings.TrimPrefix(strings.TrimPrefix(pos[0], "T-MISRA-"), "t-misra-")
+	g, ok := lookupGuideline(arg)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "unknown MISRA C:2025 guideline %q (try 17.2, \"Rule 17.2\" or \"Dir 4.1\")\n", pos[0])
+		return 1
+	}
+	r, ok := cov.Row(g.ID)
+	if !ok {
+		r = misra.CoverageRow{ID: g.ID, Status: misra.StatusNAEdition, EvidenceKind: []string{}, EnforcingRuleIDs: []string{},
+			Note: "not a C90 guideline; Tartarus slices are C89/C90"}
+	}
+	v := view(r)
+	if asJSON {
+		_ = enc.Encode(v)
+		return 0
+	}
+	ids := strings.Join(v.EnforcingRuleIDs, ", ")
+	if ids == "" {
+		ids = "(none)"
+	}
+	fmt.Printf("%s (MISRA C:2025)\n\n  %s\n\n  Category:     %s\n  Severity:     %s\n  Status:       %s\n  Evidence:     %s\n  Enforced by:  %s\n",
+		v.ID, v.Summary, v.Category, v.Severity, v.Status, strings.Join(v.EvidenceKind, ", "), ids)
+	if v.Fixture != "" {
+		fmt.Printf("  Fixture:      %s\n", v.Fixture)
+	}
+	if v.OwnerCheckpoint != "" {
+		fmt.Printf("  Owner:        CP %s\n", v.OwnerCheckpoint)
+	}
+	if v.Note != "" {
+		fmt.Printf("  Note:         %s\n", v.Note)
+	}
+	note, err := diag.LookupMisraNote(diag.MisraTextsPath(textsFlag), strings.Fields(g.ID)[1], g.Kind == "directive")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	fmt.Print(diag.FormatMisraNote(note))
 	return 0
 }

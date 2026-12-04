@@ -8,3 +8,8 @@ import _ "embed"
 //
 //go:embed c2025-table.json
 var C2025Table []byte
+
+// Coverage is docs/misra/coverage.json (CP 2.7).
+//
+//go:embed coverage.json
+var Coverage []byte

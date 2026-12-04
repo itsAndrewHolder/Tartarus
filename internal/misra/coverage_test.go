@@ -1,0 +1,124 @@
+package misra
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func loadCov(t *testing.T) (*Table, *Coverage) {
+	t.Helper()
+	tb := load(t)
+	c, err := LoadCoverage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tb, c
+}
+
+// TestCoverageAllC90Rows: exactly one row per C90 guideline, nothing else.
+func TestCoverageAllC90Rows(t *testing.T) {
+	tb, c := loadCov(t)
+	n := 0
+	for _, g := range tb.Guidelines {
+		if !g.AppliesTo.C90 {
+			continue
+		}
+		n++
+		if _, ok := c.Row(g.ID); !ok {
+			t.Errorf("C90 guideline %s has no coverage row", g.ID)
+		}
+	}
+	want(t, "C90 guidelines", n, 173)
+	want(t, "coverage rows", len(c.Rows), 173)
+	statuses := map[string]bool{StatusEnforced: true, StatusPartial: true, StatusUnenforced: true, StatusNAEdition: true}
+	kinds := map[string]bool{EvidenceCompiler: true, EvidenceStatic: true, EvidenceDynamic: true, EvidenceFormal: true, EvidenceReview: true}
+	unenforced := 0
+	for _, r := range c.Rows {
+		g, ok := tb.Lookup(r.ID)
+		if !ok {
+			t.Errorf("%s: not in the facts table", r.ID)
+			continue
+		}
+		if !statuses[r.Status] {
+			t.Errorf("%s: status %q", r.ID, r.Status)
+		}
+		if r.Status == StatusNAEdition && g.AppliesTo.C90 {
+			t.Errorf("%s: n/a(edition) on a C90 guideline", r.ID)
+		}
+		if r.Status == StatusUnenforced {
+			unenforced++
+			if len(r.EnforcingRuleIDs) != 0 {
+				t.Errorf("%s: unenforced but lists enforcing rules %v", r.ID, r.EnforcingRuleIDs)
+			}
+		} else if len(r.EnforcingRuleIDs) == 0 {
+			t.Errorf("%s: %s needs at least one enforcing rule id", r.ID, r.Status)
+		}
+		if len(r.EvidenceKind) == 0 {
+			t.Errorf("%s: no evidence kind", r.ID)
+		}
+		for _, k := range r.EvidenceKind {
+			if !kinds[k] {
+				t.Errorf("%s: evidence kind %q", r.ID, k)
+			}
+		}
+		if n := len(strings.Fields(r.Note)); n > 15 || len(r.Note) > 120 {
+			t.Errorf("%s: note too long (%d words)", r.ID, n)
+		}
+	}
+	if unenforced == 0 {
+		t.Error("no unenforced rows: the table must stay honest about gaps")
+	}
+}
+
+// TestCoverageEnforcedHasFixture: every enforced row points at an existing
+// negative fixture directory.
+func TestCoverageEnforcedHasFixture(t *testing.T) {
+	_, c := loadCov(t)
+	root := filepath.Join("..", "..")
+	for _, r := range c.Rows {
+		if r.Status != StatusEnforced {
+			continue
+		}
+		if !strings.HasPrefix(r.Fixture, "testdata/") {
+			t.Errorf("%s: enforced without a testdata/ fixture (%q)", r.ID, r.Fixture)
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(root, r.Fixture)); err != nil || !st.IsDir() {
+			t.Errorf("%s: fixture %s does not exist", r.ID, r.Fixture)
+		}
+	}
+}
+
+// TestCoverageUndecidableEvidence: an undecidable rule can only be backed by
+// dynamic, formal or review evidence (static checks alone cannot settle it).
+func TestCoverageUndecidableEvidence(t *testing.T) {
+	tb, c := loadCov(t)
+	for _, r := range c.Rows {
+		g, _ := tb.Lookup(r.ID)
+		if g.Decidability != "undecidable" {
+			continue
+		}
+		ok := false
+		for _, k := range r.EvidenceKind {
+			if k == EvidenceDynamic || k == EvidenceFormal || k == EvidenceReview {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Errorf("%s: undecidable rule with evidence %v", r.ID, r.EvidenceKind)
+		}
+	}
+}
+
+// TestCoverageSeverity: Severity is the MISRA category until CP 2.9.
+func TestCoverageSeverity(t *testing.T) {
+	tb := load(t)
+	if s, ok := tb.Severity("Rule 9.1"); !ok || s != "mandatory" {
+		t.Fatalf("Severity(Rule 9.1) = %q, %v", s, ok)
+	}
+	if _, ok := tb.Severity("Rule 99.1"); ok {
+		t.Fatal("unknown id must not have a severity")
+	}
+}
