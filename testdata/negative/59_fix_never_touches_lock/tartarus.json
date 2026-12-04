@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "v0.3.0",
+  "name": "fixlock",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture (CP 1.5): the only stamp defects are in locked files (header, test); fix --apply must refuse with T-FIX-LOCKED and change nothing",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "fixlock.h",
+  "sources": ["fixlock.c"],
+  "tests": ["test_fixlock.c"],
+  "unverified_boundary": "none"
+}

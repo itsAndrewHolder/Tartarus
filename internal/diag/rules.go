@@ -189,6 +189,13 @@ var ruleRegistry = map[string]RuleDoc{
 	},
 
 	// --- Layer 1: Static C89 / AST / PP / Hygiene / Quarantine / Compilers ---
+	"T-FIX-LOCKED": {
+		ID: "T-FIX-LOCKED", Layer: "Fix",
+		Summary:   "tartarus fix refused a mechanical fix because its file is locked by the L0 contract.",
+		Rationale: "The manifest, header, tests and formal harnesses are frozen by tartarus.lock; fix never edits them (D14), so it cannot silently change the contract an agent is held to.",
+		Hint:      "Apply the change by hand through an explicit contract amendment (tartarus amend), or fix the finding in an unlocked source file.",
+		Example:   "T-FIX-LOCKED: Refusing to apply fix provenance-stamp for T-L1-PROVENANCE-STAMP: lib.h is locked by the L0 contract.",
+	},
 	"T-L1-PROVENANCE-STAMP": {
 		ID: "T-L1-PROVENANCE-STAMP", Layer: "L1",
 		Summary:   "Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp.",

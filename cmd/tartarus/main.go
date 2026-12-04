@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
+	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -32,6 +34,8 @@ func printUsage(sub string) {
 	switch sub {
 	case "doctor":
 		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]]")
+	case "fix":
+		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
@@ -1451,6 +1455,8 @@ func runCLI(args []string) int {
 		return cmdCheck(args[1:])
 	case "amend":
 		return cmdAmend(args[1:])
+	case "fix":
+		return cmdFix(args[1:])
 	case "triage":
 		return cmdTriage(args[1:])
 	case "ratchet":
@@ -1473,4 +1479,147 @@ func runCLI(args []string) int {
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
+}
+
+// fixResult is the --json payload of `tartarus fix` (CP 1.5).
+type fixResult struct {
+	ReportSchema int               `json:"report_schema"`
+	Status       string            `json:"status"`
+	Phase        string            `json:"phase"`
+	Applied      bool              `json:"applied"`
+	Edits        []fixEditSummary  `json:"edits"`
+	Skipped      []string          `json:"skipped,omitempty"`
+	Diff         string            `json:"diff"`
+	Diagnostics  []diag.Diagnostic `json:"diagnostics"`
+	Reverify     *diag.Report      `json:"reverify,omitempty"`
+}
+
+type fixEditSummary struct {
+	File   string `json:"file"`
+	RuleID string `json:"rule_id"`
+	FixID  string `json:"fix_id"`
+	Line   int    `json:"line"`
+}
+
+// runFastCheck runs `check <dir> --phase verify --fast --json` in this
+// binary and returns its exit code and report. --fast never counts as an
+// attempt, so neither planning nor re-verifying consumes retries (D14).
+func runFastCheck(dir, image string) (int, diag.Report, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return 2, diag.Report{}, err
+	}
+	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json")
+	cmd.Stderr = os.Stderr
+	out, runErr := cmd.Output()
+	code := 0
+	if runErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(runErr, &ee) {
+			return 2, diag.Report{}, runErr
+		}
+		code = ee.ExitCode()
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return 2, diag.Report{}, fmt.Errorf("fast check output is not a report: %v", err)
+	}
+	return code, rep, nil
+}
+
+// cmdFix (CP 1.5, D14): plan the machine fixes of a fast check, print them as
+// a unified diff, and only with --apply write them (never to locked files)
+// and re-verify with check --fast. It never amends the contract.
+func cmdFix(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("fix", flag.ContinueOnError)
+	apply := fs.Bool("apply", false, "Write the fixes (default: dry run, print the diff only)")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	if len(pos) < 1 {
+		printUsage("fix")
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	_, rep, err := runFastCheck(dir, *image)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	fix.AttachStampFixes(&rep, dir, version.Number, m.Env, m.Memory)
+	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
+	diff, err := plan.Diff(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	res := fixResult{
+		ReportSchema: diag.ReportSchemaVersion, Phase: "fix", Status: diag.StatusPass,
+		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, Diagnostics: plan.Locked,
+	}
+	if res.Diagnostics == nil {
+		res.Diagnostics = []diag.Diagnostic{}
+	}
+	diag.FingerprintAll(res.Diagnostics)
+	for _, e := range plan.Edits {
+		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
+	}
+	code := 0
+	if len(plan.Locked) > 0 {
+		res.Status = diag.StatusFail
+		code = 1
+	}
+	if *apply && len(plan.Edits) > 0 {
+		if err := plan.Apply(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "fix: apply: %v\n", err)
+			return 2
+		}
+		res.Applied = true
+		vcode, vrep, verr := runFastCheck(dir, *image)
+		if verr != nil {
+			fmt.Fprintf(os.Stderr, "fix: re-verify: %v\n", verr)
+			return 2
+		}
+		res.Reverify = &vrep
+		if vcode != 0 {
+			res.Status = diag.StatusFail
+			if code == 0 {
+				code = vcode
+			}
+		}
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return code
+	}
+	fmt.Print(diff)
+	for _, d := range plan.Locked {
+		fmt.Printf("%s: %s\n", d.RuleID, d.Message)
+	}
+	for _, sk := range plan.Skipped {
+		fmt.Printf("skipped: %s\n", sk)
+	}
+	switch {
+	case len(plan.Edits) == 0:
+		fmt.Println("fix: no machine fixes to apply")
+	case !*apply:
+		fmt.Printf("fix: %d fix(es) planned (dry run; use --apply to write)\n", len(plan.Edits))
+	default:
+		fmt.Printf("fix: applied %d fix(es); re-verify (check --fast): %s\n", len(plan.Edits), res.Reverify.Status)
+	}
+	return code
 }

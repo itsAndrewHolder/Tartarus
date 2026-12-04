@@ -34,6 +34,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `28_missing_safety_comment` | `verify` | `L1-tartarus-lint` | `T-L1-SAFETY-COMMENT` |
 | `29_dos_large_stack_frame` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-FRAME` |
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
+| `59_fix_never_touches_lock` | `fix --apply` | `fix` | `T-FIX-LOCKED` (stamp missing only in the locked header and test; nothing may change) |
 | `60_fingerprint_repeat` | `verify` (3 unchanged runs) | `L0-circuit-breaker` | `T-L0-CIRCUIT-BREAKER` (message names the repeated fingerprints; run 2 diagnostics carry `repeat_of_attempt`) |
 | `65_diff_uninit_res` | `verify` | `L4-msan` | `T-L4-MSAN` |
 | `66_unchecked_write` | `e2e` (`TestTartarusCoreFullDisk`) | none yet: no v0.4.0 gate flags a discarded `fwrite`/`putchar` return (Rule 17.7 checking lands in M8) | `tartarus-core cscan` of this file into `/dev/full` exits 2 |

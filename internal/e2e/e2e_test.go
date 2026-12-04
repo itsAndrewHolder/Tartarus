@@ -3,6 +3,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -323,6 +325,39 @@ var negativeFixtures = []struct {
 
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
+
+	// 59_fix_never_touches_lock (CP 1.5, D14): the stamp is missing only in
+	// locked files, so fix --apply must refuse with T-FIX-LOCKED, change no
+	// byte, and leave the lock valid.
+	t.Run("59_fix_never_touches_lock", func(t *testing.T) {
+		workDir := lockFixture(t, root, "59_fix_never_touches_lock")
+		before := hashTree(t, workDir)
+		out, err := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+		if err == nil {
+			t.Fatalf("fix --apply on locked defects must fail:\n%s", out)
+		}
+		if !strings.Contains(string(out), "T-FIX-LOCKED") {
+			t.Fatalf("T-FIX-LOCKED not reported:\n%s", out)
+		}
+		if after := hashTree(t, workDir); after != before {
+			t.Fatalf("fix changed files under a locked contract")
+		}
+		m, err := contract.LoadManifest(workDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(workDir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := contract.LoadLock(workDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lf.LockDigest != old.LockDigest {
+			t.Fatalf("lock no longer verifies after fix")
+		}
+	})
 
 	// 60_fingerprint_repeat (CP 1.3): the same defect verified three times
 	// unchanged. Run 2 marks the surviving findings repeat_of_attempt: 1;
@@ -1446,5 +1481,88 @@ func TestSarifE2E(t *testing.T) {
 	}
 	if !sawRecursion {
 		t.Fatalf("T-L1-NO-RECURSION missing from SARIF results")
+	}
+}
+
+// hashTree hashes every regular file under dir (path + content), in order.
+func hashTree(t *testing.T, dir string) string {
+	t.Helper()
+	h := sha256.New()
+	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		fmt.Fprintf(h, "%s\x00%x\x00", rel, sha256.Sum256(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestFixApplyUnlockedE2E (CP 1.5): examples/ringbuf (clean) with the stamp
+// removed from its unlocked source; the dry run changes nothing, --apply
+// writes the stamp back, the fast re-verify passes and no retry is consumed.
+func TestFixApplyUnlockedE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "examples", "ringbuf"), workDir)
+	stamp := "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */\n"
+	src := filepath.Join(workDir, "ringbuf.c")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), stamp) {
+		t.Fatalf("examples/ringbuf/ringbuf.c no longer starts with the current stamp")
+	}
+	if err := os.WriteFile(src, b[len(stamp):], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	stBefore, _ := contract.LoadState(workDir)
+
+	before := hashTree(t, workDir)
+	out, err := exec.Command(bin, "fix", workDir, "--image", image, "--json").Output()
+	if err != nil {
+		t.Fatalf("dry run failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "+/* @tartarus-file") {
+		t.Fatalf("dry run diff lacks the stamp:\n%s", out)
+	}
+	if hashTree(t, workDir) != before {
+		t.Fatalf("dry run wrote files")
+	}
+
+	out, err = exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+	if err != nil {
+		t.Fatalf("fix --apply failed: %v\n%s", err, out)
+	}
+	b, err = os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), stamp) {
+		t.Fatalf("stamp not written as line 1:\n%s", b)
+	}
+	stAfter, _ := contract.LoadState(workDir)
+	if stBefore != nil && stAfter != nil && stAfter.Attempts != stBefore.Attempts {
+		t.Fatalf("fix consumed a retry: attempts %d -> %d", stBefore.Attempts, stAfter.Attempts)
 	}
 }
