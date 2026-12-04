@@ -144,7 +144,7 @@ TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" run --rm -v "$PWD:/src" tartarus:dev true
 require_line "$log" "run mode is not bounded like a sandbox" \
 	"timeout" "--kill-after=30" " 900 " "docker run" \
-	"--init" "--cpus 2" "--memory 4g" "--pids-limit 512"
+	"--init" "--cpus 2" "--memory 4g" "--pids-limit 512" "--ulimit core=1:1"
 require_line "$log" "cleanup binary was not invoked after a run" \
 	"tartarus cleanup --json"
 

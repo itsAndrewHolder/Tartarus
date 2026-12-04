@@ -113,3 +113,70 @@ func TestReportEnrichHintsNeverBlank(t *testing.T) {
 		}
 	}
 }
+
+// agentNativeSamples is one synthesized rule from each dynamic family of
+// LookupRule (MISRA, Cppcheck, clang-tidy, GCC, Clang, L4 compile suffix).
+var agentNativeSamples = []string{
+	"T-MISRA-10.4", "T-CPPCHECK-nullPointer", "T-CLANG-TIDY-bugprone-macro-parentheses",
+	"T-GCC-Wconversion", "T-CLANG-Wshadow", "T-L4-MSAN-COMPILE",
+}
+
+// TestEveryRuleIsAgentNative (CP 1.6, Axiom 5) checks every static rule and
+// one synthesized rule per dynamic family: fingerprint inputs from the fixed
+// set, a valid fix kind, a reason when there is no mechanical fix, and no
+// copy-pasted reason used for more than 10 rules.
+func TestEveryRuleIsAgentNative(t *testing.T) {
+	docs := AllRules()
+	for _, id := range agentNativeSamples {
+		doc, ok := LookupRule(id)
+		if !ok {
+			t.Fatalf("dynamic family sample %s does not resolve", id)
+		}
+		docs = append(docs, doc)
+	}
+	reasons := map[string]int{}
+	machine := 0
+	for _, doc := range docs {
+		if err := CheckAgentNative(doc); err != nil {
+			t.Errorf("not agent-native: %v", err)
+		}
+		if doc.FixKind == FixKindNone {
+			reasons[doc.NoMechanicalFix]++
+		}
+		if doc.FixKind == FixKindMachine {
+			machine++
+		}
+	}
+	for r, n := range reasons {
+		if n > 10 {
+			t.Errorf("no_mechanical_fix reason used %d times (max 10): %q", n, r)
+		}
+	}
+	// Only rules with a working producer and a test may claim a machine fix.
+	if doc, _ := LookupRule("T-L1-PROVENANCE-STAMP"); doc.FixKind != FixKindMachine {
+		t.Errorf("T-L1-PROVENANCE-STAMP must be machine (CP 1.5 producer)")
+	}
+	if machine != 1 {
+		t.Errorf("%d machine-fix rules; only T-L1-PROVENANCE-STAMP has a producer", machine)
+	}
+}
+
+// TestAgentNativeDetectsMissingReason proves the checker is not vacuous: a
+// copy of a registry entry without its reason must fail.
+func TestAgentNativeDetectsMissingReason(t *testing.T) {
+	doc, ok := LookupRule("T-L1-NO-RECURSION")
+	if !ok {
+		t.Fatal("T-L1-NO-RECURSION missing from the registry")
+	}
+	if err := CheckAgentNative(doc); err != nil {
+		t.Fatalf("baseline entry should pass: %v", err)
+	}
+	doc.NoMechanicalFix = ""
+	if CheckAgentNative(doc) == nil {
+		t.Fatal("entry with fix kind none and no reason passed the checker")
+	}
+	doc.FingerprintInputs = nil
+	if CheckAgentNative(doc) == nil {
+		t.Fatal("entry without fingerprint inputs passed the checker")
+	}
+}

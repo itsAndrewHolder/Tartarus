@@ -3,6 +3,8 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -284,8 +286,118 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 	})
 }
 
+// negativeFixtures is the table of single-defect fixtures under
+// testdata/negative/ verified by TestNegativeFixturesE2E and schema-checked by
+// TestReportSchemaE2E. Keep it in sync with testdata/negative/README.md.
+var negativeFixtures = []struct {
+	dir    string
+	gate   string
+	ruleID string
+}{
+	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
+	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
+	{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
+	{"08_mutable_global", "L1-tartarus-lint", "T-L1-PURE-GLOBALS"},
+	{"09_memcmp_struct", "L1-tartarus-lint", "T-L1-NO-MEMCMP-STRUCT"},
+	{"10_unlocked_shared", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"11_unsigned_wrap", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"12_uninit_msan", "L4-msan", "T-L4-MSAN"},
+	{"13_strict_alias_tysan", "L4-tysan", "T-L4-TYSAN"},
+	{"14_data_race_tsan", "L4-tsan", "T-L4-TSAN"},
+	{"15_oob_asan", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"16_dos_canary", "L2-dos", "T-L2-DOS-CANARY"},
+	{"17_dos_16bit_overflow", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"18_sparc_unaligned", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+	{"19_endian_divergence", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"20_win_llp64_long", "L4-win-llp64", "T-L4-WIN-LLP64"},
+	{"21_cbmc_symbolic_bug", "L5-cbmc", "T-L5-CBMC"},
+	{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
+	{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
+	{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
+	{"27_line_length", "L1-tartarus-lint", "T-L1-LINE-LEN"},
+	{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
+	{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
+	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
+	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
+}
+
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
+
+	// 59_fix_never_touches_lock (CP 1.5, D14): the stamp is missing only in
+	// locked files, so fix --apply must refuse with T-FIX-LOCKED, change no
+	// byte, and leave the lock valid.
+	t.Run("59_fix_never_touches_lock", func(t *testing.T) {
+		workDir := lockFixture(t, root, "59_fix_never_touches_lock")
+		before := hashTree(t, workDir)
+		out, err := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+		if err == nil {
+			t.Fatalf("fix --apply on locked defects must fail:\n%s", out)
+		}
+		if !strings.Contains(string(out), "T-FIX-LOCKED") {
+			t.Fatalf("T-FIX-LOCKED not reported:\n%s", out)
+		}
+		if after := hashTree(t, workDir); after != before {
+			t.Fatalf("fix changed files under a locked contract")
+		}
+		m, err := contract.LoadManifest(workDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(workDir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := contract.LoadLock(workDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lf.LockDigest != old.LockDigest {
+			t.Fatalf("lock no longer verifies after fix")
+		}
+	})
+
+	// 60_fingerprint_repeat (CP 1.3): the same defect verified three times
+	// unchanged. Run 2 marks the surviving findings repeat_of_attempt: 1;
+	// run 3 trips the breaker (max_retries 2), whose message names them.
+	t.Run("60_fingerprint_repeat", func(t *testing.T) {
+		workDir := lockFixture(t, root, "60_fingerprint_repeat")
+		verify := func() diag.Report {
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code == 0 {
+				t.Fatalf("expected verify to fail:\n%s", raw)
+			}
+			return rep
+		}
+		first := verify()
+		for _, d := range first.Diagnostics {
+			if d.RepeatOfAttempt != 0 {
+				t.Fatalf("run 1 must not mark repeats: %+v", d)
+			}
+		}
+		second := verify()
+		var repeatedFP string
+		for _, d := range second.Diagnostics {
+			if d.RepeatOfAttempt == 1 {
+				repeatedFP = d.Fingerprint
+				break
+			}
+		}
+		if repeatedFP == "" {
+			t.Fatalf("run 2: no diagnostic with repeat_of_attempt 1: %+v", second.Diagnostics)
+		}
+		third := verify()
+		assertHasDiag(t, third, "L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER")
+		for _, d := range third.Diagnostics {
+			if d.RuleID == "T-L0-CIRCUIT-BREAKER" {
+				if !strings.Contains(d.Message, "repeated unchanged since attempt 1") || !strings.Contains(d.Message, repeatedFP) {
+					t.Fatalf("breaker message does not name the repeated findings: %q (want %s)", d.Message, repeatedFP)
+				}
+			}
+		}
+	})
 
 	// 01_vacuous_tests: contract red-phase check must fail
 	t.Run("01_vacuous_tests", func(t *testing.T) {
@@ -317,41 +429,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 	})
 
-	cases := []struct {
-		dir    string
-		gate   string
-		ruleID string
-	}{
-		{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
-		{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
-		{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
-		{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
-		{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
-		{"08_mutable_global", "L1-tartarus-lint", "T-L1-PURE-GLOBALS"},
-		{"09_memcmp_struct", "L1-tartarus-lint", "T-L1-NO-MEMCMP-STRUCT"},
-		{"10_unlocked_shared", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
-		{"11_unsigned_wrap", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
-		{"12_uninit_msan", "L4-msan", "T-L4-MSAN"},
-		{"13_strict_alias_tysan", "L4-tysan", "T-L4-TYSAN"},
-		{"14_data_race_tsan", "L4-tsan", "T-L4-TSAN"},
-		{"15_oob_asan", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
-		{"16_dos_canary", "L2-dos", "T-L2-DOS-CANARY"},
-		{"17_dos_16bit_overflow", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"18_sparc_unaligned", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
-		{"19_endian_divergence", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"20_win_llp64_long", "L4-win-llp64", "T-L4-WIN-LLP64"},
-		{"21_cbmc_symbolic_bug", "L5-cbmc", "T-L5-CBMC"},
-		{"22_quarantine_unjustified", "L1-quarantine-shell", "T-L1-QUARANTINE-UNJUSTIFIED"},
-		{"23_quarantine_too_fat", "L1-quarantine-shell", "T-L1-QUARANTINE-FUNC-LEN"},
-		{"24_oracle_behavior_drift", "L4-diff-exec", "T-L4-DIFF-DIVERGENCE"},
-		{"27_line_length", "L1-tartarus-lint", "T-L1-LINE-LEN"},
-		{"28_missing_safety_comment", "L1-tartarus-lint", "T-L1-SAFETY-COMMENT"},
-		{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
-		{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
-		{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
-	}
-
-	for _, tc := range cases {
+	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
@@ -1174,5 +1252,426 @@ func TestTartarusCoreFullDisk(t *testing.T) {
 				t.Fatalf("%s to /dev/full: missing write-failure message\n%s", tc.cmd, out)
 			}
 		})
+	}
+}
+
+// validateAgainstSchema checks one `--json` document against
+// schemas/report.v2.json with the stdlib validator in internal/diag.
+func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
+	t.Helper()
+	root, err := diag.LoadSchemaFile(schemaPath)
+	if err != nil {
+		t.Fatalf("load schema: %v", err)
+	}
+	var v any
+	if err := json.Unmarshal(doc, &v); err != nil {
+		t.Fatalf("report is not JSON: %v\n%s", err, doc)
+	}
+	if errs := diag.ValidateJSON(root, v); len(errs) > 0 {
+		t.Fatalf("report does not match %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
+	}
+	m, ok := v.(map[string]any)
+	if !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
+		t.Fatalf("report_schema is not %d", diag.ReportSchemaVersion)
+	}
+	// CP 1.7: every failed verify gate the runner produced carries a repro.
+	if m["phase"] == diag.PhaseVerify {
+		gs, _ := m["gates"].([]any)
+		for _, gv := range gs {
+			g, _ := gv.(map[string]any)
+			name, _ := g["name"].(string)
+			if g["status"] == diag.StatusFail && gates.IsVerifyGate(name) {
+				if r, _ := g["repro"].(string); r == "" {
+					t.Fatalf("failed gate %s has no repro", name)
+				}
+			}
+		}
+	}
+}
+
+// TestReproOnEveryFailedGateE2E (CP 1.7): fixture 03's failing L1 gate
+// carries a repro; running it (plus --json) fails with the same rule, and
+// neither the repro nor --only consumes a retry.
+func TestReproOnEveryFailedGateE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "03_recursion")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected 03 to fail")
+	}
+	repro := ""
+	for _, g := range rep.Gates {
+		if g.Status == diag.StatusFail && gates.IsVerifyGate(g.Name) && g.Repro == "" {
+			t.Fatalf("failed gate %s has no repro:\n%s", g.Name, raw)
+		}
+		if g.Name == "L1-tartarus-lint" {
+			repro = g.Repro
+		}
+	}
+	if repro == "" {
+		t.Fatalf("L1-tartarus-lint did not fail with a repro:\n%s", raw)
+	}
+	before, err := contract.LoadState(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", repro+" --json").Output()
+	if err == nil {
+		t.Fatalf("repro %q passed; expected the same failure", repro)
+	}
+	var rr diag.Report
+	if err := json.Unmarshal(out, &rr); err != nil {
+		t.Fatalf("repro output is not a report: %v\n%s", err, out)
+	}
+	assertHasDiag(t, rr, "L1-tartarus-lint", "T-L1-NO-RECURSION")
+	if len(rr.Gates) > 2 {
+		t.Fatalf("--only ran more than the gate and its setup: %+v", rr.Gates)
+	}
+	after, err := contract.LoadState(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Attempts != before.Attempts {
+		t.Fatalf("repro consumed a retry: attempts %d -> %d", before.Attempts, after.Attempts)
+	}
+}
+
+// TestReportSchemaE2E (CP 1.1) validates the `--json` report of all 30
+// negative fixtures 01-30 (01, 02, 25, 26 and the negativeFixtures table) against
+// schemas/report.v2.json, and checks that doctor --json carries report_schema 2.
+func TestReportSchemaE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
+
+	t.Run("01_vacuous_tests", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "01_vacuous_tests"), workDir)
+		_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
+
+	t.Run("02_contract_drift", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "02_contract_drift"), workDir)
+		code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 {
+			t.Fatalf("contract setup failed:\n%s", raw)
+		}
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+		if err := os.WriteFile(filepath.Join(workDir, "test_drift.c"), []byte("#include \"drift.h\"\nint main(void) { return 0; }\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
+
+	for _, tc := range negativeFixtures {
+		t.Run(tc.dir, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatalf("load manifest: %v", err)
+			}
+			if m.LegacyOracle != nil {
+				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+				if ccode != 0 {
+					t.Fatalf("oracle contract lock failed:\n%s", craw)
+				}
+			} else {
+				lf, err := contract.ComputeLock(workDir, m)
+				if err != nil {
+					t.Fatalf("compute lock: %v", err)
+				}
+				if err := contract.WriteLock(workDir, lf); err != nil {
+					t.Fatalf("write lock: %v", err)
+				}
+			}
+			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			validateAgainstSchema(t, schemaPath, []byte(raw))
+		})
+	}
+
+	// 25: the brownfield ratchet fixture (contract, failing verify, ratchet init).
+	t.Run("25_ratchet_regression", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "25_ratchet_regression"), workDir)
+		for _, args := range [][]string{
+			{"check", workDir, "--phase", "contract"},
+			{"check", workDir, "--phase", "verify"},
+			{"ratchet", "init", workDir},
+		} {
+			_, _, raw := runTartarusJSON(t, bin, append(args, "--image", image, "--json")...)
+			validateAgainstSchema(t, schemaPath, []byte(raw))
+		}
+	})
+
+	// 26: triage emits its own payload (not a diag.Report); it must carry
+	// report_schema 2 as well.
+	t.Run("26_triage_mixed_repo", func(t *testing.T) {
+		out, err := exec.Command(bin, "triage", filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), "--image", image, "--json").Output()
+		if err != nil && len(out) == 0 {
+			t.Fatalf("triage: %v", err)
+		}
+		var tr map[string]any
+		if err := json.Unmarshal(out, &tr); err != nil {
+			t.Fatalf("triage output is not JSON: %v\n%s", err, out)
+		}
+		if tr["report_schema"] != float64(diag.ReportSchemaVersion) {
+			t.Fatalf("triage report_schema = %v, want %d", tr["report_schema"], diag.ReportSchemaVersion)
+		}
+	})
+
+	t.Run("doctor", func(t *testing.T) {
+		_, _, raw := runTartarusJSON(t, bin, "doctor", "--image", image, "--json")
+		validateAgainstSchema(t, schemaPath, []byte(raw))
+	})
+}
+
+// lockFixture copies a negative fixture into a temp dir and writes its
+// contract lock the way TestNegativeFixturesE2E does (fixtures ship unlocked).
+func lockFixture(t *testing.T, root, name string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", name), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatalf("load manifest: %v", err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	return workDir
+}
+
+// TestBudgetE2E (CP 1.2) runs the card's --max-diagnostics checks on fixture
+// 27: with a budget of 1 the shown list matches summary.shown and the totals
+// stay complete; with 0 nothing is truncated; the exit code stays non-zero.
+func TestBudgetE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
+	workDir := lockFixture(t, root, "27_line_length")
+
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--max-diagnostics", "1", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure with a budget of 1")
+	}
+	validateAgainstSchema(t, schemaPath, []byte(raw))
+	if rep.Summary == nil || rep.Summary.Total < rep.Summary.Shown || len(rep.Diagnostics) != rep.Summary.Shown || rep.Summary.Shown > 1 {
+		t.Fatalf("budget 1: bad summary %+v with %d diagnostics", rep.Summary, len(rep.Diagnostics))
+	}
+
+	code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--max-diagnostics", "0", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure with an unlimited budget")
+	}
+	validateAgainstSchema(t, schemaPath, []byte(raw))
+	if rep.Summary == nil || rep.Summary.Truncated {
+		t.Fatalf("budget 0: truncated or missing summary: %+v", rep.Summary)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
+}
+
+// TestSarifE2E (CP 1.4) runs fixture 03 (locked copy) with --format sarif and
+// checks the SARIF 2.1.0 shape: results reference declared rules, fingerprints
+// are present, URIs are relative. With TARTARUS_SARIF_OUT set it also writes
+// the document there for `make sarif-validate` (pinned check-jsonschema).
+func TestSarifE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "03_recursion")
+	code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--format", "sarif")
+	if code == 0 {
+		t.Fatalf("expected verify of 03 to fail")
+	}
+	if out := os.Getenv("TARTARUS_SARIF_OUT"); out != "" {
+		if err := os.WriteFile(out, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var log struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Tool struct {
+				Driver struct {
+					Rules []struct {
+						ID string `json:"id"`
+					} `json:"rules"`
+				} `json:"driver"`
+			} `json:"tool"`
+			Results []struct {
+				RuleID              string            `json:"ruleId"`
+				PartialFingerprints map[string]string `json:"partialFingerprints"`
+				Locations           []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	if err := json.Unmarshal([]byte(raw), &log); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, raw)
+	}
+	if log.Version != "2.1.0" || len(log.Runs) != 1 || len(log.Runs[0].Results) == 0 {
+		t.Fatalf("bad SARIF shape:\n%s", raw)
+	}
+	declared := map[string]bool{}
+	for _, r := range log.Runs[0].Tool.Driver.Rules {
+		declared[r.ID] = true
+	}
+	sawRecursion := false
+	for _, r := range log.Runs[0].Results {
+		if !declared[r.RuleID] {
+			t.Fatalf("result rule %s not declared in driver.rules", r.RuleID)
+		}
+		if len(r.PartialFingerprints["tartarus/v1"]) != 16 {
+			t.Fatalf("result %s: missing tartarus/v1 fingerprint", r.RuleID)
+		}
+		for _, l := range r.Locations {
+			if u := l.PhysicalLocation.ArtifactLocation.URI; strings.HasPrefix(u, "/") {
+				t.Fatalf("absolute URI %q", u)
+			}
+		}
+		sawRecursion = sawRecursion || r.RuleID == "T-L1-NO-RECURSION"
+	}
+	if !sawRecursion {
+		t.Fatalf("T-L1-NO-RECURSION missing from SARIF results")
+	}
+}
+
+// hashTree hashes every regular file under dir (path + content), in order.
+func hashTree(t *testing.T, dir string) string {
+	t.Helper()
+	h := sha256.New()
+	err := filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		fmt.Fprintf(h, "%s\x00%x\x00", rel, sha256.Sum256(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestFixApplyUnlockedE2E (CP 1.5): examples/ringbuf (clean) with the stamp
+// removed from its unlocked source; the dry run changes nothing, --apply
+// writes the stamp back, the fast re-verify passes and no retry is consumed.
+func TestFixApplyUnlockedE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "examples", "ringbuf"), workDir)
+	stamp := "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */\n"
+	src := filepath.Join(workDir, "ringbuf.c")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), stamp) {
+		t.Fatalf("examples/ringbuf/ringbuf.c no longer starts with the current stamp")
+	}
+	if err := os.WriteFile(src, b[len(stamp):], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	stBefore, _ := contract.LoadState(workDir)
+
+	before := hashTree(t, workDir)
+	out, err := exec.Command(bin, "fix", workDir, "--image", image, "--json").Output()
+	if err != nil {
+		t.Fatalf("dry run failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "+/* @tartarus-file") {
+		t.Fatalf("dry run diff lacks the stamp:\n%s", out)
+	}
+	if hashTree(t, workDir) != before {
+		t.Fatalf("dry run wrote files")
+	}
+
+	out, err = exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+	if err != nil {
+		t.Fatalf("fix --apply failed: %v\n%s", err, out)
+	}
+	b, err = os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(b), stamp) {
+		t.Fatalf("stamp not written as line 1:\n%s", b)
+	}
+	stAfter, _ := contract.LoadState(workDir)
+	if stBefore != nil && stAfter != nil && stAfter.Attempts != stBefore.Attempts {
+		t.Fatalf("fix consumed a retry: attempts %d -> %d", stBefore.Attempts, stAfter.Attempts)
+	}
+}
+
+// TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
+// prints a usable Claude config; stdout carries only protocol lines.
+func TestMCPBinaryE2E(t *testing.T) {
+	bin, _, _ := requireE2E(t)
+	out, err := exec.Command(bin, "mcp", "--print-config", "claude").Output()
+	if err != nil {
+		t.Fatalf("print-config claude: %v", err)
+	}
+	var cfg struct {
+		MCPServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(out, &cfg); err != nil || cfg.MCPServers["tartarus"].Command != "tartarus" {
+		t.Fatalf("print-config claude: bad output %q (%v)", out, err)
+	}
+	if err := exec.Command(bin, "mcp", "--print-config", "nosuchharness").Run(); err == nil {
+		t.Fatal("unknown harness must exit non-zero")
+	} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 2 {
+		t.Fatalf("unknown harness: want exit 2, got %v", err)
+	}
+	cmd := exec.Command(bin, "mcp")
+	cmd.Stdin = strings.NewReader(strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"T-L1-NO-RECURSION"}}}`,
+	}, "\n") + "\n")
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("mcp serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want 3 reply lines, got %d:\n%s", len(lines), raw)
+	}
+	for _, l := range lines {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil || m["jsonrpc"] != "2.0" {
+			t.Fatalf("not a JSON-RPC line: %q", l)
+		}
+	}
+	if !strings.Contains(lines[1], `"name":"check"`) || !strings.Contains(lines[2], "T-L1-NO-RECURSION") || strings.Contains(lines[2], `"isError":true`) {
+		t.Fatalf("unexpected tools/list or explain reply:\n%s", raw)
 	}
 }

@@ -124,6 +124,16 @@ Require `"status": "pass"` before trusting verification runs.
    ```
    Generates a self-contained SQLite-style 2-file amalgamation (`<slice>.h` + `<slice>.c` with `static` internal runtime and deps for zero symbol collisions across multiple exported slices) and auto-verifies standalone C89 + C++17 compilation. Pass `--modular` to keep separate headers/sources.
 
+## 4b. Agent Interface (v0.4.0 M1)
+
+- **Report schema 2:** every diagnostic has a 16-hex `fingerprint` and an `occurrences` count (identical findings are grouped); `--max-diagnostics N` caps the shown list while `summary` keeps true totals. Fix by fingerprint, not by message text.
+- **Repeat breaker:** a failed attempt whose fingerprints repeat the previous failure is flagged (`repeat_of_attempt`); repeated identical failures trip the circuit breaker early. If a retry reproduces the same fingerprints, change approach instead of re-submitting.
+- **Rerun one gate without spending a retry:** every failed verify gate carries a `repro` command. Run it, or `tartarus check ./my_slice --phase verify --only <gate> --json`. `--only` never counts an attempt, never consults the breaker, never touches the ratchet; an unknown gate exits 2 and lists valid names.
+- **Mechanical fixes:** `tartarus fix ./my_slice [--json]` shows a diff; `--apply` writes it and re-runs `--fast`. It refuses any fix touching a locked contract file (`T-FIX-LOCKED`). Rules declare `fix_kind` (`machine`/`suggested`/`none`) in `tartarus explain <RULE>`.
+- **SARIF:** `--format sarif` (also `text|json`) emits SARIF 2.1.0 with the gate's repro in `properties.repro`, for code-scanning UIs.
+- **MCP:** `tartarus mcp` serves `check`, `fix`, `explain`, `guide`, `triage`, `doctor`, `cleanup` over stdio; `tartarus mcp --print-config claude|gemini|cursor|codex` prints the client entry to paste.
+- **One sandbox job at a time:** never run two `tartarus` verify/dogfood/e2e jobs concurrently on one host: each run's orphan sweep kills the other's containers (exit 137).
+
 ## 5. Zero-Clobber Contract Amendments & Circuit Breaker
 
 - If a legitimate spec bug forces updating `tartarus.json`, `header`, or `tests`, run:

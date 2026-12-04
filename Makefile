@@ -6,7 +6,7 @@ VERSION_TAG := v$(VERSION_NUM)
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all lint-runtimes install-skill clean
+.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -80,3 +80,13 @@ clean:
 # finding not recorded in docs/runtime-findings.md.
 lint-runtimes: build
 	TARTARUS_IMAGE=$(IMAGE) scripts/lint-runtimes.sh
+
+# CP 1.4: TestSarifE2E writes the SARIF report of a locked copy of fixture 03
+# to .tartarus/sarif/out.sarif; the pinned check-jsonschema validates it
+# against the vendored OASIS schema.
+sarif-validate: build
+	mkdir -p .tartarus/sarif
+	TARTARUS_E2E=1 TARTARUS_BIN=$(CURDIR)/bin/tartarus TARTARUS_IMAGE=$(IMAGE) \
+		TARTARUS_SARIF_OUT=$(CURDIR)/.tartarus/sarif/out.sarif \
+		go test ./internal/e2e/... -run 'TestSarifE2E' -count=1
+	scripts/check-jsonschema.sh --schemafile schemas/sarif-schema-2.1.0.json .tartarus/sarif/out.sarif

@@ -22,6 +22,8 @@ void t_secure_zero(void *ptr, size_t len)
     volatile unsigned char *p;
     size_t i;
 
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    T_ASSERT((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }

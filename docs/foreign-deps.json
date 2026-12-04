@@ -299,6 +299,19 @@
       "covers": [
         "from:golang:1.24-bookworm"
       ]
+    },
+    {
+      "id": "check-jsonschema",
+      "component": "check-jsonschema (Python, PyPI)",
+      "pin": "check-jsonschema==0.40.0",
+      "role": "Validates --format sarif output against the vendored OASIS SARIF 2.1.0 schema (make sarif-validate, CI).",
+      "scope": "build_only",
+      "disposition": "keep_oracle",
+      "reason": "developer/CI validator in a private venv (scripts/check-jsonschema.sh); never in the image",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.4.0",
+      "covers": []
     }
   ]
 }

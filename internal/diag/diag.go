@@ -1,6 +1,8 @@
 package diag
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -25,6 +27,25 @@ const (
 	PhaseRatchet  = "ratchet"
 )
 
+// ReportSchemaVersion is the wire schema version stamped into every Report
+// (report_schema) and described by schemas/report.v2.json.
+const ReportSchemaVersion = 2
+
+// DefaultMaxDiagnostics is the D3 default diagnostic budget: at most this many
+// fingerprint groups are shown. 0 means unlimited (--max-diagnostics 0).
+const DefaultMaxDiagnostics = 50
+
+// maxRelatedPerGroup is how many further locations of a grouped finding are
+// listed in related[] (D3: "up to 3 further locations").
+const maxRelatedPerGroup = 3
+
+// Fix applicability values (Diagnostic.Fixes[].applicability).
+const (
+	ApplicabilityMachine   = "machine"
+	ApplicabilitySuggested = "suggested"
+	ApplicabilityNone      = "none"
+)
+
 // RatchetSummary describes shrink-only brownfield L1 baseline evaluation results.
 type RatchetSummary struct {
 	BaselineBefore int  `json:"baseline_before"`
@@ -34,18 +55,76 @@ type RatchetSummary struct {
 	DebtCleared    bool `json:"debt_cleared"`
 }
 
-// Diagnostic represents a single normalized Tartarus finding across any gate.
-type Diagnostic struct {
-	Gate     string `json:"gate"`
-	Tool     string `json:"tool"`
-	RuleID   string `json:"rule_id"`
-	Severity string `json:"severity"`
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Column   int    `json:"column,omitempty"`
-	Message  string `json:"message"`
-	Hint     string `json:"hint,omitempty"`
+// Summary carries the pre-budget totals of a report (D3): the budget only trims
+// what is printed, so an agent can always see how much work remains.
+// ByRule and ByGate count individual findings (not groups), Total is the number
+// of individual findings before grouping and budget, Shown is the number of
+// groups actually printed, and Truncated reports whether groups were dropped.
+type Summary struct {
+	ByRule    map[string]int `json:"by_rule"`
+	ByGate    map[string]int `json:"by_gate"`
+	Total     int            `json:"total"`
+	Shown     int            `json:"shown"`
+	Truncated bool           `json:"truncated"`
 }
+
+// Diagnostic represents a single normalized Tartarus finding across any gate.
+// Occurrences is 1 for a finding that stands alone and N for a group of N
+// findings that share one fingerprint (D3).
+type Diagnostic struct {
+	Gate        string `json:"gate"`
+	Tool        string `json:"tool"`
+	RuleID      string `json:"rule_id"`
+	Severity    string `json:"severity"`
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	Column      int    `json:"column,omitempty"`
+	Message     string `json:"message"`
+	Hint        string `json:"hint,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Occurrences int    `json:"occurrences"`
+	// RepeatOfAttempt (CP 1.3) is the earlier failed verify attempt in which
+	// this fingerprint already appeared; 0 (omitted) when it is new.
+	RepeatOfAttempt int         `json:"repeat_of_attempt,omitempty"`
+	Related         []Location  `json:"related,omitempty"`
+	Fixes           []Fix       `json:"fixes,omitempty"`
+	FaultClass      string      `json:"fault_class,omitempty"`
+	Provenance      *Provenance `json:"provenance,omitempty"`
+}
+
+// Location is a secondary place a diagnostic points at. Only Message is
+// required, so a finding can reference an address or instruction text that has
+// no file position.
+type Location struct {
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Column  int    `json:"column,omitempty"`
+	Message string `json:"message"`
+}
+
+// Range is the 1-based source range a Fix rewrites.
+type Range struct {
+	StartLine int `json:"start_line"`
+	StartCol  int `json:"start_col"`
+	EndLine   int `json:"end_line"`
+	EndCol    int `json:"end_col"`
+}
+
+// Fix is a repair proposal for a diagnostic. Applicability is one of
+// ApplicabilityMachine, ApplicabilitySuggested or ApplicabilityNone;
+// NoMechanicalFixReason explains ApplicabilityNone.
+type Fix struct {
+	ID                    string `json:"id"`
+	Range                 Range  `json:"range"`
+	Replacement           string `json:"replacement"`
+	Applicability         string `json:"applicability"`
+	NoMechanicalFixReason string `json:"no_mechanical_fix_reason,omitempty"`
+}
+
+// Provenance is reserved: CP 3.6 (D18) fills in full typed provenance for every
+// gate result (including whether a toolchain was user_supplied or substitute).
+// It is an empty placeholder today and therefore always marshals as {}.
+type Provenance struct{}
 
 // GateResult captures the outcome and timing of one mechanical verification gate.
 type GateResult struct {
@@ -53,10 +132,47 @@ type GateResult struct {
 	Status     string `json:"status"`
 	DurationMs int64  `json:"duration_ms"`
 	Summary    string `json:"summary,omitempty"`
+	// Repro (CP 1.7) is set on failed verify gates: one shell command that
+	// reruns just this gate in the sandbox without consuming a retry.
+	Repro string `json:"repro,omitempty"`
+}
+
+// ShellQuote quotes s for a POSIX shell: plain words pass through, anything
+// else is wrapped in single quotes with embedded quotes escaped.
+func ShellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	safe := true
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("/._-+=:@,%", c)) {
+			safe = false
+			break
+		}
+	}
+	if safe {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
+}
+
+// ReproCommand is the `repro` line of a failed gate (CP 1.7): bin is the
+// tartarus binary ("tartarus" when it is on PATH, else an absolute path);
+// image is included only when it is not empty.
+func ReproCommand(bin, dir, gate, image string) string {
+	if bin == "" {
+		bin = "tartarus"
+	}
+	cmd := ShellQuote(bin) + " check " + ShellQuote(dir) + " --phase verify --only " + ShellQuote(gate)
+	if image != "" {
+		cmd += " --image " + ShellQuote(image)
+	}
+	return cmd
 }
 
 // Report is the unified machine- and human-readable output emitted by tartarus.
 type Report struct {
+	ReportSchema    int             `json:"report_schema"`
 	Status          string          `json:"status"`
 	Phase           string          `json:"phase"`
 	Slice           string          `json:"slice,omitempty"`
@@ -66,6 +182,7 @@ type Report struct {
 	MaxAmendments   int             `json:"max_amendments,omitempty"`
 	OracleDiffLines []string        `json:"oracle_diff_lines,omitempty"`
 	Ratchet         *RatchetSummary `json:"ratchet,omitempty"`
+	Summary         *Summary        `json:"summary,omitempty"`
 	Gates           []GateResult    `json:"gates"`
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
 }
@@ -89,9 +206,137 @@ func (r *Report) EnrichHints() {
 	}
 }
 
-// SortAndDedupe ensures deterministic ordering, enriches hints, and removes identical findings.
+var (
+	fingerprintQuotedRe = regexp.MustCompile(`'[^']*'|"[^"]*"`)
+	fingerprintDigitsRe = regexp.MustCompile(`[0-9]+`)
+)
+
+// fingerprintPath normalizes a slice-relative path: slash separators and no
+// leading "./".
+func fingerprintPath(file string) string {
+	p := filepath.ToSlash(strings.TrimSpace(file))
+	for strings.HasPrefix(p, "./") {
+		p = p[2:]
+	}
+	return p
+}
+
+// fingerprintMessage strips the volatile parts of a message: quoted paths and
+// digit runs, so fixes that only move or renumber code keep the fingerprint.
+func fingerprintMessage(msg string) string {
+	msg = fingerprintQuotedRe.ReplaceAllStringFunc(msg, func(quoted string) string {
+		if strings.ContainsRune(quoted, '/') {
+			return "<path>"
+		}
+		return quoted
+	})
+	return fingerprintDigitsRe.ReplaceAllString(msg, "#")
+}
+
+// computeFingerprint returns the first 16 hex characters of SHA-256 over
+// rule_id|gate|file|normalized message. Line and column are deliberately
+// excluded: the fingerprint must survive edits that only move code.
+func computeFingerprint(d Diagnostic) string {
+	key := strings.Join([]string{
+		d.RuleID,
+		d.Gate,
+		fingerprintPath(d.File),
+		fingerprintMessage(d.Message),
+	}, "|")
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// Stamp makes a report schema-2 complete without reordering it: it sets
+// report_schema, turns nil gate/diagnostic lists into empty ones, fingerprints
+// every diagnostic and gives every ungrouped finding occurrences: 1.
+// Every --json emit path calls it.
+func (r *Report) Stamp() {
+	// Always the current version: a report decoded from an older runner may
+	// carry 0 or a stale value, but its diagnostics are re-fingerprinted here.
+	r.ReportSchema = ReportSchemaVersion
+	// Empty lists marshal as [] (not null): the schema requires arrays.
+	if r.Gates == nil {
+		r.Gates = []GateResult{}
+	}
+	if r.Diagnostics == nil {
+		r.Diagnostics = []Diagnostic{}
+	}
+	// FingerprintAll also sets occurrences: 1 where it is still 0.
+	FingerprintAll(r.Diagnostics)
+}
+
+// FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
+// diagnostics outside a Report (the image report). It also fills in
+// Occurrences = 1 for a finding that has not been grouped yet, so the wire
+// document always satisfies the schema's `occurrences >= 1`.
+func FingerprintAll(ds []Diagnostic) {
+	for i := range ds {
+		ds[i].Fingerprint = computeFingerprint(ds[i])
+		if ds[i].Occurrences == 0 {
+			ds[i].Occurrences = 1
+		}
+	}
+}
+
+// MarkRepeats (CP 1.3) compares diagnostics with the fingerprint set of the
+// previous failed attempt. It returns the sorted, de-duplicated fingerprints of
+// ds and how many of them were already in last; when lastAttempt > 0 every
+// such diagnostic gets RepeatOfAttempt = lastAttempt.
+func MarkRepeats(ds []Diagnostic, last []string, lastAttempt int) ([]string, int) {
+	prev := make(map[string]struct{}, len(last))
+	for _, fp := range last {
+		if fp != "" {
+			prev[fp] = struct{}{}
+		}
+	}
+	seen := make(map[string]struct{}, len(ds))
+	repeated := 0
+	for i := range ds {
+		if ds[i].Fingerprint == "" {
+			ds[i].Fingerprint = computeFingerprint(ds[i])
+		}
+		fp := ds[i].Fingerprint
+		_, wasPrev := prev[fp]
+		if _, dup := seen[fp]; !dup {
+			seen[fp] = struct{}{}
+			if wasPrev {
+				repeated++
+			}
+		}
+		if wasPrev && lastAttempt > 0 {
+			ds[i].RepeatOfAttempt = lastAttempt
+		}
+	}
+	fps := make([]string, 0, len(seen))
+	for fp := range seen {
+		fps = append(fps, fp)
+	}
+	sort.Strings(fps)
+	return fps, repeated
+}
+
+// RuleIDs maps each fingerprint in ds to the rule id of its first diagnostic.
+func RuleIDs(ds []Diagnostic) map[string]string {
+	m := make(map[string]string, len(ds))
+	for i := range ds {
+		if ds[i].Fingerprint == "" {
+			ds[i].Fingerprint = computeFingerprint(ds[i])
+		}
+		if _, ok := m[ds[i].Fingerprint]; !ok {
+			m[ds[i].Fingerprint] = ds[i].RuleID
+		}
+	}
+	return m
+}
+
+// SortAndDedupe ensures deterministic ordering, enriches hints, stamps the
+// schema version and fingerprints, and removes identical findings.
+// Budgeting and fingerprint grouping are a separate step (ApplyBudget), so a
+// caller that never budgets still sees the complete list.
 func (r *Report) SortAndDedupe() {
 	r.EnrichHints()
+	r.Stamp()
 	sort.Slice(r.Gates, func(i, j int) bool {
 		return r.Gates[i].Name < r.Gates[j].Name
 	})
@@ -129,6 +374,129 @@ func (r *Report) SortAndDedupe() {
 	r.Diagnostics = out
 }
 
+// severityRank orders grouped findings for display: error, warning, note, info
+// and everything else last (D3: severity, then gate, then original order).
+func severityRank(severity string) int {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "error":
+		return 0
+	case "warning":
+		return 1
+	case "note":
+		return 2
+	case "info":
+		return 3
+	default:
+		return 4
+	}
+}
+
+// occurrencesOf is the number of individual findings a diagnostic stands for.
+func occurrencesOf(d Diagnostic) int {
+	if d.Occurrences > 0 {
+		return d.Occurrences
+	}
+	return 1
+}
+
+// diagGroup accumulates the members of one fingerprint group while ApplyBudget
+// walks the report.
+type diagGroup struct {
+	diag    Diagnostic
+	related []Location
+	seen    map[Location]struct{}
+}
+
+// ApplyBudget applies the D3 diagnostic budget: diagnostics are grouped by
+// fingerprint (so only findings with the same rule_id, gate, file and
+// normalized message collapse together), the first of a group is kept and its
+// Occurrences set to the group size, up to three further distinct locations of
+// the group are appended to related[], and the groups are ordered by severity,
+// then gate, then existing order. If max > 0 only the first max groups are
+// kept; max <= 0 means unlimited.
+//
+// Summary always counts the pre-budget totals. Status is never changed: the
+// exit code follows the full set, the budget only trims what is printed.
+// ApplyBudget is idempotent: once Summary is set it returns immediately.
+func (r *Report) ApplyBudget(max int) {
+	// Invariant: only ApplyBudget sets Summary (runners never budget), so a
+	// non-nil Summary means this report has already been budgeted.
+	if r.Summary != nil {
+		return
+	}
+
+	summary := &Summary{
+		ByRule: make(map[string]int, len(r.Diagnostics)),
+		ByGate: make(map[string]int, len(r.Gates)+1),
+		Total:  len(r.Diagnostics),
+	}
+
+	groups := make([]*diagGroup, 0, len(r.Diagnostics))
+	byFingerprint := make(map[string]*diagGroup, len(r.Diagnostics))
+	for i := range r.Diagnostics {
+		d := r.Diagnostics[i]
+		if d.Fingerprint == "" {
+			// Stamp normally set it; recompute for payloads that skipped it.
+			d.Fingerprint = computeFingerprint(d)
+		}
+		summary.ByRule[d.RuleID]++
+		summary.ByGate[d.Gate]++
+
+		g, ok := byFingerprint[d.Fingerprint]
+		if !ok {
+			g = &diagGroup{
+				diag: d,
+				seen: map[Location]struct{}{{File: d.File, Line: d.Line, Column: d.Column}: {}},
+			}
+			g.diag.Occurrences = 1
+			byFingerprint[d.Fingerprint] = g
+			groups = append(groups, g)
+			continue
+		}
+
+		g.diag.Occurrences++
+		loc := Location{File: d.File, Line: d.Line, Column: d.Column}
+		if _, dup := g.seen[loc]; dup {
+			continue
+		}
+		g.seen[loc] = struct{}{}
+		if len(g.related) < maxRelatedPerGroup {
+			loc.Message = "similar finding"
+			g.related = append(g.related, loc)
+		}
+	}
+
+	// Severity, then gate, then the order the groups first appeared in.
+	sort.SliceStable(groups, func(i, j int) bool {
+		a, b := groups[i].diag, groups[j].diag
+		if ra, rb := severityRank(a.Severity), severityRank(b.Severity); ra != rb {
+			return ra < rb
+		}
+		return a.Gate < b.Gate
+	})
+
+	kept := groups
+	if max > 0 && len(groups) > max {
+		kept = groups[:max]
+	}
+
+	out := make([]Diagnostic, 0, len(kept))
+	for _, g := range kept {
+		d := g.diag
+		if len(g.related) > 0 {
+			related := make([]Location, 0, len(d.Related)+len(g.related))
+			related = append(related, d.Related...)
+			d.Related = append(related, g.related...)
+		}
+		out = append(out, d)
+	}
+	r.Diagnostics = out
+
+	summary.Shown = len(out)
+	summary.Truncated = len(groups) > len(out)
+	r.Summary = summary
+}
+
 // FormatHuman renders a concise terminal summary of the verification report.
 func (r *Report) FormatHuman() string {
 	var b strings.Builder
@@ -152,6 +520,9 @@ func (r *Report) FormatHuman() string {
 			fmt.Fprintf(&b, "  %s", g.Summary)
 		}
 		b.WriteByte('\n')
+		if g.Repro != "" {
+			fmt.Fprintf(&b, "      repro: %s\n", g.Repro)
+		}
 	}
 
 	if len(r.Diagnostics) > 0 {
@@ -164,14 +535,34 @@ func (r *Report) FormatHuman() string {
 					loc = fmt.Sprintf("%s:%d", loc, d.Column)
 				}
 			}
+			msg := d.Message
+			if d.RepeatOfAttempt > 0 {
+				msg += fmt.Sprintf(" (repeat of attempt %d)", d.RepeatOfAttempt)
+			}
 			if loc != "" {
-				fmt.Fprintf(&b, "  [%s] %s (%s) %s: %s\n", d.Gate, d.RuleID, d.Severity, loc, d.Message)
+				fmt.Fprintf(&b, "  [%s] %s (%s) %s: %s\n", d.Gate, d.RuleID, d.Severity, loc, msg)
 			} else {
-				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, d.Message)
+				fmt.Fprintf(&b, "  [%s] %s (%s): %s\n", d.Gate, d.RuleID, d.Severity, msg)
+			}
+			if d.Occurrences > 1 {
+				fmt.Fprintf(&b, "    +%d similar\n", d.Occurrences-1)
 			}
 			if d.Hint != "" {
 				fmt.Fprintf(&b, "      hint: %s\n", d.Hint)
 			}
+		}
+	}
+
+	// The budget only trims the printed list; say how much was withheld so the
+	// agent knows the exit status still reflects every finding.
+	if r.Summary != nil && r.Summary.Truncated {
+		shown := 0
+		for _, d := range r.Diagnostics {
+			shown += occurrencesOf(d)
+		}
+		hidden := r.Summary.Total - shown
+		if hidden > 0 {
+			fmt.Fprintf(&b, "\n... %d more findings not shown (use --max-diagnostics 0)\n", hidden)
 		}
 	}
 	return b.String()

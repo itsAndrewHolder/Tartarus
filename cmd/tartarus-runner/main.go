@@ -28,6 +28,7 @@ func (s *stringListFlag) Set(v string) error {
 }
 
 func emitReport(rep diag.Report) int {
+	rep.Stamp()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rep); err != nil {
@@ -42,7 +43,7 @@ func emitReport(rep diag.Report) int {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|triage> [--slice-dir=/workspace/src]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|triage> [--slice-dir=/workspace/src]")
 		os.Exit(2)
 	}
 
@@ -70,12 +71,13 @@ func main() {
 		}
 		os.Exit(0)
 
-	case "contract", "amend", "verify", "verify-fast":
+	case "contract", "amend", "verify", "verify-fast", "verify-only":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
 		var depNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		_ = fs.Parse(os.Args[2:])
 
 		m, err := contract.LoadManifest(*sliceDir)
@@ -131,6 +133,12 @@ func main() {
 			rep = gates.RunAmend(ctx, *sliceDir, m)
 		case "verify-fast":
 			rep = gates.RunVerifyFast(ctx, *sliceDir, m)
+		case "verify-only":
+			if !gates.IsVerifyGate(*onlyGate) {
+				fmt.Fprintf(os.Stderr, "unknown gate %q; valid: %s\n", *onlyGate, strings.Join(gates.VerifyGateNames, ", "))
+				os.Exit(2)
+			}
+			rep = gates.RunVerifyOnly(ctx, *sliceDir, m, *onlyGate)
 		default:
 			rep = gates.RunVerify(ctx, *sliceDir, m)
 		}

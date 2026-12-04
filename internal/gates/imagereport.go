@@ -47,6 +47,7 @@ type ImageLayer struct {
 // ImageReport is the --image-report payload: the documented size fields first,
 // then the status/phase/diagnostics envelope shared with diag.Report.
 type ImageReport struct {
+	ReportSchema       int               `json:"report_schema"`
 	Image              string            `json:"image"`
 	TotalBytes         int64             `json:"total_bytes"`
 	CapBytes           int64             `json:"cap_bytes"`
@@ -207,6 +208,7 @@ func BuildImageReport(image string, totalBytes int64, rawHistory []byte, budget 
 	}
 	allowed, overCap, overRatchet := EvaluateImageBudget(totalBytes, budget)
 	rep := ImageReport{
+		ReportSchema:       diag.ReportSchemaVersion,
 		Image:              image,
 		TotalBytes:         totalBytes,
 		CapBytes:           budget.CapBytes,

@@ -37,6 +37,9 @@ jobs:
       - name: Go format and vet
         run: make lint-go
 
+      - name: Every rule is agent-native (CP 1.6)
+        run: go test ./internal/diag -run 'TestEveryRuleIsAgentNative|TestAgentNativeDetectsMissingReason' -count=1 -v
+
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
 

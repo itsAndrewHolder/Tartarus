@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,9 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
+	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -32,14 +35,18 @@ func printUsage(sub string) {
 	switch sub {
 	case "doctor":
 		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]]")
+	case "fix":
+		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
+	case "mcp":
+		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
-		fmt.Println("usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "ratchet":
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
@@ -126,9 +133,118 @@ func sanitizeCIdent(raw string) (string, error) {
 	return b.String(), nil
 }
 
+// maxDiagnostics is the diagnostic budget (D3): at most this many fingerprint
+// groups are printed, 0 means unlimited. Commands that take
+// --max-diagnostics register it with addBudgetFlag; every other command
+// prints with the default.
+var maxDiagnostics = diag.DefaultMaxDiagnostics
+
+// addBudgetFlag registers --max-diagnostics on fs (check, triage, ratchet,
+// doctor), writing into maxDiagnostics for outputReport.
+func addBudgetFlag(fs *flag.FlagSet) {
+	fs.IntVar(&maxDiagnostics, "max-diagnostics", diag.DefaultMaxDiagnostics,
+		"Show at most N diagnostic groups (grouped by fingerprint); 0 = unlimited. Full counts stay in summary.")
+	fs.StringVar(&outputFormat, "format", "",
+		"Output format: text, json or sarif (SARIF 2.1.0). --json is an alias of --format json.")
+}
+
+// outputFormat is the --format value (CP 1.4); "" means text unless --json.
+var outputFormat string
+
+// resolveFormat folds --json into --format: --json alone means json, and an
+// explicit different --format alongside --json is a usage error.
+func resolveFormat(asJSON bool) (string, error) {
+	f := strings.ToLower(strings.TrimSpace(outputFormat))
+	switch f {
+	case "", "text", "json", "sarif":
+	default:
+		return "", fmt.Errorf("unknown --format %q (want text, json or sarif)", outputFormat)
+	}
+	if asJSON {
+		if f != "" && f != "json" {
+			return "", fmt.Errorf("--json conflicts with --format %s", f)
+		}
+		return "json", nil
+	}
+	if f == "" {
+		return "text", nil
+	}
+	return f, nil
+}
+
+// printSARIF writes rep as SARIF 2.1.0 to stdout.
+func printSARIF(rep *diag.Report) {
+	out, err := rep.SARIF(version.Tag)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sarif: %v\n", err)
+		return
+	}
+	fmt.Println(string(out))
+}
+
+// stampRepro (CP 1.7) gives every failed verify gate the one-line command
+// that reruns just that gate (check --phase verify --only <gate>).
+func stampRepro(rep *diag.Report, dir, image string) {
+	bin := "tartarus"
+	if self, err := os.Executable(); err == nil {
+		onPath, perr := exec.LookPath("tartarus")
+		same := false
+		if perr == nil {
+			a, _ := filepath.EvalSymlinks(onPath)
+			b, _ := filepath.EvalSymlinks(self)
+			same = a != "" && a == b
+		}
+		if !same {
+			bin = self
+		}
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	for i := range rep.Gates {
+		g := &rep.Gates[i]
+		if g.Status == diag.StatusFail && gates.IsVerifyGate(g.Name) {
+			g.Repro = diag.ReproCommand(bin, dir, g.Name, image)
+		}
+	}
+}
+
+// breakerMessage (CP 1.3) explains a tripped circuit breaker: when the last
+// failed attempts kept repeating the same findings it names up to three of
+// them, so an agent sees why it is stuck. The threshold itself is unchanged.
+func breakerMessage(st *contract.State, maxRetries int) string {
+	if len(st.LastFingerprints) == 0 || st.LastFailedAttempt == 0 {
+		return fmt.Sprintf("Retry budget exhausted (%d/%d failed verification attempts). Escalate to planner/human.", st.Attempts, maxRetries)
+	}
+	top := make([]string, 0, 3)
+	for _, fp := range st.LastFingerprints {
+		if len(top) == 3 {
+			break
+		}
+		if rule := st.LastFingerprintRules[fp]; rule != "" {
+			top = append(top, fmt.Sprintf("%s (%s)", fp, rule))
+		} else {
+			top = append(top, fp)
+		}
+	}
+	return fmt.Sprintf("Retry budget exhausted (%d/%d). %d of %d findings repeated unchanged since attempt %d: %s.",
+		st.Attempts, maxRetries, st.LastRepeated, len(st.LastFingerprints), st.RepeatSinceAttempt(), strings.Join(top, ", "))
+}
+
 func outputReport(rep diag.Report, asJSON bool) int {
 	rep.EnrichHints()
-	if asJSON {
+	rep.Stamp()
+	// Status and the exit code follow the full set; the budget only trims
+	// what is printed.
+	rep.ApplyBudget(maxDiagnostics)
+	format, ferr := resolveFormat(asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if format == "sarif" {
+		printSARIF(&rep)
+	} else if format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
@@ -163,6 +279,7 @@ func imagePullFailure(phase, slice string, err error, asJSON bool) int {
 
 func cmdDoctor(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	imageReport := fs.Bool("image-report", false, "Report image layer sizes against the image budget (skips the probes)")
@@ -178,7 +295,12 @@ func cmdDoctor(args []string) int {
 	defer stop()
 
 	if *imageReport {
-		return runImageReport(ctx, *image, *budgetFile, *asJSON)
+		format, ferr := resolveFormat(*asJSON)
+		if ferr != nil {
+			fmt.Fprintln(os.Stderr, ferr)
+			return 2
+		}
+		return runImageReport(ctx, *image, *budgetFile, format)
 	}
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
 		return imagePullFailure(diag.PhaseDoctor, "", err, *asJSON)
@@ -202,10 +324,12 @@ func cmdDoctor(args []string) int {
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).
-func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) int {
+func runImageReport(ctx context.Context, image, budgetFile, format string) int {
+	asJSON := format == "json"
 	fail := func(ruleID, msg string) gates.ImageReport {
 		return gates.ImageReport{
-			Image: image, Layers: []gates.ImageLayer{}, Status: diag.StatusFail, Phase: diag.PhaseDoctor,
+			ReportSchema: diag.ReportSchemaVersion,
+			Image:        image, Layers: []gates.ImageLayer{}, Status: diag.StatusFail, Phase: diag.PhaseDoctor,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: gates.ImageGateName, Tool: "docker", RuleID: ruleID, Severity: "error", Message: msg,
 			}},
@@ -218,7 +342,10 @@ func runImageReport(ctx context.Context, image, budgetFile string, asJSON bool) 
 		rep = fail("T-DOCTOR-SANDBOX", err.Error())
 	}
 	rep.EnrichHints()
-	if asJSON {
+	diag.FingerprintAll(rep.Diagnostics)
+	if format == "sarif" {
+		printSARIF(&diag.Report{Status: rep.Status, Diagnostics: rep.Diagnostics})
+	} else if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
@@ -470,11 +597,14 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
-		"phase": true, "image": true,
+		"max-diagnostics": true, "format": true,
+		"phase": true, "image": true, "only": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
+	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -484,7 +614,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -497,6 +627,19 @@ func cmdCheck(args []string) int {
 		fmt.Fprintln(os.Stderr, "--fast is only valid with --phase verify")
 		return 2
 	}
+	if *only != "" {
+		if *phase != diag.PhaseVerify || *fast {
+			fmt.Fprintln(os.Stderr, "--only is only valid with --phase verify (and without --fast)")
+			return 2
+		}
+		if !gates.IsVerifyGate(*only) {
+			fmt.Fprintf(os.Stderr, "unknown gate %q for --only; valid gates: %s (and L4-gcc-*, L4-clang-*)\n",
+				*only, strings.Join(gates.VerifyGateNames, ", "))
+			return 2
+		}
+	}
+	// --fast and --only are previews: no attempt, breaker or ratchet writes.
+	noCount := *fast || *only != ""
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
@@ -577,6 +720,7 @@ func cmdCheck(args []string) int {
 				return outputReport(rep, *asJSON)
 			}
 			st.Attempts = 0
+			st.ClearRepeats()
 			_ = contract.SaveState(dir, st)
 		}
 		return outputReport(rep, *asJSON)
@@ -629,7 +773,7 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	if !*fast && st.Attempts >= m.MaxRetries {
+	if !noCount && st.Attempts >= m.MaxRetries {
 		return outputReport(diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseVerify,
@@ -646,7 +790,7 @@ func cmdCheck(args []string) int {
 				Tool:     "tartarus",
 				RuleID:   "T-L0-CIRCUIT-BREAKER",
 				Severity: "error",
-				Message:  fmt.Sprintf("Retry budget exhausted (%d/%d failed verification attempts). Escalate to planner/human.", st.Attempts, m.MaxRetries),
+				Message:  breakerMessage(st, m.MaxRetries),
 				Hint:     "Stop blind implementation retries; review architecture or submit an explicit contract amendment.",
 			}},
 		}, *asJSON)
@@ -657,6 +801,9 @@ func cmdCheck(args []string) int {
 		runnerMode = "verify-fast"
 	}
 	runnerArgs := append([]string{runnerMode}, depFlags...)
+	if *only != "" {
+		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
+	}
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputReport(diag.Report{
@@ -674,7 +821,9 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	if m.Mode == "brownfield" && contract.RatchetExists(dir) {
+	// --only reruns one gate: the ratchet compares whole reports, so it is
+	// skipped rather than judged on a one-gate subset.
+	if *only == "" && m.Mode == "brownfield" && contract.RatchetExists(dir) {
 		rf, rerr := contract.LoadRatchet(dir)
 		if rerr != nil {
 			rep.Status = diag.StatusFail
@@ -710,7 +859,7 @@ func cmdCheck(args []string) int {
 						rep.Gates[i].Summary = fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter)
 					}
 				}
-				if !*fast && eval.ShrunkBy > 0 {
+				if !noCount && eval.ShrunkBy > 0 {
 					rf.TotalDebt = eval.BaselineAfter
 					rf.Buckets = eval.NextBuckets
 					rf.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
@@ -730,10 +879,27 @@ func cmdCheck(args []string) int {
 		}
 	}
 
-	if !*fast {
+	// After the ratchet verdict, so a gate it turned green gets no repro.
+	stampRepro(&rep, dir, *image)
+
+	if !noCount {
 		if rep.Status == diag.StatusPass {
 			st.Attempts = 0
+			st.ClearRepeats()
 		} else {
+			// CP 1.3: mark findings that survived unchanged from the previous
+			// failed attempt and remember this attempt's set for the breaker.
+			rep.Stamp()
+			fps, repeated := diag.MarkRepeats(rep.Diagnostics, st.LastFingerprints, st.LastFailedAttempt)
+			if repeated > 0 {
+				st.RepeatStreak++
+			} else {
+				st.RepeatStreak = 0
+			}
+			st.LastFingerprints = fps
+			st.LastRepeated = repeated
+			st.LastFailedAttempt = st.Attempts + 1
+			st.LastFingerprintRules = diag.RuleIDs(rep.Diagnostics)
 			st.Attempts++
 		}
 		_ = contract.SaveState(dir, st)
@@ -877,6 +1043,7 @@ func cmdAmend(args []string) int {
 			NewDigest:  lf.LockDigest,
 		})
 		st.Attempts = 0
+		st.ClearRepeats()
 		_ = contract.SaveState(dir, st)
 	}
 
@@ -888,8 +1055,9 @@ func cmdAmend(args []string) int {
 }
 
 func cmdTriage(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -899,7 +1067,7 @@ func cmdTriage(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -914,21 +1082,33 @@ func cmdTriage(args []string) int {
 	var tr gates.TriageReport
 	if err != nil {
 		tr = gates.TriageReport{
-			Status: diag.StatusFail,
-			Phase:  diag.PhaseTriage,
-			Root:   dir,
-			Error:  err.Error(),
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        diag.PhaseTriage,
+			Root:         dir,
+			Error:        err.Error(),
 		}
 	} else if uerr := json.Unmarshal(raw, &tr); uerr != nil {
 		tr = gates.TriageReport{
-			Status: diag.StatusFail,
-			Phase:  diag.PhaseTriage,
-			Root:   dir,
-			Error:  fmt.Sprintf("invalid triage JSON from runner: %v", uerr),
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        diag.PhaseTriage,
+			Root:         dir,
+			Error:        fmt.Sprintf("invalid triage JSON from runner: %v", uerr),
 		}
 	}
+	// The runner may predate schema 2 (an older image): stamp on the host.
+	tr.ReportSchema = diag.ReportSchemaVersion
 
-	if *asJSON {
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if format == "sarif" {
+		// Triage classifies files and has no findings: a valid, empty run.
+		printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase})
+	} else if format == "json" {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(tr)
@@ -942,8 +1122,9 @@ func cmdTriage(args []string) int {
 }
 
 func cmdRatchet(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
+	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1326,6 +1507,10 @@ func runCLI(args []string) int {
 		return cmdCheck(args[1:])
 	case "amend":
 		return cmdAmend(args[1:])
+	case "fix":
+		return cmdFix(args[1:])
+	case "mcp":
+		return cmdMCP(args[1:])
 	case "triage":
 		return cmdTriage(args[1:])
 	case "ratchet":
@@ -1348,4 +1533,180 @@ func runCLI(args []string) int {
 
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
+}
+
+// fixResult is the --json payload of `tartarus fix` (CP 1.5).
+type fixResult struct {
+	ReportSchema int               `json:"report_schema"`
+	Status       string            `json:"status"`
+	Phase        string            `json:"phase"`
+	Applied      bool              `json:"applied"`
+	Edits        []fixEditSummary  `json:"edits"`
+	Skipped      []string          `json:"skipped,omitempty"`
+	Diff         string            `json:"diff"`
+	Diagnostics  []diag.Diagnostic `json:"diagnostics"`
+	Reverify     *diag.Report      `json:"reverify,omitempty"`
+}
+
+type fixEditSummary struct {
+	File   string `json:"file"`
+	RuleID string `json:"rule_id"`
+	FixID  string `json:"fix_id"`
+	Line   int    `json:"line"`
+}
+
+// runFastCheck runs `check <dir> --phase verify --fast --json` in this
+// binary and returns its exit code and report. --fast never counts as an
+// attempt, so neither planning nor re-verifying consumes retries (D14).
+func runFastCheck(dir, image string) (int, diag.Report, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return 2, diag.Report{}, err
+	}
+	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json")
+	cmd.Stderr = os.Stderr
+	out, runErr := cmd.Output()
+	code := 0
+	if runErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(runErr, &ee) {
+			return 2, diag.Report{}, runErr
+		}
+		code = ee.ExitCode()
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return 2, diag.Report{}, fmt.Errorf("fast check output is not a report: %v", err)
+	}
+	return code, rep, nil
+}
+
+// cmdFix (CP 1.5, D14): plan the machine fixes of a fast check, print them as
+// a unified diff, and only with --apply write them (never to locked files)
+// and re-verify with check --fast. It never amends the contract.
+func cmdFix(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("fix", flag.ContinueOnError)
+	apply := fs.Bool("apply", false, "Write the fixes (default: dry run, print the diff only)")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		return 2
+	}
+	if len(pos) < 1 {
+		printUsage("fix")
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	_, rep, err := runFastCheck(dir, *image)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	fix.AttachStampFixes(&rep, dir, version.Number, m.Env, m.Memory)
+	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
+	diff, err := plan.Diff(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
+	res := fixResult{
+		ReportSchema: diag.ReportSchemaVersion, Phase: "fix", Status: diag.StatusPass,
+		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, Diagnostics: plan.Locked,
+	}
+	if res.Diagnostics == nil {
+		res.Diagnostics = []diag.Diagnostic{}
+	}
+	diag.FingerprintAll(res.Diagnostics)
+	for _, e := range plan.Edits {
+		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
+	}
+	code := 0
+	if len(plan.Locked) > 0 {
+		res.Status = diag.StatusFail
+		code = 1
+	}
+	if *apply && len(plan.Edits) > 0 {
+		if err := plan.Apply(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "fix: apply: %v\n", err)
+			return 2
+		}
+		res.Applied = true
+		vcode, vrep, verr := runFastCheck(dir, *image)
+		if verr != nil {
+			fmt.Fprintf(os.Stderr, "fix: re-verify: %v\n", verr)
+			return 2
+		}
+		res.Reverify = &vrep
+		if vcode != 0 {
+			res.Status = diag.StatusFail
+			if code == 0 {
+				code = vcode
+			}
+		}
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return code
+	}
+	fmt.Print(diff)
+	for _, d := range plan.Locked {
+		fmt.Printf("%s: %s\n", d.RuleID, d.Message)
+	}
+	for _, sk := range plan.Skipped {
+		fmt.Printf("skipped: %s\n", sk)
+	}
+	switch {
+	case len(plan.Edits) == 0:
+		fmt.Println("fix: no machine fixes to apply")
+	case !*apply:
+		fmt.Printf("fix: %d fix(es) planned (dry run; use --apply to write)\n", len(plan.Edits))
+	default:
+		fmt.Printf("fix: applied %d fix(es); re-verify (check --fast): %s\n", len(plan.Edits), res.Reverify.Status)
+	}
+	return code
+}
+
+// cmdMCP serves the Tartarus tools over MCP (stdio, JSON-RPC 2.0), or with
+// --print-config prints a client configuration. Logs go to stderr only.
+func cmdMCP(args []string) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	printCfg := fs.String("print-config", "", "Print the MCP client configuration for a harness (claude, gemini, cursor, codex) and exit")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *printCfg != "" {
+		out, err := mcp.PrintConfig(*printCfg)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		fmt.Println(out)
+		return 0
+	}
+	self, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+		return 2
+	}
+	mcp.Version = Version
+	srv := &mcp.Server{Bin: self, Out: os.Stdout, Log: os.Stderr}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := srv.Serve(ctx, os.Stdin); err != nil {
+		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+		return 1
+	}
+	return 0
 }

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "fingrep",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 60_fingerprint_repeat (CP 1.3: identical findings repeat across attempts)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "fingrep.h",
+  "sources": [
+    "fingrep.c"
+  ],
+  "tests": [
+    "test_fingrep.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 2,
+  "max_amendments": 3
+}
