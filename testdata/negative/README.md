@@ -35,3 +35,4 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `29_dos_large_stack_frame` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-FRAME` |
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
 | `65_diff_uninit_res` | `verify` | `L4-msan` | `T-L4-MSAN` |
+| `66_unchecked_write` | `e2e` (`TestTartarusCoreFullDisk`) | none yet: no v0.4.0 gate flags a discarded `fwrite`/`putchar` return (Rule 17.7 checking lands in M8) | `tartarus-core cscan` of this file into `/dev/full` exits 2 |

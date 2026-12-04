@@ -6,6 +6,24 @@
 
 #define CSCAN_CLI_MAX_BYTES (2097152UL)
 
+/* CP 0.11: sticky stdout-failure flag. Every putchar/fwrite return is checked;
+ * main() flushes stdout and exits 2 if any write failed. */
+static t_bool g_cscan_write_failed = T_FALSE;
+
+static void cscan_put_char(int c)
+{
+    if (putchar(c) == EOF) {
+        g_cscan_write_failed = T_TRUE;
+    }
+}
+
+static void cscan_put_bytes(const t_u8 *buf, t_u32 len)
+{
+    if (fwrite(buf, 1U, (size_t)len, stdout) != (size_t)len) {
+        g_cscan_write_failed = T_TRUE;
+    }
+}
+
 static void cscan_write_json_str(const char *s)
 {
     t_u8 esc_buf[256];
@@ -15,13 +33,13 @@ static void cscan_write_json_str(const char *s)
     while ((len < (t_u32)40U) && (s[len] != '\0')) {
         len = len + (t_u32)1U;
     }
-    (void)putchar('"');
+    cscan_put_char('"');
     if ((len > (t_u32)0U) &&
         (t_json_escape_str((const t_u8 *)s, len, esc_buf,
                            (t_u32)sizeof(esc_buf), &out_len) == T_TRUE)) {
-        (void)fwrite(esc_buf, 1U, (size_t)out_len, stdout);
+        cscan_put_bytes(esc_buf, out_len);
     }
-    (void)putchar('"');
+    cscan_put_char('"');
 }
 
 static int cscan_str_ends_with(const char *s, const char *sfx)
@@ -60,7 +78,7 @@ static t_bool cscan_is_cpp_filename(const char *path)
     return T_FALSE;
 }
 
-int main(int argc, char **argv)
+static int cscan_run(int argc, char **argv)
 {
     const char *path;
     FILE *fp;
@@ -125,4 +143,18 @@ int main(int argc, char **argv)
            (res.has_extern_c == T_TRUE) ? "true" : "false",
            (res.has_foreign_dep == T_TRUE) ? "true" : "false");
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    int rc = cscan_run(argc, argv);
+
+    if ((fflush(stdout) != 0) || (ferror(stdout) != 0)) {
+        g_cscan_write_failed = T_TRUE;
+    }
+    if (g_cscan_write_failed == T_TRUE) {
+        (void)fprintf(stderr, "tartarus-cscan: write to stdout failed\n");
+        rc = 2;
+    }
+    return rc;
 }

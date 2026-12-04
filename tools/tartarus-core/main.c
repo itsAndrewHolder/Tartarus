@@ -65,12 +65,30 @@ static t_bool core_is_cpp_filename(const char *path)
     return T_FALSE;
 }
 
+/* CP 0.11: sticky stdout-failure flag. Every putchar/fwrite return is checked;
+ * main() flushes stdout and exits 2 if any write failed. */
+static t_bool g_core_write_failed = T_FALSE;
+
+static void core_put_char(int c)
+{
+    if (putchar(c) == EOF) {
+        g_core_write_failed = T_TRUE;
+    }
+}
+
+static void core_put_bytes(const t_u8 *buf, t_u32 len)
+{
+    if (fwrite(buf, 1U, (size_t)len, stdout) != (size_t)len) {
+        g_core_write_failed = T_TRUE;
+    }
+}
+
 static void core_write_json_str(const t_u8 *s, t_u32 len)
 {
     t_u8 esc_buf[256];
     t_u32 pos = (t_u32)0U;
 
-    (void)putchar('"');
+    core_put_char('"');
     while ((s != NULL) && (pos < len)) {
         t_u32 rem = len - pos;
         t_u32 chunk = (rem > (t_u32)32U) ? (t_u32)32U : rem;
@@ -78,12 +96,12 @@ static void core_write_json_str(const t_u8 *s, t_u32 len)
         if (t_json_escape_str(s + pos, chunk, esc_buf,
                               (t_u32)sizeof(esc_buf), &out_len) == T_TRUE) {
             if (out_len > (t_u32)0U) {
-                (void)fwrite(esc_buf, 1U, (size_t)out_len, stdout);
+                core_put_bytes(esc_buf, out_len);
             }
         }
         pos = pos + chunk;
     }
-    (void)putchar('"');
+    core_put_char('"');
 }
 
 static void core_write_json_cstr(const char *s)
@@ -415,7 +433,7 @@ static void print_usage(void)
     printf("usage: tartarus-core <cscan|diff|lock-verify|sha256> [args...]\n");
 }
 
-int main(int argc, char **argv)
+static int core_dispatch(int argc, char **argv)
 {
     if (argc < 2) {
         print_usage();
@@ -441,4 +459,18 @@ int main(int argc, char **argv)
     }
     fprintf(stderr, "tartarus-core: unknown subcommand %s\n", argv[1]);
     return 2;
+}
+
+int main(int argc, char **argv)
+{
+    int rc = core_dispatch(argc, argv);
+
+    if ((fflush(stdout) != 0) || (ferror(stdout) != 0)) {
+        g_core_write_failed = T_TRUE;
+    }
+    if (g_core_write_failed == T_TRUE) {
+        (void)fprintf(stderr, "tartarus-core: write to stdout failed\n");
+        rc = 2;
+    }
+    return rc;
 }
