@@ -36,6 +36,8 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 2. Report to Andrew: **"Done CP <id>. Next: CP <id>: <title>."** and list anything placed in *Notes for later*.
 3. Stop. One `/goal Work until the next checkpoint.` = one checkpoint.
 
+**Switching harness** (Claude Code, Gemini/Antigravity or another): nothing here changes. The global `AGENTS.md` "Harness handoff" section sets the shared report shape and goal handling; run the session preflight first if the harness has no hook for it. Only Claude Code can republish the review page: other harnesses commit doc changes as usual and end their report with `artifact: republish pending (<files>)`.
+
 ## Standing rules (always apply)
 
 | Rule | What it means |
