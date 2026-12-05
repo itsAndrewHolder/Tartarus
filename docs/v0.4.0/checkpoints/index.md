@@ -2,16 +2,16 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **279 checkpoints** in 15 milestones: M0 14 · M1 8 · M2 18 · M3 12 · M4 15 · M5 12 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 · M14 11.
+**Totals:** **286 checkpoints** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 19 · M5 13 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are never used. If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (2.10a, 2.15a, 5.12a, 4.6a–4.6d). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
 - **Depends on:** checkpoints that must be done first. Only the listed ids are dependencies. Every one points backwards in the order (Axiom 9), so working the rows top to bottom always satisfies them; rows in M8–M10 with the same dependencies may be reordered among themselves.
-- **Decisions:** the locked grill-me outcomes (`questions_decisions.md`) the card must restate, with a short note where the outcome shapes the card. `Q39b` = the zero-deviation capability design, `GPU` = the GPU map lane, `FFI` = call-plan dispatch, `note` = the "`t_threads` is a v0.4.0 Tier 0 building block" ruling, `D10` = the amended HPC default. **`LR` (lane record)** = the checkpoint adds a lane or an external tool and must record its live `doctor` probe, its Dir 1.1 implementation-defined profile (2.10), its foreign-dependency ledger entry (0.9) and its measured image delta against the cap (0.5) (Axioms 6, 8, 12).
+- **Decisions:** the locked grill-me outcomes (`questions_decisions.md`) the card must restate (`U1`–`U8` are the 2026-12-05 decisions in `research/c23-header-defines_decisions.md` and `research/cxx-tier-and-c-users_decisions.md`, separate from the plan's D1–D20), with a short note where the outcome shapes the card. `Q39b` = the zero-deviation capability design, `GPU` = the GPU map lane, `FFI` = call-plan dispatch, `note` = the "`t_threads` is a v0.4.0 Tier 0 building block" ruling, `D10` = the amended HPC default. **`LR` (lane record)** = the checkpoint adds a lane or an external tool and must record its live `doctor` probe, its Dir 1.1 implementation-defined profile (2.10), its foreign-dependency ledger entry (0.9) and its measured image delta against the cap (0.5) (Axioms 6, 8, 12).
 - **Rev 7 source:** where the work came from: `x.y` (kept, same id), `(renumbered)`, `(modified)`, `(split, part i/n)`, `(replaced)`, `new in Rev 8`, or `new in Rev 8.1` (the Q43 amendment).
 - **Status:** `todo`, `doing` or `done`. All rows start at `todo`.
 
@@ -38,52 +38,53 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 0.0 | Install the Rev 8.1 plan pack into the Tartarus repo at `docs/v0.4.0/` (plan.md, RESUME.md, STATE.md, checkpoints/); needs Andrew's go-ahead | none | D1 | new in Rev 8 | todo |
-| 0.1 | Generate the version from one `VERSION` file | 0.0 | — | 0.1 | todo |
-| 0.2 | Pin base images by digest and checksum toolchain downloads | 0.0 | — | 0.2 | todo |
-| 0.3 | Add the CI pull-request job | 0.1 | Q36 | 0.3 | todo |
-| 0.4 | Add the nightly image CI job | 0.2, 0.3 | Q36 | 0.4 (modified) | todo |
-| 0.5 | Report image layer sizes and enforce the 4.5 GB cap with a per-release ratchet | 0.4 | Q12, Q42 | 0.5 (modified) | todo |
-| 0.6 | Publish the digest-pinned GHCR image with an SBOM | 0.5 | Q36 | 0.4 (split, part 2/2) | todo |
-| 0.7 | Auto-pull the pinned image from the CLI | 0.6 | Q36 | new in Rev 8 | todo |
-| 0.8 | Ship release binaries with `install.sh` and `go install` | 0.1, 0.3 | Q36 | new in Rev 8 | todo |
-| 0.9 | Commit the foreign-dependency ledger with a shrink-only CI check | 0.2, 0.3 | Q26 | new in Rev 8 | todo |
-| 0.10 | Fix the uninitialized `res` read in `cmd_diff` | 0.3 | — | 0.6 (split, part 1/2) | todo |
-| 0.11 | Check the ignored `fwrite`/`putchar` returns in `tartarus-core` | 0.3 | — | 0.6 (split, part 2/2) | todo |
-| 0.12 | Rename `t_cscan`'s `T_TIER_*` constants to triage classes | 0.3 | — | 0.7 (renumbered) | todo |
-| 0.13 | Make the runtime UART output iterative and put the runtimes under L1 | 0.3 | Q22, Q39 | 0.8 (modified) | todo |
+| 0.0 | Install the Rev 8.1 plan pack into the Tartarus repo at `docs/v0.4.0/` (plan.md, RESUME.md, STATE.md, checkpoints/); needs Andrew's go-ahead | none | D1 | new in Rev 8 | done |
+| 0.1 | Generate the version from one `VERSION` file | 0.0 | — | 0.1 | done |
+| 0.2 | Pin base images by digest and checksum toolchain downloads | 0.0 | — | 0.2 | done |
+| 0.3 | Add the CI pull-request job | 0.1 | Q36 | 0.3 | done |
+| 0.4 | Add the nightly image CI job | 0.2, 0.3 | Q36 | 0.4 (modified) | done |
+| 0.5 | Report image layer sizes and enforce the 4.5 GB cap with a per-release ratchet | 0.4 | Q12, Q42 | 0.5 (modified) | done |
+| 0.6 | Publish the digest-pinned GHCR image with an SBOM | 0.5 | Q36 | 0.4 (split, part 2/2) | done |
+| 0.7 | Auto-pull the pinned image from the CLI | 0.6 | Q36 | new in Rev 8 | done |
+| 0.8 | Ship release binaries with `install.sh` and `go install` | 0.1, 0.3 | Q36 | new in Rev 8 | done |
+| 0.9 | Commit the foreign-dependency ledger with a shrink-only CI check | 0.2, 0.3 | Q26 | new in Rev 8 | done |
+| 0.10 | Fix the uninitialized `res` read in `cmd_diff` | 0.3 | — | 0.6 (split, part 1/2) | done |
+| 0.11 | Check the ignored `fwrite`/`putchar` returns in `tartarus-core` | 0.3 | — | 0.6 (split, part 2/2) | done |
+| 0.12 | Rename `t_cscan`'s `T_TIER_*` constants to triage classes | 0.3 | — | 0.7 (renumbered) | done |
+| 0.13 | Make the runtime UART output iterative and put the runtimes under L1 | 0.3 | Q22, Q39 | 0.8 (modified) | done |
 
 ## M1: Agent interface (8)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 1.1 | Define Diagnostic v2 and report schema 2 | 0.3 | D18 | 1.1 | todo |
-| 1.2 | Add diagnostic budgets and fingerprint grouping | 1.1 | D3 | 1.2 | todo |
-| 1.3 | Feed repeated fingerprints into the circuit breaker | 1.1 | — | 1.3 | todo |
-| 1.4 | Emit SARIF 2.1.0 | 1.1 | — | 1.4 | todo |
-| 1.5 | Add the `tartarus fix` engine | 1.1 | D14 | 1.5 | todo |
-| 1.6 | Gate every rule on `TestEveryRuleIsAgentNative` | 1.1, 1.5 | — | 1.6 | todo |
-| 1.7 | Attach a `repro` command to every failing gate | 1.1 | — | 1.7 | todo |
-| 1.8 | Serve `tartarus mcp` over stdio with `--print-config` | 1.1, 1.5 | D16, Q36 | 1.8 | todo |
+| 1.1 | Define Diagnostic v2 and report schema 2 | 0.3 | D18 | 1.1 | done |
+| 1.2 | Add diagnostic budgets and fingerprint grouping | 1.1 | D3 | 1.2 | done |
+| 1.3 | Feed repeated fingerprints into the circuit breaker | 1.1 | — | 1.3 | done |
+| 1.4 | Emit SARIF 2.1.0 | 1.1 | — | 1.4 | done |
+| 1.5 | Add the `tartarus fix` engine | 1.1 | D14 | 1.5 | done |
+| 1.6 | Gate every rule on `TestEveryRuleIsAgentNative` | 1.1, 1.5 | — | 1.6 | done |
+| 1.7 | Attach a `repro` command to every failing gate | 1.1 | — | 1.7 | done |
+| 1.8 | Serve `tartarus mcp` over stdio with `--print-config` | 1.1, 1.5 | D16, Q36 | 1.8 | done |
 
-## M2: Fault localization and the MISRA compliance framework (18)
+## M2: Fault localization and the MISRA compliance framework (20)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 2.1 | Symbolize sanitizer traces to `file:line:col` | 1.1 | D4 | 2.1 | todo |
-| 2.2 | Parse guest assert markers into `file`/`line` fields | 1.1 | D4 | 2.2 | todo |
-| 2.3 | Locate LEON3 traps with addr2line and an objdump excerpt | 1.1 | D4 | 2.3 | todo |
-| 2.4 | Locate DOS crashes through the Watcom map file | 1.1 | D4 | 2.4 | todo |
-| 2.5 | Commit the facts-only MISRA C:2025 table | 0.3 | Q4 | 2.5 (split, part 1/2) | todo |
-| 2.6 | Add the opt-in licence-holder text hook | 2.5 | Q4 | 2.5 (split, part 2/2) | todo |
-| 2.7 | Build the guideline coverage table and `explain --misra` | 2.5 | Q5 | 2.6 (renumbered) | todo |
-| 2.8 | Re-key the legacy Cppcheck map to 2025 numbering | 2.5 | — | 2.7 (renumbered) | todo |
-| 2.9 | Write the enforcement plan and the Tier 0 GRP: every C90 Required → Mandatory, Advisory → Required, 19.2 Disapplied | 2.7 | Q5, Q39 (zero permits, so Q5 promotes every Required; 8.7 Disapplied for public-header exports) | 2.8 (split, part 1/4) | todo |
-| 2.10 | Generate the Dir 1.1 implementation-defined profile per lane | 2.5 | Q40, Q15 | 2.10 | todo |
-| 2.11 | Fail unrecorded suppressions and enforce zero deviations in Tier 0 | 2.9 | Q39 | 2.8 (split, part 2/4) | todo |
-| 2.12 | Baseline Tartarus's own pre-existing findings (shrink-only) | 2.11, 0.13 | Q39 | 2.8 (split, part 3/4) | todo |
-| 2.13 | Add `tartarus audit --gcs` | 2.7, 2.9, 2.12 | Q39 | 2.8 (split, part 4/4) | todo |
-| 2.14 | Publish the compliant-mechanism catalogue | 2.13 | Q39, Q39b, D10 | 2.9 (replaced) | todo |
+| 2.1 | Symbolize sanitizer traces to `file:line:col` | 1.1 | D4 | 2.1 | done |
+| 2.2 | Parse guest assert markers into `file`/`line` fields | 1.1 | D4 | 2.2 | done |
+| 2.3 | Locate LEON3 traps with addr2line and an objdump excerpt | 1.1 | D4 | 2.3 | done |
+| 2.4 | Locate DOS crashes through the Watcom map file | 1.1 | D4 | 2.4 | done |
+| 2.5 | Commit the facts-only MISRA C:2025 table | 0.3 | Q4 | 2.5 (split, part 1/2) | done |
+| 2.6 | Add the opt-in licence-holder text hook | 2.5 | Q4 | 2.5 (split, part 2/2) | done |
+| 2.7 | Build the guideline coverage table and `explain --misra` | 2.5 | Q5 | 2.6 (renumbered) | done |
+| 2.8 | Re-key the legacy Cppcheck map to 2025 numbering | 2.5 | — | 2.7 (renumbered) | done |
+| 2.9 | Write the enforcement plan and the Tier 0 GRP: every C90 Required → Mandatory, Advisory → Required, 19.2 Disapplied | 2.7 | Q5, Q39 (zero permits, so Q5 promotes every Required; 8.7 Disapplied for public-header exports) | 2.8 (split, part 1/4) | done |
+| 2.10 | Generate the Dir 1.1 implementation-defined profile per lane | 2.5 | Q40, Q15 | 2.10 | done |
+| 2.10a | Ship Watcom's own 16-bit math libraries so `L2-dos` really runs in 16-bit mode | 2.10 | grill `dos16_float_decisions.md` Q1–Q3 | none (added 2026-12-04) | done |
+| 2.11 | Fail unrecorded suppressions and enforce zero deviations in Tier 0 | 2.9 | Q39 | 2.8 (split, part 2/4) | done |
+| 2.12 | Baseline Tartarus's own pre-existing findings (shrink-only) | 2.11, 0.13 | Q39 | 2.8 (split, part 3/4) | done |
+| 2.13 | Add `tartarus audit --gcs` | 2.7, 2.9, 2.12 | Q39 | 2.8 (split, part 4/4) | done |
+| 2.14 | Publish the compliant-mechanism catalogue | 2.13 | Q39, Q39b, D10 | 2.9 (replaced) | done |
 | 2.15 | Build the C90 undefined-behaviour ledger | 2.7 | — | 2.11 (renumbered) | done |
 | 2.15a | Add the `L1-c23-forward` gate | 2.15 | Andrew 2026-12-04: Tier 0 must stay forward-compatible with C23 | none (found by the 2026-12-04 Tier 0 audit) | done |
 | 2.16 | Record compiler-enforced guidelines with fixtures | 2.7 | — | 2.12 (renumbered) | done |
@@ -107,7 +108,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 3.11 | Report non-portable code loudly | 3.2, 3.8 | D2 | 3.8 (renumbered) | todo |
 | 3.12 | Add `tartarus upgrade --to 0.4.0` | 3.1, 3.8 | D15 | 3.9 (renumbered) | todo |
 
-## M4: The front door (any C in) (15)
+## M4: The front door (any C in) (19)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -117,14 +118,18 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 4.4 | Carve out `c23_strict` with no MISRA claim | 4.2 | Q6, D5 | 4.4 | todo |
 | 4.5 | Add the `gnu*_linux` Tier 3 with `-fanalyzer` and GNU inventory | 4.2 | Q6, D5 | 4.5 | todo |
 | 4.6 | Add the `gnu11_kernel` profile | 4.5 | D6 | 4.6 | todo |
+| 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5 | none (Andrew 2026-12-05 reopened Q3) | todo |
+| 4.6b | Compile and check C++ slices with C++ drivers | 4.2, 4.6a | U3, U5, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
+| 4.6c | CBMC best effort for C++ and GNU, with honest skips | 4.6b | U6, U7 | none (Andrew 2026-12-05 reopened Q3) | todo |
+| 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
 | 4.7 | Verify generated sources at their declared tier (pinned bison/flex: ledger entry + measured image delta) | 3.1, 0.5, 0.9 | Q7, Q12, Q26 | 4.7 | todo |
 | 4.8 | Import `compile_commands.json` in `triage --compdb` | 3.1 | Q11 | 4.8 | todo |
-| 4.9 | Add adopted mode, with C++ TUs as passengers | 4.8 | Q8, Q3 | 4.9 (modified) | todo |
+| 4.9 | Add adopted mode, with C++ TUs as `cxx*_strict` slices (pre-C++17 TUs as passengers) | 4.8 | Q8, Q3, U3 | 4.9 (modified) | todo |
 | 4.10 | Add the per-rule, per-leak adopted ratchet | 4.9 | Q9 | 4.10 | todo |
 | 4.11 | Add `exec_oracle` | 4.9 | Q8 | 4.11 | todo |
 | 4.12 | Add `tartarus migrate` with the shrink-only `TierRatchet` | 3.8, 4.2 | D13 | 4.12 | todo |
 | 4.13 | Add `tartarus build` | 3.3 | Q11 | 4.13 | todo |
-| 4.14 | Add persona guides | 4.6, 4.9 | Q22 | 4.14 | todo |
+| 4.14 | Add persona guides | 4.6, 4.9, 4.6d | Q22 | 4.14 | todo |
 | 4.15 | Add the `tartarus gen` code-generator framework with `gen check` | 4.7 | Q7, Q39 (generator command recorded in the manifest; typed containers via generator, no function-like macros) | new in Rev 8 | todo |
 
 ## M5: Performance proof, scale and the preprocessor-free Tier 0 (13)

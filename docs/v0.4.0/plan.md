@@ -8,7 +8,7 @@
 >
 > **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **xr0 is ingested in v0.5.0**; v0.4.0 ends with a read-only xr0 readiness check.
 >
-> **Shape:** 15 milestones (M0–M14) and **279 atomic checkpoints**, each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
+> **Shape:** 15 milestones (M0–M14) and **286 atomic checkpoints** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a and the four C++ tier cards 4.6a–4.6d), each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
 
 ---
 
@@ -16,7 +16,7 @@
 
 Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 libraries. v0.4.0 has to be an **agentic C compiler** (the mission adopted in Q1: any C-family code in, verified to the strictest honest tier; pure Tartarus Tier 0 is the source of truth; compliance never costs capability). That needs five things v0.3.0 doesn't have:
 
-1. **A front door for all C.** Any dialect and project shape comes in as-is (adopted mode, compdb import, `build`, `cc`) and is verified to its tier, with C++ only as a consumer or a passenger (Q3).
+1. **A front door for all C.** Any dialect and project shape comes in as-is (adopted mode, compdb import, `build`, `cc`) and is verified to its tier, C++ included: `cxx17/20/23_strict` slices get every gate that can run on C++, with no MISRA claim (U3–U6, reopening Q3). Every C user is met where they are (C99–C23, GNU, kernel; U7–U8); Tier 0 is shown as the gold path, never forced.
 2. **An agent interface.** Diagnostics an agent can act on: fixes, fingerprints, budgets, SARIF, `tartarus mcp`, `tartarus agent install <harness>`, symbolized faults.
 3. **A Tier 0 standard library for everything Tartarus bans.** Typed static containers with automatic deterministic paging, strings, formatting, wire and bit primitives, options, `t_host`, `t_threads`, `t_os` adapters, `t_ctx`, call gates and call-plan FFI.
 4. **Domain lanes and proofs.** Embedded (Cortex-M0, ISR rules, fixed point), OS (RISC-V bare metal), HPC (SIMD `.S` kernels, NEON, `t_threads`, GPU map lane), WebAssembly, Windows execution (Wine), each proven by a reference build.
@@ -84,10 +84,10 @@ Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 librarie
 | :- | :- | -: | :- | :- |
 | [M0](checkpoints/M0.md) | Trust baseline, distribution and repo hygiene | 14 | 0.0 … 0.13 | Make the repo resumable from inside itself, give it CI, reproducible inputs, a measured image budget, a shrink-only foreign-dependency ledger and a two-command install path. |
 | [M1](checkpoints/M1.md) | Agent interface | 8 | 1.1 … 1.8 | Turn diagnostics into something an agent can act on: a v2 schema with fingerprints and fixes, budgets, SARIF, `fix`, `repro` and an MCP server. |
-| [M2](checkpoints/M2.md) | Fault localization and the MISRA compliance framework | 18 | 2.1 … 2.18 | Point every crash, assert and trap at a `file:line`, and build the framework MISRA C:2025 requires before any compliance claim: facts table, coverage, enforcement and re-categorization plans, the zero-deviation gate, `audit --gcs` and the compliant-mechanism catalogue. |
+| [M2](checkpoints/M2.md) | Fault localization and the MISRA compliance framework | 20 | 2.1 … 2.18 + 2.10a, 2.15a | Point every crash, assert and trap at a `file:line`, and build the framework MISRA C:2025 requires before any compliance claim: facts table, coverage, enforcement and re-categorization plans, the zero-deviation gate, `audit --gcs` and the compliant-mechanism catalogue. |
 | [M3](checkpoints/M3.md) | Compliance tiers, provenance and upgrade | 12 | 3.1 … 3.12 | Give every slice a declared compliance tier with gates, stamps and a contagion firewall, so non-portability is loud and cannot leak into Tier 0. |
-| [M4](checkpoints/M4.md) | The front door (any C in) | 15 | 4.1 … 4.15 | Let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. |
-| [M5](checkpoints/M5.md) | Performance proof, scale and the preprocessor-free Tier 0 | 12 | 5.1 … 5.12 | Build the deterministic performance gates (size, asm-call cliffs, bench against an oracle) on a compliant `.S` cycle counter and the gate-result cache. Then make Tier 0 preprocessor-free (Q43, Q44): hidden-site-ID `t_assert`, proven zero-penalty by those gates before any migration; no function-like macros; only `#include`, include guards and object-like constants remain. |
+| [M4](checkpoints/M4.md) | The front door (any C in) | 19 | 4.1 … 4.15 + 4.6a–d | Let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, the C++ tiers (`cxx17/20/23_strict`, every gate that can run on C++, `claim: none`; U3–U6), generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. |
+| [M5](checkpoints/M5.md) | Performance proof, scale and the preprocessor-free Tier 0 | 13 | 5.1 … 5.12 + 5.12a | Build the deterministic performance gates (size, asm-call cliffs, bench against an oracle) on a compliant `.S` cycle counter and the gate-result cache. Then make Tier 0 preprocessor-free (Q43, Q44): hidden-site-ID `t_assert`, proven zero-penalty by those gates before any migration; no function-like macros; only `#include`, include guards and object-like constants remain. |
 | [M6](checkpoints/M6.md) | Runtime primitives (zero penalty) | 12 | 6.1 … 6.12 | Provide the Tier 0 primitives that cost nothing at run time: wire and bit helpers, opaque `t_u64` with a per-lane backend, hot-path tools (entry non-overlap assert with an opt-in, non-Tier-0 `restrict` export, proof-removable `t_hot_assert`), numerics and fixed point. |
 | [M7](checkpoints/M7.md) | Static memory, OS adapters and the Tartarus standard library | 27 | 7.1 … 7.27 | Give Tier 0 a replacement for everything MISRA bans, with zero deviations: typed static-capacity containers with automatic deterministic paging, strings, formatting, the `t_os` adapter family, `t_host`, options, graphs, rings, lists, sort and PRNG. |
 | [M8](checkpoints/M8.md) | Native MISRA C:2025 engine | 44 | 8.1 … 8.44 | Close the C90 coverage gaps with Tartarus's own licence-clean checkers, one rule family per checkpoint with registry entry, explain text, negative fixture and fingerprint (Axiom 7). |
@@ -97,13 +97,13 @@ Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 librarie
 | [M12](checkpoints/M12.md) | Platforms, domains and Windows | 37 | 12.1 … 12.37 | Add every new lane (wasm32, ARM and RISC-V user mode, Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, HPC acceleration, the GPU map lane, MPI, call gates and call-plan FFI. |
 | [M13](checkpoints/M13.md) | Reference domains and self-audit | 24 | 13.1 … 13.24 | Prove the building blocks compose with one reference build per domain (HPC, embedded, OS, hosted workspace, GPU). |
 | [M14](checkpoints/M14.md) | Forks, xr0 readiness and release | 11 | 14.1 … 14.11 | Ship the two forks as standalone, evidence-backed upgrades, publish TartarusBench, prove xr0 readiness read-only, and finish the docs and two-command install. |
-| | **Total** | **279** | | |
+| | **Total** | **286** | | |
 
 Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; every checkpoint's dependencies and decisions are in `checkpoints/index.md`; the full card for each checkpoint is in `checkpoints/M<n>.md`. Every Rev 7 checkpoint is accounted for in `checkpoints/rev7-to-rev8.md`.
 
 ## 6. Why this order
 
-1. **M0–M2 before any new rule.** About 70 rules land in M8–M10. Born with fingerprints, fixes and fixtures, they cost less than if retrofitted, and CI must exist before 279 checkpoints try to stay green.
+1. **M0–M2 before any new rule.** About 70 rules land in M8–M10. Born with fingerprints, fixes and fixtures, they cost less than if retrofitted, and CI must exist before 286 checkpoints try to stay green.
 2. **M3 `upgrade` and M1 `fix` before the self-audit.** The self-audit is their acceptance test.
 3. **M4 (front door) before M7 (stdlib).** Adopted mode, `exec_oracle` and compdb import baseline jsmn and xr0 early, so the stdlib is shaped by real code.
 4. **M5 (performance gates) before M6 (primitives).** Primitives are accepted by `L4-asm-check` and `L4-bench` (Axiom 9).
@@ -116,7 +116,7 @@ Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; e
 
 | Risk | Mitigation |
 | :- | :- |
-| Scope: 279 checkpoints is large | Milestone tags make every stop releasable; M8–M10 rule checkpoints are independent and can be reordered |
+| Scope: 286 checkpoints is large | Milestone tags make every stop releasable; M8–M10 rule checkpoints are independent and can be reordered |
 | MISRA facts wrong | Facts only from the 2.5 table built from the licensed copy; CI pins the totals (223 / 173) |
 | MISRA licence breach | No text anywhere; subagents get numbers and paraphrase only; the optional text hook is local and git-ignored |
 | Zero-deviation claim challenged by an assessor | Each mechanism's compliance reasoning is recorded in the compliance-mechanism catalogue; loophole patterns (`MAP_FIXED` over static arrays, `-D` feature macros, self-declared reserved names, embedded libffi) are explicitly banned |
@@ -133,6 +133,7 @@ Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; e
 ## 8. Not in v0.4.0 (recorded so nothing is silently dropped)
 
 - **xr0 port** (v0.5.0); its parser is made compliant at ingestion (Q7). v0.4.0 only adopts xr0 read-only.
+- **xr0 for C++ and every C user, and xr0 alongside CBMC** (v0.5.0): see `docs/v0.5.0/vision.md`.
 - xr0 as an accepted prover for `t_hot_assert` removal (v0.5.0, non-axiomatic proofs only, Q13).
 - A verified C preprocessor `t_cpp` (v0.5.0/v0.6.0 candidate, Q24).
 - Replacing libclang in `tartarus-lint` with an xr0-derived front end (ledger target v0.6.0, Q26); weak-memory checking via CBMC tooling or litmus tests (later).
@@ -140,7 +141,7 @@ Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; e
 - GPU work-group memory, barriers, atomics, subgroups and doubles (later semantic tiers); Tartarus's own SPIR-V backend.
 - Concurrent (internally locked) paging containers; v0.4.0 uses `t_spinlock` for cross-thread sharing.
 - Distro packaging (apt, pacman, …): stretch goal after v0.4.0 (Q36).
-- LSP server; proprietary toolchains; hardware or cycle-accurate lanes; C++ verification tiers (Q3).
+- LSP server; proprietary toolchains; hardware or cycle-accurate lanes. (C++ verification tiers moved into v0.4.0 on 2026-12-05: U3–U6.)
 
 ## 9. Review history
 

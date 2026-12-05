@@ -1,0 +1,16 @@
+# Decisions: C++ tier and serving every C user (2026-12-05)
+
+Product axiom (Andrew, 2026-12-05): Tartarus meets C and C++ users where they are. C23, C99/C11/C17, GNU C, kernel C and C++ users who don't yet share the Tier 0 C89 view must still get real value. Tier 0 portable C89 stays the gold path: shown, never forced.
+
+This reopens locked Q3 (`questions_decisions.md`), which made C++ a consumer and passenger only, and removes "C++ verification tiers" from the plan's not-in-v0.4.0 list.
+
+| U# | Decision | Option | Notes |
+| :- | :- | :- | :- |
+| U3 | v0.4.0 adds a full C++ verification tier: C++ libraries and executables are Tartarus slices and get every gate that can run on C++. C-only gates skip with a reason. No MISRA claim (no MISRA C++ licence; same shape as `c23_strict`). | Full C++ tier in 0.4.0 (over "passenger gets QC" and "keep Q3") | Groundwork for extending xr0 to C++ in v0.5.0. |
+| U4 | Three strict tiers: `cxx17_strict`, `cxx20_strict`, `cxx23_strict` (mirrors c99/c11/c17/c23). | Recommended | Image: clang++ 20, g++ 14. |
+| U5 | A C++ slice's public header may be a full C++ `.hpp`/`.hh` API (classes, templates, namespaces). The C89 probe of `L0-polyglot-header` skips with a reason; its C++ probe compiles the header in the slice's own C++ standard. | Recommended | Same reasoning as U1 for C23. |
+| U6 | `L5-cbmc` on C++ is best effort with honest skips. It runs `cbmc --cpp11` on the slice's formal harnesses. A real assertion failure fails the gate; a frontend crash or unsupported construct is a skip with a reason naming the construct, never a silent pass. | Recommended | Probe 2026-12-05 in tartarus:dev, CBMC 6.6.0: classes, templates, `new`/`delete` and `nullptr` verify (a failing assertion was caught, a true one passed). Highest language flag is `--cpp11`. `std::vector` crashes the frontend (invariant violation). |
+| U7 | GNU tiers (`gnu99/11/17_linux`, `gnu11_kernel`) keep the MISRA C:2025 claim only while `L1-gnu-inventory` counts zero extension uses. With any use, the report says `claim: none (uses GNU extensions: <kinds>)` and every Tartarus gate still runs. | Recommended (over "never claim" and "waivers") | Tartarus forbids deviations, so extensions can't be deviated. |
+| U8 | Serving every C user (from the C-standards investigation, defaults that follow from the axiom): the C++ probe of `L0-polyglot-header` and `L1-c23-forward` are Tier 0/1 promises. Both skip, with reasons, for every tier ranked 2 or above. GNU tiers compile without `-pedantic-errors`. Teaching text (guide, triage checklist, rule hints) presents C89 as an offer and names each tier's expected constructs. | Default | Spelled out in CP 4.2, 4.5 and 14.8. |
+
+CBMC and GNU C (probe 2026-12-05, CBMC 6.6.0): statement expressions, `__typeof__`, `__attribute__((packed))`, `always_inline`, `__builtin_expect`, `__builtin_popcount`, `__auto_type` and empty `asm` verify correctly. **Range designators (`[0 ... 3] = 7`) are mis-modelled.** CBMC sizes the array wrongly and reports a false FAILURE, while gcc gives n=4 and `arr[3]` = 7. GNU-tier slices therefore need the same honest-skip rule for known-mis-modelled constructs (U6). Widening this is xr0 territory in v0.5.0 (`docs/v0.5.0/vision.md`).
