@@ -95,7 +95,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
 | 3.1 | Introduce manifest schema v2 | 0.1 | D5, Q39b (no feature-test macros in Tier 0 `defines`); `rulebook_rev` stays 3 until the 10.1 bump | 3.1 (modified) | done |
-| 3.2 | Define the tier × gate matrix | 3.1 | Q6 | 3.2 | todo |
+| 3.2 | Define the tier × gate matrix | 3.1 | Q6 | 3.2 | done |
 | 3.3 | Add the lane registry with toolchain provenance | 3.1 | D18 | 3.3 | todo |
 | 3.4 | Accept isolated `.S` files in Tier 0 slices | 3.1, 3.3, 2.17 | Q39, D10 | new in Rev 8 | todo |
 | 3.5 | Replace the runtime assert with `write` + trap in isolated `.S` | 2.2, 2.12, 2.14, 3.4 | Q39 | new in Rev 8 | todo |

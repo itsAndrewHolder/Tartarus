@@ -61,7 +61,7 @@ func printUsage(sub string) {
 	case "export":
 		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
 	case "explain":
-		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
 	case "audit":
@@ -1497,11 +1497,30 @@ func cmdExplain(args []string) int {
 	asJSON := fs.Bool("json", false, "Emit JSON output")
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
 	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
+	tiers := fs.Bool("tiers", false, "Print the tier x gate matrix: every gate as a row, every compliance name as a column")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if *tiers {
+		// CP 3.2: the tier x gate matrix, one table for the whole runbook.
+		matrix := gates.BuildTierMatrixReport()
+		if *asJSON {
+			b, err := json.MarshalIndent(matrix, "", "  ")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				return 1
+			}
+			fmt.Println(string(b))
+			return 0
+		}
+		if err := matrix.WriteText(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
 	}
 	if *misraMode {
 		return explainMisra(pos, *listAll, *asJSON, *misraTexts)

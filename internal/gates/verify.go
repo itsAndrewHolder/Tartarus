@@ -97,13 +97,25 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
 	rep.Diagnostics = append(rep.Diagnostics, l5Diags...)
 
+	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
+	// (the default) are untouched: nothing is skipped, no finding is softened.
+	compliance := m.EffectiveCompliance()
+	if compliance != contract.CompliancePortable {
+		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
+	}
+
 	for _, g := range rep.Gates {
 		if g.Status == diag.StatusFail {
 			rep.Status = diag.StatusFail
 			break
 		}
 	}
-	if len(rep.Diagnostics) > 0 {
+	if compliance == contract.CompliancePortable {
+		if len(rep.Diagnostics) > 0 {
+			rep.Status = diag.StatusFail
+		}
+	} else if hasErrorDiagnostic(rep.Diagnostics) {
+		// Advisory findings were downgraded to warnings; only errors fail.
 		rep.Status = diag.StatusFail
 	}
 
