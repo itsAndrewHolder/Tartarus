@@ -42,6 +42,8 @@ static void com1_init(void)
     outp(COM1_LCR, 0x03); /* 8N1 */
     outp(COM1_MCR, 0x03); /* DTR + RTS */
     g_com_ready = 1;
+    /* The divisor latch is closed again (8N1 written last). */
+    T_ASSERT((inp(COM1_LCR) & 0x80U) == 0U);
 }
 
 /* Write one byte to COM1 after a bounded wait for the transmit holding register. */
@@ -92,6 +94,9 @@ static void com1_put_u32(unsigned long v)
         v /= 10UL;
         ++idx;
     }
+    /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
+     * printer is off the assert path, so the check cannot re-enter it). */
+    T_ASSERT(v == 0UL);
     while (idx > 0) {
         --idx;
         com1_putc(buf[idx]);
@@ -147,17 +152,9 @@ t_u8 *t_canary_scratch(void)
     return g_canary_arena.scratch;
 }
 
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    com1_puts("TARTARUS_ASSERT_FAIL: ");
-    com1_puts(file != NULL ? file : "<unknown>");
-    com1_putc(':');
-    com1_put_u32(line);
-    com1_puts(": ");
-    com1_puts(expr != NULL ? expr : "<unknown>");
-    com1_putc('\n');
-    qemu_halt_code(0x13);
-}
+/* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
+ * arch/dos/t_rt_asm.asm writes it to COM1 (set up by main before any user
+ * code) and exits through QEMU with code 0x13, as before. */
 
 void t_secure_zero(void *ptr, size_t len)
 {

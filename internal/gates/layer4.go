@@ -54,7 +54,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
 	cInputs = append(cInputs, depSourcePaths(m)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
-	cInputs = append(cInputs, runtimeSourcePath())
+	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 
 	profiles := layer4Profiles()
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
@@ -129,7 +129,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}()
 	go func() {
 		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append([]string{}, cInputs...), asmX86...))
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64")), asmX86...))
 	}()
 	wg.Wait()
 
@@ -156,8 +156,9 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	args = append(args, cInputs...)
 
 	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
+	// CP 3.5: the runtime's own `.S` (t_rt_write, t_rt_trap) comes first.
 	var asmMs int64
-	for i, src := range p.AsmInputs {
+	for i, src := range append([]string{runtimeAsmPath("linux", "x86_64")}, p.AsmInputs...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()

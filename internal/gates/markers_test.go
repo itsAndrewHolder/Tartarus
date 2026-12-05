@@ -47,9 +47,7 @@ func TestAssertMarkerCRLF(t *testing.T) {
 func TestRuntimesKeepMarker(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, rel := range []string{
-		"include/tartarus_runtime.c",
-		"arch/dos/tartarus_dos_runtime.c",
-		"arch/leon3/leon3_runtime.c",
+		"include/tartarus_rt_assert.c", // CP 3.5: the printer the three runtimes share
 		"internal/export/export.go",
 		"internal/export/runtime_assets.go",
 	} {
@@ -60,6 +58,19 @@ func TestRuntimesKeepMarker(t *testing.T) {
 		if !strings.Contains(string(b), `"`+AssertMarkerPrefix+` `) {
 			t.Errorf("%s no longer prints %q", rel, AssertMarkerPrefix+" ")
 		}
+	}
+	// CP 3.5: one t_assert_fail for every lane, in the shared printer file;
+	// the hosted runtime keeps only its CBMC stub.
+	if b, _ := os.ReadFile(filepath.Join(root, "include/tartarus_rt_assert.c")); !strings.Contains(string(b), "\nvoid t_assert_fail(") {
+		t.Error("include/tartarus_rt_assert.c no longer defines t_assert_fail")
+	}
+	for _, rel := range []string{"arch/dos/tartarus_dos_runtime.c", "arch/leon3/leon3_runtime.c"} {
+		if b, _ := os.ReadFile(filepath.Join(root, rel)); strings.Contains(string(b), "\nvoid t_assert_fail(") {
+			t.Errorf("%s defines its own t_assert_fail; the lanes share include/tartarus_rt_assert.c", rel)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "include/tartarus_runtime.c")); !strings.Contains(string(b), "#ifdef __CPROVER__\nvoid t_assert_fail(") {
+		t.Error("include/tartarus_runtime.c: t_assert_fail must be the CBMC-only stub")
 	}
 	for _, rm := range []struct{ rel, marker string }{
 		{"arch/leon3/leon3_runtime.c", "T_LEON3_TRAP:"},

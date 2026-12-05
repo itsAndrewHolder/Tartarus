@@ -1,21 +1,24 @@
 /* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
-#include <stdio.h>
-#include <stdlib.h>
-
 #include "tartarus.h"
 #include "tartarus_sync.h"
+#include "tartarus_rt_asm.h"
 
 static t_u8 g_linux_scratch[64];
 
+/* CP 3.5 (Q39): t_assert_fail lives in include/tartarus_rt_assert.c, shared
+ * by every lane: the marker goes out through a raw write and the program ends
+ * on a trap instruction (arch/linux/t_rt_asm.<arch>.S). CBMC builds compile
+ * this file alone, where T_ASSERT is __CPROVER_assert; a direct call still
+ * fails the proof. */
+#ifdef __CPROVER__
 void t_assert_fail(const char *file, unsigned long line, const char *expr)
 {
-    const char *safe_file = (file != NULL) ? file : "<unknown>";
-    const char *safe_expr = (expr != NULL) ? expr : "<unknown>";
-    (void)fprintf(stderr, "TARTARUS_ASSERT_FAIL: %s:%lu: %s\n",
-                  safe_file, line, safe_expr);
-    (void)fflush(stderr);
-    abort();
+    (void)file;
+    (void)line;
+    (void)expr;
+    __CPROVER_assert(0, "t_assert_fail reached");
 }
+#endif
 
 void t_secure_zero(void *ptr, size_t len)
 {
@@ -40,9 +43,9 @@ void t_emit_u32(const char *tag, t_u32 val)
     (void)tag;
     (void)val;
 #else
-    const char *safe_tag = (tag != NULL) ? tag : "anon";
-    (void)printf("T_DIFF:%s=%lu\n", safe_tag, (unsigned long)val);
-    (void)fflush(stdout);
+    /* CP 3.5: one unbuffered line through t_rt_write, as printf + fflush. */
+    t_rt_print_line(1, "T_DIFF:", (tag != NULL) ? tag : "anon", "=",
+                    (unsigned long)val, NULL);
 #endif
 }
 
@@ -52,9 +55,16 @@ void t_emit_i32(const char *tag, t_i32 val)
     (void)tag;
     (void)val;
 #else
-    const char *safe_tag = (tag != NULL) ? tag : "anon";
-    (void)printf("T_DIFF:%s=%ld\n", safe_tag, (long)val);
-    (void)fflush(stdout);
+    const char *sep = "=";
+    unsigned long magnitude = (unsigned long)val;
+    if (val < 0) {
+        /* -(val + 1) cannot overflow, even for the most negative value. */
+        t_i32 below = -(val + 1);
+        sep = "=-";
+        magnitude = (unsigned long)below + 1UL;
+    }
+    T_ASSERT((val >= 0) || (magnitude != 0UL));
+    t_rt_print_line(1, "T_DIFF:", (tag != NULL) ? tag : "anon", sep, magnitude, NULL);
 #endif
 }
 

@@ -242,6 +242,29 @@ func runtimeSourcePath() string {
 	return filepath.Join(includeDir(), "tartarus_runtime.c")
 }
 
+// runtimeAssertSourcePath is the guest assert printer every runtime shares
+// (CP 3.5, Q39).
+func runtimeAssertSourcePath() string {
+	return filepath.Join(includeDir(), "tartarus_rt_assert.c")
+}
+
+// runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
+// and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
+// variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
+func runtimeAsmPath(lane, arch string) string {
+	if lane == "dos" {
+		return filepath.Join(archDir(), "dos", "t_rt_asm.asm")
+	}
+	return filepath.Join(archDir(), lane, "t_rt_asm."+arch+".S")
+}
+
+// hostedRuntimeInputs are the hosted runtime's sources for one Linux arch:
+// they replace runtimeSourcePath() in every build that links and runs a
+// binary (CP 3.5). CBMC keeps runtimeSourcePath() alone.
+func hostedRuntimeInputs(arch string) []string {
+	return []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+}
+
 func isCppPath(p string) bool {
 	return strings.HasSuffix(p, ".cpp") || strings.HasSuffix(p, ".cc") || strings.HasSuffix(p, ".cxx")
 }
@@ -303,7 +326,8 @@ func compileAndLinkDialect(
 		args = append(args, cForeign...)
 		args = append(args, c89Tests...)
 		args = append(args, extraC89...)
-		args = append(args, runtimeSourcePath(), "-o", outBin)
+		args = append(args, hostedRuntimeInputs("x86_64")...)
+		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
 
@@ -312,10 +336,10 @@ func compileAndLinkDialect(
 	var objs []string
 	var totalDur time.Duration
 
-	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+1)
+	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+3)
 	cRuntimeAndTests = append(cRuntimeAndTests, c89Tests...)
 	cRuntimeAndTests = append(cRuntimeAndTests, extraC89...)
-	cRuntimeAndTests = append(cRuntimeAndTests, runtimeSourcePath())
+	cRuntimeAndTests = append(cRuntimeAndTests, hostedRuntimeInputs("x86_64")...)
 	for i, cf := range cRuntimeAndTests {
 		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
 		cArgs := []string{"-std=c89", "-pedantic-errors"}

@@ -344,6 +344,10 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 3.5: the shared assert printer, compiled like the runtime.
+	if err := compileOne(runtimeAssertSourcePath(), "rtassert.obj", nil, rtFlags); err != nil {
+		return err
+	}
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
 	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
 		return err
@@ -353,9 +357,16 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if use32 {
 		asmFlags = []string{"-zq", "-we", "-bt=dos"}
 	}
-	for i, src := range sliceAsmPaths(sliceDir, m, "dos") {
+	// CP 3.5: the runtime's t_rt_write/t_rt_trap come first; the 32-bit lane
+	// selects the flat-model half with -dT_RT_FLAT.
+	asmSrcs := append([]string{runtimeAsmPath("dos", "")}, sliceAsmPaths(sliceDir, m, "dos")...)
+	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
-		args := append(append([]string{}, asmFlags...), "-fo="+objPath, src)
+		args := append([]string{}, asmFlags...)
+		if use32 && i == 0 {
+			args = append(args, "-dT_RT_FLAT")
+		}
+		args = append(args, "-fo="+objPath, src)
 		res := runCmd(ctx, CompileTimeout, nil, tmpDir, "wasm", args...)
 		totalMs += res.Duration.Milliseconds()
 		if res.ExitCode != 0 {

@@ -35,6 +35,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /src
 COPY include/ ./include/
+# CP 3.5: the hosted runtime links its isolated assembly (t_rt_write, t_rt_trap).
+COPY arch/linux/ ./arch/linux/
 COPY core/t_cscan/ ./core/t_cscan/
 COPY core/t_json/ ./core/t_json/
 COPY core/t_pcheck/ ./core/t_pcheck/
@@ -66,6 +68,8 @@ RUN cmake -G Ninja -B build \
        /src/core/t_lock/t_lock.c \
        /src/core/t_rtmath/t_rtmath.c \
        /src/include/tartarus_runtime.c \
+       /src/include/tartarus_rt_assert.c \
+       /src/arch/linux/t_rt_asm.x86_64.S \
        -o /out/tartarus-core \
     && printf '#!/bin/sh\nif [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n  exec /usr/local/bin/tartarus-core --help\nfi\nexec /usr/local/bin/tartarus-core cscan "$@"\n' > /out/tartarus-cscan \
     && chmod +x /out/tartarus-cscan

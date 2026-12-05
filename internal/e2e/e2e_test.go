@@ -1738,13 +1738,19 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected failure:\n%s", raw)
 	}
+	// CP 3.5: the marker now goes out through t_rt_write and the program ends
+	// on t_rt_trap on every lane; native, musl, ASan and SPARC-user (rule "")
+	// are matched by gate.
 	for _, want := range []struct{ gate, rule string }{
 		{"L2-dos", "T-L2-DOS-ASSERT"},
 		{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
+		{"L4-gcc-O2", ""},
+		{"L4-musl", ""},
+		{"L4-asan-ubsan", ""},
 	} {
 		found := false
 		for _, d := range rep.Diagnostics {
-			if d.Gate != want.gate || d.RuleID != want.rule {
+			if d.Gate != want.gate || (want.rule != "" && d.RuleID != want.rule) {
 				continue
 			}
 			found = true
@@ -1755,6 +1761,89 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		if !found {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
 		}
+	}
+
+	// L3-sparc-user runs only for hosted slices: the same fixture, made
+	// hosted, must locate the assert there too.
+	hosted := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), hosted)
+	mp := filepath.Join(hosted, "tartarus.json")
+	mb, err := os.ReadFile(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mp, []byte(strings.Replace(string(mb), `"env": "freestanding"`, `"env": "hosted"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hm, err := contract.LoadManifest(hosted)
+	if err != nil {
+		t.Fatalf("load hosted manifest: %v", err)
+	}
+	lf, err := contract.ComputeLock(hosted, hm)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(hosted, lf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", "L3-sparc-user", "--image", image, "--json")
+	located := false
+	for _, d := range hrep.Diagnostics {
+		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+			located = true
+		}
+	}
+	if !located {
+		t.Errorf("L3-sparc-user did not locate gassert.c:5:\n%s", hraw)
+	}
+
+	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
+	// 66000-byte table (after line 5) takes the DOS/32A fallback, which links
+	// the T_RT_FLAT half of arch/dos/t_rt_asm.asm.
+	big := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), big)
+	appendFile := func(name, text string) {
+		f, err := os.OpenFile(filepath.Join(big, name), os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendFile("gassert.c", "struct gassert_big_s {\n    t_u8 a[32000];\n    t_u8 b[32000];\n    t_u8 c[2000];\n};\n"+
+		"static const struct gassert_big_s g_gassert_big = { {0}, {0}, {0} };\n"+
+		"t_u8 gassert_big(t_u32 i)\n{\n    return g_gassert_big.b[i % 32000UL];\n}\n")
+	hb, err := os.ReadFile(filepath.Join(big, "gassert.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(big, "gassert.h"), []byte(strings.Replace(string(hb),
+		"t_u32 gassert_check(t_u32 v);", "t_u32 gassert_check(t_u32 v);\nt_u8 gassert_big(t_u32 i);", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bm, err := contract.LoadManifest(big)
+	if err != nil {
+		t.Fatalf("load big manifest: %v", err)
+	}
+	blf, err := contract.ComputeLock(big, bm)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(big, blf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	_, brep, braw := runTartarusJSON(t, bin, "check", big, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	located = false
+	for _, d := range brep.Diagnostics {
+		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS-ASSERT" && d.File == "gassert.c" && d.Line == 5 &&
+			strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+			located = true
+		}
+	}
+	if !located || !strings.Contains(braw, "32-bit extended fallback assertion failed") {
+		t.Errorf("L2-dos 32-bit fallback did not locate gassert.c:5:\n%s", braw)
 	}
 }
 

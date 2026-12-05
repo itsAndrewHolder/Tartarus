@@ -118,10 +118,27 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
+	// CP 3.5: the runtime's isolated assembly (t_rt_write, t_rt_trap) is
+	// assembled like crt0.S; the shared assert printer is plain C.
+	rtAsm := runtimeAsmPath("leon3", "sparc")
+	rtAsmObj := filepath.Join(tmpDir, "t_rt_asm.o")
+	rtAsmRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-fno-pie", "-c", rtAsm, "-o", rtAsmObj)
+	if rtAsmRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: rtAsmRes.Duration.Milliseconds(), Summary: "t_rt_asm.sparc.S assembly failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
+				Severity: "error", File: filepath.Base(rtAsm), Message: strings.TrimSpace(rtAsmRes.Stderr),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
 	args = append(args,
 		"-T", ldScript,
 		crt0Obj,
+		rtAsmObj,
 		rtC,
+		runtimeAssertSourcePath(),
 	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
@@ -272,7 +289,8 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		return *asmFail, asmTr
 	}
 	args = append(args, asmObjs...)
-	args = append(args, runtimeSourcePath(), "-o", binPath)
+	args = append(args, hostedRuntimeInputs("sparc")...)
+	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {

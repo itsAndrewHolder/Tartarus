@@ -6,9 +6,14 @@
 # Fails on any finding not recorded in docs/misra/own-findings.json, and on a
 # recorded tool entry that no longer matches a finding (shrink-only upkeep).
 #
+# CP 3.5: also runs the T-L1-ASM-* isolation checks over every assembly file
+# under arch/ (go test -run TestRuntimeAsmIsolation; arch/leon3/crt0.S, the
+# startup file and trap table, is the one named exception).
+#
 # Usage: scripts/lint-runtimes.sh [--dir DIR] [--image IMAGE]
-#   default files: include/tartarus_runtime.c arch/dos/tartarus_dos_runtime.c
-#                  arch/leon3/leon3_runtime.c
+#   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c
+#                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
+#                  arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
 # file, line, guideline (MISRA C:2025, or the tartarus-lint rule ID) and tool.
@@ -24,7 +29,7 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	--dir) dir=${2:?--dir needs a value}; shift 2 ;;
 	--image) image=${2:?--image needs a value}; shift 2 ;;
-	-h | --help) sed -n '2,11p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,20p' "$0"; exit 0 ;;
 	*) printf 'lint-runtimes: unknown argument %s\n' "$1" >&2; exit 2 ;;
 	esac
 done
@@ -34,7 +39,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c"
+	files="include/tartarus_runtime.c include/tartarus_rt_assert.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 
@@ -145,5 +150,13 @@ PY
 if [ "$status" -ne 0 ]; then
 	printf 'lint-runtimes: FAIL: findings and %s disagree\n' "$allow" >&2
 	exit 1
+fi
+if [ -z "$dir" ]; then
+	if ! go test ./internal/gates -run '^TestRuntimeAsmIsolation$' -count=1 >"$tmp/asm" 2>&1; then
+		cat "$tmp/asm" >&2
+		printf 'lint-runtimes: FAIL: arch/ assembly breaks the T-L1-ASM-* isolation rules\n' >&2
+		exit 1
+	fi
+	printf 'lint-runtimes: arch/ assembly passes the T-L1-ASM-* isolation checks\n'
 fi
 printf 'lint-runtimes: PASS (all findings recorded, no stale entries)\n'

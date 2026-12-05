@@ -135,7 +135,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		defer os.RemoveAll(tmp)
 		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
-		inputs = append(inputs, runtimeSourcePath())
+		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m), inputs, *prof)
 	}
 }

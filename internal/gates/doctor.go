@@ -388,7 +388,7 @@ int main(void) {
 
 	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
 		"-m32", "-mcpu=v8", "-std=c89", "-O2", "-I"+includeDir(),
-		cPath, runtimeSourcePath(), "-o", binPath)
+		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
