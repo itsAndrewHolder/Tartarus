@@ -87,7 +87,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 2.15 | Build the C90 undefined-behaviour ledger | 2.7 | — | 2.11 (renumbered) | done |
 | 2.15a | Add the `L1-c23-forward` gate | 2.15 | Andrew 2026-12-04: Tier 0 must stay forward-compatible with C23 | none (found by the 2026-12-04 Tier 0 audit) | done |
 | 2.16 | Record compiler-enforced guidelines with fixtures | 2.7 | — | 2.12 (renumbered) | done |
-| 2.17 | Add locked per-slice review attestations | 2.13 | Q39 | 2.13 (split, part 1/6) | todo |
+| 2.17 | Add locked per-slice review attestations | 2.13 | Q39 | 2.13 (split, part 1/6) | done |
 | 2.18 | Give every C90 directive an owner and an evidence kind | 2.10, 2.14, 2.16, 2.17 | Q39, D10 | 2.13 (split, part 2/6) | todo |
 
 ## M3: Compliance tiers, provenance and upgrade (12)

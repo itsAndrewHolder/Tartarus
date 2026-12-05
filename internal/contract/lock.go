@@ -32,7 +32,10 @@ type Lockfile struct {
 	OracleSourceHashes map[string]string `json:"oracle_source_hashes,omitempty"`
 	OracleDiffLines    []string          `json:"oracle_diff_lines,omitempty"`
 	DepLocks           map[string]string `json:"dep_locks,omitempty"`
-	LockDigest         string            `json:"lock_digest"`
+	// AttestationHash pins .tartarus-review.json (CP 2.17). Omitted for slices
+	// without an attestation, so pre-2.17 locks keep their JSON and digest.
+	AttestationHash string `json:"attestation_hash,omitempty"`
+	LockDigest      string `json:"lock_digest"`
 }
 
 // Amendment records an explicit logged Layer 0 contract update.
@@ -225,6 +228,14 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		normDiff = append([]string{}, oracleDiffLines...)
 	}
 
+	// CP 2.17: pin the review attestation bytes when the slice has one. The
+	// hash is stored beside the digest, never inside it, so a lock taken with
+	// no attestation keeps the exact digest older locks already have.
+	attestHash, err := ReviewFileHash(sliceDir)
+	if err != nil {
+		return nil, fmt.Errorf("hash %s: %w", ReviewFile, err)
+	}
+
 	return &Lockfile{
 		SchemaVersion:      1,
 		TartarusVersion:    m.TartarusVersion,
@@ -239,6 +250,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		OracleSourceHashes: oracleSourceHashes,
 		OracleDiffLines:    normDiff,
 		DepLocks:           depLocks,
+		AttestationHash:    attestHash,
 		LockDigest:         hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
@@ -323,6 +335,18 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 				RuleID:  "T-L0-DEP-DRIFT",
 				Err:     fmt.Errorf("dependency %q lock digest changed since parent contract lock", dn),
 			}
+		}
+	}
+	// CP 2.17: the review attestation is locked like any other contract file.
+	// Both sides are "" for a slice without one, so older locks verify unchanged.
+	curAttest, err := ReviewFileHash(sliceDir)
+	if err != nil {
+		return fmt.Errorf("hash %s: %w", ReviewFile, err)
+	}
+	if lf.AttestationHash != curAttest {
+		return &ReviewDriftError{
+			RuleID: ReviewDriftRuleID,
+			Err:    fmt.Errorf("locked review attestation %s changed after contract lock: run 'tartarus amend <dir> --reason \"...\"' to re-pin it", ReviewFile),
 		}
 	}
 	if lf.LockDigest != cur.LockDigest {

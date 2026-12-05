@@ -66,6 +66,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus guide [--json]")
 	case "audit":
 		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
+	case "review":
+		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -82,6 +84,7 @@ Commands:
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
   audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
+  review      Record a review attestation for a non-mechanical directive
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -842,14 +845,7 @@ func cmdCheck(args []string) int {
 			Gates: []diag.GateResult{{
 				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
 			}},
-			Diagnostics: []diag.Diagnostic{{
-				Gate:     "L0-contract-lock",
-				Tool:     "tartarus",
-				RuleID:   "T-L0-CONTRACT-DRIFT",
-				Severity: "error",
-				Message:  err.Error(),
-				Hint:     "Restore locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract update is necessary.",
-			}},
+			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
 		}, *asJSON)
 	}
 
@@ -1295,10 +1291,7 @@ func cmdRatchet(args []string) int {
 		if err := contract.VerifyLock(dir, m); err != nil {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
-				Diagnostics: []diag.Diagnostic{{
-					Gate: "L0-contract-lock", Tool: "tartarus", RuleID: "T-L0-CONTRACT-DRIFT",
-					Severity: "error", Message: err.Error(),
-				}},
+				Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
 			}, *asJSON)
 		}
 		if contract.RatchetExists(dir) {
@@ -1682,6 +1675,8 @@ func runCLI(args []string) int {
 		return cmdMisraFindings(args[1:])
 	case "audit":
 		return cmdAudit(args[1:])
+	case "review":
+		return cmdReview(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -2140,6 +2135,20 @@ func cmdAudit(args []string) int {
 		}
 		in.Report, in.ReportFrom = &rep, from
 	}
+	if m != nil {
+		// The review is read from the slice itself: the fast verify may run
+		// on a locked copy, but the attestation always belongs to dir.
+		rev, rerr := contract.LoadReview(dir)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		in.Review = rev
+		if in.ReviewStale, rerr = rev.Stale(dir, m); rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+	}
 	g := audit.Build(in)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -2209,4 +2218,117 @@ func copySliceFiles(src, dst string) error {
 		}
 		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
 	})
+}
+
+// verifyLockDiagnostic renders a contract.VerifyLock failure (CP 2.17): a
+// review attestation that no longer matches the hash pinned by the lock is its
+// own rule, T-L0-REVIEW-DRIFT, because the remedy is re-recording the review
+// (and re-locking), not amending the contract.
+func verifyLockDiagnostic(err error) diag.Diagnostic {
+	one := diag.Diagnostic{
+		Gate:     "L0-contract-lock",
+		Tool:     "tartarus",
+		RuleID:   "T-L0-CONTRACT-DRIFT",
+		Severity: "error",
+		Message:  err.Error(),
+		Hint:     "Restore locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract update is necessary.",
+	}
+	var rde *contract.ReviewDriftError
+	if errors.As(err, &rde) {
+		one.RuleID = rde.RuleID
+		if one.RuleID == "" {
+			one.RuleID = contract.ReviewDriftRuleID
+		}
+		one.Hint = "Restore the locked review attestation, or re-record the evidence with 'tartarus review <dir> --directive <id> --evidence \"...\"' and re-lock the contract."
+	}
+	return one
+}
+
+// reviewResult is the --json payload of 'tartarus review' (CP 2.17).
+type reviewResult struct {
+	File      string           `json:"file"`
+	Directive string           `json:"directive"`
+	Stale     []string         `json:"stale,omitempty"`
+	Review    *contract.Review `json:"review"`
+}
+
+// cmdReview (CP 2.17 / Q39) records review evidence for one of the six
+// directives no gate decides mechanically (Dir 3.1, 4.1, 4.2, 4.4, 4.11, 4.13).
+// It writes only .tartarus-review.json: sources, the manifest and the contract
+// lock are never edited here, so the attestation reaches the lock on the next
+// contract lock (editing it afterwards fails as T-L0-REVIEW-DRIFT).
+func cmdReview(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"directive": true, "evidence": true, "reviewer": true,
+	})
+	fs := flag.NewFlagSet("review", flag.ContinueOnError)
+	directive := fs.String("directive", "", "Directive id to attest (one of "+strings.Join(contract.ReviewDirectives, ", ")+")")
+	evidence := fs.String("evidence", "", "Recorded evidence text for the directive")
+	reviewer := fs.String("reviewer", "", "Reviewer name or handle")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || strings.TrimSpace(*directive) == "" || strings.TrimSpace(*evidence) == "" {
+		fmt.Fprintln(os.Stderr, "usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
+		return 2
+	}
+	dir := pos[0]
+	if !contract.IsReviewDirective(*directive) {
+		fmt.Fprintf(os.Stderr, "review: unknown directive %q (allowed: %s)\n",
+			strings.TrimSpace(*directive), strings.Join(contract.ReviewDirectives, ", "))
+		return 2
+	}
+	canon := strings.TrimSpace(*directive)
+	if len(canon) > 4 && strings.EqualFold(canon[:4], "Dir ") {
+		canon = strings.TrimSpace(canon[4:])
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	who := strings.TrimSpace(*reviewer)
+	if who == "" {
+		who = os.Getenv("USER")
+	}
+	if who == "" {
+		who = "unknown"
+	}
+	if err := contract.WriteReview(dir, m, canon, *evidence, who, time.Now()); err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	rev, err := contract.LoadReview(dir)
+	if err != nil || rev == nil {
+		if err == nil {
+			err = fmt.Errorf("%s was not written", contract.ReviewFile)
+		}
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	stale, err := rev.Stale(dir, m)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(reviewResult{
+			File: contract.ReviewFile, Directive: canon, Stale: stale, Review: rev,
+		}); err != nil {
+			return 2
+		}
+		return 0
+	}
+	entry := rev.Directives[canon]
+	fmt.Printf("recorded Dir %s review in %s (reviewer %s, %s)\n", canon, contract.ReviewFile, entry.Reviewer, entry.Date)
+	if len(stale) > 0 {
+		fmt.Printf("warning: stale review evidence for Dir %s; re-record it and re-lock the contract\n", strings.Join(stale, ", "))
+	}
+	return 0
 }

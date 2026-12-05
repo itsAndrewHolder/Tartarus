@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 )
@@ -26,6 +27,10 @@ var Statuses = []string{StatusCompliant, StatusDisapplied, StatusFinding, Status
 
 // directiveOwner is the checkpoint that gives directives their evidence.
 const directiveOwner = "2.18"
+
+// reviewStaleRuleID marks GCS evidence for a directive whose recorded review
+// attestation no longer matches the slice content (CP 2.17).
+const reviewStaleRuleID = "T-REVIEW-STALE"
 
 // Row is one C90 guideline in the Guideline Compliance Summary. It carries
 // identifiers and categories only, never MISRA text.
@@ -67,6 +72,12 @@ type Inputs struct {
 	Report     *diag.Report
 	Deviation  string
 	UB         *misra.UBLedger // optional: links the UB ledger (CP 2.15)
+
+	// Review is the slice's .tartarus-review.json (nil when the slice has no
+	// attestation) and ReviewStale lists the directive ids whose recorded
+	// Covers no longer match the slice content (CP 2.17).
+	Review      *contract.Review
+	ReviewStale []string
 }
 
 // Build classifies every coverage row (one per C90 guideline).
@@ -104,6 +115,10 @@ func Build(in Inputs) GCS {
 			g.Suppressions++
 		}
 	}
+	stale := map[string]bool{}
+	for _, id := range in.ReviewStale {
+		stale[id] = true
+	}
 	own := map[string][]misra.OwnFinding{}
 	for _, f := range in.Own {
 		own[f.Guideline] = append(own[f.Guideline], f)
@@ -116,10 +131,39 @@ func Build(in Inputs) GCS {
 		res := in.Tier0[cr.ID]
 		r.OriginalCategory, r.Tier0Category = res.Original, res.Tier0
 		r.Status, r.Evidence, r.OwnerCheckpoint = classify(cr, r.Kind, res, diags, gates, own[cr.ID])
+		if id, ok := strings.CutPrefix(cr.ID, "Dir "); ok && in.Review != nil && contract.IsReviewDirective(id) && r.Status != StatusDisapplied {
+			reviewRow(&r, id, in.Review, stale[id])
+		}
 		g.Summary[r.Status]++
 		g.Rows = append(g.Rows, r)
 	}
 	return g
+}
+
+// reviewRow applies a slice's review attestation to one of the six
+// non-mechanical directives (CP 2.17): fresh means compliant with evidence
+// kind review; stale or absent means evidence-missing, never a silent pass.
+func reviewRow(r *Row, id string, rev *contract.Review, isStale bool) {
+	r.EvidenceKind = []string{misra.EvidenceReview}
+	e, ok := rev.Directives[id]
+	switch {
+	case ok && isStale:
+		r.Status = StatusEvidenceMissing
+		r.Evidence = []string{reviewStaleRuleID + ": the attestation's covers hashes no longer match the slice; re-run tartarus review"}
+		if r.OwnerCheckpoint == "" {
+			r.OwnerCheckpoint = directiveOwner
+		}
+	case ok:
+		r.Status = StatusCompliant
+		r.Evidence = []string{fmt.Sprintf("review: %s (reviewer %s, %s)", e.Evidence, e.Reviewer, e.Date)}
+		r.OwnerCheckpoint = ""
+	default:
+		r.Status = StatusEvidenceMissing
+		r.Evidence = []string{"no review attestation for Dir " + id + ": run tartarus review <dir> --directive " + id}
+		if r.OwnerCheckpoint == "" {
+			r.OwnerCheckpoint = directiveOwner
+		}
+	}
 }
 
 func classify(cr misra.CoverageRow, kind string, res misra.Resolved, diags []diag.Diagnostic,
