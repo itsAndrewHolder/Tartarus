@@ -359,11 +359,15 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	totalMs += lres.Duration.Milliseconds()
 	if lres.ExitCode != 0 {
 		combined := strings.TrimSpace(lres.Stdout + "\n" + lres.Stderr)
+		rule := "T-L2-DOS-LINK"
+		if !use32 && len(dosUndefinedNon64(combined)) > 0 {
+			rule = "T-L2-DOS16-LINK"
+		}
 		return &dosCompileErr{
 			DurationMs: totalMs,
 			Message:    combined,
 			Diag: diag.Diagnostic{
-				Gate: "L2-dos", Tool: "wlink", RuleID: "T-L2-DOS-LINK",
+				Gate: "L2-dos", Tool: "wlink", RuleID: rule,
 				Severity: "error", Message: combined,
 			},
 		}
@@ -371,7 +375,49 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	return nil
 }
 
+// dosUndefRe matches a wlink undefined-reference error and its symbol.
+var dosUndefRe = regexp.MustCompile(`(?i)E2028:\s*(\S+) is an undefined reference`)
+
+// watcom64HelperPrefixes are Open Watcom's 16-bit 64-bit integer runtime
+// helpers: arithmetic/shift/compare (__I8*, __U8*) and the conversions from
+// float, double and long double (__FSI8, __FSU8, __FDI8, __FDU8, __LDI8),
+// read from the image's clibl.lib and math libraries (CP 2.10a).
+var watcom64HelperPrefixes = []string{"__I8", "__U8", "__FSI8", "__FSU8", "__FDI8", "__FDU8", "__LDI8"}
+
+func isWatcom64Helper(upper string) bool {
+	for _, p := range watcom64HelperPrefixes {
+		if strings.HasPrefix(upper, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// dosUndefinedNon64 returns the undefined symbols in a wlink log that are not
+// Watcom's 64-bit integer helpers (see watcom64HelperPrefixes).
+func dosUndefinedNon64(msg string) []string {
+	var out []string
+	for _, m := range dosUndefRe.FindAllStringSubmatch(msg, -1) {
+		up := strings.ToUpper(strings.Trim(m[1], "\"'`"))
+		if !isWatcom64Helper(up) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// is16BitOverflowOr64BitErr decides the 16->32-bit fallback. The stored
+// Layer 2 rule (grill-me 2026-12-04, CP 2.10a): fall back only on size or
+// segment overflow, or on undefined references to Watcom's 64-bit integer
+// helpers. Any other undefined reference is a real failure and never falls
+// back (it used to, which hid the missing 16-bit math library).
 func is16BitOverflowOr64BitErr(msg string) bool {
+	if len(dosUndefinedNon64(msg)) > 0 {
+		return false
+	}
+	if dosUndefRe.MatchString(msg) {
+		return true // only __I8*/__U8* helpers are missing: 64-bit integer use
+	}
 	lower := strings.ToLower(msg)
 	needles := []string{
 		"exceeds 64k",
@@ -381,7 +427,6 @@ func is16BitOverflowOr64BitErr(msg string) bool {
 		"segment",
 		"64-bit",
 		"e1098",
-		"e2028",
 		"e3033",
 		"e1054",
 		"offset exceeds",

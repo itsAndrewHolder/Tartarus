@@ -19,16 +19,16 @@ External identifiers: 31 significant characters, case-sensitive (checked by prob
 | Right shift of a negative signed value | `shift_right_signed` | arithmetic (sign-extending) | 6.3.7 |
 | Integer division with a negative operand | `div_rounding` | toward zero (-7 / 2 = -3, -7 % 2 = -1) | 6.3.5 |
 | Alignment of long | `long_align` | 2 bytes | — |
-| Size of double | `double_size` | n/a (no floating-point support in this lane) | — |
-| Alignment of double | `double_align` | n/a (no floating-point support in this lane) | — |
-| Size of long double | `long_double_size` | n/a (no floating-point support in this lane) | — |
-| Alignment of long double | `long_double_align` | n/a (no floating-point support in this lane) | — |
+| Size of double | `double_size` | 8 bytes | — |
+| Alignment of double | `double_align` | 2 bytes | — |
+| Size of long double | `long_double_size` | 8 bytes | — |
+| Alignment of long double | `long_double_align` | 2 bytes | — |
 | Alignment of an object pointer | `pointer_align` | 2 bytes | — |
 | Largest alignment of the scalar types above that the lane has | `max_align` | 2 bytes | — |
 | Byte order of multi-byte integers | `byte_order` | little-endian | — |
-| Programs using float or double link and run | `float_available` | no: the link reports Warning! W1008: cannot open math87l.lib : No such file or directory | — |
-| float has the IEEE 754 binary32 layout | `float_ieee754_binary32` | n/a (no floating-point support in this lane) | 5.2.4.2.2 |
-| double has the IEEE 754 binary64 layout | `double_ieee754_binary64` | n/a (no floating-point support in this lane) | 5.2.4.2.2 |
+| Programs using float or double link and run | `float_available` | yes | — |
+| float has the IEEE 754 binary32 layout | `float_ieee754_binary32` | yes | 5.2.4.2.2 |
+| double has the IEEE 754 binary64 layout | `double_ieee754_binary64` | yes | 5.2.4.2.2 |
 | External identifiers that differ only at character 31 stay distinct | `ext_name_significance` | yes: at least 31 significant characters, case-sensitive: yes | 6.1.2 |
 
 Clause numbers refer to ISO/IEC 9899:1990 and are given only where Tartarus is certain of them.

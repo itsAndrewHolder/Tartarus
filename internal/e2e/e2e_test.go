@@ -325,6 +325,7 @@ var negativeFixtures = []struct {
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
+	{"71_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -1873,4 +1874,71 @@ func TestImplProfileE2E(t *testing.T) {
 	if v := byLane["l2-dos16"]; v == nil || v.IntWidth != 16 {
 		t.Error("l2-dos16 must probe a 16-bit int (no silent 32-bit fallback)")
 	}
+	// CP 2.10a: the image ships Watcom's 16-bit math libraries.
+	for lane, v := range byLane {
+		if !v.FloatAvailable || !v.FloatBinary32 || !v.DoubleBinary64 {
+			t.Errorf("%s: float/double must be available with IEEE layouts", lane)
+		}
+	}
+}
+
+// TestDOS16FloatFixture (CP 2.10a): a slice using double arithmetic passes
+// L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
+func TestDOS16FloatFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "dos16_float"), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("expected dos16_float to pass L2-dos, got code=%d:\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L2-dos" {
+			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode" {
+				t.Fatalf("want L2-dos pass in 16-bit real mode, got status=%s summary=%q:\n%s", g.Status, g.Summary, raw)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L2-dos gate in report:\n%s", raw)
+}
+
+// TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit
+// lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
+func TestDOS16LinkFailFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "71_dos16_undef_extern")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected 71_dos16_undef_extern to fail L2-dos, got code=%d:\n%s", code, raw)
+	}
+	found := false
+	for _, d := range rep.Diagnostics {
+		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS16-LINK" && strings.Contains(d.Message, "t_missing_symbol") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no L2-dos T-L2-DOS16-LINK diagnostic naming t_missing_symbol:\n%s", raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L2-dos" {
+			if !strings.Contains(g.Summary, "16-bit") || strings.Contains(g.Summary, "32-bit") {
+				t.Fatalf("expected a 16-bit link failure, got summary=%q:\n%s", g.Summary, raw)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L2-dos gate in report:\n%s", raw)
 }

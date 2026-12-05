@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "dos16_float",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Fixture dos16_float: double arithmetic must pass L2-dos in 16-bit mode, no 32-bit fallback (CP 2.10a)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "dos16f.h",
+  "sources": [
+    "dos16f.c"
+  ],
+  "tests": [
+    "test_dos16f.c"
+  ],
+  "unverified_boundary": "Inputs stay within +/- 30000 so the double result narrows safely",
+  "max_retries": 10,
+  "max_amendments": 3
+}

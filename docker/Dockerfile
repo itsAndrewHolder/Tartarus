@@ -100,6 +100,7 @@ RUN mkdir -p /tmp/ow /out/watcom/lib286 /out/watcom/lib386 /out/watcom/binw \
     && cp -a "$SRC/binl64" /out/watcom/ \
     && cp -a "$SRC/h" /out/watcom/ \
     && cp -a "$SRC/lib286/dos" /out/watcom/lib286/ \
+    && cp -a "$SRC/lib286/math87l.lib" "$SRC/lib286/mathl.lib" "$SRC/lib286/emu87.lib" "$SRC/lib286/noemu87.lib" /out/watcom/lib286/ \
     && cp -a "$SRC/lib386/dos" /out/watcom/lib386/ \
     && if [ -f "$SRC/binw/dos32a.exe" ]; then cp -a "$SRC/binw/dos32a.exe" /out/watcom/binw/; fi \
     && if [ -f "$SRC/binw/dos4gw.exe" ]; then cp -a "$SRC/binw/dos4gw.exe" /out/watcom/binw/; fi \

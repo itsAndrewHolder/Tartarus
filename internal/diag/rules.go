@@ -763,6 +763,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "resolving undefined DOS link symbols requires knowing intended module boundaries",
 	},
+	"T-L2-DOS16-LINK": {
+		ID: "T-L2-DOS16-LINK", Layer: "L2",
+		Summary:           "A 16-bit DOS link left a symbol undefined; the lane fails instead of retrying in 32-bit mode.",
+		Rationale:         "Layer 2 falls back to 32-bit DOS only for size overflow or 64-bit integers (CP 2.10a); any other missing symbol is a real defect or a missing library.",
+		Hint:              "Define the symbol in the slice or a declared dependency; if it belongs to the C library, report it: the image may lack a 16-bit library.",
+		Example:           "tartarus check ./my_slice --phase verify --only L2-dos",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "an undefined symbol needs its intended definition or library, which only the author knows",
+	},
 	"T-L2-FLOPPY": {
 		ID: "T-L2-FLOPPY", Layer: "L2",
 		Summary:           "Failed to prepare FreeDOS boot floppy image.",
