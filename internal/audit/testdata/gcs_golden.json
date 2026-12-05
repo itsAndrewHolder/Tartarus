@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "standard": "MISRA C:2025 (C90 subset)",
+  "slice": "synthetic",
+  "report": "fabricated report",
+  "suppressions": 0,
+  "summary": {
+    "compliant": 1,
+    "disapplied-by-GRP": 1,
+    "evidence-missing": 1,
+    "finding": 2,
+    "unenforced": 2
+  },
+  "rows": [
+    {
+      "id": "Dir 4.1",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "dynamic"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN"
+      ],
+      "owner_checkpoint": "2.18"
+    },
+    {
+      "id": "Rule 17.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-RECURSION",
+        "T-MISRA-17.2",
+        "testdata/negative/03_recursion"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.5",
+      "kind": "rule",
+      "original_category": "disapplied",
+      "tier0_category": "disapplied",
+      "status": "disapplied-by-GRP",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "GRP: Disapplied"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "slice: T-MISRA-17.7 at rb.c:12"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: include/tartarus_runtime.c:2"
+      ],
+      "owner_checkpoint": "3.5"
+    },
+    {
+      "id": "Rule 22.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 1.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN",
+        "no completed L4-asan-ubsan in the report"
+      ],
+      "owner_checkpoint": ""
+    }
+  ]
+}

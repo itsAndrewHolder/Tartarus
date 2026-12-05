@@ -709,8 +709,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "13.22",
+   "note": "No card names this yet; owner unclear, final self-audit (13.22)."
   },
   {
    "id": "Rule 8.7",
@@ -1455,8 +1455,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
   },
   {
    "id": "Rule 17.2",
@@ -1713,8 +1713,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
   },
   {
    "id": "Rule 20.4",
@@ -1813,8 +1813,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
   },
   {
    "id": "Rule 20.12",
@@ -1824,8 +1824,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
   },
   {
    "id": "Rule 20.13",
@@ -1835,8 +1835,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
   },
   {
    "id": "Rule 20.14",
@@ -1846,8 +1846,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
   },
   {
    "id": "Rule 20.15",
@@ -1951,8 +1951,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
   },
   {
    "id": "Rule 21.10",
@@ -1962,8 +1962,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20); OS confinement (8.21) also covers it."
   },
   {
    "id": "Rule 21.13",
@@ -1987,8 +1987,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
   },
   {
    "id": "Rule 21.15",
@@ -2096,8 +2096,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   },
   {
    "id": "Rule 22.2",
@@ -2118,8 +2118,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   },
   {
    "id": "Rule 22.4",
@@ -2162,8 +2162,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   },
   {
    "id": "Rule 22.8",
@@ -2173,8 +2173,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   },
   {
    "id": "Rule 22.9",
@@ -2184,8 +2184,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   },
   {
    "id": "Rule 22.10",
@@ -2195,8 +2195,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
   }
  ]
 }

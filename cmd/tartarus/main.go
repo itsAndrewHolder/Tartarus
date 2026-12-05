@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"io"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/audit"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
@@ -62,6 +64,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
+	case "audit":
+		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -77,6 +81,7 @@ Commands:
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
+  audit       Print the Guideline Compliance Summary of a slice (audit <dir> --gcs)
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -1675,6 +1680,8 @@ func runCLI(args []string) int {
 		return cmdExplain(args[1:])
 	case "misra-findings":
 		return cmdMisraFindings(args[1:])
+	case "audit":
+		return cmdAudit(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -2025,4 +2032,151 @@ func cmdMisraFindings(args []string) int {
 		fmt.Printf("%s|%d|%s\n", f, d.Line, g)
 	}
 	return 0
+}
+
+// cmdAudit (CP 2.13) prints the Guideline Compliance Summary of a slice:
+// every C90 guideline with its original and Tier 0 category, a status
+// (compliant, disapplied-by-GRP, finding, unenforced, evidence-missing; there
+// is no deviated status) and its evidence or owning checkpoint. Exit 1 on a
+// Tier 0 deviation or an unrecorded suppression; with --strict, also when
+// any guideline is not compliant or Disapplied.
+func cmdAudit(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true})
+	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
+	strict := fs.Bool("strict", false, "Also fail on any finding, unenforced or evidence-missing guideline")
+	reportPath := fs.String("report", "", "Use this `check --json` report instead of running a fast verify")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || !*gcs {
+		printUsage("audit")
+		return 2
+	}
+	dir := pos[0]
+	in := audit.Inputs{Slice: dir}
+	var err error
+	if in.Table, err = misra.Load(); err == nil {
+		if in.Coverage, err = misra.LoadCoverage(); err == nil {
+			if in.Tier0, err = misra.Tier0(); err == nil {
+				in.Own, err = misra.LoadOwnFindings()
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "audit:", err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	switch {
+	case err != nil && contract.ManifestRuleID(err) == "T-L0-DEVIATION-FORBIDDEN":
+		in.Deviation = err.Error()
+		in.ReportFrom = "none: the manifest loader refused the slice"
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "audit:", err)
+		return 2
+	case *reportPath != "":
+		b, rerr := os.ReadFile(*reportPath)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		var rep diag.Report
+		if rerr := json.Unmarshal(b, &rep); rerr != nil {
+			fmt.Fprintf(os.Stderr, "audit: %s is not a check report: %v\n", *reportPath, rerr)
+			return 2
+		}
+		if rep.Slice != "" && rep.Slice != m.Name {
+			fmt.Fprintf(os.Stderr, "audit: %s is a report for slice %q, not %q\n", *reportPath, rep.Slice, m.Name)
+			return 2
+		}
+		in.Report, in.ReportFrom = &rep, "report "+*reportPath
+	default:
+		target, from, cleanup, cerr := auditTarget(dir, m)
+		if cerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", cerr)
+			return 2
+		}
+		defer cleanup()
+		_, rep, rerr := runFastCheck(target, *image)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		in.Report, in.ReportFrom = &rep, from
+	}
+	g := audit.Build(in)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(g); err != nil {
+			return 2
+		}
+	} else {
+		g.WriteText(os.Stdout)
+	}
+	return g.ExitCode(*strict)
+}
+
+// auditTarget returns the directory the fast verify runs on: the slice
+// itself when it has a contract lock, else a temporary copy locked from the
+// current files (the GCS needs gate evidence, not the lock gate).
+func auditTarget(dir string, m *contract.Manifest) (string, string, func(), error) {
+	if _, err := os.Stat(filepath.Join(dir, contract.LockFilename)); err == nil {
+		return dir, "check --phase verify --fast on the slice", func() {}, nil
+	}
+	tmp, err := os.MkdirTemp("", "tartarus-audit-*")
+	if err != nil {
+		return "", "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmp) }
+	if err := copySliceFiles(dir, tmp); err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	lf, err := contract.ComputeLock(tmp, m)
+	if err == nil {
+		err = contract.WriteLock(tmp, lf)
+	}
+	if err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	return tmp, "check --phase verify --fast on a copy locked for the audit (the slice has no " + contract.LockFilename + ")", cleanup, nil
+}
+
+// copySliceFiles copies the regular files under src to dst, skipping
+// Tartarus state and hidden directories.
+func copySliceFiles(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if rel != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
 }

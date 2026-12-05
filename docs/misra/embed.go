@@ -18,3 +18,9 @@ var Coverage []byte
 //
 //go:embed grp.json
 var GRP []byte
+
+// OwnFindings is docs/misra/own-findings.json, the shrink-only baseline of
+// Tartarus's own non-slice C (CP 2.12).
+//
+//go:embed own-findings.json
+var OwnFindings []byte

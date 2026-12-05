@@ -173,6 +173,16 @@ func init() {
 	)
 
 	Register(
+		"audit",
+		"Print the Guideline Compliance Summary of a slice: every C90 MISRA guideline with its Tier 0 category, status and owner (JSON).",
+		objectSchema(map[string]any{
+			"dir":    dirProp(),
+			"strict": boolProp("Also fail on any finding, unenforced or evidence-missing guideline."),
+		}, "dir"),
+		buildAudit,
+	)
+
+	Register(
 		"guide",
 		"Print the agent-facing usage guide.",
 		objectSchema(map[string]any{}),
@@ -245,6 +255,18 @@ func buildExplain(args map[string]any) ([]string, error) {
 	return []string{"explain", rule, "--json"}, nil
 }
 
+func buildAudit(args map[string]any) ([]string, error) {
+	dir, err := dirArg(args)
+	if err != nil {
+		return nil, err
+	}
+	argv := []string{"audit", dir, "--gcs", "--json"}
+	if boolArg(args, "strict") {
+		argv = append(argv, "--strict")
+	}
+	return argv, nil
+}
+
 func buildGuide(args map[string]any) ([]string, error) {
 	return []string{"guide"}, nil
 }
@@ -267,6 +289,7 @@ func buildCleanup(args map[string]any) ([]string, error) {
 
 // Compile-time proof that every builder has the ArgvBuilder signature.
 var (
+	_ ArgvBuilder = buildAudit
 	_ ArgvBuilder = buildCheck
 	_ ArgvBuilder = buildFix
 	_ ArgvBuilder = buildExplain

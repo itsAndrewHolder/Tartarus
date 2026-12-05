@@ -10,15 +10,7 @@ import (
 	"testing"
 )
 
-// ownFinding is one entry of docs/misra/own-findings.json (CP 2.12).
-type ownFinding struct {
-	Guideline       string `json:"guideline"`
-	File            string `json:"file"`
-	Line            int    `json:"line"`
-	ToolOrManual    string `json:"tool_or_manual"`
-	OwnerCheckpoint string `json:"owner_checkpoint"`
-	Note            string `json:"note"`
-}
+type ownFinding = OwnFinding
 
 // TestOwnFindings (CP 2.12, Q39): every recorded finding in Tartarus's own
 // non-slice C is complete, points at a real file line, and has an owning

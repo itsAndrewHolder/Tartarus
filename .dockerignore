@@ -5,6 +5,7 @@ docs
 !docs/misra/c2025-table.json
 !docs/misra/coverage.json
 !docs/misra/grp.json
+!docs/misra/own-findings.json
 examples
 testdata
 skills

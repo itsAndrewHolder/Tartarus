@@ -87,6 +87,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Built-in C89 playbook, rule explainer, and orphan container cleanup
 ./bin/tartarus guide
 ./bin/tartarus explain T-L1-PUBLIC-DOC
+./bin/tartarus audit examples/ringbuf --gcs   # Guideline Compliance Summary (add --strict to fail on gaps)
 ./bin/tartarus cleanup --json
 ```
 

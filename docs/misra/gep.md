@@ -61,7 +61,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 8.3 | required | mandatory | partial | T-MISRA-8.3 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 8.4 | required | mandatory | partial | T-GCC-*, T-MISRA-8.4 | compiler, static-decidable | owner needed | gcc -Wmissing-prototypes. |
 | Rule 8.5 | required | mandatory | partial | T-MISRA-8.5 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 8.6 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 8.6 | required | mandatory | unenforced | — | review | CP 13.22 | No card names this yet; owner unclear, final self-audit (13.22). |
 | Rule 8.7 | advisory | disapplied (scope: objects and functions exported in the slice's public header) | partial | T-GCC-missing-prototypes, T-CLANG-missing-prototypes, T-MISRA-8.7 | compiler | — (disapplied) | Disapplied for header exports only (GRP); other findings reported since CP 2.11. |
 | Rule 8.8 | required | mandatory | partial | T-MISRA-8.8 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 8.9 | advisory | required | partial | T-MISRA-8.9 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
@@ -118,7 +118,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 16.5 | required | mandatory | partial | T-MISRA-16.5 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 16.6 | required | mandatory | partial | T-MISRA-16.6 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 16.7 | required | mandatory | partial | T-MISRA-16.7 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 17.1 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 17.1 | required | mandatory | unenforced | — | review | CP 8.20 | Banned-library table (8.20) will enforce this. |
 | Rule 17.2 | required | mandatory | enforced | T-L1-NO-RECURSION, T-MISRA-17.2 | static-decidable, review | — | Recursion fixture fails tartarus-lint. |
 | Rule 17.3 | mandatory | mandatory | partial | T-GCC-* | compiler | owner needed | gcc -Wimplicit-function-declaration. |
 | Rule 17.4 | mandatory | mandatory | partial | T-CLANG-* | compiler | owner needed | clang -Wreturn-type. |
@@ -139,7 +139,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 19.3 | required | mandatory | unenforced | — | review | CP 8.5 | No gate checks this yet. |
 | Rule 20.1 | advisory | required | unenforced | — | review | CP 8.26 | No gate checks this yet. |
 | Rule 20.2 | required | mandatory | unenforced | — | review | CP 8.26 | No gate checks this yet. |
-| Rule 20.3 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 20.3 | required | mandatory | unenforced | — | review | CP 5.12 | Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number. |
 | Rule 20.4 | required | mandatory | partial | T-MISRA-20.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 20.5 | advisory | required | partial | T-L1-NO-FN-MACRO, T-MISRA-20.5 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 20.6 | required | mandatory | unenforced | — | review | CP 8.26 | No gate checks this yet. |
@@ -147,10 +147,10 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 20.8 | required | mandatory | unenforced | — | review | CP 8.26 | No gate checks this yet. |
 | Rule 20.9 | required | mandatory | partial | T-GCC-* | compiler | owner needed | gcc -Wundef. |
 | Rule 20.10 | advisory | required | partial | T-L1-NO-FN-MACRO, T-MISRA-20.10 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
-| Rule 20.11 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 20.12 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 20.13 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 20.14 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 20.11 | required | mandatory | unenforced | — | review | CP 5.12 | Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number. |
+| Rule 20.12 | required | mandatory | unenforced | — | review | CP 5.12 | Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number. |
+| Rule 20.13 | required | mandatory | unenforced | — | review | CP 5.12 | Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number. |
+| Rule 20.14 | required | mandatory | unenforced | — | review | CP 5.12 | Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number. |
 | Rule 20.15 | required | mandatory | unenforced | — | review | CP 8.27 | No gate checks this yet. |
 | Rule 21.3 | required | mandatory | partial | T-L1-NO-MALLOC, T-MISRA-21.3 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 21.4 | required | mandatory | partial | T-L1-BANNED-LIBC, T-MISRA-21.4 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
@@ -158,10 +158,10 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 21.6 | required | mandatory | partial | T-L1-BANNED-LIBC, T-MISRA-21.6 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 21.7 | required | mandatory | partial | T-L1-BANNED-LIBC, T-MISRA-21.7 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 21.8 | required | mandatory | partial | T-MISRA-21.8 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 21.9 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 21.10 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 21.9 | required | mandatory | unenforced | — | review | CP 8.20 | Banned-library table (8.20) will enforce this. |
+| Rule 21.10 | required | mandatory | unenforced | — | review | CP 8.20 | Banned-library table (8.20); OS confinement (8.21) also covers it. |
 | Rule 21.13 | mandatory | mandatory | partial | T-L1-CTYPE-CAST | static-decidable, review | owner needed | Detected, but no negative fixture proves it yet. |
-| Rule 21.14 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 21.14 | required | mandatory | unenforced | — | review | CP 8.20 | Banned-library table (8.20) will enforce this. |
 | Rule 21.15 | required | mandatory | unenforced | — | review | CP 8.25 | No gate checks this yet. |
 | Rule 21.16 | required | mandatory | enforced | T-L1-NO-MEMCMP-STRUCT | static-decidable | — | memcmp-on-struct fixture fails tartarus-lint. |
 | Rule 21.17 | mandatory | mandatory | partial | T-L4-ASAN-UBSAN | dynamic | owner needed | Detected, but no negative fixture proves it yet. |
@@ -170,13 +170,13 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 21.20 | mandatory | mandatory | unenforced | — | review | CP 8.36 | No gate checks this yet. |
 | Rule 21.21 | required | mandatory | partial | T-L1-BANNED-LIBC | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 21.24 | required | mandatory | partial | T-L1-BANNED-LIBC | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
-| Rule 22.1 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 22.1 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |
 | Rule 22.2 | mandatory | mandatory | unenforced | — | review | CP 8.37 | No gate checks this yet. |
-| Rule 22.3 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 22.3 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |
 | Rule 22.4 | mandatory | mandatory | unenforced | — | review | CP 8.38 | No gate checks this yet. |
 | Rule 22.5 | mandatory | mandatory | unenforced | — | review | CP 8.38 | No gate checks this yet. |
 | Rule 22.6 | mandatory | mandatory | unenforced | — | review | CP 8.38 | No gate checks this yet. |
-| Rule 22.7 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 22.8 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 22.9 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 22.10 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
+| Rule 22.7 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |
+| Rule 22.8 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |
+| Rule 22.9 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |
+| Rule 22.10 | required | mandatory | unenforced | — | review | CP 8.21 | OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this. |

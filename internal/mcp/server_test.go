@@ -339,7 +339,7 @@ func TestMCPToolsRegistry(t *testing.T) {
 		t.Fatal("no tools registered")
 	}
 
-	want := []string{"check", "cleanup", "doctor", "explain", "fix", "guide", "triage"}
+	want := []string{"audit", "check", "cleanup", "doctor", "explain", "fix", "guide", "triage"}
 	got := make([]string, 0, len(tools))
 	seen := map[string]bool{}
 	for i, tool := range tools {

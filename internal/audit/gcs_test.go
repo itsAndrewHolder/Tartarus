@@ -1,0 +1,183 @@
+package audit
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
+)
+
+// synthetic returns a small table, coverage and Tier 0 map that exercise
+// every GCS status (ids are real guideline numbers; no MISRA text).
+func synthetic(t *testing.T) Inputs {
+	t.Helper()
+	tbl, err := misra.Parse([]byte(`{"standard":"MISRA C:2025","guidelines":[
+ {"id":"Dir 4.1","kind":"directive","category":"required","applies_to":{"c90":true}},
+ {"id":"Rule 17.2","kind":"rule","category":"required","applies_to":{"c90":true}},
+ {"id":"Rule 15.5","kind":"rule","category":"advisory","applies_to":{"c90":true}},
+ {"id":"Rule 17.7","kind":"rule","category":"required","applies_to":{"c90":true}},
+ {"id":"Rule 21.6","kind":"rule","category":"required","applies_to":{"c90":true}},
+ {"id":"Rule 22.1","kind":"rule","category":"required","applies_to":{"c90":true}},
+ {"id":"Rule 1.3","kind":"rule","category":"required","applies_to":{"c90":true}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cov := &misra.Coverage{Rows: []misra.CoverageRow{
+		{ID: "Dir 4.1", Status: "partial", EvidenceKind: []string{"dynamic"}, EnforcingRuleIDs: []string{"T-L4-ASAN-UBSAN"}},
+		{ID: "Rule 17.2", Status: "enforced", EvidenceKind: []string{"static-decidable"}, EnforcingRuleIDs: []string{"T-L1-NO-RECURSION", "T-MISRA-17.2"}, Fixture: "testdata/negative/03_recursion"},
+		{ID: "Rule 15.5", Status: "unenforced", EvidenceKind: []string{"review"}},
+		{ID: "Rule 17.7", Status: "partial", EvidenceKind: []string{"static-decidable"}, EnforcingRuleIDs: []string{"T-MISRA-17.7"}},
+		{ID: "Rule 21.6", Status: "partial", EvidenceKind: []string{"static-decidable"}, EnforcingRuleIDs: []string{"T-MISRA-21.6"}},
+		{ID: "Rule 22.1", Status: "unenforced", EvidenceKind: []string{"review"}, OwnerCheckpoint: "8.21"},
+		{ID: "Rule 1.3", Status: "enforced", EvidenceKind: []string{"dynamic"}, EnforcingRuleIDs: []string{"T-L4-ASAN-UBSAN"}},
+	}}
+	tier0 := map[string]misra.Resolved{
+		"Dir 4.1":   {Original: "required", Tier0: "mandatory"},
+		"Rule 17.2": {Original: "required", Tier0: "mandatory"},
+		"Rule 15.5": {Original: "disapplied", Tier0: "disapplied"},
+		"Rule 17.7": {Original: "required", Tier0: "mandatory"},
+		"Rule 21.6": {Original: "required", Tier0: "mandatory"},
+		"Rule 22.1": {Original: "required", Tier0: "mandatory"},
+		"Rule 1.3":  {Original: "required", Tier0: "mandatory"},
+	}
+	rep := &diag.Report{
+		Status: diag.StatusFail,
+		Gates: []diag.GateResult{
+			{Name: "L1-gcc", Status: diag.StatusPass}, {Name: "L1-tartarus-lint", Status: diag.StatusPass},
+			{Name: "L1-cppcheck-misra", Status: diag.StatusFail},
+		},
+		Diagnostics: []diag.Diagnostic{{Gate: "L1-cppcheck-misra", RuleID: "T-MISRA-17.7", File: "rb.c", Line: 12, Severity: "error"}},
+	}
+	own := []misra.OwnFinding{{Guideline: "Rule 21.6", File: "include/tartarus_runtime.c", Line: 2, OwnerCheckpoint: "3.5"}}
+	return Inputs{Slice: "synthetic", ReportFrom: "fabricated report", Table: tbl, Coverage: cov, Tier0: tier0, Own: own, Report: rep}
+}
+
+// TestGCSGolden (CP 2.13) pins the JSON of a synthetic slice covering every
+// status. Regenerate with TARTARUS_UPDATE_GOLDEN=1.
+func TestGCSGolden(t *testing.T) {
+	g := Build(synthetic(t))
+	got, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	golden := filepath.Join("testdata", "gcs_golden.json")
+	if os.Getenv("TARTARUS_UPDATE_GOLDEN") == "1" {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("GCS JSON differs from %s:\n%s", golden, got)
+	}
+	wantStatus := map[string]string{
+		"Dir 4.1": StatusEvidenceMissing, "Rule 17.2": StatusCompliant, "Rule 15.5": StatusDisapplied,
+		"Rule 17.7": StatusFinding, "Rule 21.6": StatusFinding, "Rule 22.1": StatusUnenforced,
+		"Rule 1.3": StatusUnenforced, // enforced by L4-asan-ubsan, which a fast report never ran
+	}
+	// A passing L1 gate other than the enforcing one is no evidence: drop
+	// L1-tartarus-lint and Rule 17.2 (T-L1-NO-RECURSION) is not compliant.
+	in := synthetic(t)
+	in.Report.Gates = in.Report.Gates[:1]
+	for _, r := range Build(in).Rows {
+		if r.ID == "Rule 17.2" && r.Status == StatusCompliant {
+			t.Error("Rule 17.2 compliant without L1-tartarus-lint evidence")
+		}
+	}
+	// A tool error is missing evidence, never a finding.
+	in = synthetic(t)
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-cppcheck-misra", RuleID: "T-CPPCHECK-ERROR"}}
+	for _, r := range Build(in).Rows {
+		if r.Status == StatusFinding && r.ID != "Rule 21.6" {
+			t.Errorf("%s: tool error counted as a finding", r.ID)
+		}
+	}
+	total := 0
+	for _, r := range g.Rows {
+		if r.Status != wantStatus[r.ID] {
+			t.Errorf("%s: status %s, want %s", r.ID, r.Status, wantStatus[r.ID])
+		}
+		if r.Status != StatusCompliant && r.OwnerCheckpoint == "" && len(r.Evidence) == 0 {
+			t.Errorf("%s: not compliant but has neither owner nor evidence", r.ID)
+		}
+	}
+	for _, n := range g.Summary {
+		total += n
+	}
+	if total != len(g.Rows) || g.ExitCode(false) != 0 || g.ExitCode(true) != 1 {
+		t.Errorf("summary total %d of %d rows; exit %d/%d", total, len(g.Rows), g.ExitCode(false), g.ExitCode(true))
+	}
+}
+
+// TestGCSDeviationFails (CP 2.13, Q39): a deviation (fixture 77's
+// deviations/ directory) or an unrecorded suppression fails the default run.
+func TestGCSDeviationFails(t *testing.T) {
+	_, err := contract.LoadManifest(filepath.Join("..", "..", "testdata", "negative", "77_deviation_dir"))
+	if err == nil || contract.ManifestRuleID(err) != "T-L0-DEVIATION-FORBIDDEN" {
+		t.Fatalf("fixture 77 must be refused as a deviation, got %v", err)
+	}
+	in := synthetic(t)
+	in.Report, in.Deviation = nil, err.Error()
+	if g := Build(in); g.ExitCode(false) != 1 {
+		t.Fatal("a deviation must make audit --gcs exit non-zero")
+	}
+	in = synthetic(t)
+	in.Report.Diagnostics = append(in.Report.Diagnostics, diag.Diagnostic{Gate: "L1-no-suppress", RuleID: "T-L1-SUPPRESSION", File: "rb.c", Line: 4})
+	if g := Build(in); g.Suppressions != 1 || g.ExitCode(false) != 1 {
+		t.Fatal("an unrecorded suppression must make audit --gcs exit non-zero")
+	}
+}
+
+// TestGCSStrictPassesWhenAllCompliant (CP 2.13): --strict fails on the real
+// tables today (many unenforced) and passes on a fabricated all-compliant
+// table.
+func TestGCSStrictPassesWhenAllCompliant(t *testing.T) {
+	in := synthetic(t)
+	in.Own = nil
+	in.Report.Diagnostics = nil
+	in.Report.Gates = []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}, {Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	for i := range in.Coverage.Rows {
+		if in.Coverage.Rows[i].ID != "Rule 15.5" {
+			in.Coverage.Rows[i].Status = misra.StatusEnforced
+			in.Coverage.Rows[i].EnforcingRuleIDs = []string{"T-L1-NO-RECURSION"}
+		}
+	}
+	in.Table, _ = misra.Parse([]byte(`{"guidelines":[]}`)) // all rules, no directives
+	g := Build(in)
+	if g.ExitCode(true) != 0 || g.Summary[StatusCompliant] != len(g.Rows)-1 || g.Summary[StatusDisapplied] != 1 {
+		t.Fatalf("all-compliant table must pass --strict: %+v", g.Summary)
+	}
+
+	real := Inputs{Report: &diag.Report{}}
+	var err error
+	if real.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if real.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if real.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	rg := Build(real)
+	for _, r := range rg.Rows {
+		if r.Status != StatusCompliant && r.OwnerCheckpoint == "" && len(r.Evidence) == 0 {
+			t.Errorf("real table %s: not compliant but has neither owner nor evidence", r.ID)
+		}
+		if r.Status == StatusCompliant {
+			t.Errorf("real table %s: compliant with an empty report (no gate evidence)", r.ID)
+		}
+	}
+	if len(rg.Rows) != 173 || rg.ExitCode(false) != 0 || rg.ExitCode(true) != 1 {
+		t.Fatalf("real tables: %d rows, exit %d/%d (want 173, 0, 1)", len(rg.Rows), rg.ExitCode(false), rg.ExitCode(true))
+	}
+}

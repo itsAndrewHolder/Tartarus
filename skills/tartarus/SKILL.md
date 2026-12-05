@@ -21,6 +21,7 @@ Require `"status": "pass"` before trusting verification runs.
 ### Built-In Teacher Trio (`guide`, `explain`, `hint`)
 - Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
 - Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`)
+- Guideline Compliance Summary of a slice (every C90 MISRA guideline: compliant, disapplied-by-GRP, finding, unenforced or evidence-missing, with owner; no deviated status): `tartarus audit <dir> --gcs [--json] [--strict]`
 - Every failing diagnostic in `--json` and text output also includes an actionable `hint` automatically.
 
 ## 1. Layer 0 Contract First (Greenfield Slices)
