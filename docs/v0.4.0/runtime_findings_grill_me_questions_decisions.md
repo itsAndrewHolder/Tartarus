@@ -9,3 +9,5 @@
 | Q5 | Tag `v0.4.0-m0` with the findings open | A (recommended) | M0 exit only needs them recorded with an owner. This review closes the STATE item "Review CP 0.13 deviations". |
 
 Scope changes: added side step **RT-1** (M1, before CP 1.3): precondition asserts in `t_secure_zero` x3 and LEON3 `memcmp`, retiring 4 rows. CP 13.20 gains a Do item for linker-placed runtime state. Nothing removed.
+
+> Amended 2026-12-05: Q1's "verify_canaries and DOS main wait for 3.5" is superseded by `cp35_followups_grill_me_questions_decisions.md` Q1 (owner CP 13.20; CP 3.5 found no honest invariant).
