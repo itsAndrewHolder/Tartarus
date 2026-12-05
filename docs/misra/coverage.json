@@ -84,14 +84,19 @@
   },
   {
    "id": "Dir 4.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-ASM-INLINE",
+    "T-L1-ASM-UNDOCUMENTED",
+    "T-L1-ASM-UNDECLARED"
+   ],
+   "fixture": "testdata/negative/82_asm_inline",
    "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "note": "L1-asm-isolation fails inline, undocumented and undeclared assembly (fixtures 82-84)."
   },
   {
    "id": "Dir 4.4",

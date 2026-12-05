@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "t_asm",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture: isolated x86_64 .S in a Tier 0 slice (CP 3.4)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "asm_ok.h",
+  "sources": [
+    "asm_ok.c",
+    "asm_add.x86_64.S"
+  ],
+  "tests": [
+    "test_asm_ok.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -397,6 +397,17 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if err := validateRelPath(sliceDir, s); err != nil {
 			return fmt.Errorf("source: %w", err)
 		}
+		if IsAsmSource(s) && m.Triage == "foreign_quarantine" {
+			return fmt.Errorf("source %q: isolated assembly is not allowed in a foreign_quarantine slice", s)
+		}
+		if IsAsmSource(s) {
+			// CP 3.4 (Q39, D10): isolated assembly is a source, assembled per
+			// lane and kept out of the C-only gates.
+			if err := m.validateAsmSource(s); err != nil {
+				return err
+			}
+			continue
+		}
 		if !isValidSourceExt(s, allowCppSources) {
 			if allowCppSources {
 				return fmt.Errorf("source %q must have .c, .cc, or .cpp extension", s)
@@ -537,6 +548,74 @@ func validateDefine(def string, portable bool) error {
 	}
 	if isReservedMacroName(name) {
 		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the reserved macro name %s", def, name)
+	}
+	return nil
+}
+
+// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4).
+// The DOS lanes cannot assemble GNU `.S`, so they use `<name>.asm` for wasm.
+var AsmArches = []string{"x86_64", "sparc", "aarch64", "riscv64", "thumb"}
+
+// IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
+func IsAsmSource(rel string) bool {
+	return strings.HasSuffix(rel, ".S") || strings.HasSuffix(rel, ".asm")
+}
+
+// AsmArch returns the arch a source is written for: the `<arch>` token of
+// `<name>.<arch>.S`, "dos" for `.asm`, or "" for a C source or a bad name.
+func AsmArch(rel string) string {
+	base := filepath.Base(rel)
+	if strings.HasSuffix(base, ".asm") {
+		return "dos"
+	}
+	if !strings.HasSuffix(base, ".S") {
+		return ""
+	}
+	parts := strings.Split(strings.TrimSuffix(base, ".S"), ".")
+	if len(parts) < 2 || parts[0] == "" {
+		return ""
+	}
+	arch := parts[len(parts)-1]
+	for _, a := range AsmArches {
+		if a == arch {
+			return arch
+		}
+	}
+	return ""
+}
+
+// HasAsmSources reports whether any slice source is isolated assembly.
+func (m *Manifest) HasAsmSources() bool {
+	for _, s := range m.Sources {
+		if IsAsmSource(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// DOSOnlyTargets reports whether targets is non-empty and names only DOS lanes.
+func (m *Manifest) DOSOnlyTargets() bool {
+	if len(m.Targets) == 0 {
+		return false
+	}
+	for _, t := range m.Targets {
+		if t != lanes.LaneDOS16 && t != lanes.LaneDOS32 {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *Manifest) validateAsmSource(s string) error {
+	if strings.HasSuffix(s, ".asm") {
+		if !m.DOSOnlyTargets() {
+			return fmt.Errorf("source %q: a .asm file is allowed only when targets is non-empty and every target is %s or %s", s, lanes.LaneDOS16, lanes.LaneDOS32)
+		}
+		return nil
+	}
+	if AsmArch(s) == "" {
+		return fmt.Errorf("source %q: an assembly file must be named <name>.<arch>.S with arch one of %s", s, strings.Join(AsmArches, ", "))
 	}
 	return nil
 }

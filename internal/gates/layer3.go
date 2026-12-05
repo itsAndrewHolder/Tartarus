@@ -33,10 +33,39 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) 
 			},
 		}, TraceResult{Gate: gateName, Arch: "sparc32", Skipped: true}
 	}
+	if hasAsm(m) && len(sliceAsmPaths(sliceDir, m, "sparc")) == 0 {
+		gateName := "L3-sparc-user"
+		if m.Env == "freestanding" {
+			gateName = "L3-sparc-leon3"
+		}
+		return asmSkip(gateName, "sparc", "sparc32")
+	}
 	if m.Env == "freestanding" {
 		return runSPARCLeon3(ctx, sliceDir, m)
 	}
 	return runSPARCUser(ctx, sliceDir, m)
+}
+
+// assembleSPARC (CP 3.4) assembles the slice's `.sparc.S` files with the SPARC
+// V8 driver into objects under tmpDir. A failure is reported as T-L3-SPARC-ASM.
+func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
+	var objs []string
+	for i, src := range sliceAsmPaths(sliceDir, m, "sparc") {
+		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
+			"-m32", "-mcpu=v8", "-fno-pie", "-c", src, "-o", obj)
+		if res.ExitCode != 0 {
+			return nil, &gateOutput{
+				Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: res.Duration.Milliseconds(), Summary: "assembly failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
+					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+				}},
+			}, TraceResult{Gate: gateName, Arch: archName}
+		}
+		objs = append(objs, obj)
+	}
+	return objs, nil, TraceResult{}
 }
 
 func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
@@ -98,6 +127,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
 	args = append(args, rtMathSourcePath(m)...)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	if asmFail != nil {
+		return *asmFail, asmTr
+	}
+	args = append(args, asmObjs...)
 	args = append(args, "-lgcc", "-o", elfPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -233,6 +267,11 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
 	args = append(args, rtMathSourcePath(m)...)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	if asmFail != nil {
+		return *asmFail, asmTr
+	}
+	args = append(args, asmObjs...)
 	args = append(args, runtimeSourcePath(), "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)

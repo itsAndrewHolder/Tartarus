@@ -149,6 +149,9 @@ func depSourcePaths(m *contract.Manifest) []string {
 			continue
 		}
 		for _, s := range d.Manifest.Sources {
+			if contract.IsAsmSource(s) {
+				continue // assembled per lane by sliceAsmPaths (CP 3.4)
+			}
 			out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 		}
 	}
@@ -178,12 +181,53 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 	return args
 }
 
+// sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
+// Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
+// add it per lane through sliceAsmPaths.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
 	out := make([]string, 0, len(m.Sources))
 	for _, s := range m.Sources {
+		if contract.IsAsmSource(s) {
+			continue
+		}
 		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
 	}
 	return out
+}
+
+// sliceAsmPaths returns the assembly sources for one arch ("x86_64", "sparc",
+// or "dos" for .asm) from the slice and its resolved dependencies.
+func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string {
+	var out []string
+	for _, s := range m.Sources {
+		if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+			out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
+		}
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest == nil {
+			continue
+		}
+		for _, s := range d.Manifest.Sources {
+			if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+				out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
+			}
+		}
+	}
+	return out
+}
+
+// hasAsm reports whether the slice or a dependency carries any assembly.
+func hasAsm(m *contract.Manifest) bool {
+	if m.HasAsmSources() {
+		return true
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && d.Manifest.HasAsmSources() {
+			return true
+		}
+	}
+	return false
 }
 
 func sliceTestPaths(sliceDir string, m *contract.Manifest) []string {

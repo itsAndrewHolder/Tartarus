@@ -255,6 +255,7 @@ var gateLanes = map[string][]string{
 	// Layer 1: gcc compile gates on the gcc lane (including the C23
 	// forward-compatibility oracle, which gcc answers), clang/clang-tidy on the
 	// clang lane, and every pure-logic gate on analysis.
+	"L1-asm-isolation":    {LaneAnalysis},
 	"L1-c23-forward":      {LaneX8664GCC},
 	"L1-clang":            {LaneX8664Clang},
 	"L1-clang-tidy":       {LaneX8664Clang},

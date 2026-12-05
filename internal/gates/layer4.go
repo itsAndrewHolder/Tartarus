@@ -24,6 +24,9 @@ type buildProfile struct {
 	RunEnv      []string
 	Sanitizer   string
 	RecordTrace bool
+	// AsmInputs (CP 3.4) are the slice's x86_64 `.S` files, assembled with
+	// Compiler -c into per-gate objects and linked with the C inputs.
+	AsmInputs []string
 }
 
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
@@ -54,6 +57,31 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	cInputs = append(cInputs, runtimeSourcePath())
 
 	profiles := layer4Profiles()
+	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
+	if hasAsm(m) && len(asmX86) == 0 {
+		// CP 3.4: no x86_64 variant, so every native build skips rather than
+		// failing to link.
+		var gates []diag.GateResult
+		names := []string{}
+		for _, p := range profiles {
+			names = append(names, p.Gate)
+		}
+		if m.Concurrency == "concurrent" {
+			names = append(names, "L4-tsan")
+		}
+		for _, n := range names {
+			o, _ := asmSkip(n, "x86_64", "x86_64")
+			gates = append(gates, o.Gate)
+		}
+		for _, g := range []string{"L4-win-llp64", "L4-coverage"} {
+			o, _ := asmSkip(g, "x86_64", "x86_64")
+			gates = append(gates, o.Gate)
+		}
+		return gates, nil, nil
+	}
+	for i := range profiles {
+		profiles[i].AsmInputs = asmX86
+	}
 
 	if m.Concurrency == "concurrent" {
 		tsanArgs := []string{
@@ -72,6 +100,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 				"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1",
 			},
 			Sanitizer: "tsan",
+			AsmInputs: asmX86,
 		})
 	}
 
@@ -90,11 +119,17 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 	go func() {
 		defer wg.Done()
+		if hasAsm(m) {
+			// A SysV x86_64 `.S` is not a Windows-ABI object (CP 3.4).
+			o, _ := asmSkip("L4-win-llp64", "win-llp64", "x86_64-win")
+			outputs[len(profiles)] = o
+			return
+		}
 		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m)
 	}()
 	go func() {
 		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, cInputs)
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append([]string{}, cInputs...), asmX86...))
 	}()
 	wg.Wait()
 
@@ -119,6 +154,24 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	args = append(args, p.CompileArgs...)
 	args = append(args, incArgs...)
 	args = append(args, cInputs...)
+
+	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
+	var asmMs int64
+	for i, src := range p.AsmInputs {
+		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
+		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, "-c", src, "-o", obj)
+		asmMs += ares.Duration.Milliseconds()
+		if ares.ExitCode != 0 {
+			return gateOutput{
+				Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "assemble failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: p.Gate, Tool: p.Compiler, RuleID: p.RuleID + "-COMPILE",
+					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(ares.Stderr),
+				}},
+			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+		}
+		args = append(args, obj)
+	}
 	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
@@ -149,7 +202,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		runEnv = withSymbolizer(runEnv)
 	}
 	runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
-	totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
+	totalMs := asmMs + compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 
 	var tr TraceResult
 	if p.RecordTrace && !runRes.TimedOut {
@@ -198,11 +251,16 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, tr
 	}
 
+	passSummary := ""
+	if len(p.AsmInputs) > 0 {
+		passSummary = fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler)
+	}
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       p.Gate,
 			Status:     diag.StatusPass,
 			DurationMs: totalMs,
+			Summary:    passSummary,
 		},
 	}, tr
 }

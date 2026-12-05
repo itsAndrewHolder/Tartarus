@@ -44,6 +44,10 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			},
 		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
 	}
+	if hasAsm(m) && len(sliceAsmPaths(sliceDir, m, "dos")) == 0 {
+		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm` variant.
+		return asmSkip("L2-dos", "dos", "dos")
+	}
 	if m.Env == "hosted" && m.Concurrency == "concurrent" {
 		return gateOutput{
 			Gate: diag.GateResult{
@@ -343,6 +347,29 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
 	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
 		return err
+	}
+	// CP 3.4: isolated `.asm` sources are assembled with Open Watcom wasm.
+	asmFlags := []string{"-ml", "-zq", "-we", "-bt=dos"}
+	if use32 {
+		asmFlags = []string{"-zq", "-we", "-bt=dos"}
+	}
+	for i, src := range sliceAsmPaths(sliceDir, m, "dos") {
+		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
+		args := append(append([]string{}, asmFlags...), "-fo="+objPath, src)
+		res := runCmd(ctx, CompileTimeout, nil, tmpDir, "wasm", args...)
+		totalMs += res.Duration.Milliseconds()
+		if res.ExitCode != 0 {
+			combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+			return &dosCompileErr{
+				DurationMs: totalMs,
+				Message:    combined,
+				Diag: diag.Diagnostic{
+					Gate: "L2-dos", Tool: "wasm", RuleID: "T-L2-DOS-COMPILE",
+					Severity: "error", File: filepath.Base(src), Message: combined,
+				},
+			}
+		}
+		objs = append(objs, objPath)
 	}
 
 	linkArgs := []string{"system", sysName, "option", "quiet", "option", "map=" + dosMapPath(tmpDir)}

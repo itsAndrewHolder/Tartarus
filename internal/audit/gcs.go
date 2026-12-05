@@ -349,6 +349,8 @@ func gateFor(id string) string {
 		return "L1-clang"
 	case id == "T-L1-SUPPRESSION":
 		return "L1-no-suppress"
+	case strings.HasPrefix(id, "T-L1-ASM-"):
+		return "L1-asm-isolation" // CP 3.4
 	case strings.HasPrefix(id, "T-L1-"):
 		if _, ok := diag.LookupRule(id); ok {
 			return "L1-tartarus-lint"

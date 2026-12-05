@@ -37,6 +37,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 		func() gateOutput { return runL1C23Forward(ctx, sliceDir, incArgs, allC) },
+		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
 	}
 
 	outputs := make([]gateOutput, len(runners))

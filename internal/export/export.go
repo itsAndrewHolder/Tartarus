@@ -454,6 +454,19 @@ func Export(opts Options) (Result, error) {
 	if err := contract.VerifyDepsLocked(deps); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-DEPS", Err: err}
 	}
+	// CP 3.4: export emits C only; it cannot carry isolated assembly yet.
+	asmSlices := []string{}
+	if m.HasAsmSources() {
+		asmSlices = append(asmSlices, m.Name)
+	}
+	for _, d := range deps {
+		if d.Manifest != nil && d.Manifest.HasAsmSources() {
+			asmSlices = append(asmSlices, d.Manifest.Name)
+		}
+	}
+	if len(asmSlices) > 0 {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-ASM", Err: fmt.Errorf("export emits C only and cannot carry isolated assembly (.S/.asm) yet: %s", strings.Join(asmSlices, ", "))}
+	}
 
 	if err := os.MkdirAll(opts.OutDir, 0755); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: fmt.Errorf("create out dir: %w", err)}

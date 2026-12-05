@@ -8,7 +8,7 @@
 {"id":"Dir 3.1","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.1","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.2","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
-{"id":"Dir 4.3","owner_checkpoints":["3.4","12.24"],"evidence_kind":"review","artifact":"docs/misra/mechanisms.json","status":"unenforced","note":"Hand-written .S only, justified by the mechanism catalogue; gate in CP 3.4."},
+{"id":"Dir 4.3","owner_checkpoints":["3.4","12.24"],"evidence_kind":"static-decidable","artifact":"internal/gates/asmcheck.go","status":"enforced","note":"L1-asm-isolation: isolated, documented, header-declared .S only; no inline asm in Tier 0."},
 {"id":"Dir 4.4","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.5","owner_checkpoints":["8.12"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.12."},
 {"id":"Dir 4.6","owner_checkpoints":["8.13"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.13."},

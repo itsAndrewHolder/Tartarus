@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -81,7 +82,20 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	args = append(args, rtMathSourcePath(m)...)
 	args = append(args, runtimeSourcePath())
 
-	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+	var res cmdResult
+	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
+		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
+		// each assembly symbol a havocing body (any return value, arbitrary
+		// writes through its pointer arguments: a sound over-approximation),
+		// then check the C as usual.
+		var fail *gateOutput
+		res, fail = runCBMCWithAsm(ctx, v.Name(), tmpDir, args, syms)
+		if fail != nil {
+			return *fail
+		}
+	} else {
+		res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+	}
 	durMs := res.Duration.Milliseconds()
 	if res.TimedOut {
 		return gateOutput{
@@ -161,4 +175,49 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		diags = append(diags, out.Diags...)
 	}
 	return gates, diags
+}
+
+// runCBMCWithAsm runs the CBMC check through goto-cc and goto-instrument so the
+// slice's assembly symbols get havocing bodies (CP 3.4). args is the direct
+// cbmc argument list: front-end flags first, then check flags, then inputs.
+func runCBMCWithAsm(ctx context.Context, gate, tmpDir string, args, syms []string) (cmdResult, *gateOutput) {
+	var front, checks, inputs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--c89":
+			front = append(front, "-std=c89")
+		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
+			front = append(front, a)
+		case a == "--object-bits" || a == "--unwind":
+			checks = append(checks, a, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--"):
+			checks = append(checks, a)
+		default:
+			inputs = append(inputs, a)
+		}
+	}
+	setupFail := func(tool string, r cmdResult) *gateOutput {
+		return &gateOutput{
+			Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: tool + " failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gate, Tool: tool, RuleID: "T-L5-SETUP",
+				Severity: "error", Message: strings.TrimSpace(r.Stdout + "\n" + r.Stderr),
+			}},
+		}
+	}
+	gb := filepath.Join(tmpDir, "slice.gb")
+	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
+	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-cc", ccArgs...); r.ExitCode != 0 {
+		return r, setupFail("goto-cc", r)
+	}
+	gbHavoc := filepath.Join(tmpDir, "slice-asm.gb")
+	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-instrument",
+		"--generate-function-body", "^("+strings.Join(syms, "|")+")$",
+		"--generate-function-body-options", "havoc,params:.*",
+		gb, gbHavoc); r.ExitCode != 0 {
+		return r, setupFail("goto-instrument", r)
+	}
+	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(checks, gbHavoc)...), nil
 }

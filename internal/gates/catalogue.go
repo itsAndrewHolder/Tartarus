@@ -36,6 +36,7 @@ var gateCatalogue = []string{
 	"L0-state",
 
 	// Layer 1: native LP64 toolchain, lint, MISRA floor, ratchet.
+	"L1-asm-isolation",
 	"L1-c23-forward",
 	"L1-clang",
 	"L1-clang-tidy",

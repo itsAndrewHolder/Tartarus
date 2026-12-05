@@ -326,6 +326,9 @@ var negativeFixtures = []struct {
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
 	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
+	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
+	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "aund",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 83_asm_undocumented",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "aund.h",
+  "sources": [
+    "aund.c",
+    "aund_add.x86_64.S"
+  ],
+  "tests": [
+    "test_aund.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}
