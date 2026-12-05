@@ -5,12 +5,12 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.1 (Rev 8 + Q43/Q44 preprocessor-free Tier 0, 279 checkpoints), signed off by Andrew 2026-12-04 |
-| Milestone | M2 closed locally 2026-12-04 on branch `m2` (verification, walkthrough, budget); waiting on Andrew for the `m2` push, PR CI and the `v0.4.0-m2` tag go-ahead. M1 (Agent interface) closed 2026-12-04: tag `v0.4.0-m1` on 9a7fc98, PR #4 merged (d6a6c52). M0 closed with tag `v0.4.0-m0` at ea79b19 |
+| Milestone | M3 in progress on local branch `m3` (from `main` after the M2 merge). M2 (MISRA foundation) closed 2026-12-04: tag `v0.4.0-m2` on 60f291e, PR #5 merged (02beaa6). M1 (Agent interface) closed 2026-12-04: tag `v0.4.0-m1` on 9a7fc98, PR #4 merged (d6a6c52). M0 closed with tag `v0.4.0-m0` at ea79b19 |
 | **Current** | none (M0 close continues in parallel, see "M0 close: open items") |
-| **Next** | **Finish the M2 close (Andrew: push `m2`, open the PR; then green `ci`/`nightly`, tag `v0.4.0-m2` on go-ahead, merge, EverOS note); then CP 3.1: Introduce manifest schema v2** |
+| **Next** | **CP 3.1: Introduce manifest schema v2** |
 | Milestone go-ahead (D1) | given for M0 (Andrew, 2026-12-04; local commits only, pushes and tags confirmed separately) |
-| Branch | `m2` (local, from `main` at d6a6c52; Andrew pushes once at the end of M2) |
-| Last tag | `v0.4.0-m1` (9a7fc98); release.yml stops on it by design (tag != v$(VERSION)), as for M0 |
+| Branch | `m3` (local, from `main` at 02beaa6; Andrew pushes once at the end of M3) |
+| Last tag | `v0.4.0-m2` (60f291e); release.yml stops on it by design (tag != v$(VERSION)), as for M0 and M1 |
 
 ## Done log
 
@@ -62,6 +62,7 @@
 | 2026-12-04 | 2.17 | `.tartarus-review.json` (`internal/contract/review.go`): schema 1, only Dir 3.1/4.1/4.2/4.4/4.11/4.13, each entry with reviewer, date, evidence and `covers` (manifest hash + sha256 of header and sources). `Lockfile.AttestationHash` (omitempty, outside the digest, so old locks keep JSON and digest; `TestOldLocksStillVerify`); `VerifyLock` returns `ReviewDriftError` → `T-L0-REVIEW-DRIFT` (new rule; `verifyLockDiagnostic` in main.go). `T-REVIEW-STALE` (new rule) when covers no longer match. `tartarus review <dir> --directive <id> --evidence "..." [--reviewer] [--json]` writes only the attestation (reviewer defaults to $USER). GCS: fresh attestation → `compliant` with evidence kind `review`; stale or absent → `evidence-missing` (golden unchanged when no attestation). Fixtures 80 (drift) and 81 (stale); `TestReviewFixtures`, `TestReviewFlowE2E`, `TestGCSReviewAttestation`, plus 4 contract unit tests. `core/t_diff` verify passes. Flash drafted all code and tests in four jobs (two truncated: applied the complete parts, finished `reviewRow` and the reviewer default by hand; fixed one test that appended to a deliberately invalid file). |
 | 2026-12-04 | 2.18 | `docs/misra/directives.json` (schema 1, embedded; Dockerfile and .dockerignore updated): 19 C90 directives, each with owner checkpoints, evidence kind, artifact, status and own-words note. Only Dir 4.9 is `enforced`; the six review directives are `partial` (2.17), Dir 1.2/2.1/4.10 are `partial` (2.16), and the rest are `unenforced` with later owners (Dir 4.12 moved from partial to unenforced, owner 7.1). `internal/misra/directives.go` (`ParseDirectives` validates enums and owners, `LoadDirectives`, `Row`); `TestDirectiveRows`, `TestDirectiveEnforcedHasArtifact`. GCS: `unenforced (owner N.M)` from the table, owners from the table instead of the old fixed "2.18", review directives `compliant` only with a fresh attestation (otherwise `evidence-missing`, owner 2.17); `Build` defaults to the embedded table. Golden regenerated (synthetic Dir 4.1 is now review/evidence-missing/2.17). `audit examples/ringbuf --gcs` shows 19 Dir rows. `gep.md` regenerated: unchanged (it renders coverage.json only). Flash drafted all of it in one job; fixed by hand: the Dockerfile COPY, limiting review handling to directive-kind rows, and the Dir 4.2 unit test table. |
 | 2026-12-04 | M2 close (local) | Full verification bounded, 0 orphans: `go test ./...`, `make lint-go`, `make doctor dogfood test-e2e lint-runtimes` (make rc 0, e2e ok in 396 s), `go test ./internal/misra/...` (223/173, GRP 134/36/3, 19 directives), shrink-only PASS (156), ledger PASS, own findings all owned (21.6/21.8 present). Image ratchet: `tartarus:dev` rebuilt at 9b24759 was 718,054 bytes over the allowance; recorded as the `2.1-2.18` addition in `docker/image-budget.json` (Go runner growth, embedded MISRA JSON, four Open Watcom lib286 math libs; no new component). Exit conditions (`milestones.md` M2) met locally; walkthrough in `docs/v0.4.0/M2-walkthrough.md`. CI, tag and merge wait on Andrew (row M2 in "Deferred to the milestone CI gate"). |
+| 2026-12-04 | M2 closed | Andrew pushed `m2` and opened PR #5; `ci` 47490831673 and `nightly` 47490831641 green on 60f291e; annotated tag `v0.4.0-m2` on 60f291e pushed with git-app.sh (Andrew's go-ahead in the goal); PR #5 merged (02beaa6); EverOS M2 note updated. M3 starts on local branch `m3` from 02beaa6. |
 
 ## Deferred to the milestone CI gate
 
@@ -81,7 +82,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | 1.4 | Nightly "SARIF validate" step (`make sarif-validate`) passes on the runner | done (nightly run 47423083815, 9a7fc98) |
 | 1.6 | `ci` step "Every rule is agent-native (CP 1.6)" passes | done (ci run 47423083713, 9a7fc98) |
 | M1 | `ci` and `nightly` green on the `m1` → `main` PR; then tag `v0.4.0-m1` (Andrew's go-ahead) and merge | done: PR #4 merged (d6a6c52), tag `v0.4.0-m1` on 9a7fc98 |
-| M2 | `ci` and `nightly` green on the `m2` → `main` PR (the m2 push touches `.github/workflows/`, so Andrew pushes); then tag `v0.4.0-m2` (Andrew's go-ahead) and merge | open |
+| M2 | `ci` and `nightly` green on the `m2` → `main` PR (the m2 push touches `.github/workflows/`, so Andrew pushes); then tag `v0.4.0-m2` (Andrew's go-ahead) and merge | done: PR #5 merged (02beaa6), tag `v0.4.0-m2` on 60f291e (ci 47490831673, nightly 47490831641 green) |
 
 ## M0 close: open items (run in parallel with M1)
 
