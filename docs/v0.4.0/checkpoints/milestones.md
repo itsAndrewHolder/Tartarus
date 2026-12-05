@@ -38,7 +38,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 ## M4: The front door (any C in)
 
-**Purpose.** Let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, the C++ tiers (`cxx17/20/23_strict`, every gate that can run on C++, `claim: none`; U3–U6), generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. Real code (jsmn, xr0) is baselined early so the standard library is shaped by what it needs.
+**Purpose.** Let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, the C++ tiers (`cxx17/20/23_strict` and GNU C++ `gnu++17/20/23_linux`, every gate that can run on C++, `claim: none`; U3–U6, U10), generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. Real code (jsmn, xr0) is baselined early so the standard library is shaped by what it needs.
 **Entry condition.** `v0.4.0-m3` tagged; the tier × gate matrix (3.2) and Stamp v2 (3.8) exist.
 **Exit condition.** One E2E fixture per dialect tier passes, including the `c23_strict` no-claim banner and the kernel float fixture; bison/flex have a ledger entry and measured image delta; jsmn is adopted green with its C++ TUs as sibling `cxx*_strict` slices (only pre-C++17 TUs stay passengers); a `cxx*_strict` E2E fixture passes; the adopted ratchet fails a new leak; `exec_oracle`, `migrate`, `build` and the persona guides pass their tests; `tartarus gen check` regenerates generated files and diffs clean.
 **Checkpoints.** 4.1 … 4.15, plus 4.6a–4.6d for the C++ tiers (19)

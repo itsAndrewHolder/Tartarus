@@ -118,7 +118,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 4.4 | Carve out `c23_strict` with no MISRA claim | 4.2 | Q6, D5 | 4.4 | todo |
 | 4.5 | Add the `gnu*_linux` Tier 3 with `-fanalyzer` and GNU inventory | 4.2 | Q6, D5 | 4.5 | todo |
 | 4.6 | Add the `gnu11_kernel` profile | 4.5 | D6 | 4.6 | todo |
-| 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5 | none (Andrew 2026-12-05 reopened Q3) | todo |
+| 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` and the GNU C++ tiers `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5, U9, U10 | none (Andrew 2026-12-05 reopened Q3) | todo |
 | 4.6b | Compile and check C++ slices with C++ drivers | 4.2, 4.6a | U3, U5, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
 | 4.6c | CBMC best effort for C++ and GNU, with honest skips | 4.6b | U6, U7 | none (Andrew 2026-12-05 reopened Q3) | todo |
 | 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
