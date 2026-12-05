@@ -122,3 +122,36 @@ func TestCoverageSeverity(t *testing.T) {
 		t.Fatal("unknown id must not have a severity")
 	}
 }
+
+// TestImageBuildSeesEmbeds: the image's Go build stage copies only named
+// paths, so every file docs/misra/embed.go embeds must be copied there and
+// re-included past .dockerignore's docs/ exclusion (the CP 2.5 table once
+// broke `make image`).
+func TestImageBuildSeesEmbeds(t *testing.T) {
+	root := filepath.Join("..", "..")
+	read := func(p string) string {
+		b, err := os.ReadFile(filepath.Join(root, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	shim := read("docs/misra/embed.go")
+	df := read("docker/Dockerfile")
+	di := read(".dockerignore")
+	files := []string{"embed.go"}
+	for _, l := range strings.Split(shim, "\n") {
+		if strings.HasPrefix(l, "//go:embed ") {
+			files = append(files, strings.Fields(l)[1:]...)
+		}
+	}
+	for _, f := range files {
+		p := "docs/misra/" + f
+		if !strings.Contains(df, p) {
+			t.Errorf("docker/Dockerfile does not copy %s into the Go build stage", p)
+		}
+		if !strings.Contains(di, "\n!"+p+"\n") {
+			t.Errorf(".dockerignore does not re-include %s", p)
+		}
+	}
+}

@@ -1,6 +1,9 @@
 .git
 bin
 docs
+!docs/misra/embed.go
+!docs/misra/c2025-table.json
+!docs/misra/coverage.json
 examples
 testdata
 skills

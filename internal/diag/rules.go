@@ -1487,10 +1487,18 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 		if suffix == "" {
 			return RuleDoc{}, false
 		}
-		key := "c2012-" + strings.ToLower(suffix)
-		desc := fmt.Sprintf("MISRA C safety rule %s violation.", suffix)
+		// CP 2.8: output IDs carry MISRA C:2025 numbers; an older ID that
+		// still carries an addon number (T-MISRA-11.7) resolves to its 2025 one.
+		num := strings.ToLower(suffix)
+		if strings.HasPrefix(upper, "T-MISRA-DIR-") {
+			num = "Dir " + strings.TrimPrefix(upper, "T-MISRA-DIR-")
+		} else if to, ok := legacyToC2025(num); ok {
+			num = to
+		}
+		suffix = strings.TrimPrefix(misraOutputID(num), "T-MISRA-")
+		desc := fmt.Sprintf("MISRA C:2025 %s violation.", num)
 		hint := "Review C89 essential types, conversions, and control flow at this location."
-		if tr, ok := misraTranslations[key]; ok {
+		if tr, ok := cppcheckLegacyInputs[num]; ok {
 			desc = tr.Desc
 			hint = tr.Hint
 		}

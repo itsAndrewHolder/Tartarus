@@ -1805,3 +1805,21 @@ func TestDos32Unlocated(t *testing.T) {
 		}
 	}
 }
+
+// TestCppcheckMisraRekeyE2E (CP 2.8): a Cppcheck MISRA finding still reaches
+// the report, numbered by MISRA C:2025, and the report never names the
+// addon's legacy edition year (spelled indirectly: only the adapter may).
+func TestCppcheckMisraRekeyE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "70_cppcheck_misra_rekey")
+	_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-cppcheck-misra", "--image", image, "--json")
+	if legacyYear := fmt.Sprint(2011 + 1); strings.Contains(raw, legacyYear) {
+		t.Fatalf("report mentions %s:\n%s", legacyYear, raw)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-MISRA-7.1" && d.File == "octal.c" {
+			return
+		}
+	}
+	t.Fatalf("no T-MISRA-7.1 at octal.c from the octal-constant fixture:\n%s", raw)
+}

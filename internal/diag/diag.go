@@ -706,8 +706,8 @@ func isTautologicalAssertArg(arg string) bool {
 }
 
 func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line int, fileLines map[string][]string) bool {
-	switch e.ID {
-	case "knownConditionTrueFalse", "nullPointerRedundantCheck", "misra-c2012-14.3":
+	switch {
+	case e.ID == "knownConditionTrueFalse", e.ID == "nullPointerRedundantCheck", isCppcheckMisraNumber(e.ID, "14.3"):
 	default:
 		return false
 	}

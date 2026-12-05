@@ -1456,7 +1456,9 @@ func cmdExplain(args []string) int {
 	doc, ok := diag.LookupRule(pos[0])
 	var num string
 	directive := false
-	if ok && strings.HasPrefix(doc.ID, "T-MISRA-") {
+	if ok && strings.HasPrefix(doc.ID, "T-MISRA-DIR-") {
+		num, directive = strings.TrimPrefix(doc.ID, "T-MISRA-DIR-"), true
+	} else if ok && strings.HasPrefix(doc.ID, "T-MISRA-") {
 		num = strings.TrimPrefix(doc.ID, "T-MISRA-")
 	}
 	var g misra.Guideline
@@ -1850,7 +1852,12 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		fmt.Fprintln(os.Stderr, "usage: tartarus explain --misra <guideline id> [--json] | tartarus explain --misra --list [--json]")
 		return 2
 	}
-	arg := strings.TrimPrefix(strings.TrimPrefix(pos[0], "T-MISRA-"), "t-misra-")
+	arg := pos[0]
+	if up := strings.ToUpper(arg); strings.HasPrefix(up, "T-MISRA-DIR-") {
+		arg = "Dir " + arg[len("T-MISRA-DIR-"):]
+	} else if strings.HasPrefix(up, "T-MISRA-") {
+		arg = arg[len("T-MISRA-"):]
+	}
 	g, ok := lookupGuideline(arg)
 	if !ok {
 		fmt.Fprintf(os.Stderr, "unknown MISRA C:2025 guideline %q (try 17.2, \"Rule 17.2\" or \"Dir 4.1\")\n", pos[0])
