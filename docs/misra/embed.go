@@ -13,3 +13,8 @@ var C2025Table []byte
 //
 //go:embed coverage.json
 var Coverage []byte
+
+// GRP is docs/misra/grp.json, the Tier 0 re-categorization plan (CP 2.9).
+//
+//go:embed grp.json
+var GRP []byte

@@ -11,22 +11,23 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
+   "owner_checkpoint": "2.10",
    "note": "No gate checks this yet."
   },
   {
    "id": "Dir 1.2",
    "status": "partial",
    "evidence_kind": [
-    "static-decidable",
+    "compiler",
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-1.2"
+    "T-GCC-*",
+    "T-CLANG-*"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "c89 pedantic errors reject most extensions. Addon finding suppressed (CP 2.11)."
   },
   {
    "id": "Dir 2.1",
@@ -235,16 +236,15 @@
    "id": "Rule 1.1",
    "status": "partial",
    "evidence_kind": [
-    "compiler",
-    "static-decidable"
+    "compiler"
    ],
    "enforcing_rule_ids": [
     "T-GCC-*",
-    "T-MISRA-1.1"
+    "T-CLANG-*"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "gcc c89 pedantic errors."
+   "note": "gcc and clang c89 pedantic errors. Addon finding suppressed (CP 2.11)."
   },
   {
    "id": "Rule 1.3",
@@ -713,14 +713,15 @@
    "id": "Rule 8.7",
    "status": "partial",
    "evidence_kind": [
-    "static-decidable"
+    "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-8.7"
+    "T-GCC-missing-prototypes",
+    "T-CLANG-missing-prototypes"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Unexported functions need a prototype or static. Addon finding suppressed (CP 2.11)."
   },
   {
    "id": "Rule 8.8",
@@ -1264,12 +1265,11 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-GOTO-POLICY",
-    "T-MISRA-15.1"
+    "T-L1-GOTO-POLICY"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "note": "Forward-only goto policy. Addon blanket ban suppressed (CP 2.11)."
   },
   {
    "id": "Rule 15.2",
@@ -1314,16 +1314,14 @@
   },
   {
    "id": "Rule 15.5",
-   "status": "partial",
+   "status": "unenforced",
    "evidence_kind": [
-    "static-decidable"
+    "review"
    ],
-   "enforcing_rule_ids": [
-    "T-MISRA-15.5"
-   ],
+   "enforcing_rule_ids": [],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet. Disapplied category; reported for information."
+   "note": "Disapplied in MISRA C:2025; nothing to enforce. The addon finding is suppressed."
   },
   {
    "id": "Rule 15.6",

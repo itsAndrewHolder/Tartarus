@@ -1799,6 +1799,9 @@ func cmdMCP(args []string) int {
 type misraCoverageView struct {
 	ID               string   `json:"id"`
 	Category         string   `json:"category"`
+	Tier0Category    string   `json:"tier0_category,omitempty"`
+	Tier0Scope       string   `json:"tier0_scope,omitempty"`
+	Tier0ReplacedBy  string   `json:"tier0_replaced_by,omitempty"`
 	Severity         string   `json:"severity"`
 	Status           string   `json:"status"`
 	EvidenceKind     []string `json:"evidence_kind"`
@@ -1822,11 +1825,18 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	tier0, err := misra.Tier0()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	view := func(r misra.CoverageRow) misraCoverageView {
 		g, _ := tb.Lookup(r.ID)
 		sev, _ := tb.Severity(r.ID)
+		t0 := tier0[r.ID]
 		return misraCoverageView{
 			ID: r.ID, Category: g.Category, Severity: sev, Status: r.Status,
+			Tier0Category: t0.Tier0, Tier0Scope: t0.Scope, Tier0ReplacedBy: t0.ReplacedBy,
 			EvidenceKind: r.EvidenceKind, EnforcingRuleIDs: r.EnforcingRuleIDs,
 			Fixture: r.Fixture, OwnerCheckpoint: r.OwnerCheckpoint,
 			Summary: g.Summary, Note: r.Note,
@@ -1844,7 +1854,7 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 			return 0
 		}
 		for _, v := range views {
-			fmt.Printf("%-10s %-10s %-12s %-28s %s\n", v.ID, v.Category, v.Status, strings.Join(v.EvidenceKind, ","), v.Summary)
+			fmt.Printf("%-10s %-10s %-10s %-12s %-28s %s\n", v.ID, v.Category, v.Tier0Category, v.Status, strings.Join(v.EvidenceKind, ","), v.Summary)
 		}
 		return 0
 	}
@@ -1877,8 +1887,18 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 	if ids == "" {
 		ids = "(none)"
 	}
-	fmt.Printf("%s (MISRA C:2025)\n\n  %s\n\n  Category:     %s\n  Severity:     %s\n  Status:       %s\n  Evidence:     %s\n  Enforced by:  %s\n",
-		v.ID, v.Summary, v.Category, v.Severity, v.Status, strings.Join(v.EvidenceKind, ", "), ids)
+	tier0Line := "n/a (not a C90 guideline)"
+	if v.Tier0Category != "" {
+		tier0Line = v.Tier0Category
+		if v.Tier0Scope != "" {
+			tier0Line += " (scope: " + v.Tier0Scope + ")"
+		}
+		if v.Tier0ReplacedBy != "" {
+			tier0Line += "; replaced by " + v.Tier0ReplacedBy
+		}
+	}
+	fmt.Printf("%s (MISRA C:2025)\n\n  %s\n\n  Category:     %s (original)\n  Tier 0:       %s\n  Severity:     %s\n  Status:       %s\n  Evidence:     %s\n  Enforced by:  %s\n",
+		v.ID, v.Summary, v.Category, tier0Line, v.Severity, v.Status, strings.Join(v.EvidenceKind, ", "), ids)
 	if v.Fixture != "" {
 		fmt.Printf("  Fixture:      %s\n", v.Fixture)
 	}

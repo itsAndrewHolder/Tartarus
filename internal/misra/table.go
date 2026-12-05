@@ -6,6 +6,7 @@ package misra
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	misradoc "github.com/itsAndrewHolder/Tartarus/docs/misra"
 )
@@ -43,6 +44,9 @@ type Table struct {
 	Note       string      `json:"note"`
 	Guidelines []Guideline `json:"guidelines"`
 	Withdrawn  []Withdrawn `json:"withdrawn"`
+
+	tier0Once sync.Once
+	tier0Res  map[string]Resolved
 
 	byID map[string]int
 }

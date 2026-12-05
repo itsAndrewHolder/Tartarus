@@ -4,6 +4,7 @@ docs
 !docs/misra/embed.go
 !docs/misra/c2025-table.json
 !docs/misra/coverage.json
+!docs/misra/grp.json
 examples
 testdata
 skills

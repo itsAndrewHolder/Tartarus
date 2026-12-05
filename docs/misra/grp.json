@@ -1,0 +1,33 @@
+{
+ "schema": 1,
+ "standard": "MISRA C:2025",
+ "tier": 0,
+ "edition": "c90",
+ "note": "Tier 0 Guideline Re-categorization Plan (CP 2.9). Tartarus records no deviation permits: an unmet guideline stays a finding.",
+ "rules": [
+  {
+   "match": "category=required",
+   "to": "mandatory",
+   "rationale": "Zero permits: nothing Required may be deviated, so Required is held as Mandatory."
+  },
+  {
+   "match": "category=advisory",
+   "to": "required",
+   "rationale": "Strict re-categorization: Tier 0 code follows every advisory guideline."
+  }
+ ],
+ "overrides": [
+  {
+   "id": "Rule 19.2",
+   "to": "disapplied",
+   "replaced_by": "Tartarus tagged-union rule (CP 8.6)",
+   "rationale": "Unions are allowed only as tagged unions under a stricter Tartarus rule; Rule 19.3 stays enforced."
+  },
+  {
+   "id": "Rule 8.7",
+   "to": "disapplied",
+   "scope": "objects and functions exported in the slice's public header",
+   "rationale": "A slice is a library: its header exports exist for callers outside the slice. Unexported symbols still need internal linkage."
+  }
+ ]
+}

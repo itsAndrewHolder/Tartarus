@@ -77,13 +77,27 @@ func (r CoverageRow) Evidence() string {
 	return strings.Join(r.EvidenceKind, ", ")
 }
 
-// Severity is the severity Tartarus reports for a guideline. Until the
-// guideline re-categorization plan (GRP, CP 2.9) exists it is the MISRA
-// category from the facts table; CP 2.9 makes it read the GRP instead.
+// Severity is the category Tartarus reports a guideline at: its Tier 0
+// category from the re-categorization plan for C90 guidelines (CP 2.9), and
+// its MISRA category for the rest.
 func (t *Table) Severity(id string) (string, bool) {
 	g, ok := t.Lookup(id)
 	if !ok {
 		return "", false
 	}
+	if r, ok := t.tier0()[id]; ok {
+		return r.Tier0, true
+	}
 	return g.Category, true
+}
+
+// tier0 resolves the embedded plan against this table once; a table the
+// plan does not resolve against reports MISRA categories.
+func (t *Table) tier0() map[string]Resolved {
+	t.tier0Once.Do(func() {
+		if p, err := LoadGRP(); err == nil {
+			t.tier0Res, _ = p.Resolve(t)
+		}
+	})
+	return t.tier0Res
 }
