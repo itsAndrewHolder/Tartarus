@@ -65,7 +65,7 @@ func printUsage(sub string) {
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
 	case "audit":
-		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -81,7 +81,7 @@ Commands:
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
-  audit       Print the Guideline Compliance Summary of a slice (audit <dir> --gcs)
+  audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -2052,6 +2052,7 @@ func cmdAudit(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true})
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
+	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
 	strict := fs.Bool("strict", false, "Also fail on any finding, unenforced or evidence-missing guideline")
 	reportPath := fs.String("report", "", "Use this `check --json` report instead of running a fast verify")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -2061,6 +2062,24 @@ func cmdAudit(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if *ubMode && !*gcs {
+		l, err := misra.LoadUBLedger()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		r := audit.BuildUB(l)
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(r); err != nil {
+				return 2
+			}
+			return 0
+		}
+		r.WriteText(os.Stdout)
+		return 0
 	}
 	if len(pos) < 1 || !*gcs {
 		printUsage("audit")
@@ -2073,6 +2092,9 @@ func cmdAudit(args []string) int {
 		if in.Coverage, err = misra.LoadCoverage(); err == nil {
 			if in.Tier0, err = misra.Tier0(); err == nil {
 				in.Own, err = misra.LoadOwnFindings()
+				if err == nil {
+					in.UB, err = misra.LoadUBLedger()
+				}
 			}
 		}
 	}

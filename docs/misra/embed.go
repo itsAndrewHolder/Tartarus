@@ -30,3 +30,9 @@ var OwnFindings []byte
 //
 //go:embed mechanisms.json
 var Mechanisms []byte
+
+// UBLedger is docs/misra/ub-ledger.json, the C90 undefined-behaviour ledger
+// (CP 2.15).
+//
+//go:embed ub-ledger.json
+var UBLedger []byte

@@ -1,0 +1,1435 @@
+{
+ "schema": 1,
+ "source": "MISRA C:2025 appendix of C90 undefined behaviours (numbers only)",
+ "note": "One item per C90 undefined behaviour: its appendix number, Tartarus's own description (at most 12 words, not the standard's or MISRA's wording), the guidelines that prevent it, and the gates that catch it with the concrete rule, fixture or proof. residual means no gate catches it yet. Read with tartarus audit --ub (CP 2.15).",
+ "items": [
+  {
+   "number": 1,
+   "description": "Source file ends without newline or inside a token or comment",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 2,
+   "description": "Source contains a character outside the required character set",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 3,
+   "description": "Comment or literal holds an invalid multibyte sequence",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 4,
+   "description": "Unmatched quote character on a logical source line",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-pedantic-errors",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 5,
+   "description": "Same label name used twice in one function",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.2"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 6,
+   "description": "Identifier used where no declaration of it is visible",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 17.3"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-Werror"
+   ],
+   "residual": false
+  },
+  {
+   "number": 7,
+   "description": "Identifiers meant to match differ only beyond significant characters",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.1",
+    "Rule 5.2",
+    "Rule 5.3",
+    "Rule 5.4",
+    "Rule 5.5"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-5.1",
+    "rule:T-MISRA-5.2"
+   ],
+   "residual": false
+  },
+  {
+   "number": 8,
+   "description": "One identifier has internal and external linkage in a unit",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-5.8"
+   ],
+   "residual": false
+  },
+  {
+   "number": 9,
+   "description": "Object used after its lifetime ended",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.12",
+    "Rule 18.6",
+    "Rule 18.9",
+    "Rule 21.3"
+   ],
+   "gates": [
+    "ASan"
+   ],
+   "evidence": [
+    "rule:T-L4-ASAN-UBSAN",
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow"
+   ],
+   "residual": false
+  },
+  {
+   "number": 10,
+   "description": "Two declarations of one object or function disagree in type",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.6",
+    "Rule 5.7",
+    "Rule 8.3"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 11,
+   "description": "Escape sequence in a literal is not a defined one",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-pedantic-errors",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 12,
+   "description": "Program writes to a string literal",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 7.4",
+    "Rule 11.4",
+    "Rule 11.8"
+   ],
+   "gates": [
+    "compiler",
+    "L1",
+    "ASan"
+   ],
+   "evidence": [
+    "flag:-Wwrite-strings",
+    "rule:T-MISRA-7.4",
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow"
+   ],
+   "residual": false
+  },
+  {
+   "number": 13,
+   "description": "Narrow and wide string literal tokens are adjacent",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 14,
+   "description": "Quote, backslash or comment start inside an include header name",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.2"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 15,
+   "description": "Arithmetic conversion result does not fit the destination type",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.1",
+    "Dir 4.14",
+    "Rule 10.3"
+   ],
+   "gates": [
+    "compiler",
+    "L1"
+   ],
+   "evidence": [
+    "flag:-Wconversion",
+    "rule:T-MISRA-10.3"
+   ],
+   "residual": false
+  },
+  {
+   "number": 16,
+   "description": "Incomplete-type lvalue used where its value is needed",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 17,
+   "description": "Value of a void expression is used",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 18,
+   "description": "Object modified twice, or read and written, between sequence points",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 13.2",
+    "Rule 13.3",
+    "Rule 13.4"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-Wall",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 19,
+   "description": "Expression evaluation overflows or is otherwise mathematically undefined",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.1",
+    "Dir 4.14"
+   ],
+   "gates": [
+    "UBSan",
+    "CBMC"
+   ],
+   "evidence": [
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow",
+    "rule:T-L4-ASAN-UBSAN",
+    "flag:--signed-overflow-check"
+   ],
+   "residual": false
+  },
+  {
+   "number": 20,
+   "description": "Object accessed through an lvalue of a disallowed type",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 11.3",
+    "Rule 11.4",
+    "Rule 11.5"
+   ],
+   "gates": [
+    "TySan"
+   ],
+   "evidence": [
+    "rule:T-L4-TYSAN",
+    "flag:-fsanitize=type",
+    "flag:-fstrict-aliasing",
+    "fixture:testdata/negative/13_strict_alias_tysan"
+   ],
+   "residual": false
+  },
+  {
+   "number": 21,
+   "description": "Void expression passed as a function argument",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 22,
+   "description": "Unprototyped call passes the wrong number of arguments",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 8.2",
+    "Rule 17.3"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-8.2",
+    "flag:-Wstrict-prototypes"
+   ],
+   "residual": false
+  },
+  {
+   "number": 23,
+   "description": "Unprototyped call passes promoted arguments of mismatched types",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 8.2",
+    "Rule 17.3"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-8.2",
+    "flag:-Wstrict-prototypes"
+   ],
+   "residual": false
+  },
+  {
+   "number": 24,
+   "description": "Prototyped call to a function defined with an incompatible type",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.6",
+    "Rule 5.7",
+    "Rule 5.10",
+    "Rule 8.3",
+    "Rule 8.4",
+    "Rule 8.5",
+    "Rule 11.1"
+   ],
+   "gates": [
+    "compiler",
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors",
+    "rule:T-MISRA-8.3"
+   ],
+   "residual": false
+  },
+  {
+   "number": 25,
+   "description": "Variadic function called without a prototype ending in ellipsis",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 8.4",
+    "Rule 8.5",
+    "Rule 5.10",
+    "Rule 11.1",
+    "Rule 17.3"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-8.2",
+    "flag:-Wstrict-prototypes"
+   ],
+   "residual": false
+  },
+  {
+   "number": 26,
+   "description": "Unary star applied to an invalid pointer value",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.1",
+    "Dir 4.14"
+   ],
+   "gates": [
+    "UBSan",
+    "L1"
+   ],
+   "evidence": [
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow",
+    "rule:T-CPPCHECK-nullPointerRedundantCheck"
+   ],
+   "residual": false
+  },
+  {
+   "number": 27,
+   "description": "Function called through a pointer of incompatible function type",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 11.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 28,
+   "description": "Function pointer conversion misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 11.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 29,
+   "description": "Pointer converted to a type that is neither integer nor pointer",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 11.1",
+    "Rule 11.2",
+    "Rule 11.4",
+    "Rule 11.6"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors",
+    "flag:-Wpointer-to-int-cast"
+   ],
+   "residual": false
+  },
+  {
+   "number": 30,
+   "description": "Pointer arithmetic leaves the bounds of its array",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.14",
+    "Rule 18.1"
+   ],
+   "gates": [
+    "CBMC",
+    "ASan"
+   ],
+   "evidence": [
+    "flag:--pointer-check",
+    "flag:--bounds-check",
+    "rule:T-L5-CBMC",
+    "fixture:testdata/negative/15_oob_asan"
+   ],
+   "residual": false
+  },
+  {
+   "number": 31,
+   "description": "Subtraction of pointers into different arrays",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.14",
+    "Rule 18.2"
+   ],
+   "gates": [
+    "CBMC"
+   ],
+   "evidence": [
+    "flag:--pointer-check",
+    "rule:T-L5-CBMC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 32,
+   "description": "Shift by a negative amount or at least the type width",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.14",
+    "Rule 10.1",
+    "Rule 12.2"
+   ],
+   "gates": [
+    "UBSan",
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow",
+    "rule:T-L4-ASAN-UBSAN",
+    "flag:-Wall"
+   ],
+   "residual": false
+  },
+  {
+   "number": 33,
+   "description": "Relational comparison of pointers into different objects",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 18.3"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 34,
+   "description": "Assignment between overlapping objects",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 19.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 35,
+   "description": "Block-scope object of incomplete type declared without linkage",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 36,
+   "description": "Block-scope function declared with a storage class besides extern",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-GCC",
+    "flag:-pedantic-errors"
+   ],
+   "residual": false
+  },
+  {
+   "number": 37,
+   "description": "Struct or union defined with no named members",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-pedantic-errors",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 38,
+   "description": "Bit-field declared with a type other than plain, signed or unsigned int",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 6.1"
+   ],
+   "gates": [
+    "compiler",
+    "L1"
+   ],
+   "evidence": [
+    "flag:-pedantic-errors",
+    "rule:T-MISRA-6.1"
+   ],
+   "residual": false
+  },
+  {
+   "number": 39,
+   "description": "Const object modified through a non-const lvalue",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 11.4",
+    "Rule 11.8",
+    "Rule 19.2"
+   ],
+   "gates": [
+    "compiler",
+    "ASan"
+   ],
+   "evidence": [
+    "flag:-Wcast-qual",
+    "rule:T-L4-ASAN-UBSAN"
+   ],
+   "residual": false
+  },
+  {
+   "number": 40,
+   "description": "Volatile object accessed through a non-volatile lvalue",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 11.4",
+    "Rule 11.8",
+    "Rule 19.2"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-Wcast-qual",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 41,
+   "description": "Automatic object read before any value is assigned",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 9.1"
+   ],
+   "gates": [
+    "MSan",
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L4-MSAN",
+    "flag:-fsanitize=memory",
+    "fixture:testdata/negative/12_uninit_msan",
+    "rule:T-MISRA-9.1"
+   ],
+   "residual": false
+  },
+  {
+   "number": 42,
+   "description": "Aggregate or union initialized without the required braced form",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 9.2"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-9.2"
+   ],
+   "residual": false
+  },
+  {
+   "number": 43,
+   "description": "Caller uses the value of a function that fell off its end",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 17.4"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 44,
+   "description": "External identifier used without exactly one external definition",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 8.6"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "rule:T-L2-DOS16-LINK",
+    "fixture:testdata/negative/74_dos16_undef_extern"
+   ],
+   "residual": false
+  },
+  {
+   "number": 45,
+   "description": "Variadic function defined without an ellipsis parameter list",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 46,
+   "description": "Tentative definition of an incomplete-type internal-linkage object",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-TENTATIVE-DEF"
+   ],
+   "residual": false
+  },
+  {
+   "number": 47,
+   "description": "The token defined appears from macro expansion inside #if",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 48,
+   "description": "#include after macro replacement matches neither header-name form",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.3"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 49,
+   "description": "Macro argument contains no preprocessing tokens",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-FN-MACRO",
+    "fixture:testdata/negative/04_fn_macro"
+   ],
+   "residual": false
+  },
+  {
+   "number": 50,
+   "description": "Directive-like tokens appear inside macro arguments",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-FN-MACRO",
+    "fixture:testdata/negative/04_fn_macro"
+   ],
+   "residual": false
+  },
+  {
+   "number": 51,
+   "description": "Stringizing operator yields an invalid string literal",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.10"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-FN-MACRO",
+    "fixture:testdata/negative/04_fn_macro"
+   ],
+   "residual": false
+  },
+  {
+   "number": 52,
+   "description": "Token pasting yields an invalid preprocessing token",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.10"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-FN-MACRO",
+    "fixture:testdata/negative/04_fn_macro"
+   ],
+   "residual": false
+  },
+  {
+   "number": 53,
+   "description": "#line directive has an invalid form or line number",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-pedantic-errors",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 54,
+   "description": "Predefined macro or defined is #defined or #undefined",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.15"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 55,
+   "description": "Library function copies between overlapping objects",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 19.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 56,
+   "description": "Standard header included or used incorrectly, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 5.10",
+    "Rule 17.3",
+    "Rule 20.1",
+    "Rule 20.4"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 57,
+   "description": "Program declares or defines a reserved external identifier",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.10",
+    "Rule 20.15"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 58,
+   "description": "Program undefines a reserved underscore-prefixed macro name",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 20.15"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-FN-MACRO"
+   ],
+   "residual": false
+  },
+  {
+   "number": 59,
+   "description": "offsetof member designator is invalid or names a bit-field",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 60,
+   "description": "Library function receives an argument with an invalid value",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.11"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 61,
+   "description": "Library function declared by hand incorrectly, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 5.10",
+    "Rule 17.3"
+   ],
+   "gates": [
+    "compiler"
+   ],
+   "evidence": [
+    "flag:-Wall",
+    "rule:T-GCC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 62,
+   "description": "assert macro definition suppressed to reach a real function",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 63,
+   "description": "Character-handling function given a value outside unsigned char or EOF",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.11",
+    "Rule 21.13"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-CTYPE-CAST"
+   ],
+   "residual": false
+  },
+  {
+   "number": 64,
+   "description": "setjmp macro suppressed or setjmp defined as an external name",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.10",
+    "Rule 20.15",
+    "Rule 21.4"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "rule:T-MISRA-21.4"
+   ],
+   "residual": false
+  },
+  {
+   "number": 65,
+   "description": "setjmp invoked outside the contexts where it is allowed",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.4"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "rule:T-MISRA-21.4"
+   ],
+   "residual": false
+  },
+  {
+   "number": 66,
+   "description": "Non-volatile local changed between setjmp and longjmp is read",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.4"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "rule:T-MISRA-21.4"
+   ],
+   "residual": false
+  },
+  {
+   "number": 67,
+   "description": "longjmp used from signal handling, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.4",
+    "Rule 21.5"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "rule:T-MISRA-21.4",
+    "rule:T-MISRA-21.5"
+   ],
+   "residual": false
+  },
+  {
+   "number": 68,
+   "description": "Signal handler misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.5"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-SIGNAL"
+   ],
+   "residual": false
+  },
+  {
+   "number": 69,
+   "description": "errno read after a handler got SIG_ERR from signal",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.5"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-SIGNAL"
+   ],
+   "residual": false
+  },
+  {
+   "number": 70,
+   "description": "va_list reused after passing it to a function that used va_arg",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 71,
+   "description": "stdarg macro suppressed or its name defined by the program",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 5.10",
+    "Rule 17.1",
+    "Rule 20.15"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 72,
+   "description": "va_start last parameter has register, array, function or promoted type",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 73,
+   "description": "Variadic argument access misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 74,
+   "description": "Variadic argument access misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 75,
+   "description": "Variadic argument access misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 76,
+   "description": "Variadic argument access misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 17.1"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 77,
+   "description": "fflush applied to an input stream",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 78,
+   "description": "Update stream switches output to input without flush or seek",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 79,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 80,
+   "description": "Invalid conversion specification in a format string",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6",
+    "Rule 21.10"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6",
+    "rule:T-L1-BANNED-LIBC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 81,
+   "description": "Percent conversion that is not exactly the double-percent form",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6",
+    "rule:T-L1-BANNED-LIBC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 82,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 83,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 84,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 85,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 86,
+   "description": "Formatted output writes more characters than int can count",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 87,
+   "description": "Formatted input/output misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 88,
+   "description": "%p input does not come from earlier output in this run",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6"
+   ],
+   "residual": false
+  },
+  {
+   "number": 89,
+   "description": "Formatted input result does not fit its receiving object",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.6"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.6",
+    "rule:T-L1-BANNED-LIBC"
+   ],
+   "residual": false
+  },
+  {
+   "number": 90,
+   "description": "atof, atoi or atol result cannot be represented",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.7"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "rule:T-MISRA-21.7"
+   ],
+   "residual": false
+  },
+  {
+   "number": 91,
+   "description": "Pointer used after its storage was freed",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.3"
+   ],
+   "gates": [
+    "L1",
+    "ASan"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-MALLOC",
+    "rule:T-L4-ASAN-UBSAN",
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow"
+   ],
+   "residual": false
+  },
+  {
+   "number": 92,
+   "description": "free or realloc given a pointer it did not allocate",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.3",
+    "Rule 22.2"
+   ],
+   "gates": [
+    "L1",
+    "ASan"
+   ],
+   "evidence": [
+    "rule:T-L1-NO-MALLOC",
+    "rule:T-L4-ASAN-UBSAN",
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow"
+   ],
+   "residual": false
+  },
+  {
+   "number": 93,
+   "description": "exit called more than once",
+   "description_precision": "item",
+   "guidelines": [
+    "Rule 21.8"
+   ],
+   "gates": [
+    "L1"
+   ],
+   "evidence": [
+    "rule:T-MISRA-21.8"
+   ],
+   "residual": false
+  },
+  {
+   "number": 94,
+   "description": "abs, div, labs or ldiv result cannot be represented",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 95,
+   "description": "Multibyte conversion state reused after the locale changed",
+   "description_precision": "item",
+   "guidelines": [],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  },
+  {
+   "number": 96,
+   "description": "String function reads or writes beyond its object",
+   "description_precision": "item",
+   "guidelines": [
+    "Dir 4.11",
+    "Rule 21.17",
+    "Rule 21.18"
+   ],
+   "gates": [
+    "L1",
+    "ASan"
+   ],
+   "evidence": [
+    "rule:T-L1-BANNED-LIBC",
+    "fixture:testdata/negative/15_oob_asan",
+    "flag:-fsanitize=address,undefined,unsigned-integer-overflow"
+   ],
+   "residual": false
+  },
+  {
+   "number": 97,
+   "description": "Time library function misuse, C90-specific variant",
+   "description_precision": "area",
+   "guidelines": [
+    "Rule 21.10"
+   ],
+   "gates": [],
+   "evidence": [],
+   "residual": true
+  }
+ ]
+}

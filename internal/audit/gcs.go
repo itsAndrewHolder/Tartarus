@@ -48,6 +48,7 @@ type GCS struct {
 	Report       string         `json:"report"`
 	Deviation    string         `json:"deviation,omitempty"`
 	Suppressions int            `json:"suppressions"`
+	UBLedger     string         `json:"ub_ledger,omitempty"`
 	Summary      map[string]int `json:"summary"`
 	Rows         []Row          `json:"rows"`
 }
@@ -65,6 +66,7 @@ type Inputs struct {
 	Own        []misra.OwnFinding
 	Report     *diag.Report
 	Deviation  string
+	UB         *misra.UBLedger // optional: links the UB ledger (CP 2.15)
 }
 
 // Build classifies every coverage row (one per C90 guideline).
@@ -73,6 +75,9 @@ func Build(in Inputs) GCS {
 		Schema: 1, Standard: "MISRA C:2025 (C90 subset)", Slice: in.Slice,
 		Report: in.ReportFrom, Deviation: in.Deviation,
 		Summary: map[string]int{},
+	}
+	if in.UB != nil {
+		g.UBLedger = UBSummary(in.UB)
 	}
 	for _, s := range Statuses {
 		g.Summary[s] = 0
@@ -314,6 +319,9 @@ func (g GCS) WriteText(w io.Writer) {
 	}
 	if g.Deviation != "" {
 		fmt.Fprintf(w, "DEVIATION (T-L0-DEVIATION-FORBIDDEN): %s\n", g.Deviation)
+	}
+	if g.UBLedger != "" {
+		fmt.Fprintf(w, "Undefined behaviour: %s\n", g.UBLedger)
 	}
 	if g.Suppressions > 0 {
 		fmt.Fprintf(w, "SUPPRESSIONS (T-L1-SUPPRESSION): %d\n", g.Suppressions)
