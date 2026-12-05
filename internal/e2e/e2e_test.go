@@ -1322,6 +1322,16 @@ func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
 	if errs := diag.ValidateJSON(root, v); len(errs) > 0 {
 		t.Fatalf("report does not match %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
 	}
+	// CP 3.6: every diagnostic, error or not, carries a class from the set.
+	if top, ok := v.(map[string]any); ok {
+		ds, _ := top["diagnostics"].([]any)
+		for i, d := range ds {
+			dm, _ := d.(map[string]any)
+			if c, _ := dm["fault_class"].(string); !diag.ValidFaultClass(c) {
+				t.Fatalf("diagnostics[%d] (%v) has fault_class %q", i, dm["rule_id"], c)
+			}
+		}
+	}
 	m, ok := v.(map[string]any)
 	if !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
 		t.Fatalf("report_schema is not %d", diag.ReportSchemaVersion)
@@ -1757,6 +1767,10 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 			if d.File != "gassert.c" || d.Line != 5 || !strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
 				t.Errorf("%s: got file=%q line=%d message=%q, want gassert.c:5 \"assertion failed: v < 8U\"", want.rule, d.File, d.Line, d.Message)
 			}
+			// CP 3.6: killed by the 3.5 assert trap, classed by its marker.
+			if d.FaultClass != diag.FaultAssert {
+				t.Errorf("%s: fault_class %q, want %q", want.gate, d.FaultClass, diag.FaultAssert)
+			}
 		}
 		if !found {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
@@ -1789,12 +1803,12 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 	_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", "L3-sparc-user", "--image", image, "--json")
 	located := false
 	for _, d := range hrep.Diagnostics {
-		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
 			located = true
 		}
 	}
 	if !located {
-		t.Errorf("L3-sparc-user did not locate gassert.c:5:\n%s", hraw)
+		t.Errorf("L3-sparc-user did not locate gassert.c:5 with fault_class assert:\n%s", hraw)
 	}
 
 	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a

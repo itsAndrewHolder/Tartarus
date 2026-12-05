@@ -224,6 +224,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-BOOT",
 				Severity: "error", Message: "LEON3 kernel did not reach T_LEON3_EXIT: " + detail,
+				FaultClass: emulatorFaultClass(qRes),
 			}},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
@@ -334,6 +335,9 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		d := diag.Diagnostic{
 			Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
 			Severity: "error", Message: detail,
+			// qemu-user re-raises a guest's fatal signal on itself, so the
+			// decoded signal is the guest's.
+			FaultClass: runFaultClass(rRes, false),
 		}
 		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
 		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {

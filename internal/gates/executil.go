@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -39,6 +40,11 @@ type cmdResult struct {
 	TimedOut bool
 	Err      error
 	Duration time.Duration
+	// CP 3.6 (D18): a process killed by a signal keeps ExitCode -1 (Go's
+	// convention); Signaled, Signal and SignalName carry the decoded signal.
+	Signaled   bool
+	Signal     int
+	SignalName string
 }
 
 func includeDir() string {
@@ -113,6 +119,13 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			res.ExitCode = ee.ExitCode()
+			// A run cancelled from outside is killed by exec.CommandContext;
+			// that SIGKILL is not the program's own fault, so it is not decoded.
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && cctx.Err() == nil {
+				res.Signaled = true
+				res.Signal = int(ws.Signal())
+				res.SignalName = ws.Signal().String()
+			}
 		} else {
 			res.ExitCode = -1
 		}

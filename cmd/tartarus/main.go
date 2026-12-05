@@ -427,6 +427,7 @@ func runImageReport(ctx context.Context, image, budgetFile, format string) int {
 	}
 	rep.EnrichHints()
 	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
 	if format == "sarif" {
 		printSARIF(&diag.Report{Status: rep.Status, Diagnostics: rep.Diagnostics})
 	} else if asJSON {
@@ -1806,6 +1807,7 @@ func cmdFix(args []string) int {
 		res.Diagnostics = []diag.Diagnostic{}
 	}
 	diag.FingerprintAll(res.Diagnostics)
+	diag.FillFaultClasses(res.Diagnostics)
 	for _, e := range plan.Edits {
 		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
 	}

@@ -283,6 +283,8 @@ func (r *Report) Stamp() {
 	}
 	// FingerprintAll also sets occurrences: 1 where it is still 0.
 	FingerprintAll(r.Diagnostics)
+	// CP 3.6: every report path stamps, so every diagnostic gets a class.
+	r.FillFaultClasses()
 }
 
 // FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
@@ -963,4 +965,26 @@ func identifierAt(text string, col int) string {
 		return ""
 	}
 	return text[start:end]
+}
+
+// FillFaultClasses (CP 3.6, D18) gives every diagnostic a fault class: a gate
+// site's class from the run result stays; otherwise the rule's registry
+// default applies. A rule outside the registry is a harness gap, classed
+// infrastructure (TestFaultClassDefaults keeps the registry complete).
+func (r *Report) FillFaultClasses() { FillFaultClasses(r.Diagnostics) }
+
+// FillFaultClasses fills the class of every diagnostic in ds, for payloads
+// that carry diagnostics without a Report (image report, fix).
+func FillFaultClasses(ds []Diagnostic) {
+	for i := range ds {
+		d := &ds[i]
+		if d.FaultClass != "" {
+			continue
+		}
+		if doc, ok := LookupRule(d.RuleID); ok && doc.FaultClass != "" {
+			d.FaultClass = doc.FaultClass
+		} else {
+			d.FaultClass = FaultInfrastructure
+		}
+	}
 }

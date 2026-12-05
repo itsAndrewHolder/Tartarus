@@ -247,8 +247,8 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				DurationMs: totalMs,
 				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 			},
-			Diags: []diag.Diagnostic{sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
-				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir)},
+			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
+				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
 		}, tr
 	}
 
@@ -537,8 +537,8 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 						Name: p.Gate, Status: diag.StatusFail,
 						DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 					},
-					Diags: []diag.Diagnostic{sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
-						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir)},
+					Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
+						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
 				}
 				return
 			}
@@ -726,12 +726,17 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		}
 	}
 	if runRes.ExitCode != 0 {
+		d := diag.Diagnostic{
+			Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-RUN",
+			Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d%s.", runRes.ExitCode, signalSuffix(runRes)),
+			FaultClass: runFaultClass(runRes, false),
+		}
+		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout + "\n" + runRes.Stderr); ok {
+			d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, covTmp+"/")), l, assertMessage(expr)
+		}
 		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode)},
-			Diags: []diag.Diagnostic{{
-				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-RUN",
-				Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d.", runRes.ExitCode),
-			}},
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d%s)", runRes.ExitCode, signalSuffix(runRes))},
+			Diags: []diag.Diagnostic{d},
 		}
 	}
 

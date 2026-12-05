@@ -230,7 +230,8 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-CRASH",
 				Severity: "error", Message: dos32Unlocated(archTag) + "DOS binary did not emit T_DOS_EXIT marker: " + detail,
-				Hint: "Check for 16-bit DOS stack overflow (move large local buffers to static storage) or wild pointer writes.",
+				Hint:       "Check for 16-bit DOS stack overflow (move large local buffers to static storage) or wild pointer writes.",
+				FaultClass: emulatorFaultClass(qres),
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
