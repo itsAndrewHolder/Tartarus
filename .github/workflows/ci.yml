@@ -43,6 +43,11 @@ jobs:
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
 
+      - name: Own findings only shrink (CP 2.12)
+        run: |
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          scripts/check-shrink-only.sh docs/misra/own-findings.json
+
       - name: Cross-compile release targets and lint install.sh (CP 0.8)
         run: |
           set -euo pipefail

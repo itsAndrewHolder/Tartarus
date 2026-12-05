@@ -86,7 +86,7 @@ clean:
 	rm -rf bin tools/tartarus-lint/build
 
 # CP 0.13: tartarus-lint over the runtime sources (bounded Docker); fails on any
-# finding not recorded in docs/runtime-findings.md.
+# finding not recorded in docs/misra/own-findings.json (CP 2.12).
 lint-runtimes: build
 	TARTARUS_IMAGE=$(IMAGE) scripts/lint-runtimes.sh
 

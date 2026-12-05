@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1672,6 +1673,8 @@ func runCLI(args []string) int {
 		return cmdExport(args[1:])
 	case "explain":
 		return cmdExplain(args[1:])
+	case "misra-findings":
+		return cmdMisraFindings(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -1983,5 +1986,43 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 	}
 	fmt.Print(diag.FormatMisraNote(note))
+	return 0
+}
+
+// cmdMisraFindings (CP 2.12, hidden; used by scripts/lint-runtimes.sh) reads
+// Cppcheck MISRA addon XML on stdin and prints one "file|line|guideline" line
+// per MISRA C:2025 finding in --file, through the same parser, rekeying and
+// GRP Disapplication as L1-cppcheck-misra. --root is the directory paths are
+// relative to; --header scopes the 8.7 disapplication like a slice header.
+func cmdMisraFindings(args []string) int {
+	fs := flag.NewFlagSet("misra-findings", flag.ContinueOnError)
+	root := fs.String("root", ".", "directory the XML paths are relative to")
+	file := fs.String("file", "", "only report findings in this file (relative to --root)")
+	header := fs.String("header", "", "public header that scopes 8.7 (relative to --root)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	xmlData, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", *root, *header, string(xmlData))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	want := filepath.ToSlash(filepath.Clean(*file))
+	for _, d := range ds {
+		g, ok := diag.MisraGuideline(d.RuleID)
+		if !ok {
+			continue
+		}
+		f := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(d.File, "/src/")))
+		if *file != "" && f != want {
+			continue
+		}
+		fmt.Printf("%s|%d|%s\n", f, d.Line, g)
+	}
 	return 0
 }

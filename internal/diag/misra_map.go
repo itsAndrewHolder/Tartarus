@@ -265,3 +265,15 @@ func TranslateCppcheckID(rawID, rawMsg string) (ruleID, desc, hint string) {
 	}
 	return "T-CPPCHECK-" + rawID, cleanMsg, cppcheckStyleHints[rawID]
 }
+
+// MisraGuideline turns an output rule ID into its MISRA C:2025 guideline:
+// T-MISRA-21.6 is "Rule 21.6", T-MISRA-DIR-4.12 is "Dir 4.12" (CP 2.12).
+func MisraGuideline(ruleID string) (string, bool) {
+	if n := strings.TrimPrefix(ruleID, "T-MISRA-DIR-"); n != ruleID {
+		return "Dir " + n, true
+	}
+	if n := strings.TrimPrefix(ruleID, "T-MISRA-"); n != ruleID {
+		return "Rule " + n, true
+	}
+	return "", false
+}
