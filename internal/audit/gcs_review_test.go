@@ -18,6 +18,13 @@ func reviewTestInputs(t *testing.T, id string) Inputs {
 		ID: id, Status: misra.StatusUnenforced, EvidenceKind: []string{misra.EvidenceReview},
 	})
 	in.Tier0[id] = misra.Resolved{Original: "required", Tier0: "mandatory"}
+	tbl, err := misra.Parse([]byte(`{"standard":"MISRA C:2025","guidelines":[
+ {"id":"Dir 4.1","kind":"directive","category":"required","applies_to":{"c90":true}},
+ {"id":"` + id + `","kind":"directive","category":"required","applies_to":{"c90":true}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Table = tbl
 	return in
 }
 

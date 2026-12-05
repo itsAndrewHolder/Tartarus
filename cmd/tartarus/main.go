@@ -2090,6 +2090,9 @@ func cmdAudit(args []string) int {
 				if err == nil {
 					in.UB, err = misra.LoadUBLedger()
 				}
+				if err == nil {
+					in.Directives, err = misra.LoadDirectives()
+				}
 			}
 		}
 	}

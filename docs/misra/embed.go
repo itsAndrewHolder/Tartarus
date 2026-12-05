@@ -36,3 +36,9 @@ var Mechanisms []byte
 //
 //go:embed ub-ledger.json
 var UBLedger []byte
+
+// Directives is docs/misra/directives.json, the per-directive owner and
+// evidence kind of the 19 C90 directives (CP 2.18).
+//
+//go:embed directives.json
+var Directives []byte

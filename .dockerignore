@@ -8,6 +8,7 @@ docs
 !docs/misra/own-findings.json
 !docs/misra/mechanisms.json
 !docs/misra/ub-ledger.json
+!docs/misra/directives.json
 examples
 testdata
 skills

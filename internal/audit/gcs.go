@@ -25,8 +25,10 @@ const (
 // Statuses lists every GCS status in report order.
 var Statuses = []string{StatusCompliant, StatusDisapplied, StatusFinding, StatusUnenforced, StatusEvidenceMissing}
 
-// directiveOwner is the checkpoint that gives directives their evidence.
-const directiveOwner = "2.18"
+// reviewOwner is the checkpoint that supplies the per-slice review evidence
+// a review directive needs (CP 2.17): a directive with no fresh attestation is
+// evidence-missing against it.
+const reviewOwner = "2.17"
 
 // reviewStaleRuleID marks GCS evidence for a directive whose recorded review
 // attestation no longer matches the slice content (CP 2.17).
@@ -73,6 +75,11 @@ type Inputs struct {
 	Deviation  string
 	UB         *misra.UBLedger // optional: links the UB ledger (CP 2.15)
 
+	// Directives is docs/misra/directives.json (CP 2.18): the owner and the
+	// evidence kind of every C90 directive. Optional: without it a directive
+	// keeps its coverage status and its coverage owner.
+	Directives *misra.Directives
+
 	// Review is the slice's .tartarus-review.json (nil when the slice has no
 	// attestation) and ReviewStale lists the directive ids whose recorded
 	// Covers no longer match the slice content (CP 2.17).
@@ -82,6 +89,12 @@ type Inputs struct {
 
 // Build classifies every coverage row (one per C90 guideline).
 func Build(in Inputs) GCS {
+	if in.Directives == nil {
+		// The embedded table always exists; a nil field means "the default".
+		if d, err := misra.LoadDirectives(); err == nil {
+			in.Directives = d
+		}
+	}
 	g := GCS{
 		Schema: 1, Standard: "MISRA C:2025 (C90 subset)", Slice: in.Slice,
 		Report: in.ReportFrom, Deviation: in.Deviation,
@@ -131,8 +144,24 @@ func Build(in Inputs) GCS {
 		res := in.Tier0[cr.ID]
 		r.OriginalCategory, r.Tier0Category = res.Original, res.Tier0
 		r.Status, r.Evidence, r.OwnerCheckpoint = classify(cr, r.Kind, res, diags, gates, own[cr.ID])
-		if id, ok := strings.CutPrefix(cr.ID, "Dir "); ok && in.Review != nil && contract.IsReviewDirective(id) && r.Status != StatusDisapplied {
+		id, isDir := strings.CutPrefix(cr.ID, "Dir ")
+		isDir = isDir && r.Kind == "directive"
+		drow, hasDir := misra.DirectiveRow{}, false
+		if isDir && in.Directives != nil {
+			drow, hasDir = in.Directives.Row(cr.ID)
+		}
+		switch {
+		case isDir && contract.IsReviewDirective(id) && r.Status != StatusDisapplied:
+			// A review directive (CP 2.17) is compliant only with a fresh
+			// attestation, whether or not the slice has one.
 			reviewRow(&r, id, in.Review, stale[id])
+		case hasDir && drow.Status == misra.StatusUnenforced:
+			r.Status = StatusUnenforced
+			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]
+			r.Evidence = []string{fmt.Sprintf("unenforced (owner %s): %s", drow.OwnerCheckpoints[0], drow.Note)}
+		case hasDir && (r.Status == StatusUnenforced || r.Status == StatusEvidenceMissing):
+			// Missing evidence, whoever the card says supplies it.
+			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]
 		}
 		g.Summary[r.Status]++
 		g.Rows = append(g.Rows, r)
@@ -145,13 +174,17 @@ func Build(in Inputs) GCS {
 // kind review; stale or absent means evidence-missing, never a silent pass.
 func reviewRow(r *Row, id string, rev *contract.Review, isStale bool) {
 	r.EvidenceKind = []string{misra.EvidenceReview}
-	e, ok := rev.Directives[id]
+	var e contract.ReviewEntry
+	ok := false
+	if rev != nil {
+		e, ok = rev.Directives[id]
+	}
 	switch {
 	case ok && isStale:
 		r.Status = StatusEvidenceMissing
 		r.Evidence = []string{reviewStaleRuleID + ": the attestation's covers hashes no longer match the slice; re-run tartarus review"}
 		if r.OwnerCheckpoint == "" {
-			r.OwnerCheckpoint = directiveOwner
+			r.OwnerCheckpoint = reviewOwner
 		}
 	case ok:
 		r.Status = StatusCompliant
@@ -161,7 +194,7 @@ func reviewRow(r *Row, id string, rev *contract.Review, isStale bool) {
 		r.Status = StatusEvidenceMissing
 		r.Evidence = []string{"no review attestation for Dir " + id + ": run tartarus review <dir> --directive " + id}
 		if r.OwnerCheckpoint == "" {
-			r.OwnerCheckpoint = directiveOwner
+			r.OwnerCheckpoint = reviewOwner
 		}
 	}
 }
@@ -203,9 +236,7 @@ func classify(cr misra.CoverageRow, kind string, res misra.Resolved, diags []dia
 		return StatusFinding, dedupe(found), owner
 	}
 	if kind == "directive" && cr.Status != misra.StatusEnforced {
-		if owner == "" {
-			owner = directiveOwner
-		}
+		// Build fills the owner from docs/misra/directives.json (CP 2.18).
 		return StatusEvidenceMissing, ruleEvidence(cr), owner
 	}
 	if cr.Status != misra.StatusEnforced {

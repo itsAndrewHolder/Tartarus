@@ -54,7 +54,11 @@ func synthetic(t *testing.T) Inputs {
 		Diagnostics: []diag.Diagnostic{{Gate: "L1-cppcheck-misra", RuleID: "T-MISRA-17.7", File: "rb.c", Line: 12, Severity: "error"}},
 	}
 	own := []misra.OwnFinding{{Guideline: "Rule 21.6", File: "include/tartarus_runtime.c", Line: 2, OwnerCheckpoint: "3.5"}}
-	return Inputs{Slice: "synthetic", ReportFrom: "fabricated report", Table: tbl, Coverage: cov, Tier0: tier0, Own: own, Report: rep}
+	dirs, err := misra.LoadDirectives()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Inputs{Slice: "synthetic", ReportFrom: "fabricated report", Table: tbl, Coverage: cov, Tier0: tier0, Own: own, Report: rep, Directives: dirs}
 }
 
 // TestGCSGolden (CP 2.13) pins the JSON of a synthetic slice covering every

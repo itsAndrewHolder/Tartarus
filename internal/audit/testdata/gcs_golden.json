@@ -19,12 +19,12 @@
       "tier0_category": "mandatory",
       "status": "evidence-missing",
       "evidence_kind": [
-        "dynamic"
+        "review"
       ],
       "evidence": [
-        "T-L4-ASAN-UBSAN"
+        "no review attestation for Dir 4.1: run tartarus review \u003cdir\u003e --directive 4.1"
       ],
-      "owner_checkpoint": "2.18"
+      "owner_checkpoint": "2.17"
     },
     {
       "id": "Rule 17.2",
