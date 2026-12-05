@@ -154,6 +154,28 @@ type GateResult struct {
 	// with different toolchain sources (L4-win-llp64 with the MS SDK present) has
 	// one entry per lane, and those entries are never collapsed.
 	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
+	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
+	// ran, with the class it expected and the class the run decoded.
+	NegativeProbes []NegativeProbeRun `json:"negative_probes,omitempty"`
+}
+
+// Negative probe outcomes (CP 3.7).
+const (
+	ProbeCaught     = "caught"      // the gate rejected the probe with the expected class
+	ProbeBlind      = "blind"       // the probe passed: the gate did not catch it
+	ProbeWrongClass = "wrong_class" // the probe failed, but with another class
+	ProbeSkipped    = "skipped"     // the named gate does not run for this slice or tier
+)
+
+// NegativeProbeRun is one negative probe's result. NegativeProbe is the
+// probe id from tartarus.json.
+type NegativeProbeRun struct {
+	NegativeProbe    string `json:"negative_probe"`
+	File             string `json:"file"`
+	Gate             string `json:"gate"`
+	ExpectFaultClass string `json:"expect_fault_class"`
+	FaultClass       string `json:"fault_class,omitempty"`
+	Outcome          string `json:"outcome"`
 }
 
 // ShellQuote quotes s for a POSIX shell: plain words pass through, anything

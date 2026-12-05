@@ -39,6 +39,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `targets` | Lane names, each matching `^[a-z0-9][a-z0-9_-]*$`. Unknown lanes are rejected from 3.3 on. |
 | `include_dirs` | Relative directories that must stay inside the slice. |
 | `defines` | `NAME` or `NAME=VALUE`, NAME a C identifier. |
+| `negative_probes` | Deliberately faulty programs a gate must reject (CP 3.7, see below): `[{"id", "file", "gate", "expect_fault_class"}]`. |
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
@@ -46,9 +47,44 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 `_FILE_OFFSET_BITS`) nor a reserved name (`_` plus an uppercase letter, or a
 leading `__`): a `-D` switch would reach interfaces the guidelines ban.
 
+### Negative probes
+
+A negative probe proves a gate really catches a bug class for this slice. Each
+entry names a `.c` file inside the slice with its own `main` (not listed in
+`sources`, `tests` or `formal_harnesses`), a native L4 gate (`L4-gcc-O0`,
+`L4-gcc-O2`, `L4-clang-O0`, `L4-clang-O2`, `L4-asan-ubsan`, `L4-msan`,
+`L4-tysan`, `L4-musl`, or `L4-tsan` for `concurrent` slices) and the
+`fault_class` the run must fail with. Ids are unique and match
+`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`. `foreign_quarantine` slices cannot declare
+probes.
+
+On every verify the `L4-negprobe` gate builds each probe with the slice
+sources (never the slice's tests) in the named gate's profile and runs it. A
+probe that passes fails verify with `T-L4-NEGPROBE-PASSED` (the gate is
+blind); one that fails with another class fails with
+`T-L4-NEGPROBE-WRONG-CLASS`. A plain non-zero exit is `test_failure`, a
+compile error `compile`. The gate's `negative_probes` array in the report
+lists each probe's expected class, decoded class and outcome. When the tier
+matrix skips the named gate the probe is `skipped`; when it makes the gate
+advisory, a probe failure is a warning.
+
+```json
+"negative_probes": [
+  {"id": "stack-oob", "file": "probe_stack_oob.c", "gate": "L4-asan-ubsan", "expect_fault_class": "sanitizer"}
+]
+```
+
+`testdata/negprobe_ok/` is a complete example.
+
 ## Locking
 
 The contract lock (`.tartarus-lock.json`) pins the manifest hash, which covers
 every field above. For v2 manifests it also records `compliance`; changing the
 tier after locking fails with `T-L0-CONTRACT-DRIFT` and the message
 `tartarus.json changed since contract lock: compliance <old> -> <new>`.
+
+Negative probes are locked too: `negative_probe_hashes` pins each probe's
+declaration and file bytes by id, beside the digest like `attestation_hash`.
+Editing, removing or adding a probe after locking fails with
+`T-L0-CONTRACT-DRIFT` naming the probe (`locked negative_probe "<id>" modified
+after contract lock`); adding one needs `tartarus amend`.

@@ -65,6 +65,7 @@ var gateCatalogue = []string{
 	"L4-gcc-O2",
 	"L4-msan",
 	"L4-musl",
+	"L4-negprobe",
 	"L4-setup",
 	"L4-tsan",
 	"L4-tysan",

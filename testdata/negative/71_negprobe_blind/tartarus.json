@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "name": "t_np",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 71_negprobe_blind: a probe the gate does not catch (CP 3.7)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "np.h",
+  "sources": [
+    "np.c"
+  ],
+  "tests": [
+    "test_np.c"
+  ],
+  "negative_probes": [
+    {
+      "id": "stack-oob",
+      "file": "probe_stack_oob.c",
+      "gate": "L4-asan-ubsan",
+      "expect_fault_class": "sanitizer"
+    }
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

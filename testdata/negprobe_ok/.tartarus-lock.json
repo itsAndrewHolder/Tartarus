@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "rulebook_rev": 3,
+  "slice": "t_np",
+  "locked_at": "2026-12-05T23:35:23Z",
+  "manifest_hash": "eea51326c5e098b3c5a40cf2637f5717f757f28cfc18dd8bf0e148c46bca2c6e",
+  "header_file": "np.h",
+  "header_hash": "54152e5cf5b5af43bb14f696aaac18af2953ed304f06fa5d1adfa6d836bb8ae4",
+  "test_hashes": {
+    "test_np.c": "59d8badfe81e0fed1b3b8f688b68b648315da2db308721b5ab656edeb7379423"
+  },
+  "negative_probe_hashes": {
+    "stack-oob": "04668f04932c203df3a2f52abcb196830621cb601422864c1f5bd40c17737f36"
+  },
+  "compliance": "portable",
+  "lock_digest": "eaf72defe42d37c56161f670fa7b2a7155f0a7f50f85c8902675aed5964bcd37"
+}

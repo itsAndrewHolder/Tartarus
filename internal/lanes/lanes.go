@@ -288,6 +288,7 @@ var gateLanes = map[string][]string{
 	"L4-setup":      {LaneAnalysis},
 	"L4-tsan":       {LaneX8664Clang},
 	"L4-tysan":      {LaneX8664Clang},
+	"L4-negprobe":   {LaneX8664Clang},
 	"L4-win-llp64":  {LaneWinLLP64MinGW},
 
 	// Layer 5: bounded model checking is a pure-logic gate on analysis.

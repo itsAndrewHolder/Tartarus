@@ -105,7 +105,27 @@
           "items": {
             "$ref": "#/$defs/provenanceEntry"
           }
+        },
+        "negative_probes": {
+          "description": "CP 3.7 (D18): on the L4-negprobe gate, one entry per negative probe: the id, the gate it targets, the class it expects, the class the run decoded, and the outcome.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/negativeProbeRun"
+          }
         }
+      }
+    },
+    "negativeProbeRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["negative_probe", "file", "gate", "expect_fault_class", "outcome"],
+      "properties": {
+        "negative_probe": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1},
+        "gate": {"type": "string", "minLength": 1},
+        "expect_fault_class": {"type": "string", "enum": ["compile", "static", "contract", "test_failure", "assert", "sanitizer", "signal_segv", "signal_bus", "signal_ill", "signal_fpe", "signal_abrt", "signal_other", "trap", "timeout", "proof_failure", "infrastructure"]},
+        "fault_class": {"type": "string", "enum": ["compile", "static", "contract", "test_failure", "assert", "sanitizer", "signal_segv", "signal_bus", "signal_ill", "signal_fpe", "signal_abrt", "signal_other", "trap", "timeout", "proof_failure", "infrastructure"]},
+        "outcome": {"type": "string", "enum": ["caught", "blind", "wrong_class", "skipped"]}
       }
     },
     "ratchet": {

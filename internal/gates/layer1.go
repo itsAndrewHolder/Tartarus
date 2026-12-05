@@ -15,6 +15,10 @@ import (
 type gateOutput struct {
 	Gate  diag.GateResult
 	Diags []diag.Diagnostic
+	// RunClass (CP 3.7) is the fault class the run itself decoded, never a
+	// rule default: "" for a pass. Negative probes compare it with the class
+	// they expect.
+	RunClass string
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,

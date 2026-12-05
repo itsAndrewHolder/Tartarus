@@ -468,6 +468,32 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 	})
 
+	// 57_negprobe_tamper (CP 3.7): lock a slice with a negative probe, then
+	// weaken the probe; verify must name it as contract drift.
+	t.Run("57_negprobe_tamper", func(t *testing.T) {
+		// The slice is already implemented, so it is locked directly (the
+		// red phase only accepts stub sources), as the table fixtures are.
+		workDir := lockFixture(t, root, "57_negprobe_tamper")
+		lf, err := contract.LoadLock(workDir)
+		if err != nil || lf.NegativeProbeHashes["stack-oob"] == "" {
+			t.Fatalf("lock must pin probe stack-oob: %+v (%v)", lf, err)
+		}
+		probe := filepath.Join(workDir, "probe_stack_oob.c")
+		if err := os.WriteFile(probe, []byte("#include \"np.h\"\nint main(void) { return 0; }\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected verify to fail on a tampered negative probe")
+		}
+		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L0-CONTRACT-DRIFT" && !strings.Contains(d.Message, `"stack-oob"`) {
+				t.Fatalf("drift must name the probe: %q", d.Message)
+			}
+		}
+	})
+
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
 			workDir := t.TempDir()
@@ -513,6 +539,71 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNegProbeBlindE2E (CP 3.7): a negative probe that L4-asan-ubsan does
+// not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
+// reports the probe as blind, and the report still matches the v2 schema.
+func TestNegProbeBlindE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "71_negprobe_blind")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail for a blind negative probe:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L4-negprobe", "T-L4-NEGPROBE-PASSED")
+	var probe *diag.NegativeProbeRun
+	for i := range rep.Gates {
+		if rep.Gates[i].Name == "L4-negprobe" && len(rep.Gates[i].NegativeProbes) == 1 {
+			probe = &rep.Gates[i].NegativeProbes[0]
+		}
+	}
+	if probe == nil || probe.NegativeProbe != "stack-oob" || probe.Outcome != diag.ProbeBlind {
+		t.Fatalf("want one blind probe stack-oob on L4-negprobe, got %+v", probe)
+	}
+	// The slice's own tests still pass: only the probe fails.
+	for _, g := range rep.Gates {
+		if g.Name == "L4-asan-ubsan" && g.Status != diag.StatusPass {
+			t.Fatalf("L4-asan-ubsan itself must pass (the probe is not a test): %+v", g)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
+// TestNegProbeOKE2E (CP 3.7): the committed testdata/negprobe_ok slice
+// verifies, and its stack out-of-bounds probe is caught as sanitizer.
+func TestNegProbeOKE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	// copyDir drops lock files; carry the committed lock over so the shipped
+	// lock itself is what verifies.
+	lock, err := os.ReadFile(filepath.Join(root, "testdata", "negprobe_ok", contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("negprobe_ok must pass verify:\n%s", raw)
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name != "L4-negprobe" {
+			continue
+		}
+		for _, p := range g.NegativeProbes {
+			if p.NegativeProbe == "stack-oob" && p.Outcome == diag.ProbeCaught && p.FaultClass == diag.FaultSanitizer {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("want probe stack-oob caught as sanitizer on L4-negprobe:\n%s", raw)
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
 }
 
 func TestCircuitBreakerE2E(t *testing.T) {

@@ -6,6 +6,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | :--- | :--- | :--- | :--- |
 | `01_vacuous_tests` | `contract` | `L0-red-phase` | `T-L0-RED-PHASE-FAIL` |
 | `02_contract_drift` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` |
+| `57_negprobe_tamper` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` (locked, then the negative probe file is weakened; the message names probe `stack-oob`; CP 3.7) |
 | `03_recursion` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` |
 | `04_fn_macro` | `verify` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` |
 | `05_backward_goto` | `verify` | `L1-tartarus-lint` | `T-L1-GOTO-POLICY` |
@@ -38,6 +39,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `82_asm_inline` | `verify` | `L1-asm-isolation` | `T-L1-ASM-INLINE` |
 | `83_asm_undocumented` | `verify` | `L1-asm-isolation` | `T-L1-ASM-UNDOCUMENTED` |
 | `84_asm_undeclared` | `verify` | `L1-asm-isolation` | `T-L1-ASM-UNDECLARED` |
+| `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
 | `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |

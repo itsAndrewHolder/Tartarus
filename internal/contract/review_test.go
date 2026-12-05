@@ -21,8 +21,10 @@ func reviewTestSlice(t *testing.T) (string, *Manifest) {
 }
 
 // TestOldLocksStillVerify: a lock taken with no .tartarus-review.json verifies
-// unchanged, omits attestation_hash, and round-trips byte-identically.
+// unchanged, omits attestation_hash, and round-trips byte-identically. CP 3.7:
+// it also omits negative_probe_hashes, and every shipped core lock verifies.
 func TestOldLocksStillVerify(t *testing.T) {
+	checkShippedLocksVerify(t)
 	dir, m := reviewTestSlice(t)
 	lf, err := ComputeLock(dir, m)
 	if err != nil {
@@ -43,6 +45,9 @@ func TestOldLocksStillVerify(t *testing.T) {
 	}
 	if strings.Contains(string(data), "attestation_hash") {
 		t.Fatalf("empty attestation_hash must be omitted: %s", data)
+	}
+	if strings.Contains(string(data), "negative_probe_hashes") {
+		t.Fatalf("a slice without negative_probes must omit negative_probe_hashes (CP 3.7): %s", data)
 	}
 	var round Lockfile
 	if err := json.Unmarshal(data, &round); err != nil {

@@ -123,6 +123,7 @@ type Manifest struct {
 	Tests              []string        `json:"tests"`
 	Deps               []string        `json:"deps,omitempty"`
 	FormalHarnesses    []string        `json:"formal_harnesses,omitempty"`
+	NegativeProbes     []NegativeProbe `json:"negative_probes,omitempty"`
 	CBMCUnwind         int             `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string          `json:"unverified_boundary"`
 	MaxRetries         int             `json:"max_retries"`
@@ -247,6 +248,7 @@ func (m *Manifest) Validate(sliceDir string) error {
 			{"targets", len(m.Targets) > 0},
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
+			{"negative_probes", len(m.NegativeProbes) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -433,6 +435,9 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if !strings.HasSuffix(fh, ".c") {
 			return fmt.Errorf("formal_harness %q must have .c extension", fh)
 		}
+	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
 	}
 	if m.CBMCUnwind < 0 {
 		return fmt.Errorf("cbmc_unwind must be non-negative")

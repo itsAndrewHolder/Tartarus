@@ -37,7 +37,7 @@ Require `"status": "pass"` before trusting verification runs.
    tartarus check ./my_slice --phase contract --json
    ```
    - `L0-red-phase` fails if the test suite passes against a stub (`T-L0-RED-PHASE-FAIL`).
-   - On pass, `.tartarus-lock.json` freezes `tartarus.json`, `header`, `tests`, and any `formal_harnesses`. Never silently mutate locked contract files during implementation retries (`T-L0-CONTRACT-DRIFT`).
+   - On pass, `.tartarus-lock.json` freezes `tartarus.json`, `header`, `tests`, any `formal_harnesses`, and any `negative_probes` (v2: deliberately faulty programs a named L4 gate must reject with a given `fault_class`; see docs/manifest.md). Never silently mutate locked contract files during implementation retries (`T-L0-CONTRACT-DRIFT`).
 
 ## 2. Brownfield Incremental Hardening (Legacy C / GNU / C++ Repos)
 

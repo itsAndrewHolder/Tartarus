@@ -77,6 +77,12 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			o, _ := asmSkip(g, "x86_64", "x86_64")
 			gates = append(gates, o.Gate)
 		}
+		if len(m.NegativeProbes) > 0 {
+			// No native profile is built, so every probe fails as unable to run.
+			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
+			gates = append(gates, o.Gate)
+			return gates, o.Diags, nil
+		}
 		return gates, nil, nil
 	}
 	for i := range profiles {
@@ -104,10 +110,26 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		})
 	}
 
-	outputs := make([]gateOutput, len(profiles)+2)
+	extra := 2
+	if len(m.NegativeProbes) > 0 {
+		extra = 3
+	}
+	outputs := make([]gateOutput, len(profiles)+extra)
 	traces := make([]TraceResult, len(profiles))
 	var wg sync.WaitGroup
-	wg.Add(len(profiles) + 2)
+	wg.Add(len(profiles) + extra)
+	if extra == 3 {
+		// CP 3.7: probes build with the slice sources but never its tests.
+		probeInputs := make([]string, 0, len(cInputs))
+		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m)...)
+		probeInputs = append(probeInputs, depSourcePaths(m)...)
+		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
+		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+		go func() {
+			defer wg.Done()
+			outputs[len(profiles)+2] = runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
+		}()
+	}
 
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
@@ -169,6 +191,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 					Gate: p.Gate, Tool: p.Compiler, RuleID: p.RuleID + "-COMPILE",
 					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(ares.Stderr),
 				}},
+				RunClass: diag.FaultCompile,
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		args = append(args, obj)
@@ -194,7 +217,8 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				DurationMs: compRes.Duration.Milliseconds(),
 				Summary:    "compile failed",
 			},
-			Diags: ds,
+			Diags:    ds,
+			RunClass: diag.FaultCompile,
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
@@ -236,10 +260,15 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Gate: p.Gate, Tool: p.Compiler, RuleID: "T-L4-TIMEOUT",
 				Severity: "error", Message: fmt.Sprintf("Test binary timed out after %s.", TestRunTimeout),
 			}},
+			RunClass: diag.FaultTimeout,
 		}, tr
 	}
 
 	if runRes.ExitCode != 0 || sanHit {
+		runClass := runFaultClass(runRes, sanHit)
+		if runClass == "" {
+			runClass = diag.FaultTestFailure
+		}
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:       p.Gate,
@@ -249,6 +278,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
 				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
+			RunClass: runClass,
 		}, tr
 	}
 

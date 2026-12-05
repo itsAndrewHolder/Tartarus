@@ -19,19 +19,25 @@ const (
 
 // Lockfile pins SHA-256 digests for the Layer 0 contract (manifest + header + tests + oracle).
 type Lockfile struct {
-	SchemaVersion      int               `json:"schema_version"`
-	TartarusVersion    string            `json:"tartarus_version,omitempty"`
-	RulebookRev        int               `json:"rulebook_rev,omitempty"`
-	Slice              string            `json:"slice"`
-	LockedAt           string            `json:"locked_at"`
-	ManifestHash       string            `json:"manifest_hash"`
-	HeaderFile         string            `json:"header_file"`
-	HeaderHash         string            `json:"header_hash"`
-	TestHashes         map[string]string `json:"test_hashes"`
-	FormalHashes       map[string]string `json:"formal_hashes,omitempty"`
-	OracleSourceHashes map[string]string `json:"oracle_source_hashes,omitempty"`
-	OracleDiffLines    []string          `json:"oracle_diff_lines,omitempty"`
-	DepLocks           map[string]string `json:"dep_locks,omitempty"`
+	SchemaVersion   int               `json:"schema_version"`
+	TartarusVersion string            `json:"tartarus_version,omitempty"`
+	RulebookRev     int               `json:"rulebook_rev,omitempty"`
+	Slice           string            `json:"slice"`
+	LockedAt        string            `json:"locked_at"`
+	ManifestHash    string            `json:"manifest_hash"`
+	HeaderFile      string            `json:"header_file"`
+	HeaderHash      string            `json:"header_hash"`
+	TestHashes      map[string]string `json:"test_hashes"`
+	FormalHashes    map[string]string `json:"formal_hashes,omitempty"`
+	// CP 3.7: per-probe pins (declaration + file bytes), keyed by probe id.
+	// Like attestation_hash they sit beside the digest, never inside it: the
+	// C verifier (core/t_lock) keeps its digest recipe, the probe list is
+	// already inside manifest_hash, and VerifyLock compares these pins
+	// directly. Empty for a slice without probes, so older locks are unchanged.
+	NegativeProbeHashes map[string]string `json:"negative_probe_hashes,omitempty"`
+	OracleSourceHashes  map[string]string `json:"oracle_source_hashes,omitempty"`
+	OracleDiffLines     []string          `json:"oracle_diff_lines,omitempty"`
+	DepLocks            map[string]string `json:"dep_locks,omitempty"`
 	// AttestationHash pins .tartarus-review.json (CP 2.17). Omitted for slices
 	// without an attestation, so pre-2.17 locks keep their JSON and digest.
 	AttestationHash string `json:"attestation_hash,omitempty"`
@@ -140,6 +146,10 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 			formalHashes[fh] = fhash
 		}
 	}
+	probeHashes, err := negativeProbeHashes(sliceDir, m)
+	if err != nil {
+		return nil, err
+	}
 	var oracleSourceHashes map[string]string
 	if m.LegacyOracle != nil && len(m.LegacyOracle.Sources) > 0 {
 		oracleSourceHashes = make(map[string]string, len(m.LegacyOracle.Sources))
@@ -247,22 +257,23 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 	}
 
 	return &Lockfile{
-		SchemaVersion:      1,
-		TartarusVersion:    m.TartarusVersion,
-		RulebookRev:        CurrentRulebookRev,
-		Slice:              m.Name,
-		LockedAt:           time.Now().UTC().Format(time.RFC3339),
-		ManifestHash:       mHash,
-		HeaderFile:         m.Header,
-		HeaderHash:         hHash,
-		TestHashes:         testHashes,
-		FormalHashes:       formalHashes,
-		OracleSourceHashes: oracleSourceHashes,
-		OracleDiffLines:    normDiff,
-		DepLocks:           depLocks,
-		AttestationHash:    attestHash,
-		Compliance:         compliance,
-		LockDigest:         hex.EncodeToString(h.Sum(nil)),
+		SchemaVersion:       1,
+		TartarusVersion:     m.TartarusVersion,
+		RulebookRev:         CurrentRulebookRev,
+		Slice:               m.Name,
+		LockedAt:            time.Now().UTC().Format(time.RFC3339),
+		ManifestHash:        mHash,
+		HeaderFile:          m.Header,
+		HeaderHash:          hHash,
+		TestHashes:          testHashes,
+		FormalHashes:        formalHashes,
+		NegativeProbeHashes: probeHashes,
+		OracleSourceHashes:  oracleSourceHashes,
+		OracleDiffLines:     normDiff,
+		DepLocks:            depLocks,
+		AttestationHash:     attestHash,
+		Compliance:          compliance,
+		LockDigest:          hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
 
@@ -311,6 +322,11 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 			prev = CompliancePortable
 		}
 		return fmt.Errorf("tartarus.json changed since contract lock: compliance %s -> %s", prev, cur.Compliance)
+	}
+	// CP 3.7: probes are checked before the manifest hash (which also covers
+	// the probe list) so the error names the probe.
+	if err := negativeProbeDrift(lf.NegativeProbeHashes, cur.NegativeProbeHashes); err != nil {
+		return err
 	}
 	if lf.ManifestHash != cur.ManifestHash {
 		return fmt.Errorf("tartarus.json changed since contract lock")
