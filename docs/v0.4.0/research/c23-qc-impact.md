@@ -1,6 +1,6 @@
 # C23 quality control: impact on v0.4.0 (research, 2026-12-05)
 
-Andrew asked (2026-12-05) that C23 slices get real Tartarus quality control in v0.4.0, even though MISRA C:2025 makes no claim for C23. First step taken: fe0c36c narrowed the `c23_strict` skips in the tier matrix to `L1-cppcheck-misra` (plus the C89-only toolchains). This survey was drafted by a Flash subagent and spot-checked: `layer1.go:174` (clang-tidy) and `:275` (tartarus-lint) pass `-std=c89`, `layer5.go:59` passes CBMC `--c89`, and M4.md:102 says "No C23 here" for CP 4.2. The card amendments below are proposals; none are applied yet.
+Andrew asked (2026-12-05) that C23 slices get real Tartarus quality control in v0.4.0, even though MISRA C:2025 makes no claim for C23. First step taken: fe0c36c narrowed the `c23_strict` skips in the tier matrix to `L1-cppcheck-misra` (plus the C89-only toolchains). This survey was drafted by a Flash subagent and spot-checked: `layer1.go:174` (clang-tidy) and `:275` (tartarus-lint) pass `-std=c89`, `layer5.go:59` passes CBMC `--c89`, and M4.md:102 says "No C23 here" for CP 4.2. The card amendments below were applied to the cards on 2026-12-05 (Andrew: "get it over with now"); each added step is marked "(C23 QC, 2026-12-05)". The cards are the source of truth from now on, and this survey is background.
 
 Note: the 3.3 row is out of date. CP 3.3 is done (da51497) without per-lane dialect lists; that suggestion moves to CP 4.2 or 4.4.
 
