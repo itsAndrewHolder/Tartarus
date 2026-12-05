@@ -35,7 +35,11 @@ type Lockfile struct {
 	// AttestationHash pins .tartarus-review.json (CP 2.17). Omitted for slices
 	// without an attestation, so pre-2.17 locks keep their JSON and digest.
 	AttestationHash string `json:"attestation_hash,omitempty"`
-	LockDigest      string `json:"lock_digest"`
+	// Compliance pins the declared compliance tier (CP 3.1). Empty for v1
+	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
+	// digest they already have; it sits beside the digest, never inside it.
+	Compliance string `json:"compliance,omitempty"`
+	LockDigest string `json:"lock_digest"`
 }
 
 // Amendment records an explicit logged Layer 0 contract update.
@@ -236,6 +240,12 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		return nil, fmt.Errorf("hash %s: %w", ReviewFile, err)
 	}
 
+	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
+	compliance := ""
+	if m.SchemaVersion >= ManifestSchemaV2 {
+		compliance = m.EffectiveCompliance()
+	}
+
 	return &Lockfile{
 		SchemaVersion:      1,
 		TartarusVersion:    m.TartarusVersion,
@@ -251,6 +261,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		OracleDiffLines:    normDiff,
 		DepLocks:           depLocks,
 		AttestationHash:    attestHash,
+		Compliance:         compliance,
 		LockDigest:         hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
@@ -290,6 +301,16 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 	cur, err := ComputeLockWithOracle(sliceDir, m, lf.OracleDiffLines)
 	if err != nil {
 		return err
+	}
+	// CP 3.1: the compliance tier is inside manifest_hash via CanonicalHash, but
+	// it is checked first and by name so a tier change reads
+	// "compliance <old> -> <new>" instead of a bare manifest drift.
+	if lf.Compliance != cur.Compliance {
+		prev := lf.Compliance
+		if prev == "" {
+			prev = CompliancePortable
+		}
+		return fmt.Errorf("tartarus.json changed since contract lock: compliance %s -> %s", prev, cur.Compliance)
 	}
 	if lf.ManifestHash != cur.ManifestHash {
 		return fmt.Errorf("tartarus.json changed since contract lock")

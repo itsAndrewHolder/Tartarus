@@ -500,7 +500,8 @@ func cmdInit(args []string) int {
 	testName := "test_" + ident + ".c"
 
 	m := contract.Manifest{
-		SchemaVersion:      1,
+		SchemaVersion:      contract.ManifestSchemaV2,
+		Compliance:         contract.CompliancePortable,
 		TartarusVersion:    Version,
 		Name:               ident,
 		Mode:               "greenfield",
