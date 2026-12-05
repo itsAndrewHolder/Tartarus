@@ -127,7 +127,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 4.14 | Add persona guides | 4.6, 4.9 | Q22 | 4.14 | todo |
 | 4.15 | Add the `tartarus gen` code-generator framework with `gen check` | 4.7 | Q7, Q39 (generator command recorded in the manifest; typed containers via generator, no function-like macros) | new in Rev 8 | todo |
 
-## M5: Performance proof, scale and the preprocessor-free Tier 0 (12)
+## M5: Performance proof, scale and the preprocessor-free Tier 0 (13)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -143,6 +143,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.10 | Migrate every `T_ASSERT` to `t_assert`, delete the macro and enforce `T-L1-NO-FN-MACRO` on all Tartarus-owned C with an empty allow-list | 5.9 | Q43, Q13, D17 | new in Rev 8.1 | todo |
 | 5.11 | Replace the `extern "C"` blocks and the dual-mode inline switch with export-generated `.hpp` wrappers and per-target headers | 5.10, 4.15 | Q44, Q3 (C++ consumer-only), Q14 (`T_RESTRICT` becomes export-generated) | new in Rev 8.1 | todo |
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | todo |
+| 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | todo |
 
 ## M6: Runtime primitives (zero penalty) (12)
 
