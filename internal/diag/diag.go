@@ -751,8 +751,17 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	return !isTautologicalAssertArg(inner)
 }
 
-// ParseCppcheckXMLInDir parses Cppcheck XML v2 output with slice-local T_ASSERT precondition context.
+// ParseCppcheckXMLInDir parses Cppcheck XML v2 output with slice-local
+// T_ASSERT precondition context. Without the slice header it cannot apply a
+// scoped disapplication (8.7), so those findings are kept.
 func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error) {
+	return ParseCppcheckXMLForSlice(gate, sliceDir, "", xmlData)
+}
+
+// ParseCppcheckXMLForSlice is ParseCppcheckXMLInDir with the slice's public
+// header (manifest "header"), which scopes the 8.7 disapplication to the
+// objects and functions that header exports (CP 2.11).
+func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string) ([]Diagnostic, error) {
 	start := strings.Index(xmlData, "<results")
 	if start < 0 {
 		return nil, nil
@@ -771,8 +780,16 @@ func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error)
 			e.ID == "checkersReport" || e.ID == "normalCheckLevelMaxBranches" {
 			continue
 		}
-		if IsSuppressedMisraID(e.ID) {
+		if IsMisraNotApplicable(e.ID) {
 			continue
+		}
+		// CP 2.11: silenced only when the GRP Disapplies the guideline.
+		scopedDisapplied := false
+		if IsSuppressedMisraID(e.ID) {
+			if MisraDisappliedScope(e.ID) == "" {
+				continue
+			}
+			scopedDisapplied = true
 		}
 
 		// Ignore findings originating outside the slice headers/sources (e.g., runtime shim).
@@ -787,6 +804,10 @@ func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error)
 			file = CleanSlicePath(rawFile)
 			line = e.Locations[0].Line
 			col = e.Locations[0].Column
+		}
+
+		if scopedDisapplied && isHeaderExport(sliceDir, header, file, line, col, fileLines) {
+			continue
 		}
 
 		if isBenignTAssertPrecondition(e, sliceDir, file, line, fileLines) {
@@ -811,4 +832,116 @@ func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error)
 		})
 	}
 	return diags, nil
+}
+
+// isHeaderExport reports whether the identifier Cppcheck flagged at
+// file:line:col is declared in the slice's public header, which is the scope
+// of the Tier 0 8.7 disapplication. Unknown header or unreadable source means
+// no (the finding is kept).
+func isHeaderExport(sliceDir, header, relFile string, line, col int, fileLines map[string][]string) bool {
+	if sliceDir == "" || header == "" || relFile == "" || line <= 0 {
+		return false
+	}
+	lines, ok := fileLines[relFile]
+	if !ok {
+		b, err := os.ReadFile(filepath.Join(sliceDir, relFile))
+		if err != nil {
+			return false
+		}
+		lines = strings.Split(string(b), "\n")
+		fileLines[relFile] = lines
+	}
+	if line > len(lines) {
+		return false
+	}
+	name := identifierAt(lines[line-1], col)
+	if name == "" {
+		return false
+	}
+	hb, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(header)))
+	if err != nil {
+		return false
+	}
+	for _, tok := range cIdentifiers(string(hb)) {
+		if tok == name {
+			return true
+		}
+	}
+	return false
+}
+
+// cIdentifiers returns the identifiers in C text outside comments and string
+// or character literals, so a name mentioned only in a header comment never
+// widens the 8.7 disapplication.
+func cIdentifiers(src string) []string {
+	var ids []string
+	isID := func(c byte) bool {
+		return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+	}
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		switch {
+		case c == '/' && i+1 < len(src) && src[i+1] == '*':
+			end := strings.Index(src[i+2:], "*/")
+			if end < 0 {
+				return ids
+			}
+			i += end + 3
+		case c == '/' && i+1 < len(src) && src[i+1] == '/':
+			end := strings.IndexByte(src[i:], '\n')
+			if end < 0 {
+				return ids
+			}
+			i += end
+		case c == '"' || c == '\'':
+			for i++; i < len(src) && src[i] != c && src[i] != '\n'; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+		case isID(c):
+			j := i
+			for j < len(src) && isID(src[j]) {
+				j++
+			}
+			if c < '0' || c > '9' {
+				ids = append(ids, src[i:j])
+			}
+			i = j - 1
+		}
+	}
+	return ids
+}
+
+// identifierAt returns the C identifier at 1-based column col of text, or,
+// when col does not point into one, the identifier just before the first "(".
+func identifierAt(text string, col int) string {
+	isID := func(c byte) bool {
+		return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+	}
+	i := col - 1
+	if i < 0 || i >= len(text) || !isID(text[i]) {
+		p := strings.IndexByte(text, '(')
+		if p <= 0 {
+			return ""
+		}
+		i = p - 1
+		for i >= 0 && text[i] == ' ' {
+			i--
+		}
+		if i < 0 || !isID(text[i]) {
+			return ""
+		}
+	}
+	start, end := i, i
+	for start > 0 && isID(text[start-1]) {
+		start--
+	}
+	for end < len(text) && isID(text[end]) {
+		end++
+	}
+	if text[start] >= '0' && text[start] <= '9' {
+		return ""
+	}
+	return text[start:end]
 }

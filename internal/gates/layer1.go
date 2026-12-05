@@ -17,7 +17,7 @@ type gateOutput struct {
 	Diags []diag.Diagnostic
 }
 
-// RunLayer1 runs all 5 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
+// RunLayer1 runs all 6 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
@@ -35,6 +35,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, incArgs, resDir, srcs) },
 		func() gateOutput { return runL1Cppcheck(ctx, sliceDir, m, srcs) },
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
+		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 	}
 
 	outputs := make([]gateOutput, len(runners))
@@ -179,7 +180,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "cppcheck", args...)
 	g := diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
 
-	ds, err := diag.ParseCppcheckXMLInDir("L1-cppcheck-misra", sliceDir, res.Stderr)
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr)
 	if err != nil {
 		g.Status = diag.StatusFail
 		return gateOutput{

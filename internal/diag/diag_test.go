@@ -33,14 +33,16 @@ func TestParseCppcheckXMLSuppressionsAndTranslations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(diags) != 2 {
-		t.Fatalf("expected 2 diagnostics (15.5 and missingIncludeSystem suppressed), got %d: %+v", len(diags), diags)
+	// CP 2.11: 15.5 (Disapplied) and missingIncludeSystem are dropped; 8.7 is
+	// Disapplied only for header exports, so without a slice header it stays.
+	if len(diags) != 3 {
+		t.Fatalf("expected 3 diagnostics (15.5 and missingIncludeSystem dropped), got %d: %+v", len(diags), diags)
 	}
-	if diags[0].RuleID != "T-MISRA-8.4" || diags[0].File != "ringbuf.c" || diags[0].Line != 10 {
-		t.Fatalf("unexpected first diagnostic: %+v", diags[0])
-	}
-	if diags[1].RuleID != "T-CPPCHECK-nullPointer" || diags[1].Line != 33 {
-		t.Fatalf("unexpected second diagnostic: %+v", diags[1])
+	want := map[string]int{"T-MISRA-8.7": 15, "T-MISRA-8.4": 10, "T-CPPCHECK-nullPointer": 33}
+	for _, d := range diags {
+		if line, ok := want[d.RuleID]; !ok || d.Line != line || d.File != "ringbuf.c" {
+			t.Fatalf("unexpected diagnostic: %+v", d)
+		}
 	}
 }
 

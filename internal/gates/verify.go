@@ -150,7 +150,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 // prefix (see IsVerifyGate).
 var VerifyGateNames = []string{
 	"L0-core-lock-verify",
-	"L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-quarantine-shell", "L1-tartarus-lint",
+	"L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-tartarus-lint",
 	"L2-dos",
 	"L3-sparc-leon3", "L3-sparc-user",
 	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-tsan", "L4-tysan", "L4-win-llp64",

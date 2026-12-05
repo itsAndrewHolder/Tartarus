@@ -3,6 +3,8 @@ package diag
 import (
 	"fmt"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 )
 
 type ruleTranslation struct {
@@ -173,23 +175,61 @@ func misraOutputID(c2025 string) string {
 	return "T-MISRA-" + c2025
 }
 
-// IsSuppressedMisraID returns true for rules intentionally overridden by
-// Tartarus policy (CP 2.11 owns this list) and for addon findings whose 2025
-// guideline does not apply to C90.
+// IsMisraNotApplicable reports an addon finding whose MISRA C:2025 guideline
+// does not apply to C90 (addon 9.4, 18.8). Tartarus slices are C90, so such
+// findings are dropped: they are not suppressions of a C90 guideline.
+func IsMisraNotApplicable(rawID string) bool {
+	if !isCppcheckMisraID(rawID) {
+		return false
+	}
+	_, applicable := legacyToC2025(rawID)
+	return !applicable
+}
+
+// misraTier0 returns the Tier 0 resolution of a MISRA C:2025 number
+// ("15.5", "Dir 1.2") from the GRP (docs/misra/grp.json, CP 2.9).
+func misraTier0(c2025 string) (misra.Resolved, bool) {
+	res, err := misra.Tier0()
+	if err != nil {
+		return misra.Resolved{}, false
+	}
+	id := c2025
+	if !strings.HasPrefix(id, "Dir ") {
+		id = "Rule " + id
+	}
+	r, ok := res[id]
+	return r, ok
+}
+
+// IsSuppressedMisraID reports whether an addon finding is silenced. CP 2.11:
+// derived from the GRP only; true exactly when the guideline's Tier 0
+// category is Disapplied (15.5, 19.2, 8.7). There is no other list. A
+// Disapplied guideline with a scope (8.7: header exports only) is silenced
+// only inside that scope; see MisraDisappliedScope.
 func IsSuppressedMisraID(rawID string) bool {
 	if !isCppcheckMisraID(rawID) {
 		return false
 	}
 	id, applicable := legacyToC2025(rawID)
 	if !applicable {
-		return true
+		return false
 	}
-	// 15.5 (single exit) is disapplied per MISRA 2025 + Zig early-return guard clauses.
-	// 15.1 (all goto banned) is replaced by T-L1-GOTO-POLICY (permits forward-only goto cleanup;).
-	// 8.7 (symbol used in only one TU) is an advisory whole-program rule that false-positives on
-	//     exported library slice APIs; non-static internal helpers remain blocked by -Wmissing-prototypes.
-	// 1.1 and Dir 1.2 compiler conformance diagnostics are handled directly by strict GCC/Clang gates.
-	return id == "15.5" || id == "15.1" || id == "8.7" || id == "1.1" || id == "Dir 1.2"
+	r, ok := misraTier0(id)
+	return ok && r.Tier0 == misra.CatDisapplied
+}
+
+// MisraDisappliedScope is the GRP scope of a silenced addon finding: "" when
+// the whole guideline is Disapplied, else the scope text (8.7).
+func MisraDisappliedScope(rawID string) string {
+	id, applicable := legacyToC2025(rawID)
+	if !applicable {
+		return ""
+	}
+	r, ok := misraTier0(id)
+	if !ok || r.Tier0 != misra.CatDisapplied {
+		return ""
+	}
+	return r.Scope
 }
 
 var cppcheckStyleHints = map[string]string{

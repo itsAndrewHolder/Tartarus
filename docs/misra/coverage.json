@@ -24,11 +24,12 @@
    ],
    "enforcing_rule_ids": [
     "T-GCC-*",
-    "T-CLANG-*"
+    "T-CLANG-*",
+    "T-MISRA-DIR-1.2"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "c89 pedantic errors reject most extensions. Addon finding suppressed (CP 2.11)."
+   "note": "c89 pedantic errors reject most extensions; addon finding reported since CP 2.11."
   },
   {
    "id": "Dir 2.1",
@@ -241,11 +242,12 @@
    ],
    "enforcing_rule_ids": [
     "T-GCC-*",
-    "T-CLANG-*"
+    "T-CLANG-*",
+    "T-MISRA-1.1"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "gcc and clang c89 pedantic errors. Addon finding suppressed (CP 2.11)."
+   "note": "gcc and clang c89 pedantic errors; addon finding reported since CP 2.11."
   },
   {
    "id": "Rule 1.3",
@@ -718,11 +720,12 @@
    ],
    "enforcing_rule_ids": [
     "T-GCC-missing-prototypes",
-    "T-CLANG-missing-prototypes"
+    "T-CLANG-missing-prototypes",
+    "T-MISRA-8.7"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Unexported functions need a prototype or static. Addon finding suppressed (CP 2.11)."
+   "note": "Disapplied for header exports only (GRP); other findings reported since CP 2.11."
   },
   {
    "id": "Rule 8.8",
@@ -1266,11 +1269,12 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-GOTO-POLICY"
+    "T-L1-GOTO-POLICY",
+    "T-MISRA-15.1"
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Forward-only goto policy. Addon blanket ban suppressed (CP 2.11)."
+   "note": "Required in Tier 0 (GRP); addon finding reported since CP 2.11."
   },
   {
    "id": "Rule 15.2",
@@ -1322,7 +1326,7 @@
    "enforcing_rule_ids": [],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Disapplied in MISRA C:2025; nothing to enforce. The addon finding is suppressed."
+   "note": "Disapplied in MISRA C:2025 and the GRP; the addon finding is dropped."
   },
   {
    "id": "Rule 15.6",

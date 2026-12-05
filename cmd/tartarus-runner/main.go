@@ -99,7 +99,7 @@ func main() {
 				Diagnostics: []diag.Diagnostic{{
 					Gate:     "L0-manifest",
 					Tool:     "tartarus-runner",
-					RuleID:   "T-L0-MANIFEST",
+					RuleID:   contract.ManifestRuleID(err),
 					Severity: "error",
 					Message:  err.Error(),
 				}},

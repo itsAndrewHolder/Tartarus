@@ -721,7 +721,7 @@ func cmdCheck(args []string) int {
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
@@ -1016,7 +1016,7 @@ func cmdAmend(args []string) int {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
@@ -1219,7 +1219,7 @@ func cmdRatchet(args []string) int {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseRatchet,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)

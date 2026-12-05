@@ -325,7 +325,7 @@ var negativeFixtures = []struct {
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
-	{"71_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -1918,10 +1918,10 @@ func TestDOS16FloatFixture(t *testing.T) {
 // lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
 func TestDOS16LinkFailFixture(t *testing.T) {
 	bin, image, root := requireE2E(t)
-	workDir := lockFixture(t, root, "71_dos16_undef_extern")
+	workDir := lockFixture(t, root, "74_dos16_undef_extern")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
 	if code == 0 || rep.Status == diag.StatusPass {
-		t.Fatalf("expected 71_dos16_undef_extern to fail L2-dos, got code=%d:\n%s", code, raw)
+		t.Fatalf("expected 74_dos16_undef_extern to fail L2-dos, got code=%d:\n%s", code, raw)
 	}
 	found := false
 	for _, d := range rep.Diagnostics {
@@ -1941,4 +1941,54 @@ func TestDOS16LinkFailFixture(t *testing.T) {
 		}
 	}
 	t.Fatalf("no L2-dos gate in report:\n%s", raw)
+}
+
+// TestSuppressionFixtures (CP 2.11, Q39): a suppression marker in a Tier 0
+// slice fails L1-no-suppress with T-L1-SUPPRESSION at the marker's line,
+// in the full Layer 1 run (--fast) and alone (--only).
+func TestSuppressionFixtures(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	for _, tc := range []struct {
+		dir  string
+		line int
+	}{
+		{"75_suppress_cppcheck_comment", 8},
+		{"76_suppress_gcc_pragma", 4},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			workDir := lockFixture(t, root, tc.dir)
+			for _, mode := range [][]string{{"--fast"}, {"--only", "L1-no-suppress"}} {
+				args := append([]string{"check", workDir, "--phase", "verify"}, mode...)
+				args = append(args, "--image", image, "--json")
+				code, rep, raw := runTartarusJSON(t, bin, args...)
+				if code == 0 || rep.Status == diag.StatusPass {
+					t.Fatalf("%v: expected failure:\n%s", mode, raw)
+				}
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.Gate == "L1-no-suppress" && d.RuleID == "T-L1-SUPPRESSION" && d.File == "clamp.c" && d.Line == tc.line {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("%v: no T-L1-SUPPRESSION at clamp.c:%d:\n%s", mode, tc.line, raw)
+				}
+			}
+		})
+	}
+}
+
+// TestDeviationFixture (CP 2.11, Q39): a deviations/ directory in a Tier 0
+// slice fails before any gate runs, with T-L0-DEVIATION-FORBIDDEN.
+func TestDeviationFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "77_deviation_dir"), workDir)
+	for _, phase := range []string{"contract", "verify"} {
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", phase, "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%s: expected failure:\n%s", phase, raw)
+		}
+		assertHasDiag(t, rep, "L0-manifest", "T-L0-DEVIATION-FORBIDDEN")
+	}
 }

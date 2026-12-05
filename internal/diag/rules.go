@@ -76,6 +76,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "manifest fields encode project intent and cannot be guessed mechanically",
 	},
+	"T-L0-DEVIATION-FORBIDDEN": {
+		ID: "T-L0-DEVIATION-FORBIDDEN", Layer: "L0",
+		Summary:           "A Tier 0 slice records a deviation or permit (a deviations/ directory or a deviation/permit key in tartarus.json).",
+		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): there is no way to record a deviation; findings are fixed or stay visible.",
+		Hint:              "Remove the deviations/ directory or the deviation/permit key and fix the findings it covered.",
+		Example:           "Bad:  \"deviations\": [{\"guideline\": \"15.1\"}]\nGood: no deviation key; the code meets the guideline",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the findings a deviation covered need real code fixes",
+	},
 	"T-L0-STATE": {
 		ID: "T-L0-STATE", Layer: "L0",
 		Summary:           ".tartarus-state.json is unreadable or corrupt.",
@@ -499,6 +508,15 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Move inner branch logic into a static helper function.",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "extracting helpers or a dispatch table is a structural refactoring decision",
+	},
+	"T-L1-SUPPRESSION": {
+		ID: "T-L1-SUPPRESSION", Layer: "L1",
+		Summary:           "A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice.",
+		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): silencing a finding is itself a failure; only the GRP may Disapply a guideline.",
+		Hint:              "Delete the marker and fix the code it hid, or leave the finding visible.",
+		Example:           "Bad:  x = 0U; /* cppcheck-suppress unreadVariable */\nGood: remove the unread store (or use the value)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "deleting the marker is mechanical, but the finding it hid needs a real code fix",
 	},
 	"T-L1-GOTO-POLICY": {
 		ID: "T-L1-GOTO-POLICY", Layer: "L1",

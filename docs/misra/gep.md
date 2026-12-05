@@ -8,7 +8,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Guideline | Original | Tier 0 | Status | Enforced by | Evidence | Owner | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Dir 1.1 | required | mandatory | unenforced | — | dynamic, review | CP 2.18 | Evidence: docs/impl/<lane>.md from doctor --impl-profile; nightly fails on drift. |
-| Dir 1.2 | advisory | required | partial | T-GCC-*, T-CLANG-* | compiler, review | owner needed | c89 pedantic errors reject most extensions. Addon finding suppressed (CP 2.11). |
+| Dir 1.2 | advisory | required | partial | T-GCC-*, T-CLANG-*, T-MISRA-DIR-1.2 | compiler, review | owner needed | c89 pedantic errors reject most extensions; addon finding reported since CP 2.11. |
 | Dir 2.1 | required | mandatory | partial | T-GCC-* | compiler, review | owner needed | gcc -Werror build. |
 | Dir 3.1 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
 | Dir 4.1 | required | mandatory | partial | T-L4-ASAN-UBSAN, T-L5-CBMC | dynamic, formal | owner needed | Detected, but no negative fixture proves it yet. |
@@ -26,7 +26,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Dir 4.13 | advisory | required | unenforced | — | review | owner needed | No gate checks this yet. |
 | Dir 4.14 | required | mandatory | unenforced | — | review | CP 8.11 | No gate checks this yet. |
 | Dir 4.15 | required | mandatory | unenforced | — | review | CP 8.10 | No gate checks this yet. |
-| Rule 1.1 | required | mandatory | partial | T-GCC-*, T-CLANG-* | compiler | owner needed | gcc and clang c89 pedantic errors. Addon finding suppressed (CP 2.11). |
+| Rule 1.1 | required | mandatory | partial | T-GCC-*, T-CLANG-*, T-MISRA-1.1 | compiler | owner needed | gcc and clang c89 pedantic errors; addon finding reported since CP 2.11. |
 | Rule 1.3 | required | mandatory | partial | T-L4-ASAN-UBSAN, T-L4-MSAN, T-L4-TYSAN, T-L5-CBMC | dynamic, formal | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 2.1 | required | mandatory | partial | T-MISRA-2.1 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 2.2 | required | mandatory | partial | T-MISRA-2.2 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
@@ -62,7 +62,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 8.4 | required | mandatory | partial | T-GCC-*, T-MISRA-8.4 | compiler, static-decidable | owner needed | gcc -Wmissing-prototypes. |
 | Rule 8.5 | required | mandatory | partial | T-MISRA-8.5 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 8.6 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
-| Rule 8.7 | advisory | disapplied (scope: objects and functions exported in the slice's public header) | partial | T-GCC-missing-prototypes, T-CLANG-missing-prototypes | compiler | — (disapplied) | Unexported functions need a prototype or static. Addon finding suppressed (CP 2.11). |
+| Rule 8.7 | advisory | disapplied (scope: objects and functions exported in the slice's public header) | partial | T-GCC-missing-prototypes, T-CLANG-missing-prototypes, T-MISRA-8.7 | compiler | — (disapplied) | Disapplied for header exports only (GRP); other findings reported since CP 2.11. |
 | Rule 8.8 | required | mandatory | partial | T-MISRA-8.8 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 8.9 | advisory | required | partial | T-MISRA-8.9 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 8.11 | advisory | required | partial | T-MISRA-8.11 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
@@ -104,11 +104,11 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 14.2 | required | mandatory | partial | T-MISRA-14.2 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 14.3 | required | mandatory | partial | T-MISRA-14.3 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 14.4 | required | mandatory | partial | T-MISRA-14.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 15.1 | advisory | required | partial | T-L1-GOTO-POLICY | static-decidable | owner needed | Forward-only goto policy. Addon blanket ban suppressed (CP 2.11). |
+| Rule 15.1 | advisory | required | partial | T-L1-GOTO-POLICY, T-MISRA-15.1 | static-decidable | owner needed | Required in Tier 0 (GRP); addon finding reported since CP 2.11. |
 | Rule 15.2 | required | mandatory | enforced | T-L1-GOTO-POLICY, T-MISRA-15.2 | static-decidable | — | Backward goto fixture fails tartarus-lint. |
 | Rule 15.3 | required | mandatory | partial | T-L1-GOTO-POLICY, T-MISRA-15.3 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 15.4 | advisory | required | partial | T-MISRA-15.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 15.5 | disapplied | disapplied | unenforced | — | review | — (disapplied) | Disapplied in MISRA C:2025; nothing to enforce. The addon finding is suppressed. |
+| Rule 15.5 | disapplied | disapplied | unenforced | — | review | — (disapplied) | Disapplied in MISRA C:2025 and the GRP; the addon finding is dropped. |
 | Rule 15.6 | required | mandatory | partial | T-MISRA-15.6 | static-decidable | CP 8.40 | Cppcheck addon only; no negative fixture yet. |
 | Rule 15.7 | required | mandatory | partial | T-MISRA-15.7 | static-decidable | CP 8.40 | Cppcheck addon only; no negative fixture yet. |
 | Rule 16.1 | required | mandatory | partial | T-MISRA-16.1 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
