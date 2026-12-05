@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "ev_20_14",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Compiler evidence for Rule 20.14: violating C89 fails L1-gcc (CP 2.16)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ev.h",
+  "sources": [
+    "ev.c"
+  ],
+  "tests": [
+    "test_ev.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

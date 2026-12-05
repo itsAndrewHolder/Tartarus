@@ -2007,6 +2007,58 @@ func TestC23KeywordFixture(t *testing.T) {
 	}
 }
 
+// TestCompilerEvidence (CP 2.16): every guideline recorded as enforced by
+// the compiler has a slice under testdata/compiler_evidence that fails the
+// expected compile gate with the expected rule in ev.c.
+func TestCompilerEvidence(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	base := filepath.Join(root, "testdata", "compiler_evidence")
+	raw, err := os.ReadFile(filepath.Join(base, "expect.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exp struct {
+		Items []struct{ Guideline, Dir, Gate, Rule string }
+	}
+	if err := json.Unmarshal(raw, &exp); err != nil {
+		t.Fatal(err)
+	}
+	if len(exp.Items) == 0 {
+		t.Fatal("expect.json lists no items")
+	}
+	for _, it := range exp.Items {
+		t.Run(it.Dir, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(base, it.Dir), workDir)
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf, err := contract.ComputeLock(workDir, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := contract.WriteLock(workDir, lf); err != nil {
+				t.Fatal(err)
+			}
+			code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", it.Gate, "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("%s: %s passed; expected a compile failure:\n%s", it.Guideline, it.Gate, out)
+			}
+			var got []string
+			for _, d := range rep.Diagnostics {
+				if d.Gate == it.Gate && d.File == "ev.c" {
+					if d.RuleID == it.Rule {
+						return
+					}
+					got = append(got, d.RuleID)
+				}
+			}
+			t.Fatalf("%s: no %s from %s in ev.c (got %v):\n%s", it.Guideline, it.Rule, it.Gate, got, out)
+		})
+	}
+}
+
 // TestDeviationFixture (CP 2.11, Q39): a deviations/ directory in a Tier 0
 // slice fails before any gate runs, with T-L0-DEVIATION-FORBIDDEN.
 func TestDeviationFixture(t *testing.T) {

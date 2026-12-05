@@ -374,14 +374,14 @@
   },
   {
    "id": "Rule 3.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler"
    ],
    "enforcing_rule_ids": [
     "T-GCC-*"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_3.1",
    "owner_checkpoint": "",
    "note": "gcc -Wcomment."
   },
@@ -619,7 +619,7 @@
   },
   {
    "id": "Rule 7.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler",
     "static-decidable"
@@ -628,26 +628,26 @@
     "T-GCC-*",
     "T-MISRA-7.4"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_7.4",
    "owner_checkpoint": "",
    "note": "gcc -Wwrite-strings."
   },
   {
    "id": "Rule 8.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler"
    ],
    "enforcing_rule_ids": [
     "T-GCC-*"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_8.1",
    "owner_checkpoint": "",
    "note": "gcc -Wimplicit-int."
   },
   {
    "id": "Rule 8.2",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler",
     "static-decidable"
@@ -656,7 +656,7 @@
     "T-GCC-*",
     "T-MISRA-8.2"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_8.2",
    "owner_checkpoint": "",
    "note": "gcc -Wstrict-prototypes."
   },
@@ -675,7 +675,7 @@
   },
   {
    "id": "Rule 8.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler",
     "static-decidable"
@@ -684,7 +684,7 @@
     "T-GCC-*",
     "T-MISRA-8.4"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_8.4",
    "owner_checkpoint": "",
    "note": "gcc -Wmissing-prototypes."
   },
@@ -1475,27 +1475,27 @@
   },
   {
    "id": "Rule 17.3",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler"
    ],
    "enforcing_rule_ids": [
     "T-GCC-*"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_17.3",
    "owner_checkpoint": "",
    "note": "gcc -Wimplicit-function-declaration."
   },
   {
    "id": "Rule 17.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "compiler"
    ],
    "enforcing_rule_ids": [
     "T-CLANG-*"
    ],
-   "fixture": "",
+   "fixture": "testdata/compiler_evidence/rule_17.4",
    "owner_checkpoint": "",
    "note": "clang -Wreturn-type."
   },
@@ -1707,14 +1707,17 @@
   },
   {
    "id": "Rule 20.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "compiler",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.3",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
   },
   {
    "id": "Rule 20.4",
@@ -1829,25 +1832,31 @@
   },
   {
    "id": "Rule 20.13",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "compiler",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.13",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
   },
   {
    "id": "Rule 20.14",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "compiler",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.14",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
   },
   {
    "id": "Rule 20.15",
