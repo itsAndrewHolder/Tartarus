@@ -93,7 +93,12 @@ func TestSchemaEveryRule(t *testing.T) {
 				Applicability: ApplicabilityMachine,
 			}}
 			d.FaultClass = "correctness"
-			d.Provenance = &Provenance{}
+			d.Provenance = &ProvenanceEntry{
+				Lane:             "analysis",
+				Toolchain:        "tartarus-lint",
+				ToolchainVersion: "0.4.0",
+				ToolchainSource:  "pinned_image",
+			}
 		}
 		rep.Diagnostics = append(rep.Diagnostics, d)
 	}

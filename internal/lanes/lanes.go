@@ -1,0 +1,329 @@
+// Package lanes is the registry of the execution lanes Tartarus verifies a slice
+// on (CP 3.3). A lane fixes the data model, endianness and alignment-fault
+// behaviour of the machine the slice runs on, the toolchain that builds it, the
+// emulator that executes it, and the provenance of that toolchain (D18:
+// pinned_image, user_supplied and substitute entries are never merged).
+//
+// The package deliberately imports nothing from the rest of Tartarus: diag,
+// contract and gates all depend on it, and a plain data registry must not grow
+// an import edge back into the pipeline (lanes -> gates -> contract -> lanes
+// would be a cycle). Toolchain and Emulator therefore name the binary probed
+// with --version by internal/gates/toolversions.go; an empty Emulator means the
+// lane needs no emulator.
+package lanes
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Toolchain sources (D18). A user_supplied or substitute toolchain is always
+// reported as its own entry: a local substitution must never masquerade as the
+// pinned image in a report or a stamp.
+const (
+	SourcePinned       = "pinned_image"
+	SourceUserSupplied = "user_supplied"
+	SourceSubstitute   = "substitute"
+)
+
+// Data models a lane may declare.
+const (
+	DataModelI16LP32 = "I16LP32"
+	DataModelILP32   = "ILP32"
+	DataModelLP64    = "LP64"
+	DataModelLLP64   = "LLP64"
+)
+
+// Byte orders a lane may declare.
+const (
+	EndianLittle = "little"
+	EndianBig    = "big"
+)
+
+// Alignment-fault behaviour: trap faults on an unaligned access, lenient
+// tolerates it, none means the lane runs no slice code at all.
+const (
+	AlignFaultsTrap    = "trap"
+	AlignFaultsLenient = "lenient"
+	AlignFaultsNone    = "none"
+)
+
+// Lane names. These are also the only allowed values of manifest.targets.
+const (
+	LaneAnalysis        = "analysis"
+	LaneX8664GCC        = "x86_64-gcc"
+	LaneX8664Clang      = "x86_64-clang"
+	LaneX8664Musl       = "x86_64-musl"
+	LaneWinLLP64MinGW   = "win-llp64-mingw"
+	LaneWinLLP64ClangCL = "win-llp64-clang-cl"
+	LaneDOS16           = "dos16"
+	LaneDOS32           = "dos32"
+	LaneLeon3Bare       = "leon3-bare"
+	LaneSPARCUser       = "sparc-user"
+)
+
+// ToolchainTartarus names the Tartarus binary itself as a toolchain: the
+// analysis lane's gates (contract, lock, state, no-suppress) are Go code in
+// the CLI or runner, so their version is the build version, not a probe.
+const ToolchainTartarus = "tartarus"
+
+// GateWinLLP64 is the one gate that can run on two lanes at once: the pinned
+// MinGW lane and -- only when setup-msvc supplied an MS SDK -- the
+// user_supplied clang-cl lane.
+const GateWinLLP64 = "L4-win-llp64"
+
+// Lane is one execution lane. Toolchain and Emulator name the binaries probed
+// with --version; Emulator is empty when the lane needs none.
+type Lane struct {
+	Name            string `json:"name"`
+	DataModel       string `json:"data_model"`
+	Endian          string `json:"endian"`
+	AlignFaults     string `json:"align_faults"`
+	ToolchainSource string `json:"toolchain_source"`
+	Arch            string `json:"arch"`
+	Toolchain       string `json:"toolchain"`
+	Emulator        string `json:"emulator,omitempty"`
+}
+
+// registry is the closed set of lanes, in All()/Names() order. The order is
+// stable on purpose: reports, tests and the tier matrix rely on it.
+var registry = []Lane{
+	// analysis runs no slice code: the model fields describe the host the probes
+	// run on. Its default tool is Tartarus's own lint, so gates that use cppcheck,
+	// cbmc or clang-tidy ask ToolFor for their own tool.
+	{
+		Name:            LaneAnalysis,
+		DataModel:       DataModelLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsNone,
+		ToolchainSource: SourcePinned,
+		Arch:            "x86_64",
+		Toolchain:       ToolchainTartarus,
+	},
+	{
+		Name:            LaneX8664GCC,
+		DataModel:       DataModelLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "x86_64",
+		Toolchain:       "gcc",
+	},
+	{
+		Name:            LaneX8664Clang,
+		DataModel:       DataModelLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "x86_64",
+		Toolchain:       "clang-20",
+	},
+	{
+		Name:            LaneX8664Musl,
+		DataModel:       DataModelLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "x86_64",
+		Toolchain:       "musl-gcc",
+	},
+	{
+		Name:            LaneWinLLP64MinGW,
+		DataModel:       DataModelLLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "x86_64",
+		Toolchain:       "x86_64-w64-mingw32-gcc",
+	},
+	{
+		Name:            LaneWinLLP64ClangCL,
+		DataModel:       DataModelLLP64,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourceUserSupplied,
+		Arch:            "x86_64",
+		Toolchain:       "clang-cl-20",
+	},
+	{
+		Name:            LaneDOS16,
+		DataModel:       DataModelI16LP32,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "i8086",
+		Toolchain:       "wcc",
+		Emulator:        "qemu-system-i386",
+	},
+	{
+		Name:            LaneDOS32,
+		DataModel:       DataModelILP32,
+		Endian:          EndianLittle,
+		AlignFaults:     AlignFaultsLenient,
+		ToolchainSource: SourcePinned,
+		Arch:            "i386",
+		Toolchain:       "wcc386",
+		Emulator:        "qemu-system-i386",
+	},
+	{
+		Name:            LaneLeon3Bare,
+		DataModel:       DataModelILP32,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v8",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-system-sparc",
+	},
+	{
+		Name:            LaneSPARCUser,
+		DataModel:       DataModelILP32,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v8",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-sparc32plus",
+	},
+}
+
+// All returns every lane in registry order (a copy: callers may modify it).
+func All() []Lane {
+	out := make([]Lane, len(registry))
+	copy(out, registry)
+	return out
+}
+
+// Names returns every lane name in registry order (a copy).
+func Names() []string {
+	out := make([]string, len(registry))
+	for i, l := range registry {
+		out[i] = l.Name
+	}
+	return out
+}
+
+// Get returns the lane called name.
+func Get(name string) (Lane, bool) {
+	for _, l := range registry {
+		if l.Name == name {
+			return l, true
+		}
+	}
+	return Lane{}, false
+}
+
+// ValidateTargets rejects a manifest.targets entry that is not a lane. An empty
+// list is valid: a slice that declares no targets is verified on the default
+// lanes. The error names the offending target and every valid lane, so an author
+// who types a machine name instead of a lane is told what to use.
+func ValidateTargets(names []string) error {
+	for _, name := range names {
+		if _, ok := Get(name); !ok {
+			return fmt.Errorf("unknown target %q (valid lanes: %s)", name, strings.Join(Names(), ", "))
+		}
+	}
+	return nil
+}
+
+// gateLanes maps every gate in internal/gates.AllGateNames() to the lanes it
+// runs on. Gate names are literals here because importing internal/gates would
+// close an import cycle (gates -> contract -> lanes). L0/meta gates and the
+// pure-logic L1 gates run on analysis; compile gates run on the lane of the
+// compiler they invoke; the executing lanes (DOS, SPARC) run on their own lane.
+// TestEveryGateHasLane fails when a new gate is missing a row.
+var gateLanes = map[string][]string{
+	// Layer 0: contract, manifest, brownfield and orchestration gates (logical).
+	"L0-amend-nonvacuous":          {LaneAnalysis},
+	"L0-brownfield-baseline-tests": {LaneAnalysis},
+	"L0-brownfield-oracle":         {LaneAnalysis},
+	"L0-circuit-breaker":           {LaneAnalysis},
+	"L0-contract-compile":          {LaneX8664GCC},
+	"L0-contract-lock":             {LaneAnalysis},
+	"L0-core-lock-verify":          {LaneAnalysis},
+	"L0-deps":                      {LaneAnalysis},
+	"L0-fast-mode":                 {LaneAnalysis},
+	"L0-lock":                      {LaneAnalysis},
+	"L0-manifest":                  {LaneAnalysis},
+	"L0-polyglot-header":           {LaneX8664Clang},
+	"L0-ratchet-policy":            {LaneAnalysis},
+	"L0-red-phase":                 {LaneX8664GCC},
+	"L0-sandbox":                   {LaneAnalysis},
+	"L0-setup":                     {LaneAnalysis},
+	"L0-state":                     {LaneAnalysis},
+
+	// Layer 1: gcc compile gates on the gcc lane (including the C23
+	// forward-compatibility oracle, which gcc answers), clang/clang-tidy on the
+	// clang lane, and every pure-logic gate on analysis.
+	"L1-c23-forward":      {LaneX8664GCC},
+	"L1-clang":            {LaneX8664Clang},
+	"L1-clang-tidy":       {LaneX8664Clang},
+	"L1-cppcheck-misra":   {LaneAnalysis},
+	"L1-gcc":              {LaneX8664GCC},
+	"L1-no-suppress":      {LaneAnalysis},
+	"L1-quarantine-shell": {LaneAnalysis},
+	"L1-ratchet":          {LaneAnalysis},
+	"L1-ratchet-init":     {LaneAnalysis},
+	"L1-tartarus-lint":    {LaneAnalysis},
+
+	// Layer 2: the DOS lane builds both the 16-bit and the 32-bit image.
+	"L2-dos": {LaneDOS16, LaneDOS32},
+
+	// Layer 3: the SPARC lanes.
+	"L3-sparc-leon3": {LaneLeon3Bare},
+	"L3-sparc-user":  {LaneSPARCUser},
+
+	// Layer 4: sanitiser, coverage and optimisation gates compile with clang-20;
+	// the -O0/-O2 and trace-diff gates pair gcc with clang on the native lanes.
+	"L4-asan-ubsan": {LaneX8664Clang},
+	"L4-clang-O0":   {LaneX8664Clang},
+	"L4-clang-O2":   {LaneX8664Clang},
+	"L4-coverage":   {LaneX8664Clang},
+	"L4-diff-exec":  {LaneX8664GCC},
+	"L4-gcc-O0":     {LaneX8664GCC},
+	"L4-gcc-O2":     {LaneX8664GCC},
+	"L4-msan":       {LaneX8664Clang},
+	"L4-musl":       {LaneX8664Musl},
+	"L4-setup":      {LaneAnalysis},
+	"L4-tsan":       {LaneX8664Clang},
+	"L4-tysan":      {LaneX8664Clang},
+	"L4-win-llp64":  {LaneWinLLP64MinGW},
+
+	// Layer 5: bounded model checking is a pure-logic gate on analysis.
+	"L5-cbmc": {LaneAnalysis},
+}
+
+// ForGate returns the lanes gate runs on, in provenance order. A gate that needs
+// the MS SDK (L4-win-llp64 with sdkPresent) adds the user_supplied clang-cl lane
+// after the pinned MinGW lane; the two are never collapsed into one entry. An
+// unknown gate falls back to analysis so a gate added before its row still gets
+// provenance instead of an empty list.
+func ForGate(gate string, sdkPresent bool) []string {
+	base, ok := gateLanes[gate]
+	if !ok {
+		return []string{LaneAnalysis}
+	}
+	out := make([]string, 0, len(base)+1)
+	out = append(out, base...)
+	if gate == GateWinLLP64 && sdkPresent {
+		out = append(out, LaneWinLLP64ClangCL)
+	}
+	return out
+}
+
+// gateTools lists the gates whose probed tool is not their lane's default
+// Toolchain. L1-tartarus-lint is absent on purpose: the analysis lane's default
+// tool is tartarus-lint, so the lane default already applies.
+var gateTools = map[string]string{
+	"L1-clang-tidy":     "clang-tidy-20",
+	"L1-tartarus-lint":  "tartarus-lint",
+	"L1-cppcheck-misra": "cppcheck",
+	"L5-cbmc":           "cbmc",
+}
+
+// ToolFor returns the tool the lane of gate must probe, for gates whose tool
+// differs from the lane's default Toolchain, and "" when the lane default
+// already applies.
+func ToolFor(gate string) string {
+	return gateTools[gate]
+}

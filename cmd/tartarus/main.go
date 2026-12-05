@@ -243,6 +243,7 @@ func breakerMessage(st *contract.State, maxRetries int) string {
 }
 
 func outputReport(rep diag.Report, asJSON bool) int {
+	gates.StampHostProvenance(rep.Gates, Version) // CP 3.3: host-added gates
 	rep.EnrichHints()
 	rep.Stamp()
 	// Status and the exit code follow the full set; the budget only trims

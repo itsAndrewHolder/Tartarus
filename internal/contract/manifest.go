@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -304,6 +305,10 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if !targetNameRe.MatchString(tgt) {
 			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
 		}
+	}
+	// CP 3.3: a well-formed target must also name a registered lane.
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
 	}
 	for _, idir := range m.IncludeDirs {
 		if err := validateRelDir(sliceDir, idir); err != nil {

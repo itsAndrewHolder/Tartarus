@@ -98,6 +98,13 @@
           "description": "CP 1.7: shell command that reruns only this failed verify gate (tartarus check <dir> --phase verify --only <gate>).",
           "type": "string",
           "minLength": 1
+        },
+        "provenance": {
+          "description": "CP 3.3 (D18): one entry per lane the gate ran on, with tool and emulator versions. Gates that ran no tool still name their lane. A gate that ran on a pinned and a user_supplied toolchain reports both entries; they are never merged.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenanceEntry"
+          }
         }
       }
     },
@@ -223,7 +230,7 @@
           "type": "string"
         },
         "provenance": {
-          "$ref": "#/$defs/provenance"
+          "$ref": "#/$defs/provenanceEntry"
         }
       }
     },
@@ -298,10 +305,19 @@
         }
       }
     },
-    "provenance": {
-      "description": "Reserved for CP 3.6 (D18: full typed provenance on every gate result, user_supplied and substitute toolchains never merged). Marshals as {} today; extra members are allowed so CP 3.6 fills it without a schema change.",
+    "provenanceEntry": {
+      "description": "CP 3.3 (D18, diag.ProvenanceEntry): the lane, toolchain and emulator behind one result. toolchain_source is pinned_image, user_supplied or substitute; entries with different sources are never merged.",
       "type": "object",
-      "additionalProperties": true
+      "required": ["lane", "toolchain_source"],
+      "additionalProperties": false,
+      "properties": {
+        "lane": {"type": "string", "minLength": 1},
+        "toolchain": {"type": "string"},
+        "toolchain_version": {"type": "string"},
+        "toolchain_source": {"type": "string", "enum": ["pinned_image", "user_supplied", "substitute"]},
+        "emulator": {"type": "string"},
+        "emulator_version": {"type": "string"}
+      }
     }
   }
 }

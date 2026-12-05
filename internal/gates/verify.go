@@ -119,6 +119,8 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		rep.Status = diag.StatusFail
 	}
 
+	stampProvenance(ctx, rep.Gates, sdkPresent())
+
 	rep.SortAndDedupe()
 	return rep
 }
@@ -152,6 +154,8 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 	if len(rep.Diagnostics) > 0 {
 		rep.Status = diag.StatusFail
 	}
+
+	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
 	return rep
@@ -245,6 +249,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 			Summary: "gate does not run for this slice (its env, triage or toolchain excludes it)",
 		})
 	}
+
+	stampProvenance(ctx, rep.Gates, sdkPresent())
+
 	if len(rep.Diagnostics) > 0 {
 		rep.Status = diag.StatusFail
 	}

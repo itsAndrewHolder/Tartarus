@@ -85,11 +85,11 @@ type Diagnostic struct {
 	Occurrences int    `json:"occurrences"`
 	// RepeatOfAttempt (CP 1.3) is the earlier failed verify attempt in which
 	// this fingerprint already appeared; 0 (omitted) when it is new.
-	RepeatOfAttempt int         `json:"repeat_of_attempt,omitempty"`
-	Related         []Location  `json:"related,omitempty"`
-	Fixes           []Fix       `json:"fixes,omitempty"`
-	FaultClass      string      `json:"fault_class,omitempty"`
-	Provenance      *Provenance `json:"provenance,omitempty"`
+	RepeatOfAttempt int              `json:"repeat_of_attempt,omitempty"`
+	Related         []Location       `json:"related,omitempty"`
+	Fixes           []Fix            `json:"fixes,omitempty"`
+	FaultClass      string           `json:"fault_class,omitempty"`
+	Provenance      *ProvenanceEntry `json:"provenance,omitempty"`
 }
 
 // Location is a secondary place a diagnostic points at. Only Message is
@@ -121,10 +121,24 @@ type Fix struct {
 	NoMechanicalFixReason string `json:"no_mechanical_fix_reason,omitempty"`
 }
 
-// Provenance is reserved: CP 3.6 (D18) fills in full typed provenance for every
-// gate result (including whether a toolchain was user_supplied or substitute).
-// It is an empty placeholder today and therefore always marshals as {}.
-type Provenance struct{}
+// ProvenanceEntry is the provenance of one lane/toolchain pair behind a result
+// (CP 3.3, D18). Lane names the execution lane (internal/lanes),
+// ToolchainSource is pinned_image, user_supplied or substitute, and entries with
+// different sources are never merged: a user_supplied or substitute toolchain
+// always appears as its own entry beside the pinned one.
+type ProvenanceEntry struct {
+	Lane             string `json:"lane"`
+	Toolchain        string `json:"toolchain,omitempty"`
+	ToolchainVersion string `json:"toolchain_version,omitempty"`
+	ToolchainSource  string `json:"toolchain_source"`
+	Emulator         string `json:"emulator,omitempty"`
+	EmulatorVersion  string `json:"emulator_version,omitempty"`
+}
+
+// Provenance is the name CP 1.1 reserved for Diagnostic.provenance. It is now an
+// alias of ProvenanceEntry, so existing &Provenance{} literals keep compiling
+// while the type carries the D18 fields. New code should name ProvenanceEntry.
+type Provenance = ProvenanceEntry
 
 // GateResult captures the outcome and timing of one mechanical verification gate.
 type GateResult struct {
@@ -135,6 +149,11 @@ type GateResult struct {
 	// Repro (CP 1.7) is set on failed verify gates: one shell command that
 	// reruns just this gate in the sandbox without consuming a retry.
 	Repro string `json:"repro,omitempty"`
+	// Provenance (CP 3.3, D18) records the lane(s) the gate ran on with the
+	// toolchain and emulator versions behind them. A gate that runs on two lanes
+	// with different toolchain sources (L4-win-llp64 with the MS SDK present) has
+	// one entry per lane, and those entries are never collapsed.
+	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
 }
 
 // ShellQuote quotes s for a POSIX shell: plain words pass through, anything
