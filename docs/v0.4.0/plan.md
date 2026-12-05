@@ -6,7 +6,7 @@
 >
 > **Licence handling:** this pack contains no MISRA text: only guideline numbers, categories, applicability and analysis attributes, plus Tartarus's own paraphrase.
 >
-> **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **xr0 is ingested in v0.5.0**; v0.4.0 ends with a read-only xr0 readiness check.
+> **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **xr0 is ingested in v0.5.0** as a clean-room reimplementation into Tier 0 C89 slices behind a Tartarus-owned front end (xr0 findings, 2026-12-05); v0.4.0 ends with a read-only xr0 readiness check.
 >
 > **Shape:** 15 milestones (M0–M14) and **286 atomic checkpoints** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a and the four C++ tier cards 4.6a–4.6d), each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
 
@@ -44,7 +44,7 @@ Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 librarie
 | E1 | Every checkpoint merged with CI green; `make check-all` green in the nightly job | CI history, `STATE.md` |
 | E2 | Every Tier 0 building block exists and passes every Tier 0 gate: paging containers (`t_vec t_map t_pool t_sb`), `t_arena` (static/caller-supplied), `t_str t_fmt t_opt t_topo t_ring t_list t_sort t_prng`, wire/bit/`t_u64`/fixed-point primitives, `t_atomic_u32 t_spinlock`, `t_threads`, `t_host`, `t_os`, `t_ctx`, call gates and call plans | `tartarus workspace check` at the repo root |
 | E3 | One reference build per domain passes: hosted CLI, embedded (Cortex-M0), OS (RISC-V virt), HPC (SIMD `.S` + NEON + `t_threads`), GPU map lane (SPIR-V validated + executed per the GPU decision), WASM, Windows (Wine execution) | `examples/*` in CI |
-| E4 | **xr0 readiness:** upstream xr0 adopted as-is (build, 160-case oracle baseline, leak baseline, `migrate --dry-run` blueprint); the blueprint's building-block gap list is empty (preprocessing via `clang -E`, Q24) | `docs/xr0-readiness.md` + adopted-mode report |
+| E4 | **xr0 readiness:** upstream xr0 adopted as-is at the pinned commit `cd306c2` (build, 160-case oracle baseline, leak baseline, `migrate --dry-run` blueprint); the blueprint's building-block gap list is empty and xr0's own gaps are recorded as the full measured inventory, not only loop/recursion (xr0 findings, 2026-12-05) (preprocessing via `clang -E`, Q24) | `docs/xr0-readiness.md` + adopted-mode report |
 | E5 | Both forks build standalone, beat or match upstream (≥ 1.00×, Q16), and ship evidence for every README claim | fork CI + evidence bundles |
 | E6 | All Tartarus-owned C is Tier 0: existing cores + new cores + `tartarus-core` + runtimes + examples; core `portable_ratio` = 100% | root workspace report |
 | E7 | Agent interface complete: Diagnostic v2, `fix`, SARIF, `tartarus mcp`, `agent install`, `repro`; `TestEveryRuleIsAgentNative` green | CI |
@@ -132,11 +132,11 @@ Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; e
 
 ## 8. Not in v0.4.0 (recorded so nothing is silently dropped)
 
-- **xr0 port** (v0.5.0); its parser is made compliant at ingestion (Q7). v0.4.0 only adopts xr0 read-only.
-- **xr0 for C++ and every C user, and xr0 alongside CBMC** (v0.5.0): see `docs/v0.5.0/vision.md`.
+- **xr0 port** (v0.5.0) as a clean-room reimplementation: xr0's design is reimplemented clean-room (no upstream code carried) in Tier 0 C89 slices behind a Tartarus-owned front end, and neither xr0's parser nor its bison/flex grammar is made compliant or extended (xr0 findings, 2026-12-05, refining Q7). v0.4.0 only adopts xr0 read-only.
+- **xr0 for C++ and every C user, and xr0 alongside CBMC** (v0.5.0), kept — via `t_lower` lowering and abstract-to-contract projection (xr0 findings, 2026-12-05): see `docs/v0.5.0/vision.md` and `docs/v0.5.0/xr0-findings.md`.
 - xr0 as an accepted prover for `t_hot_assert` removal (v0.5.0, non-axiomatic proofs only, Q13).
 - A verified C preprocessor `t_cpp` (v0.5.0/v0.6.0 candidate, Q24).
-- Replacing libclang in `tartarus-lint` with an xr0-derived front end (ledger target v0.6.0, Q26); weak-memory checking via CBMC tooling or litmus tests (later).
+- Replacing libclang in `tartarus-lint` with the Tartarus-owned front end (ledger target stays v0.6.0, Q26); weak-memory checking via DRF-SC, `t_threads` confinement, CBMC `goto-instrument --mm` and litmus lanes, herd7 only by explicit oracle decision (xr0 findings, 2026-12-05).
 - LoongArch64, Loongson MIPS64, big-endian ARM lanes (D12); `L3-x86_64-kernel`; ARMv4/v5 Thumb-1 lane (Q33).
 - GPU work-group memory, barriers, atomics, subgroups and doubles (later semantic tiers); Tartarus's own SPIR-V backend.
 - Concurrent (internally locked) paging containers; v0.4.0 uses `t_spinlock` for cross-thread sharing.
@@ -160,7 +160,7 @@ The master index was built from the decision log with an independent DeepSeek V4
 | 3 | All-lane diff-exec ran before the ARM, RISC-V and wasm lanes | Moved to 12.22, depending on every execution lane and the noise guards |
 | 4 | No checkpoint joined paging containers with `t_spinlock` | New 9.9: cross-thread protocol, spill/invalidation, TSan + CBMC |
 | 5 | Runtimes never brought to full Tier 0 | New 13.20; the self-audit depends on it |
-| 6 | xr0 readiness gap list mixed Tartarus blocks with xr0's own missing features | Building-block gaps must be empty; xr0 loop/recursion verification listed separately for v0.5.0 |
+| 6 | xr0 readiness gap list mixed Tartarus blocks with xr0's own missing features | Building-block gaps must be empty; xr0's own gaps are listed separately for v0.5.0 (xr0 findings, 2026-12-05: the full measured inventory with ids, not only loop/recursion) |
 | 7 | Recursion ban in Tiers 1–3 had no owner | New 7.7 |
 | 8 | `t_hot_assert` (then `T_HOT_ASSERT`) acceptance allowed unproven removal | 6.8 retitled with proof-gated removal and a negative fixture |
 | 9 | Full fuzz/mutation at `check-all`/release had no owner | 13.22 runs them (10 s/slice, ≥ 80% kill); release 14.11 depends on it |

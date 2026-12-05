@@ -388,7 +388,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 14.3 | Release `tartarus-json` on the template | 13.11, 14.2 | Q16 | 14.2 (renumbered) | todo |
 | 14.4 | Release `tartarus-sha256` on the template | 13.15, 14.2 | Q16 | 14.3 (renumbered) | todo |
 | 14.5 | Publish TartarusBench v0 | 1.8 | Q38 | 14.5 | todo |
-| 14.6 | Adopt upstream xr0 read-only: the Tartarus building-block gap list must be empty | 4.9, 4.11, 4.12 | Q24, Q8, Q13 (xr0's own gaps, loop and recursive-function verification, listed separately with owner v0.5.0; axiom-dependent xr0 results never remove a `t_hot_assert`) | 14.6 (modified) | todo |
+| 14.6 | Adopt upstream xr0 read-only: the Tartarus building-block gap list must be empty | 4.9, 4.11, 4.12 | Q24, Q8, Q13 (xr0's own gaps = the full inventory in `docs/v0.5.0/xr0-findings.md` — loop, recursion, `switch`, `while`/`do`, `goto`, brace initialisers, variadics, float/long/unsigned/enum, casts, `*`/`/`/`%`, `sizeof`, failed-alloc, partial bounds, no SMT, no concurrency — listed separately with owner v0.5.0; axiom-dependent xr0 results never remove a `t_hot_assert`) | 14.6 (modified) | todo |
 | 14.7 | Add `tartarus agent install <harness>` | 1.8 | Q36, D16 | new in Rev 8 | todo |
 | 14.8 | Update SKILL.md, README, persona guides and the rule index | 14.7 | Q36, Q38 | 14.7 (modified) | todo |
 | 14.9 | Run the README commands verbatim in CI | 0.7, 0.8, 12.36, 14.8 | Q36 | new in Rev 8 | todo |
