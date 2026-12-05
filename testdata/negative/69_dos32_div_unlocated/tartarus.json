@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "bigtbl",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 69: a divide by zero in the 32-bit DOS/32A fallback is reported as unlocated (CP 2.4)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "bigtbl.h",
+  "sources": [
+    "bigtbl.c"
+  ],
+  "tests": [
+    "test_bigtbl.c"
+  ],
+  "unverified_boundary": "Caller passes a non-zero divisor",
+  "max_retries": 10,
+  "max_amendments": 3
+}

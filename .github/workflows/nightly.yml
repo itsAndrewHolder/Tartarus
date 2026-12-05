@@ -79,6 +79,10 @@ jobs:
       - name: Doctor
         run: timeout 600 make doctor IMAGE="${IMAGE}"
 
+      - name: Implementation-defined profiles (Dir 1.1, CP 2.10)
+        # Re-probe every lane and fail if docs/impl no longer matches.
+        run: timeout 1800 make impl-profile-check IMAGE="${IMAGE}"
+
       - name: Dogfood
         env:
           TARTARUS_FORMAL_TIMEOUT: "120" # 2-vCPU runner: t_json's CBMC takes ~25s of 30s locally

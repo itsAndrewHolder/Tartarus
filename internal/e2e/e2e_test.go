@@ -280,7 +280,7 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -321,6 +321,42 @@ var negativeFixtures = []struct {
 	{"29_dos_large_stack_frame", "L1-tartarus-lint", "T-L1-STACK-FRAME"},
 	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
+	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
+	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
+	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+}
+
+// sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
+// carry the first in-slice frame. line 0 means "any line > 0"; 61 pins the
+// exact bad write and requires related[] frames.
+var sanitizerLocated = map[string]struct {
+	file string
+	line int
+}{
+	"11_unsigned_wrap":      {"uwrap.c", 0},
+	"12_uninit_msan":        {"", 0},
+	"13_strict_alias_tysan": {"", 0},
+	"14_data_race_tsan":     {"", 0},
+	"15_oob_asan":           {"oob.c", 9},
+	"61_asan_located":       {"located.c", 8},
+}
+
+// assertSanitizerLocated checks the location fields CP 2.1 adds.
+func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file string, line int, wantRelated bool) {
+	t.Helper()
+	for _, d := range rep.Diagnostics {
+		if d.Gate != gate || d.RuleID != ruleID {
+			continue
+		}
+		if d.File == "" || d.Line <= 0 || (file != "" && d.File != file) || (line > 0 && d.Line != line) || (wantRelated && len(d.Related) == 0) {
+			raw, _ := json.MarshalIndent(d, "", "  ")
+			t.Fatalf("%s diagnostic not located as %s:%d (related wanted=%v):\n%s", ruleID, file, line, wantRelated, raw)
+		}
+		return
+	}
+	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
 }
 
 func TestNegativeFixturesE2E(t *testing.T) {
@@ -459,6 +495,19 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "62_leon3_trap_located" {
+				// CP 2.3: the trap PC maps to the misaligned load, with a
+				// 9-instruction excerpt around it.
+				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, "trapload.c", 8, true)
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && len(d.Related) < 9 {
+						t.Fatalf("want >= 9 excerpt lines, got %d: %+v", len(d.Related), d.Related)
+					}
+				}
+			}
+			if loc, ok := sanitizerLocated[tc.dir]; ok {
+				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, loc.file, loc.line, tc.dir == "61_asan_located")
+			}
 		})
 	}
 }
@@ -820,8 +869,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("expected full 20-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("expected full 22-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -941,8 +990,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("wraptest full 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("wraptest full 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -964,8 +1013,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("t_lock multi-dep 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("t_lock multi-dep 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -1673,5 +1722,354 @@ func TestMCPBinaryE2E(t *testing.T) {
 	}
 	if !strings.Contains(lines[1], `"name":"check"`) || !strings.Contains(lines[2], "T-L1-NO-RECURSION") || strings.Contains(lines[2], `"isError":true`) {
 		t.Fatalf("unexpected tools/list or explain reply:\n%s", raw)
+	}
+}
+
+// TestGuestAssertLocatedE2E (CP 2.2, D4): a T_ASSERT that fails on a known
+// line is reported with that file and line by the DOS and LEON3 gates, which
+// read the guest marker through the shared ParseAssertMarker.
+func TestGuestAssertLocatedE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "67_guest_assert_located")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure:\n%s", raw)
+	}
+	for _, want := range []struct{ gate, rule string }{
+		{"L2-dos", "T-L2-DOS-ASSERT"},
+		{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
+	} {
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate != want.gate || d.RuleID != want.rule {
+				continue
+			}
+			found = true
+			if d.File != "gassert.c" || d.Line != 5 || !strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+				t.Errorf("%s: got file=%q line=%d message=%q, want gassert.c:5 \"assertion failed: v < 8U\"", want.rule, d.File, d.Line, d.Message)
+			}
+		}
+		if !found {
+			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
+		}
+	}
+}
+
+// dosOnlyDiag runs one fixture through L2-dos only and returns the L2-dos
+// diagnostics (CP 2.4).
+func dosOnlyDiag(t *testing.T, fixture string) ([]diag.Diagnostic, string) {
+	t.Helper()
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, fixture)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected failure:\n%s", raw)
+	}
+	var out []diag.Diagnostic
+	for _, d := range rep.Diagnostics {
+		if d.Gate == "L2-dos" {
+			out = append(out, d)
+		}
+	}
+	return out, raw
+}
+
+// TestDosFaultLocatedE2E (CP 2.4): a 16-bit divide by a runtime zero is
+// located through the wlink map and the OMF line records at divz.c:6.
+func TestDosFaultLocatedE2E(t *testing.T) {
+	ds, raw := dosOnlyDiag(t, "68_dos_div_located")
+	for _, d := range ds {
+		if d.RuleID != "T-L2-DOS-FAULT" {
+			continue
+		}
+		if !strings.Contains(d.Message, "divz_ratio") || d.File != "divz.c" || d.Line != 6 {
+			t.Fatalf("got file=%q line=%d message=%q, want divz.c:6 naming divz_ratio", d.File, d.Line, d.Message)
+		}
+		return
+	}
+	t.Fatalf("no L2-dos/T-L2-DOS-FAULT diagnostic:\n%s", raw)
+}
+
+// TestDos32Unlocated (CP 2.4): the 32-bit DOS/32A fallback has no fault
+// handler, so its divide by zero is reported as unlocated, never as located.
+func TestDos32Unlocated(t *testing.T) {
+	ds, raw := dosOnlyDiag(t, "69_dos32_div_unlocated")
+	if len(ds) == 0 {
+		t.Fatalf("no L2-dos diagnostic:\n%s", raw)
+	}
+	for _, d := range ds {
+		if d.RuleID == "T-L2-DOS-FAULT" || d.File != "" || d.Line != 0 {
+			t.Fatalf("32-bit fault claimed as located: %+v", d)
+		}
+		if !strings.HasPrefix(d.Message, "unlocated (no fault handler in 32-bit mode)") {
+			t.Fatalf("want the unlocated prefix, got rule=%s message=%q", d.RuleID, d.Message)
+		}
+	}
+}
+
+// TestCppcheckMisraRekeyE2E (CP 2.8): a Cppcheck MISRA finding still reaches
+// the report, numbered by MISRA C:2025, and the report never names the
+// addon's legacy edition year (spelled indirectly: only the adapter may).
+func TestCppcheckMisraRekeyE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "70_cppcheck_misra_rekey")
+	_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-cppcheck-misra", "--image", image, "--json")
+	if legacyYear := fmt.Sprint(2011 + 1); strings.Contains(raw, legacyYear) {
+		t.Fatalf("report mentions %s:\n%s", legacyYear, raw)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-MISRA-7.1" && d.File == "octal.c" {
+			return
+		}
+	}
+	t.Fatalf("no T-MISRA-7.1 at octal.c from the octal-constant fixture:\n%s", raw)
+}
+
+// TestImplProfileE2E (CP 2.10): re-probing every lane in the image gives
+// exactly the committed docs/impl/profile.json, the lanes differ where their
+// ABIs differ, and every probed lane keeps 31-character external names
+// distinct and case-sensitive.
+func TestImplProfileE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cmd := exec.Command(bin, "doctor", "--image", image, "--impl-profile", "--json")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("doctor --impl-profile: %v\n%s", err, stderr.String())
+	}
+	var live, committed gates.ImplProfile
+	if err := json.Unmarshal(stdout.Bytes(), &live); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "docs", "impl", "profile.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &committed); err != nil {
+		t.Fatal(err)
+	}
+	lj, _ := json.Marshal(live)
+	cj, _ := json.Marshal(committed)
+	if string(lj) != string(cj) {
+		t.Fatalf("live profile differs from docs/impl/profile.json; run `make impl-profile`\nlive: %s", lj)
+	}
+	byLane := map[string]*gates.ImplValues{}
+	for _, l := range live.Lanes {
+		if l.Values == nil {
+			continue
+		}
+		byLane[l.Lane] = l.Values
+		if l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
+			t.Errorf("%s: external names are not 31-significant and case-sensitive", l.Lane)
+		}
+	}
+	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32} {
+		if v := byLane[lane]; v == nil || v.LongWidth != want {
+			t.Errorf("%s: long width %v, want %d", lane, v, want)
+		}
+	}
+	if v := byLane["l3-sparc-leon3"]; v == nil || v.ByteOrder != "big-endian" {
+		t.Error("l3-sparc-leon3 must probe big-endian")
+	}
+	if v := byLane["l2-dos16"]; v == nil || v.IntWidth != 16 {
+		t.Error("l2-dos16 must probe a 16-bit int (no silent 32-bit fallback)")
+	}
+	// CP 2.10a: the image ships Watcom's 16-bit math libraries.
+	for lane, v := range byLane {
+		if !v.FloatAvailable || !v.FloatBinary32 || !v.DoubleBinary64 {
+			t.Errorf("%s: float/double must be available with IEEE layouts", lane)
+		}
+	}
+}
+
+// TestDOS16FloatFixture (CP 2.10a): a slice using double arithmetic passes
+// L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
+func TestDOS16FloatFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "dos16_float"), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("expected dos16_float to pass L2-dos, got code=%d:\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L2-dos" {
+			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode" {
+				t.Fatalf("want L2-dos pass in 16-bit real mode, got status=%s summary=%q:\n%s", g.Status, g.Summary, raw)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L2-dos gate in report:\n%s", raw)
+}
+
+// TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit
+// lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
+func TestDOS16LinkFailFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "74_dos16_undef_extern")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected 74_dos16_undef_extern to fail L2-dos, got code=%d:\n%s", code, raw)
+	}
+	found := false
+	for _, d := range rep.Diagnostics {
+		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS16-LINK" && strings.Contains(d.Message, "t_missing_symbol") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no L2-dos T-L2-DOS16-LINK diagnostic naming t_missing_symbol:\n%s", raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L2-dos" {
+			if !strings.Contains(g.Summary, "16-bit") || strings.Contains(g.Summary, "32-bit") {
+				t.Fatalf("expected a 16-bit link failure, got summary=%q:\n%s", g.Summary, raw)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L2-dos gate in report:\n%s", raw)
+}
+
+// TestSuppressionFixtures (CP 2.11, Q39): a suppression marker in a Tier 0
+// slice fails L1-no-suppress with T-L1-SUPPRESSION at the marker's line,
+// in the full Layer 1 run (--fast) and alone (--only).
+func TestSuppressionFixtures(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	for _, tc := range []struct {
+		dir  string
+		line int
+	}{
+		{"75_suppress_cppcheck_comment", 8},
+		{"76_suppress_gcc_pragma", 4},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			workDir := lockFixture(t, root, tc.dir)
+			for _, mode := range [][]string{{"--fast"}, {"--only", "L1-no-suppress"}} {
+				args := append([]string{"check", workDir, "--phase", "verify"}, mode...)
+				args = append(args, "--image", image, "--json")
+				code, rep, raw := runTartarusJSON(t, bin, args...)
+				if code == 0 || rep.Status == diag.StatusPass {
+					t.Fatalf("%v: expected failure:\n%s", mode, raw)
+				}
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.Gate == "L1-no-suppress" && d.RuleID == "T-L1-SUPPRESSION" && d.File == "clamp.c" && d.Line == tc.line {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("%v: no T-L1-SUPPRESSION at clamp.c:%d:\n%s", mode, tc.line, raw)
+				}
+			}
+		})
+	}
+}
+
+// TestC23KeywordFixture (CP 2.15a): valid C89 that names a local bool fails
+// L1-c23-forward with T-C23-FORWARD at that line, in the full Layer 1 run
+// (--fast) and alone (--only), and still passes L1-gcc alone.
+func TestC23KeywordFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "78_c23_keyword_ident")
+	for _, mode := range [][]string{{"--fast"}, {"--only", "L1-c23-forward"}} {
+		args := append([]string{"check", workDir, "--phase", "verify"}, mode...)
+		args = append(args, "--image", image, "--json")
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%v: expected failure:\n%s", mode, raw)
+		}
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate == "L1-c23-forward" && d.RuleID == "T-C23-FORWARD" && d.File == "c23kw.c" && d.Line == 6 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%v: no T-C23-FORWARD at c23kw.c:6:\n%s", mode, raw)
+		}
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-gcc", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("L1-gcc alone must pass:\n%s", raw)
+	}
+}
+
+// TestCompilerEvidence (CP 2.16): every guideline recorded as enforced by
+// the compiler has a slice under testdata/compiler_evidence that fails the
+// expected compile gate with the expected rule in ev.c.
+func TestCompilerEvidence(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	base := filepath.Join(root, "testdata", "compiler_evidence")
+	raw, err := os.ReadFile(filepath.Join(base, "expect.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exp struct {
+		Items []struct{ Guideline, Dir, Gate, Rule string }
+	}
+	if err := json.Unmarshal(raw, &exp); err != nil {
+		t.Fatal(err)
+	}
+	if len(exp.Items) == 0 {
+		t.Fatal("expect.json lists no items")
+	}
+	for _, it := range exp.Items {
+		t.Run(it.Dir, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(base, it.Dir), workDir)
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf, err := contract.ComputeLock(workDir, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := contract.WriteLock(workDir, lf); err != nil {
+				t.Fatal(err)
+			}
+			code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", it.Gate, "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("%s: %s passed; expected a compile failure:\n%s", it.Guideline, it.Gate, out)
+			}
+			var got []string
+			for _, d := range rep.Diagnostics {
+				if d.Gate == it.Gate && d.File == "ev.c" {
+					if d.RuleID == it.Rule {
+						return
+					}
+					got = append(got, d.RuleID)
+				}
+			}
+			t.Fatalf("%s: no %s from %s in ev.c (got %v):\n%s", it.Guideline, it.Rule, it.Gate, got, out)
+		})
+	}
+}
+
+// TestDeviationFixture (CP 2.11, Q39): a deviations/ directory in a Tier 0
+// slice fails before any gate runs, with T-L0-DEVIATION-FORBIDDEN.
+func TestDeviationFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "77_deviation_dir"), workDir)
+	for _, phase := range []string{"contract", "verify"} {
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", phase, "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%s: expected failure:\n%s", phase, raw)
+		}
+		assertHasDiag(t, rep, "L0-manifest", "T-L0-DEVIATION-FORBIDDEN")
 	}
 }

@@ -1,0 +1,2211 @@
+{
+ "schema": 1,
+ "standard": "MISRA C:2025",
+ "note": "C90 coverage; enforced needs a failing negative fixture. T-GCC-*/T-CLANG-* = compiler gate.",
+ "rows": [
+  {
+   "id": "Dir 1.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "dynamic",
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "2.18",
+   "note": "Evidence: docs/impl/<lane>.md from doctor --impl-profile; nightly fails on drift."
+  },
+  {
+   "id": "Dir 1.2",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-CLANG-*",
+    "T-MISRA-DIR-1.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "c89 pedantic errors reject most extensions; addon finding reported since CP 2.11."
+  },
+  {
+   "id": "Dir 2.1",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Werror build."
+  },
+  {
+   "id": "Dir 3.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.1",
+   "status": "partial",
+   "evidence_kind": [
+    "dynamic",
+    "formal"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Dir 4.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.3",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.4",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.5",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.12",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.6",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.13",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.7",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.8",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.14",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.9",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-FN-MACRO"
+   ],
+   "fixture": "testdata/negative/04_fn_macro",
+   "owner_checkpoint": "",
+   "note": "Function-like macro fixture fails tartarus-lint."
+  },
+  {
+   "id": "Dir 4.10",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-HEADER-POLYGLOT"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Dir 4.11",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.12",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-MALLOC"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Dir 4.13",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.14",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.11",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Dir 4.15",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.10",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 1.1",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-CLANG-*",
+    "T-MISRA-1.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc and clang c89 pedantic errors; addon finding reported since CP 2.11."
+  },
+  {
+   "id": "Rule 1.3",
+   "status": "partial",
+   "evidence_kind": [
+    "dynamic",
+    "formal"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN",
+    "T-L4-MSAN",
+    "T-L4-TYSAN",
+    "T-L5-CBMC"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 2.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-2.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 2.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-2.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 2.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-2.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 2.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-2.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 2.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-2.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 2.6",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.29",
+   "note": "gcc -Wunused-label."
+  },
+  {
+   "id": "Rule 2.7",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-2.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wunused-parameter."
+  },
+  {
+   "id": "Rule 2.8",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.29",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 3.1",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_3.1",
+   "owner_checkpoint": "",
+   "note": "gcc -Wcomment."
+  },
+  {
+   "id": "Rule 4.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.30",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 4.2",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wtrigraphs."
+  },
+  {
+   "id": "Rule 5.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.28",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.3",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-5.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wshadow."
+  },
+  {
+   "id": "Rule 5.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.8",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.9",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.9"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 5.10",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.27",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 6.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-BITFIELD-PACK",
+    "T-MISRA-6.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 6.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-BITFIELD-PACK",
+    "T-MISRA-6.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 6.3",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.31",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 7.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-7.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 7.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-7.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 7.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-7.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 7.4",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-7.4"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_7.4",
+   "owner_checkpoint": "",
+   "note": "gcc -Wwrite-strings."
+  },
+  {
+   "id": "Rule 8.1",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_8.1",
+   "owner_checkpoint": "",
+   "note": "gcc -Wimplicit-int."
+  },
+  {
+   "id": "Rule 8.2",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-8.2"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_8.2",
+   "owner_checkpoint": "",
+   "note": "gcc -Wstrict-prototypes."
+  },
+  {
+   "id": "Rule 8.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.4",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-8.4"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_8.4",
+   "owner_checkpoint": "",
+   "note": "gcc -Wmissing-prototypes."
+  },
+  {
+   "id": "Rule 8.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.6",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "13.22",
+   "note": "No card names this yet; owner unclear, final self-audit (13.22)."
+  },
+  {
+   "id": "Rule 8.7",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-missing-prototypes",
+    "T-CLANG-missing-prototypes",
+    "T-MISRA-8.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Disapplied for header exports only (GRP); other findings reported since CP 2.11."
+  },
+  {
+   "id": "Rule 8.8",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.9",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.9"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.11",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.11"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.12",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.12"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.13",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.13"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 8.18",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-TENTATIVE-DEF"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.2",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 8.19",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-TENTATIVE-DEF"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.2",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 9.1",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable",
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-CLANG-*",
+    "T-MISRA-9.1",
+    "T-L4-MSAN"
+   ],
+   "fixture": "testdata/negative/12_uninit_msan",
+   "owner_checkpoint": "",
+   "note": "Uninitialized-read fixture fails MSan. clang -Wuninitialized."
+  },
+  {
+   "id": "Rule 9.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-9.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 9.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-9.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 10.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 10.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.22",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 10.3",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-10.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.18",
+   "note": "gcc -Wconversion."
+  },
+  {
+   "id": "Rule 10.4",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-10.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wsign-conversion."
+  },
+  {
+   "id": "Rule 10.5",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.22",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 10.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 10.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 10.8",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 11.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.23",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 11.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.23",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 11.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.3",
+    "T-L4-TYSAN"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 11.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.7",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 11.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 11.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 11.8",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*",
+    "T-MISRA-11.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wcast-qual."
+  },
+  {
+   "id": "Rule 11.9",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.9"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 11.11",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.3",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 12.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-12.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 12.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-12.2",
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 12.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-12.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 12.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-12.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 12.5",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.33",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 13.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.32",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 13.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-13.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 13.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-13.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 13.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-13.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 13.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-13.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 14.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.22",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 14.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-14.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 14.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-14.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 14.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-14.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 15.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-GOTO-POLICY",
+    "T-MISRA-15.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Required in Tier 0 (GRP); addon finding reported since CP 2.11."
+  },
+  {
+   "id": "Rule 15.2",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-GOTO-POLICY",
+    "T-MISRA-15.2"
+   ],
+   "fixture": "testdata/negative/05_backward_goto",
+   "owner_checkpoint": "",
+   "note": "Backward goto fixture fails tartarus-lint."
+  },
+  {
+   "id": "Rule 15.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-GOTO-POLICY",
+    "T-MISRA-15.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 15.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-15.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 15.5",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Disapplied in MISRA C:2025 and the GRP; the addon finding is dropped."
+  },
+  {
+   "id": "Rule 15.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-15.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.40",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 15.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-15.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.40",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.1",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.1"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.2",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.2"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.3",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler",
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-CLANG-*",
+    "T-MISRA-16.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "clang -Wimplicit-fallthrough."
+  },
+  {
+   "id": "Rule 16.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 16.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-16.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 17.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
+  },
+  {
+   "id": "Rule 17.2",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-RECURSION",
+    "T-MISRA-17.2"
+   ],
+   "fixture": "testdata/negative/03_recursion",
+   "owner_checkpoint": "",
+   "note": "Recursion fixture fails tartarus-lint."
+  },
+  {
+   "id": "Rule 17.3",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_17.3",
+   "owner_checkpoint": "",
+   "note": "gcc -Wimplicit-function-declaration."
+  },
+  {
+   "id": "Rule 17.4",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-CLANG-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_17.4",
+   "owner_checkpoint": "",
+   "note": "clang -Wreturn-type."
+  },
+  {
+   "id": "Rule 17.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-17.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 17.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-17.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.4",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 17.8",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-17.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 17.12",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.23",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 17.13",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.24",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 18.1",
+   "status": "enforced",
+   "evidence_kind": [
+    "dynamic",
+    "formal"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
+   ],
+   "fixture": "testdata/negative/15_oob_asan",
+   "owner_checkpoint": "",
+   "note": "Out-of-bounds fixture fails ASan."
+  },
+  {
+   "id": "Rule 18.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.8",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 18.3",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.8",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 18.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-18.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 18.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-PTR-DEPTH",
+    "T-MISRA-18.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 18.6",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.9",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 18.9",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.23",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 19.1",
+   "status": "partial",
+   "evidence_kind": [
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.34",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 19.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.6",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 19.3",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.5",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 20.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.26",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 20.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.26",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 20.3",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.3",
+   "owner_checkpoint": "5.12",
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
+  },
+  {
+   "id": "Rule 20.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 20.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-FN-MACRO",
+    "T-MISRA-20.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 20.6",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.26",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 20.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 20.8",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.26",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 20.9",
+   "status": "partial",
+   "evidence_kind": [
+    "compiler"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "gcc -Wundef."
+  },
+  {
+   "id": "Rule 20.10",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-FN-MACRO",
+    "T-MISRA-20.10"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 20.11",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+  },
+  {
+   "id": "Rule 20.12",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "5.12",
+   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+  },
+  {
+   "id": "Rule 20.13",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.13",
+   "owner_checkpoint": "5.12",
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
+  },
+  {
+   "id": "Rule 20.14",
+   "status": "enforced",
+   "evidence_kind": [
+    "compiler",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-GCC-*"
+   ],
+   "fixture": "testdata/compiler_evidence/rule_20.14",
+   "owner_checkpoint": "5.12",
+   "note": "Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule."
+  },
+  {
+   "id": "Rule 20.15",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.27",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 21.3",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-MALLOC",
+    "T-MISRA-21.3"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.4",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.4"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.5",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-SIGNAL",
+    "T-MISRA-21.5"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.6",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.6"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.7",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.7"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.8",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-MISRA-21.8"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; no negative fixture yet."
+  },
+  {
+   "id": "Rule 21.9",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
+  },
+  {
+   "id": "Rule 21.10",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20); OS confinement (8.21) also covers it."
+  },
+  {
+   "id": "Rule 21.13",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-CTYPE-CAST"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.14",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (8.20) will enforce this."
+  },
+  {
+   "id": "Rule 21.15",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.25",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 21.16",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-NO-MEMCMP-STRUCT"
+   ],
+   "fixture": "testdata/negative/09_memcmp_struct",
+   "owner_checkpoint": "",
+   "note": "memcmp-on-struct fixture fails tartarus-lint."
+  },
+  {
+   "id": "Rule 21.17",
+   "status": "partial",
+   "evidence_kind": [
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.18",
+   "status": "partial",
+   "evidence_kind": [
+    "dynamic"
+   ],
+   "enforcing_rule_ids": [
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "8.35",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.19",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.36",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 21.20",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.36",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 21.21",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 21.24",
+   "status": "partial",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC"
+   ],
+   "fixture": "",
+   "owner_checkpoint": "",
+   "note": "Detected, but no negative fixture proves it yet."
+  },
+  {
+   "id": "Rule 22.1",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  },
+  {
+   "id": "Rule 22.2",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.37",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 22.3",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  },
+  {
+   "id": "Rule 22.4",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.38",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 22.5",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.38",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 22.6",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.38",
+   "note": "No gate checks this yet."
+  },
+  {
+   "id": "Rule 22.7",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  },
+  {
+   "id": "Rule 22.8",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  },
+  {
+   "id": "Rule 22.9",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  },
+  {
+   "id": "Rule 22.10",
+   "status": "unenforced",
+   "evidence_kind": [
+    "review"
+   ],
+   "enforcing_rule_ids": [],
+   "fixture": "",
+   "owner_checkpoint": "8.21",
+   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+  }
+ ]
+}

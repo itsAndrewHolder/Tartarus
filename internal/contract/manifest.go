@@ -77,6 +77,9 @@ func LoadManifest(sliceDir string) (*Manifest, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", ManifestFilename, err)
 	}
+	if err := checkNoDeviations(sliceDir, data); err != nil {
+		return nil, err
+	}
 	if m.MaxRetries == 0 {
 		m.MaxRetries = DefaultMaxRetries
 	}

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "review_drift",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 80: review attestation edited after the lock fails T-L0-REVIEW-DRIFT (CP 2.17)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "clamp.h",
+  "sources": [
+    "clamp.c"
+  ],
+  "tests": [
+    "test_clamp.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

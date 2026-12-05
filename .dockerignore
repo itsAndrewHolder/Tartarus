@@ -1,6 +1,14 @@
 .git
 bin
 docs
+!docs/misra/embed.go
+!docs/misra/c2025-table.json
+!docs/misra/coverage.json
+!docs/misra/grp.json
+!docs/misra/own-findings.json
+!docs/misra/mechanisms.json
+!docs/misra/ub-ledger.json
+!docs/misra/directives.json
 examples
 testdata
 skills
@@ -9,3 +17,7 @@ LICENSE*
 Makefile
 **/.tartarus-*.json
 tools/tartarus-lint/build
+
+# CP 2.6: licence-holder MISRA notes never enter the image
+**/misra-texts*
+**/*.misra-notes.json

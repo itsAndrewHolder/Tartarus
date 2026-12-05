@@ -1,0 +1,66 @@
+{
+ "schema": 1,
+ "note": "CP 2.16: each directory is the smallest C89 slice that violates one guideline; verify --only <gate> must fail with <rule> in ev.c. Rule ids are what the image's compilers report (T-GCC when gcc prints no option tag).",
+ "items": [
+  {
+   "guideline": "Rule 17.3",
+   "dir": "rule_17.3",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 17.4",
+   "dir": "rule_17.4",
+   "gate": "L1-clang",
+   "rule": "T-CLANG--Werror,-Wreturn-type"
+  },
+  {
+   "guideline": "Rule 20.13",
+   "dir": "rule_20.13",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 20.14",
+   "dir": "rule_20.14",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 20.3",
+   "dir": "rule_20.3",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 3.1",
+   "dir": "rule_3.1",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 7.4",
+   "dir": "rule_7.4",
+   "gate": "L1-gcc",
+   "rule": "T-GCC--Wdiscarded-qualifiers"
+  },
+  {
+   "guideline": "Rule 8.1",
+   "dir": "rule_8.1",
+   "gate": "L1-gcc",
+   "rule": "T-GCC--Wimplicit-int"
+  },
+  {
+   "guideline": "Rule 8.2",
+   "dir": "rule_8.2",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  },
+  {
+   "guideline": "Rule 8.4",
+   "dir": "rule_8.4",
+   "gate": "L1-gcc",
+   "rule": "T-GCC"
+  }
+ ]
+}

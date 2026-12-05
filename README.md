@@ -50,7 +50,7 @@ flowchart LR
 | Layer | Gates | Toolchain / Target | Bug Classes Caught |
 | :--- | :--- | :--- | :--- |
 | **L0** | `L0-contract-compile`, `L0-polyglot-header`, `L0-red-phase`, `L0-amend-nonvacuous`, `L0-brownfield-oracle`, `L0-contract-lock`, `L0-core-lock-verify`, `L0-circuit-breaker` | Host Go CLI + Clang C89/C++17 + `tartarus-core lock-verify` | Missing contracts, non-polyglot headers, vacuous tests, zero-clobber amendments, silent test/dep tampering, lock digest corruption, infinite retry loops |
-| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA (smart `T_ASSERT` exemption), C++ LibTooling + `t_cscan` + `t_json` + `t_pcheck` | Recursion, unbounded loops, missing `T_ASSERT`, user fn-macros, deep pointers, backward `goto`, unsync shared state, `<=100`-col / provenance / `2 KB` stack / `SAFETY:` / `T-L1-PUBLIC-DOC` / `T-L1-API-PREFIX` / `T-L1-API-TESTED`, MISRA/JSF-AV violations, fake quarantines |
+| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-no-suppress`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA (smart `T_ASSERT` exemption), C++ LibTooling + `t_cscan` + `t_json` + `t_pcheck` | Recursion, unbounded loops, missing `T_ASSERT`, user fn-macros, deep pointers, backward `goto`, unsync shared state, `<=100`-col / provenance / `2 KB` stack / `SAFETY:` / `T-L1-PUBLIC-DOC` / `T-L1-API-PREFIX` / `T-L1-API-TESTED`, MISRA/JSF-AV violations, suppression markers (`T-L1-SUPPRESSION`), fake quarantines |
 | **L2** | `L2-dos` | Open Watcom v2 (`wcc -ml -za`, 8 KB stack, mechanical `wcc386` DOS32A fallback) + headless FreeDOS 1.4 QEMU | 16-bit integer truncation, `>64KB` segment limits, COM1/stack/canary memory corruption |
 | **L3** | `L3-sparc-leon3`, `L3-sparc-user` | Bare-metal LEON3 QEMU (custom V8 trap table) & `qemu-sparc32plus` 32-bit glibc | Big-endian layout bugs, unaligned word traps (`v=07`), `-nostdlib` libc leaks, 32-bit pthread races |
 | **L4** | `L4-gcc-O0/O2`, `L4-clang-O0/O2`, `L4-asan-ubsan`, `L4-msan`, `L4-tysan`, `L4-tsan`, `L4-musl`, `L4-win-llp64`, `L4-coverage`, `L4-diff-exec` | GCC 14.2, Clang 20 Sanitizers + `llvm-cov-20`, musl, `mingw-w64` + `clang-msvc` (or `clang-cl` + UCRT) | UAF/OOB/leaks, unsigned overflow, uninitialized reads, strict-aliasing TBAA faults, data races, LLP64 `sizeof(long)==4` bugs, `<100%` fn / `<85%` line coverage, cross-arch trace divergence |
@@ -87,6 +87,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Built-in C89 playbook, rule explainer, and orphan container cleanup
 ./bin/tartarus guide
 ./bin/tartarus explain T-L1-PUBLIC-DOC
+./bin/tartarus audit examples/ringbuf --gcs   # Guideline Compliance Summary (add --strict to fail on gaps)
 ./bin/tartarus cleanup --json
 ```
 
@@ -111,7 +112,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # (Requires explicit license acceptance; never redistributed inside git or Docker images)
 ./bin/tartarus setup-msvc --accept-ms-eula
 
-# Run Tartarus's own 20-gate self-verification across all 7 core/* slices
+# Run Tartarus's own 22-gate self-verification across all 7 core/* slices
 make dogfood
 
 # Run formatting/vet checks, unit tests, doctor, 7-core dogfood, and full E2E suite

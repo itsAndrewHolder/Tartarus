@@ -11,7 +11,7 @@ static t_bool diff_is_space(t_u8 c)
 
 static t_bool diff_has_prefix(const t_u8 *buf, t_u32 start, t_u32 end)
 {
-    static const char prefix[7] = "T_DIFF:";
+    static const char prefix[7] = { 'T', '_', 'D', 'I', 'F', 'F', ':' };
     t_u32 i;
 
     if ((end - start) < (t_u32)7U) {

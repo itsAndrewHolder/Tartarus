@@ -12,6 +12,11 @@
       "checkpoint": "1.1-1.8",
       "bytes": 103822,
       "reason": "Measured 2026-12-04 on tartarus:dev at 394f42a (M1 close): total 3519635084 minus release_bytes and the 0.10-0.13 addition. Go runner growth only (report schema 2, fingerprints, SARIF, fix engine, repro, verify-only); no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "2.1-2.18",
+      "bytes": 718054,
+      "reason": "Measured 2026-12-04 on tartarus:dev rebuilt at 9b24759 (M2 close): total 3520353138 minus the previous allowance 3519635084. Go runner growth (MISRA tables, audit, review, directives), the embedded docs/misra JSON, and four Open Watcom lib286 math libraries for DOS float (existing component). No new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "suppress_cppcheck_comment",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 75: a cppcheck-suppress comment in a Tier 0 slice fails L1-no-suppress with T-L1-SUPPRESSION (CP 2.11)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "clamp.h",
+  "sources": [
+    "clamp.c"
+  ],
+  "tests": [
+    "test_clamp.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

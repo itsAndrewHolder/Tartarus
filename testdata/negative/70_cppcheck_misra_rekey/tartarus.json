@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "octal",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 70: a Cppcheck MISRA finding (octal constant) is reported with its MISRA C:2025 number (CP 2.8)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "octal.h",
+  "sources": [
+    "octal.c"
+  ],
+  "tests": [
+    "test_octal.c"
+  ],
+  "unverified_boundary": "Caller passes v < 1000",
+  "max_retries": 10,
+  "max_amendments": 3
+}

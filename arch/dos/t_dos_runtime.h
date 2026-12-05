@@ -8,4 +8,14 @@
  * Returns the slice's exit code. */
 int t_dos_user_main(void);
 
+/* CP 2.4: installs the CPU fault handlers. The DOS lane links the 16-bit
+ * handler (t_dos_fault16.c) or the 32-bit no-op (t_dos_fault32.c); the lane
+ * picks the file, so no conditional directive is needed. */
+void t_dos_fault_install(void);
+
+/* CP 2.4: prints "T_DOS_FAULT:DIV_BY_ZERO cs=XXXX ip=XXXX base=XXXX" on COM1
+ * and halts QEMU with code 0x12. base is the load segment (PSP + 0x10), so the
+ * host maps cs - base onto the wlink map's segments. */
+void t_dos_report_fault(unsigned int cs, unsigned int ip, unsigned int base);
+
 #endif

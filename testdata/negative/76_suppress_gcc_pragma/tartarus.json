@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "suppress_gcc_pragma",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 76: #pragma GCC diagnostic in a Tier 0 slice fails L1-no-suppress with T-L1-SUPPRESSION (CP 2.11)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "clamp.h",
+  "sources": [
+    "clamp.c"
+  ],
+  "tests": [
+    "test_clamp.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

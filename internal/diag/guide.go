@@ -32,7 +32,7 @@ func BuildGuide(version string) GuideDoc {
 					"tartarus init <dir>                     Scaffold greenfield C89 slice + header",
 					"tartarus check <dir> --phase contract   Lock manifest/header/tests (red-phase)",
 					"tartarus check <dir> --phase verify --fast   ~1.5s L1 pre-flight (0 retry cost)",
-					"tartarus check <dir> --phase verify     Full 20-gate L1-L5 verification",
+					"tartarus check <dir> --phase verify     Full 22-gate L1-L5 verification",
 					"tartarus amend <dir> --reason \"...\"     Zero-clobber contract amendment",
 					"tartarus cleanup --json                 Sweep any orphaned ephemeral containers",
 				},

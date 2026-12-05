@@ -11,13 +11,13 @@ func TestParseCppcheckXMLSuppressionsAndTranslations(t *testing.T) {
 	xmlInput := `<?xml version="1.0" encoding="UTF-8"?>
 <results version="2">
   <errors>
-    <error id="misra-c2012-15.5" severity="style" msg="ignore prose">
+    <error id="` + legacyCppcheckID("15.5") + `" severity="style" msg="ignore prose">
       <location file="/workspace/src/ringbuf.c" line="20" column="5"/>
     </error>
-    <error id="misra-c2012-8.7" severity="style" msg="ignore prose">
+    <error id="` + legacyCppcheckID("8.7") + `" severity="style" msg="ignore prose">
       <location file="/workspace/src/ringbuf.c" line="15" column="5"/>
     </error>
-    <error id="misra-c2012-8.4" severity="style" msg="ignore prose">
+    <error id="` + legacyCppcheckID("8.4") + `" severity="style" msg="ignore prose">
       <location file="/workspace/src/ringbuf.c" line="10" column="1"/>
     </error>
     <error id="missingIncludeSystem" severity="information" msg="missing system header">
@@ -33,14 +33,16 @@ func TestParseCppcheckXMLSuppressionsAndTranslations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(diags) != 2 {
-		t.Fatalf("expected 2 diagnostics (15.5 and missingIncludeSystem suppressed), got %d: %+v", len(diags), diags)
+	// CP 2.11: 15.5 (Disapplied) and missingIncludeSystem are dropped; 8.7 is
+	// Disapplied only for header exports, so without a slice header it stays.
+	if len(diags) != 3 {
+		t.Fatalf("expected 3 diagnostics (15.5 and missingIncludeSystem dropped), got %d: %+v", len(diags), diags)
 	}
-	if diags[0].RuleID != "T-MISRA-8.4" || diags[0].File != "ringbuf.c" || diags[0].Line != 10 {
-		t.Fatalf("unexpected first diagnostic: %+v", diags[0])
-	}
-	if diags[1].RuleID != "T-CPPCHECK-nullPointer" || diags[1].Line != 33 {
-		t.Fatalf("unexpected second diagnostic: %+v", diags[1])
+	want := map[string]int{"T-MISRA-8.7": 15, "T-MISRA-8.4": 10, "T-CPPCHECK-nullPointer": 33}
+	for _, d := range diags {
+		if line, ok := want[d.RuleID]; !ok || d.Line != line || d.File != "ringbuf.c" {
+			t.Fatalf("unexpected diagnostic: %+v", d)
+		}
 	}
 }
 
@@ -69,9 +71,9 @@ func TestCppcheckStyleAndMisraHints(t *testing.T) {
 	if id != "T-CPPCHECK-variableScope" || hint == "" {
 		t.Fatalf("expected non-empty hint for variableScope, got id=%q hint=%q", id, hint)
 	}
-	mid, _, mhint := TranslateCppcheckID("misra-c2012-10.8", "ignored")
+	mid, _, mhint := TranslateCppcheckID(legacyCppcheckID("10.8"), "ignored")
 	if mid != "T-MISRA-10.8" || mhint == "" {
-		t.Fatalf("expected non-empty hint for misra-c2012-10.8, got id=%q hint=%q", mid, mhint)
+		t.Fatalf("expected non-empty hint for addon 10.8, got id=%q hint=%q", mid, mhint)
 	}
 }
 
@@ -101,7 +103,7 @@ void f(const char *ptr, int x) {
     <error id="nullPointerRedundantCheck" severity="warning" msg="Condition 'ptr!=NULL' is always true">
       <location file="/workspace/src/demo.c" line="3" column="5"/>
     </error>
-    <error id="misra-c2012-14.3" severity="style" msg="invariant">
+    <error id="` + legacyCppcheckID("14.3") + `" severity="style" msg="invariant">
       <location file="/workspace/src/demo.c" line="3" column="5"/>
     </error>
     <error id="nullPointerRedundantCheck" severity="warning" msg="Either the condition 'ptr!=NULL' is redundant or there is possible null pointer dereference: ptr.">
@@ -113,10 +115,10 @@ void f(const char *ptr, int x) {
     <error id="knownConditionTrueFalse" severity="style" msg="Condition '1' is always true">
       <location file="/workspace/src/demo.c" line="8" column="5"/>
     </error>
-    <error id="misra-c2012-10.3" severity="style" msg="narrowing">
+    <error id="` + legacyCppcheckID("10.3") + `" severity="style" msg="narrowing">
       <location file="/workspace/src/demo.c" line="9" column="9"/>
     </error>
-    <error id="misra-c2012-10.4" severity="style" msg="mismatch">
+    <error id="` + legacyCppcheckID("10.4") + `" severity="style" msg="mismatch">
       <location file="/workspace/src/demo.c" line="9" column="9"/>
     </error>
   </errors>

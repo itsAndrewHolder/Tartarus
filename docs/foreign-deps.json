@@ -188,7 +188,7 @@
       "scope": "image",
       "disposition": "replace",
       "target_version": "v0.5.0",
-      "reason": "legacy input in v0.4.0 next to the native MISRA C:2025 engine (M8); retired once the native engine covers its findings",
+      "reason": "legacy input in v0.4.0 next to the native MISRA C:2025 engine (M8); retired once the native engine covers its findings; candidate for fork and ingestion in the distant future (Andrew 2026-12-04: repeated friction — addon edition labels, read-only build dir, unused-object rules)",
       "llvm_based": false,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",

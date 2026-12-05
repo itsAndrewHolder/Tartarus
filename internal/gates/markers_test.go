@@ -1,0 +1,75 @@
+package gates
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAssertMarkerPaths(t *testing.T) {
+	cases := []struct {
+		in, file, expr string
+		line           int
+	}{
+		{"TARTARUS_ASSERT_FAIL: src/a.c:12: x > 0\n", "src/a.c", "x > 0", 12},
+		{"boot ok\nTARTARUS_ASSERT_FAIL: /workspace/src/deep/dir/b.c:7: p != NULL\nexit\n", "/workspace/src/deep/dir/b.c", "p != NULL", 7},
+		{"TARTARUS_ASSERT_FAIL: C:\\src\\w.c:33: n < 4", "C:\\src\\w.c", "n < 4", 33},
+		{"TARTARUS_ASSERT_FAIL: odd:9:name.c:41: a == b ? 1 : 2", "odd:9:name.c", "a == b ? 1 : 2", 41},
+		{"noise TARTARUS_ASSERT_FAIL: c.c:5:", "c.c", "", 5},
+		{"TARTARUS_ASSERT_FAIL: first.c:1: a\nTARTARUS_ASSERT_FAIL: second.c:2: b", "first.c", "a", 1},
+	}
+	for _, c := range cases {
+		f, l, e, ok := ParseAssertMarker(c.in)
+		if !ok || f != c.file || l != c.line || e != c.expr {
+			t.Errorf("ParseAssertMarker(%q) = %q,%d,%q,%v; want %q,%d,%q", c.in, f, l, e, ok, c.file, c.line, c.expr)
+		}
+	}
+	for _, bad := range []string{"", "no marker here", "TARTARUS_ASSERT_FAIL: nolinenumber", "TARTARUS_ASSERT_FAIL: :3: x", "TARTARUS_ASSERT_FAIL: f.c:0: x"} {
+		if _, _, _, ok := ParseAssertMarker(bad); ok {
+			t.Errorf("ParseAssertMarker(%q) parsed, want ok=false", bad)
+		}
+	}
+}
+
+func TestAssertMarkerCRLF(t *testing.T) {
+	f, l, e, ok := ParseAssertMarker("hello\r\nTARTARUS_ASSERT_FAIL: dos\\t.c:88: idx < 8\r\nT_DOS_EXIT=1\r\n")
+	if !ok || f != "dos\\t.c" || l != 88 || e != "idx < 8" {
+		t.Fatalf("got %q,%d,%q,%v", f, l, e, ok)
+	}
+	if assertMessage(e) != "assertion failed: idx < 8" || assertMessage("") != "assertion failed" {
+		t.Fatal("assertMessage")
+	}
+}
+
+// TestRuntimesKeepMarker: every runtime that prints the assert marker keeps
+// the exact prefix (the contract in docs/runtime-markers.md).
+func TestRuntimesKeepMarker(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, rel := range []string{
+		"include/tartarus_runtime.c",
+		"arch/dos/tartarus_dos_runtime.c",
+		"arch/leon3/leon3_runtime.c",
+		"internal/export/export.go",
+		"internal/export/runtime_assets.go",
+	} {
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		if !strings.Contains(string(b), `"`+AssertMarkerPrefix+` `) {
+			t.Errorf("%s no longer prints %q", rel, AssertMarkerPrefix+" ")
+		}
+	}
+	for _, rm := range []struct{ rel, marker string }{
+		{"arch/leon3/leon3_runtime.c", "T_LEON3_TRAP:"},
+		{"arch/dos/tartarus_dos_runtime.c", "T_DOS_CANARY_CORRUPT"},
+		{"arch/dos/tartarus_dos_runtime.c", "T_DOS_FAULT:DIV_BY_ZERO cs="},
+	} {
+		rel, marker := rm.rel, rm.marker
+		b, _ := os.ReadFile(filepath.Join(root, rel))
+		if !strings.Contains(string(b), marker) {
+			t.Errorf("%s no longer prints %q", rel, marker)
+		}
+	}
+}

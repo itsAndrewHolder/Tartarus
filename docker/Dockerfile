@@ -77,6 +77,8 @@ WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+# CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
+COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \
     && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
 
@@ -98,6 +100,7 @@ RUN mkdir -p /tmp/ow /out/watcom/lib286 /out/watcom/lib386 /out/watcom/binw \
     && cp -a "$SRC/binl64" /out/watcom/ \
     && cp -a "$SRC/h" /out/watcom/ \
     && cp -a "$SRC/lib286/dos" /out/watcom/lib286/ \
+    && cp -a "$SRC/lib286/math87l.lib" "$SRC/lib286/mathl.lib" "$SRC/lib286/emu87.lib" "$SRC/lib286/noemu87.lib" /out/watcom/lib286/ \
     && cp -a "$SRC/lib386/dos" /out/watcom/lib386/ \
     && if [ -f "$SRC/binw/dos32a.exe" ]; then cp -a "$SRC/binw/dos32a.exe" /out/watcom/binw/; fi \
     && if [ -f "$SRC/binw/dos4gw.exe" ]; then cp -a "$SRC/binw/dos4gw.exe" /out/watcom/binw/; fi \

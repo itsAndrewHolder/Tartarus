@@ -76,6 +76,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "manifest fields encode project intent and cannot be guessed mechanically",
 	},
+	"T-L0-DEVIATION-FORBIDDEN": {
+		ID: "T-L0-DEVIATION-FORBIDDEN", Layer: "L0",
+		Summary:           "A Tier 0 slice records a deviation or permit (a deviations/ directory or a deviation/permit key in tartarus.json).",
+		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): there is no way to record a deviation; findings are fixed or stay visible.",
+		Hint:              "Remove the deviations/ directory or the deviation/permit key and fix the findings it covered.",
+		Example:           "Bad:  \"deviations\": [{\"guideline\": \"15.1\"}]\nGood: no deviation key; the code meets the guideline",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the findings a deviation covered need real code fixes",
+	},
 	"T-L0-STATE": {
 		ID: "T-L0-STATE", Layer: "L0",
 		Summary:           ".tartarus-state.json is unreadable or corrupt.",
@@ -138,6 +147,24 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "tartarus amend ./my_slice --reason \"Add boundary test case\"",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deciding whether drift is intended needs a human contract amendment decision",
+	},
+	"T-L0-REVIEW-DRIFT": {
+		ID: "T-L0-REVIEW-DRIFT", Layer: "L0",
+		Summary:           "The locked review attestation (.tartarus-review.json) changed after the contract lock.",
+		Rationale:         "Non-mechanical directives are met by recorded review evidence; the lock pins the attestation bytes so evidence cannot be rewritten to match new code after the fact.",
+		Hint:              "Restore the locked .tartarus-review.json, or re-review the slice and run 'tartarus amend <dir> --reason \"...\"' if the attestation genuinely changed.",
+		Example:           "tartarus review ./my_slice --directive 4.1 --evidence \"bounded loops; failures path-tested\"",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "only the reviewer who signed the attestation can say whether the new evidence is truthful",
+	},
+	"T-REVIEW-STALE": {
+		ID: "T-REVIEW-STALE", Layer: "L0",
+		Summary:           "A review attestation's covers hashes no longer match the slice's manifest, header, or sources.",
+		Rationale:         "Review evidence is bound to the exact code it was written against; stale covers mean the directive is unproven for the current sources.",
+		Hint:              "Re-run 'tartarus review <dir> --directive <id> --evidence \"...\"' after reading the changed code.",
+		Example:           "tartarus review ./my_slice --directive 4.2 --evidence \"no inline assembly; see src/mul.c\"",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "restating the evidence requires re-reviewing the changed code, which a tool cannot do",
 	},
 	"T-L0-CORE-LOCK-VERIFY": {
 		ID: "T-L0-CORE-LOCK-VERIFY", Layer: "L0",
@@ -500,6 +527,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "extracting helpers or a dispatch table is a structural refactoring decision",
 	},
+	"T-L1-SUPPRESSION": {
+		ID: "T-L1-SUPPRESSION", Layer: "L1",
+		Summary:           "A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice.",
+		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): silencing a finding is itself a failure; only the GRP may Disapply a guideline.",
+		Hint:              "Delete the marker and fix the code it hid, or leave the finding visible.",
+		Example:           "Bad:  x = 0U; /* cppcheck-suppress unreadVariable */\nGood: remove the unread store (or use the value)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "deleting the marker is mechanical, but the finding it hid needs a real code fix",
+	},
 	"T-L1-GOTO-POLICY": {
 		ID: "T-L1-GOTO-POLICY", Layer: "L1",
 		Summary:           "Backward or non-cleanup goto detected.",
@@ -580,6 +616,15 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Default cap: complexity <= 8 (hard ceiling 10).",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deciding which branching logic to extract into a core slice is a design call",
+	},
+	"T-C23-FORWARD": {
+		ID: "T-C23-FORWARD", Layer: "L1",
+		Summary:           "Tier 0 source does not compile as C23.",
+		Rationale:         "Tier 0 must stay forward-compatible: C23 made bool, true, false, nullptr, static_assert, typeof, constexpr, alignas, alignof and thread_local keywords and removed old-style definitions.",
+		Hint:              "Rename the identifier (use t_bool, T_TRUE, T_FALSE) or replace the removed construct with its C89-and-C23 form.",
+		Example:           "Rename a parameter named true to is_set.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "renaming an identifier that crosses a header boundary changes the slice's API",
 	},
 	"T-GCC": {
 		ID: "T-GCC", Layer: "L1",
@@ -763,6 +808,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "resolving undefined DOS link symbols requires knowing intended module boundaries",
 	},
+	"T-L2-DOS16-LINK": {
+		ID: "T-L2-DOS16-LINK", Layer: "L2",
+		Summary:           "A 16-bit DOS link left a symbol undefined; the lane fails instead of retrying in 32-bit mode.",
+		Rationale:         "Layer 2 falls back to 32-bit DOS only for size overflow or 64-bit integers (CP 2.10a); any other missing symbol is a real defect or a missing library.",
+		Hint:              "Define the symbol in the slice or a declared dependency; if it belongs to the C library, report it: the image may lack a 16-bit library.",
+		Example:           "tartarus check ./my_slice --phase verify --only L2-dos",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "an undefined symbol needs its intended definition or library, which only the author knows",
+	},
 	"T-L2-FLOPPY": {
 		ID: "T-L2-FLOPPY", Layer: "L2",
 		Summary:           "Failed to prepare FreeDOS boot floppy image.",
@@ -807,6 +861,15 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "tartarus check ./my_slice --phase verify",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "locating the out-of-bounds write needs investigative debugging by a developer",
+	},
+	"T-L2-DOS-FAULT": {
+		ID: "T-L2-DOS-FAULT", Layer: "L2",
+		Summary:           "A CPU fault (divide error, INT 0) stopped the 16-bit DOS binary.",
+		Rationale:         "The 16-bit runtime hooks INT 0 and reports the faulting cs:ip; Tartarus maps it through the wlink map and the objects' line records to the function, file and line (D4). 32-bit DOS/32A builds have no handler and report the crash as unlocated.",
+		Hint:              "Guard the divisor at the reported line: check it is non-zero (and that the quotient fits 16 bits) before dividing.",
+		Example:           "tartarus check ./my_slice --phase verify --only L2-dos",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the right guard for a zero divisor depends on the slice's contract (reject, clamp or report)",
 	},
 	"T-L2-DOS-CRASH": {
 		ID: "T-L2-DOS-CRASH", Layer: "L2",
@@ -1478,10 +1541,18 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 		if suffix == "" {
 			return RuleDoc{}, false
 		}
-		key := "c2012-" + strings.ToLower(suffix)
-		desc := fmt.Sprintf("MISRA C safety rule %s violation.", suffix)
+		// CP 2.8: output IDs carry MISRA C:2025 numbers; an older ID that
+		// still carries an addon number (T-MISRA-11.7) resolves to its 2025 one.
+		num := strings.ToLower(suffix)
+		if strings.HasPrefix(upper, "T-MISRA-DIR-") {
+			num = "Dir " + strings.TrimPrefix(upper, "T-MISRA-DIR-")
+		} else if to, ok := legacyToC2025(num); ok {
+			num = to
+		}
+		suffix = strings.TrimPrefix(misraOutputID(num), "T-MISRA-")
+		desc := fmt.Sprintf("MISRA C:2025 %s violation.", num)
 		hint := "Review C89 essential types, conversions, and control flow at this location."
-		if tr, ok := misraTranslations[key]; ok {
+		if tr, ok := cppcheckLegacyInputs[num]; ok {
 			desc = tr.Desc
 			hint = tr.Hint
 		}

@@ -19,9 +19,22 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `13_strict_alias_tysan` | `verify` | `L4-tysan` | `T-L4-TYSAN` |
 | `14_data_race_tsan` | `verify` | `L4-tsan` | `T-L4-TSAN` |
 | `15_oob_asan` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` |
+| `61_asan_located` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` (asserts `file` = `located.c`, `line` = 8, non-empty `related[]`; CP 2.1) |
+| `67_guest_assert_located` | `verify` | `L2-dos` (also `L3-sparc-leon3`) | `T-L2-DOS-ASSERT` / `T-L3-SPARC-ASSERT`, both at `gassert.c:5` (CP 2.2) |
 | `16_dos_canary` | `verify` | `L2-dos` | `T-L2-DOS-CANARY` |
 | `17_dos_16bit_overflow` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
+| `62_leon3_trap_located` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` (asserts `file` = `trapload.c`, `line` = 8, ≥ 9 excerpt lines in `related[]`; CP 2.3) |
+| `68_dos_div_located` | `verify` | `L2-dos` | `T-L2-DOS-FAULT` (asserts `divz.c:6` and `divz_ratio` in the message; `TestDosFaultLocatedE2E`, CP 2.4) |
+| `69_dos32_div_unlocated` | `verify --only L2-dos` | `L2-dos` | 32-bit fallback: `T-L2-DOS-CRASH`/`TIMEOUT` with the "unlocated (no fault handler in 32-bit mode)" prefix and no `file`/`line` (`TestDos32Unlocated`, CP 2.4) |
+| `70_cppcheck_misra_rekey` | `verify --only L1-cppcheck-misra` | `L1-cppcheck-misra` | `T-MISRA-7.1` at `octal.c`, report never names the addon's legacy edition (`TestCppcheckMisraRekeyE2E`, CP 2.8) |
+| `74_dos16_undef_extern` | `verify --only L2-dos` | `L2-dos` | `T-L2-DOS16-LINK` naming `t_missing_symbol` from wlink; 16-bit only, no 32-bit fallback (`TestDOS16LinkFailFixture`, CP 2.10a) |
+| `75_suppress_cppcheck_comment` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at the `cppcheck-suppress` comment, `clamp.c:8` (`TestSuppressionFixtures`, CP 2.11) |
+| `76_suppress_gcc_pragma` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at `#pragma GCC diagnostic`, `clamp.c:4` (`TestSuppressionFixtures`, CP 2.11) |
+| `77_deviation_dir` | `contract`, `verify` | `L0-manifest` | `T-L0-DEVIATION-FORBIDDEN` from the `deviations/` directory (`TestDeviationFixture`, CP 2.11) |
+| `78_c23_keyword_ident` | `verify --fast`, `verify --only L1-c23-forward` | `L1-c23-forward` | `T-C23-FORWARD` at the local named `bool`, `c23kw.c:6`; passes `--only L1-gcc` (`TestC23KeywordFixture`, CP 2.15a) |
+| `80_review_drift` | `review`, `verify --fast` | `L0-contract-lock` | `T-L0-REVIEW-DRIFT` when the attestation is edited after the lock; the remedy is re-recording the review and re-locking, not amending the contract (`TestReviewFixtures`, CP 2.17) |
+| `81_review_stale` | `review`, `audit --gcs` | `n/a` (`audit --gcs`) | `T-REVIEW-STALE` in the `Dir 4.1` evidence with status `evidence-missing` after a source edit (`TestReviewFixtures`, CP 2.17) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
 | `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |

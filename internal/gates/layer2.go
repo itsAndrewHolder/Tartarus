@@ -21,6 +21,20 @@ var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 // or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
 // with COM1 capture and JPL Rule 10 canary guards.
 func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto)
+}
+
+// DOS lane modes: auto is the gate's behaviour (16-bit, falling back to
+// 32-bit on the listed link/size errors); the strict modes build exactly one
+// mode with no fallback (CP 2.10 probes each mode on its own).
+const (
+	dosModeAuto = iota
+	dosModeOnly16
+	dosModeOnly32
+)
+
+func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int) (gateOutput, TraceResult) {
+	force32 := mode == dosModeOnly32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
 			Gate: diag.GateResult{
@@ -55,7 +69,22 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	modeLabel := "16-bit real mode"
 	exePath := filepath.Join(tmpDir, "TEST.EXE")
 
-	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, false)
+	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, force32)
+	if compErr != nil && mode == dosModeOnly16 {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "16-bit DOS compile/link failed"},
+			Diags: []diag.Diagnostic{compErr.Diag},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos16"}
+	}
+	if compErr != nil && force32 {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "32-bit DOS compile/link failed"},
+			Diags: []diag.Diagnostic{compErr.Diag},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos32"}
+	}
+	if force32 {
+		modeLabel = "32-bit extended fallback"
+	}
 	if compErr != nil {
 		if is16BitOverflowOr64BitErr(compErr.Message) {
 			// Mechanical fallback to 32-bit extended DOS ONLY on >64KB / 64-bit limit
@@ -136,12 +165,20 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	totalMs := qres.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
 
+	if strings.Contains(serial, "T_DOS_FAULT:") {
+		// CP 2.4 (D4): locate the fault through the wlink map + OMF line records.
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " CPU fault"},
+			Diags: []diag.Diagnostic{dosFaultDiagnostic(ctx, serial, dosMapPath(tmpDir))},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
 	if qres.TimedOut {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: "FreeDOS QEMU timeout"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-TIMEOUT",
-				Severity: "error", Message: fmt.Sprintf("DOS execution timed out after %s (%s).", ArchTimeout, modeLabel),
+				Severity: "error", Message: dos32Unlocated(archTag) + fmt.Sprintf("DOS execution timed out after %s (%s).", ArchTimeout, modeLabel),
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -162,11 +199,18 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 
 	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
 		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
+		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
+		var aFile string
+		var aLine int
+		if f, l, expr, ok := ParseAssertMarker(serial); ok {
+			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
+		}
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " assertion failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-ASSERT",
 				Severity: "error", Message: line,
+				File: aFile, Line: aLine,
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -181,7 +225,7 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " did not reach runtime exit"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "qemu-system-i386", RuleID: "T-L2-DOS-CRASH",
-				Severity: "error", Message: "DOS binary did not emit T_DOS_EXIT marker: " + detail,
+				Severity: "error", Message: dos32Unlocated(archTag) + "DOS binary did not emit T_DOS_EXIT marker: " + detail,
 				Hint: "Check for 16-bit DOS stack overflow (move large local buffers to static storage) or wild pointer writes.",
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
@@ -226,13 +270,18 @@ type dosCompileErr struct {
 func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, exeOut string, use32 bool) *dosCompileErr {
 	cc := "wcc"
 	sysName := "dos"
-	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos"}
-	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos"}
+	// -d1 adds OMF line records only (codegen is byte-identical, checked
+	// with wdis); CP 2.4 reads them back with dmpobj to locate a fault.
+	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-d1"}
+	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
+	faultRT := "t_dos_fault16.c"
 	if use32 {
 		cc = "wcc386"
 		sysName = "dos32a"
+		// No -d1: the 32-bit lane has no fault handler, so no line lookup.
 		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
 		rtFlags = []string{"-wx", "-zq", "-bt=dos"}
+		faultRT = "t_dos_fault32.c"
 	}
 
 	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
@@ -291,8 +340,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
+	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
+		return err
+	}
 
-	linkArgs := []string{"system", sysName, "option", "quiet"}
+	linkArgs := []string{"system", sysName, "option", "quiet", "option", "map=" + dosMapPath(tmpDir)}
 	if use32 {
 		linkArgs = append(linkArgs, "option", "stub=/opt/watcom/binw/dos32a.exe")
 	} else {
@@ -306,11 +359,15 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	totalMs += lres.Duration.Milliseconds()
 	if lres.ExitCode != 0 {
 		combined := strings.TrimSpace(lres.Stdout + "\n" + lres.Stderr)
+		rule := "T-L2-DOS-LINK"
+		if !use32 && len(dosUndefinedNon64(combined)) > 0 {
+			rule = "T-L2-DOS16-LINK"
+		}
 		return &dosCompileErr{
 			DurationMs: totalMs,
 			Message:    combined,
 			Diag: diag.Diagnostic{
-				Gate: "L2-dos", Tool: "wlink", RuleID: "T-L2-DOS-LINK",
+				Gate: "L2-dos", Tool: "wlink", RuleID: rule,
 				Severity: "error", Message: combined,
 			},
 		}
@@ -318,7 +375,49 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	return nil
 }
 
+// dosUndefRe matches a wlink undefined-reference error and its symbol.
+var dosUndefRe = regexp.MustCompile(`(?i)E2028:\s*(\S+) is an undefined reference`)
+
+// watcom64HelperPrefixes are Open Watcom's 16-bit 64-bit integer runtime
+// helpers: arithmetic/shift/compare (__I8*, __U8*) and the conversions from
+// float, double and long double (__FSI8, __FSU8, __FDI8, __FDU8, __LDI8),
+// read from the image's clibl.lib and math libraries (CP 2.10a).
+var watcom64HelperPrefixes = []string{"__I8", "__U8", "__FSI8", "__FSU8", "__FDI8", "__FDU8", "__LDI8"}
+
+func isWatcom64Helper(upper string) bool {
+	for _, p := range watcom64HelperPrefixes {
+		if strings.HasPrefix(upper, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// dosUndefinedNon64 returns the undefined symbols in a wlink log that are not
+// Watcom's 64-bit integer helpers (see watcom64HelperPrefixes).
+func dosUndefinedNon64(msg string) []string {
+	var out []string
+	for _, m := range dosUndefRe.FindAllStringSubmatch(msg, -1) {
+		up := strings.ToUpper(strings.Trim(m[1], "\"'`"))
+		if !isWatcom64Helper(up) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// is16BitOverflowOr64BitErr decides the 16->32-bit fallback. The stored
+// Layer 2 rule (grill-me 2026-12-04, CP 2.10a): fall back only on size or
+// segment overflow, or on undefined references to Watcom's 64-bit integer
+// helpers. Any other undefined reference is a real failure and never falls
+// back (it used to, which hid the missing 16-bit math library).
 func is16BitOverflowOr64BitErr(msg string) bool {
+	if len(dosUndefinedNon64(msg)) > 0 {
+		return false
+	}
+	if dosUndefRe.MatchString(msg) {
+		return true // only __I8*/__U8* helpers are missing: 64-bit integer use
+	}
 	lower := strings.ToLower(msg)
 	needles := []string{
 		"exceeds 64k",
@@ -328,7 +427,6 @@ func is16BitOverflowOr64BitErr(msg string) bool {
 		"segment",
 		"64-bit",
 		"e1098",
-		"e2028",
 		"e3033",
 		"e1054",
 		"offset exceeds",
@@ -349,4 +447,19 @@ func extractLineContaining(text, substr string) string {
 		}
 	}
 	return substr
+}
+
+// dosMapPath is where compileAndLinkDOS asks wlink for the map (CP 2.4).
+func dosMapPath(tmpDir string) string {
+	return filepath.Join(tmpDir, "TEST.MAP")
+}
+
+// dos32Unlocated prefixes a 32-bit DOS crash or timeout: DOS/32A runs in
+// protected mode and the runtime installs no fault handler there, so the
+// fault is not located and Tartarus says so instead of guessing (CP 2.4).
+func dos32Unlocated(archTag string) string {
+	if archTag == "dos32" {
+		return "unlocated (no fault handler in 32-bit mode): "
+	}
+	return ""
 }

@@ -6,14 +6,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/audit"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
@@ -21,6 +25,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -34,7 +39,7 @@ func signalContext() (context.Context, context.CancelFunc) {
 func printUsage(sub string) {
 	switch sub {
 	case "doctor":
-		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]]")
+		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
 	case "fix":
 		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
 	case "mcp":
@@ -59,6 +64,10 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
+	case "audit":
+		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
+	case "review":
+		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -74,6 +83,8 @@ Commands:
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
+  audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
+  review      Record a review attestation for a non-mechanical directive
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -284,6 +295,8 @@ func cmdDoctor(args []string) int {
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	imageReport := fs.Bool("image-report", false, "Report image layer sizes against the image budget (skips the probes)")
 	budgetFile := fs.String("budget-file", gates.DefaultBudgetFile, "Image budget JSON (with --image-report)")
+	implProfile := fs.Bool("impl-profile", false, "Probe each lane's implementation-defined behaviour (Dir 1.1) instead of the tool checks")
+	writeDocs := fs.String("write-docs", "", "With --impl-profile: write profile.json and <lane>.md into this directory (e.g. docs/impl)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -305,6 +318,9 @@ func cmdDoctor(args []string) int {
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
 		return imagePullFailure(diag.PhaseDoctor, "", err, *asJSON)
 	}
+	if *implProfile {
+		return runImplProfile(ctx, *image, *asJSON, *writeDocs)
+	}
 
 	rep, err := docker.RunInSandbox(ctx, *image, "", "doctor")
 	if err != nil {
@@ -320,7 +336,74 @@ func cmdDoctor(args []string) int {
 			}},
 		}
 	}
+	// CP 2.6: host-side, never inside the image; always passes.
+	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
 	return outputReport(rep, *asJSON)
+}
+
+// runImplProfile implements `tartarus doctor --impl-profile` (CP 2.10): it
+// runs the probe on every lane inside the image, prints the profile and, with
+// --write-docs, writes profile.json plus one generated <lane>.md per probed
+// lane. It fails when a lane that should run did not produce values.
+func runImplProfile(ctx context.Context, image string, asJSON bool, docsDir string) int {
+	raw, err := docker.RunInSandboxRaw(ctx, image, "", "impl-profile")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "impl-profile:", err)
+		return 1
+	}
+	var prof gates.ImplProfile
+	if err := json.Unmarshal(raw, &prof); err != nil {
+		fmt.Fprintf(os.Stderr, "impl-profile: decode runner output: %v\n", err)
+		return 1
+	}
+	pretty, _ := json.MarshalIndent(prof, "", "  ")
+	pretty = append(pretty, '\n')
+	failed := false
+	for _, l := range prof.Lanes {
+		if l.Error != "" {
+			failed = true
+		}
+	}
+	if docsDir != "" {
+		if err := os.MkdirAll(docsDir, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := os.WriteFile(filepath.Join(docsDir, "profile.json"), pretty, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for _, l := range prof.Lanes {
+			if l.Values == nil {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(docsDir, gates.ImplDocName(l.Lane)), []byte(gates.RenderImplDoc(l)), 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+	}
+	if asJSON {
+		_, _ = os.Stdout.Write(pretty)
+	} else {
+		for _, l := range prof.Lanes {
+			switch {
+			case l.Values != nil:
+				v := l.Values
+				fmt.Printf("%-15s int %d, long %d, pointer %d bits; char signed %s; %s; ext names 31 distinct: %s\n",
+					l.Lane, v.IntWidth, v.LongWidth, v.PointerWidth, map[bool]string{true: "yes", false: "no"}[v.CharSigned],
+					v.ByteOrder, map[bool]string{true: "yes", false: "no"}[v.ExtNameSignificance.Significant >= 31 && v.ExtNameSignificance.CaseSensitive])
+			case l.Error != "":
+				fmt.Printf("%-15s FAILED: %s\n", l.Lane, l.Error)
+			default:
+				fmt.Printf("%-15s not probed: %s\n", l.Lane, l.NotProbed)
+			}
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).
@@ -647,7 +730,7 @@ func cmdCheck(args []string) int {
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
@@ -762,14 +845,7 @@ func cmdCheck(args []string) int {
 			Gates: []diag.GateResult{{
 				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
 			}},
-			Diagnostics: []diag.Diagnostic{{
-				Gate:     "L0-contract-lock",
-				Tool:     "tartarus",
-				RuleID:   "T-L0-CONTRACT-DRIFT",
-				Severity: "error",
-				Message:  err.Error(),
-				Hint:     "Restore locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract update is necessary.",
-			}},
+			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
 		}, *asJSON)
 	}
 
@@ -942,7 +1018,7 @@ func cmdAmend(args []string) int {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
@@ -1145,7 +1221,7 @@ func cmdRatchet(args []string) int {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseRatchet,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-L0-MANIFEST",
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
@@ -1215,10 +1291,7 @@ func cmdRatchet(args []string) int {
 		if err := contract.VerifyLock(dir, m); err != nil {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
-				Diagnostics: []diag.Diagnostic{{
-					Gate: "L0-contract-lock", Tool: "tartarus", RuleID: "T-L0-CONTRACT-DRIFT",
-					Severity: "error", Message: err.Error(),
-				}},
+				Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
 			}, *asJSON)
 		}
 		if contract.RatchetExists(dir) {
@@ -1417,15 +1490,20 @@ func cmdExport(args []string) int {
 }
 
 func cmdExplain(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"misra-texts": true})
 	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
 	listAll := fs.Bool("list", false, "List all registered Tartarus rule IDs")
 	asJSON := fs.Bool("json", false, "Emit JSON output")
+	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
+	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if *misraMode {
+		return explainMisra(pos, *listAll, *asJSON, *misraTexts)
 	}
 	if *listAll {
 		rules := diag.AllRules()
@@ -1445,18 +1523,92 @@ func cmdExplain(args []string) int {
 		return 2
 	}
 	doc, ok := diag.LookupRule(pos[0])
+	var num string
+	directive := false
+	if ok && strings.HasPrefix(doc.ID, "T-MISRA-DIR-") {
+		num, directive = strings.TrimPrefix(doc.ID, "T-MISRA-DIR-"), true
+	} else if ok && strings.HasPrefix(doc.ID, "T-MISRA-") {
+		num = strings.TrimPrefix(doc.ID, "T-MISRA-")
+	}
+	var g misra.Guideline
 	if !ok {
-		fmt.Fprintf(os.Stderr, "unknown rule ID %q (run 'tartarus explain --list' to see registered rules)\n", pos[0])
-		return 1
+		// CP 2.6: MISRA C:2025 guideline ids ("8.1", "Rule 8.1", "Dir 4.1")
+		// resolve through the facts-only table (CP 2.5).
+		var gok bool
+		g, gok = lookupGuideline(pos[0])
+		if !gok {
+			fmt.Fprintf(os.Stderr, "unknown rule ID %q (run 'tartarus explain --list' to see registered rules)\n", pos[0])
+			return 1
+		}
+		directive = g.Kind == "directive"
+		num = strings.Fields(g.ID)[1]
 	}
 	if *asJSON {
+		// The licence holder's notes never enter JSON (it is often captured
+		// into reports or agent transcripts).
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(doc)
+		if ok {
+			_ = enc.Encode(doc)
+		} else {
+			_ = enc.Encode(g)
+		}
 		return 0
 	}
-	fmt.Print(diag.FormatRuleHuman(doc))
+	if ok {
+		fmt.Print(diag.FormatRuleHuman(doc))
+	} else {
+		fmt.Print(formatGuidelineHuman(g))
+	}
+	// CP 2.6: the opt-in licence-holder notes, printed only here.
+	note, err := diag.LookupMisraNote(diag.MisraTextsPath(*misraTexts), num, directive)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	fmt.Print(diag.FormatMisraNote(note))
 	return 0
+}
+
+// lookupGuideline resolves "8.1", "Rule 8.1", "R8.1", "Dir 4.1" or "D4.1"
+// to a MISRA C:2025 guideline. A bare number means a rule ("4.1" is Rule
+// 4.1; write "Dir 4.1" for the directive).
+func lookupGuideline(arg string) (misra.Guideline, bool) {
+	tb, err := misra.Load()
+	if err != nil {
+		return misra.Guideline{}, false
+	}
+	m := guidelineArgRe.FindStringSubmatch(strings.TrimSpace(arg))
+	if m == nil {
+		return misra.Guideline{}, false
+	}
+	kind := "Rule "
+	switch strings.ToLower(m[1]) {
+	case "", "r", "rule", "misra-":
+	case "d", "dir", "directive":
+		kind = "Dir "
+	default:
+		return misra.Guideline{}, false
+	}
+	return tb.Lookup(kind + m[2])
+}
+
+// guidelineArgRe splits "Dir4.1", "rule 8.1", "R8.1", "8.1" into an optional
+// kind word and the number.
+var guidelineArgRe = regexp.MustCompile(`^(?i)(directive|dir|d|rule|r|misra-)?\s*([0-9]+\.[0-9]+)$`)
+
+// formatGuidelineHuman prints Tartarus's own facts for a MISRA guideline.
+func formatGuidelineHuman(g misra.Guideline) string {
+	var std []string
+	for _, s := range []struct {
+		on   bool
+		name string
+	}{{g.AppliesTo.C90, "C90"}, {g.AppliesTo.C99, "C99"}, {g.AppliesTo.C11, "C11"}} {
+		if s.on {
+			std = append(std, s.name)
+		}
+	}
+	return fmt.Sprintf("%s (MISRA C:2025, %s %s)\n\n  %s\n\n  Applies to:   %s\n  Decidability: %s\n  Scope:        %s\n",
+		g.ID, g.Category, g.Kind, g.Summary, strings.Join(std, ", "), g.Decidability, g.Scope)
 }
 
 func cmdGuide(args []string) int {
@@ -1519,6 +1671,12 @@ func runCLI(args []string) int {
 		return cmdExport(args[1:])
 	case "explain":
 		return cmdExplain(args[1:])
+	case "misra-findings":
+		return cmdMisraFindings(args[1:])
+	case "audit":
+		return cmdAudit(args[1:])
+	case "review":
+		return cmdReview(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -1707,6 +1865,473 @@ func cmdMCP(args []string) int {
 	if err := srv.Serve(ctx, os.Stdin); err != nil {
 		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
 		return 1
+	}
+	return 0
+}
+
+// misraCoverageView is one guideline's facts plus its Tartarus coverage, as
+// printed by `explain --misra` (CP 2.7).
+type misraCoverageView struct {
+	ID               string   `json:"id"`
+	Category         string   `json:"category"`
+	Tier0Category    string   `json:"tier0_category,omitempty"`
+	Tier0Scope       string   `json:"tier0_scope,omitempty"`
+	Tier0ReplacedBy  string   `json:"tier0_replaced_by,omitempty"`
+	Severity         string   `json:"severity"`
+	Status           string   `json:"status"`
+	EvidenceKind     []string `json:"evidence_kind"`
+	EnforcingRuleIDs []string `json:"enforcing_rule_ids"`
+	Fixture          string   `json:"fixture,omitempty"`
+	OwnerCheckpoint  string   `json:"owner_checkpoint,omitempty"`
+	Summary          string   `json:"summary"`
+	Note             string   `json:"note,omitempty"`
+}
+
+// explainMisra implements `tartarus explain --misra <id>` and
+// `explain --misra --list` (CP 2.7).
+func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
+	tb, err := misra.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	cov, err := misra.LoadCoverage()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	tier0, err := misra.Tier0()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	view := func(r misra.CoverageRow) misraCoverageView {
+		g, _ := tb.Lookup(r.ID)
+		sev, _ := tb.Severity(r.ID)
+		t0 := tier0[r.ID]
+		return misraCoverageView{
+			ID: r.ID, Category: g.Category, Severity: sev, Status: r.Status,
+			Tier0Category: t0.Tier0, Tier0Scope: t0.Scope, Tier0ReplacedBy: t0.ReplacedBy,
+			EvidenceKind: r.EvidenceKind, EnforcingRuleIDs: r.EnforcingRuleIDs,
+			Fixture: r.Fixture, OwnerCheckpoint: r.OwnerCheckpoint,
+			Summary: g.Summary, Note: r.Note,
+		}
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if list {
+		views := make([]misraCoverageView, 0, len(cov.Rows))
+		for _, r := range cov.Rows {
+			views = append(views, view(r))
+		}
+		if asJSON {
+			_ = enc.Encode(views)
+			return 0
+		}
+		for _, v := range views {
+			fmt.Printf("%-10s %-10s %-10s %-12s %-28s %s\n", v.ID, v.Category, v.Tier0Category, v.Status, strings.Join(v.EvidenceKind, ","), v.Summary)
+		}
+		return 0
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: tartarus explain --misra <guideline id> [--json] | tartarus explain --misra --list [--json]")
+		return 2
+	}
+	arg := pos[0]
+	if up := strings.ToUpper(arg); strings.HasPrefix(up, "T-MISRA-DIR-") {
+		arg = "Dir " + arg[len("T-MISRA-DIR-"):]
+	} else if strings.HasPrefix(up, "T-MISRA-") {
+		arg = arg[len("T-MISRA-"):]
+	}
+	g, ok := lookupGuideline(arg)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "unknown MISRA C:2025 guideline %q (try 17.2, \"Rule 17.2\" or \"Dir 4.1\")\n", pos[0])
+		return 1
+	}
+	r, ok := cov.Row(g.ID)
+	if !ok {
+		r = misra.CoverageRow{ID: g.ID, Status: misra.StatusNAEdition, EvidenceKind: []string{}, EnforcingRuleIDs: []string{},
+			Note: "not a C90 guideline; Tartarus slices are C89/C90"}
+	}
+	v := view(r)
+	if asJSON {
+		_ = enc.Encode(v)
+		return 0
+	}
+	ids := strings.Join(v.EnforcingRuleIDs, ", ")
+	if ids == "" {
+		ids = "(none)"
+	}
+	tier0Line := "n/a (not a C90 guideline)"
+	if v.Tier0Category != "" {
+		tier0Line = v.Tier0Category
+		if v.Tier0Scope != "" {
+			tier0Line += " (scope: " + v.Tier0Scope + ")"
+		}
+		if v.Tier0ReplacedBy != "" {
+			tier0Line += "; replaced by " + v.Tier0ReplacedBy
+		}
+	}
+	fmt.Printf("%s (MISRA C:2025)\n\n  %s\n\n  Category:     %s (original)\n  Tier 0:       %s\n  Severity:     %s\n  Status:       %s\n  Evidence:     %s\n  Enforced by:  %s\n",
+		v.ID, v.Summary, v.Category, tier0Line, v.Severity, v.Status, strings.Join(v.EvidenceKind, ", "), ids)
+	if v.Fixture != "" {
+		fmt.Printf("  Fixture:      %s\n", v.Fixture)
+	}
+	if v.OwnerCheckpoint != "" {
+		fmt.Printf("  Owner:        CP %s\n", v.OwnerCheckpoint)
+	}
+	if v.Note != "" {
+		fmt.Printf("  Note:         %s\n", v.Note)
+	}
+	// CP 2.14: the compliant mechanism that provides a capability this
+	// guideline seems to forbid (docs/misra/mechanisms.md).
+	if ms, err := misra.LoadMechanisms(); err == nil {
+		for _, m := range misra.MechanismsFor(ms, g.ID) {
+			fmt.Printf("  Mechanism:    %s (built by CP %s; docs/misra/mechanisms.md#%s)\n",
+				m.ID, strings.Join(m.BuiltByCheckpoint, ", CP "), m.ID)
+		}
+	}
+	note, err := diag.LookupMisraNote(diag.MisraTextsPath(textsFlag), strings.Fields(g.ID)[1], g.Kind == "directive")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+	fmt.Print(diag.FormatMisraNote(note))
+	return 0
+}
+
+// cmdMisraFindings (CP 2.12, hidden; used by scripts/lint-runtimes.sh) reads
+// Cppcheck MISRA addon XML on stdin and prints one "file|line|guideline" line
+// per MISRA C:2025 finding in --file, through the same parser, rekeying and
+// GRP Disapplication as L1-cppcheck-misra. --root is the directory paths are
+// relative to; --header scopes the 8.7 disapplication like a slice header.
+func cmdMisraFindings(args []string) int {
+	fs := flag.NewFlagSet("misra-findings", flag.ContinueOnError)
+	root := fs.String("root", ".", "directory the XML paths are relative to")
+	file := fs.String("file", "", "only report findings in this file (relative to --root)")
+	header := fs.String("header", "", "public header that scopes 8.7 (relative to --root)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	xmlData, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", *root, *header, string(xmlData))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	want := filepath.ToSlash(filepath.Clean(*file))
+	for _, d := range ds {
+		g, ok := diag.MisraGuideline(d.RuleID)
+		if !ok {
+			continue
+		}
+		f := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(d.File, "/src/")))
+		if *file != "" && f != want {
+			continue
+		}
+		fmt.Printf("%s|%d|%s\n", f, d.Line, g)
+	}
+	return 0
+}
+
+// cmdAudit (CP 2.13) prints the Guideline Compliance Summary of a slice:
+// every C90 guideline with its original and Tier 0 category, a status
+// (compliant, disapplied-by-GRP, finding, unenforced, evidence-missing; there
+// is no deviated status) and its evidence or owning checkpoint. Exit 1 on a
+// Tier 0 deviation or an unrecorded suppression; with --strict, also when
+// any guideline is not compliant or Disapplied.
+func cmdAudit(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true})
+	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
+	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
+	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
+	strict := fs.Bool("strict", false, "Also fail on any finding, unenforced or evidence-missing guideline")
+	reportPath := fs.String("report", "", "Use this `check --json` report instead of running a fast verify")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if *ubMode && !*gcs {
+		l, err := misra.LoadUBLedger()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		r := audit.BuildUB(l)
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(r); err != nil {
+				return 2
+			}
+			return 0
+		}
+		r.WriteText(os.Stdout)
+		return 0
+	}
+	if len(pos) < 1 || !*gcs {
+		printUsage("audit")
+		return 2
+	}
+	dir := pos[0]
+	in := audit.Inputs{Slice: dir}
+	var err error
+	if in.Table, err = misra.Load(); err == nil {
+		if in.Coverage, err = misra.LoadCoverage(); err == nil {
+			if in.Tier0, err = misra.Tier0(); err == nil {
+				in.Own, err = misra.LoadOwnFindings()
+				if err == nil {
+					in.UB, err = misra.LoadUBLedger()
+				}
+				if err == nil {
+					in.Directives, err = misra.LoadDirectives()
+				}
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "audit:", err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	switch {
+	case err != nil && contract.ManifestRuleID(err) == "T-L0-DEVIATION-FORBIDDEN":
+		in.Deviation = err.Error()
+		in.ReportFrom = "none: the manifest loader refused the slice"
+	case err != nil:
+		fmt.Fprintln(os.Stderr, "audit:", err)
+		return 2
+	case *reportPath != "":
+		b, rerr := os.ReadFile(*reportPath)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		var rep diag.Report
+		if rerr := json.Unmarshal(b, &rep); rerr != nil {
+			fmt.Fprintf(os.Stderr, "audit: %s is not a check report: %v\n", *reportPath, rerr)
+			return 2
+		}
+		if rep.Slice != "" && rep.Slice != m.Name {
+			fmt.Fprintf(os.Stderr, "audit: %s is a report for slice %q, not %q\n", *reportPath, rep.Slice, m.Name)
+			return 2
+		}
+		in.Report, in.ReportFrom = &rep, "report "+*reportPath
+	default:
+		target, from, cleanup, cerr := auditTarget(dir, m)
+		if cerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", cerr)
+			return 2
+		}
+		defer cleanup()
+		_, rep, rerr := runFastCheck(target, *image)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		in.Report, in.ReportFrom = &rep, from
+	}
+	if m != nil {
+		// The review is read from the slice itself: the fast verify may run
+		// on a locked copy, but the attestation always belongs to dir.
+		rev, rerr := contract.LoadReview(dir)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+		in.Review = rev
+		if in.ReviewStale, rerr = rev.Stale(dir, m); rerr != nil {
+			fmt.Fprintln(os.Stderr, "audit:", rerr)
+			return 2
+		}
+	}
+	g := audit.Build(in)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(g); err != nil {
+			return 2
+		}
+	} else {
+		g.WriteText(os.Stdout)
+	}
+	return g.ExitCode(*strict)
+}
+
+// auditTarget returns the directory the fast verify runs on: the slice
+// itself when it has a contract lock, else a temporary copy locked from the
+// current files (the GCS needs gate evidence, not the lock gate).
+func auditTarget(dir string, m *contract.Manifest) (string, string, func(), error) {
+	if _, err := os.Stat(filepath.Join(dir, contract.LockFilename)); err == nil {
+		return dir, "check --phase verify --fast on the slice", func() {}, nil
+	}
+	tmp, err := os.MkdirTemp("", "tartarus-audit-*")
+	if err != nil {
+		return "", "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(tmp) }
+	if err := copySliceFiles(dir, tmp); err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	lf, err := contract.ComputeLock(tmp, m)
+	if err == nil {
+		err = contract.WriteLock(tmp, lf)
+	}
+	if err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	return tmp, "check --phase verify --fast on a copy locked for the audit (the slice has no " + contract.LockFilename + ")", cleanup, nil
+}
+
+// copySliceFiles copies the regular files under src to dst, skipping
+// Tartarus state and hidden directories.
+func copySliceFiles(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if rel != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0o644)
+	})
+}
+
+// verifyLockDiagnostic renders a contract.VerifyLock failure (CP 2.17): a
+// review attestation that no longer matches the hash pinned by the lock is its
+// own rule, T-L0-REVIEW-DRIFT, because the remedy is re-recording the review
+// (and re-locking), not amending the contract.
+func verifyLockDiagnostic(err error) diag.Diagnostic {
+	one := diag.Diagnostic{
+		Gate:     "L0-contract-lock",
+		Tool:     "tartarus",
+		RuleID:   "T-L0-CONTRACT-DRIFT",
+		Severity: "error",
+		Message:  err.Error(),
+		Hint:     "Restore locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract update is necessary.",
+	}
+	var rde *contract.ReviewDriftError
+	if errors.As(err, &rde) {
+		one.RuleID = rde.RuleID
+		if one.RuleID == "" {
+			one.RuleID = contract.ReviewDriftRuleID
+		}
+		one.Hint = "Restore the locked review attestation, or re-record the evidence with 'tartarus review <dir> --directive <id> --evidence \"...\"' and re-lock the contract."
+	}
+	return one
+}
+
+// reviewResult is the --json payload of 'tartarus review' (CP 2.17).
+type reviewResult struct {
+	File      string           `json:"file"`
+	Directive string           `json:"directive"`
+	Stale     []string         `json:"stale,omitempty"`
+	Review    *contract.Review `json:"review"`
+}
+
+// cmdReview (CP 2.17 / Q39) records review evidence for one of the six
+// directives no gate decides mechanically (Dir 3.1, 4.1, 4.2, 4.4, 4.11, 4.13).
+// It writes only .tartarus-review.json: sources, the manifest and the contract
+// lock are never edited here, so the attestation reaches the lock on the next
+// contract lock (editing it afterwards fails as T-L0-REVIEW-DRIFT).
+func cmdReview(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"directive": true, "evidence": true, "reviewer": true,
+	})
+	fs := flag.NewFlagSet("review", flag.ContinueOnError)
+	directive := fs.String("directive", "", "Directive id to attest (one of "+strings.Join(contract.ReviewDirectives, ", ")+")")
+	evidence := fs.String("evidence", "", "Recorded evidence text for the directive")
+	reviewer := fs.String("reviewer", "", "Reviewer name or handle")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || strings.TrimSpace(*directive) == "" || strings.TrimSpace(*evidence) == "" {
+		fmt.Fprintln(os.Stderr, "usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
+		return 2
+	}
+	dir := pos[0]
+	if !contract.IsReviewDirective(*directive) {
+		fmt.Fprintf(os.Stderr, "review: unknown directive %q (allowed: %s)\n",
+			strings.TrimSpace(*directive), strings.Join(contract.ReviewDirectives, ", "))
+		return 2
+	}
+	canon := strings.TrimSpace(*directive)
+	if len(canon) > 4 && strings.EqualFold(canon[:4], "Dir ") {
+		canon = strings.TrimSpace(canon[4:])
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	who := strings.TrimSpace(*reviewer)
+	if who == "" {
+		who = os.Getenv("USER")
+	}
+	if who == "" {
+		who = "unknown"
+	}
+	if err := contract.WriteReview(dir, m, canon, *evidence, who, time.Now()); err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	rev, err := contract.LoadReview(dir)
+	if err != nil || rev == nil {
+		if err == nil {
+			err = fmt.Errorf("%s was not written", contract.ReviewFile)
+		}
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	stale, err := rev.Stale(dir, m)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(reviewResult{
+			File: contract.ReviewFile, Directive: canon, Stale: stale, Review: rev,
+		}); err != nil {
+			return 2
+		}
+		return 0
+	}
+	entry := rev.Directives[canon]
+	fmt.Printf("recorded Dir %s review in %s (reviewer %s, %s)\n", canon, contract.ReviewFile, entry.Reviewer, entry.Date)
+	if len(stale) > 0 {
+		fmt.Printf("warning: stale review evidence for Dir %s; re-record it and re-lock the contract\n", strings.Join(stale, ", "))
 	}
 	return 0
 }

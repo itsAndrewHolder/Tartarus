@@ -84,7 +84,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	args = []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-O2", "-g", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
@@ -137,26 +137,27 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	if tm := leon3TrapRe.FindStringSubmatch(serial); tm != nil {
 		line := extractLineContaining(serial, "T_LEON3_TRAP:")
+		// CP 2.3 (D4): map the trap PC to file:line and add an excerpt.
 		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "SPARC trap " + tm[1]},
-			Diags: []diag.Diagnostic{{
-				Gate:     gateName,
-				Tool:     "qemu-system-sparc",
-				RuleID:   "T-L3-SPARC-TRAP",
-				Severity: "error",
-				Message:  line,
-				Hint:     "Fix alignment, pointer bounds, stack depth, FPU, or divide-by-zero violation on 32-bit SPARC.",
-			}},
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "SPARC trap " + tm[1]},
+			Diags: []diag.Diagnostic{leon3TrapDiagnostic(ctx, gateName, elfPath, line)},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
 	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
 		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
+		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
+		var aFile string
+		var aLine int
+		if f, l, expr, ok := ParseAssertMarker(serial); ok {
+			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
+		}
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "assertion failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-ASSERT",
 				Severity: "error", Message: line,
+				File: aFile, Line: aLine,
 			}},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
@@ -273,12 +274,17 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		if detail == "" {
 			detail = fmt.Sprintf("qemu-sparc32plus exited %d", rRes.ExitCode)
 		}
+		d := diag.Diagnostic{
+			Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
+			Severity: "error", Message: detail,
+		}
+		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
+		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {
+			d.File, d.Line, d.Message = diag.CleanSlicePath(f), l, assertMessage(expr)
+		}
 		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
-			Diags: []diag.Diagnostic{{
-				Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
-				Severity: "error", Message: detail,
-			}},
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
+			Diags: []diag.Diagnostic{d},
 		}, trace
 	}
 

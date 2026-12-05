@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "dos16_undef_extern",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 74: an undefined external fails the 16-bit DOS lane with T-L2-DOS16-LINK and the linker message, with no 32-bit fallback (CP 2.10a)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "undefx.h",
+  "sources": [
+    "undefx.c"
+  ],
+  "tests": [
+    "test_undefx.c"
+  ],
+  "unverified_boundary": "t_missing_symbol is meant to come from a dependency that does not exist yet",
+  "max_retries": 10,
+  "max_amendments": 3
+}
