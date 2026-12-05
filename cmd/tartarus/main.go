@@ -1988,6 +1988,14 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 	if v.Note != "" {
 		fmt.Printf("  Note:         %s\n", v.Note)
 	}
+	// CP 2.14: the compliant mechanism that provides a capability this
+	// guideline seems to forbid (docs/misra/mechanisms.md).
+	if ms, err := misra.LoadMechanisms(); err == nil {
+		for _, m := range misra.MechanismsFor(ms, g.ID) {
+			fmt.Printf("  Mechanism:    %s (built by CP %s; docs/misra/mechanisms.md#%s)\n",
+				m.ID, strings.Join(m.BuiltByCheckpoint, ", CP "), m.ID)
+		}
+	}
 	note, err := diag.LookupMisraNote(diag.MisraTextsPath(textsFlag), strings.Fields(g.ID)[1], g.Kind == "directive")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "warning:", err)

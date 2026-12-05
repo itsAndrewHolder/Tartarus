@@ -24,3 +24,9 @@ var GRP []byte
 //
 //go:embed own-findings.json
 var OwnFindings []byte
+
+// Mechanisms is docs/misra/mechanisms.json, the compliant-mechanism
+// catalogue (CP 2.14).
+//
+//go:embed mechanisms.json
+var Mechanisms []byte

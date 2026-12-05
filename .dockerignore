@@ -6,6 +6,7 @@ docs
 !docs/misra/coverage.json
 !docs/misra/grp.json
 !docs/misra/own-findings.json
+!docs/misra/mechanisms.json
 examples
 testdata
 skills
