@@ -599,6 +599,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deciding which branching logic to extract into a core slice is a design call",
 	},
+	"T-C23-FORWARD": {
+		ID: "T-C23-FORWARD", Layer: "L1",
+		Summary:           "Tier 0 source does not compile as C23.",
+		Rationale:         "Tier 0 must stay forward-compatible: C23 made bool, true, false, nullptr, static_assert, typeof, constexpr, alignas, alignof and thread_local keywords and removed old-style definitions.",
+		Hint:              "Rename the identifier (use t_bool, T_TRUE, T_FALSE) or replace the removed construct with its C89-and-C23 form.",
+		Example:           "Rename a parameter named true to is_set.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "renaming an identifier that crosses a header boundary changes the slice's API",
+	},
 	"T-GCC": {
 		ID: "T-GCC", Layer: "L1",
 		Summary:           "GCC strict ISO C89 diagnostic.",

@@ -280,7 +280,7 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -869,8 +869,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("expected full 20-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("expected full 22-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -990,8 +990,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("wraptest full 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("wraptest full 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1013,8 +1013,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 20 {
-			t.Fatalf("t_lock multi-dep 20-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+			t.Fatalf("t_lock multi-dep 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -1975,6 +1975,35 @@ func TestSuppressionFixtures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestC23KeywordFixture (CP 2.15a): valid C89 that names a local bool fails
+// L1-c23-forward with T-C23-FORWARD at that line, in the full Layer 1 run
+// (--fast) and alone (--only), and still passes L1-gcc alone.
+func TestC23KeywordFixture(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "78_c23_keyword_ident")
+	for _, mode := range [][]string{{"--fast"}, {"--only", "L1-c23-forward"}} {
+		args := append([]string{"check", workDir, "--phase", "verify"}, mode...)
+		args = append(args, "--image", image, "--json")
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%v: expected failure:\n%s", mode, raw)
+		}
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate == "L1-c23-forward" && d.RuleID == "T-C23-FORWARD" && d.File == "c23kw.c" && d.Line == 6 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%v: no T-C23-FORWARD at c23kw.c:6:\n%s", mode, raw)
+		}
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-gcc", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("L1-gcc alone must pass:\n%s", raw)
 	}
 }
 

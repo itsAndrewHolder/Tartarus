@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "c23_keyword_ident",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 78: valid C89 that names a local bool fails L1-c23-forward with T-C23-FORWARD (CP 2.15a)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "c23kw.h",
+  "sources": [
+    "c23kw.c"
+  ],
+  "tests": [
+    "test_c23kw.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

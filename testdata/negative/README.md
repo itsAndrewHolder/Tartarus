@@ -32,6 +32,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `75_suppress_cppcheck_comment` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at the `cppcheck-suppress` comment, `clamp.c:8` (`TestSuppressionFixtures`, CP 2.11) |
 | `76_suppress_gcc_pragma` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at `#pragma GCC diagnostic`, `clamp.c:4` (`TestSuppressionFixtures`, CP 2.11) |
 | `77_deviation_dir` | `contract`, `verify` | `L0-manifest` | `T-L0-DEVIATION-FORBIDDEN` from the `deviations/` directory (`TestDeviationFixture`, CP 2.11) |
+| `78_c23_keyword_ident` | `verify --fast`, `verify --only L1-c23-forward` | `L1-c23-forward` | `T-C23-FORWARD` at the local named `bool`, `c23kw.c:6`; passes `--only L1-gcc` (`TestC23KeywordFixture`, CP 2.15a) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
 | `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |

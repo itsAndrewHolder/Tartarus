@@ -181,3 +181,11 @@ func TestGCSStrictPassesWhenAllCompliant(t *testing.T) {
 		t.Fatalf("real tables: %d rows, exit %d/%d (want 173, 0, 1)", len(rg.Rows), rg.ExitCode(false), rg.ExitCode(true))
 	}
 }
+
+// TestGateForC23Forward (CP 2.15a): T-C23-FORWARD is credited to its own
+// gate, not to L1-gcc through the T-GCC- prefix.
+func TestGateForC23Forward(t *testing.T) {
+	if g := gateFor("T-C23-FORWARD"); g != "L1-c23-forward" {
+		t.Fatalf("gateFor(T-C23-FORWARD) = %q", g)
+	}
+}

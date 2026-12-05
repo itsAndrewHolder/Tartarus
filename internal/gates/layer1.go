@@ -17,7 +17,7 @@ type gateOutput struct {
 	Diags []diag.Diagnostic
 }
 
-// RunLayer1 runs all 6 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
+// RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
@@ -36,6 +36,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1Cppcheck(ctx, sliceDir, m, srcs) },
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
+		func() gateOutput { return runL1C23Forward(ctx, sliceDir, incArgs, allC) },
 	}
 
 	outputs := make([]gateOutput, len(runners))
@@ -82,6 +83,55 @@ func runL1GCC(ctx context.Context, sliceDir string, incArgs, files []string) gat
 			Gate: "L1-gcc", Tool: "gcc", RuleID: "T-GCC-ERROR",
 			Severity: "error", Message: strings.TrimSpace(res.Stderr),
 		}}
+	}
+	return gateOutput{Gate: g, Diags: ds}
+}
+
+// c23Std is the C23 spelling: GCC 14+ accepts -std=c23; older GCC only
+// knows -std=c2x. Probed once per process.
+var (
+	c23StdOnce sync.Once
+	c23StdFlag = "-std=c23"
+)
+
+func c23Std(ctx context.Context) string {
+	c23StdOnce.Do(func() {
+		res := runCmd(ctx, CompileTimeout, nil, ".", "gcc", "-dumpversion")
+		major := 0
+		fmt.Sscanf(strings.TrimSpace(res.Stdout), "%d", &major)
+		if res.ExitCode == 0 && major > 0 && major < 14 {
+			c23StdFlag = "-std=c2x"
+		}
+	})
+	return c23StdFlag
+}
+
+// runL1C23Forward (CP 2.15a) checks that Tier 0 C89 source also compiles as
+// C23, so it never uses a name C23 made a keyword or a construct C23 removed.
+// Every failure is T-C23-FORWARD, so the GCS credits this gate, not L1-gcc.
+// TARTARUS_NO_INLINE_RTMATH keeps the C89 prototypes path until CP 5.11
+// deletes the dual-mode switch (and this define with it).
+func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
+	std := c23Std(ctx)
+	args := []string{
+		std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		"-DTARTARUS_NO_INLINE_RTMATH", "-fsyntax-only",
+	}
+	args = append(args, incArgs...)
+	args = append(args, files...)
+
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
+	g := diag.GateResult{Name: "L1-c23-forward", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: "gcc " + std}
+	if res.ExitCode == 0 {
+		return gateOutput{Gate: g}
+	}
+	g.Status = diag.StatusFail
+	ds := diag.ParseCompilerDiagnostics("L1-c23-forward", "gcc", res.Stderr)
+	if len(ds) == 0 {
+		ds = []diag.Diagnostic{{Gate: "L1-c23-forward", Tool: "gcc", Severity: "error", Message: strings.TrimSpace(res.Stderr)}}
+	}
+	for i := range ds {
+		ds[i].RuleID = "T-C23-FORWARD"
 	}
 	return gateOutput{Gate: g, Diags: ds}
 }

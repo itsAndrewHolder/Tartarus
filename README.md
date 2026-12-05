@@ -112,7 +112,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # (Requires explicit license acceptance; never redistributed inside git or Docker images)
 ./bin/tartarus setup-msvc --accept-ms-eula
 
-# Run Tartarus's own 20-gate self-verification across all 7 core/* slices
+# Run Tartarus's own 22-gate self-verification across all 7 core/* slices
 make dogfood
 
 # Run formatting/vet checks, unit tests, doctor, 7-core dogfood, and full E2E suite

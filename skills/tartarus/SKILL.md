@@ -114,7 +114,7 @@ Require `"status": "pass"` before trusting verification runs.
    tartarus check ./my_slice --phase verify --fast --json
    ```
    Iterate with `--fast` until all Layer 1 AST, MISRA, provenance, line-width, stack-frame, and `SAFETY:` checks pass.
-2. **Mandatory full 20-gate verification (required before sign-off):**
+2. **Mandatory full 22-gate verification (required before sign-off):**
    ```bash
    tartarus check ./my_slice --phase verify --json
    ```
@@ -148,5 +148,5 @@ Require `"status": "pass"` before trusting verification runs.
 
 When reimplementing an open-source reference C library cleanly under Tartarus (`MIT OR Apache-2.0`):
 1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.
-2. **Team B (Clean-Room Implementer):** Works isolated from the upstream repo, passing `--phase contract`, `--fast`, and full 20-gate `--phase verify`.
+2. **Team B (Clean-Room Implementer):** Works isolated from the upstream repo, passing `--phase contract`, `--fast`, and full 22-gate `--phase verify`.
 3. **Team C (Parity, Benchmark & Upgrade Auditor):** Runs an isolated `/tmp` differential parity harness comparing upstream reference behavior against the clean-room slice under ASan/UBSan + polyglot C++ linkage + clean-room overlap audit, **plus** verifies the **Immediate, Unmistakable Upgrade Axiom**: exports standalone 2-file `tartarus export` artifacts and runs a head-to-head `-O2` throughput/binary-size benchmark against upstream (zero performance-cliff regressions accepted; every shipped fork must be an immediate upgrade in capability, safety, API hygiene, or performance).

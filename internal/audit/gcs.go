@@ -264,6 +264,8 @@ func gateFor(id string) string {
 	switch {
 	case strings.HasPrefix(id, "T-MISRA-"), strings.HasPrefix(id, "T-CPPCHECK-"):
 		return "L1-cppcheck-misra"
+	case id == "T-C23-FORWARD":
+		return "L1-c23-forward"
 	case strings.HasPrefix(id, "T-GCC-"):
 		return "L1-gcc"
 	case strings.HasPrefix(id, "T-CLANG-TIDY"):
