@@ -90,9 +90,12 @@ var (
 	misraFloorGateList = []string{"L1-cppcheck-misra", "L1-tartarus-lint", "L1-no-suppress"}
 )
 
+// misraCheckerGate is the one gate that checks MISRA and nothing else.
+const misraCheckerGate = "L1-cppcheck-misra"
+
 const reasonMisraNoC23Claim = "MISRA C:2025 makes no claim for C23: the guidelines do not cover the C23 " +
-	"dialect, so there is no rule set to apply. Only the C23 tier skips this MISRA gate; the Q6 floor " +
-	"keeps it required in every other tier."
+	"dialect, so there is no rule set to apply. Only the C23 tier skips this MISRA checker; the Q6 floor " +
+	"keeps it required in every other tier, and Tartarus's own lint rules still run for C23."
 
 // Matrix is gate name -> compliance name -> Cell. It is built from the compact
 // rules above rather than written out cell by cell, so a rule change is one edit.
@@ -137,7 +140,11 @@ func classifyCell(gate, compliance string) Cell {
 				"for SPARC user), which cannot accept a %s slice, so the gate is skipped until CP 4.2 "+
 				"parameterizes the lane dialect.", compliance)}
 	}
-	if containsGate(misraFloorGateList, gate) && compliance == complianceC23Strict {
+	// Only the pure MISRA checker skips for C23. L1-tartarus-lint is mostly
+	// Tartarus's own rules and L1-no-suppress only reads source text, so both
+	// stay required (CP 4.4: Tartarus's own L1/L4/L5 gates stay active for C23;
+	// 4.3/4.4 split the MISRA rules inside tartarus-lint by dialect).
+	if gate == misraCheckerGate && compliance == complianceC23Strict {
 		return Cell{Mode: ModeSkip, Reason: reasonMisraNoC23Claim}
 	}
 	return Cell{Mode: ModeRequired}
