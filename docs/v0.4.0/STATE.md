@@ -126,6 +126,8 @@ At the start of every goal: `git-app.sh runs m0`. If `ci` and `nightly` are gree
 
 ## Post-v0.4.0 direction (Andrew, 2026-12-04)
 
+Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical roadmap); the bullets below are the original record.
+
 - After xr0 ingestion (xr0-derived front end, target v0.6.0) or the release after it, retire the Go host code (`cmd/`, `internal/`) and rewrite it as true Tier 0 C89 Tartarus code throughout.
 - Standing rule for every release upgrade: all C code Tartarus relies on is raised to the new release's quality standard as part of the upgrade (the RSI path).
 - Feed both into the next release's plan; the foreign-dependency ledger (`docs/foreign-deps.json`, CP 0.9) gains a `go-toolchain` replace target when that release is planned.
