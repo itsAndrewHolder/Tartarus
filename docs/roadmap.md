@@ -11,6 +11,10 @@ This is the single place that records Andrew's direction for releases after v0.4
 5. **Recursive self-improvement rule** (2026-12-04): every release upgrade raises all C code Tartarus relies on to that release's quality bar.
 6. **Shrink-only foreign-dependency ledger** (Q26, `docs/foreign-deps.json`): no new LLVM-based tools; Clang is an oracle only.
 
+## v0.4.1 — cleanup release
+
+- **A cleanup release between v0.4.0 and v0.5.0** (Andrew, 2026-12-05). Scope is yet to be decided; it gets its own plan and review page before work starts.
+
 ## v0.5.0 — "Rubicon": xr0
 
 - **Ingest xr0 by clean-room reimplementation** (xr0 findings, 2026-12-05): xr0's published design (abstracts, `setup`, `.clump`, propagation) is reimplemented clean-room, carrying no upstream code, in Tier 0 C89 slices behind a Tartarus-owned front end; upstream's 160 test cases are behavioural reference data only (Andrew, 2026-12-05). The features upstream never finished get built by us. xr0's own parser is not extended; there is no `tartarus-xr0` binary built from upstream sources. Upstream is near-abandonware (last blog Aug 2024, last substantive commit Apr 2025, master `cd306c2`, Apache-2.0) and parses only a C89 subset: `docs/v0.5.0/xr0-findings.md`. The v0.4.0 M14 readiness check is the starting point.
