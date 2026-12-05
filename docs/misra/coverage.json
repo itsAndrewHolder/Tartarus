@@ -7,12 +7,13 @@
    "id": "Dir 1.1",
    "status": "unenforced",
    "evidence_kind": [
+    "dynamic",
     "review"
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "2.10",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "2.18",
+   "note": "Evidence: docs/impl/<lane>.md from doctor --impl-profile; nightly fails on drift."
   },
   {
    "id": "Dir 1.2",

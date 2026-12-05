@@ -7,7 +7,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 
 | Guideline | Original | Tier 0 | Status | Enforced by | Evidence | Owner | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Dir 1.1 | required | mandatory | unenforced | — | review | CP 2.10 | No gate checks this yet. |
+| Dir 1.1 | required | mandatory | unenforced | — | dynamic, review | CP 2.18 | Evidence: docs/impl/<lane>.md from doctor --impl-profile; nightly fails on drift. |
 | Dir 1.2 | advisory | required | partial | T-GCC-*, T-CLANG-* | compiler, review | owner needed | c89 pedantic errors reject most extensions. Addon finding suppressed (CP 2.11). |
 | Dir 2.1 | required | mandatory | partial | T-GCC-* | compiler, review | owner needed | gcc -Werror build. |
 | Dir 3.1 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |

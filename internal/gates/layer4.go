@@ -53,95 +53,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath())
 
-	profiles := []buildProfile{
-		{
-			Gate:     "L4-gcc-O0",
-			Arch:     "linux-x86_64-gcc-O0",
-			Compiler: "gcc",
-			RuleID:   "T-L4-GCC-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
-		},
-		{
-			Gate:        "L4-gcc-O2",
-			Arch:        "linux-x86_64-gcc",
-			Compiler:    "gcc",
-			RuleID:      "T-L4-GCC-O2",
-			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2",
-			},
-		},
-		{
-			Gate:     "L4-clang-O0",
-			Arch:     "linux-x86_64-clang-O0",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-CLANG-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
-		},
-		{
-			Gate:        "L4-clang-O2",
-			Arch:        "linux-x86_64-clang",
-			Compiler:    "clang-20",
-			RuleID:      "T-L4-CLANG-O2",
-			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing",
-			},
-		},
-		{
-			Gate:     "L4-asan-ubsan",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-ASAN-UBSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=address,undefined,unsigned-integer-overflow",
-				"-fno-sanitize-recover=all",
-			},
-			RunEnv: []string{
-				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
-				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
-			},
-			Sanitizer: "asan_ubsan",
-		},
-		{
-			Gate:     "L4-msan",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-MSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=memory", "-fsanitize-memory-track-origins=2",
-			},
-			RunEnv: []string{
-				"MSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
-			},
-			Sanitizer: "msan",
-		},
-		{
-			Gate:     "L4-tysan",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-TYSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=type",
-			},
-			RunEnv: []string{
-				"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
-			},
-			Sanitizer: "tysan",
-		},
-		{
-			Gate:     "L4-musl",
-			Compiler: "musl-gcc",
-			RuleID:   "T-L4-MUSL",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
-			},
-		},
-	}
+	profiles := layer4Profiles()
 
 	if m.Concurrency == "concurrent" {
 		tsanArgs := []string{
@@ -835,6 +747,101 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Status:     diag.StatusPass,
 			DurationMs: totalMs,
 			Summary:    fmt.Sprintf("functions %d/%d (100.0%%), lines %d/%d (%.1f%%)", metrics.FunctionsCovered, metrics.FunctionsCount, metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent),
+		},
+	}
+}
+
+// layer4Profiles is the fixed L4 lane table (sanitizer and libc lanes); the
+// concurrent-only L4-tsan lane is added by RunLayer4. CP 2.10's
+// implementation-defined profile probe reuses these exact flags.
+func layer4Profiles() []buildProfile {
+	return []buildProfile{
+		{
+			Gate:     "L4-gcc-O0",
+			Arch:     "linux-x86_64-gcc-O0",
+			Compiler: "gcc",
+			RuleID:   "T-L4-GCC-O0",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
+			},
+		},
+		{
+			Gate:        "L4-gcc-O2",
+			Arch:        "linux-x86_64-gcc",
+			Compiler:    "gcc",
+			RuleID:      "T-L4-GCC-O2",
+			RecordTrace: true,
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2",
+			},
+		},
+		{
+			Gate:     "L4-clang-O0",
+			Arch:     "linux-x86_64-clang-O0",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-CLANG-O0",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
+			},
+		},
+		{
+			Gate:        "L4-clang-O2",
+			Arch:        "linux-x86_64-clang",
+			Compiler:    "clang-20",
+			RuleID:      "T-L4-CLANG-O2",
+			RecordTrace: true,
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing",
+			},
+		},
+		{
+			Gate:     "L4-asan-ubsan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-ASAN-UBSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				"-fno-sanitize-recover=all",
+			},
+			RunEnv: []string{
+				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
+				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
+			},
+			Sanitizer: "asan_ubsan",
+		},
+		{
+			Gate:     "L4-msan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-MSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=memory", "-fsanitize-memory-track-origins=2",
+			},
+			RunEnv: []string{
+				"MSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+			},
+			Sanitizer: "msan",
+		},
+		{
+			Gate:     "L4-tysan",
+			Compiler: "clang-20",
+			RuleID:   "T-L4-TYSAN",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+				"-fsanitize=type",
+			},
+			RunEnv: []string{
+				"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
+			},
+			Sanitizer: "tysan",
+		},
+		{
+			Gate:     "L4-musl",
+			Compiler: "musl-gcc",
+			RuleID:   "T-L4-MUSL",
+			CompileArgs: []string{
+				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
+			},
 		},
 	}
 }

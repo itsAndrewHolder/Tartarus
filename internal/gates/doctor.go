@@ -256,11 +256,17 @@ int main(void) { t_emit_u32("doc", 42UL); return 0; }
 		"-ml", "-wx", "-zq", "-bt=dos",
 		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objRT,
 		filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
+	// CP 2.4: the runtime installs a divide-fault handler from its own file.
+	objFault := filepath.Join(dosDir, "flt.obj")
+	r2f := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
+		"-ml", "-wx", "-zq", "-bt=dos",
+		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objFault,
+		filepath.Join(archDir(), "dos", "t_dos_fault16.c"))
 	r3 := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink",
-		"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT)
-	if r1.ExitCode != 0 || r2.ExitCode != 0 || r3.ExitCode != 0 {
+		"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT, "file", objFault)
+	if r1.ExitCode != 0 || r2.ExitCode != 0 || r2f.ExitCode != 0 || r3.ExitCode != 0 {
 		rep.Status = diag.StatusFail
-		msg := strings.TrimSpace(r1.Stdout + r1.Stderr + r2.Stdout + r2.Stderr + r3.Stdout + r3.Stderr)
+		msg := strings.TrimSpace(r1.Stdout + r1.Stderr + r2.Stdout + r2.Stderr + r2f.Stdout + r2f.Stderr + r3.Stdout + r3.Stderr)
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 			Gate: gateName, Tool: "wcc", RuleID: "T-DOCTOR-DOS-BUILD", Severity: "error", Message: msg,
 		})

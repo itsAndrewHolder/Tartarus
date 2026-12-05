@@ -1,0 +1,257 @@
+{
+  "schema": 1,
+  "lanes": [
+    {
+      "lane": "l4-gcc",
+      "gate": "L4-gcc-O2",
+      "toolchain": "gcc, x86_64 Linux (LP64), glibc",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 64,
+        "pointer_width": 64,
+        "size_t_width": 64,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 8,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 16,
+        "pointer_align": 8,
+        "max_align": 16,
+        "byte_order": "little-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l4-clang",
+      "gate": "L4-clang-O2",
+      "toolchain": "clang-20, x86_64 Linux (LP64), glibc",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 64,
+        "pointer_width": 64,
+        "size_t_width": 64,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 8,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 16,
+        "pointer_align": 8,
+        "max_align": 16,
+        "byte_order": "little-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l4-musl",
+      "gate": "L4-musl",
+      "toolchain": "musl-gcc, x86_64 Linux (LP64), musl",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 64,
+        "pointer_width": 64,
+        "size_t_width": 64,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 8,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 16,
+        "pointer_align": 8,
+        "max_align": 16,
+        "byte_order": "little-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l4-win-llp64",
+      "gate": "L4-win-llp64",
+      "toolchain": "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
+      "not_probed": "compile-only lane: the image has no Windows runtime to execute the probe"
+    },
+    {
+      "lane": "l2-dos16",
+      "gate": "L2-dos",
+      "toolchain": "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
+      "values": {
+        "char_width": 8,
+        "char_signed": false,
+        "short_width": 16,
+        "int_width": 16,
+        "long_width": 32,
+        "pointer_width": 32,
+        "size_t_width": 16,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 2,
+        "double_size": 0,
+        "double_align": 0,
+        "long_double_size": 0,
+        "long_double_align": 0,
+        "pointer_align": 2,
+        "max_align": 2,
+        "byte_order": "little-endian",
+        "float_available": false,
+        "float_note": "Warning! W1008: cannot open math87l.lib : No such file or directory",
+        "float_ieee754_binary32": false,
+        "double_ieee754_binary64": false,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l2-dos32",
+      "gate": "L2-dos",
+      "toolchain": "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
+      "values": {
+        "char_width": 8,
+        "char_signed": false,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 32,
+        "pointer_width": 32,
+        "size_t_width": 32,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 4,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 8,
+        "long_double_align": 8,
+        "pointer_align": 4,
+        "max_align": 8,
+        "byte_order": "little-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l3-sparc-leon3",
+      "gate": "L3-sparc-leon3",
+      "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 32,
+        "pointer_width": 32,
+        "size_t_width": 32,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 4,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 8,
+        "pointer_align": 4,
+        "max_align": 8,
+        "byte_order": "big-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    },
+    {
+      "lane": "l3-sparc-user",
+      "gate": "L3-sparc-user",
+      "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 32,
+        "pointer_width": 32,
+        "size_t_width": 32,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 4,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 8,
+        "pointer_align": 4,
+        "max_align": 8,
+        "byte_order": "big-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
+    }
+  ]
+}

@@ -6,7 +6,7 @@ VERSION_TAG := v$(VERSION_NUM)
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor generate lint-go test-unit test-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -29,6 +29,15 @@ generate:
 
 doctor: build
 	./bin/tartarus doctor --image $(IMAGE)
+
+# CP 2.10: re-probe each lane's implementation-defined behaviour into
+# docs/impl (Dir 1.1); the check target fails when the committed docs drift.
+impl-profile: build
+	./bin/tartarus doctor --image $(IMAGE) --impl-profile --write-docs docs/impl
+
+impl-profile-check: impl-profile
+	git diff --exit-code -- docs/impl
+	! git status --porcelain -- docs/impl | grep .
 
 image-report: build
 	./bin/tartarus doctor --image $(IMAGE) --image-report

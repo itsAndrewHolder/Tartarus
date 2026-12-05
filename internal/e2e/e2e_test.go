@@ -1823,3 +1823,54 @@ func TestCppcheckMisraRekeyE2E(t *testing.T) {
 	}
 	t.Fatalf("no T-MISRA-7.1 at octal.c from the octal-constant fixture:\n%s", raw)
 }
+
+// TestImplProfileE2E (CP 2.10): re-probing every lane in the image gives
+// exactly the committed docs/impl/profile.json, the lanes differ where their
+// ABIs differ, and every probed lane keeps 31-character external names
+// distinct and case-sensitive.
+func TestImplProfileE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cmd := exec.Command(bin, "doctor", "--image", image, "--impl-profile", "--json")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("doctor --impl-profile: %v\n%s", err, stderr.String())
+	}
+	var live, committed gates.ImplProfile
+	if err := json.Unmarshal(stdout.Bytes(), &live); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "docs", "impl", "profile.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &committed); err != nil {
+		t.Fatal(err)
+	}
+	lj, _ := json.Marshal(live)
+	cj, _ := json.Marshal(committed)
+	if string(lj) != string(cj) {
+		t.Fatalf("live profile differs from docs/impl/profile.json; run `make impl-profile`\nlive: %s", lj)
+	}
+	byLane := map[string]*gates.ImplValues{}
+	for _, l := range live.Lanes {
+		if l.Values == nil {
+			continue
+		}
+		byLane[l.Lane] = l.Values
+		if l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
+			t.Errorf("%s: external names are not 31-significant and case-sensitive", l.Lane)
+		}
+	}
+	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32} {
+		if v := byLane[lane]; v == nil || v.LongWidth != want {
+			t.Errorf("%s: long width %v, want %d", lane, v, want)
+		}
+	}
+	if v := byLane["l3-sparc-leon3"]; v == nil || v.ByteOrder != "big-endian" {
+		t.Error("l3-sparc-leon3 must probe big-endian")
+	}
+	if v := byLane["l2-dos16"]; v == nil || v.IntWidth != 16 {
+		t.Error("l2-dos16 must probe a 16-bit int (no silent 32-bit fallback)")
+	}
+}

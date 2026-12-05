@@ -36,7 +36,7 @@ func signalContext() (context.Context, context.CancelFunc) {
 func printUsage(sub string) {
 	switch sub {
 	case "doctor":
-		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]]")
+		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
 	case "fix":
 		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
 	case "mcp":
@@ -286,6 +286,8 @@ func cmdDoctor(args []string) int {
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	imageReport := fs.Bool("image-report", false, "Report image layer sizes against the image budget (skips the probes)")
 	budgetFile := fs.String("budget-file", gates.DefaultBudgetFile, "Image budget JSON (with --image-report)")
+	implProfile := fs.Bool("impl-profile", false, "Probe each lane's implementation-defined behaviour (Dir 1.1) instead of the tool checks")
+	writeDocs := fs.String("write-docs", "", "With --impl-profile: write profile.json and <lane>.md into this directory (e.g. docs/impl)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -307,6 +309,9 @@ func cmdDoctor(args []string) int {
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
 		return imagePullFailure(diag.PhaseDoctor, "", err, *asJSON)
 	}
+	if *implProfile {
+		return runImplProfile(ctx, *image, *asJSON, *writeDocs)
+	}
 
 	rep, err := docker.RunInSandbox(ctx, *image, "", "doctor")
 	if err != nil {
@@ -325,6 +330,71 @@ func cmdDoctor(args []string) int {
 	// CP 2.6: host-side, never inside the image; always passes.
 	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
 	return outputReport(rep, *asJSON)
+}
+
+// runImplProfile implements `tartarus doctor --impl-profile` (CP 2.10): it
+// runs the probe on every lane inside the image, prints the profile and, with
+// --write-docs, writes profile.json plus one generated <lane>.md per probed
+// lane. It fails when a lane that should run did not produce values.
+func runImplProfile(ctx context.Context, image string, asJSON bool, docsDir string) int {
+	raw, err := docker.RunInSandboxRaw(ctx, image, "", "impl-profile")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "impl-profile:", err)
+		return 1
+	}
+	var prof gates.ImplProfile
+	if err := json.Unmarshal(raw, &prof); err != nil {
+		fmt.Fprintf(os.Stderr, "impl-profile: decode runner output: %v\n", err)
+		return 1
+	}
+	pretty, _ := json.MarshalIndent(prof, "", "  ")
+	pretty = append(pretty, '\n')
+	failed := false
+	for _, l := range prof.Lanes {
+		if l.Error != "" {
+			failed = true
+		}
+	}
+	if docsDir != "" {
+		if err := os.MkdirAll(docsDir, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		if err := os.WriteFile(filepath.Join(docsDir, "profile.json"), pretty, 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		for _, l := range prof.Lanes {
+			if l.Values == nil {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(docsDir, gates.ImplDocName(l.Lane)), []byte(gates.RenderImplDoc(l)), 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+		}
+	}
+	if asJSON {
+		_, _ = os.Stdout.Write(pretty)
+	} else {
+		for _, l := range prof.Lanes {
+			switch {
+			case l.Values != nil:
+				v := l.Values
+				fmt.Printf("%-15s int %d, long %d, pointer %d bits; char signed %s; %s; ext names 31 distinct: %s\n",
+					l.Lane, v.IntWidth, v.LongWidth, v.PointerWidth, map[bool]string{true: "yes", false: "no"}[v.CharSigned],
+					v.ByteOrder, map[bool]string{true: "yes", false: "no"}[v.ExtNameSignificance.Significant >= 31 && v.ExtNameSignificance.CaseSensitive])
+			case l.Error != "":
+				fmt.Printf("%-15s FAILED: %s\n", l.Lane, l.Error)
+			default:
+				fmt.Printf("%-15s not probed: %s\n", l.Lane, l.NotProbed)
+			}
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).

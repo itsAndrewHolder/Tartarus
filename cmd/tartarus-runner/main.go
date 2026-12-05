@@ -55,6 +55,17 @@ func main() {
 		rep := gates.RunDoctor(ctx)
 		os.Exit(emitReport(rep))
 
+	case "impl-profile":
+		// CP 2.10: the Dir 1.1 implementation-defined profile, as JSON.
+		prof := gates.RunImplProfile(ctx)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(prof); err != nil {
+			fmt.Fprintf(os.Stderr, "encode impl profile: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+
 	case "triage":
 		fs := flag.NewFlagSet("triage", flag.ExitOnError)
 		rootDir := fs.String("root", "/workspace/src", "root directory to scan")

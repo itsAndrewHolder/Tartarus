@@ -21,6 +21,20 @@ var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 // or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
 // with COM1 capture and JPL Rule 10 canary guards.
 func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto)
+}
+
+// DOS lane modes: auto is the gate's behaviour (16-bit, falling back to
+// 32-bit on the listed link/size errors); the strict modes build exactly one
+// mode with no fallback (CP 2.10 probes each mode on its own).
+const (
+	dosModeAuto = iota
+	dosModeOnly16
+	dosModeOnly32
+)
+
+func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int) (gateOutput, TraceResult) {
+	force32 := mode == dosModeOnly32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
 			Gate: diag.GateResult{
@@ -55,7 +69,22 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	modeLabel := "16-bit real mode"
 	exePath := filepath.Join(tmpDir, "TEST.EXE")
 
-	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, false)
+	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, force32)
+	if compErr != nil && mode == dosModeOnly16 {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "16-bit DOS compile/link failed"},
+			Diags: []diag.Diagnostic{compErr.Diag},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos16"}
+	}
+	if compErr != nil && force32 {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "32-bit DOS compile/link failed"},
+			Diags: []diag.Diagnostic{compErr.Diag},
+		}, TraceResult{Gate: "L2-dos", Arch: "dos32"}
+	}
+	if force32 {
+		modeLabel = "32-bit extended fallback"
+	}
 	if compErr != nil {
 		if is16BitOverflowOr64BitErr(compErr.Message) {
 			// Mechanical fallback to 32-bit extended DOS ONLY on >64KB / 64-bit limit
