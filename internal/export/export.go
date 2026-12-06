@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
 // Options configures standalone export of a verified Tartarus C89 slice.
@@ -509,6 +511,14 @@ func Export(opts Options) (Result, error) {
 		cFilesToCompile = cFiles
 	}
 
+	if applyComplianceBanner {
+		extra, berr := writeNonPortableBanner(opts.OutDir, emittedFiles, opts.SliceDir, m, deps)
+		if berr != nil {
+			return Result{}, berr
+		}
+		emittedFiles = append(emittedFiles, extra...)
+	}
+
 	res := Result{
 		Slice:      m.Name,
 		Mode:       map[bool]string{true: "modular", false: "amalgamated"}[opts.Modular],
@@ -685,6 +695,86 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	return []string{m.Name + ".h", m.Name + ".c"}, []string{m.Name + ".c"}, nil
+}
+
+// applyComplianceBanner is a test seam: TestPortableExportUnchanged turns it
+// off to prove a portable export is byte-identical with and without it.
+var applyComplianceBanner = true
+
+// NonPortableBanner is the C comment that opens every file of a non-portable
+// export (CP 3.11); it is empty for a fully portable slice and its deps.
+func NonPortableBanner(sliceDir string, m *contract.Manifest, deps []contract.ResolvedDep) string {
+	cr := compliance.Compute(sliceDir, m, compliance.Options{})
+	files := append([]diag.NonPortableFile(nil), cr.NonPortableFiles...)
+	var depTiers []string
+	for _, d := range deps {
+		dc := compliance.Compute(d.Dir, d.Manifest, compliance.Options{})
+		for _, f := range dc.NonPortableFiles {
+			f.File = d.Name + "/" + f.File
+			files = append(files, f)
+		}
+		if dc.Loud() {
+			depTiers = append(depTiers, fmt.Sprintf("%s (%s)", d.Name, dc.Tier))
+		}
+	}
+	if cr.Portable && len(files) == 0 && len(depTiers) == 0 {
+		return "" // fully portable, deps included: the export stays byte-identical
+	}
+	clean := func(s string) string { return strings.ReplaceAll(s, "*/", "* /") }
+	reason := cr.Reason
+	if reason == "" {
+		reason = "no compliance_reason"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "/* NON-PORTABLE EXPORT: slice %s is compliance tier %s (%s).\n", m.Name, cr.Tier, clean(reason))
+	if cr.Claim != "" {
+		fmt.Fprintf(&b, " * claim: %s\n", clean(cr.Claim))
+	}
+	if len(depTiers) > 0 {
+		fmt.Fprintf(&b, " * Non-portable dependencies, each in its own tier: %s\n", clean(strings.Join(depTiers, ", ")))
+	}
+	if len(files) > 0 {
+		b.WriteString(" * Non-portable files:\n")
+		for _, f := range files {
+			fmt.Fprintf(&b, " *   %s (%s)\n", clean(f.File), clean(f.Profile))
+		}
+	}
+	b.WriteString(" * Build it only with a compiler for that tier; it is not portable C89. */\n")
+	return b.String()
+}
+
+// writeNonPortableBanner prefixes every emitted file with the banner and
+// writes a dist README.md carrying it; a portable export is left untouched.
+func writeNonPortableBanner(outDir string, files []string, sliceDir string, m *contract.Manifest, deps []contract.ResolvedDep) ([]string, error) {
+	banner := NonPortableBanner(sliceDir, m, deps)
+	if banner == "" {
+		return nil, nil
+	}
+	for _, f := range files {
+		if ext := strings.ToLower(filepath.Ext(f)); ext != ".c" && ext != ".h" {
+			continue // a C comment belongs only in C files
+		}
+		p := filepath.Join(outDir, f)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+		// The banner never displaces a line 1 provenance comment
+		// (@tartarus-file stamp or @tartarus-export line): it goes right after.
+		out := banner + string(b)
+		if first, rest, ok := strings.Cut(string(b), "\n"); ok && strings.HasPrefix(first, "/* @tartarus-") {
+			out = first + "\n" + banner + rest
+		}
+		if err := os.WriteFile(p, []byte(out), 0644); err != nil {
+			return nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+	}
+	readme := banner + "\n# " + m.Name + " (non-portable export)\n\nThis export comes from a Tartarus slice of compliance tier " +
+		m.EffectiveCompliance() + ". Every file above carries the same banner.\n"
+	if err := os.WriteFile(filepath.Join(outDir, "README.md"), []byte(readme), 0644); err != nil {
+		return nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+	}
+	return []string{"README.md"}, nil
 }
 
 func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep) ([]string, []string, error) {

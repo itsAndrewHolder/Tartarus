@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "npc99",
+  "compliance": "c99_strict",
+  "compliance_reason": "Fixture for the non-portable banner: uses C99 line comments and loop declarations (CP 3.11)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture nonportable_c99: a valid c99_strict slice whose report and export carry the NON-PORTABLE banner (CP 3.11)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "npc99.h",
+  "sources": [
+    "npc99.c"
+  ],
+  "tests": [
+    "test_npc99.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

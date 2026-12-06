@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/audit"
+	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
@@ -278,7 +279,11 @@ func envDefaultImage() string {
 // imagePullFailure renders a command's failure report when the sandbox image
 // is missing and cannot be pulled (T-IMAGE-PULL).
 func imagePullFailure(phase, slice string, err error, asJSON bool) int {
-	return outputReport(diag.Report{
+	return outputReport(imagePullReport(phase, slice, err), asJSON)
+}
+
+func imagePullReport(phase, slice string, err error) diag.Report {
+	return diag.Report{
 		Status: diag.StatusFail,
 		Phase:  phase,
 		Slice:  slice,
@@ -286,7 +291,7 @@ func imagePullFailure(phase, slice string, err error, asJSON bool) int {
 		Diagnostics: []diag.Diagnostic{{
 			Gate: "image", Tool: "docker", RuleID: "T-IMAGE-PULL", Severity: "error", Message: err.Error(),
 		}},
-	}, asJSON)
+	}
 }
 
 func cmdDoctor(args []string) int {
@@ -702,6 +707,20 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 	return mounts, flags, nil
 }
 
+// outputCheckReport attaches the CP 3.11 compliance report (always, for the
+// contract and verify phases once the manifest loads) and emits the report.
+// It never changes the status or the exit code.
+func outputCheckReport(dir string, m *contract.Manifest, rep diag.Report, asJSON bool) int {
+	rep.ComplianceReport = compliance.Compute(dir, m, compliance.Options{
+		Gates: gates.AllGateNames(),
+		Classify: func(gate, tier string) (bool, string) {
+			c := gates.Classify(gate, tier)
+			return c.Mode == gates.ModeSkip, c.Reason
+		},
+	})
+	return outputReport(rep, asJSON)
+}
+
 // depsSummary is the L0-deps gate summary: the one message, or a count.
 func depsSummary(ds []diag.Diagnostic) string {
 	if len(ds) == 1 {
@@ -770,7 +789,7 @@ func cmdCheck(args []string) int {
 
 	st, err := contract.LoadState(dir)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Slice:  m.Name,
@@ -783,7 +802,7 @@ func cmdCheck(args []string) int {
 
 	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
 	if len(depDiags) > 0 {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         *phase,
 			Slice:         m.Name,
@@ -801,14 +820,14 @@ func cmdCheck(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
-		return imagePullFailure(*phase, m.Name, err, *asJSON)
+		return outputCheckReport(dir, m, imagePullReport(*phase, m.Name, err), *asJSON)
 	}
 
 	if *phase == diag.PhaseContract {
 		runnerArgs := append([]string{"contract"}, depFlags...)
 		rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 		if err != nil {
-			return outputReport(diag.Report{
+			return outputCheckReport(dir, m, diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 				Diagnostics: []diag.Diagnostic{{
 					Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -824,7 +843,7 @@ func cmdCheck(args []string) int {
 					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 					Severity: "error", Message: lerr.Error(),
 				})
-				return outputReport(rep, *asJSON)
+				return outputCheckReport(dir, m, rep, *asJSON)
 			}
 			if werr := contract.WriteLock(dir, lf); werr != nil {
 				rep.Status = diag.StatusFail
@@ -832,17 +851,17 @@ func cmdCheck(args []string) int {
 					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 					Severity: "error", Message: werr.Error(),
 				})
-				return outputReport(rep, *asJSON)
+				return outputCheckReport(dir, m, rep, *asJSON)
 			}
 			st.Attempts = 0
 			st.ClearRepeats()
 			_ = contract.SaveState(dir, st)
 		}
-		return outputReport(rep, *asJSON)
+		return outputCheckReport(dir, m, rep, *asJSON)
 	}
 
 	if m.Mode == "greenfield" && contract.RatchetExists(dir) {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -866,7 +885,7 @@ func cmdCheck(args []string) int {
 
 	// Verify phase: enforce lockfile + retry circuit-breaker before spawning container.
 	if err := contract.VerifyLock(dir, m); err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -882,7 +901,7 @@ func cmdCheck(args []string) int {
 	}
 
 	if !noCount && st.Attempts >= m.MaxRetries {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -914,7 +933,7 @@ func cmdCheck(args []string) int {
 	}
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -1017,7 +1036,7 @@ func cmdCheck(args []string) int {
 	rep.MaxRetries = m.MaxRetries
 	rep.Amendments = len(st.Amendments)
 	rep.MaxAmendments = m.MaxAmendments
-	return outputReport(rep, *asJSON)
+	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
 func cmdAmend(args []string) int {
@@ -1058,7 +1077,7 @@ func cmdAmend(args []string) int {
 
 	st, err := contract.LoadState(dir)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
@@ -1068,7 +1087,7 @@ func cmdAmend(args []string) int {
 	}
 
 	if len(st.Amendments) >= m.MaxAmendments {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
@@ -1088,7 +1107,7 @@ func cmdAmend(args []string) int {
 
 	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
 	if len(depDiags) > 0 {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
@@ -1111,13 +1130,13 @@ func cmdAmend(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
-		return imagePullFailure(diag.PhaseContract, m.Name, err, *asJSON)
+		return outputCheckReport(dir, m, imagePullReport(diag.PhaseContract, m.Name, err), *asJSON)
 	}
 
 	runnerArgs := append([]string{"amend"}, depFlags...)
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -1134,7 +1153,7 @@ func cmdAmend(args []string) int {
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: lerr.Error(),
 			})
-			return outputReport(rep, *asJSON)
+			return outputCheckReport(dir, m, rep, *asJSON)
 		}
 		if werr := contract.WriteLock(dir, lf); werr != nil {
 			rep.Status = diag.StatusFail
@@ -1142,7 +1161,7 @@ func cmdAmend(args []string) int {
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: werr.Error(),
 			})
-			return outputReport(rep, *asJSON)
+			return outputCheckReport(dir, m, rep, *asJSON)
 		}
 		st.Amendments = append(st.Amendments, contract.Amendment{
 			Timestamp:  time.Now().UTC().Format(time.RFC3339),
@@ -1159,7 +1178,7 @@ func cmdAmend(args []string) int {
 	rep.MaxRetries = m.MaxRetries
 	rep.Amendments = len(st.Amendments)
 	rep.MaxAmendments = m.MaxAmendments
-	return outputReport(rep, *asJSON)
+	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
 func cmdTriage(args []string) int {

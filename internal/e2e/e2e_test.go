@@ -1951,6 +1951,10 @@ func TestStampLazyE2E(t *testing.T) {
 		t.Fatalf("expected verify to fail:\n%s", raw)
 	}
 	assertHasDiag(t, rep, "L1-stamp-justified", "T-STAMP-UNJUSTIFIED")
+	// CP 3.11: a real check report carries compliance_report, loud here.
+	if cr := rep.ComplianceReport; cr == nil || cr.Tier != "c99_strict" || cr.Portable || cr.PortableRatio != 0 || len(cr.SkippedGates) == 0 {
+		t.Fatalf("compliance_report missing or wrong: %+v", rep.ComplianceReport)
+	}
 	for _, d := range rep.Diagnostics {
 		if d.RuleID == "T-STAMP-UNJUSTIFIED" && !strings.Contains(d.Message, "class CORE: nothing here needs c99_strict") {
 			t.Fatalf("message must name the class found: %q", d.Message)
@@ -1984,6 +1988,9 @@ func TestStampPortableSkipsGate(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("L1-stamp-justified missing from the report:\n%s", raw)
+	}
+	if cr := rep.ComplianceReport; cr == nil || !cr.Portable || cr.PortableRatio != 1 {
+		t.Fatalf("portable slice: compliance_report missing or wrong: %+v", rep.ComplianceReport)
 	}
 }
 

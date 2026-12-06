@@ -62,7 +62,8 @@
       "items": {
         "$ref": "#/$defs/diagnostic"
       }
-    }
+    },
+    "compliance_report": {"$ref": "#/$defs/complianceReport"}
   },
   "$defs": {
     "status": {
@@ -340,6 +341,39 @@
         "toolchain_source": {"type": "string", "enum": ["pinned_image", "user_supplied", "substitute"]},
         "emulator": {"type": "string"},
         "emulator_version": {"type": "string"}
+      }
+    },
+    "complianceReport": {
+      "description": "CP 3.11 (D2): the slice's tier, claim state, portable_ratio (portable-stamped .c/.h sources over all, tests excluded), non-portable files and the gates the tier skips. Set by check and amend for the contract and verify phases.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slice", "tier", "portable", "portable_ratio", "non_portable_files", "skipped_gates"],
+      "properties": {
+        "slice": {"type": "string"},
+        "tier": {"type": "string"},
+        "portable": {"type": "boolean"},
+        "reason": {"type": "string"},
+        "claim": {"type": "string"},
+        "expected_constructs": {"type": "string"},
+        "portable_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "non_portable_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "profile"],
+            "properties": {"file": {"type": "string"}, "profile": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        },
+        "skipped_gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gate"],
+            "properties": {"gate": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        }
       }
     }
   }

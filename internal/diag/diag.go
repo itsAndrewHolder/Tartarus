@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -226,6 +227,88 @@ type Report struct {
 	Summary         *Summary        `json:"summary,omitempty"`
 	Gates           []GateResult    `json:"gates"`
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
+	// ComplianceReport (CP 3.11, D2): always set by check for the contract
+	// and verify phases once the manifest loads.
+	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
+}
+
+// ComplianceReport makes non-portability loud: the slice's tier, its claim
+// state, its portable_ratio (portable-stamped .c/.h sources over all of
+// them, tests excluded), the non-portable files and the gates the tier skips.
+type ComplianceReport struct {
+	Slice              string               `json:"slice"`
+	Tier               string               `json:"tier"`
+	Portable           bool                 `json:"portable"`
+	Reason             string               `json:"reason,omitempty"`
+	Claim              string               `json:"claim,omitempty"`
+	ExpectedConstructs string               `json:"expected_constructs,omitempty"`
+	PortableRatio      float64              `json:"portable_ratio"`
+	NonPortableFiles   []NonPortableFile    `json:"non_portable_files"`
+	SkippedGates       []ComplianceSkipGate `json:"skipped_gates"`
+}
+
+// NonPortableFile is one source whose stamp is not compliance=portable.
+type NonPortableFile struct {
+	File    string `json:"file"`
+	Profile string `json:"profile"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// ComplianceSkipGate is one gate the tier x gate matrix skips for the tier.
+type ComplianceSkipGate struct {
+	Gate   string `json:"gate"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Loud reports whether the NON-PORTABLE banner is printed.
+func (c *ComplianceReport) Loud() bool {
+	return c != nil && (!c.Portable || c.PortableRatio < 1)
+}
+
+// RatioPercent renders portable_ratio as a whole percent, rounded down so a
+// slice short of 100% never prints 100%.
+func (c *ComplianceReport) RatioPercent() int {
+	return int(math.Floor(c.PortableRatio*100 + 1e-9))
+}
+
+// BannerLines is the human banner (empty for a fully portable slice); the
+// CLI and export share it.
+func (c *ComplianceReport) BannerLines() []string {
+	if !c.Loud() {
+		return nil
+	}
+	reason := c.Reason
+	if reason == "" {
+		reason = "no compliance_reason"
+	}
+	lines := []string{fmt.Sprintf("⚠ NON-PORTABLE COMPLIANT: %s is tier %s (%s); portable_ratio=%d%%", c.Slice, c.Tier, reason, c.RatioPercent())}
+	if c.Claim != "" {
+		lines = append(lines, "  claim: "+c.Claim)
+	}
+	if c.ExpectedConstructs != "" {
+		lines = append(lines, "  expected for this tier: "+c.ExpectedConstructs)
+	}
+	if len(c.NonPortableFiles) > 0 {
+		lines = append(lines, "  non-portable files:")
+		for _, f := range c.NonPortableFiles {
+			l := fmt.Sprintf("    %s (%s)", f.File, f.Profile)
+			if f.Reason != "" {
+				l += ": " + f.Reason
+			}
+			lines = append(lines, l)
+		}
+	}
+	if len(c.SkippedGates) > 0 {
+		lines = append(lines, "  gates skipped by the tier matrix:")
+		for _, g := range c.SkippedGates {
+			l := "    " + g.Gate
+			if g.Reason != "" {
+				l += ": " + g.Reason
+			}
+			lines = append(lines, l)
+		}
+	}
+	return lines
 }
 
 // EnrichHints populates any empty diagnostic Hint from the centralized rule registry
@@ -543,6 +626,10 @@ func (r *Report) ApplyBudget(max int) {
 // FormatHuman renders a concise terminal summary of the verification report.
 func (r *Report) FormatHuman() string {
 	var b strings.Builder
+	for _, l := range r.ComplianceReport.BannerLines() {
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
 	fmt.Fprintf(&b, "Tartarus [%s] status=%s", r.Phase, strings.ToUpper(r.Status))
 	if r.Slice != "" {
 		fmt.Fprintf(&b, " slice=%s", r.Slice)
@@ -551,6 +638,9 @@ func (r *Report) FormatHuman() string {
 		fmt.Fprintf(&b, " attempt=%d/%d amendments=%d/%d", r.Attempt, r.MaxRetries, r.Amendments, r.MaxAmendments)
 	}
 	b.WriteByte('\n')
+	if c := r.ComplianceReport; c != nil && !c.Loud() {
+		fmt.Fprintf(&b, "  portable_ratio=%d%%\n", c.RatioPercent())
+	}
 	if r.Ratchet != nil {
 		fmt.Fprintf(&b, "  Ratchet: debt %d -> %d (shrunk_by=%d, suppressed=%d, cleared=%v)\n",
 			r.Ratchet.BaselineBefore, r.Ratchet.BaselineAfter,

@@ -16,6 +16,7 @@ type Stamp struct {
 	Schema      int
 	NonPortable bool
 	Profile     string
+	Reason      string // free text after reason=, always the last field
 }
 
 // ParseLine reads a stamp line. ok is false when the line is not a
@@ -27,6 +28,10 @@ func ParseLine(line string) (st Stamp, ok bool) {
 		return Stamp{}, false
 	}
 	body := strings.TrimSuffix(strings.TrimPrefix(line, prefix), " */")
+	if i := strings.Index(body, " reason="); i >= 0 {
+		st.Reason = body[i+len(" reason="):]
+		body = body[:i]
+	}
 	for _, f := range strings.Split(body, " ") {
 		k, v, found := strings.Cut(f, "=")
 		if !found {
@@ -46,10 +51,6 @@ func ParseLine(line string) (st Stamp, ok bool) {
 			if st.Profile == "" {
 				st.Profile = v
 			}
-		case "reason":
-			// The reason is free text and always last: stop before it can
-			// be mistaken for another field.
-			return st, st.Schema != 0
 		}
 	}
 	return st, st.Schema != 0

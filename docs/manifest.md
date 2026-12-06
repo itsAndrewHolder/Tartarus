@@ -77,6 +77,21 @@ closed); `gnu*_linux` and `gnu11_kernel` need GNU extensions, modern C or OS
 headers, and no C++. Portable files are never scanned; with no non-portable
 stamp the gate is skipped with the reason.
 
+### Non-portability is loud
+
+`check` and `amend` attach `compliance_report` to every contract and verify
+report (CP 3.11): the tier, the claim state (C++ tiers claim nothing under
+MISRA C:2025; GNU C tiers claim it only while the extension inventory counts
+zero uses), `portable_ratio` (`.c`/`.h` sources stamped portable, or stamped
+`schema=1`, over all of them; tests, harnesses and assembly excluded; computed
+from stamps alone), the non-portable files with their profile and reason, and
+the gates the tier matrix skips. A slice that is not fully portable prints a
+`⚠ NON-PORTABLE COMPLIANT` banner before the report; a portable slice prints
+`portable_ratio=100%`. A `c23_strict` banner states that C23 constructs are
+expected for the tier. `tartarus export` of a non-portable slice (or one with
+non-portable dependencies) opens every file and a dist `README.md` with a
+banner naming the tier, reason and files; a portable export is unchanged.
+
 ### Tier firewall
 
 A slice may depend only on slices that are at least as portable as itself,
