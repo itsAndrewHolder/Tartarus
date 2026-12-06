@@ -65,7 +65,11 @@
     },
     "compliance_report": {"$ref": "#/$defs/complianceReport"},
     "claim": {"type": "string"},
-    "coverage": {"$ref": "#/$defs/floorCoverage"}
+    "coverage": {"$ref": "#/$defs/floorCoverage"},
+    "gnu_inventory": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/gnuInventoryEntry"}
+    }
   },
   "$defs": {
     "status": {
@@ -409,6 +413,19 @@
               "reason": {"type": "string"}
             }
           }
+        }
+      }
+    },
+    "gnuInventoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "count"],
+      "properties": {
+        "kind": {"type": "string"},
+        "count": {"type": "integer", "minimum": 1},
+        "locations": {
+          "type": "array",
+          "items": {"type": "string"}
         }
       }
     }

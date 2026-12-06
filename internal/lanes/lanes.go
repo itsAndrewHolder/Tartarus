@@ -265,6 +265,7 @@ var gateLanes = map[string][]string{
 	"L1-cppcheck-misra":   {LaneAnalysis},
 	"L1-gcc":              {LaneX8664GCC},
 	"L1-no-suppress":      {LaneAnalysis},
+	"L1-gnu-inventory":    {LaneAnalysis},
 	"L1-stamp-justified":  {LaneAnalysis},
 	"L1-quarantine-shell": {LaneAnalysis},
 	"L1-ratchet":          {LaneAnalysis},
@@ -294,6 +295,7 @@ var gateLanes = map[string][]string{
 	"L4-tysan":      {LaneX8664Clang},
 	"L4-negprobe":   {LaneX8664Clang},
 	"L4-win-llp64":  {LaneWinLLP64MinGW},
+	"L4-gcc-analyzer": {LaneX8664GCC},
 
 	// Layer 5: bounded model checking is a pure-logic gate on analysis.
 	"L5-cbmc": {LaneAnalysis},

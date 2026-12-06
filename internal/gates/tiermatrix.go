@@ -147,6 +147,9 @@ func classifyCell(gate, compliance string) Cell {
 	if gate == "L5-cbmc" && compliance == complianceC23Strict {
 		return Cell{Mode: ModeSkip, Reason: "CBMC 6.6.0 --c23 accepts nullptr but fails to parse C23 constexpr (probed on testdata/dialect_c23/d23.c)"}
 	}
+	if gate == "L4-win-llp64" && strings.HasPrefix(compliance, "gnu") {
+		return Cell{Mode: ModeSkip, Reason: "Tier 3 GNU/Linux slice targets Linux, not Windows LLP64"}
+	}
 	return Cell{Mode: ModeRequired}
 }
 

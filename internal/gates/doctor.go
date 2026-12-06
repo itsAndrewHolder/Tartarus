@@ -74,6 +74,20 @@ func RunDoctor(ctx context.Context) diag.Report {
 
 	// 2. Verify Cppcheck MISRA addon loads cleanly
 	sampleC := filepath.Join(tmpDir, "ok.c")
+	_ = os.WriteFile(sampleC, []byte("int t_doc_ok(void) { return 0; }\n"), 0644)
+	anRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "gcc", "-fanalyzer", "-fsyntax-only", sampleC)
+	anGate := diag.GateResult{
+		Name:       "doc-gcc-analyzer",
+		Status:     diag.StatusPass,
+		DurationMs: anRes.Duration.Milliseconds(),
+		Summary:    "gcc -fanalyzer ok",
+	}
+	if anRes.ExitCode != 0 {
+		anGate.Status = diag.StatusFail
+		anGate.Summary = strings.TrimSpace(anRes.Stderr)
+		rep.Status = diag.StatusFail
+	}
+	rep.Gates = append(rep.Gates, anGate)
 	_ = os.WriteFile(sampleC, []byte("int ok_fn(int x) { return x + 1; }\n"), 0644)
 	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, cppcheckStdFlag(nil), "--addon=misra", "--xml", "--xml-version=2", sampleC)
 	misraGate := diag.GateResult{Name: "doc-cppcheck-misra", DurationMs: misraRes.Duration.Milliseconds()}

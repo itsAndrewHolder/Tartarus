@@ -77,7 +77,7 @@ func applyTierMatrix(compliance string, results []diag.GateResult, diags []diag.
 func hasErrorDiagnostic(diags []diag.Diagnostic) bool {
 	for _, d := range diags {
 		switch d.Severity {
-		case runtimeWarningSeverity, "information":
+		case runtimeWarningSeverity, "information", "info":
 		default:
 			return true
 		}

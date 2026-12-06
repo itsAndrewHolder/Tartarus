@@ -110,6 +110,22 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
 	rep.Diagnostics = append(rep.Diagnostics, l5Diags...)
 
+	if isGNUTier(compliance) {
+		invOut, inv := runL1GNUInventory(sliceDir, m)
+		rep.Gates = append(rep.Gates, invOut.Gate)
+		rep.Diagnostics = append(rep.Diagnostics, invOut.Diags...)
+		if len(inv) > 0 {
+			rep.GNUInventory = inv
+			kinds := make([]string, 0, len(inv))
+			for _, e := range inv {
+				kinds = append(kinds, e.Kind)
+			}
+			rep.Claim = "none (uses GNU extensions: " + strings.Join(kinds, ", ") + ")"
+		} else {
+			rep.Claim = "MISRA C:2025"
+		}
+	}
+
 	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
 	// (the default) are untouched: nothing is skipped, no finding is softened.
 	if compliance != contract.CompliancePortable {

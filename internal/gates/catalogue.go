@@ -46,6 +46,7 @@ var gateCatalogue = []string{
 	"L1-cppcheck-misra",
 	"L1-gcc",
 	"L1-no-suppress",
+	"L1-gnu-inventory",
 	"L1-quarantine-shell",
 	"L1-ratchet",
 	"L1-ratchet-init",
@@ -74,6 +75,7 @@ var gateCatalogue = []string{
 	"L4-tsan",
 	"L4-tysan",
 	"L4-win-llp64",
+	"L4-gcc-analyzer",
 
 	// Layer 5: bounded model checking.
 	"L5-cbmc",

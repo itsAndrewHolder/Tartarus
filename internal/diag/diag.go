@@ -234,6 +234,15 @@ type Report struct {
 	Claim string `json:"claim,omitempty"`
 	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.
 	Coverage *FloorCoverage `json:"coverage,omitempty"`
+	// GNUInventory (CP 4.5, U7): GNU extension counts and locations for Tier 3.
+	GNUInventory []GNUInventoryEntry `json:"gnu_inventory,omitempty"`
+}
+
+// GNUInventoryEntry records one GNU extension kind counted by L1-gnu-inventory.
+type GNUInventoryEntry struct {
+	Kind      string   `json:"kind"`
+	Count     int      `json:"count"`
+	Locations []string `json:"locations,omitempty"`
 }
 
 // ComplianceReport makes non-portability loud: the slice's tier, its claim

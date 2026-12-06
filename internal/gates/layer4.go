@@ -114,11 +114,23 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	if len(m.NegativeProbes) > 0 {
 		extra = 3
 	}
+	hasAnalyzer := isGNUTier(m.EffectiveCompliance())
+	analyzerIdx := -1
+	if hasAnalyzer {
+		analyzerIdx = len(profiles) + extra
+		extra++
+	}
 	outputs := make([]gateOutput, len(profiles)+extra)
 	traces := make([]TraceResult, len(profiles))
 	var wg sync.WaitGroup
 	wg.Add(len(profiles) + extra)
-	if extra == 3 {
+	if hasAnalyzer {
+		go func() {
+			defer wg.Done()
+			outputs[analyzerIdx] = runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
+		}()
+	}
+	if len(m.NegativeProbes) > 0 {
 		// CP 3.7: probes build with the slice sources but never its tests.
 		probeInputs := make([]string, 0, len(cInputs))
 		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m)...)
@@ -848,6 +860,53 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 // layer4Profiles is the fixed L4 lane table (sanitizer and libc lanes); the
 // concurrent-only L4-tsan lane is added by RunLayer4. CP 2.10's
 // implementation-defined profile probe reuses these exact flags.
+// runL4GCCAnalyzer runs GCC -fanalyzer with -Werror=analyzer-* for Tier 3 GNU slices (CP 4.5).
+func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string) gateOutput {
+	files := append(sliceSourcePaths(sliceDir, m), sliceTestPaths(sliceDir, m)...)
+	baseArgs := append(cStdArgs(m),
+		"-fanalyzer",
+		"-Werror=analyzer-double-free",
+		"-Werror=analyzer-use-after-free",
+		"-Werror=analyzer-null-dereference",
+		"-Werror=analyzer-malloc-leak",
+		"-S", "-o", "/dev/null",
+	)
+	baseArgs = append(baseArgs, incArgs...)
+
+	var totalMs int64
+	var allDiags []diag.Diagnostic
+	failed := false
+	for _, f := range files {
+		args := append(append([]string{}, baseArgs...), f)
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
+		totalMs += res.Duration.Milliseconds()
+		if res.ExitCode != 0 {
+			failed = true
+			ds := diag.ParseCompilerDiagnostics("L4-gcc-analyzer", "gcc", res.Stderr)
+			for i := range ds {
+				ds[i].RuleID = "T-L4-GCC-ANALYZER"
+			}
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: "L4-gcc-analyzer", Tool: "gcc", RuleID: "T-L4-GCC-ANALYZER",
+					Severity: "error", Message: strings.TrimSpace(res.Stderr),
+				}}
+			}
+			allDiags = append(allDiags, ds...)
+		}
+	}
+	g := diag.GateResult{
+		Name:       "L4-gcc-analyzer",
+		Status:     diag.StatusPass,
+		DurationMs: totalMs,
+		Summary:    stdFlagLabel(m) + " -fanalyzer",
+	}
+	if failed {
+		g.Status = diag.StatusFail
+	}
+	return gateOutput{Gate: g, Diags: allDiags}
+}
+
 func layer4Profiles() []buildProfile {
 	return layer4ProfilesFor(nil)
 }

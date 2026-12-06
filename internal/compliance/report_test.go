@@ -49,6 +49,17 @@ func stampedSlice(t *testing.T, name, tier, body string) (string, *contract.Mani
 // and scores portable_ratio below 1. Extra shapes: c23_strict (expected
 // constructs, no construct warnings, ratio from stamps alone), C++ (claim
 // none), GNU C (claim from the extension inventory, fail closed without it).
+func TestGnuClaimFollowsInventory(t *testing.T) {
+	zero := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: nil})
+	if zero != "MISRA C:2025" {
+		t.Fatalf("gnu11_linux with 0 extensions: Claim = %q, want \"MISRA C:2025\"", zero)
+	}
+	one := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: []string{"__attribute__"}})
+	if !strings.HasPrefix(one, "none (uses GNU extensions:") || !strings.Contains(one, "__attribute__") {
+		t.Fatalf("gnu11_linux with __attribute__: Claim = %q, want none naming __attribute__", one)
+	}
+}
+
 func TestBannerForNonPortable(t *testing.T) {
 	dir := filepath.Join("..", "..", "testdata", "nonportable_c99")
 	m, err := contract.LoadManifest(dir)
