@@ -10,6 +10,7 @@ This is the single place that records Andrew's direction for releases after v0.4
 4. **C++ story: "collapse the pieces, not the codebase"** (U12). C++ users keep their code at their standard; hot or critical kernels move into Tier 0 C89, which links into every C++ standard from C++98 to C++26 (measured 2026-12-05). "Collapse to the first C++ version" was rejected as meaningless for C++.
 5. **Recursive self-improvement rule** (2026-12-04): every release upgrade raises all C code Tartarus relies on to that release's quality bar.
 6. **Shrink-only foreign-dependency ledger** (Q26, `docs/foreign-deps.json`): no new LLVM-based tools; Clang is an oracle only.
+7. **Preprocessor-free Tier 0** (Q43, Q44 amended by GM obj-constants Q1–Q8, CP 5.12a & 2026-12-06 empirical audit): from v0.4.0 M5 onward, Tier 0 C keeps **only `#include` and one whole-file valueless include guard per header** — zero function-like macros, zero conditional directives, and zero user object-like `#define` constants (replaced by anonymous `enum`, `extern const` + per-lane AST literal folding, block/file `static const`, composed 16-bit-safe `enum` ICEs, `tartarus gen table`, `t_const`, and linker-placed `extern volatile` MMIO structs at CP 12.15). Every future Tier 0 slice (v0.5.0 xr0, v0.6.0 host rewrite, microkernel) inherits this bar from day one.
 
 ## v0.4.1 — cleanup release
 
@@ -30,6 +31,10 @@ This is the single place that records Andrew's direction for releases after v0.4
 - The `t_json` CBMC proof needs `TARTARUS_FORMAL_TIMEOUT=120` today; Andrew's low-priority call stands, but xr0 ingestion will not shrink this proof soon (xr0 findings, 2026-12-05): only abstract-to-contract projection can, so the timeout stays as is.
 - Cppcheck replace target is v0.5.0 in the ledger. Andrew also marked Cppcheck a fork/ingestion candidate "in the distant future".
 - Verified C preprocessor `t_cpp`: v0.5.0 or v0.6.0 candidate (Q24).
+
+## v0.5.1 — Go host retirement preparation
+
+- Dedicated prep release between v0.5.0 (xr0) and v0.6.0 (Ascension) making final preparations to eliminate all Go host code (`cmd/`, `internal/`), so Tartarus collapses cleanly into pure Tier 0 C89 in v0.6.0 (Andrew, 2026-12-06).
 
 ## v0.6.0 — "Ascension": proof by building, and Tartarus becomes Tier 0
 

@@ -1,4 +1,4 @@
-# v0.4.0 checkpoint index (Rev 8.1)
+# v0.4.0 checkpoint index (Rev 8.2)
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
@@ -6,14 +6,14 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (2.10a, 2.15a, 5.12a, 4.6a–4.6d). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
 - **Depends on:** checkpoints that must be done first. Only the listed ids are dependencies. Every one points backwards in the order (Axiom 9), so working the rows top to bottom always satisfies them; rows in M8–M10 with the same dependencies may be reordered among themselves.
 - **Decisions:** the locked grill-me outcomes (`questions_decisions.md`) the card must restate (`U1`–`U8` are the 2026-12-05 decisions in `research/c23-header-defines_decisions.md` and `research/cxx-tier-and-c-users_decisions.md`, separate from the plan's D1–D20), with a short note where the outcome shapes the card. `Q39b` = the zero-deviation capability design, `GPU` = the GPU map lane, `FFI` = call-plan dispatch, `note` = the "`t_threads` is a v0.4.0 Tier 0 building block" ruling, `D10` = the amended HPC default. **`LR` (lane record)** = the checkpoint adds a lane or an external tool and must record its live `doctor` probe, its Dir 1.1 implementation-defined profile (2.10), its foreign-dependency ledger entry (0.9) and its measured image delta against the cap (0.5) (Axioms 6, 8, 12).
 - **Rev 7 source:** where the work came from: `x.y` (kept, same id), `(renumbered)`, `(modified)`, `(split, part i/n)`, `(replaced)`, `new in Rev 8`, or `new in Rev 8.1` (the Q43 amendment).
-- **Status:** `todo`, `doing` or `done`. All rows start at `todo`.
+- **Status:** static template (`todo`). Live progress is tracked solely in `STATE.md` (single progress pointer per `RESUME.md`).
 
 **Rules the list obeys.**
 - Atomic: one card is one reviewable change that leaves CI green. Rev 7 rows that bundled unrelated work are split (see `rev7-to-rev8.md`); nothing was merged.

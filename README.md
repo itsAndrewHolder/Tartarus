@@ -7,14 +7,14 @@
 </p>
 
 <p align="center">
-  <strong>Agent-agnostic, Docker-sandboxed C89 verification harness for high-assurance, ultra-portable C.</strong>
+  <strong>Agent-agnostic, Docker-sandboxed verification harness for high-assurance C and C++ — with zero-deviation MISRA C:2025 Tier 0 C89 as the gold path.</strong>
 </p>
 
 <p align="center">
   <img src="docs/tartarus-hero.jpg" alt="Tartarus — Chained robotic figures in a shadowed underworld cavern" width="100%">
 </p>
 
-**Tartarus** forces AI coding agents—and human engineers—to ship high-assurance, ultra-portable C code. Instead of relying on unit tests alone, every slice passes through a locked Layer 0 behavioral contract, multi-engine static/AST/MISRA enforcement, hostile 16-bit DOS and 32-bit big-endian SPARC execution, 64-bit Linux sanitizers, Windows LLP64 ABI checks, cross-architecture differential execution, and bounded symbolic model checking (CBMC).
+**Tartarus** verifies C and C++ slices across **16 compliance tiers** — from **Tier 0 `portable` C89** (MISRA C:2025 compliant with zero deviations; moving in v0.4.0 M5 to a preprocessor-free surface keeping only `#include` and one whole-file include guard per header) through `c89_lp64`, strict `c99`/`c11`/`c17`/`c23`, GNU C (`gnu99`/`11`/`17_linux`, `gnu11_kernel`), and full C++ (`cxx17`/`20`/`23_strict`, `gnu++17`/`20`/`23_linux`). Every slice passes through a locked Layer 0 behavioral contract, multi-engine static/AST/MISRA enforcement, hostile 16-bit DOS and 32-bit big-endian SPARC execution (where applicable), 64-bit Linux sanitizers, Windows LLP64 ABI checks, cross-architecture differential execution, and bounded symbolic model checking (CBMC).
 
 ## Why Tartarus?
 
@@ -23,8 +23,8 @@ Coding agents naturally take shortcuts when verification is weak: weakening asse
 - **Anti-gaming contract locks:** SHA-256 lockfiles freeze `tartarus.json`, polyglot headers, characterization tests, formal harnesses, and pinned `"deps"` digests before implementation starts, backed by retry/amendment circuit-breakers.
 - **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks, while audited modular primitives (`t_wrap_*_u32`, `t_rotl_u32`, `t_rotr_u32` via `core/t_rtmath/`) support intentional wraparound without disabling UBSan checks.
 - **Brownfield incremental adoption & C++ slices:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), C++ tiers (`cxx17_strict`/`cxx20_strict`/`cxx23_strict`, `gnu++17/20/23_linux` — full Tartarus QC with `claim: none (MISRA C:2025 does not cover C++)`), explicit opt-in `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite. Tier 0 portable C89 is the gold path offered, never forced: collapse the pieces, not the codebase — keep your C++ where it is, and move hot or critical kernels into Tier 0 C89 slices that link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05; see `tartarus migrate --extract`).
-- **7 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), and [`core/t_pcheck/`](core/t_pcheck)) verify across all 20 Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
-- **Host Safety, Built-In Teacher & Standalone Export:** Every sandbox enforces `--init`, `--cpus=2`, `--memory=2g`, `--pids-limit=256`, a `180s` watchdog, and `tartarus cleanup`; `tartarus guide`, `tartarus explain`, and inline diagnostic `hint`s teach C89 rules directly; and `tartarus export` emits self-contained SQLite-style 2-file amalgamations (or `--modular`) with zero symbol collisions.
+- **7 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` Tier 0 C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), and [`core/t_pcheck/`](core/t_pcheck) — including clean-room redos of `t_sha256` and `t_json` beating upstream `>= 1.00x`) verify across all Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
+- **Agent-Native Interface & Host Safety:** Every sandbox enforces `--init`, `--cpus=2`, `--memory=2g`, `--pids-limit=256`, `--ulimit core=1:1`, a `180s` watchdog, and `tartarus cleanup`; reports emit Diagnostic v2 JSON (`fingerprint`, `repro`, `--max-diagnostics`), `--format sarif`, mechanical `tartarus fix`, single-gate `--only <gate>`, `tartarus mcp` over stdio, `tartarus guide`, `tartarus explain [--tiers|--misra]`, and standalone `tartarus export`.
 
 ## Verification Architecture
 
@@ -49,12 +49,12 @@ flowchart LR
 
 | Layer | Gates | Toolchain / Target | Bug Classes Caught |
 | :--- | :--- | :--- | :--- |
-| **L0** | `L0-contract-compile`, `L0-polyglot-header`, `L0-red-phase`, `L0-amend-nonvacuous`, `L0-brownfield-oracle`, `L0-contract-lock`, `L0-core-lock-verify`, `L0-circuit-breaker` | Host Go CLI + Clang C89/C++17 + `tartarus-core lock-verify` | Missing contracts, non-polyglot headers, vacuous tests, zero-clobber amendments, silent test/dep tampering, lock digest corruption, infinite retry loops |
-| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-no-suppress`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA (smart `T_ASSERT` exemption), C++ LibTooling + `t_cscan` + `t_json` + `t_pcheck` | Recursion, unbounded loops, missing `T_ASSERT`, user fn-macros, deep pointers, backward `goto`, unsync shared state, `<=100`-col / provenance / `2 KB` stack / `SAFETY:` / `T-L1-PUBLIC-DOC` / `T-L1-API-PREFIX` / `T-L1-API-TESTED`, MISRA/JSF-AV violations, suppression markers (`T-L1-SUPPRESSION`), fake quarantines |
-| **L2** | `L2-dos` | Open Watcom v2 (`wcc -ml -za`, 8 KB stack, mechanical `wcc386` DOS32A fallback) + headless FreeDOS 1.4 QEMU | 16-bit integer truncation, `>64KB` segment limits, COM1/stack/canary memory corruption |
-| **L3** | `L3-sparc-leon3`, `L3-sparc-user` | Bare-metal LEON3 QEMU (custom V8 trap table) & `qemu-sparc32plus` 32-bit glibc | Big-endian layout bugs, unaligned word traps (`v=07`), `-nostdlib` libc leaks, 32-bit pthread races |
-| **L4** | `L4-gcc-O0/O2`, `L4-clang-O0/O2`, `L4-asan-ubsan`, `L4-msan`, `L4-tysan`, `L4-tsan`, `L4-musl`, `L4-win-llp64`, `L4-coverage`, `L4-diff-exec` | GCC 14.2, Clang 20 Sanitizers + `llvm-cov-20`, musl, `mingw-w64` + `clang-msvc` (or `clang-cl` + UCRT) | UAF/OOB/leaks, unsigned overflow, uninitialized reads, strict-aliasing TBAA faults, data races, LLP64 `sizeof(long)==4` bugs, `<100%` fn / `<85%` line coverage, cross-arch trace divergence |
-| **L5** | `L5-cbmc` | Pluggable `FormalVerifier` backed by CBMC 6.6.0 | Symbolic edge cases (`T_ASSERT`, bounds, pointers, signed/unsigned overflow) missed by concrete tests |
+| **L0** | `L0-contract-compile`, `L0-polyglot-header`, `L0-red-phase`, `L0-amend-nonvacuous`, `L0-brownfield-oracle`, `L0-contract-lock`, `L0-core-lock-verify`, `L0-circuit-breaker`, `L0-cleanroom-spec`, `L0-cleanroom-similarity` | Host Go CLI + Clang C/C++ + `tartarus-core lock-verify` | Missing contracts, non-polyglot headers, vacuous tests, zero-clobber amendments, silent test/dep tampering, tier contagion, clean-room spec/similarity violations, infinite retry loops |
+| **L1** | `L1-gcc`, `L1-clang`, `L1-clang-tidy`, `L1-cppcheck-misra`, `L1-tartarus-lint`, `L1-no-suppress`, `L1-c23-forward`, `L1-gnu-inventory`, `L1-stamp-justified`, `L1-quarantine-shell` | GCC 14.2 `-fanalyzer`, Clang 20, Clang-Tidy, Cppcheck 2.17.1 MISRA (re-keyed to MISRA C:2025), C++ LibTooling + `t_cscan` + `t_json` + `t_pcheck` | Recursion, unbounded loops, missing assertions, user fn-macros, deep pointers, backward `goto`, unsync shared state, `<=100`-col / Stamp v2 / `2 KB` stack / `SAFETY:` / `T-L1-PUBLIC-DOC` / `T-L1-API-PREFIX` / `T-L1-API-TESTED`, MISRA C:2025 violations, suppression markers (`T-L1-SUPPRESSION`), unjustified non-portable stamps, GNU extension inventory, fake quarantines |
+| **L2** | `L2-dos` | Open Watcom v2 (`wcc -ml -za`, 8 KB stack, narrowed 16-bit→32-bit fallback) + headless FreeDOS 1.4 QEMU | 16-bit integer truncation, `>64KB` segment limits, located 16-bit INT 0 faults, COM1/stack/canary memory corruption |
+| **L3** | `L3-sparc-leon3`, `L3-sparc-user` | Bare-metal LEON3 QEMU (custom V8 trap table, symbolized traps) & `qemu-sparc32plus` 32-bit glibc | Big-endian layout bugs, unaligned word traps (`v=07`), `-nostdlib` libc leaks, 32-bit pthread races |
+| **L4** | `L4-gcc-O0/O2`, `L4-clang-O0/O2`, `L4-gcc-analyzer`, `L4-asan-ubsan`, `L4-msan`, `L4-tysan`, `L4-tsan`, `L4-musl`, `L4-win-llp64`, `L4-coverage`, `L4-diff-exec` | GCC 14.2, Clang 20 Sanitizers (symbolized frames) + `llvm-cov-20`, musl, `mingw-w64` + `clang-msvc` (or `clang-cl` + UCRT) | UAF/OOB/leaks, unsigned overflow, uninitialized reads, strict-aliasing TBAA faults, data races, LLP64 `sizeof(long)==4` bugs, `<100%` fn / `<85%` line coverage, cross-arch trace divergence |
+| **L5** | `L5-cbmc` | Pluggable `FormalVerifier` backed by CBMC 6.6.0 (C + best-effort C++ `--cpp11` / GNU `--gcc` with honest frontend-crash skips) | Symbolic edge cases (assertions, bounds, pointers, signed/unsigned overflow) missed by concrete tests |
 
 ## Quick Start
 
@@ -84,10 +84,12 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Export a standalone SQLite-style 2-file C89 library (or --modular)
 ./bin/tartarus export ./my_slice --out ./dist/my_slice
 
-# Built-in C89 playbook, rule explainer, and orphan container cleanup
+# Built-in playbook, tier matrix, rule explainer, MISRA GCS audit, and orphan cleanup
 ./bin/tartarus guide
+./bin/tartarus explain --tiers
 ./bin/tartarus explain T-L1-PUBLIC-DOC
-./bin/tartarus audit examples/ringbuf --gcs   # Guideline Compliance Summary (add --strict to fail on gaps)
+./bin/tartarus check ./examples/cxx_ringbuf --json   # C++17 strict reference slice (full QC, claim: none)
+./bin/tartarus audit examples/ringbuf --gcs          # Guideline Compliance Summary (add --strict to fail on gaps)
 ./bin/tartarus cleanup --json
 ```
 
@@ -121,16 +123,17 @@ make check-all
 
 ## Agent Integration
 
-Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic remediation pattern is documented for coding agents in [`skills/tartarus/SKILL.md`](skills/tartarus/SKILL.md). Slicing tools invoke `./bin/tartarus ... --json` directly and consume the unified `gates` + `diagnostics` report.
+Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic remediation pattern is documented for coding agents in [`skills/tartarus/SKILL.md`](skills/tartarus/SKILL.md). Agents can connect over stdio via `./bin/tartarus mcp` (generate client config with `./bin/tartarus mcp --print-config claude|gemini|cursor|codex`), emit SARIF 2.1.0 with `--format sarif`, rerun a single failed gate with `--only <gate>`, or apply mechanical fixes with `./bin/tartarus fix <dir> --apply`.
 
 ## Licensing & Hygiene
 
 - **Dual-licensed under MIT OR Apache-2.0** — at your option, see [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE). Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
-- **Zero copyrighted MISRA prose:** Cppcheck MISRA findings are mapped in [`internal/diag/misra_map.go`](internal/diag/misra_map.go) to original Tartarus diagnostic IDs and engineering hints.
+- **Zero copyrighted MISRA prose:** MISRA C:2025 facts come only from [`docs/misra/c2025-table.json`](docs/misra/c2025-table.json) with original Tartarus diagnostic IDs and engineering hints (optional local licence-holder notes via `TARTARUS_MISRA_TEXTS`, never shipped).
 - **No redistributed proprietary SDKs:** `tartarus setup-msvc --accept-ms-eula` downloads Windows SDK / UCRT headers strictly into the host user's local `~/.cache/tartarus/msvc-sdk` directory, mounted read-only when present.
 
-## Roadmap (Phase 2+)
+## Roadmap (v0.4.0 → v0.6.0)
 
-- Thin MCP server wrapper over the verified Go verification core
-- Bounded lifetime/static verifier experiments (xr0-style abstracts reimplemented clean-room in Tier 0 C89 slices behind a Tartarus-owned front end; GenMC stays dropped, weak memory goes through DRF-SC, `t_threads` confinement and CBMC `goto-instrument --mm` / litmus lanes — see [`docs/v0.5.0/xr0-findings.md`](docs/v0.5.0/xr0-findings.md))
-- Exploring a 32-bit SPARC `musl` port for freestanding-to-hosted parity
+Full post-v0.4.0 direction lives in [`docs/roadmap.md`](docs/roadmap.md):
+- **v0.4.0 "Foundry" (in progress, M4):** 16 compliance tiers (including C++17/20/23), performance proof gates, preprocessor-free Tier 0 (`#include` + one whole-file include guard per header only; zero function-like macros and zero user object-like `#define` constants by M5 CP 5.12a), Tier 0 standard library, native MISRA C:2025 engine, workspaces, embedded/OS/HPC/GPU/WASM/Wine lanes.
+- **v0.5.0 "Rubicon":** Repeatable chained Tier 0 upgrade path + clean-room reimplementation of xr0's design in Tier 0 C89 slices behind a Tartarus-owned front end (covering C and C++ via `t_lower`; see [`docs/v0.5.0/vision.md`](docs/v0.5.0/vision.md) and [`docs/v0.5.0/xr0-findings.md`](docs/v0.5.0/xr0-findings.md)).
+- **v0.5.1 → v0.6.0 "Ascension":** Prepare and complete retirement of all Go host code (`cmd/`, `internal/`) and `libclang`, collapsing Tartarus itself into pure Tier 0 C89 + microkernel proof of concept.

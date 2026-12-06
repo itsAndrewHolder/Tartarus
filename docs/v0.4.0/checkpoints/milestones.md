@@ -1,8 +1,8 @@
-# v0.4.0 milestones (Rev 8.1)
+# v0.4.0 milestones (Rev 8.2)
 
 Fifteen milestones, M0–M14 (Q2). Each ends with a pre-release tag `v0.4.0-m<n>`, a short walkthrough, and an EverOS milestone note. The milestone close is not a checkpoint: it runs after the last checkpoint of the milestone. Git writes need Andrew's go-ahead, once per milestone for its checkpoint commits (D1); tags and pushes are confirmed separately. Ids and dependencies: `checkpoints/index.md`.
 
-**Total: 286 checkpoints** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a and 4.6a–4.6d). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
+**Total: 289 checkpoint rows (283 active, 6 superseded)** (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
 
 Every exit condition also includes these: all of the milestone's checkpoints are `done` in `STATE.md`; `go test ./...` and CI are green; `tartarus cleanup --json` reports 0 orphaned containers; the image is within the cap enforced by 0.5; the foreign-dependency ledger (0.9) has not grown without a recorded entry.
 
@@ -45,9 +45,9 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 ## M5: Performance proof, scale and the preprocessor-free Tier 0
 
-**Purpose.** Build the deterministic performance gates (size, asm-call cliffs, bench against an oracle) on a compliant `.S` cycle counter and the gate-result cache. Then make Tier 0 preprocessor-free (Q43, Q44): hidden-site-ID `t_assert`, proven zero-penalty by those gates before any migration; no function-like macros; only `#include`, include guards and object-like constants remain.
+**Purpose.** Build the deterministic performance gates (size, asm-call cliffs, bench against an oracle) on a compliant `.S` cycle counter and the gate-result cache. Then make Tier 0 preprocessor-free (Q43, Q44, GM obj-constants Q1–Q8): hidden-site-ID `t_assert`, proven zero-penalty by those gates before any migration; no function-like macros; no conditional directives; zero user object-like `#define` constants (CP 5.12a) — only `#include` and one whole-file include guard per header remain (plus 4 temporary LEON3 MMIO macros until CP 12.15).
 **Entry condition.** `v0.4.0-m4` tagged; the lane registry (3.3), Tier 0 `.S` support (3.4) and the `.S` runtime assert (3.5) exist.
-**Exit condition.** Bench repeats stay within ±3%; `T-L4-SIZE-BUDGET`, `T-L4-ASM-CALL-CLIFF` and `T-L4-BENCH-REGRESSION` fixtures fail as expected; an unchanged slice re-verifies from the cache in under 1 s and a failure is never cached as a pass; every core runs at ≥ 1.00× the recorded macro baseline with no assert call in any production image and no size growth; Tartarus-owned Tier 0 C contains no function-like macro and no directive outside `#include`, include guards and object-like constants (`T-L1-NO-FN-MACRO` and `T-L1-PP-ALLOWLIST` clean, fixtures 67–73 fail as expected); C++ and C99 consumers work through export-generated wrappers.
+**Exit condition.** Bench repeats stay within ±3%; `T-L4-SIZE-BUDGET`, `T-L4-ASM-CALL-CLIFF` and `T-L4-BENCH-REGRESSION` fixtures fail as expected; an unchanged slice re-verifies from the cache in under 1 s and a failure is never cached as a pass; every core runs at ≥ 1.00× the recorded macro baseline with no assert call in any production image and no size growth; Tartarus-owned Tier 0 C contains no function-like macro, no directive outside `#include` and one whole-file include guard per header, and zero user object-like `#define` constants (`T-L1-NO-FN-MACRO`, `T-L1-PP-ALLOWLIST`, and `T-L1-OBJ-MACRO-ENUM` clean; negative fixtures use `<next>` free slots `93+` since `67`–`92` are taken); C++ and C99 consumers work through export-generated wrappers.
 **Checkpoints.** 5.1 … 5.12, plus 5.12a (13)
 
 ## M6: Runtime primitives (zero penalty)

@@ -28,7 +28,7 @@ func TestMechanismRefsResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^\| (\d+\.\d+) \|`).FindAllStringSubmatch(string(idx), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^\| (\d+\.\d+[a-z]?) \|`).FindAllStringSubmatch(string(idx), -1) {
 		ids[m[1]] = true
 	}
 	tb, err := Load()

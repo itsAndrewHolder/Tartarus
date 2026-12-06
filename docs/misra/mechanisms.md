@@ -13,6 +13,7 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
 | [mech-parked-thread-pool](#mech-parked-thread-pool) | Worker threads for parallel work, which the rule that threads exist only from start-up appears to forbid once the program is running. | Dir 4.12, Rule 21.3 | CP 9.12 | dynamic |
 | [mech-tagged-variants](#mech-tagged-variants) | Variant records that carry different payloads in one type, which the guideline against unions appears to forbid. | Rule 19.2 | CP 8.6 | static-decidable |
 | [mech-generated-call-gates](#mech-generated-call-gates) | Calls into code whose identity is known only at run time, which the guideline on function-pointer conversions appears to forbid. | Rule 11.1, Rule 11.4 | CP 12.33, CP 12.34 | formal |
+| [mech-compile-time-constants](#mech-compile-time-constants) | Compile-time constants (counts, array bounds, bitmasks, negative sentinels, floats, 64-bit values, and dispatch tables) in a preprocessor-free Tier 0 that keeps only #include and one whole-file include guard per header. | Rule 2.5, Rule 5.4, Rule 5.5, Rule 7.2, Rule 8.9, Rule 10.3, Rule 10.4, Rule 20.7 | CP 5.12, CP 5.12a | static-decidable |
 
 ## mech-static-containers
 
@@ -113,3 +114,17 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
   - embedded libffi
   - casting an integer to a function-pointer type
   - a variadic gate or a cast-based fallback for unknown shapes
+
+## mech-compile-time-constants
+
+- **Need:** Compile-time constants (counts, array bounds, bitmasks, negative sentinels, floats, 64-bit values, and dispatch tables) in a preprocessor-free Tier 0 that keeps only #include and one whole-file include guard per header.
+- **Guidelines met:** Rule 2.5, Rule 5.4, Rule 5.5, Rule 7.2, Rule 8.9, Rule 10.3, Rule 10.4, Rule 20.7
+- **Mechanism:** Counts, sizes, discriminants, and signed sentinels fitting 16-bit int use anonymous enums (which have essentially signed type); integer constant expressions above 32767 compose 16-bit-safe anonymous enum operands (for example (unsigned long)K_PAGES * (unsigned long)K_KIB or (((t_u32)K_HI << 16UL) | (t_u32)K_LO)) or use tartarus gen table dense tags; header-exported unsigned or wide values use extern const declarations paired with definitions in .c (exempt from Rule 8.7 by the header-export GRP) plus per-lane AST literal folding in generated copies; file-private wide constants use block-scope static const (single-function) or file-scope static const (multi-function); floats and opaque t_u64 constants come from t_const with generated bit-exact static_checks.
+- **Why the guidelines are met:** No object-like value macro exists in Tier 0 source, eliminating untyped textual substitution, unused macro definitions, and macro-name collisions. Anonymous enums remain ISO C89 constant expressions across 16/32/64-bit lanes without essential-enum mismatches, header extern const avoids Rule 8.9 single-function violations and unused-const warnings, and per-lane literal folding guarantees immediate operands with zero memory-load overhead on 16-bit Open Watcom and every other lane.
+- **Built by:** CP 5.12, CP 5.12a
+- **Evidence kind:** static-decidable
+- **Banned loopholes:**
+  - object-like #define constants in Tier 0 source or manifest defines
+  - extern const without per-lane literal folding (memory-load speed regression)
+  - header static const that trips Rule 8.9
+  - enum values exceeding 32767 on 16-bit lanes
