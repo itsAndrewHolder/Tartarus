@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -78,5 +79,60 @@ func TestCxxNoClaimBanner(t *testing.T) {
 		if cov.FloorSize != 0 || len(cov.Guidelines) != 0 {
 			t.Fatalf("tier %s: expected no MISRA floor rows, got %+v", tier, cov)
 		}
+	}
+}
+
+func TestTriageFormatHumanBackwardCompatible(t *testing.T) {
+	plain := TriageReport{
+		ReportSchema: diag.ReportSchemaVersion,
+		Status:       diag.StatusPass,
+		Phase:        diag.PhaseTriage,
+		Root:         "/workspace/src",
+		Summary:      TriageSummary{TotalFiles: 1, Tier0Core: 1},
+		Files: []TriageFileEntry{{
+			Path:           "calc.c",
+			Tier:           0,
+			TierName:       "Tier 0",
+			Triage:         "tartarus_core",
+			LogicalLines:   5,
+			MigrationOrder: 1,
+		}},
+	}
+	raw, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatalf("marshal plain TriageReport: %v", err)
+	}
+	for _, forbidden := range []string{`"proposed_slices"`, `"written_drafts"`, `"diagnostics"`} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Errorf("plain TriageReport JSON unexpectedly contains %s: %s", forbidden, raw)
+		}
+	}
+	txt := plain.FormatHuman()
+	if strings.Contains(txt, "Proposed slices") || strings.Contains(txt, "Written drafts") || strings.Contains(txt, "Findings") {
+		t.Errorf("plain FormatHuman() emitted compdb-only headings:\n%s", txt)
+	}
+	if !strings.Contains(txt, "Tartarus [triage] status=PASS files=1 (Tier0=1 Tier1A=0 Tier1B=0 Tier1C=0 Tier2=0)\n  #01 [Tier 0  -> tartarus_core     ] (  5 LOC) calc.c\n") {
+		t.Errorf("plain FormatHuman() header/row drifted:\n%s", txt)
+	}
+
+	comp := plain
+	comp.ProposedSlices = []ProposedSlice{{
+		Name:       "demo",
+		Directory:  ".",
+		Language:   "c",
+		Compliance: contract.ComplianceC99Strict,
+		Dialect:    "c99",
+		Triage:     "extract_core",
+		Sources:    []string{"calc.c"},
+	}}
+	comp.Diagnostics = []diag.Diagnostic{{
+		RuleID:   "T-L0-COMPDB-DIALECT",
+		Severity: "error",
+		File:     "calc.c",
+		Message:  "dialect mismatch",
+	}}
+	compTxt := comp.FormatHuman()
+	if !strings.Contains(compTxt, "Proposed slices (1):") || !strings.Contains(compTxt, "Findings (1):") {
+		t.Errorf("compdb FormatHuman() missing proposed slices or findings sections:\n%s", compTxt)
 	}
 }

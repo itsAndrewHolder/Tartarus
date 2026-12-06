@@ -390,6 +390,26 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "sandbox setup failure is an environment fault with no editable source location",
 	},
+	"T-L0-COMPDB": {
+		ID:         "T-L0-COMPDB",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "compile_commands.json is unreadable, empty, or malformed.",
+		Rationale:         "tartarus triage --compdb requires a valid Clang JSON Compilation Database array with at least one C/C++ translation unit and well-formed compiler command or arguments.",
+		Hint:              "Regenerate compile_commands.json (e.g. via cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON or bear -- make) and verify it is a non-empty JSON array.",
+		Example:           "[{\"directory\": \".\", \"file\": \"src/a.c\", \"arguments\": [\"cc\", \"-std=c99\", \"-c\", \"src/a.c\"]}]",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a missing or corrupt compile_commands.json must be regenerated from the project's build system",
+	},
+	"T-L0-COMPDB-DIALECT": {
+		ID:         "T-L0-COMPDB-DIALECT",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A translation unit's compdb -std flag conflicts with its slice compliance tier's StdFlag.",
+		Rationale:         "A slice compiles every translation unit under one declared compliance StdFlag; silently rewriting a -std=c23 unit to -std=c99 hides contract drift.",
+		Hint:              "Split translation units with distinct -std dialects into separate slices, or update the slice's compliance tier to match the compdb dialect.",
+		Example:           "Split mixed/modern.c (-std=c23) into a c23_strict slice instead of mixing it into a c99_strict slice",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "resolving conflicting C/C++ dialect requirements across translation units needs slice-boundary design",
+	},
 
 	// --- Layer 1: Static C89 / AST / PP / Hygiene / Quarantine / Compilers ---
 	"T-FIX-LOCKED": {

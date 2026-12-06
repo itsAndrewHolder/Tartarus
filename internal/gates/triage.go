@@ -93,13 +93,16 @@ type TriageSummary struct {
 
 // TriageReport is the structured brownfield triage plan emitted by `tartarus triage`.
 type TriageReport struct {
-	ReportSchema int               `json:"report_schema"`
-	Status       string            `json:"status"`
-	Phase        string            `json:"phase"`
-	Root         string            `json:"root"`
-	Summary      TriageSummary     `json:"summary"`
-	Files        []TriageFileEntry `json:"files"`
-	Error        string            `json:"error,omitempty"`
+	ReportSchema   int               `json:"report_schema"`
+	Status         string            `json:"status"`
+	Phase          string            `json:"phase"`
+	Root           string            `json:"root"`
+	Summary        TriageSummary     `json:"summary"`
+	Files          []TriageFileEntry `json:"files"`
+	ProposedSlices []ProposedSlice   `json:"proposed_slices,omitempty"`
+	WrittenDrafts  []string          `json:"written_drafts,omitempty"`
+	Diagnostics    []diag.Diagnostic `json:"diagnostics,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }
 
 // FormatHuman renders a concise migration table and C99-C23 rewrite checklist.
@@ -110,6 +113,13 @@ func (r *TriageReport) FormatHuman() string {
 		r.Summary.Tier0Core, r.Summary.Tier1AMod, r.Summary.Tier1BGNU, r.Summary.Tier1CMix, r.Summary.Tier2Quar)
 	if r.Error != "" {
 		fmt.Fprintf(&b, "  error: %s\n", r.Error)
+		for _, d := range r.Diagnostics {
+			loc := d.File
+			if loc == "" {
+				loc = r.Root
+			}
+			fmt.Fprintf(&b, "  [%s] %s: %s\n", d.RuleID, loc, d.Message)
+		}
 		return b.String()
 	}
 	for _, f := range r.Files {
@@ -120,6 +130,44 @@ func (r *TriageReport) FormatHuman() string {
 		}
 		for _, item := range f.RewriteChecklist {
 			fmt.Fprintf(&b, "       - %s\n", item)
+		}
+	}
+	if len(r.ProposedSlices) > 0 {
+		fmt.Fprintf(&b, "Proposed slices (%d):\n", len(r.ProposedSlices))
+		for _, ps := range r.ProposedSlices {
+			fmt.Fprintf(&b, "  [%s] dir=%s lang=%s compliance=%s dialect=%s triage=%s sources=%d\n",
+				ps.Name, ps.Directory, ps.Language, ps.Compliance, ps.Dialect, ps.Triage, len(ps.Sources))
+			if len(ps.IncludeDirs) > 0 {
+				fmt.Fprintf(&b, "    include_dirs: %s\n", strings.Join(ps.IncludeDirs, ", "))
+			}
+			if len(ps.Defines) > 0 {
+				fmt.Fprintf(&b, "    defines: %s\n", strings.Join(ps.Defines, ", "))
+			}
+			if len(ps.Undefines) > 0 {
+				fmt.Fprintf(&b, "    undefines: %s\n", strings.Join(ps.Undefines, ", "))
+			}
+			if len(ps.ForcedIncludes) > 0 {
+				fmt.Fprintf(&b, "    forced_includes: %s\n", strings.Join(ps.ForcedIncludes, ", "))
+			}
+			for _, note := range ps.Notes {
+				fmt.Fprintf(&b, "    note: %s\n", note)
+			}
+		}
+	}
+	if len(r.WrittenDrafts) > 0 {
+		fmt.Fprintf(&b, "Written drafts (%d):\n", len(r.WrittenDrafts))
+		for _, p := range r.WrittenDrafts {
+			fmt.Fprintf(&b, "  - %s\n", p)
+		}
+	}
+	if len(r.Diagnostics) > 0 {
+		fmt.Fprintf(&b, "Findings (%d):\n", len(r.Diagnostics))
+		for _, d := range r.Diagnostics {
+			loc := d.File
+			if loc == "" {
+				loc = r.Root
+			}
+			fmt.Fprintf(&b, "  [%s] (%s) %s: %s\n", d.RuleID, d.Severity, loc, d.Message)
 		}
 	}
 	b.WriteString("Note: C++ slices get full Tartarus QC (cxx17_strict, cxx20_strict, cxx23_strict). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement.\n")

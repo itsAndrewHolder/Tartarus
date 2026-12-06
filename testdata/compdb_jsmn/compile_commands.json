@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "jsmn.c",
+    "command": "cc -std=c89 -I. -DJSMN_STRICT -O2 -Wall -Wextra -c jsmn.c -o jsmn.o"
+  },
+  {
+    "directory": ".",
+    "file": "examples/simple.c",
+    "command": "cc -std=c99 -I. -DJSMN_STRICT -O2 -g -Wl,-z,relro -lm -c examples/simple.c -o examples/simple.o"
+  }
+]

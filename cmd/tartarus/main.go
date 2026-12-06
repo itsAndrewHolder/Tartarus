@@ -58,6 +58,7 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
 		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
 	case "ratchet":
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
@@ -1377,19 +1378,74 @@ func cmdAmend(args []string) int {
 }
 
 func cmdTriage(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"image":           true,
+		"max-diagnostics": true,
+		"format":          true,
+		"compdb":          true,
+	})
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
+	compdbPath := fs.String("compdb", "", "Path to compile_commands.json to import into proposed slices")
+	writeDrafts := fs.Bool("write", false, "Write draft tartarus.json files for proposed slices (requires --compdb)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if *writeDrafts && *compdbPath == "" {
+		fmt.Fprintln(os.Stderr, "triage: --write requires --compdb <compile_commands.json>")
+		return 2
+	}
+	if *compdbPath != "" {
+		if len(pos) > 1 {
+			fmt.Fprintln(os.Stderr, "usage: tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
+			return 2
+		}
+		rootDir := ""
+		if len(pos) == 1 {
+			rootDir = pos[0]
+			if info, err := os.Stat(rootDir); err != nil || !info.IsDir() {
+				fmt.Fprintf(os.Stderr, "triage: root dir %q is not an existing directory\n", rootDir)
+				return 2
+			}
+		}
+		tr, code := gates.RunTriageCompdb(gates.CompdbOptions{
+			CompdbPath: *compdbPath,
+			RootDir:    rootDir,
+			Write:      *writeDrafts,
+		})
+		if len(tr.Diagnostics) > 0 && maxDiagnostics > 0 {
+			tmp := &diag.Report{
+				Status:      tr.Status,
+				Phase:       tr.Phase,
+				Diagnostics: tr.Diagnostics,
+			}
+			tmp.ApplyBudget(maxDiagnostics)
+			tr.Diagnostics = tmp.Diagnostics
+		}
+		if format == "sarif" {
+			printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase, Diagnostics: tr.Diagnostics})
+		} else if format == "json" {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(tr)
+		} else {
+			fmt.Print(tr.FormatHuman())
+		}
+		return code
+	}
 	if len(pos) < 1 {
 		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
 		return 2
 	}
 	dir := pos[0]
@@ -1422,11 +1478,6 @@ func cmdTriage(args []string) int {
 	// The runner may predate schema 2 (an older image): stamp on the host.
 	tr.ReportSchema = diag.ReportSchemaVersion
 
-	format, ferr := resolveFormat(*asJSON)
-	if ferr != nil {
-		fmt.Fprintln(os.Stderr, ferr)
-		return 2
-	}
 	if format == "sarif" {
 		// Triage classifies files and has no findings: a valid, empty run.
 		printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase})
