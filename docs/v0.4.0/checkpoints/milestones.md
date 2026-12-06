@@ -38,10 +38,10 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 ## M4: The front door (any C in)
 
-**Purpose.** Let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, the C++ tiers (`cxx17/20/23_strict` and GNU C++ `gnu++17/20/23_linux`, every gate that can run on C++, `claim: none`; U3–U6, U10), generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. Real code (jsmn, xr0) is baselined early so the standard library is shaped by what it needs.
-**Entry condition.** `v0.4.0-m3` tagged; the tier × gate matrix (3.2) and Stamp v2 (3.8) exist.
-**Exit condition.** One E2E fixture per dialect tier passes, including the `c23_strict` no-claim banner and the kernel float fixture; bison/flex have a ledger entry and measured image delta; jsmn is adopted green with its C++ TUs as sibling `cxx*_strict` slices (only pre-C++17 TUs stay passengers); a `cxx*_strict` E2E fixture passes; the adopted ratchet fails a new leak; `exec_oracle`, `migrate`, `build` and the persona guides pass their tests; `tartarus gen check` regenerates generated files and diffs clean.
-**Checkpoints.** 4.1 … 4.15, plus 4.6a–4.6d for the C++ tiers (19)
+**Purpose.** Enforce the clean-room process (CP 4.0a) and wipe the clean-room slate with redos of `core/t_sha256` (CP 4.0b) and `core/t_json` (CP 4.0c), then let any C dialect and project shape in as-is: Tiers 1–3, the kernel profile, the C++ tiers (`cxx17/20/23_strict` and GNU C++ `gnu++17/20/23_linux`, every gate that can run on C++, `claim: none`; U3–U6, U10), generated sources, compdb import, adopted mode with a ratchet, and an executable-level oracle. Real code (jsmn, xr0) is baselined early so the standard library is shaped by what it needs.
+**Entry condition.** `v0.4.0-m3` tagged; the tier × gate matrix (3.2) and Stamp v2 (3.8) exist; Rev 8.2 signed off.
+**Exit condition.** Clean-room gates (`L0-cleanroom-spec`, `L0-cleanroom-similarity`, `audit --clean-room`) pass with upstream clones outside `~/Work` (`~/Reference/`); `core/t_sha256` (4.0b) and `core/t_json` (4.0c) are clean-room redos beating upstream (`>= 1.00×`) with `THIRD-PARTY-NOTICES.md` removed; one E2E fixture per dialect tier passes, including the `c23_strict` no-claim banner and the kernel float fixture; bison/flex have a ledger entry and measured image delta; jsmn is adopted green with its C++ TUs as sibling `cxx*_strict` slices (only pre-C++17 TUs stay passengers); a `cxx*_strict` E2E fixture passes; the adopted ratchet fails a new leak; `exec_oracle`, `migrate`, `build` and the persona guides pass their tests; `tartarus gen check` regenerates generated files and diffs clean.
+**Checkpoints.** 4.0a–4.0c, 4.1 … 4.15, plus 4.6a–4.6d for the C++ tiers (22)
 
 ## M5: Performance proof, scale and the preprocessor-free Tier 0
 
@@ -104,7 +104,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Prove the building blocks compose with one reference build per domain (HPC, embedded, OS, hosted workspace, GPU). Then bring every Tartarus-owned C core, runtime and tool to v0.4.0 Tier 0 with Tartarus itself, and gate the Go and C++ code too.
 **Entry condition.** `v0.4.0-m12` tagged; every lane the examples use is live.
 **Exit condition.** All five `examples/*` pass their gates in CI, with `workspace_pipeline` also run under `L4-win-exec` (E3; the WASM domain is proven by `export --wasm` in 12.3); `make self-audit` produces a residue report; every core, every runtime and `tartarus-core` is Tier 0 with zero deviations; the root workspace reports `portable_ratio` = 100% (E6); `make check-all`, with full fuzz (10 s/slice) and full mutation (≥ 80% kill), is green in nightly CI; the Go and C++ hygiene gates are green.
-**Checkpoints.** 13.1 … 13.24 (24)
+**Checkpoints.** 13.1 … 13.24 (24 rows; 18 active, with 13.9–13.11 superseded by 4.0c and 13.13–13.15 superseded by 4.0b)
 
 ## M14: Forks, xr0 readiness and release
 

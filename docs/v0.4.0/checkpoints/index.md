@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **286 checkpoints** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 19 · M5 13 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 · M14 11.
+**Totals:** **289 checkpoint rows (283 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -112,6 +112,9 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
+| 4.0a | Enforce the clean-room process (visibility boundary, `L0-cleanroom-spec`, locked `clean_room`, `T-L0-CLEANROOM-SIMILARITY`, JSON evidence log & `audit --clean-room`) | 2.13, 3.1, 3.2 | Rev 8.2 Q1–Q5, Q26 | new (Rev 8.2) | todo |
+| 4.0b | Clean-room redo of `core/t_sha256` from FIPS 180-4 | 4.0a | Rev 8.2 Q1–Q6, Q9, Q29, Q31, Q39 | new (Rev 8.2) | todo |
+| 4.0c | Clean-room redo of `core/t_json` (parser + escaper) from jsmn & RFC 8259 | 4.0a, 4.0b | Rev 8.2 Q1–Q8, Q22, Q29, Q39 | new (Rev 8.2) | todo |
 | 4.1 | Add Tier 1 `c89_lp64` with the `tartarus_u64opt.h` operator header | 2.10, 3.2, 3.3, 3.8 | Q15 | 4.1 (modified) | todo |
 | 4.2 | Parameterize the gates by `c99`/`c11`/`c17` | 3.2 | D5, Q6 | 4.2 | todo |
 | 4.3 | Apply the per-dialect MISRA floor | 4.2, 2.5 | Q6 | 4.3 | todo |
@@ -361,14 +364,14 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.5 | Build `examples/gpu_map` | 12.30, 12.31, 12.32 | GPU | new in Rev 8 | todo |
 | 13.6 | Add the `make self-audit` driver | 1.5, 3.12 | — | 13.5 (renumbered) | todo |
 | 13.7 | Bring `t_rtmath` to v0.4.0 | 13.6 | — | 13.6 (renumbered) | todo |
-| 13.8 | Return a status enum from `t_json` | 10.1, 13.6 | Q29 | 13.7 (renumbered) | todo |
-| 13.9 | Report required capacity from `t_json_escape_str` | 13.8 | — | 13.8 (renumbered) | todo |
-| 13.10 | Limit `t_json` nesting depth | 13.8 | — | 13.9 (renumbered) | todo |
-| 13.11 | Make `t_json` scanning table-driven | 5.5, 13.8 | Q16 | 13.10 (renumbered) | todo |
-| 13.12 | Hoist the `t_sha256` wipe out of `sha256_compress` | 13.6 | — | 13.11 (renumbered) | todo |
-| 13.13 | Add the `t_sha256` full-block fast path | 13.12 | — | 13.12 (renumbered) | todo |
-| 13.14 | Add `t_sha256` named constants and statuses | 13.12 | Q29 | 13.13 (renumbered) | todo |
-| 13.15 | Split `sha256_compress` | 13.12 | — | 13.14 (renumbered) | todo |
+| 13.8 | Wire `core/t_json` into `L4-bench` (>= 1.00x jsmn) and v0.4.0 rulebook/coverage | 4.0c, 5.5, 10.1, 13.6 | Rev 8.2 Q6–Q8, Q16 | 13.7–13.10 (consolidated Rev 8.2) | todo |
+| 13.9 | Report required capacity from `t_json_escape_str` | — | Rev 8.2 Q7–Q8 | superseded by 4.0c | superseded |
+| 13.10 | Limit `t_json` nesting depth | — | Rev 8.2 Q7 | superseded by 4.0c | superseded |
+| 13.11 | Make `t_json` scanning table-driven | — | Rev 8.2 Q6–Q7 | superseded by 4.0c / 13.8 | superseded |
+| 13.12 | Wire `core/t_sha256` into `L4-bench` (>= 1.00x B-Con) and v0.4.0 rulebook/coverage | 4.0b, 5.5, 10.1, 13.6 | Rev 8.2 Q6, Q9, Q16 | 13.11–13.14 (consolidated Rev 8.2) | todo |
+| 13.13 | Add the `t_sha256` full-block fast path | — | Rev 8.2 Q6, Q9 | superseded by 4.0b / 13.12 | superseded |
+| 13.14 | Add `t_sha256` named constants and statuses | — | Rev 8.2 Q9 | superseded by 4.0b | superseded |
+| 13.15 | Split `sha256_compress` | — | Rev 8.2 Q9 | superseded by 4.0b / 13.12 | superseded |
 | 13.16 | Bring `t_cscan` and its CLI to v0.4.0 | 7.20, 13.6 | Q39 | 13.15 (modified) | todo |
 | 13.17 | Bring `t_diff` to v0.4.0 | 13.6 | — | 13.16 (renumbered) | todo |
 | 13.18 | Bring `t_pcheck` to v0.4.0 | 13.6 | — | 13.17 (renumbered) | todo |
@@ -385,8 +388,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | :- | :- | :- | :- | :- | :- |
 | 14.1 | Add `tartarus attest` | 3.1 | Q37 | 14.4 (renumbered) | todo |
 | 14.2 | Build the standalone fork template | 11.9, 14.1 | D11, Q37 | 14.1 (renumbered) | todo |
-| 14.3 | Release `tartarus-json` on the template | 13.11, 14.2 | Q16 | 14.2 (renumbered) | todo |
-| 14.4 | Release `tartarus-sha256` on the template | 13.15, 14.2 | Q16 | 14.3 (renumbered) | todo |
+| 14.3 | Release `tartarus-json` on the template | 4.0c, 13.8, 14.2 | Q16 (Rev 8.2) | 14.2 (renumbered) | todo |
+| 14.4 | Release `tartarus-sha256` on the template | 4.0b, 13.12, 14.2 | Q16 (Rev 8.2) | 14.3 (renumbered) | todo |
 | 14.5 | Publish TartarusBench v0 | 1.8 | Q38 | 14.5 | todo |
 | 14.6 | Adopt upstream xr0 read-only: the Tartarus building-block gap list must be empty | 4.9, 4.11, 4.12 | Q24, Q8, Q13 (xr0's own gaps = the full inventory in `docs/v0.5.0/xr0-findings.md` — loop, recursion, `switch`, `while`/`do`, `goto`, brace initialisers, variadics, float/long/unsigned/enum, casts, `*`/`/`/`%`, `sizeof`, failed-alloc, partial bounds, no SMT, no concurrency — listed separately with owner v0.5.0; axiom-dependent xr0 results never remove a `t_hot_assert`) | 14.6 (modified) | todo |
 | 14.7 | Add `tartarus agent install <harness>` | 1.8 | Q36, D16 | new in Rev 8 | todo |
