@@ -60,4 +60,4 @@ Minimum ratio 1.036×; every cell at or above 1.00×.
 scripts/cleanroom/sha256-headtohead.sh --out /tmp/bench.json
 ```
 
-To be rerun after CP 5.10 replaces `T_ASSERT` (STATE.md, Notes for later).
+To be rerun after CP 5.10 replaces `T_ASSERT` (STATE.md, Notes for later): every cell must then beat both upstream and this table.

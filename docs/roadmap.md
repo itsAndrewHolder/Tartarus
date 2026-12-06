@@ -14,6 +14,7 @@ This is the single place that records Andrew's direction for releases after v0.4
 ## v0.4.1 — cleanup release
 
 - **A cleanup release between v0.4.0 and v0.5.0** (Andrew, 2026-12-05). Scope is yet to be decided; it gets its own plan and review page before work starts.
+- Candidates from CP 4.0b (2026-12-06): `L5-cbmc` reports carry the failing property and line (today only `VERIFICATION FAILED`); `FileSHA256` gets a path guard and `docs/cleanroom.md` documents that the spec-hash pin is checked on the host only; `t_wrap_add_u32` moves to the form GCC folds to one `add` at -O2 and -O3 (`s = a; if (b > MAX - a) { s -= (MAX - b) + 1; } else { s += b; }`; the current `(b - rem) - 1` form left branches in `t_sha256`, about 2x slower); the generated `docs/impl/l2-dos16.md` states the lane's 15 s budget.
 
 ## v0.5.0 — "Rubicon": xr0
 

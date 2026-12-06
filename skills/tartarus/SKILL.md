@@ -18,6 +18,8 @@ tartarus cleanup --json
 ```
 Require `"status": "pass"` before trusting verification runs.
 
+**Rebuild before trusting a verify.** After changing `cmd/tartarus-runner`, `internal/contract` or anything else the image embeds, run `make image` first: an old `tartarus:dev` can pass a slice whose bug is still there.
+
 ### Built-In Teacher Trio (`guide`, `explain`, `hint`)
 - Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
 - Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`)
@@ -38,6 +40,8 @@ Require `"status": "pass"` before trusting verification runs.
    ```
    - `L0-red-phase` fails if the test suite passes against a stub (`T-L0-RED-PHASE-FAIL`).
    - On pass, `.tartarus-lock.json` freezes `tartarus.json`, `header`, `tests`, any `formal_harnesses`, and any `negative_probes` (v2: deliberately faulty programs a named L4 gate must reject with a given `fault_class`; see docs/manifest.md). Never silently mutate locked contract files during implementation retries (`T-L0-CONTRACT-DRIFT`).
+
+**Probe before you lock.** Run the DOS lane and CBMC on a scratch copy before the contract lock. After the lock every fix to a test or harness costs an amendment (default budget 3).
 
 ## 2. Brownfield Incremental Hardening (Legacy C / GNU / C++ Repos)
 
@@ -94,6 +98,9 @@ Require `"status": "pass"` before trusting verification runs.
 - **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating invariants symbolically under CBMC:
   - Keep loop-driving lengths concrete (symbolic `len` in streaming loops unrolls `cbmc_unwind` copies of inner functions before SAT starts, causing `T-L5-CBMC-TIMEOUT`).
   - Avoid 3-level nested loops or 32×32 symbolic multiply equivalence miters in a single CBMC query.
+  - Keep data concrete and control symbolic. Symbolic message bytes pushed through a hash or cipher round function exhaust memory (over 2 GB, killed); prove bounds and overflow with concrete data and symbolic split points, capacities and indexes, and leave digest values to unit vectors.
+  - `cbmc_unwind` bounds every loop CBMC reaches, including loops inside called functions: a `t_secure_zero` over a 112-byte struct fails at unwind 65, so wipe member by member (each at most 64 bytes).
+  - On `VERIFICATION FAILED` the report may not name the property; rerun `--only L5-cbmc`, then one bounded probe (rule below) and grep for `FAILURE`.
   - For composed multi-dep slices (`"deps"`), write **compositional** formal harnesses proving the parent's own invariants and boundary checks without re-unrolling already-verified heavy deps (e.g., `t_sha256` or `t_json_parse`) 66× inside one query.
   - **Strict Container Orphan & Hardware Safety Rule:** NEVER run bare ad-hoc `docker run ... cbmc` probes. Always prefer `tartarus check`. If an ad-hoc `docker run` probe is ever strictly necessary, it MUST include `--rm --init --cpus=2 --memory=2g --memory-swap=2g --label tartarus.ephemeral=true --name tartarus-probe-$$`, wrap the inner command with `timeout 30s ...`, and remove the container in a shell `trap 'docker rm -f tartarus-probe-$$ >/dev/null 2>&1 || true' EXIT` so cancelled commands can NEVER orphan containers burning host CPU/RAM.
 - **Concurrency (`pure` vs `concurrent`):**
@@ -106,6 +113,22 @@ Require `"status": "pass"` before trusting verification runs.
 3. **`T-MISRA-10.8`:** Compute composite `t_u32` arithmetic into a typed `t_u32` local variable *before* casting to `t_i32`.
 4. **`T-MISRA-15.4`:** Avoid multiple `break` exits inside a loop; fold stop conditions into the loop condition or a single `status` variable.
 5. **`T-MISRA-15.7`:** End every `if ... else if` chain with an explicit trailing `else { ... }` branch.
+
+### Lane budgets and fast code under the rules
+
+- **DOS lane time:** `L2-dos` has a fixed 15 s timeout, FreeDOS boot included. 16-bit code hashes about 10 KiB/s (16 KiB took 4 s, 64 KiB 9 s, 256 KiB timed out). Keep a locked unit test under about 64 KiB of work; run MiB-scale vectors in a host parity script instead.
+- **Wrapping adds:** CBMC `--unsigned-overflow-check` and UBSan reject `a + b` that wraps. Hash code needs mod-2^32 adds. This form passes both and GCC folds it to a single `add` at -O2 and -O3 (other spellings kept a branch and ran about 2x slower):
+
+  ```c
+  s = a;
+  if (b > ((t_u32)0xFFFFFFFFUL - a)) { s -= ((t_u32)0xFFFFFFFFUL - b) + 1U; }
+  else { s += b; }
+  ```
+
+- **-O3 loop distribution** can split an inlined round loop and lose the speed; peel the first rounds in source so the loop body stays whole.
+- **Single-use tables:** MISRA 8.9 wants a table used by one function declared inside it as `static const`.
+- **Bound asserts and cppcheck:** cppcheck assumes `t_assert_fail` returns, so `T_ASSERT(t < 64U)` before `k[t]` can raise a redundant-condition or out-of-bounds warning; assert a property such as `(t % 8U) == 0U` instead.
+- **Index arithmetic:** clang-tidy flags implicit widening in `&p[i * 4U]`; keep a running offset (`at += 4U`).
 
 ## 4. Fast Pre-Flight & Batched Verify
 

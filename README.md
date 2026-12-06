@@ -78,7 +78,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Implement my_slice/my_slice.c and iterate quickly on Layer 1 rules (~1.5s, zero retry burn)
 ./bin/tartarus check ./my_slice --phase verify --fast --json
 
-# Run all 20 batched verification gates for full sign-off
+# Run all batched verification gates for full sign-off
 ./bin/tartarus check ./my_slice --phase verify --json
 
 # Export a standalone SQLite-style 2-file C89 library (or --modular)

@@ -50,6 +50,8 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 | **Zero deviations** | Tier 0 is MISRA C:2025 compliant with **zero deviations and no permits**. Capability comes from compliant mechanisms (see `plan.md` §3, Axiom 11), never from suppressing a finding. |
 | **Tier 0 is the source of truth** | Every new C core is born Tier 0 (D20): all gates, CBMC, bench and fuzz harness. |
 | **Tier 0 is clean-room only** | (Andrew, 2026-12-06) Every Tier 0 line in Tartarus or a Tartarus Tier 0 repo is clean-room, whatever the upstream licence; foreign code is never ported or ratcheted into Tier 0 (the ratchet is for users' and Tartarus's own code). A redo of an existing fork is specified from the original upstream, never from our derived code, and the implementer sees neither. A clean-room slice must beat upstream on capability and performance (1.0x or better). Never claim clean-room without evidence (session log; from Rev 8.2 a locked `clean_room` entry and the similarity gate). See `skills/tartarus/SKILL.md` §6 and STATE.md "Notes for later". |
+| **Rebuild before verify** | After changing `cmd/tartarus-runner`, `internal/contract` or anything else the image embeds, run `make image` before trusting a verify: a stale `tartarus:dev` passed CP 4.0b's slice while the runner bug was still there. |
+| **Loud verify steps** | Each Verify step prints `<step> FAILED` before exiting; `set -e` alone stopped a CP 4.0b verify script silently at the failing step. |
 
 ## Where things are
 

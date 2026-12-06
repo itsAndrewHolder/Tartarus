@@ -25,6 +25,8 @@ mandatory H2 sections:
 4. `## Black-Box Test Vectors`
 5. `## Out-of-Scope / Upstream Gaps`
 
+A spec that lists heavy vectors (MiB-scale) says where each one runs: the locked unit test must fit the 16-bit DOS lane's 15 s budget (about 64 KiB of work), so heavy vectors go to the host parity tool (`scripts/cleanroom/`), checked against an independent oracle.
+
 `L0-cleanroom-spec` rejects:
 - Fenced C/C++/header code blocks (```` ```c ````, ```` ```cpp ````, ```` ```h ````, etc.) or unlabeled code blocks containing C syntax.
 - C preprocessor directives (`#include`, `#define`, `#ifdef`, `#pragma`, etc.).
