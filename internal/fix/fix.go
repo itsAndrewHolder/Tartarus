@@ -41,18 +41,34 @@ var workspacePrefixes = []string{"/workspace/src/", "/workspace/", "/src/"}
 
 // StampLine renders the CP 1.5 provenance stamp line (no trailing newline).
 func StampLine(version, env, mem string) string {
-	return fmt.Sprintf("/* @tartarus-file version=%s schema=1 env=%s mem=%s */", version, env, mem)
+	return contract.StampLineV1(version, env, mem)
+}
+
+// StampLineV2 renders the CP 3.8 schema=2 stamp for a schema_version 2
+// manifest: compliance=portable, or compliance=non_portable with the tier as
+// profile and the manifest's compliance_reason as reason. The reason is put on
+// one line and can never close the comment early.
+func StampLineV2(version, env, mem, compliance, reason string) string {
+	return contract.StampLineV2(version, env, mem, compliance, reason)
+}
+
+// StampFor picks the stamp a manifest wants: schema=1 for schema_version 1,
+// schema=2 (with the compliance fields) otherwise.
+func StampFor(version string, schemaVersion int, env, mem, compliance, reason string) string {
+	if schemaVersion >= 2 {
+		return StampLineV2(version, env, mem, compliance, reason)
+	}
+	return StampLine(version, env, mem)
 }
 
 // AttachStampFixes gives every T-L1-PROVENANCE-STAMP diagnostic that carries no
 // fix yet a machine-applicable stamp fix. Line 1 that already starts with
 // StampPrefix is replaced in place; otherwise the stamp is inserted at the very
 // top of the file. A file that cannot be read is skipped (no fix attached).
-func AttachStampFixes(rep *diag.Report, dir, version, env, mem string) {
+func AttachStampFixes(rep *diag.Report, dir, stamp string) {
 	if rep == nil {
 		return
 	}
-	stamp := StampLine(version, env, mem)
 	for i := range rep.Diagnostics {
 		d := &rep.Diagnostics[i]
 		if d.RuleID != StampRuleID || len(d.Fixes) > 0 {

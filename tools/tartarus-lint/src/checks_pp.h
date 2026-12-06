@@ -40,6 +40,7 @@ private:
                  clang::SourceLocation Loc,
                  const std::string &Msg,
                  const std::string &Hint);
+    bool checkStampV2(const std::string &content, const std::string &RelPath);
     void checkFileWithPcheck(const std::string &AbsPath,
                              const std::string &RelPath,
                              bool IsHeader);

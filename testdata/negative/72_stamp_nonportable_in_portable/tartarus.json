@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "name": "t_np",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 72: a non-portable stamp in a portable slice (CP 3.8)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "np.h",
+  "sources": [
+    "np.c"
+  ],
+  "tests": [
+    "test_np.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

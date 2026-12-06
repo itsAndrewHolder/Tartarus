@@ -1,6 +1,9 @@
 package export
 
 import (
+	"errors"
+	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"os/exec"
@@ -171,5 +174,122 @@ func TestExportRejectsUnlockedSlice(t *testing.T) {
 	ee, ok := err.(*ExportError)
 	if !ok || ee.RuleID != "T-EXPORT-LOCK" {
 		t.Fatalf("expected T-EXPORT-LOCK, got %v", err)
+	}
+}
+
+// TestDepRuleErrorKeepsContagion (CP 3.10): a contagion edge found through
+// lock verification or dependency resolution keeps its own rule id.
+func TestDepRuleErrorKeepsContagion(t *testing.T) {
+	tc := &contract.TierContagionError{Edges: []contract.ContagionEdge{{From: "a", To: "b"}}}
+	var ee *ExportError
+	if err := depRuleError("T-EXPORT-LOCK", fmt.Errorf("compute lock: %w", tc)); !errors.As(err, &ee) || ee.RuleID != "T-L0-TIER-CONTAGION" {
+		t.Fatalf("got %v", err)
+	}
+	if err := depRuleError("T-EXPORT-DEPS", errors.New("x")); !errors.As(err, &ee) || ee.RuleID != "T-EXPORT-DEPS" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func lockedCopy(t *testing.T, src string) string {
+	t.Helper()
+	dir := t.TempDir()
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".tartarus-") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// exportBannerGolden is the banner the nonportable_c99 fixture must carry.
+const exportBannerGolden = `/* NON-PORTABLE EXPORT: slice npc99 is compliance tier c99_strict (Fixture for the non-portable banner: uses C99 line comments and loop declarations (CP 3.11)).
+ * Non-portable files:
+ *   npc99.h (c99_strict)
+ *   npc99.c (c99_strict)
+ * Build it only with a compiler for that tier; it is not portable C89. */
+`
+
+// TestExportBanner (CP 3.11): every file of a non-portable export, in both
+// modes, starts with the golden banner, and a dist README.md carries it.
+func TestExportBanner(t *testing.T) {
+	dir := lockedCopy(t, filepath.Join("..", "..", "testdata", "nonportable_c99"))
+	for _, modular := range []bool{false, true} {
+		out := t.TempDir()
+		res, err := Export(Options{SliceDir: dir, OutDir: out, Version: version.Number, Modular: modular})
+		if err != nil {
+			t.Fatalf("export (modular=%v): %v", modular, err)
+		}
+		if len(res.Files) < 3 || res.Files[len(res.Files)-1] != "README.md" {
+			t.Fatalf("files %v", res.Files)
+		}
+		for _, f := range res.Files {
+			b, err := os.ReadFile(filepath.Join(out, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The banner opens the file, or follows a line 1 provenance
+			// comment it must never displace.
+			body := string(b)
+			if first, rest, _ := strings.Cut(body, "\n"); strings.HasPrefix(first, "/* @tartarus-") {
+				body = rest
+			}
+			if !strings.HasPrefix(body, exportBannerGolden) {
+				t.Fatalf("%s (modular=%v) lacks the golden banner:\n%.400s", f, modular, b)
+			}
+		}
+	}
+}
+
+// TestPortableExportUnchanged (CP 3.11): a portable export (examples/ringbuf
+// and the t_lock core with its deps) is byte-identical with and without the
+// banner step, in both modes, and has no README.md.
+func TestPortableExportUnchanged(t *testing.T) {
+	slices := []string{lockedCopy(t, filepath.Join("..", "..", "examples", "ringbuf")), filepath.Join("..", "..", "core", "t_lock")}
+	for _, dir := range slices {
+		for _, modular := range []bool{false, true} {
+			outA, outB := t.TempDir(), t.TempDir()
+			ra, err := Export(Options{SliceDir: dir, OutDir: outA, Version: version.Number, Modular: modular})
+			if err != nil {
+				t.Fatal(err)
+			}
+			applyComplianceBanner = false
+			rb, err := Export(Options{SliceDir: dir, OutDir: outB, Version: version.Number, Modular: modular})
+			applyComplianceBanner = true
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Join(ra.Files, ",") != strings.Join(rb.Files, ",") {
+				t.Fatalf("file lists differ: %v vs %v", ra.Files, rb.Files)
+			}
+			for _, f := range ra.Files {
+				a, _ := os.ReadFile(filepath.Join(outA, f))
+				b, _ := os.ReadFile(filepath.Join(outB, f))
+				if string(a) != string(b) || f == "README.md" {
+					t.Fatalf("%s/%s changed by the banner step (modular=%v)", dir, f, modular)
+				}
+			}
+		}
 	}
 }

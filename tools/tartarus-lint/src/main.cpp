@@ -93,6 +93,13 @@ llvm::cl::opt<unsigned> OptMaxComplexity(
     llvm::cl::init(8),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<std::string> OptCompliance(
+    "compliance",
+    llvm::cl::desc("Compliance tier of a schema_version 2 manifest (CP 3.8): enables the"
+                   " schema=2 provenance stamp checks"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
 class TartarusASTConsumer : public clang::ASTConsumer {
 public:
     TartarusASTConsumer(clang::ASTContext &Ctx,
@@ -173,6 +180,7 @@ int main(int argc, const char **argv) {
     cfg.max_shell_loc = OptMaxShellLOC;
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;
+    cfg.compliance = OptCompliance;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);
     }

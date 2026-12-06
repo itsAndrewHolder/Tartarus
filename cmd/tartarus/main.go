@@ -13,11 +13,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/audit"
+	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
@@ -26,6 +28,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
+	"github.com/itsAndrewHolder/Tartarus/internal/upgrade"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -61,13 +64,15 @@ func printUsage(sub string) {
 	case "export":
 		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
 	case "explain":
-		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
 	case "audit":
 		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
 	case "review":
 		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
+	case "upgrade":
+		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -85,6 +90,7 @@ Commands:
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
   audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
   review      Record a review attestation for a non-mechanical directive
+  upgrade     Migrate a slice to a newer release (dry run unless --apply)
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -243,6 +249,7 @@ func breakerMessage(st *contract.State, maxRetries int) string {
 }
 
 func outputReport(rep diag.Report, asJSON bool) int {
+	gates.StampHostProvenance(rep.Gates, Version) // CP 3.3: host-added gates
 	rep.EnrichHints()
 	rep.Stamp()
 	// Status and the exit code follow the full set; the budget only trims
@@ -277,7 +284,11 @@ func envDefaultImage() string {
 // imagePullFailure renders a command's failure report when the sandbox image
 // is missing and cannot be pulled (T-IMAGE-PULL).
 func imagePullFailure(phase, slice string, err error, asJSON bool) int {
-	return outputReport(diag.Report{
+	return outputReport(imagePullReport(phase, slice, err), asJSON)
+}
+
+func imagePullReport(phase, slice string, err error) diag.Report {
+	return diag.Report{
 		Status: diag.StatusFail,
 		Phase:  phase,
 		Slice:  slice,
@@ -285,7 +296,7 @@ func imagePullFailure(phase, slice string, err error, asJSON bool) int {
 		Diagnostics: []diag.Diagnostic{{
 			Gate: "image", Tool: "docker", RuleID: "T-IMAGE-PULL", Severity: "error", Message: err.Error(),
 		}},
-	}, asJSON)
+	}
 }
 
 func cmdDoctor(args []string) int {
@@ -426,6 +437,7 @@ func runImageReport(ctx context.Context, image, budgetFile, format string) int {
 	}
 	rep.EnrichHints()
 	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
 	if format == "sarif" {
 		printSARIF(&diag.Report{Status: rep.Status, Diagnostics: rep.Diagnostics})
 	} else if asJSON {
@@ -500,7 +512,8 @@ func cmdInit(args []string) int {
 	testName := "test_" + ident + ".c"
 
 	m := contract.Manifest{
-		SchemaVersion:      1,
+		SchemaVersion:      contract.ManifestSchemaV2,
+		Compliance:         contract.CompliancePortable,
 		TartarusVersion:    Version,
 		Name:               ident,
 		Mode:               "greenfield",
@@ -521,7 +534,9 @@ func cmdInit(args []string) int {
 	mData = append(mData, '\n')
 
 	stampVer := strings.TrimPrefix(Version, "v")
-	stamp := fmt.Sprintf("/* @tartarus-file version=%s schema=1 env=%s mem=%s */", stampVer, *env, *mem)
+	// CP 3.8: init writes a schema_version 2 portable manifest, so its files
+	// carry the matching schema=2 stamp.
+	stamp := fix.StampLineV2(stampVer, *env, *mem, contract.CompliancePortable, "")
 
 	headerBody := fmt.Sprintf(`%s
 #ifndef %s
@@ -635,24 +650,43 @@ func cmdSetupMSVC(args []string) int {
 	return 0
 }
 
-func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, *diag.Diagnostic) {
+func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, []diag.Diagnostic) {
 	if len(m.Deps) == 0 {
 		return nil, nil, nil
 	}
 	deps, err := contract.ResolveDeps(dir, m)
+	var tc *contract.TierContagionError
+	if errors.As(err, &tc) {
+		ds := make([]diag.Diagnostic, 0, len(tc.Edges))
+		rootDir, _ := filepath.Abs(dir)
+		if real, rerr := filepath.EvalSymlinks(rootDir); rerr == nil {
+			rootDir = real
+		}
+		for _, e := range tc.Edges {
+			file := contract.ManifestFilename
+			if rel, rerr := filepath.Rel(rootDir, e.FromDir); rerr == nil && e.FromDir != "" {
+				file = filepath.ToSlash(filepath.Join(rel, contract.ManifestFilename))
+			}
+			ds = append(ds, diag.Diagnostic{
+				Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-TIER-CONTAGION", Severity: "error",
+				File: file, Message: e.Message(), Hint: e.Hint(),
+			})
+		}
+		return nil, nil, ds
+	}
 	if err != nil {
 		ruleID := "T-L0-DEPS"
 		if strings.Contains(err.Error(), "dependency cycle") {
 			ruleID = "T-L0-DEP-CYCLE"
 		}
-		return nil, nil, &diag.Diagnostic{
+		return nil, nil, []diag.Diagnostic{{
 			Gate:     "L0-deps",
 			Tool:     "tartarus",
 			RuleID:   ruleID,
 			Severity: "error",
 			Message:  err.Error(),
 			Hint:     "Fix dependency paths or cycles in tartarus.json 'deps'.",
-		}
+		}}
 	}
 	if err := contract.VerifyDepsLocked(deps); err != nil {
 		ruleID := "T-L0-DEP-DRIFT"
@@ -660,14 +694,14 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 		if errors.As(err, &dl) && dl.RuleID != "" {
 			ruleID = dl.RuleID
 		}
-		return nil, nil, &diag.Diagnostic{
+		return nil, nil, []diag.Diagnostic{{
 			Gate:     "L0-deps",
 			Tool:     "tartarus",
 			RuleID:   ruleID,
 			Severity: "error",
 			Message:  err.Error(),
 			Hint:     "Run 'tartarus check --phase contract' on each dependency slice before locking or verifying the parent slice.",
-		}
+		}}
 	}
 	mounts := make([]docker.DepMount, 0, len(deps))
 	flags := make([]string, 0, len(deps))
@@ -676,6 +710,153 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 		flags = append(flags, "--dep="+d.Name)
 	}
 	return mounts, flags, nil
+}
+
+// outputCheckReport attaches the CP 3.11 compliance report (always, for the
+// contract and verify phases once the manifest loads) and emits the report.
+// It never changes the status or the exit code.
+func outputCheckReport(dir string, m *contract.Manifest, rep diag.Report, asJSON bool) int {
+	rep.ComplianceReport = compliance.Compute(dir, m, compliance.Options{
+		Gates: gates.AllGateNames(),
+		Classify: func(gate, tier string) (bool, string) {
+			c := gates.Classify(gate, tier)
+			return c.Mode == gates.ModeSkip, c.Reason
+		},
+	})
+	return outputReport(rep, asJSON)
+}
+
+// majorMinor reduces "v0.4.0" or "0.4.0" to "0.4"; ok is false otherwise.
+func majorMinor(v string) (string, bool) {
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+		return "", false
+	}
+	for _, p := range parts[:2] {
+		if _, err := strconv.Atoi(p); err != nil {
+			return "", false
+		}
+	}
+	return parts[0] + "." + parts[1], true
+}
+
+// versionSkew compares the manifest's tartarus_version (major.minor) with
+// this CLI's effective Version (the ldflags-aware main.Version, CP 3.12)
+// before anything reaches the sandbox. A manifest without tartarus_version
+// is not judged.
+func versionSkew(m *contract.Manifest) *diag.Diagnostic {
+	if strings.TrimSpace(m.TartarusVersion) == "" {
+		return nil
+	}
+	have, hok := majorMinor(m.TartarusVersion)
+	tool, tok := majorMinor(Version)
+	d := &diag.Diagnostic{Gate: "L0-version", Tool: "tartarus", RuleID: "T-L0-VERSION-SKEW", Severity: "error",
+		File: contract.ManifestFilename}
+	if !tok {
+		// Fail closed: a CLI that cannot name its own release cannot judge.
+		d.Message = fmt.Sprintf("this CLI's version %q is not a release version, so tartarus_version %q cannot be judged", Version, m.TartarusVersion)
+		d.Hint = "Build with -ldflags '-X main.Version=vX.Y.Z' or use a release binary."
+		return d
+	}
+	if hok && have == tool {
+		return nil
+	}
+	toolV := strings.TrimPrefix(Version, "v")
+	switch {
+	case !hok:
+		d.Message = fmt.Sprintf("tartarus_version %q is not a release version; this CLI is %s", m.TartarusVersion, toolV)
+		d.Hint = fmt.Sprintf("Run 'tartarus upgrade <dir> --to %s' to migrate the slice.", toolV)
+	case versionLess(have, tool):
+		d.Message = fmt.Sprintf("slice %s targets Tartarus %s, older than this CLI (%s)", m.Name, m.TartarusVersion, toolV)
+		d.Hint = fmt.Sprintf("Run 'tartarus upgrade <dir> --to %s' (dry run first, then --apply).", toolV)
+	default:
+		d.Message = fmt.Sprintf("slice %s targets Tartarus %s, newer than this CLI (%s)", m.Name, m.TartarusVersion, toolV)
+		d.Hint = "Install the Tartarus release the slice targets; an older CLI cannot judge a newer contract."
+	}
+	return d
+}
+
+func versionLess(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < 2; i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
+func cmdUpgrade(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"to": true})
+	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+	to := fs.String("to", "", "Target release (only 0.4.0)")
+	apply := fs.Bool("apply", false, "Write the migration (default is a dry run)")
+	renames := fs.Bool("renames", false, "Also apply the renames table")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || *to == "" {
+		printUsage("upgrade")
+		return 2
+	}
+	plan, err := upgrade.Build(pos[0], *to, *renames)
+	if err == nil && *apply {
+		err = upgrade.Apply(plan)
+	}
+	if err != nil {
+		if *asJSON {
+			b, _ := json.MarshalIndent(map[string]string{"status": "fail", "error": err.Error()}, "", "  ")
+			fmt.Println(string(b))
+		} else {
+			fmt.Fprintf(os.Stderr, "tartarus upgrade: %v\n", err)
+		}
+		return 1
+	}
+	if *asJSON {
+		b, _ := json.MarshalIndent(plan, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	}
+	switch {
+	case plan.NoChanges:
+		fmt.Printf("tartarus upgrade: %s is already at %s: no changes.\n", pos[0], plan.To)
+		return 0
+	case plan.Applied && plan.Unlocked:
+		fmt.Printf("tartarus upgrade: applied %d step(s) to %s; it had no lock, so none was written: run 'tartarus check %s --phase contract' to lock it.\n", len(plan.Steps), pos[0], pos[0])
+	case plan.Applied:
+		fmt.Printf("tartarus upgrade: applied %d step(s) to %s; new lock %s (mechanical amendment, budget unchanged).\n", len(plan.Steps), pos[0], plan.NewDigest)
+	default:
+		fmt.Printf("tartarus upgrade (dry run, nothing written): %s from %s to %s\n", pos[0], plan.From, plan.To)
+	}
+	for _, st := range plan.Steps {
+		fmt.Printf("  - %-8s %s", st.Kind, st.File)
+		if st.Before != "" {
+			fmt.Printf("\n      before: %s", st.Before)
+		}
+		if st.After != "" {
+			fmt.Printf("\n      after:  %s", st.After)
+		}
+		fmt.Println()
+	}
+	if !plan.Applied {
+		fmt.Print(plan.Diff())
+		fmt.Println("Run again with --apply to write it.")
+	}
+	return 0
+}
+
+// depsSummary is the L0-deps gate summary: the one message, or a count.
+func depsSummary(ds []diag.Diagnostic) string {
+	if len(ds) == 1 {
+		return ds[0].Message
+	}
+	return fmt.Sprintf("%d dependency edges break the tier firewall (%s)", len(ds), ds[0].RuleID)
 }
 
 func cmdCheck(args []string) int {
@@ -736,9 +917,17 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
+	if d := versionSkew(m); d != nil {
+		return outputCheckReport(dir, m, diag.Report{
+			Status: diag.StatusFail, Phase: *phase, Slice: m.Name,
+			Gates:       []diag.GateResult{{Name: "L0-version", Status: diag.StatusFail, Summary: d.Message}},
+			Diagnostics: []diag.Diagnostic{*d},
+		}, *asJSON)
+	}
+
 	st, err := contract.LoadState(dir)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Slice:  m.Name,
@@ -749,34 +938,34 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
-	if depDiag != nil {
-		return outputReport(diag.Report{
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         *phase,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
 			}},
-			Diagnostics: []diag.Diagnostic{*depDiag},
+			Diagnostics: depDiags,
 		}, *asJSON)
 	}
 
 	ctx, stop := signalContext()
 	defer stop()
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
-		return imagePullFailure(*phase, m.Name, err, *asJSON)
+		return outputCheckReport(dir, m, imagePullReport(*phase, m.Name, err), *asJSON)
 	}
 
 	if *phase == diag.PhaseContract {
 		runnerArgs := append([]string{"contract"}, depFlags...)
 		rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 		if err != nil {
-			return outputReport(diag.Report{
+			return outputCheckReport(dir, m, diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 				Diagnostics: []diag.Diagnostic{{
 					Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -792,7 +981,7 @@ func cmdCheck(args []string) int {
 					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 					Severity: "error", Message: lerr.Error(),
 				})
-				return outputReport(rep, *asJSON)
+				return outputCheckReport(dir, m, rep, *asJSON)
 			}
 			if werr := contract.WriteLock(dir, lf); werr != nil {
 				rep.Status = diag.StatusFail
@@ -800,23 +989,23 @@ func cmdCheck(args []string) int {
 					Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 					Severity: "error", Message: werr.Error(),
 				})
-				return outputReport(rep, *asJSON)
+				return outputCheckReport(dir, m, rep, *asJSON)
 			}
 			st.Attempts = 0
 			st.ClearRepeats()
 			_ = contract.SaveState(dir, st)
 		}
-		return outputReport(rep, *asJSON)
+		return outputCheckReport(dir, m, rep, *asJSON)
 	}
 
 	if m.Mode == "greenfield" && contract.RatchetExists(dir) {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-ratchet-policy", Status: diag.StatusFail, Summary: "ratchet forbidden on greenfield",
@@ -834,13 +1023,13 @@ func cmdCheck(args []string) int {
 
 	// Verify phase: enforce lockfile + retry circuit-breaker before spawning container.
 	if err := contract.VerifyLock(dir, m); err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
@@ -850,13 +1039,13 @@ func cmdCheck(args []string) int {
 	}
 
 	if !noCount && st.Attempts >= m.MaxRetries {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-circuit-breaker", Status: diag.StatusFail, Summary: "retry budget exhausted",
@@ -882,13 +1071,13 @@ func cmdCheck(args []string) int {
 	}
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -983,9 +1172,9 @@ func cmdCheck(args []string) int {
 
 	rep.Attempt = st.Attempts
 	rep.MaxRetries = m.MaxRetries
-	rep.Amendments = len(st.Amendments)
+	rep.Amendments = st.BudgetedAmendments()
 	rep.MaxAmendments = m.MaxAmendments
-	return outputReport(rep, *asJSON)
+	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
 func cmdAmend(args []string) int {
@@ -1024,9 +1213,17 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
+	if d := versionSkew(m); d != nil {
+		return outputCheckReport(dir, m, diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Gates:       []diag.GateResult{{Name: "L0-version", Status: diag.StatusFail, Summary: d.Message}},
+			Diagnostics: []diag.Diagnostic{*d},
+		}, *asJSON)
+	}
+
 	st, err := contract.LoadState(dir)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
@@ -1035,39 +1232,39 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
-	if len(st.Amendments) >= m.MaxAmendments {
-		return outputReport(diag.Report{
+	if st.BudgetedAmendments() >= m.MaxAmendments {
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Diagnostics: []diag.Diagnostic{{
 				Gate:     "L0-circuit-breaker",
 				Tool:     "tartarus",
 				RuleID:   "T-L0-CIRCUIT-BREAKER",
 				Severity: "error",
-				Message:  fmt.Sprintf("Amendment budget exhausted (%d/%d). Escalate to planner/human.", len(st.Amendments), m.MaxAmendments),
+				Message:  fmt.Sprintf("Amendment budget exhausted (%d/%d). Escalate to planner/human.", st.BudgetedAmendments(), m.MaxAmendments),
 			}},
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
-	if depDiag != nil {
-		return outputReport(diag.Report{
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    len(st.Amendments),
+			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
 			}},
-			Diagnostics: []diag.Diagnostic{*depDiag},
+			Diagnostics: depDiags,
 		}, *asJSON)
 	}
 
@@ -1079,13 +1276,13 @@ func cmdAmend(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
-		return imagePullFailure(diag.PhaseContract, m.Name, err, *asJSON)
+		return outputCheckReport(dir, m, imagePullReport(diag.PhaseContract, m.Name, err), *asJSON)
 	}
 
 	runnerArgs := append([]string{"amend"}, depFlags...)
 	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
-		return outputReport(diag.Report{
+		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -1102,7 +1299,7 @@ func cmdAmend(args []string) int {
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: lerr.Error(),
 			})
-			return outputReport(rep, *asJSON)
+			return outputCheckReport(dir, m, rep, *asJSON)
 		}
 		if werr := contract.WriteLock(dir, lf); werr != nil {
 			rep.Status = diag.StatusFail
@@ -1110,7 +1307,7 @@ func cmdAmend(args []string) int {
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: werr.Error(),
 			})
-			return outputReport(rep, *asJSON)
+			return outputCheckReport(dir, m, rep, *asJSON)
 		}
 		st.Amendments = append(st.Amendments, contract.Amendment{
 			Timestamp:  time.Now().UTC().Format(time.RFC3339),
@@ -1125,9 +1322,9 @@ func cmdAmend(args []string) int {
 
 	rep.Attempt = st.Attempts
 	rep.MaxRetries = m.MaxRetries
-	rep.Amendments = len(st.Amendments)
+	rep.Amendments = st.BudgetedAmendments()
 	rep.MaxAmendments = m.MaxAmendments
-	return outputReport(rep, *asJSON)
+	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
 func cmdTriage(args []string) int {
@@ -1496,11 +1693,30 @@ func cmdExplain(args []string) int {
 	asJSON := fs.Bool("json", false, "Emit JSON output")
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
 	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
+	tiers := fs.Bool("tiers", false, "Print the tier x gate matrix: every gate as a row, every compliance name as a column")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if *tiers {
+		// CP 3.2: the tier x gate matrix, one table for the whole runbook.
+		matrix := gates.BuildTierMatrixReport()
+		if *asJSON {
+			b, err := json.MarshalIndent(matrix, "", "  ")
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+				return 1
+			}
+			fmt.Println(string(b))
+			return 0
+		}
+		if err := matrix.WriteText(os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		return 0
 	}
 	if *misraMode {
 		return explainMisra(pos, *listAll, *asJSON, *misraTexts)
@@ -1677,6 +1893,8 @@ func runCLI(args []string) int {
 		return cmdAudit(args[1:])
 	case "review":
 		return cmdReview(args[1:])
+	case "upgrade":
+		return cmdUpgrade(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -1770,7 +1988,8 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	fix.AttachStampFixes(&rep, dir, version.Number, m.Env, m.Memory)
+	fix.AttachStampFixes(&rep, dir, fix.StampFor(strings.TrimPrefix(Version, "v"), m.SchemaVersion, m.Env, m.Memory,
+		m.EffectiveCompliance(), m.ComplianceReason))
 	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
 	diff, err := plan.Diff(dir)
 	if err != nil {
@@ -1785,6 +2004,7 @@ func cmdFix(args []string) int {
 		res.Diagnostics = []diag.Diagnostic{}
 	}
 	diag.FingerprintAll(res.Diagnostics)
+	diag.FillFaultClasses(res.Diagnostics)
 	for _, e := range plan.Edits {
 		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
 	}

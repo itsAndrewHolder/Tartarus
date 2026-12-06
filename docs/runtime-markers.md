@@ -8,7 +8,7 @@ Marker lines are the contract between guest runtimes and host gates. A runtime p
 "TARTARUS_ASSERT_FAIL: " file ":" line ": " expr LF
 ```
 
-- Printed by `t_assert_fail` in `include/tartarus_runtime.c` (hosted: native L4 lanes, musl, LLP64, `L3-sparc-user`; stderr), `arch/dos/tartarus_dos_runtime.c` (COM1) and `arch/leon3/leon3_runtime.c` (APBUART0); exported copies in `internal/export/export.go` and `internal/export/runtime_assets.go`.
+- Printed by the one `t_assert_fail` in `include/tartarus_rt_assert.c` (CP 3.5), linked by every lane: it formats the line by hand and writes it through `t_rt_write`, then stops on `t_rt_trap`. Those two primitives are isolated assembly per lane: `arch/linux/t_rt_asm.x86_64.S` (native L4 lanes, musl; `write` to stderr, then `ud2`), `arch/linux/t_rt_asm.sparc.S` (`L3-sparc-user`; `write` via `ta 0x10`, then `unimp`), `arch/dos/t_rt_asm.asm` (COM1, then QEMU exit code `0x13`) and `arch/leon3/t_rt_asm.sparc.S` (APBUART0, then `_leon3_halt`). COM1 and APBUART0 send LF as CR LF. Hosted lanes now end on SIGILL instead of SIGABRT; gates classify by the marker, not the signal. Exported copies in `internal/export/export.go` and `internal/export/runtime_assets.go` keep the old printer until CP 13.20.
 - Parsed by `gates.ParseAssertMarker` (`internal/gates/markers.go`), the one shared parser.
 - Rule IDs: `T-L2-DOS-ASSERT` (`L2-dos`), `T-L3-SPARC-ASSERT` (`L3-sparc-leon3`). The hosted lanes keep their own rule (`T-L3-SPARC-RUNTIME`, the L4 gate rules) and gain the location.
 - Diagnostic: `file`/`line` from the marker (slice-relative), message `assertion failed: <expr>`.
@@ -74,6 +74,6 @@ The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; 
 
 ## Forward compatibility
 
-- CP 3.5 replaces the C printer with a trap-based assert in isolated `.S`; the printed format above does not change.
+- CP 3.5 replaced the per-runtime C printers with the shared trap-based assert above; the printed format did not change (`TestRtAssertGoldenBytes` checks the bytes through a fake `t_rt_write`).
 - CP 5.7/5.8 add `TARTARUS_ASSERT site=<hex>` with hidden site IDs, decoded on the host through the per-build `assert_sites.json`; the diagnostic's `file`, `line` and message stay as described here.
-- `TestRuntimesKeepMarker` (`internal/gates/markers_test.go`) fails if any runtime or exported copy drops the `TARTARUS_ASSERT_FAIL: ` prefix, or the LEON3/DOS runtimes drop `T_LEON3_TRAP:` / `T_DOS_CANARY_CORRUPT` / `T_DOS_FAULT:`.
+- `TestRuntimesKeepMarker` (`internal/gates/markers_test.go`) fails if the shared printer or an exported copy drops the `TARTARUS_ASSERT_FAIL: ` prefix, if a guest runtime defines its own `t_assert_fail` again, or the LEON3/DOS runtimes drop `T_LEON3_TRAP:` / `T_DOS_CANARY_CORRUPT` / `T_DOS_FAULT:`.

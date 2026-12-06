@@ -20,6 +20,9 @@ type RuleDoc struct {
 	FingerprintInputs []string `json:"fingerprint_inputs"`
 	FixKind           string   `json:"fix_kind"`
 	NoMechanicalFix   string   `json:"no_mechanical_fix,omitempty"`
+	// FaultClass (CP 3.6, D18) is the rule's default fault class, from the
+	// closed set in faultclass.go; gate sites override it from the run result.
+	FaultClass string `json:"fault_class"`
 }
 
 // Fix kinds (RuleDoc.FixKind). "machine" needs a working producer and a test
@@ -68,7 +71,8 @@ func CheckAgentNative(doc RuleDoc) error {
 var ruleRegistry = map[string]RuleDoc{
 	// --- Layer 0: Contract, Manifest, Deps, Lock, Circuit Breaker ---
 	"T-L0-MANIFEST": {
-		ID: "T-L0-MANIFEST", Layer: "L0",
+		ID:         "T-L0-MANIFEST",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "tartarus.json manifest is missing or fails schema/path validation.",
 		Rationale:         "Every Tartarus slice declares its environment, concurrency, memory policy, header, sources, and tests upfront.",
 		Hint:              "Fix tartarus.json fields and relative file paths (run 'tartarus init' for a valid template).",
@@ -77,7 +81,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "manifest fields encode project intent and cannot be guessed mechanically",
 	},
 	"T-L0-DEVIATION-FORBIDDEN": {
-		ID: "T-L0-DEVIATION-FORBIDDEN", Layer: "L0",
+		ID:         "T-L0-DEVIATION-FORBIDDEN",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "A Tier 0 slice records a deviation or permit (a deviations/ directory or a deviation/permit key in tartarus.json).",
 		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): there is no way to record a deviation; findings are fixed or stay visible.",
 		Hint:              "Remove the deviations/ directory or the deviation/permit key and fix the findings it covered.",
@@ -86,7 +91,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the findings a deviation covered need real code fixes",
 	},
 	"T-L0-STATE": {
-		ID: "T-L0-STATE", Layer: "L0",
+		ID:         "T-L0-STATE",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           ".tartarus-state.json is unreadable or corrupt.",
 		Rationale:         "Retry counts, amendment history, and monotonic ratchet floors are tracked deterministically in .tartarus-state.json.",
 		Hint:              "Inspect .tartarus-state.json for valid JSON or remove it if uninitialized.",
@@ -95,7 +101,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "state-file corruption must be assessed by an operator before any deletion",
 	},
 	"T-L0-DEPS": {
-		ID: "T-L0-DEPS", Layer: "L0",
+		ID:         "T-L0-DEPS",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "One or more declared slice dependencies in tartarus.json 'deps' could not be resolved.",
 		Rationale:         "Composed slices must reference valid non-quarantine Tartarus slice directories with unique C identifier names.",
 		Hint:              "Ensure every entry in 'deps' is a relative path to a valid Tartarus slice directory.",
@@ -104,7 +111,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding the correct relative dependency paths is a project structure decision",
 	},
 	"T-L0-DEP-CYCLE": {
-		ID: "T-L0-DEP-CYCLE", Layer: "L0",
+		ID:         "T-L0-DEP-CYCLE",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Circular dependency detected in tartarus.json 'deps'.",
 		Rationale:         "Tartarus dependency graphs must be strict DAGs so topological linking and lock hashing terminate.",
 		Hint:              "Break the dependency cycle so dependencies form a directed acyclic graph.",
@@ -112,8 +120,29 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "breaking a dependency cycle requires architectural restructuring chosen by the designer",
 	},
+	"T-L0-VERSION-SKEW": {
+		ID:         "T-L0-VERSION-SKEW",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "The slice's tartarus_version (major.minor) differs from this Tartarus CLI.",
+		Rationale:         "D15: a contract is judged only by the release it targets. An older slice is migrated mechanically and honestly by `tartarus upgrade` (manifest, stamps and lock re-pin, locked files changed only by the stamp line, no amendment spent); a newer slice needs a newer CLI. Checked on the host before anything reaches the sandbox.",
+		Hint:              "Run 'tartarus upgrade <dir> --to <version>' (dry run first, then --apply), or install the release a newer slice targets.",
+		Example:           "slice ringbuf targets Tartarus 0.2.0, older than this CLI (0.4.0)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the upgrade is mechanical but must be run deliberately, dry run first",
+	},
+	"T-L0-TIER-CONTAGION": {
+		ID:         "T-L0-TIER-CONTAGION",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A slice depends on a slice of a less portable tier, or a non-quarantine slice depends on quarantine code.",
+		Rationale:         "D2 lock 4: portability cannot leak in through a dependency. Ladder (lower is more portable): portable 0 < c89_lp64 1 < c99/c11/c17/c23_strict 2 < gnu99/gnu11/gnu17_linux, gnu11_kernel 3 < cxx17/20/23_strict 4 < gnu++17/20/23_linux 5; every edge must point to an equal or lower rung, so a C slice never depends on C++. Q10: only foreign_quarantine shells (and, from M4, adopted-mode slices) may depend on quarantine code. There is no override.",
+		Hint:              "Raise the dependent's compliance tier honestly (with a compliance_reason), or move the needed code behind a portable interface in a slice of the dependent's tier or lower.",
+		Example:           "slice \"app\" (portable) depends on slice \"fast\" (c99_strict): a dependency may not be less portable than its dependent (rank 2 > 0)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "raising a tier or restructuring the dependency graph is a design decision",
+	},
 	"T-L0-DEP-UNLOCKED": {
-		ID: "T-L0-DEP-UNLOCKED", Layer: "L0",
+		ID:         "T-L0-DEP-UNLOCKED",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "A declared dependency slice does not have a .tartarus-lock.json contract lock.",
 		Rationale:         "Parent slices pin exact dependency lock_digests to prevent silent contract drift across composed modules.",
 		Hint:              "Run 'tartarus check <dep_dir> --phase contract' on each dependency before locking or verifying the parent.",
@@ -122,7 +151,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the dependency must be locked first, an ordered human workflow step",
 	},
 	"T-L0-DEP-DRIFT": {
-		ID: "T-L0-DEP-DRIFT", Layer: "L0",
+		ID:         "T-L0-DEP-DRIFT",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "A dependency's .tartarus-lock.json changed or no longer matches the parent's pinned dep_locks.",
 		Rationale:         "Changes to a dependency's contract require explicit parent re-locking or amendment.",
 		Hint:              "Verify the dependency slice and run 'tartarus amend <parent_dir> --reason \"...\"' to re-pin dep_locks.",
@@ -131,7 +161,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "re-pinning dependency locks demands a human reason and correct verification ordering",
 	},
 	"T-L0-LOCK": {
-		ID: "T-L0-LOCK", Layer: "L0",
+		ID:         "T-L0-LOCK",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Failed to compute or write .tartarus-lock.json.",
 		Rationale:         "Layer 0 freezes SHA-256 digests of manifest, header, tests, formal harnesses, and dep locks.",
 		Hint:              "Ensure all files listed in tartarus.json exist and the slice directory is writable.",
@@ -140,7 +171,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "lock computation depends on files that only the author can create correctly",
 	},
 	"T-L0-CONTRACT-DRIFT": {
-		ID: "T-L0-CONTRACT-DRIFT", Layer: "L0",
+		ID:         "T-L0-CONTRACT-DRIFT",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Locked contract files (tartarus.json, header, tests, or formal harnesses) were modified after locking.",
 		Rationale:         "Prevents agents from weakening tests or specs during implementation retries.",
 		Hint:              "Restore the locked contract files or run 'tartarus amend <dir> --reason \"...\"' if a contract change is genuinely needed.",
@@ -149,7 +181,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding whether drift is intended needs a human contract amendment decision",
 	},
 	"T-L0-REVIEW-DRIFT": {
-		ID: "T-L0-REVIEW-DRIFT", Layer: "L0",
+		ID:         "T-L0-REVIEW-DRIFT",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "The locked review attestation (.tartarus-review.json) changed after the contract lock.",
 		Rationale:         "Non-mechanical directives are met by recorded review evidence; the lock pins the attestation bytes so evidence cannot be rewritten to match new code after the fact.",
 		Hint:              "Restore the locked .tartarus-review.json, or re-review the slice and run 'tartarus amend <dir> --reason \"...\"' if the attestation genuinely changed.",
@@ -158,7 +191,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "only the reviewer who signed the attestation can say whether the new evidence is truthful",
 	},
 	"T-REVIEW-STALE": {
-		ID: "T-REVIEW-STALE", Layer: "L0",
+		ID:         "T-REVIEW-STALE",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "A review attestation's covers hashes no longer match the slice's manifest, header, or sources.",
 		Rationale:         "Review evidence is bound to the exact code it was written against; stale covers mean the directive is unproven for the current sources.",
 		Hint:              "Re-run 'tartarus review <dir> --directive <id> --evidence \"...\"' after reading the changed code.",
@@ -167,7 +201,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "restating the evidence requires re-reviewing the changed code, which a tool cannot do",
 	},
 	"T-L0-CORE-LOCK-VERIFY": {
-		ID: "T-L0-CORE-LOCK-VERIFY", Layer: "L0",
+		ID:         "T-L0-CORE-LOCK-VERIFY",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Native C89 tartarus-core lock-verify detected structural or digest corruption in .tartarus-lock.json.",
 		Rationale:         "Dogfooded C89 t_lock independently cross-checks .tartarus-lock.json schema and SHA-256 lock_digest.",
 		Hint:              "Re-lock the contract with 'tartarus check --phase contract' or 'tartarus amend'.",
@@ -176,7 +211,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "re-locking corrupted digests requires operator authorisation and a stated reason",
 	},
 	"T-L0-CIRCUIT-BREAKER": {
-		ID: "T-L0-CIRCUIT-BREAKER", Layer: "L0",
+		ID:         "T-L0-CIRCUIT-BREAKER",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Retry or amendment budget exhausted (abort_and_escalate).",
 		Rationale:         "Stops infinite blind retry loops and forces architectural review.",
 		Hint:              "Stop retrying unchanged code: the message lists the findings that repeated since an earlier attempt. Fix their root cause, or escalate to a human/planner.",
@@ -185,7 +221,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "repeated findings signal a design problem needing escalation to a human planner",
 	},
 	"T-L0-SANDBOX": {
-		ID: "T-L0-SANDBOX", Layer: "L0",
+		ID:         "T-L0-SANDBOX",
+		FaultClass: FaultInfrastructure, Layer: "L0",
 		Summary:           "Docker sandbox invocation failed before verification could complete.",
 		Rationale:         "All verification gates execute inside an isolated, resource-capped Docker container.",
 		Hint:              "Ensure dockerd is running, then run 'tartarus doctor'. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -194,7 +231,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "dockerd availability and image pulling are host operations outside the repository",
 	},
 	"T-L0-RATCHET-FORBIDDEN": {
-		ID: "T-L0-RATCHET-FORBIDDEN", Layer: "L0",
+		ID:         "T-L0-RATCHET-FORBIDDEN",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           ".tartarus-ratchet.json is forbidden on greenfield slices.",
 		Rationale:         "Shrink-only L1 ratchets exist solely for incremental brownfield adoption; greenfield code must be 100% clean.",
 		Hint:              "Delete .tartarus-ratchet.json and resolve all Layer 1 diagnostics.",
@@ -203,7 +241,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "clearing all Layer 1 debt requires real code improvements chosen by a developer",
 	},
 	"T-L0-HEADER-C89": {
-		ID: "T-L0-HEADER-C89", Layer: "L0",
+		ID:         "T-L0-HEADER-C89",
+		FaultClass: FaultCompile, Layer: "L0",
 		Summary:           "Slice header failed strict ISO C89 (-std=c89 -pedantic-errors) compilation.",
 		Rationale:         "Every Tartarus slice header must be valid strict C89.",
 		Hint:              "Remove C99/C++ syntax (// comments, <stdint.h>, inline, trailing commas) from the .h file.",
@@ -212,7 +251,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "rewriting C99 constructs into C89 equivalents changes authoring style and intent",
 	},
 	"T-L0-HEADER-POLYGLOT": {
-		ID: "T-L0-HEADER-POLYGLOT", Layer: "L0",
+		ID:         "T-L0-HEADER-POLYGLOT",
+		FaultClass: FaultCompile, Layer: "L0",
 		Summary:           "Slice header failed C++17 extern \"C\" polyglot compilation.",
 		Rationale:         "Headers must be directly consumable by both strict C89 and C++17 callers.",
 		Hint:              "Wrap declarations in #ifdef __cplusplus extern \"C\" { #endif and avoid C++ keywords (class, new, template).",
@@ -221,7 +261,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "extern C wrapping placement depends on understanding the header's role",
 	},
 	"T-L0-COMPILE": {
-		ID: "T-L0-COMPILE", Layer: "L0",
+		ID:         "T-L0-COMPILE",
+		FaultClass: FaultCompile, Layer: "L0",
 		Summary:           "Contract phase failed to compile slice sources + tests.",
 		Rationale:         "Tests and stubs must compile cleanly against the locked header before red-phase verification.",
 		Hint:              "Fix syntax or signature mismatches between header, stub .c, and test .c.",
@@ -230,7 +271,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "reconciling header, stub and test signatures is an authoring decision",
 	},
 	"T-L0-RED-PHASE-FAIL": {
-		ID: "T-L0-RED-PHASE-FAIL", Layer: "L0",
+		ID:         "T-L0-RED-PHASE-FAIL",
+		FaultClass: FaultTestFailure, Layer: "L0",
 		Summary:           "Tests exited 0 against the unimplemented stub (vacuous tests).",
 		Rationale:         "Greenfield TDD requires proving tests actually fail before implementation.",
 		Hint:              "Add real T_ASSERT checks in tests/*.c that fail against the stub return values.",
@@ -239,7 +281,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "writing assertions that fail against the stub is a human authoring task",
 	},
 	"T-L0-RED-PHASE-TIMEOUT": {
-		ID: "T-L0-RED-PHASE-TIMEOUT", Layer: "L0",
+		ID:         "T-L0-RED-PHASE-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L0",
 		Summary:           "Stub test binary timed out during Layer 0 red-phase.",
 		Rationale:         "Stubs must return deterministic error codes immediately.",
 		Hint:              "Remove any infinite loops from the stub or test harness.",
@@ -248,7 +291,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "removing non-terminating stub loops needs understanding of the intended algorithm",
 	},
 	"T-L0-ORACLE-COMPILE": {
-		ID: "T-L0-ORACLE-COMPILE", Layer: "L0",
+		ID:         "T-L0-ORACLE-COMPILE",
+		FaultClass: FaultCompile, Layer: "L0",
 		Summary:           "Brownfield legacy_oracle sources failed to compile.",
 		Rationale:         "Brownfield characterization locks baseline behavior from the original legacy code.",
 		Hint:              "Check legacy_oracle.dialect, sources, include_dirs, and cflags in tartarus.json.",
@@ -257,7 +301,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "legacy oracle dialect, sources and cflags are owner-supplied build knowledge",
 	},
 	"T-L0-ORACLE-FAIL": {
-		ID: "T-L0-ORACLE-FAIL", Layer: "L0",
+		ID:         "T-L0-ORACLE-FAIL",
+		FaultClass: FaultTestFailure, Layer: "L0",
 		Summary:           "Brownfield legacy_oracle test run failed or timed out.",
 		Rationale:         "Characterization tests must pass against the legacy oracle before locking T_DIFF traces.",
 		Hint:              "Fix characterization tests so they pass on the legacy oracle.",
@@ -266,7 +311,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "characterisation tests must be authored to match the legacy oracle behaviour",
 	},
 	"T-L0-BASELINE-TEST-FAIL": {
-		ID: "T-L0-BASELINE-TEST-FAIL", Layer: "L0",
+		ID:         "T-L0-BASELINE-TEST-FAIL",
+		FaultClass: FaultTestFailure, Layer: "L0",
 		Summary:           "Brownfield baseline tests failed during contract locking.",
 		Rationale:         "In-place brownfield hardening requires a passing baseline before locking.",
 		Hint:              "Ensure existing tests pass before running 'tartarus check --phase contract'.",
@@ -275,7 +321,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "pre-existing test failures require domain judgement before any contract locking",
 	},
 	"T-L0-AMEND-READ": {
-		ID: "T-L0-AMEND-READ", Layer: "L0",
+		ID:         "T-L0-AMEND-READ",
+		FaultClass: FaultInfrastructure, Layer: "L0",
 		Summary:           "Could not read an amended test file during 'tartarus amend'.",
 		Rationale:         "All test files listed in tartarus.json must be readable.",
 		Hint:              "Verify all paths in tartarus.json 'tests' exist.",
@@ -284,7 +331,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "missing amended test files must be supplied by the contract owner",
 	},
 	"T-L0-AMEND-VACUOUS": {
-		ID: "T-L0-AMEND-VACUOUS", Layer: "L0",
+		ID:         "T-L0-AMEND-VACUOUS",
+		FaultClass: FaultContract, Layer: "L0",
 		Summary:           "Amended test file lacks T_ASSERT or non-zero failure return paths.",
 		Rationale:         "Zero-clobber amend checks that tests remain non-vacuous without wiping existing .c code.",
 		Hint:              "Include real T_ASSERT(...) checks or non-zero failure return paths in the test file.",
@@ -293,7 +341,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "only a human can author meaningful assertions describing expected behaviour",
 	},
 	"T-L0-AMEND-TIMEOUT": {
-		ID: "T-L0-AMEND-TIMEOUT", Layer: "L0",
+		ID:         "T-L0-AMEND-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L0",
 		Summary:           "Amended test binary timed out during 'tartarus amend'.",
 		Rationale:         "Tests must terminate within TestRunTimeout.",
 		Hint:              "Ensure bounded execution in all test cases.",
@@ -302,7 +351,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "making test cases terminate needs author knowledge of the intended workload",
 	},
 	"T-L0-INTERNAL": {
-		ID: "T-L0-INTERNAL", Layer: "L0",
+		ID:         "T-L0-INTERNAL",
+		FaultClass: FaultInfrastructure, Layer: "L0",
 		Summary:           "Internal sandbox setup error during Layer 0 execution.",
 		Rationale:         "Temp directory creation inside the container failed.",
 		Hint:              "Check container /tmp permissions and disk space.",
@@ -313,7 +363,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Layer 1: Static C89 / AST / PP / Hygiene / Quarantine / Compilers ---
 	"T-FIX-LOCKED": {
-		ID: "T-FIX-LOCKED", Layer: "Fix",
+		ID:         "T-FIX-LOCKED",
+		FaultClass: FaultContract, Layer: "Fix",
 		Summary:           "tartarus fix refused a mechanical fix because its file is locked by the L0 contract.",
 		Rationale:         "The manifest, header, tests and formal harnesses are frozen by tartarus.lock; fix never edits them (D14), so it cannot silently change the contract an agent is held to.",
 		Hint:              "Apply the change by hand through an explicit contract amendment (tartarus amend), or fix the finding in an unlocked source file.",
@@ -322,15 +373,37 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "amending an L0 contract needs a justified human decision recorded via amend",
 	},
 	"T-L1-PROVENANCE-STAMP": {
-		ID: "T-L1-PROVENANCE-STAMP", Layer: "L1",
+		ID:         "T-L1-PROVENANCE-STAMP",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp.",
 		Rationale:         "Embeds Tartarus version, schema, env, and memory contract directly in every source file.",
-		Hint:              "Add line 1: /* @tartarus-file version=" + version.Number + " schema=1 env=<env> mem=<mem> */",
+		Hint:              "Add line 1: /* @tartarus-file version=" + version.Number + " schema=1 env=<env> mem=<mem> */ (schema_version 2 manifests: schema=2 ... compliance=<portable|non_portable profile=<tier> reason=<why>>; a schema=1 stamp there means run tartarus upgrade).",
 		Example:           "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */",
 		FingerprintInputs: fpStd, FixKind: FixKindMachine,
 	},
+	"T-STAMP-UNJUSTIFIED": {
+		ID:         "T-STAMP-UNJUSTIFIED",
+		FaultClass: FaultContract, Layer: "L1",
+		Summary:           "A file is stamped non_portable, but nothing in it needs the stamped profile.",
+		Rationale:         "D2 lock 3: a non-portable stamp must be earned, so code that is really portable C89 cannot be parked in a lax tier. Minimum evidence (t_cscan): c89_lp64 an #include of tartarus_u64opt.h or a use of t_u64n; c99/c11/c17_strict class MODERN_C with no GNU, OS or C++ evidence (a GNU extension fails a strict dialect instead of justifying it); c23_strict nullptr or constexpr in the code, confirmed by the scanner's C23 bit, class MODERN_C and no GNU, OS or C++ evidence (typeof, bool/true/false, #embed and [[attributes]] are not detected yet and fail closed); gnu*_linux and gnu11_kernel GNU extensions, modern C or OS headers, no C++.",
+		Hint:              "Restamp the file compliance=portable and move it to a portable slice, or use the construct the profile exists for; the message names the scanner class found and the minimum evidence.",
+		Example:           "np.c is stamped non_portable profile=c99_strict, but class CORE: nothing here needs c99_strict.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether to restamp the file portable or to keep the tier is a contract decision",
+	},
+	"T-STAMP-TIER-MISMATCH": {
+		ID:         "T-STAMP-TIER-MISMATCH",
+		FaultClass: FaultContract, Layer: "L1",
+		Summary:           "A file's schema=2 provenance stamp disagrees with the manifest's compliance tier.",
+		Rationale:         "Stamp v2 is the first of the four non-portability locks (D2): every file declares its compliance, so a non-portable file cannot hide in a portable slice, and a non-portable stamp must name the tier and say why.",
+		Hint:              "Make line 1 match tartarus.json: compliance=portable for a portable slice, or compliance=non_portable profile=<compliance> reason=<why> otherwise ('tartarus fix --apply' writes it for a missing stamp).",
+		Example:           "/* @tartarus-file version=" + version.Number + " schema=2 env=hosted mem=no_alloc compliance=non_portable profile=gnu11_linux reason=uses epoll for the event loop */",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether the file or the manifest declares the wrong tier, and the reason text, are author decisions",
+	},
 	"T-L1-LINE-LEN": {
-		ID: "T-L1-LINE-LEN", Layer: "L1",
+		ID:         "T-L1-LINE-LEN",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Source line exceeds the 100-column limit.",
 		Rationale:         "Keeps C89 code readable for humans and diff tools without horizontal scrolling.",
 		Hint:              "Wrap long declarations, expressions, or string literals to <= 100 columns.",
@@ -339,7 +412,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "wrapping long expressions requires choosing formatting that preserves readability",
 	},
 	"T-L1-STACK-FRAME": {
-		ID: "T-L1-STACK-FRAME", Layer: "L1",
+		ID:         "T-L1-STACK-FRAME",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function local stack variables exceed 2048 bytes in freestanding mode.",
 		Rationale:         "Prevents silent stack overflow on 16-bit DOS (8 KB stack) and embedded targets.",
 		Hint:              "Move large local buffers to caller-owned arguments or static storage (in tests).",
@@ -348,7 +422,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing which locals become caller-owned arguments is a design decision",
 	},
 	"T-L1-SAFETY-COMMENT": {
-		ID: "T-L1-SAFETY-COMMENT", Layer: "L1",
+		ID:         "T-L1-SAFETY-COMMENT",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Explicit pointer cast or pointer arithmetic lacks a nearby /* SAFETY: ... */ comment.",
 		Rationale:         "Forces explicit human-auditable justification for alignment, bounds, and aliasing invariants.",
 		Hint:              "Prefer buf[idx] indexing, or add /* SAFETY: ... */ on the same line or within 2 lines above.",
@@ -357,7 +432,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the safety justification text must be reasoned and written by the author",
 	},
 	"T-L1-PUBLIC-DOC": {
-		ID: "T-L1-PUBLIC-DOC", Layer: "L1",
+		ID:         "T-L1-PUBLIC-DOC",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Exported header function or typedef struct/enum lacks a /* ... */ contract comment immediately above it.",
 		Rationale:         "Public C89 headers must be self-documenting for humans and naive agents (zero tribal knowledge).",
 		Hint:              "Add a C89 /* ... */ comment directly above the declaration describing behavior and return values.",
@@ -366,7 +442,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "only the human can supply the missing contract comment text",
 	},
 	"T-L1-API-PREFIX": {
-		ID: "T-L1-API-PREFIX", Layer: "L1",
+		ID:         "T-L1-API-PREFIX",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Greenfield exported function or enum constant lacks the <slice_name>_ / <SLICE_NAME>_ prefix.",
 		Rationale:         "Prevents symbol collisions when multiple Tartarus libraries are linked into one application.",
 		Hint:              "Prefix exported functions with '<slice_name>_' and enum constants with '<SLICE_NAME>_'.",
@@ -375,7 +452,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "renaming exported symbols breaks callers; the author must approve the rename",
 	},
 	"T-L1-API-TESTED": {
-		ID: "T-L1-API-TESTED", Layer: "L1",
+		ID:         "T-L1-API-TESTED",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "An exported header function is never called or referenced in slice tests.",
 		Rationale:         "Every public API entry point must be exercised by tests (no untested dead exports).",
 		Hint:              "Add at least one test case calling this exported function in tests/*.c.",
@@ -384,7 +462,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "someone must design a meaningful test exercising the exported function",
 	},
 	"T-L1-HEADER-POLYGLOT": {
-		ID: "T-L1-HEADER-POLYGLOT", Layer: "L1",
+		ID:         "T-L1-HEADER-POLYGLOT",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Header is missing #ifndef/#define/#endif guards, extern \"C\", or uses #pragma once.",
 		Rationale:         "Portable C89 headers must work in both ISO C89 and C++17 without compiler extensions.",
 		Hint:              "Use #ifndef NAME_H / #define NAME_H / #ifdef __cplusplus extern \"C\" { #endif / #endif.",
@@ -393,7 +472,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "guard naming and extern C placement depend on header ownership conventions",
 	},
 	"T-L1-NO-FN-MACRO": {
-		ID: "T-L1-NO-FN-MACRO", Layer: "L1",
+		ID:         "T-L1-NO-FN-MACRO",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Forbidden function-like macro, #undef, #, or ## token-pasting detected.",
 		Rationale:         "Only T_ASSERT and T_STATIC_ASSERT are permitted; eliminates preprocessor metaprogramming hazards.",
 		Hint:              "Replace function-like macros with typed static/public C89 functions.",
@@ -402,7 +482,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "converting macros to functions changes evaluation semantics the author must confirm",
 	},
 	"T-L1-NO-BITFIELD-PACK": {
-		ID: "T-L1-NO-BITFIELD-PACK", Layer: "L1",
+		ID:         "T-L1-NO-BITFIELD-PACK",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "#pragma pack, __attribute__((packed)), or signed bit-field detected.",
 		Rationale:         "Packed structs cause unaligned word traps on SPARC LEON3 and implementation-defined layouts.",
 		Hint:              "Order struct fields naturally and serialize/deserialize wire bytes explicitly.",
@@ -411,7 +492,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "replacing packed layouts with explicit serialisation changes the wire format design",
 	},
 	"T-L1-NO-SIGNAL": {
-		ID: "T-L1-NO-SIGNAL", Layer: "L1",
+		ID:         "T-L1-NO-SIGNAL",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "<signal.h>, signal(), or raise() used in a non-quarantine slice.",
 		Rationale:         "Asynchronous signal handlers introduce UB and nondeterminism.",
 		Hint:              "Return explicit error status codes synchronously instead of using signals.",
@@ -420,7 +502,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "propagating error codes instead of signals changes the error-handling contract",
 	},
 	"T-L1-BANNED-LIBC": {
-		ID: "T-L1-BANNED-LIBC", Layer: "L1",
+		ID:         "T-L1-BANNED-LIBC",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Unsafe or nondeterministic libc function (strcpy, sprintf, atoi, rand, system, etc.) called.",
 		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution.",
 		Hint:              "Use bounded C89 alternatives with explicit length checks (e.g., strtol with errno/endptr).",
@@ -429,7 +512,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "selecting a bounded replacement changes semantics and needs developer judgement",
 	},
 	"T-L1-NO-MALLOC": {
-		ID: "T-L1-NO-MALLOC", Layer: "L1",
+		ID:         "T-L1-NO-MALLOC",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used.",
 		Rationale:         "no_alloc slices use caller-owned buffers; explicit_allocator slices inject an explicit allocator.",
 		Hint:              "Pass caller-owned bounded buffers and capacity parameters.",
@@ -438,7 +522,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "introducing caller-owned buffers alters every related API signature by design",
 	},
 	"T-L1-NO-MEMCMP-STRUCT": {
-		ID: "T-L1-NO-MEMCMP-STRUCT", Layer: "L1",
+		ID:         "T-L1-NO-MEMCMP-STRUCT",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "memcmp() called on a struct/union pointer.",
 		Rationale:         "Struct padding bytes are uninitialized and cause false mismatches.",
 		Hint:              "Compare struct fields explicitly field-by-field.",
@@ -447,7 +532,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "field-by-field comparison needs knowledge of padding and field semantics",
 	},
 	"T-L1-CTYPE-CAST": {
-		ID: "T-L1-CTYPE-CAST", Layer: "L1",
+		ID:         "T-L1-CTYPE-CAST",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Signed or raw 'char' passed to <ctype.h> function without (unsigned char) cast.",
 		Rationale:         "Negative char values trigger undefined behavior in <ctype.h>.",
 		Hint:              "Cast argument to (unsigned char) before calling isdigit/isalpha/isspace/etc.",
@@ -456,7 +542,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding whether char is signed here depends on the buffer's data contract",
 	},
 	"T-L1-FLOAT-EQ": {
-		ID: "T-L1-FLOAT-EQ", Layer: "L1",
+		ID:         "T-L1-FLOAT-EQ",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Direct == or != comparison on floating-point values.",
 		Rationale:         "Floating-point rounding makes exact bit equality fragile across architectures.",
 		Hint:              "Compare fabs(a - b) <= eps against an explicit tolerance.",
@@ -465,7 +552,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the right epsilon tolerance is a numeric analysis judgement by the author",
 	},
 	"T-L1-NO-TENTATIVE-DEF": {
-		ID: "T-L1-NO-TENTATIVE-DEF", Layer: "L1",
+		ID:         "T-L1-NO-TENTATIVE-DEF",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Tentative definition in .h or explicit extern declaration inside .c file.",
 		Rationale:         "Keeps linkage clean: extern declarations belong in .h headers, definitions in .c files.",
 		Hint:              "Move extern declarations to the slice .h header and define objects once in .c.",
@@ -474,7 +562,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding where objects are defined affects linker and header ownership policy",
 	},
 	"T-L1-PARAMS": {
-		ID: "T-L1-PARAMS", Layer: "L1",
+		ID:         "T-L1-PARAMS",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function has more than 6 parameters.",
 		Rationale:         "Keeps interfaces simple and compatible with register-passing ABIs.",
 		Hint:              "Group related parameters into a validated struct.",
@@ -483,7 +572,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "grouping parameters into a struct changes the public API by design",
 	},
 	"T-L1-PTR-DEPTH": {
-		ID: "T-L1-PTR-DEPTH", Layer: "L1",
+		ID:         "T-L1-PTR-DEPTH",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Pointer indirection depth exceeds 2 levels (e.g., T ***).",
 		Rationale:         "Deep pointer chains obscure ownership and alias analysis.",
 		Hint:              "Limit pointer depth to <= 2 or wrap handles in structs.",
@@ -492,7 +582,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "collapsing indirection via handles restructures the data model by design",
 	},
 	"T-L1-FNPTR-CONST": {
-		ID: "T-L1-FNPTR-CONST", Layer: "L1",
+		ID:         "T-L1-FNPTR-CONST",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function pointer parameter, variable, or field is not const-qualified.",
 		Rationale:         "Prevents mutable function-pointer hijacking and simplifies control-flow auditing.",
 		Hint:              "Mark function pointers const: ret (* const cb)(...).",
@@ -501,7 +592,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "const placement interacts with API compatibility the designer must weigh",
 	},
 	"T-L1-FUNC-LEN": {
-		ID: "T-L1-FUNC-LEN", Layer: "L1",
+		ID:         "T-L1-FUNC-LEN",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function exceeds 120 logical lines.",
 		Rationale:         "Small single-purpose functions are easier to audit, test, and verify formally.",
 		Hint:              "Extract cohesive static helpers.",
@@ -510,7 +602,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing cohesive helper boundaries is a refactoring judgement, not a mechanical rewrite",
 	},
 	"T-L1-ASSERT-DENSITY": {
-		ID: "T-L1-ASSERT-DENSITY", Layer: "L1",
+		ID:         "T-L1-ASSERT-DENSITY",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function > 10 logical lines lacks a T_ASSERT(...) invariant check.",
 		Rationale:         "NASA JPL Rule 5: non-trivial functions must assert preconditions or postconditions.",
 		Hint:              "Add a real defensive T_ASSERT(...) precondition or loop postcondition.",
@@ -519,7 +612,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing a genuine invariant to assert requires understanding the algorithm",
 	},
 	"T-L1-COMPLEXITY": {
-		ID: "T-L1-COMPLEXITY", Layer: "L1",
+		ID:         "T-L1-COMPLEXITY",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Function cyclomatic complexity exceeds 20.",
 		Rationale:         "High branching density multiplies test/CBMC paths exponentially.",
 		Hint:              "Extract helpers or use a flat switch dispatch table.",
@@ -528,7 +622,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "extracting helpers or a dispatch table is a structural refactoring decision",
 	},
 	"T-L1-SUPPRESSION": {
-		ID: "T-L1-SUPPRESSION", Layer: "L1",
+		ID:         "T-L1-SUPPRESSION",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice.",
 		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): silencing a finding is itself a failure; only the GRP may Disapply a guideline.",
 		Hint:              "Delete the marker and fix the code it hid, or leave the finding visible.",
@@ -537,7 +632,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deleting the marker is mechanical, but the finding it hid needs a real code fix",
 	},
 	"T-L1-GOTO-POLICY": {
-		ID: "T-L1-GOTO-POLICY", Layer: "L1",
+		ID:         "T-L1-GOTO-POLICY",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Backward or non-cleanup goto detected.",
 		Rationale:         "Only early-return guards and forward-only 'goto cleanup;' resource teardown are allowed.",
 		Hint:              "Use bounded loops for iteration, and name forward teardown labels 'cleanup*'.",
@@ -546,7 +642,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "restructuring control flow away from goto needs understanding of cleanup semantics",
 	},
 	"T-L1-BOUNDED-LOOP": {
-		ID: "T-L1-BOUNDED-LOOP", Layer: "L1",
+		ID:         "T-L1-BOUNDED-LOOP",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Unbounded, constant-true, or non-progressing loop detected.",
 		Rationale:         "NASA JPL Rule 2: every loop must have an explicit statically bounded termination condition.",
 		Hint:              "Use an explicit counter/capacity upper bound modified on every iteration.",
@@ -554,8 +651,37 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "establishing the correct loop bound depends on domain knowledge of the data",
 	},
+	"T-L1-ASM-INLINE": {
+		ID:         "T-L1-ASM-INLINE",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Inline assembly (asm, __asm__, __asm or #pragma aux) in a Tier 0 C file or header.",
+		Rationale:         "MISRA Dir 4.3: assembly must be encapsulated and isolated. Tier 0 allows assembly only in a separate <name>.<arch>.S file behind a C prototype (Q39, CP 3.4).",
+		Hint:              "Move the instructions into <name>.<arch>.S with an @tartarus-asm annotation, declare the symbol in the slice header, and call it from C.",
+		Example:           "Bad:  __asm__(\"addl %1, %0\" : \"+r\"(a) : \"r\"(b));\nGood: a = t_asm_add32(a, b);  /* defined in asm_add.x86_64.S */",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "moving inline assembly into an isolated file needs a hand-written calling convention per arch",
+	},
+	"T-L1-ASM-UNDOCUMENTED": {
+		ID:         "T-L1-ASM-UNDOCUMENTED",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "An isolated assembly file has no valid @tartarus-asm annotation in its first comment block.",
+		Rationale:         "MISRA Dir 4.2: all use of assembly language should be documented. The annotation records the arch, the reason assembly is needed and the exported symbols, so review (CP 2.17) has something to attest.",
+		Hint:              "Start the file with a comment containing @tartarus-asm arch=<arch> reason=<why C cannot do this> symbols=<a,b>; arch must match the file name.",
+		Example:           "/* @tartarus-asm arch=x86_64 reason=carry-flag access symbols=t_asm_add32 */",
+		FingerprintInputs: fpStd, FixKind: FixKindSuggested,
+	},
+	"T-L1-ASM-UNDECLARED": {
+		ID:         "T-L1-ASM-UNDECLARED",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "A global symbol in an isolated assembly file is not declared in the slice header, or the @tartarus-asm symbols list does not match the file.",
+		Rationale:         "MISRA Dir 4.3: assembly is isolated behind C prototypes. Every exported symbol must have a header declaration so callers and the C-only gates see a typed interface.",
+		Hint:              "Declare each .globl/PUBLIC symbol in the slice header and list exactly those symbols in the @tartarus-asm annotation.",
+		Example:           "asm_add.x86_64.S: .globl t_asm_add32\nasm.h: unsigned long t_asm_add32(unsigned long a, unsigned long b);",
+		FingerprintInputs: fpStd, FixKind: FixKindSuggested,
+	},
 	"T-L1-NO-RECURSION": {
-		ID: "T-L1-NO-RECURSION", Layer: "L1",
+		ID:         "T-L1-NO-RECURSION",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Direct or mutual recursion detected.",
 		Rationale:         "NASA JPL Rule 1: recursion risks unbounded stack growth on 16-bit DOS and embedded targets.",
 		Hint:              "Rewrite using an explicit bounded loop and fixed-size stack array if needed.",
@@ -564,7 +690,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "rewriting recursion iteratively requires an explicit stack design chosen by hand",
 	},
 	"T-L1-PURE-GLOBALS": {
-		ID: "T-L1-PURE-GLOBALS", Layer: "L1",
+		ID:         "T-L1-PURE-GLOBALS",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Mutable global or static local variable used in 'pure' concurrency mode.",
 		Rationale:         "Pure slices must be reentrant and thread-safe without hidden mutable state.",
 		Hint:              "Move state into a caller-owned context struct or mark read-only tables 'const'.",
@@ -573,7 +700,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "moving state into a context struct is an API-level architectural change",
 	},
 	"T-L1-CONCURRENT-LOCK": {
-		ID: "T-L1-CONCURRENT-LOCK", Layer: "L1",
+		ID:         "T-L1-CONCURRENT-LOCK",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Shared state accessed without holding t_mutex_lock(), imbalanced unlock, or lock-order cycle.",
 		Rationale:         "Enforces deterministic deadlock-free locking in 'concurrent' slices.",
 		Hint:              "Acquire t_mutex_lock() before shared access, unlock on all paths, and keep global lock order consistent.",
@@ -582,7 +710,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "lock placement and ordering require reasoning about the whole concurrency design",
 	},
 	"T-L1-QUARANTINE-UNJUSTIFIED": {
-		ID: "T-L1-QUARANTINE-UNJUSTIFIED", Layer: "L1",
+		ID:         "T-L1-QUARANTINE-UNJUSTIFIED",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "foreign_quarantine slice has no statically detected non-C89, OS, GNU, or C++ dependency.",
 		Rationale:         "Prevents using foreign_quarantine as an escape hatch for pure portable C89 code.",
 		Hint:              "Change triage to 'tartarus_core' or 'extract_core' and verify across all 19 gates.",
@@ -591,7 +720,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "re-triaging a slice changes the verification strategy the author must decide",
 	},
 	"T-L1-QUARANTINE-LOC": {
-		ID: "T-L1-QUARANTINE-LOC", Layer: "L1",
+		ID:         "T-L1-QUARANTINE-LOC",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "foreign_quarantine thin shell exceeds logical LOC cap.",
 		Rationale:         "Quarantine adapters must stay minimal thin shims around unverified foreign boundaries.",
 		Hint:              "Extract pure logic into a Tartarus C89 core slice and keep only minimal adapter glue here.",
@@ -600,7 +730,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing what adapter glue stays behind is an architectural judgement",
 	},
 	"T-L1-QUARANTINE-FUNC-LEN": {
-		ID: "T-L1-QUARANTINE-FUNC-LEN", Layer: "L1",
+		ID:         "T-L1-QUARANTINE-FUNC-LEN",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "foreign_quarantine function exceeds thin-shell line limit.",
 		Rationale:         "Keeps foreign adapters small and auditable.",
 		Hint:              "Move computational logic into a verified C89 slice.",
@@ -609,7 +740,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "splitting the thin shell requires knowing which logic belongs in the core",
 	},
 	"T-L1-QUARANTINE-COMPLEXITY": {
-		ID: "T-L1-QUARANTINE-COMPLEXITY", Layer: "L1",
+		ID:         "T-L1-QUARANTINE-COMPLEXITY",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "foreign_quarantine function exceeds thin-shell cyclomatic complexity cap.",
 		Rationale:         "Complex branching belongs in the verified C89 core, not in quarantine glue.",
 		Hint:              "Move branching logic into a Tartarus C89 core slice.",
@@ -618,7 +750,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding which branching logic to extract into a core slice is a design call",
 	},
 	"T-C23-FORWARD": {
-		ID: "T-C23-FORWARD", Layer: "L1",
+		ID:         "T-C23-FORWARD",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Tier 0 source does not compile as C23.",
 		Rationale:         "Tier 0 must stay forward-compatible: C23 made bool, true, false, nullptr, static_assert, typeof, constexpr, alignas, alignof and thread_local keywords and removed old-style definitions.",
 		Hint:              "Rename the identifier (use t_bool, T_TRUE, T_FALSE) or replace the removed construct with its C89-and-C23 form.",
@@ -627,7 +760,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "renaming an identifier that crosses a header boundary changes the slice's API",
 	},
 	"T-GCC": {
-		ID: "T-GCC", Layer: "L1",
+		ID:         "T-GCC",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "GCC strict ISO C89 diagnostic.",
 		Rationale:         "GCC -std=c89 -pedantic-errors -Wall -Wextra -Werror -fanalyzer enforces strict portability.",
 		Hint:              "Fix the reported C89 syntax, conversion, or analyzer warning.",
@@ -636,7 +770,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "interpreting the GCC conversion or analyzer warning requires knowing intended semantics",
 	},
 	"T-GCC-ERROR": {
-		ID: "T-GCC-ERROR", Layer: "L1",
+		ID:         "T-GCC-ERROR",
+		FaultClass: FaultCompile, Layer: "L1",
 		Summary:           "GCC failed with an unparsed error.",
 		Rationale:         "GCC could not compile the slice under strict C89 flags.",
 		Hint:              "Inspect the GCC error message and fix syntax/include paths.",
@@ -645,7 +780,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "unparsed compiler failure demands manual diagnosis of the actual error text",
 	},
 	"T-CLANG-ERROR": {
-		ID: "T-CLANG-ERROR", Layer: "L1",
+		ID:         "T-CLANG-ERROR",
+		FaultClass: FaultCompile, Layer: "L1",
 		Summary:           "Clang strict ISO C89 diagnostic.",
 		Rationale:         "Clang -std=c89 -pedantic-errors -Wall -Wextra -Werror catches mixed decls, conversion, and fallthrough.",
 		Hint:              "Fix the reported Clang C89 warning or error.",
@@ -654,7 +790,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "resolving the reported C89 diagnostic needs judgement about intended semantics",
 	},
 	"T-CLANG-TIDY": {
-		ID: "T-CLANG-TIDY", Layer: "L1",
+		ID:         "T-CLANG-TIDY",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Clang-Tidy bugprone/cert/readability diagnostic.",
 		Rationale:         "Enforces CERT C and bugprone safety checks.",
 		Hint:              "Fix the reported Clang-Tidy finding at the cited file and line.",
@@ -663,7 +800,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing the idiomatic rewrite for a bugprone finding is a design call",
 	},
 	"T-CPPCHECK-TMP": {
-		ID: "T-CPPCHECK-TMP", Layer: "L1",
+		ID:         "T-CPPCHECK-TMP",
+		FaultClass: FaultInfrastructure, Layer: "L1",
 		Summary:           "Failed to create temporary build dir for Cppcheck.",
 		Rationale:         "Cppcheck MISRA addon requires a writable build directory.",
 		Hint:              "Verify container /tmp is writable.",
@@ -672,7 +810,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "container temp-directory provisioning failure; nothing inside the source tree to change",
 	},
 	"T-CPPCHECK-PARSE": {
-		ID: "T-CPPCHECK-PARSE", Layer: "L1",
+		ID:         "T-CPPCHECK-PARSE",
+		FaultClass: FaultInfrastructure, Layer: "L1",
 		Summary:           "Failed to parse Cppcheck XML v2 output.",
 		Rationale:         "Cppcheck must emit valid XML v2 diagnostics.",
 		Hint:              "Check Cppcheck stderr output or run 'tartarus doctor'.",
@@ -681,7 +820,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "toolchain or invocation problem in the Cppcheck run; no source line to edit",
 	},
 	"T-CPPCHECK-ERROR": {
-		ID: "T-CPPCHECK-ERROR", Layer: "L1",
+		ID:         "T-CPPCHECK-ERROR",
+		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Cppcheck static analysis finding.",
 		Rationale:         "Cppcheck checks dataflow, null dereferences, variable scope, and portability.",
 		Hint:              "Address the reported Cppcheck warning cleanly in the source.",
@@ -697,6 +837,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  t_u32 tmp; if (ok) { tmp = 1U; }\nGood: if (ok) { t_u32 tmp = 1U; }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "narrowing scope safely depends on which branch genuinely first uses the variable",
+		FaultClass:      FaultStatic,
 	},
 	"T-CPPCHECK-nullPointerRedundantCheck": {
 		ID: "T-CPPCHECK-nullPointerRedundantCheck", Layer: "L1",
@@ -706,6 +847,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  x = *p; if (p != NULL) ...\nGood: if (p == NULL) { return ERR; } x = *p;",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "relocating the NULL check safely requires reasoning about the actual dereference site",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-10.3": {
 		ID: "T-MISRA-10.3", Layer: "L1",
@@ -715,6 +857,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  t_u32 x = 0UL;\nGood: t_u32 x = (t_u32)0U;",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "choosing the correct explicit cast type requires knowledge of the target's intent",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-10.4": {
 		ID: "T-MISRA-10.4", Layer: "L1",
@@ -724,6 +867,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  if (u32_val < 0)\nGood: if (u32_val == (t_u32)0U)",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "harmonising essential types requires deciding the intended arithmetic semantics",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-10.8": {
 		ID: "T-MISRA-10.8", Layer: "L1",
@@ -733,6 +877,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  (t_i32)(a + b)\nGood: t_u32 sum = a + b; (void)sum;",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "introducing a typed intermediate variable is a stylistic refactor chosen by the author",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-15.4": {
 		ID: "T-MISRA-15.4", Layer: "L1",
@@ -742,6 +887,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "while ((i < n) && (err == 0)) { ... }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "folding multiple loop exits into one predicate is a control-flow redesign",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-15.7": {
 		ID: "T-MISRA-15.7", Layer: "L1",
@@ -751,6 +897,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "if (a) { ... } else if (b) { ... } else { return ERR; }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "adding a terminating else branch requires knowing what should happen there",
+		FaultClass:      FaultStatic,
 	},
 	"T-MISRA-17.8": {
 		ID: "T-MISRA-17.8", Layer: "L1",
@@ -760,9 +907,11 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "t_u32 cur = offset; /* mutate cur, not offset */",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "copying a parameter into a local changes how the function is written",
+		FaultClass:      FaultStatic,
 	},
 	"T-LINT-PARSE": {
-		ID: "T-LINT-PARSE", Layer: "L1",
+		ID:         "T-LINT-PARSE",
+		FaultClass: FaultInfrastructure, Layer: "L1",
 		Summary:           "Failed to parse JSON output from tartarus-lint.",
 		Rationale:         "tartarus-lint emits structured JSON diagnostics.",
 		Hint:              "Check tartarus-lint stderr or run 'tartarus doctor'.",
@@ -771,7 +920,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "lint JSON parse failure points to tooling output outside the editable sources",
 	},
 	"T-LINT-ERROR": {
-		ID: "T-LINT-ERROR", Layer: "L1",
+		ID:         "T-LINT-ERROR",
+		FaultClass: FaultInfrastructure, Layer: "L1",
 		Summary:           "tartarus-lint exited non-zero without diagnostic output.",
 		Rationale:         "Indicates an unexpected Clang LibTooling driver or flag error.",
 		Hint:              "Inspect the stderr message and verify include paths in tartarus.json.",
@@ -782,7 +932,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Layer 2: Open Watcom 16/32-bit DOS + FreeDOS ---
 	"T-L2-SETUP": {
-		ID: "T-L2-SETUP", Layer: "L2",
+		ID:         "T-L2-SETUP",
+		FaultClass: FaultInfrastructure, Layer: "L2",
 		Summary:           "Failed to create temporary DOS build directory.",
 		Rationale:         "Layer 2 compiles and boots FreeDOS in a temp directory.",
 		Hint:              "Verify container /tmp is writable.",
@@ -791,7 +942,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "temporary DOS build directory creation fails at container level, not in source",
 	},
 	"T-L2-DOS-COMPILE": {
-		ID: "T-L2-DOS-COMPILE", Layer: "L2",
+		ID:         "T-L2-DOS-COMPILE",
+		FaultClass: FaultCompile, Layer: "L2",
 		Summary:           "Open Watcom (wcc/wcc386) failed to compile the slice for DOS.",
 		Rationale:         "Catches 16-bit int vs 32-bit long assumptions, missing UL suffixes, and C89 violations.",
 		Hint:              "Use t_u32/t_i32 and UL suffixes for constants > 65535; check Open Watcom compiler errors.",
@@ -800,7 +952,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "porting code to Open Watcom's DOS dialect is a manual hardware-width port",
 	},
 	"T-L2-DOS-LINK": {
-		ID: "T-L2-DOS-LINK", Layer: "L2",
+		ID:         "T-L2-DOS-LINK",
+		FaultClass: FaultCompile, Layer: "L2",
 		Summary:           "Open Watcom wlink failed to link DOS executable.",
 		Rationale:         "Verifies symbol resolution and segment layout for DOS.",
 		Hint:              "Ensure all referenced symbols are defined in slice sources or declared deps.",
@@ -809,7 +962,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "resolving undefined DOS link symbols requires knowing intended module boundaries",
 	},
 	"T-L2-DOS16-LINK": {
-		ID: "T-L2-DOS16-LINK", Layer: "L2",
+		ID:         "T-L2-DOS16-LINK",
+		FaultClass: FaultCompile, Layer: "L2",
 		Summary:           "A 16-bit DOS link left a symbol undefined; the lane fails instead of retrying in 32-bit mode.",
 		Rationale:         "Layer 2 falls back to 32-bit DOS only for size overflow or 64-bit integers (CP 2.10a); any other missing symbol is a real defect or a missing library.",
 		Hint:              "Define the symbol in the slice or a declared dependency; if it belongs to the C library, report it: the image may lack a 16-bit library.",
@@ -818,7 +972,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "an undefined symbol needs its intended definition or library, which only the author knows",
 	},
 	"T-L2-FLOPPY": {
-		ID: "T-L2-FLOPPY", Layer: "L2",
+		ID:         "T-L2-FLOPPY",
+		FaultClass: FaultInfrastructure, Layer: "L2",
 		Summary:           "Failed to prepare FreeDOS boot floppy image.",
 		Rationale:         "Layer 2 boots a real FreeDOS 1.4 floppy image in QEMU.",
 		Hint:              "Verify /opt/tartarus/dos/freedos-boot.img exists in the container ('tartarus doctor').",
@@ -827,7 +982,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the FreeDOS boot image is container content that sources cannot create",
 	},
 	"T-L2-IMAGE": {
-		ID: "T-L2-IMAGE", Layer: "L2",
+		ID:         "T-L2-IMAGE",
+		FaultClass: FaultInfrastructure, Layer: "L2",
 		Summary:           "Failed to inject TEST.EXE onto the FreeDOS floppy image via mtools.",
 		Rationale:         "Copies the compiled DOS binary into the FreeDOS boot image.",
 		Hint:              "Ensure mcopy is installed and executable size fits on the 1.44 MB floppy.",
@@ -836,7 +992,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "mtools installation and floppy size limits are environment constraints, not code",
 	},
 	"T-L2-DOS-TIMEOUT": {
-		ID: "T-L2-DOS-TIMEOUT", Layer: "L2",
+		ID:         "T-L2-DOS-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L2",
 		Summary:           "FreeDOS QEMU execution timed out.",
 		Rationale:         "Usually caused by an infinite loop or 16-bit DOS stack overflow.",
 		Hint:              "Reduce local stack frame sizes (<= 2048 B) and verify loop bounds.",
@@ -845,7 +1002,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "shrinking stack frames and fixing loop bounds needs algorithmic understanding",
 	},
 	"T-L2-DOS-ASSERT": {
-		ID: "T-L2-DOS-ASSERT", Layer: "L2",
+		ID:         "T-L2-DOS-ASSERT",
+		FaultClass: FaultAssert, Layer: "L2",
 		Summary:           "T_ASSERT failed at runtime inside FreeDOS.",
 		Rationale:         "A test or precondition assertion triggered on 16/32-bit DOS.",
 		Hint:              "Check 16-bit int overflow, UL constant suffixes, and pointer/size assumptions.",
@@ -854,7 +1012,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "16-bit overflow diagnosis requires reasoning about DOS integer width on real hardware",
 	},
 	"T-L2-DOS-CANARY": {
-		ID: "T-L2-DOS-CANARY", Layer: "L2",
+		ID:         "T-L2-DOS-CANARY",
+		FaultClass: FaultSanitizer, Layer: "L2",
 		Summary:           "JPL Rule 10 memory canary corruption detected on DOS exit.",
 		Rationale:         "Indicates an out-of-bounds write corrupted the guarded scratch canary.",
 		Hint:              "Audit array indexing and buffer bounds; run ASan/UBSan to pinpoint the OOB write.",
@@ -863,7 +1022,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "locating the out-of-bounds write needs investigative debugging by a developer",
 	},
 	"T-L2-DOS-FAULT": {
-		ID: "T-L2-DOS-FAULT", Layer: "L2",
+		ID:         "T-L2-DOS-FAULT",
+		FaultClass: FaultTrap, Layer: "L2",
 		Summary:           "A CPU fault (divide error, INT 0) stopped the 16-bit DOS binary.",
 		Rationale:         "The 16-bit runtime hooks INT 0 and reports the faulting cs:ip; Tartarus maps it through the wlink map and the objects' line records to the function, file and line (D4). 32-bit DOS/32A builds have no handler and report the crash as unlocated.",
 		Hint:              "Guard the divisor at the reported line: check it is non-zero (and that the quotient fits 16 bits) before dividing.",
@@ -872,7 +1032,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the right guard for a zero divisor depends on the slice's contract (reject, clamp or report)",
 	},
 	"T-L2-DOS-CRASH": {
-		ID: "T-L2-DOS-CRASH", Layer: "L2",
+		ID:         "T-L2-DOS-CRASH",
+		FaultClass: FaultTrap, Layer: "L2",
 		Summary:           "DOS test binary crashed before emitting T_DOS_EXIT.",
 		Rationale:         "Often indicates 16-bit stack overflow or null pointer dereference in real mode.",
 		Hint:              "Check local array sizes in tests and production functions; keep stack frames <= 2048 B.",
@@ -881,7 +1042,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "diagnosing where the DOS binary crashed needs live emulator debugging",
 	},
 	"T-L2-DOS-RUNTIME": {
-		ID: "T-L2-DOS-RUNTIME", Layer: "L2",
+		ID:         "T-L2-DOS-RUNTIME",
+		FaultClass: FaultTestFailure, Layer: "L2",
 		Summary:           "DOS test binary exited with a non-zero exit code.",
 		Rationale:         "A test case returned failure under 16/32-bit DOS.",
 		Hint:              "Inspect the failing test case for 16-bit integer width or signedness differences.",
@@ -892,7 +1054,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Layer 3: 32-bit Big-Endian SPARC (LEON3 + qemu-sparc32plus) ---
 	"T-L3-SETUP": {
-		ID: "T-L3-SETUP", Layer: "L3",
+		ID:         "T-L3-SETUP",
+		FaultClass: FaultInfrastructure, Layer: "L3",
 		Summary:           "Failed to create temporary SPARC build directory.",
 		Rationale:         "Layer 3 compiles and boots SPARC binaries in a temp directory.",
 		Hint:              "Verify container /tmp is writable.",
@@ -901,7 +1064,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "SPARC temp directory creation is a container filesystem failure, not code",
 	},
 	"T-L3-SPARC-ASM": {
-		ID: "T-L3-SPARC-ASM", Layer: "L3",
+		ID:         "T-L3-SPARC-ASM",
+		FaultClass: FaultCompile, Layer: "L3",
 		Summary:           "Failed to assemble LEON3 crt0.S startup/trap table.",
 		Rationale:         "Bare-metal LEON3 requires assembling crt0.S for SPARC V8.",
 		Hint:              "Run 'tartarus doctor' to verify sparc64-linux-gnu-gcc.",
@@ -910,7 +1074,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "assembling crt0.S needs the SPARC cross-toolchain present only in the image",
 	},
 	"T-L3-SPARC-COMPILE": {
-		ID: "T-L3-SPARC-COMPILE", Layer: "L3",
+		ID:         "T-L3-SPARC-COMPILE",
+		FaultClass: FaultCompile, Layer: "L3",
 		Summary:           "SPARC V8 cross-compiler failed to build the slice.",
 		Rationale:         "Enforces strict C89 and alignment safety on 32-bit big-endian SPARC.",
 		Hint:              "Fix the reported SPARC compiler error or warning.",
@@ -919,7 +1084,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "fixing SPARC compiler diagnostics requires understanding target-specific semantics",
 	},
 	"T-L3-SPARC-TIMEOUT": {
-		ID: "T-L3-SPARC-TIMEOUT", Layer: "L3",
+		ID:         "T-L3-SPARC-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L3",
 		Summary:           "SPARC QEMU execution timed out.",
 		Rationale:         "Indicates an infinite loop or hang on SPARC.",
 		Hint:              "Check loop bounds and test termination.",
@@ -928,7 +1094,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "QEMU SPARC termination needs manual investigation of loop and exit logic",
 	},
 	"T-L3-SPARC-TRAP": {
-		ID: "T-L3-SPARC-TRAP", Layer: "L3",
+		ID:         "T-L3-SPARC-TRAP",
+		FaultClass: FaultTrap, Layer: "L3",
 		Summary:           "Bare-metal LEON3 hardware trap fired (e.g., UNALIGNED_ACCESS).",
 		Rationale:         "SPARC V8 traps fatally on unaligned 16/32-bit memory accesses or illegal instructions.",
 		Hint:              "Never cast unaligned t_u8* buffers to t_u32*; assemble words byte-by-byte.",
@@ -937,7 +1104,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "replacing unaligned casts with byte assembly is a manual, intent-preserving rewrite",
 	},
 	"T-L3-SPARC-ASSERT": {
-		ID: "T-L3-SPARC-ASSERT", Layer: "L3",
+		ID:         "T-L3-SPARC-ASSERT",
+		FaultClass: FaultAssert, Layer: "L3",
 		Summary:           "T_ASSERT failed at runtime on big-endian 32-bit SPARC.",
 		Rationale:         "Catches endianness bugs or alignment assumptions on big-endian hardware.",
 		Hint:              "Audit byte-order / endianness logic; avoid host-endian casts.",
@@ -946,7 +1114,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "endianness bugs require reasoning about byte order on big-endian hardware",
 	},
 	"T-L3-SPARC-BOOT": {
-		ID: "T-L3-SPARC-BOOT", Layer: "L3",
+		ID:         "T-L3-SPARC-BOOT",
+		FaultClass: FaultTrap, Layer: "L3",
 		Summary:           "LEON3 QEMU kernel crashed before emitting T_LEON3_EXIT.",
 		Rationale:         "Indicates a fatal boot/stack/trap failure on bare-metal LEON3.",
 		Hint:              "Check stack usage and pointer validity.",
@@ -955,7 +1124,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "kernel crash before exit needs bare-metal debugging knowledge and emulator access",
 	},
 	"T-L3-SPARC-RUNTIME": {
-		ID: "T-L3-SPARC-RUNTIME", Layer: "L3",
+		ID:         "T-L3-SPARC-RUNTIME",
+		FaultClass: FaultTestFailure, Layer: "L3",
 		Summary:           "SPARC test binary exited with a non-zero exit code.",
 		Rationale:         "A test case failed on big-endian 32-bit SPARC.",
 		Hint:              "Check endianness and 32-bit word assumptions.",
@@ -966,7 +1136,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Layer 4: Linux Compilers, Sanitizers, musl, Win LLP64, Diff-Exec, Coverage ---
 	"T-L4-SETUP": {
-		ID: "T-L4-SETUP", Layer: "L4",
+		ID:         "T-L4-SETUP",
+		FaultClass: FaultInfrastructure, Layer: "L4",
 		Summary:           "Failed to create temporary Layer 4 build directory.",
 		Rationale:         "Layer 4 compiles and runs multiple Linux/Windows targets in parallel.",
 		Hint:              "Verify container /tmp is writable.",
@@ -975,7 +1146,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "Layer 4 temporary directory creation fails inside the container, not in code",
 	},
 	"T-L4-GCC-O0": {
-		ID: "T-L4-GCC-O0", Layer: "L4",
+		ID:         "T-L4-GCC-O0",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "GCC -O0 compile or test execution failed.",
 		Rationale:         "Verifies unoptimized strict C89 behavior.",
 		Hint:              "Fix the reported GCC error or failing test assertion.",
@@ -984,7 +1156,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "diagnosing the GCC build or assertion failure requires developer investigation",
 	},
 	"T-L4-GCC-O2": {
-		ID: "T-L4-GCC-O2", Layer: "L4",
+		ID:         "T-L4-GCC-O2",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "GCC -O2 -fstrict-aliasing compile or test execution failed.",
 		Rationale:         "Catches strict-aliasing UB and optimization-sensitive bugs.",
 		Hint:              "Avoid type-punning pointer casts; use byte reads or memcpy.",
@@ -993,7 +1166,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "replacing type punning with byte reads alters code by intentional restructuring",
 	},
 	"T-L4-CLANG-O0": {
-		ID: "T-L4-CLANG-O0", Layer: "L4",
+		ID:         "T-L4-CLANG-O0",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Clang -O0 compile or test execution failed.",
 		Rationale:         "Verifies unoptimized strict C89 behavior under Clang 20.",
 		Hint:              "Fix the reported Clang error or failing test assertion.",
@@ -1002,7 +1176,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "root-causing the Clang failure needs the developer's semantic understanding",
 	},
 	"T-L4-CLANG-O2": {
-		ID: "T-L4-CLANG-O2", Layer: "L4",
+		ID:         "T-L4-CLANG-O2",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Clang -O2 -fstrict-aliasing compile or test execution failed.",
 		Rationale:         "Catches strict-aliasing and optimizer UB under Clang 20.",
 		Hint:              "Eliminate UB and strict-aliasing violations.",
@@ -1011,7 +1186,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "eliminating aliasing UB requires restructuring code with intent, not blind edits",
 	},
 	"T-L4-ASAN-UBSAN": {
-		ID: "T-L4-ASAN-UBSAN", Layer: "L4",
+		ID:         "T-L4-ASAN-UBSAN",
+		FaultClass: FaultSanitizer, Layer: "L4",
 		Summary:           "AddressSanitizer, LeakSanitizer, UBSan, or unsigned-integer-overflow tripped.",
 		Rationale:         "Catches memory safety bugs, leaks, signed/unsigned overflow, and shift UB.",
 		Hint:              "For intentional mod-2^32 wraparound or bit rotation, use t_wrap_add_u32 / t_wrap_sub_u32 / t_wrap_mul_u32 / t_rotl_u32 / t_rotr_u32 from tartarus.h.",
@@ -1020,7 +1196,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "deciding whether overflow is intentional and which wrapper fits is a judgement",
 	},
 	"T-L4-MSAN": {
-		ID: "T-L4-MSAN", Layer: "L4",
+		ID:         "T-L4-MSAN",
+		FaultClass: FaultSanitizer, Layer: "L4",
 		Summary:           "MemorySanitizer detected a read of uninitialized memory.",
 		Rationale:         "Reading uninitialized stack/heap memory is undefined behavior.",
 		Hint:              "Deterministically initialize every local variable, struct, and array before reading.",
@@ -1029,7 +1206,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "determining which fields need initialisation requires understanding the data flow",
 	},
 	"T-L4-TYSAN": {
-		ID: "T-L4-TYSAN", Layer: "L4",
+		ID:         "T-L4-TYSAN",
+		FaultClass: FaultSanitizer, Layer: "L4",
 		Summary:           "TypeSanitizer detected a strict-aliasing violation.",
 		Rationale:         "Accessing an object through an incompatible lvalue type is UB in C89.",
 		Hint:              "Use unsigned char / t_u8 byte accesses or memcpy instead of punning pointers.",
@@ -1037,8 +1215,39 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "choosing byte-wise access instead of punning changes the accessor design",
 	},
+	"T-L4-NEGPROBE-PASSED": {
+		ID:         "T-L4-NEGPROBE-PASSED",
+		FaultClass: FaultContract, Layer: "L4",
+		Summary:           "A negative probe passed: the gate it names is blind to the fault the probe injects.",
+		Rationale:         "A negative probe (CP 3.7) proves a gate really catches a bug class for this slice; if the deliberately faulty probe runs clean, every pass of that gate proves nothing for that class.",
+		Hint:              "Find out why the gate missed the probe (wrong flags, a sanitizer that is off, an optimised-away fault) and fix the gate or lane; editing the locked probe needs 'tartarus amend'.",
+		Example:           "negative_probes: [{\"id\": \"stack-oob\", \"file\": \"probe_oob.c\", \"gate\": \"L4-asan-ubsan\", \"expect_fault_class\": \"sanitizer\"}] must fail with a sanitizer report.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "restoring a blind gate means repairing the lane or toolchain, which no edit to the slice can do",
+	},
+	"T-L4-NEGPROBE-SKIPPED": {
+		ID:         "T-L4-NEGPROBE-SKIPPED",
+		FaultClass: FaultContract, Layer: "L4",
+		Summary:           "A negative probe names a gate that does not run for this slice, so it cannot prove anything.",
+		Rationale:         "A probe that silently skips would leave the gate unproven while verify passes; a probe must target a gate that runs at the slice's tier and on its lanes.",
+		Hint:              "Move the probe to an L4 gate the tier matrix keeps for this compliance tier (see 'tartarus explain --tiers'), or add the x86_64 assembly variant the native lanes need; editing the locked probe needs 'tartarus amend'.",
+		Example:           "A c17_strict slice whose probe names L4-gcc-O2 (skipped for non-C89 tiers) should name L4-asan-ubsan instead.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "choosing which gate should prove the bug class is a contract decision",
+	},
+	"T-L4-NEGPROBE-WRONG-CLASS": {
+		ID:         "T-L4-NEGPROBE-WRONG-CLASS",
+		FaultClass: FaultContract, Layer: "L4",
+		Summary:           "A negative probe failed with a different fault_class than it expects.",
+		Rationale:         "A probe that fails for another reason (a compile error, a plain non-zero exit, a timeout) does not show that the gate catches the intended bug class.",
+		Hint:              "Read the gate output in the message: fix the probe so it reaches the fault (it must compile with the slice sources), or amend the contract if the expected class was wrong.",
+		Example:           "A probe expecting sanitizer that exits 1 before the out-of-bounds write reports fault_class test_failure.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether the probe or its expected class is wrong is a judgement about the contract",
+	},
 	"T-L4-MUSL": {
-		ID: "T-L4-MUSL", Layer: "L4",
+		ID:         "T-L4-MUSL",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "musl-gcc strict C89 compile or test execution failed.",
 		Rationale:         "Verifies zero glibc-specific assumptions.",
 		Hint:              "Remove any glibc-only headers or extensions and fix test failures.",
@@ -1047,7 +1256,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "removing glibc-only extensions requires portability decisions across C libraries",
 	},
 	"T-L4-TSAN": {
-		ID: "T-L4-TSAN", Layer: "L4",
+		ID:         "T-L4-TSAN",
+		FaultClass: FaultSanitizer, Layer: "L4",
 		Summary:           "ThreadSanitizer detected a data race or lock order violation.",
 		Rationale:         "Concurrent slices must be 100% free of data races.",
 		Hint:              "Protect all shared state accesses with t_mutex_lock / t_mutex_unlock.",
@@ -1056,7 +1266,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "adding mutex protection requires designing the locking strategy deliberately",
 	},
 	"T-L4-WIN-LLP64": {
-		ID: "T-L4-WIN-LLP64", Layer: "L4",
+		ID:         "T-L4-WIN-LLP64",
+		FaultClass: FaultCompile, Layer: "L4",
 		Summary:           "Windows LLP64 (mingw-w64 / clang-msvc / clang-cl UCRT) check failed.",
 		Rationale:         "On Windows x64, sizeof(long)==4 while sizeof(void*)==8; catches LLP64 truncation and MSVC issues.",
 		Hint:              "Never cast pointers to long, and fix any MSVC/mingw-w64 conversion warnings.",
@@ -1065,7 +1276,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "LLP64 fixes depend on Windows type-width reasoning across the codebase",
 	},
 	"T-L4-TIMEOUT": {
-		ID: "T-L4-TIMEOUT", Layer: "L4",
+		ID:         "T-L4-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L4",
 		Summary:           "Layer 4 test binary timed out after TestRunTimeout.",
 		Rationale:         "Tests must complete quickly and deterministically.",
 		Hint:              "Reduce test iteration count or fix non-terminating loops.",
@@ -1074,7 +1286,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "reducing iteration counts or fixing livelock needs algorithmic judgement",
 	},
 	"T-L4-DIFF-DIVERGENCE": {
-		ID: "T-L4-DIFF-DIVERGENCE", Layer: "L4",
+		ID:         "T-L4-DIFF-DIVERGENCE",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Cross-architecture Differential Execution trace or exit code diverged.",
 		Rationale:         "Verified C89 slices must produce identical T_DIFF outputs across Linux, DOS, SPARC, and legacy oracles.",
 		Hint:              "Eliminate host-endian, 16-bit vs 32-bit int width, or uninitialized-byte differences.",
@@ -1083,7 +1296,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "reconciling cross-architecture divergence needs reasoning about integer widths",
 	},
 	"T-L4-COVERAGE-COMPILE": {
-		ID: "T-L4-COVERAGE-COMPILE", Layer: "L4",
+		ID:         "T-L4-COVERAGE-COMPILE",
+		FaultClass: FaultCompile, Layer: "L4",
 		Summary:           "Failed to compile slice with clang-20 coverage instrumentation.",
 		Rationale:         "L4-coverage compiles with -fprofile-instr-generate -fcoverage-mapping.",
 		Hint:              "Fix the reported Clang compile error.",
@@ -1092,7 +1306,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the coverage Clang compile error must be diagnosed and fixed by hand",
 	},
 	"T-L4-COVERAGE-RUN": {
-		ID: "T-L4-COVERAGE-RUN", Layer: "L4",
+		ID:         "T-L4-COVERAGE-RUN",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Coverage-instrumented test binary exited non-zero.",
 		Rationale:         "All unit tests must pass to record valid coverage profiles.",
 		Hint:              "Fix failing test assertions.",
@@ -1101,7 +1316,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "failing assertions must be diagnosed and corrected with real behavioural intent",
 	},
 	"T-L4-COVERAGE-PROFDATA": {
-		ID: "T-L4-COVERAGE-PROFDATA", Layer: "L4",
+		ID:         "T-L4-COVERAGE-PROFDATA",
+		FaultClass: FaultInfrastructure, Layer: "L4",
 		Summary:           "llvm-profdata-20 failed to merge .profraw coverage profile.",
 		Rationale:         "Corrupt or missing profraw data prevents coverage measurement.",
 		Hint:              "Ensure tests return cleanly from main() without calling _exit().",
@@ -1110,7 +1326,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "removing _exit calls to flush profiles needs understanding of test control flow",
 	},
 	"T-L4-COVERAGE-EXPORT": {
-		ID: "T-L4-COVERAGE-EXPORT", Layer: "L4",
+		ID:         "T-L4-COVERAGE-EXPORT",
+		FaultClass: FaultInfrastructure, Layer: "L4",
 		Summary:           "llvm-cov-20 failed to export coverage summary.",
 		Rationale:         "Requires valid merged profdata and debug info.",
 		Hint:              "Run 'tartarus doctor' to verify llvm-cov-20.",
@@ -1119,7 +1336,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "llvm-cov export failure is a container toolchain availability problem",
 	},
 	"T-L4-COVERAGE-PARSE": {
-		ID: "T-L4-COVERAGE-PARSE", Layer: "L4",
+		ID:         "T-L4-COVERAGE-PARSE",
+		FaultClass: FaultInfrastructure, Layer: "L4",
 		Summary:           "Failed to parse JSON output from llvm-cov-20.",
 		Rationale:         "L4-coverage expects llvm-cov export JSON format.",
 		Hint:              "Verify llvm-cov-20 version in the container via 'tartarus doctor'.",
@@ -1128,7 +1346,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "llvm-cov output version mismatch is an image tooling issue, not source",
 	},
 	"T-L4-COVERAGE-EMPTY": {
-		ID: "T-L4-COVERAGE-EMPTY", Layer: "L4",
+		ID:         "T-L4-COVERAGE-EMPTY",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "llvm-cov reported zero functions or executable lines for slice production sources.",
 		Rationale:         "Every slice must have real compiled production functions exercised by tests.",
 		Hint:              "Ensure tartarus.json 'sources' lists real .c files called by tests.",
@@ -1137,7 +1356,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "choosing which real sources the tests should call is a project decision",
 	},
 	"T-L4-COVERAGE-FN": {
-		ID: "T-L4-COVERAGE-FN", Layer: "L4",
+		ID:         "T-L4-COVERAGE-FN",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Production function coverage is below the required 100.0%.",
 		Rationale:         "Untested functions (including internal static helpers) harbor silent bugs.",
 		Hint:              "Add test cases in tests/*.c exercising every uncovered function listed in the diagnostic.",
@@ -1146,7 +1366,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "writing tests that reach every function requires designing meaningful cases",
 	},
 	"T-L4-COVERAGE-LINE": {
-		ID: "T-L4-COVERAGE-LINE", Layer: "L4",
+		ID:         "T-L4-COVERAGE-LINE",
+		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Production line coverage is below the required 85.0%.",
 		Rationale:         "High line coverage ensures error paths, edge cases, and branches are tested.",
 		Hint:              "Add tests covering invalid arguments, boundary sizes, and error returns until >= 85.0%.",
@@ -1157,7 +1378,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Layer 5: CBMC Formal Verification ---
 	"T-L5-SETUP": {
-		ID: "T-L5-SETUP", Layer: "L5",
+		ID:         "T-L5-SETUP",
+		FaultClass: FaultInfrastructure, Layer: "L5",
 		Summary:           "Failed to create temporary directory for CBMC.",
 		Rationale:         "CBMC runs inside a temp directory.",
 		Hint:              "Verify container /tmp is writable.",
@@ -1166,7 +1388,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "CBMC temp directory creation is a container prerequisite failure, not source",
 	},
 	"T-L5-CBMC": {
-		ID: "T-L5-CBMC", Layer: "L5",
+		ID:         "T-L5-CBMC",
+		FaultClass: FaultProofFailure, Layer: "L5",
 		Summary:           "CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample.",
 		Rationale:         "Proves absence of UB, OOB, null deref, and invariant violations across all symbolic inputs.",
 		Hint:              "Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed.",
@@ -1175,7 +1398,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "interpreting a CBMC counterexample and tightening the property is a formal-design task",
 	},
 	"T-L5-CBMC-TIMEOUT": {
-		ID: "T-L5-CBMC-TIMEOUT", Layer: "L5",
+		ID:         "T-L5-CBMC-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L5",
 		Summary:           "CBMC symbolic execution timed out after FormalTimeout (30s).",
 		Rationale:         "Symbolic loop-driving lengths or 3-level nested loops cause Symex/SAT explosion.",
 		Hint:              "Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices.",
@@ -1186,7 +1410,8 @@ var ruleRegistry = map[string]RuleDoc{
 
 	// --- Doctor / Cleanup / Ratchet / Export ---
 	"T-DOCTOR-SANDBOX": {
-		ID: "T-DOCTOR-SANDBOX", Layer: "Doctor",
+		ID:         "T-DOCTOR-SANDBOX",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Docker sandbox failed while running 'tartarus doctor'.",
 		Rationale:         "Doctor verifies all toolchains inside the tartarus:dev container.",
 		Hint:              "Ensure the Docker daemon is running. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1195,7 +1420,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "Docker daemon startup is a host-level operation the harness cannot perform",
 	},
 	"T-DOCTOR-TOOL": {
-		ID: "T-DOCTOR-TOOL", Layer: "Doctor",
+		ID:         "T-DOCTOR-TOOL",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Required toolchain binary failed its version/help check.",
 		Rationale:         "All compilers, emulators, and analyzers must be present in tartarus:dev.",
 		Hint:              "Re-run the command. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1204,7 +1430,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "installing or repairing a toolchain binary needs an image rebuild by a human",
 	},
 	"T-DOCTOR-TMP": {
-		ID: "T-DOCTOR-TMP", Layer: "Doctor",
+		ID:         "T-DOCTOR-TMP",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Failed to create temporary probe directory in doctor.",
 		Rationale:         "Doctor runs live probes in /tmp.",
 		Hint:              "Verify container /tmp permissions.",
@@ -1213,7 +1440,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "container /tmp permissions require host or daemon intervention, not code edits",
 	},
 	"T-DOCTOR-MISRA": {
-		ID: "T-DOCTOR-MISRA", Layer: "Doctor",
+		ID:         "T-DOCTOR-MISRA",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Cppcheck MISRA addon probe failed.",
 		Rationale:         "Layer 1 relies on Cppcheck --addon=misra.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1222,7 +1450,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "Cppcheck MISRA addon availability is fixed by the image, not by sources",
 	},
 	"T-DOCTOR-SANITIZER-COMPILE": {
-		ID: "T-DOCTOR-SANITIZER-COMPILE", Layer: "Doctor",
+		ID:         "T-DOCTOR-SANITIZER-COMPILE",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Live sanitizer probe failed to compile.",
 		Rationale:         "Clang 20 sanitizer runtimes must be installed.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1231,7 +1460,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "sanitizer runtime headers come from the image; slice sources cannot supply them",
 	},
 	"T-DOCTOR-SANITIZER-RUNTIME": {
-		ID: "T-DOCTOR-SANITIZER-RUNTIME", Layer: "Doctor",
+		ID:         "T-DOCTOR-SANITIZER-RUNTIME",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Live sanitizer probe did not catch the injected fault.",
 		Rationale:         "Confirms ASan/LSan/MSan/TySan/TSan actively catch bugs on this host kernel.",
 		Hint:              "Check Docker security flags (--cap-add=SYS_PTRACE) and kernel ASLR/ptrace settings.",
@@ -1240,7 +1470,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "kernel ptrace and ASLR settings are host configuration only a human changes",
 	},
 	"T-DOCTOR-DOS-BUILD": {
-		ID: "T-DOCTOR-DOS-BUILD", Layer: "Doctor",
+		ID:         "T-DOCTOR-DOS-BUILD",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Open Watcom 16-bit DOS doctor probe failed to compile/link.",
 		Rationale:         "Validates Open Watcom installation in /opt/watcom.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1249,7 +1480,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "Open Watcom toolchain exists only in the image; source edits cannot install it",
 	},
 	"T-DOCTOR-DOS-IMG": {
-		ID: "T-DOCTOR-DOS-IMG", Layer: "Doctor",
+		ID:         "T-DOCTOR-DOS-IMG",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "FreeDOS boot image missing in container.",
 		Rationale:         "Layer 2 boots /opt/tartarus/dos/freedos-boot.img.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1258,7 +1490,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "missing FreeDOS boot image is an image-baking concern, not a source edit",
 	},
 	"T-DOCTOR-DOS-RUN": {
-		ID: "T-DOCTOR-DOS-RUN", Layer: "Doctor",
+		ID:         "T-DOCTOR-DOS-RUN",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "FreeDOS QEMU probe failed to emit expected T_DIFF/exit.",
 		Rationale:         "Validates headless FreeDOS COM1 serial output.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1267,7 +1500,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "QEMU emulation behaviour in the container is outside the project tree",
 	},
 	"T-DOCTOR-LEON3-ASM": {
-		ID: "T-DOCTOR-LEON3-ASM", Layer: "Doctor",
+		ID:         "T-DOCTOR-LEON3-ASM",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "LEON3 crt0.S assembly probe failed.",
 		Rationale:         "Validates SPARC V8 assembler.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1276,7 +1510,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "LEON3 startup assembly probe depends on the cross-toolchain and image, not slice code",
 	},
 	"T-DOCTOR-LEON3-BUILD": {
-		ID: "T-DOCTOR-LEON3-BUILD", Layer: "Doctor",
+		ID:         "T-DOCTOR-LEON3-BUILD",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "LEON3 unaligned-trap probe failed to compile/link.",
 		Rationale:         "Validates bare-metal SPARC toolchain and linker script.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1285,7 +1520,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "SPARC cross-compiler availability is an image property no source change affects",
 	},
 	"T-DOCTOR-LEON3-TRAP": {
-		ID: "T-DOCTOR-LEON3-TRAP", Layer: "Doctor",
+		ID:         "T-DOCTOR-LEON3-TRAP",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "LEON3 QEMU probe did not catch the injected UNALIGNED_ACCESS trap.",
 		Rationale:         "Confirms SPARC V8 hardware alignment traps are active.",
 		Hint:              "Check arch/leon3/crt0.S. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1294,7 +1530,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "whether QEMU raises the trap depends on emulator settings and hardware modelling",
 	},
 	"T-DOCTOR-SPARC32-BUILD": {
-		ID: "T-DOCTOR-SPARC32-BUILD", Layer: "Doctor",
+		ID:         "T-DOCTOR-SPARC32-BUILD",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "32-bit SPARC user-mode probe failed to compile.",
 		Rationale:         "Validates 32-bit SPARC glibc cross-compilation.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1303,7 +1540,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "32-bit SPARC cross toolchain provisioning is an image concern, not a source concern",
 	},
 	"T-DOCTOR-SPARC32-RUN": {
-		ID: "T-DOCTOR-SPARC32-RUN", Layer: "Doctor",
+		ID:         "T-DOCTOR-SPARC32-RUN",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "qemu-sparc32plus user-mode probe failed.",
 		Rationale:         "Validates 32-bit big-endian SPARC execution.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1312,7 +1550,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "qemu-sparc32plus user-mode emulation failures are environmental, not source defects",
 	},
 	"T-DOCTOR-CBMC": {
-		ID: "T-DOCTOR-CBMC", Layer: "Doctor",
+		ID:         "T-DOCTOR-CBMC",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "CBMC live probe did not detect injected symbolic T_ASSERT failure.",
 		Rationale:         "Confirms CBMC __CPROVER_assert integration works.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1321,7 +1560,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "image pull or sandbox environment issue; no repo file can repair it",
 	},
 	"T-DOCTOR-CSCAN": {
-		ID: "T-DOCTOR-CSCAN", Layer: "Doctor",
+		ID:         "T-DOCTOR-CSCAN",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "tartarus-cscan compat wrapper probe failed.",
 		Rationale:         "Confirms /usr/local/bin/tartarus-cscan classifies foreign headers.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1330,7 +1570,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "compat wrapper probe depends on image contents, not on editable slice files",
 	},
 	"T-DOCTOR-CORE": {
-		ID: "T-DOCTOR-CORE", Layer: "Doctor",
+		ID:         "T-DOCTOR-CORE",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Unified C89 tartarus-core binary probe failed.",
 		Rationale:         "Confirms cscan, sha256, diff, and lock-verify inside /usr/local/bin/tartarus-core.",
 		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
@@ -1339,7 +1580,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "container image or binary packaging problem beyond anything the sources control",
 	},
 	"T-DOCTOR-MSVC": {
-		ID: "T-DOCTOR-MSVC", Layer: "Doctor",
+		ID:         "T-DOCTOR-MSVC",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "Optional host MSVC UCRT probe failed under clang-cl.",
 		Rationale:         "Checks ~/.cache/tartarus/msvc-sdk when configured.",
 		Hint:              "Re-run 'tartarus setup-msvc --accept-ms-eula' if SDK cache is incomplete.",
@@ -1348,7 +1590,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "host SDK cache and EULA acceptance need human consent and host setup",
 	},
 	"T-IMAGE-OVER-BUDGET": {
-		ID: "T-IMAGE-OVER-BUDGET", Layer: "Doctor",
+		ID:         "T-IMAGE-OVER-BUDGET",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "The image is larger than its budget: the 4.5 GB cap (plus the Wine lane's measured allowance) or the previous release's size plus recorded additions.",
 		Rationale:         "Image size is paid on every pull and CI run. Q12 caps v0.4.0 at 4.5 GB and makes size shrink-only between releases except for measured, justified additions (Axiom 8).",
 		Hint:              "record a measured, justified addition in docker/image-budget.json or remove content",
@@ -1357,7 +1600,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "justifying measured image additions requires human review and a recorded rationale",
 	},
 	"T-IMAGE-BUDGET-FILE": {
-		ID: "T-IMAGE-BUDGET-FILE", Layer: "Doctor",
+		ID:         "T-IMAGE-BUDGET-FILE",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
 		Summary:           "The image budget file (default docker/image-budget.json) is missing or is not valid JSON.",
 		Rationale:         "The image report enforces cap_bytes, release_bytes, additions and wine_allowance_bytes from this file and never guesses a budget.",
 		Hint:              "Run from the repo root or pass --budget-file <path>, and check the file parses as JSON.",
@@ -1366,7 +1610,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the budget file path and JSON content are repository-owner policy decisions",
 	},
 	"T-IMAGE-PULL": {
-		ID: "T-IMAGE-PULL", Layer: "Docker",
+		ID:         "T-IMAGE-PULL",
+		FaultClass: FaultInfrastructure, Layer: "Docker",
 		Summary:           "The Tartarus sandbox image is missing locally and could not be pulled.",
 		Rationale:         "The CLI pulls the digest-pinned GHCR image on first use so users never build it (Q36); without it no gate can run.",
 		Hint:              "Start the Docker daemon and get online (the ghcr.io package must be public, or run 'docker login ghcr.io'); for a local build run 'TARTARUS_IMAGE=tartarus:dev make image'.",
@@ -1375,7 +1620,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "registry authentication and network reachability are host and credential concerns",
 	},
 	"T-DOCKER-CLEANUP": {
-		ID: "T-DOCKER-CLEANUP", Layer: "Docker",
+		ID:         "T-DOCKER-CLEANUP",
+		FaultClass: FaultInfrastructure, Layer: "Docker",
 		Summary:           "Failed to list or remove orphaned tartarus.ephemeral=true containers.",
 		Rationale:         "Host safety relies on cleaning up any stray sandbox containers.",
 		Hint:              "Ensure dockerd is reachable and run 'docker ps -a --filter label=tartarus.ephemeral=true'.",
@@ -1384,7 +1630,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "docker daemon and orphan-container hygiene live outside the project sources",
 	},
 	"T-RATCHET-INVALID": {
-		ID: "T-RATCHET-INVALID", Layer: "Ratchet",
+		ID:         "T-RATCHET-INVALID",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           ".tartarus-ratchet.json is malformed or unreadable.",
 		Rationale:         "Brownfield ratchet baselines must be valid JSON.",
 		Hint:              "Restore .tartarus-ratchet.json or re-initialize after fixing debt below the recorded floor.",
@@ -1393,7 +1640,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "ratchet file repair depends on recorded floor history only a human knows",
 	},
 	"T-RATCHET-INFLATE-FORBIDDEN": {
-		ID: "T-RATCHET-INFLATE-FORBIDDEN", Layer: "Ratchet",
+		ID:         "T-RATCHET-INFLATE-FORBIDDEN",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           "Ratchet baseline debt exceeds the monotonic floor in .tartarus-state.json.",
 		Rationale:         "Ratchets are shrink-only; delete-and-reinit debt inflation is blocked.",
 		Hint:              "Fix excess L1 debt below the historical floor before continuing.",
@@ -1402,7 +1650,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "reducing debt below the historical floor requires actual code remediation work",
 	},
 	"T-RATCHET-GREENFIELD-FORBIDDEN": {
-		ID: "T-RATCHET-GREENFIELD-FORBIDDEN", Layer: "Ratchet",
+		ID:         "T-RATCHET-GREENFIELD-FORBIDDEN",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           "Ratchet commands apply only to brownfield slices.",
 		Rationale:         "Greenfield slices must pass 100% of Layer 1 checks with zero debt.",
 		Hint:              "Fix all Layer 1 diagnostics directly in greenfield mode.",
@@ -1411,7 +1660,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "fixing Layer 1 diagnostics properly demands real code changes by a developer",
 	},
 	"T-RATCHET-MISSING": {
-		ID: "T-RATCHET-MISSING", Layer: "Ratchet",
+		ID:         "T-RATCHET-MISSING",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           ".tartarus-ratchet.json does not exist yet.",
 		Rationale:         "Run 'tartarus ratchet init <dir>' to record an initial brownfield L1 baseline.",
 		Hint:              "Initialize the ratchet baseline with 'tartarus ratchet init <dir>'.",
@@ -1420,7 +1670,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "initialising the ratchet baseline is an operator workflow step, not a code fix",
 	},
 	"T-RATCHET-ALREADY-EXISTS": {
-		ID: "T-RATCHET-ALREADY-EXISTS", Layer: "Ratchet",
+		ID:         "T-RATCHET-ALREADY-EXISTS",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           ".tartarus-ratchet.json already exists; re-initializing is forbidden.",
 		Rationale:         "Prevents resetting a shrunk baseline back up.",
 		Hint:              "Run 'tartarus ratchet status <dir>' or fix remaining L1 debt.",
@@ -1429,7 +1680,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "ratchet state must be inspected and cleared through an operator judgement",
 	},
 	"T-RATCHET-WRITE": {
-		ID: "T-RATCHET-WRITE", Layer: "Ratchet",
+		ID:         "T-RATCHET-WRITE",
+		FaultClass: FaultInfrastructure, Layer: "Ratchet",
 		Summary:           "Failed to write .tartarus-ratchet.json.",
 		Rationale:         "Persists the shrink-only L1 debt baseline.",
 		Hint:              "Check directory permissions.",
@@ -1438,7 +1690,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "directory permission problems are filesystem state outside the source files",
 	},
 	"T-RATCHET-UNSAFE-BASELINE": {
-		ID: "T-RATCHET-UNSAFE-BASELINE", Layer: "Ratchet",
+		ID:         "T-RATCHET-UNSAFE-BASELINE",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           "Non-ratchetable compiler, sanitizer, DOS, SPARC, diff, or CBMC failure cannot be baselined.",
 		Rationale:         "Hard safety floor: only L1-tartarus-lint, L1-cppcheck-misra, and L1-clang-tidy debt may be ratcheted.",
 		Hint:              "Fix all compiler, sanitizer, and hardware/formal failures before initializing a ratchet.",
@@ -1447,7 +1700,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "non-ratchetable failures require real fixes before any baseline is recorded",
 	},
 	"T-RATCHET-HARD-FLOOR": {
-		ID: "T-RATCHET-HARD-FLOOR", Layer: "Ratchet",
+		ID:         "T-RATCHET-HARD-FLOOR",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           "A hard-floor gate (compiler, sanitizer, DOS, SPARC, diff, coverage, or CBMC) failed.",
 		Rationale:         "Safety-critical gates are never suppressed by a brownfield ratchet.",
 		Hint:              "Fix the non-ratchetable failure immediately.",
@@ -1456,7 +1710,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "hard-floor failures need genuine defect fixes across compiler, sanitizer or hardware lanes",
 	},
 	"T-RATCHET-REGRESSION": {
-		ID: "T-RATCHET-REGRESSION", Layer: "Ratchet",
+		ID:         "T-RATCHET-REGRESSION",
+		FaultClass: FaultContract, Layer: "Ratchet",
 		Summary:           "Layer 1 debt increased above the recorded shrink-only ratchet baseline.",
 		Rationale:         "Brownfield debt may only stay flat or shrink.",
 		Hint:              "Fix the newly introduced L1 diagnostic.",
@@ -1465,7 +1720,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the newly introduced diagnostic must be understood and fixed by the author",
 	},
 	"T-EXPORT-MANIFEST": {
-		ID: "T-EXPORT-MANIFEST", Layer: "Export",
+		ID:         "T-EXPORT-MANIFEST",
+		FaultClass: FaultContract, Layer: "Export",
 		Summary:           "Cannot export slice: tartarus.json is missing or invalid.",
 		Rationale:         "Export requires a valid Tartarus slice manifest.",
 		Hint:              "Fix tartarus.json before running 'tartarus export'.",
@@ -1474,7 +1730,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "tartarus.json content reflects the author's contract intent and must be authored",
 	},
 	"T-EXPORT-LOCK": {
-		ID: "T-EXPORT-LOCK", Layer: "Export",
+		ID:         "T-EXPORT-LOCK",
+		FaultClass: FaultContract, Layer: "Export",
 		Summary:           "Cannot export slice: .tartarus-lock.json is missing or has contract drift.",
 		Rationale:         "Only contract-locked, verified slices can be exported with provenance banners.",
 		Hint:              "Run 'tartarus check <dir> --phase contract && tartarus check <dir> --phase verify' first.",
@@ -1483,7 +1740,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "the lock must be regenerated through the proper check phases by an operator",
 	},
 	"T-EXPORT-DEPS": {
-		ID: "T-EXPORT-DEPS", Layer: "Export",
+		ID:         "T-EXPORT-DEPS",
+		FaultClass: FaultContract, Layer: "Export",
 		Summary:           "Cannot export slice: one or more dependencies failed resolution or lock verification.",
 		Rationale:         "Standalone amalgamation bundles transitive deps and pins their lock digests.",
 		Hint:              "Lock and verify every dependency slice before exporting the parent.",
@@ -1491,8 +1749,19 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "dependency slices must first be locked and verified in deliberate human sequence",
 	},
+	"T-EXPORT-ASM": {
+		ID:         "T-EXPORT-ASM",
+		FaultClass: FaultContract, Layer: "Export",
+		Summary:           "The slice or a dependency carries isolated assembly (.S/.asm), which export cannot emit yet.",
+		Rationale:         "Export produces C files only; pasting assembly into them would ship code that does not compile (CP 3.4).",
+		Hint:              "Vendor the slice directory as is, or export a slice without assembly.",
+		Example:           "tartarus export ./t_asm  ->  T-EXPORT-ASM: t_asm",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "shipping assembly needs a per-arch build integration that export does not have yet",
+	},
 	"T-EXPORT-IO": {
-		ID: "T-EXPORT-IO", Layer: "Export",
+		ID:         "T-EXPORT-IO",
+		FaultClass: FaultInfrastructure, Layer: "Export",
 		Summary:           "I/O failure reading slice sources or writing exported artifacts.",
 		Rationale:         "Exporter must read all slice/dep sources and write output files cleanly.",
 		Hint:              "Verify source files exist and --out directory is writable.",
@@ -1501,7 +1770,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "source existence and output-directory writability are filesystem problems outside the tree",
 	},
 	"T-EXPORT-NO-COMPILER": {
-		ID: "T-EXPORT-NO-COMPILER", Layer: "Export",
+		ID:         "T-EXPORT-NO-COMPILER",
+		FaultClass: FaultInfrastructure, Layer: "Export",
 		Summary:           "No host C89 compiler (gcc/clang) found to standalone-verify exported files.",
 		Rationale:         "tartarus export automatically compile-checks exported files unless --no-verify is passed.",
 		Hint:              "Install gcc/clang on the host or pass '--no-verify' to skip standalone compile verification.",
@@ -1510,7 +1780,8 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "installing a host compiler is a machine provisioning step, not a code change",
 	},
 	"T-EXPORT-VERIFY": {
-		ID: "T-EXPORT-VERIFY", Layer: "Export",
+		ID:         "T-EXPORT-VERIFY",
+		FaultClass: FaultCompile, Layer: "Export",
 		Summary:           "Exported standalone files failed strict C89 (-std=c89 -pedantic-errors -Werror) or C++17 compile check.",
 		Rationale:         "Guarantees consumers can drop exported files into C89 or C++17 builds with zero warnings.",
 		Hint:              "Inspect the compiler error in the export verify log and ensure slice headers/sources are self-contained.",
@@ -1566,6 +1837,7 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FingerprintInputs: fpStd,
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "MISRA findings need a reviewed code change; the right rewrite depends on intent.",
+			FaultClass:        FaultStatic,
 		}, true
 	}
 
@@ -1592,6 +1864,7 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FingerprintInputs: fpStd,
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "Cppcheck dataflow findings need the author to decide the intended behavior.",
+			FaultClass:        FaultStatic,
 		}, true
 	}
 
@@ -1611,6 +1884,7 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 	if strings.HasPrefix(upper, "T-CLANG-") || strings.HasPrefix(upper, "T-CLANG++-") {
 		base := ruleRegistry["T-CLANG-ERROR"]
 		base.ID = id
+		base.FaultClass = FaultStatic // a strict-C89 warning flag from the L1 clang gate
 		return base, true
 	}
 
@@ -1620,6 +1894,7 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 		if base, ok := ruleRegistry[stem]; ok {
 			base.ID = upper
 			base.Summary = fmt.Sprintf("%s compilation failed.", stem)
+			base.FaultClass = FaultCompile
 			return base, true
 		}
 	}

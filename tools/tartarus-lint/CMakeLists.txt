@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(tartarus-lint LANGUAGES C CXX)
+project(tartarus-lint LANGUAGES C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,9 @@ add_library(t_cscan_c89 STATIC
     ../../core/t_cscan/t_cscan_classify.c
     ../../core/t_rtmath/t_rtmath.c
     ../../include/tartarus_runtime.c
+    # CP 3.5: the runtime's assert printer and its isolated assembly.
+    ../../include/tartarus_rt_assert.c
+    ../../arch/linux/t_rt_asm.x86_64.S
 )
 set_target_properties(t_cscan_c89 PROPERTIES
     C_STANDARD 90

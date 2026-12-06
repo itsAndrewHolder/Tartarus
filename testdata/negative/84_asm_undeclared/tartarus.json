@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "adcl",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 84_asm_undeclared",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "adcl.h",
+  "sources": [
+    "adcl.c",
+    "adcl_add.x86_64.S"
+  ],
+  "tests": [
+    "test_adcl.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

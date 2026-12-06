@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tartarus.dev/schemas/report.v2.json",
   "title": "Tartarus report (wire schema 2)",
-  "description": "Wire schema for `tartarus ... --json` (CP 1.1). `report_schema` is always 2; diagnostics carry a stable 16-hex `fingerprint`, a `occurrences` count (CP 1.2: 1 for a single finding, N for a fingerprint group), optional `related[]` and `fixes[]`, and reserve `fault_class` (CP 3.3) and `provenance` (CP 3.6) as optional so those cards add values without another schema change. `summary` (CP 1.2, D3) carries the pre-budget totals, so a report trimmed by `--max-diagnostics` still reports the full counts. `repeat_of_attempt` (CP 1.3) marks a finding whose fingerprint already appeared in an earlier failed verify attempt.",
+  "description": "Wire schema for `tartarus ... --json` (CP 1.1). `report_schema` is always 2; diagnostics carry a stable 16-hex `fingerprint`, a `occurrences` count (CP 1.2: 1 for a single finding, N for a fingerprint group), optional `related[]` and `fixes[]`, and carry `fault_class` (CP 3.6, D18: a closed enum, required for severity error) and reserve `provenance` as optional. `summary` (CP 1.2, D3) carries the pre-budget totals, so a report trimmed by `--max-diagnostics` still reports the full counts. `repeat_of_attempt` (CP 1.3) marks a finding whose fingerprint already appeared in an earlier failed verify attempt.",
   "type": "object",
   "required": ["report_schema", "status", "phase", "gates", "diagnostics"],
   "additionalProperties": false,
@@ -62,7 +62,8 @@
       "items": {
         "$ref": "#/$defs/diagnostic"
       }
-    }
+    },
+    "compliance_report": {"$ref": "#/$defs/complianceReport"}
   },
   "$defs": {
     "status": {
@@ -98,7 +99,34 @@
           "description": "CP 1.7: shell command that reruns only this failed verify gate (tartarus check <dir> --phase verify --only <gate>).",
           "type": "string",
           "minLength": 1
+        },
+        "provenance": {
+          "description": "CP 3.3 (D18): one entry per lane the gate ran on, with tool and emulator versions. Gates that ran no tool still name their lane. A gate that ran on a pinned and a user_supplied toolchain reports both entries; they are never merged.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/provenanceEntry"
+          }
+        },
+        "negative_probes": {
+          "description": "CP 3.7 (D18): on the L4-negprobe gate, one entry per negative probe: the id, the gate it targets, the class it expects, the class the run decoded, and the outcome.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/negativeProbeRun"
+          }
         }
+      }
+    },
+    "negativeProbeRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["negative_probe", "file", "gate", "expect_fault_class", "outcome"],
+      "properties": {
+        "negative_probe": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1},
+        "gate": {"type": "string", "minLength": 1},
+        "expect_fault_class": {"type": "string", "enum": ["compile", "static", "contract", "test_failure", "assert", "sanitizer", "signal_segv", "signal_bus", "signal_ill", "signal_fpe", "signal_abrt", "signal_other", "trap", "timeout", "proof_failure", "infrastructure"]},
+        "fault_class": {"type": "string", "enum": ["compile", "static", "contract", "test_failure", "assert", "sanitizer", "signal_segv", "signal_bus", "signal_ill", "signal_fpe", "signal_abrt", "signal_other", "trap", "timeout", "proof_failure", "infrastructure"]},
+        "outcome": {"type": "string", "enum": ["caught", "blind", "wrong_class", "skipped"]}
       }
     },
     "ratchet": {
@@ -158,6 +186,8 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["gate", "tool", "rule_id", "severity", "message", "fingerprint", "occurrences"],
+      "if": {"properties": {"severity": {"enum": ["error"]}}, "required": ["severity"]},
+      "then": {"required": ["fault_class"]},
       "properties": {
         "gate": {
           "type": "string",
@@ -219,11 +249,12 @@
           }
         },
         "fault_class": {
-          "description": "Reserved for CP 3.3 (D18: typed fault class); unused today.",
-          "type": "string"
+          "description": "CP 3.6 (D18): the typed fault class, from a closed set (internal/diag/faultclass.go). A gate that ran a process sets it from the run result (timeout, assert marker, sanitizer report, decoded signal); otherwise it is the rule's registry default. Required when severity is error.",
+          "type": "string",
+          "enum": ["compile", "static", "contract", "test_failure", "assert", "sanitizer", "signal_segv", "signal_bus", "signal_ill", "signal_fpe", "signal_abrt", "signal_other", "trap", "timeout", "proof_failure", "infrastructure"]
         },
         "provenance": {
-          "$ref": "#/$defs/provenance"
+          "$ref": "#/$defs/provenanceEntry"
         }
       }
     },
@@ -298,10 +329,52 @@
         }
       }
     },
-    "provenance": {
-      "description": "Reserved for CP 3.6 (D18: full typed provenance on every gate result, user_supplied and substitute toolchains never merged). Marshals as {} today; extra members are allowed so CP 3.6 fills it without a schema change.",
+    "provenanceEntry": {
+      "description": "CP 3.3 (D18, diag.ProvenanceEntry): the lane, toolchain and emulator behind one result. toolchain_source is pinned_image, user_supplied or substitute; entries with different sources are never merged.",
       "type": "object",
-      "additionalProperties": true
+      "required": ["lane", "toolchain_source"],
+      "additionalProperties": false,
+      "properties": {
+        "lane": {"type": "string", "minLength": 1},
+        "toolchain": {"type": "string"},
+        "toolchain_version": {"type": "string"},
+        "toolchain_source": {"type": "string", "enum": ["pinned_image", "user_supplied", "substitute"]},
+        "emulator": {"type": "string"},
+        "emulator_version": {"type": "string"}
+      }
+    },
+    "complianceReport": {
+      "description": "CP 3.11 (D2): the slice's tier, claim state, portable_ratio (portable-stamped .c/.h sources over all, tests excluded), non-portable files and the gates the tier skips. Set by check and amend for the contract and verify phases.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slice", "tier", "portable", "portable_ratio", "non_portable_files", "skipped_gates"],
+      "properties": {
+        "slice": {"type": "string"},
+        "tier": {"type": "string"},
+        "portable": {"type": "boolean"},
+        "reason": {"type": "string"},
+        "claim": {"type": "string"},
+        "expected_constructs": {"type": "string"},
+        "portable_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "non_portable_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "profile"],
+            "properties": {"file": {"type": "string"}, "profile": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        },
+        "skipped_gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gate"],
+            "properties": {"gate": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        }
+      }
     }
   }
 }

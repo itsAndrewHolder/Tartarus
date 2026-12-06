@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.2.0",
+  "name": "ringbuf",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 64_version_skew: a v0.2.0 slice checked by a newer CLI fails T-L0-VERSION-SKEW before any sandbox gate (CP 3.12)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ringbuf.h",
+  "sources": [
+    "ringbuf.c"
+  ],
+  "tests": [
+    "test_ringbuf.c"
+  ],
+  "unverified_boundary": "Caller supplies valid backing byte array matching declared capacity",
+  "max_retries": 10,
+  "max_amendments": 3
+}

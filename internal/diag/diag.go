@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,11 +86,11 @@ type Diagnostic struct {
 	Occurrences int    `json:"occurrences"`
 	// RepeatOfAttempt (CP 1.3) is the earlier failed verify attempt in which
 	// this fingerprint already appeared; 0 (omitted) when it is new.
-	RepeatOfAttempt int         `json:"repeat_of_attempt,omitempty"`
-	Related         []Location  `json:"related,omitempty"`
-	Fixes           []Fix       `json:"fixes,omitempty"`
-	FaultClass      string      `json:"fault_class,omitempty"`
-	Provenance      *Provenance `json:"provenance,omitempty"`
+	RepeatOfAttempt int              `json:"repeat_of_attempt,omitempty"`
+	Related         []Location       `json:"related,omitempty"`
+	Fixes           []Fix            `json:"fixes,omitempty"`
+	FaultClass      string           `json:"fault_class,omitempty"`
+	Provenance      *ProvenanceEntry `json:"provenance,omitempty"`
 }
 
 // Location is a secondary place a diagnostic points at. Only Message is
@@ -121,10 +122,24 @@ type Fix struct {
 	NoMechanicalFixReason string `json:"no_mechanical_fix_reason,omitempty"`
 }
 
-// Provenance is reserved: CP 3.6 (D18) fills in full typed provenance for every
-// gate result (including whether a toolchain was user_supplied or substitute).
-// It is an empty placeholder today and therefore always marshals as {}.
-type Provenance struct{}
+// ProvenanceEntry is the provenance of one lane/toolchain pair behind a result
+// (CP 3.3, D18). Lane names the execution lane (internal/lanes),
+// ToolchainSource is pinned_image, user_supplied or substitute, and entries with
+// different sources are never merged: a user_supplied or substitute toolchain
+// always appears as its own entry beside the pinned one.
+type ProvenanceEntry struct {
+	Lane             string `json:"lane"`
+	Toolchain        string `json:"toolchain,omitempty"`
+	ToolchainVersion string `json:"toolchain_version,omitempty"`
+	ToolchainSource  string `json:"toolchain_source"`
+	Emulator         string `json:"emulator,omitempty"`
+	EmulatorVersion  string `json:"emulator_version,omitempty"`
+}
+
+// Provenance is the name CP 1.1 reserved for Diagnostic.provenance. It is now an
+// alias of ProvenanceEntry, so existing &Provenance{} literals keep compiling
+// while the type carries the D18 fields. New code should name ProvenanceEntry.
+type Provenance = ProvenanceEntry
 
 // GateResult captures the outcome and timing of one mechanical verification gate.
 type GateResult struct {
@@ -135,6 +150,33 @@ type GateResult struct {
 	// Repro (CP 1.7) is set on failed verify gates: one shell command that
 	// reruns just this gate in the sandbox without consuming a retry.
 	Repro string `json:"repro,omitempty"`
+	// Provenance (CP 3.3, D18) records the lane(s) the gate ran on with the
+	// toolchain and emulator versions behind them. A gate that runs on two lanes
+	// with different toolchain sources (L4-win-llp64 with the MS SDK present) has
+	// one entry per lane, and those entries are never collapsed.
+	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
+	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
+	// ran, with the class it expected and the class the run decoded.
+	NegativeProbes []NegativeProbeRun `json:"negative_probes,omitempty"`
+}
+
+// Negative probe outcomes (CP 3.7).
+const (
+	ProbeCaught     = "caught"      // the gate rejected the probe with the expected class
+	ProbeBlind      = "blind"       // the probe passed: the gate did not catch it
+	ProbeWrongClass = "wrong_class" // the probe failed, but with another class
+	ProbeSkipped    = "skipped"     // the named gate does not run for this slice or tier
+)
+
+// NegativeProbeRun is one negative probe's result. NegativeProbe is the
+// probe id from tartarus.json.
+type NegativeProbeRun struct {
+	NegativeProbe    string `json:"negative_probe"`
+	File             string `json:"file"`
+	Gate             string `json:"gate"`
+	ExpectFaultClass string `json:"expect_fault_class"`
+	FaultClass       string `json:"fault_class,omitempty"`
+	Outcome          string `json:"outcome"`
 }
 
 // ShellQuote quotes s for a POSIX shell: plain words pass through, anything
@@ -185,6 +227,88 @@ type Report struct {
 	Summary         *Summary        `json:"summary,omitempty"`
 	Gates           []GateResult    `json:"gates"`
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
+	// ComplianceReport (CP 3.11, D2): always set by check for the contract
+	// and verify phases once the manifest loads.
+	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
+}
+
+// ComplianceReport makes non-portability loud: the slice's tier, its claim
+// state, its portable_ratio (portable-stamped .c/.h sources over all of
+// them, tests excluded), the non-portable files and the gates the tier skips.
+type ComplianceReport struct {
+	Slice              string               `json:"slice"`
+	Tier               string               `json:"tier"`
+	Portable           bool                 `json:"portable"`
+	Reason             string               `json:"reason,omitempty"`
+	Claim              string               `json:"claim,omitempty"`
+	ExpectedConstructs string               `json:"expected_constructs,omitempty"`
+	PortableRatio      float64              `json:"portable_ratio"`
+	NonPortableFiles   []NonPortableFile    `json:"non_portable_files"`
+	SkippedGates       []ComplianceSkipGate `json:"skipped_gates"`
+}
+
+// NonPortableFile is one source whose stamp is not compliance=portable.
+type NonPortableFile struct {
+	File    string `json:"file"`
+	Profile string `json:"profile"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// ComplianceSkipGate is one gate the tier x gate matrix skips for the tier.
+type ComplianceSkipGate struct {
+	Gate   string `json:"gate"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Loud reports whether the NON-PORTABLE banner is printed.
+func (c *ComplianceReport) Loud() bool {
+	return c != nil && (!c.Portable || c.PortableRatio < 1)
+}
+
+// RatioPercent renders portable_ratio as a whole percent, rounded down so a
+// slice short of 100% never prints 100%.
+func (c *ComplianceReport) RatioPercent() int {
+	return int(math.Floor(c.PortableRatio*100 + 1e-9))
+}
+
+// BannerLines is the human banner (empty for a fully portable slice); the
+// CLI and export share it.
+func (c *ComplianceReport) BannerLines() []string {
+	if !c.Loud() {
+		return nil
+	}
+	reason := c.Reason
+	if reason == "" {
+		reason = "no compliance_reason"
+	}
+	lines := []string{fmt.Sprintf("⚠ NON-PORTABLE COMPLIANT: %s is tier %s (%s); portable_ratio=%d%%", c.Slice, c.Tier, reason, c.RatioPercent())}
+	if c.Claim != "" {
+		lines = append(lines, "  claim: "+c.Claim)
+	}
+	if c.ExpectedConstructs != "" {
+		lines = append(lines, "  expected for this tier: "+c.ExpectedConstructs)
+	}
+	if len(c.NonPortableFiles) > 0 {
+		lines = append(lines, "  non-portable files:")
+		for _, f := range c.NonPortableFiles {
+			l := fmt.Sprintf("    %s (%s)", f.File, f.Profile)
+			if f.Reason != "" {
+				l += ": " + f.Reason
+			}
+			lines = append(lines, l)
+		}
+	}
+	if len(c.SkippedGates) > 0 {
+		lines = append(lines, "  gates skipped by the tier matrix:")
+		for _, g := range c.SkippedGates {
+			l := "    " + g.Gate
+			if g.Reason != "" {
+				l += ": " + g.Reason
+			}
+			lines = append(lines, l)
+		}
+	}
+	return lines
 }
 
 // EnrichHints populates any empty diagnostic Hint from the centralized rule registry
@@ -264,6 +388,8 @@ func (r *Report) Stamp() {
 	}
 	// FingerprintAll also sets occurrences: 1 where it is still 0.
 	FingerprintAll(r.Diagnostics)
+	// CP 3.6: every report path stamps, so every diagnostic gets a class.
+	r.FillFaultClasses()
 }
 
 // FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
@@ -500,6 +626,10 @@ func (r *Report) ApplyBudget(max int) {
 // FormatHuman renders a concise terminal summary of the verification report.
 func (r *Report) FormatHuman() string {
 	var b strings.Builder
+	for _, l := range r.ComplianceReport.BannerLines() {
+		b.WriteString(l)
+		b.WriteByte('\n')
+	}
 	fmt.Fprintf(&b, "Tartarus [%s] status=%s", r.Phase, strings.ToUpper(r.Status))
 	if r.Slice != "" {
 		fmt.Fprintf(&b, " slice=%s", r.Slice)
@@ -508,6 +638,9 @@ func (r *Report) FormatHuman() string {
 		fmt.Fprintf(&b, " attempt=%d/%d amendments=%d/%d", r.Attempt, r.MaxRetries, r.Amendments, r.MaxAmendments)
 	}
 	b.WriteByte('\n')
+	if c := r.ComplianceReport; c != nil && !c.Loud() {
+		fmt.Fprintf(&b, "  portable_ratio=%d%%\n", c.RatioPercent())
+	}
 	if r.Ratchet != nil {
 		fmt.Fprintf(&b, "  Ratchet: debt %d -> %d (shrunk_by=%d, suppressed=%d, cleared=%v)\n",
 			r.Ratchet.BaselineBefore, r.Ratchet.BaselineAfter,
@@ -944,4 +1077,26 @@ func identifierAt(text string, col int) string {
 		return ""
 	}
 	return text[start:end]
+}
+
+// FillFaultClasses (CP 3.6, D18) gives every diagnostic a fault class: a gate
+// site's class from the run result stays; otherwise the rule's registry
+// default applies. A rule outside the registry is a harness gap, classed
+// infrastructure (TestFaultClassDefaults keeps the registry complete).
+func (r *Report) FillFaultClasses() { FillFaultClasses(r.Diagnostics) }
+
+// FillFaultClasses fills the class of every diagnostic in ds, for payloads
+// that carry diagnostics without a Report (image report, fix).
+func FillFaultClasses(ds []Diagnostic) {
+	for i := range ds {
+		d := &ds[i]
+		if d.FaultClass != "" {
+			continue
+		}
+		if doc, ok := LookupRule(d.RuleID); ok && doc.FaultClass != "" {
+			d.FaultClass = doc.FaultClass
+		} else {
+			d.FaultClass = FaultInfrastructure
+		}
+	}
 }

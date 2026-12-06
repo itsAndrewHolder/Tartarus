@@ -97,15 +97,29 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
 	rep.Diagnostics = append(rep.Diagnostics, l5Diags...)
 
+	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
+	// (the default) are untouched: nothing is skipped, no finding is softened.
+	compliance := m.EffectiveCompliance()
+	if compliance != contract.CompliancePortable {
+		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
+	}
+
 	for _, g := range rep.Gates {
 		if g.Status == diag.StatusFail {
 			rep.Status = diag.StatusFail
 			break
 		}
 	}
-	if len(rep.Diagnostics) > 0 {
+	if compliance == contract.CompliancePortable {
+		if len(rep.Diagnostics) > 0 {
+			rep.Status = diag.StatusFail
+		}
+	} else if hasErrorDiagnostic(rep.Diagnostics) {
+		// Advisory findings were downgraded to warnings; only errors fail.
 		rep.Status = diag.StatusFail
 	}
+
+	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
 	return rep
@@ -141,6 +155,8 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 		rep.Status = diag.StatusFail
 	}
 
+	stampProvenance(ctx, rep.Gates, sdkPresent())
+
 	rep.SortAndDedupe()
 	return rep
 }
@@ -150,10 +166,10 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 // prefix (see IsVerifyGate).
 var VerifyGateNames = []string{
 	"L0-core-lock-verify",
-	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-tartarus-lint",
+	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
 	"L3-sparc-leon3", "L3-sparc-user",
-	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-tsan", "L4-tysan", "L4-win-llp64",
+	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-tsan", "L4-tysan", "L4-win-llp64",
 	"L5-cbmc",
 }
 
@@ -233,6 +249,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 			Summary: "gate does not run for this slice (its env, triage or toolchain excludes it)",
 		})
 	}
+
+	stampProvenance(ctx, rep.Gates, sdkPresent())
+
 	if len(rep.Diagnostics) > 0 {
 		rep.Status = diag.StatusFail
 	}

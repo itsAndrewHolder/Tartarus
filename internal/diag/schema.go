@@ -35,7 +35,7 @@ func ValidateJSON(root map[string]any, doc any) []string {
 // validateValue checks value against a schema node for the JSON Schema subset
 // the report schema uses: type (including type arrays), required, enum,
 // properties, additionalProperties:false, items, $ref to #/$defs/X, minimum,
-// minLength, minItems and pattern.
+// minLength, minItems, pattern and if/then.
 func validateValue(root map[string]any, node, value any, at string, errs *[]string) {
 	schema, ok := node.(map[string]any)
 	if !ok {
@@ -84,6 +84,17 @@ func validateValue(root map[string]any, node, value any, at string, errs *[]stri
 				*errs = append(*errs, fmt.Sprintf("%s: invalid pattern %q: %v", at, pat, err))
 			} else if !re.MatchString(s) {
 				*errs = append(*errs, fmt.Sprintf("%s: %q does not match %q", at, s, pat))
+			}
+		}
+	}
+
+	// if/then (CP 3.6): when value matches `if`, it must also match `then`.
+	if cond, ok := schema["if"]; ok {
+		if then, ok := schema["then"]; ok {
+			var probe []string
+			validateValue(root, cond, value, at, &probe)
+			if len(probe) == 0 {
+				validateValue(root, then, value, at, errs)
 			}
 		}
 	}

@@ -55,8 +55,8 @@ The stored mission is **right about the destination and incomplete about the sha
 | Release | Name | Promise |
 | :- | :- | :- |
 | **v0.4.0** | **Foundry** | Every building block, gate, tier and agent interface that the toughest C domains need. Proven by one reference build per domain (hosted CLI, embedded, OS kernel, HPC, WASM) and by a **read-only xr0 readiness check**: adopt xr0 as-is, baseline it, and show zero missing building blocks. |
-| **v0.5.0** | **Rubicon** | Ingest xr0 → `tartarus-xr0`: a Tier 0 port, faster and leak-free, which becomes Layer 5's second engine (memory and lifetime proofs next to CBMC). |
-| **v0.6.0** | **Ascension** | Use the v0.4 blocks plus the xr0 engine to build and verify a microkernel proof of concept, and add GenMC weak-memory proofs. |
+| **v0.5.0** | **Rubicon** | Ingest xr0 → `tartarus-xr0`: a Tier 0 port, faster and leak-free, which becomes Layer 5's second engine (memory and lifetime proofs next to CBMC). *(revised 2026-12-05, see `docs/v0.5.0/xr0-findings.md`: clean-room reimplementation of xr0's design — not its parser — into Tier 0 C89 slices behind a Tartarus-owned front end; no `tartarus-xr0` built from upstream sources.)* |
+| **v0.6.0** | **Ascension** | Use the v0.4 blocks plus the xr0 engine to build and verify a microkernel proof of concept, and add GenMC weak-memory proofs. *(revised 2026-12-05, see `docs/v0.5.0/xr0-findings.md`: GenMC stays dropped per Q26 — weak memory is DRF-SC + `t_threads` confinement + CBMC `goto-instrument --mm` / litmus lanes, herd7 only by explicit oracle decision; the Go host retires into Tier 0 here and no longer waits on the front end.)* |
 
 *Change from the stored arc:* the OS building blocks (HAL quarantine, MMIO, freestanding sync, bare-metal 64-bit lanes) moved from v0.6.0 into v0.4.0 in Rev 3, and your goal confirms that. v0.6.0 therefore becomes *proof by building*, not *building blocks*.
 

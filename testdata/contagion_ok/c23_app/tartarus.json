@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "cgok_c23",
+  "compliance": "c23_strict",
+  "compliance_reason": "Contagion fixture slice declared c23_strict (CP 3.10)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture contagion_ok: dependencies on more portable slices are allowed (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cgok_c23.h",
+  "sources": [
+    "cgok_c23.c"
+  ],
+  "tests": [
+    "test_cgok_c23.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

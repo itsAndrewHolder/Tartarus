@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -23,6 +25,60 @@ const (
 	HardCeilingQuarantineFuncLines  = 60
 	HardCeilingQuarantineComplexity = 10
 )
+
+// Manifest schema versions (CP 3.1). v2 adds compliance, reason, kind, targets,
+// include_dirs and defines -- all omitempty, so a v1 manifest marshals to the
+// same bytes (and therefore the same CanonicalHash) it did before they existed.
+const (
+	ManifestSchemaV1 = 1
+	ManifestSchemaV2 = 2
+)
+
+// The ten compliance names (M3 D5). Tier 0 is portable; omitting the field
+// means portable.
+const (
+	CompliancePortable    = "portable"
+	ComplianceC89LP64     = "c89_lp64"
+	ComplianceC99Strict   = "c99_strict"
+	ComplianceC11Strict   = "c11_strict"
+	ComplianceC17Strict   = "c17_strict"
+	ComplianceC23Strict   = "c23_strict"
+	ComplianceGNU99Linux  = "gnu99_linux"
+	ComplianceGNU11Linux  = "gnu11_linux"
+	ComplianceGNU17Linux  = "gnu17_linux"
+	ComplianceGNU11Kernel = "gnu11_kernel"
+)
+
+// ComplianceNames is the closed set of compliance tiers, in tier order.
+var ComplianceNames = []string{
+	CompliancePortable,
+	ComplianceC89LP64,
+	ComplianceC99Strict,
+	ComplianceC11Strict,
+	ComplianceC17Strict,
+	ComplianceC23Strict,
+	ComplianceGNU99Linux,
+	ComplianceGNU11Linux,
+	ComplianceGNU17Linux,
+	ComplianceGNU11Kernel,
+}
+
+// ManifestKinds is the closed set of slice kinds; omitting kind means library.
+var ManifestKinds = []string{"library", "executable", "kernel_image"}
+
+// DialectNames is the single dialect enum (CP 3.1) shared by foreign_dialect and
+// legacy_oracle.dialect. Every dialect a v1 manifest could name stays valid.
+var DialectNames = []string{"c89", "c99", "c11", "c17", "c23", "gnu99", "gnu11", "gnu17", "c++17"}
+
+// tier0ForbiddenMacros are the feature-test macros Q39b keeps out of Tier 0: a
+// -D switch would let portable code reach interfaces the guidelines ban.
+var tier0ForbiddenMacros = []string{
+	"_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE",
+	"_BSD_SOURCE", "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_LARGEFILE64_SOURCE",
+	"_FILE_OFFSET_BITS",
+}
+
+var targetNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // LegacyOracle describes legacy C99/C11/GNU/C++ sources used during Layer 0B
 // characterization and L4-diff-exec equivalence verification on brownfield slices.
@@ -42,15 +98,23 @@ type QuarantineCaps struct {
 
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
-	SchemaVersion      int             `json:"schema_version"`
-	TartarusVersion    string          `json:"tartarus_version,omitempty"`
-	Name               string          `json:"name"`
-	Mode               string          `json:"mode"`
-	Triage             string          `json:"triage"`
-	Purpose            string          `json:"purpose"`
-	Env                string          `json:"env"`
-	Concurrency        string          `json:"concurrency"`
-	Memory             string          `json:"memory"`
+	SchemaVersion   int    `json:"schema_version"`
+	TartarusVersion string `json:"tartarus_version,omitempty"`
+	Name            string `json:"name"`
+	Mode            string `json:"mode"`
+	Triage          string `json:"triage"`
+	Purpose         string `json:"purpose"`
+	Env             string `json:"env"`
+	Concurrency     string `json:"concurrency"`
+	Memory          string `json:"memory"`
+	// CP 3.1 (schema_version 2) fields. All omitempty: a v1 manifest, or a v2
+	// manifest that leaves them out, marshals exactly as it did before.
+	Compliance         string          `json:"compliance,omitempty"`
+	ComplianceReason   string          `json:"compliance_reason,omitempty"`
+	Kind               string          `json:"kind,omitempty"`
+	Targets            []string        `json:"targets,omitempty"`
+	IncludeDirs        []string        `json:"include_dirs,omitempty"`
+	Defines            []string        `json:"defines,omitempty"`
 	ForeignDialect     string          `json:"foreign_dialect,omitempty"`
 	QuarantineCaps     *QuarantineCaps `json:"quarantine_caps,omitempty"`
 	LegacyOracle       *LegacyOracle   `json:"legacy_oracle,omitempty"`
@@ -59,6 +123,7 @@ type Manifest struct {
 	Tests              []string        `json:"tests"`
 	Deps               []string        `json:"deps,omitempty"`
 	FormalHarnesses    []string        `json:"formal_harnesses,omitempty"`
+	NegativeProbes     []NegativeProbe `json:"negative_probes,omitempty"`
 	CBMCUnwind         int             `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string          `json:"unverified_boundary"`
 	MaxRetries         int             `json:"max_retries"`
@@ -167,8 +232,29 @@ func isAllowedOracleCFlag(flag string) bool {
 
 // Validate checks schema fields, enums, and referenced file paths.
 func (m *Manifest) Validate(sliceDir string) error {
-	if m.SchemaVersion != 1 {
-		return fmt.Errorf("unsupported schema_version %d (expected 1)", m.SchemaVersion)
+	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
+		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
+	}
+	// CP 3.1: the v2 fields are never valid in a v1 manifest. Reject them up front
+	// so an author who copies a v2 stanza into a v1 file is told exactly what to fix.
+	if m.SchemaVersion < ManifestSchemaV2 {
+		v2Only := []struct {
+			name string
+			set  bool
+		}{
+			{"compliance", m.Compliance != ""},
+			{"compliance_reason", m.ComplianceReason != ""},
+			{"kind", m.Kind != ""},
+			{"targets", len(m.Targets) > 0},
+			{"include_dirs", len(m.IncludeDirs) > 0},
+			{"defines", len(m.Defines) > 0},
+			{"negative_probes", len(m.NegativeProbes) > 0},
+		}
+		for _, f := range v2Only {
+			if f.set {
+				return fmt.Errorf("field %q requires schema_version 2 (manifest declares schema_version %d)", f.name, m.SchemaVersion)
+			}
+		}
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		return fmt.Errorf("manifest 'name' is required")
@@ -201,14 +287,47 @@ func (m *Manifest) Validate(sliceDir string) error {
 	default:
 		return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
 	}
+	// CP 3.1: declare a compliance tier (default portable), justify it when it is
+	// not portable, and validate the v2-only contract fields.
+	compliance := m.EffectiveCompliance()
+	if !ValidCompliance(compliance) {
+		return fmt.Errorf("invalid compliance %q (expected one of %s)", m.Compliance, strings.Join(ComplianceNames, ", "))
+	}
+	if compliance == CompliancePortable {
+		if m.ComplianceReason != "" {
+			return fmt.Errorf("compliance_reason is forbidden when compliance is %q", CompliancePortable)
+		}
+	} else if len(strings.TrimSpace(m.ComplianceReason)) < 10 {
+		return fmt.Errorf("compliance %q requires compliance_reason of at least 10 characters explaining the non-portability", compliance)
+	}
+	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
+		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
+	}
+	for _, tgt := range m.Targets {
+		if !targetNameRe.MatchString(tgt) {
+			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
+		}
+	}
+	// CP 3.3: a well-formed target must also name a registered lane.
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
+	}
+	for _, idir := range m.IncludeDirs {
+		if err := validateRelDir(sliceDir, idir); err != nil {
+			return fmt.Errorf("include_dir: %w", err)
+		}
+	}
+	for _, def := range m.Defines {
+		if err := validateDefine(def, compliance == CompliancePortable); err != nil {
+			return err
+		}
+	}
 	if m.ForeignDialect != "" {
 		if m.Triage != "foreign_quarantine" {
 			return fmt.Errorf("foreign_dialect is only allowed when triage is 'foreign_quarantine'")
 		}
-		switch m.ForeignDialect {
-		case "c99", "c11", "gnu11", "c++17":
-		default:
-			return fmt.Errorf("invalid foreign_dialect %q (expected c99, c11, gnu11, or c++17)", m.ForeignDialect)
+		if !ValidDialect(m.ForeignDialect) {
+			return fmt.Errorf("invalid foreign_dialect %q (expected one of %s)", m.ForeignDialect, strings.Join(DialectNames, ", "))
 		}
 	}
 	if m.QuarantineCaps != nil {
@@ -235,10 +354,8 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if m.Mode != "brownfield" {
 			return fmt.Errorf("legacy_oracle is only allowed when mode is 'brownfield'")
 		}
-		switch m.LegacyOracle.Dialect {
-		case "", "c99", "c11", "gnu99", "gnu11", "c++17":
-		default:
-			return fmt.Errorf("invalid legacy_oracle.dialect %q", m.LegacyOracle.Dialect)
+		if m.LegacyOracle.Dialect != "" && !ValidDialect(m.LegacyOracle.Dialect) {
+			return fmt.Errorf("invalid legacy_oracle.dialect %q (expected one of %s)", m.LegacyOracle.Dialect, strings.Join(DialectNames, ", "))
 		}
 		if len(m.LegacyOracle.Sources) == 0 {
 			return fmt.Errorf("legacy_oracle requires at least one source file")
@@ -282,6 +399,17 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if err := validateRelPath(sliceDir, s); err != nil {
 			return fmt.Errorf("source: %w", err)
 		}
+		if IsAsmSource(s) && m.Triage == "foreign_quarantine" {
+			return fmt.Errorf("source %q: isolated assembly is not allowed in a foreign_quarantine slice", s)
+		}
+		if IsAsmSource(s) {
+			// CP 3.4 (Q39, D10): isolated assembly is a source, assembled per
+			// lane and kept out of the C-only gates.
+			if err := m.validateAsmSource(s); err != nil {
+				return err
+			}
+			continue
+		}
 		if !isValidSourceExt(s, allowCppSources) {
 			if allowCppSources {
 				return fmt.Errorf("source %q must have .c, .cc, or .cpp extension", s)
@@ -308,6 +436,9 @@ func (m *Manifest) Validate(sliceDir string) error {
 			return fmt.Errorf("formal_harness %q must have .c extension", fh)
 		}
 	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
 	if m.CBMCUnwind < 0 {
 		return fmt.Errorf("cbmc_unwind must be non-negative")
 	}
@@ -332,6 +463,164 @@ func (m *Manifest) Validate(sliceDir string) error {
 			}
 			seenDeps[cleanDep] = struct{}{}
 		}
+	}
+	return nil
+}
+
+// ValidCompliance reports whether name is one of the ten compliance tiers.
+func ValidCompliance(name string) bool {
+	return containsString(ComplianceNames, name)
+}
+
+// ValidDialect reports whether name is in the unified dialect enum.
+func ValidDialect(name string) bool {
+	return containsString(DialectNames, name)
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveCompliance returns the declared tier, or portable when omitted.
+func (m *Manifest) EffectiveCompliance() string {
+	if m.Compliance == "" {
+		return CompliancePortable
+	}
+	return m.Compliance
+}
+
+// EffectiveKind returns the declared kind, or library when omitted.
+func (m *Manifest) EffectiveKind() string {
+	if m.Kind == "" {
+		return "library"
+	}
+	return m.Kind
+}
+
+// isCIdentifier reports whether s is a C identifier ([A-Za-z_][A-Za-z0-9_]*).
+func isCIdentifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isReservedMacroName reports a reserved identifier: leading '__', or '_' plus
+// an uppercase letter.
+func isReservedMacroName(name string) bool {
+	if strings.HasPrefix(name, "__") {
+		return true
+	}
+	return len(name) >= 2 && name[0] == '_' && name[1] >= 'A' && name[1] <= 'Z'
+}
+
+// validateDefine accepts NAME or NAME=VALUE with NAME a C identifier. Portable
+// (Tier 0) slices additionally reject feature-test and reserved macros (Q39b).
+func validateDefine(def string, portable bool) error {
+	parts := strings.SplitN(def, "=", 2)
+	name := parts[0]
+	if !isCIdentifier(name) {
+		return fmt.Errorf("define %q must be NAME or NAME=VALUE with NAME a C identifier", def)
+	}
+	if len(parts) == 2 {
+		value := parts[1]
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("define %q has an empty value", def)
+		}
+		if strings.ContainsAny(value, " \t\r\n") {
+			return fmt.Errorf("define %q value must not contain whitespace", def)
+		}
+	}
+	if !portable {
+		return nil
+	}
+	if containsString(tier0ForbiddenMacros, name) {
+		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the feature-test macro %s", def, name)
+	}
+	if isReservedMacroName(name) {
+		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the reserved macro name %s", def, name)
+	}
+	return nil
+}
+
+// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4).
+// The DOS lanes cannot assemble GNU `.S`, so they use `<name>.asm` for wasm.
+var AsmArches = []string{"x86_64", "sparc", "aarch64", "riscv64", "thumb"}
+
+// IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
+func IsAsmSource(rel string) bool {
+	return strings.HasSuffix(rel, ".S") || strings.HasSuffix(rel, ".asm")
+}
+
+// AsmArch returns the arch a source is written for: the `<arch>` token of
+// `<name>.<arch>.S`, "dos" for `.asm`, or "" for a C source or a bad name.
+func AsmArch(rel string) string {
+	base := filepath.Base(rel)
+	if strings.HasSuffix(base, ".asm") {
+		return "dos"
+	}
+	if !strings.HasSuffix(base, ".S") {
+		return ""
+	}
+	parts := strings.Split(strings.TrimSuffix(base, ".S"), ".")
+	if len(parts) < 2 || parts[0] == "" {
+		return ""
+	}
+	arch := parts[len(parts)-1]
+	for _, a := range AsmArches {
+		if a == arch {
+			return arch
+		}
+	}
+	return ""
+}
+
+// HasAsmSources reports whether any slice source is isolated assembly.
+func (m *Manifest) HasAsmSources() bool {
+	for _, s := range m.Sources {
+		if IsAsmSource(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// DOSOnlyTargets reports whether targets is non-empty and names only DOS lanes.
+func (m *Manifest) DOSOnlyTargets() bool {
+	if len(m.Targets) == 0 {
+		return false
+	}
+	for _, t := range m.Targets {
+		if t != lanes.LaneDOS16 && t != lanes.LaneDOS32 {
+			return false
+		}
+	}
+	return true
+}
+
+func (m *Manifest) validateAsmSource(s string) error {
+	if strings.HasSuffix(s, ".asm") {
+		if !m.DOSOnlyTargets() {
+			return fmt.Errorf("source %q: a .asm file is allowed only when targets is non-empty and every target is %s or %s", s, lanes.LaneDOS16, lanes.LaneDOS32)
+		}
+		return nil
+	}
+	if AsmArch(s) == "" {
+		return fmt.Errorf("source %q: an assembly file must be named <name>.<arch>.S with arch one of %s", s, strings.Join(AsmArches, ", "))
 	}
 	return nil
 }

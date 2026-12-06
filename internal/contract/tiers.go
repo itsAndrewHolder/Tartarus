@@ -1,0 +1,134 @@
+package contract
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Portability ladder (D2 lock 4, U9/U10): six rungs, lower is more portable.
+// A slice may depend only on slices of equal or lower rank, transitively, so
+// a C slice never depends on a C++ slice without any special case. The C++
+// names are on the ladder already; CP 4.6a makes them valid compliance
+// values. audit --tiers (8.42) and TierRatchet (4.12) read this same table.
+const (
+	RankPortable = 0
+	RankC89LP64  = 1
+	RankStrictC  = 2
+	RankGNUC     = 3
+	RankStrictCX = 4
+	RankGNUCX    = 5
+)
+
+var tierRanks = map[string]int{
+	CompliancePortable:    RankPortable,
+	ComplianceC89LP64:     RankC89LP64,
+	ComplianceC99Strict:   RankStrictC,
+	ComplianceC11Strict:   RankStrictC,
+	ComplianceC17Strict:   RankStrictC,
+	ComplianceC23Strict:   RankStrictC, // C23 is a Tier 2 peer, never more portable
+	ComplianceGNU99Linux:  RankGNUC,
+	ComplianceGNU11Linux:  RankGNUC,
+	ComplianceGNU17Linux:  RankGNUC,
+	ComplianceGNU11Kernel: RankGNUC,
+	"cxx17_strict":        RankStrictCX,
+	"cxx20_strict":        RankStrictCX,
+	"cxx23_strict":        RankStrictCX,
+	"gnu++17_linux":       RankGNUCX,
+	"gnu++20_linux":       RankGNUCX,
+	"gnu++23_linux":       RankGNUCX,
+}
+
+// TierRank returns a compliance tier's rung on the portability ladder.
+func TierRank(compliance string) (int, bool) {
+	r, ok := tierRanks[compliance]
+	return r, ok
+}
+
+// ContagionEdge is one dependency edge that breaks the firewall. FromDir is
+// the dependent's directory (its tartarus.json holds the edge).
+type ContagionEdge struct {
+	From, FromTier, FromTriage string
+	To, ToTier, ToTriage       string
+	FromDir                    string
+	Why                        string
+	Quarantine                 bool // the Q10 rule is among the reasons
+}
+
+// TierContagionError lists every offending edge (T-L0-TIER-CONTAGION).
+type TierContagionError struct {
+	Edges []ContagionEdge
+}
+
+func (e *TierContagionError) Error() string {
+	parts := make([]string, len(e.Edges))
+	for i, ed := range e.Edges {
+		parts[i] = ed.Message()
+	}
+	return strings.Join(parts, "; ")
+}
+
+// Message renders one edge for a diagnostic.
+func (ed ContagionEdge) Message() string {
+	from, to := ed.FromTier, ed.ToTier
+	if ed.Quarantine {
+		from += ", triage " + ed.FromTriage
+		to += ", triage " + ed.ToTriage
+	}
+	return fmt.Sprintf("slice %q (%s) depends on slice %q (%s): %s", ed.From, from, ed.To, to, ed.Why)
+}
+
+// Hint is the fix for this edge: no tier change fixes a quarantine edge.
+func (ed ContagionEdge) Hint() string {
+	if ed.Quarantine {
+		return "Replace the quarantine dependency with a portable interface in a slice of the dependent's tier or lower, or make the dependent itself a foreign_quarantine shell."
+	}
+	return "Raise the dependent's compliance tier honestly (with a compliance_reason), or move the needed code behind a portable interface in a slice of the dependent's tier or lower."
+}
+
+type depEdge struct {
+	from, to *Manifest
+	fromDir  string
+}
+
+const triageQuarantine = "foreign_quarantine"
+
+// checkTierContagion checks every edge of the resolved graph (the root's and
+// every dependency's own), so a breach anywhere below the root is found; with
+// every edge monotone, every transitive pair is too. There is no override.
+func checkTierContagion(edges []depEdge) []ContagionEdge {
+	var out []ContagionEdge
+	for _, e := range edges {
+		ft, tt := e.from.EffectiveCompliance(), e.to.EffectiveCompliance()
+		edge := ContagionEdge{From: e.from.Name, FromTier: ft, FromTriage: e.from.Triage,
+			To: e.to.Name, ToTier: tt, ToTriage: e.to.Triage, FromDir: e.fromDir}
+		var whys []string
+		fr, fok := TierRank(ft)
+		tr, tok := TierRank(tt)
+		switch {
+		case !fok || !tok:
+			// Defence in depth: LoadManifest rejects unknown tiers, so this
+			// fires only if ComplianceNames and the ladder drift apart.
+			whys = append(whys, "a tier is not on the portability ladder")
+		case tr > fr:
+			whys = append(whys, fmt.Sprintf("a dependency may not be less portable than its dependent (rank %d > %d)", tr, fr))
+		}
+		// Q10: only quarantine shells (and, from M4, adopted-mode slices:
+		// extend this test when adopted mode exists) may depend on
+		// quarantine code.
+		if e.to.Triage == triageQuarantine && e.from.Triage != triageQuarantine {
+			edge.Quarantine = true
+			whys = append(whys, "only a foreign_quarantine shell may depend on quarantine code")
+		}
+		if len(whys) > 0 {
+			edge.Why = strings.Join(whys, "; ")
+			out = append(out, edge)
+		}
+	}
+	return out
+}
+
+// CheckDepEdge applies the firewall to one dependent -> dependency edge.
+// Used for tiers no manifest can declare yet (the C++ rungs, until CP 4.6a).
+func CheckDepEdge(from, to *Manifest) []ContagionEdge {
+	return checkTierContagion([]depEdge{{from: from, to: to}})
+}

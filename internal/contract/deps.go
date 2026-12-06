@@ -41,7 +41,8 @@ func canonicalDir(dir string) (string, error) {
 }
 
 // ResolveDeps recursively resolves m.Deps relative to sliceDir in topological order
-// (dependencies before dependents), rejecting cycles, name collisions, and quarantine deps.
+// (dependencies before dependents), rejecting cycles and name collisions, then
+// checks the tier firewall on every edge (*TierContagionError).
 func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 	if m == nil || len(m.Deps) == 0 {
 		return nil, nil
@@ -54,7 +55,17 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 	visiting := map[string]bool{rootCanon: true}
 	visited := make(map[string]bool)
 	byName := map[string]string{m.Name: rootCanon}
+	manifests := map[string]*Manifest{rootCanon: m}
 	var order []ResolvedDep
+	var edges []depEdge
+	seenEdge := make(map[[2]*Manifest]bool)
+	addEdge := func(dir string, from, to *Manifest) {
+		k := [2]*Manifest{from, to}
+		if !seenEdge[k] {
+			seenEdge[k] = true
+			edges = append(edges, depEdge{from: from, to: to, fromDir: dir})
+		}
+	}
 
 	var dfs func(parentDir string, parentM *Manifest) error
 	dfs = func(parentDir string, parentM *Manifest) error {
@@ -68,6 +79,7 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 				return fmt.Errorf("dependency cycle detected involving %q", relDep)
 			}
 			if visited[depCanon] {
+				addEdge(parentDir, parentM, manifests[depCanon])
 				continue
 			}
 
@@ -75,9 +87,8 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 			if err != nil {
 				return fmt.Errorf("load dep %q: %w", relDep, err)
 			}
-			if depM.Triage == "foreign_quarantine" {
-				return fmt.Errorf("dep %q (%s) cannot be foreign_quarantine", depM.Name, relDep)
-			}
+			addEdge(parentDir, parentM, depM)
+			manifests[depCanon] = depM
 			if prevDir, exists := byName[depM.Name]; exists && prevDir != depCanon {
 				return fmt.Errorf("duplicate dependency name %q across %s and %s", depM.Name, prevDir, depCanon)
 			}
@@ -106,6 +117,9 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 
 	if err := dfs(rootCanon, m); err != nil {
 		return nil, err
+	}
+	if bad := checkTierContagion(edges); len(bad) > 0 {
+		return nil, &TierContagionError{Edges: bad}
 	}
 	return order, nil
 }

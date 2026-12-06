@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "cg88_quarantine",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "purpose": "Quarantine shell used as a forbidden dependency by negative fixture 88 (CP 3.10)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "foreign_dialect": "gnu11",
+  "header": "q_iconv.h",
+  "sources": [
+    "q_iconv.c"
+  ],
+  "tests": [
+    "test_q_iconv.c"
+  ],
+  "unverified_boundary": "Host glibc iconv_open/iconv locale conversion tables",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -280,7 +280,7 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -295,6 +295,7 @@ var negativeFixtures = []struct {
 	ruleID string
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
 	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
@@ -326,6 +327,9 @@ var negativeFixtures = []struct {
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
 	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
+	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
+	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -465,6 +469,32 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 	})
 
+	// 57_negprobe_tamper (CP 3.7): lock a slice with a negative probe, then
+	// weaken the probe; verify must name it as contract drift.
+	t.Run("57_negprobe_tamper", func(t *testing.T) {
+		// The slice is already implemented, so it is locked directly (the
+		// red phase only accepts stub sources), as the table fixtures are.
+		workDir := lockFixture(t, root, "57_negprobe_tamper")
+		lf, err := contract.LoadLock(workDir)
+		if err != nil || lf.NegativeProbeHashes["stack-oob"] == "" {
+			t.Fatalf("lock must pin probe stack-oob: %+v (%v)", lf, err)
+		}
+		probe := filepath.Join(workDir, "probe_stack_oob.c")
+		if err := os.WriteFile(probe, []byte("#include \"np.h\"\nint main(void) { return 0; }\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected verify to fail on a tampered negative probe")
+		}
+		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L0-CONTRACT-DRIFT" && !strings.Contains(d.Message, `"stack-oob"`) {
+				t.Fatalf("drift must name the probe: %q", d.Message)
+			}
+		}
+	})
+
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
 			workDir := t.TempDir()
@@ -510,6 +540,71 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestNegProbeBlindE2E (CP 3.7): a negative probe that L4-asan-ubsan does
+// not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
+// reports the probe as blind, and the report still matches the v2 schema.
+func TestNegProbeBlindE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "71_negprobe_blind")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail for a blind negative probe:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L4-negprobe", "T-L4-NEGPROBE-PASSED")
+	var probe *diag.NegativeProbeRun
+	for i := range rep.Gates {
+		if rep.Gates[i].Name == "L4-negprobe" && len(rep.Gates[i].NegativeProbes) == 1 {
+			probe = &rep.Gates[i].NegativeProbes[0]
+		}
+	}
+	if probe == nil || probe.NegativeProbe != "stack-oob" || probe.Outcome != diag.ProbeBlind {
+		t.Fatalf("want one blind probe stack-oob on L4-negprobe, got %+v", probe)
+	}
+	// The slice's own tests still pass: only the probe fails.
+	for _, g := range rep.Gates {
+		if g.Name == "L4-asan-ubsan" && g.Status != diag.StatusPass {
+			t.Fatalf("L4-asan-ubsan itself must pass (the probe is not a test): %+v", g)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
+// TestNegProbeOKE2E (CP 3.7): the committed testdata/negprobe_ok slice
+// verifies, and its stack out-of-bounds probe is caught as sanitizer.
+func TestNegProbeOKE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	// copyDir drops lock files; carry the committed lock over so the shipped
+	// lock itself is what verifies.
+	lock, err := os.ReadFile(filepath.Join(root, "testdata", "negprobe_ok", contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workDir, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("negprobe_ok must pass verify:\n%s", raw)
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name != "L4-negprobe" {
+			continue
+		}
+		for _, p := range g.NegativeProbes {
+			if p.NegativeProbe == "stack-oob" && p.Outcome == diag.ProbeCaught && p.FaultClass == diag.FaultSanitizer {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("want probe stack-oob caught as sanitizer on L4-negprobe:\n%s", raw)
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
 }
 
 func TestCircuitBreakerE2E(t *testing.T) {
@@ -779,7 +874,7 @@ func TestV020FeaturesE2E(t *testing.T) {
 			t.Fatalf("contract lock failed:\n%s", raw)
 		}
 
-		goodImpl := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		goodImpl := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 t_bool fdemo_ready(t_u32 value)
@@ -823,7 +918,7 @@ t_bool fdemo_ready(t_u32 value)
 		}
 
 		// Zero-clobber amend: update test without overwriting real fdemo.c
-		amendedTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		amendedTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 int main(void)
@@ -848,7 +943,7 @@ int main(void)
 		}
 
 		// Vacuous amend MUST be rejected
-		vacuousTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		vacuousTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 int main(void)
@@ -869,8 +964,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("expected full 22-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("expected full 24-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -990,8 +1085,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("wraptest full 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("wraptest full 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1013,8 +1108,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("t_lock multi-dep 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("t_lock multi-dep 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -1318,6 +1413,16 @@ func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
 	}
 	if errs := diag.ValidateJSON(root, v); len(errs) > 0 {
 		t.Fatalf("report does not match %s:\n  %s", schemaPath, strings.Join(errs, "\n  "))
+	}
+	// CP 3.6: every diagnostic, error or not, carries a class from the set.
+	if top, ok := v.(map[string]any); ok {
+		ds, _ := top["diagnostics"].([]any)
+		for i, d := range ds {
+			dm, _ := d.(map[string]any)
+			if c, _ := dm["fault_class"].(string); !diag.ValidFaultClass(c) {
+				t.Fatalf("diagnostics[%d] (%v) has fault_class %q", i, dm["rule_id"], c)
+			}
+		}
 	}
 	m, ok := v.(map[string]any)
 	if !ok || m["report_schema"] != float64(diag.ReportSchemaVersion) {
@@ -1677,6 +1782,297 @@ func TestFixApplyUnlockedE2E(t *testing.T) {
 	}
 }
 
+// stampFixtures (CP 3.8) are the three schema=2 stamps that disagree with
+// their manifest; TestStampTierMismatchE2E runs them (not the table).
+var stampFixtures = []string{
+	"72_stamp_nonportable_in_portable",
+	"73_stamp_portable_in_nonportable",
+	"79_stamp_empty_reason",
+}
+
+// TestStampTierMismatchE2E (CP 3.8): a stamp whose compliance disagrees with
+// the manifest, or a non-portable stamp with no reason, fails
+// T-STAMP-TIER-MISMATCH on L1-tartarus-lint, and the report matches the schema.
+func TestStampTierMismatchE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	for _, name := range stampFixtures {
+		t.Run(name, func(t *testing.T) {
+			workDir := lockFixture(t, root, name)
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("expected verify to fail:\n%s", raw)
+			}
+			assertHasDiag(t, rep, "L1-tartarus-lint", "T-STAMP-TIER-MISMATCH")
+			for _, d := range rep.Diagnostics {
+				if d.RuleID == "T-STAMP-TIER-MISMATCH" && !strings.HasSuffix(d.File, "np.c") {
+					t.Fatalf("mismatch must point at np.c (the only mis-stamped file): %+v", d)
+				}
+			}
+			validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+		})
+	}
+}
+
+// v2StampSlice copies testdata/negprobe_ok (a portable schema_version 2
+// slice with schema=2 stamps) without its lock and replaces line 1 of np.c.
+func v2StampSlice(t *testing.T, root, firstLine string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	src := filepath.Join(workDir, "np.c")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(b)
+	if i := strings.IndexByte(body, '\n'); i >= 0 {
+		body = body[i+1:]
+	}
+	if firstLine != "" {
+		body = firstLine + "\n" + body
+	}
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+func lockDir(t *testing.T, dir string) {
+	t.Helper()
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStampSchema1OnV2E2E (CP 3.8): a schema=1 stamp in a schema_version 2
+// slice is T-L1-PROVENANCE-STAMP with the hint to run tartarus upgrade.
+func TestStampSchema1OnV2E2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */")
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-L1-PROVENANCE-STAMP" && !strings.Contains(d.Hint, "tartarus upgrade") {
+			t.Fatalf("hint must say to run tartarus upgrade: %+v", d)
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("a schema=1 stamp is not a tier mismatch: %+v", d)
+		}
+	}
+}
+
+// TestFixWritesV2StampE2E (CP 3.8): fix --apply writes the schema=2 stamp
+// from the manifest for a missing one: compliance=portable in a portable
+// slice, compliance=non_portable profile=<tier> reason=<compliance_reason>
+// otherwise. The fixed slice then passes the stamp checks.
+func TestFixWritesV2StampE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cases := []struct {
+		name, dir, want string
+	}{
+		{"portable", "negprobe_ok",
+			"/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */"},
+		{"c17_strict", "negative/73_stamp_portable_in_nonportable",
+			"/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c17_strict reason=Fixture slice declared at the C17 tier (CP 3.8) */"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(tc.dir)), workDir)
+			src := filepath.Join(workDir, "np.c")
+			b, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(b)
+			body = body[strings.IndexByte(body, '\n')+1:]
+			if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lockDir(t, workDir)
+			// fix exits non-zero while other findings remain (the c17_strict
+			// fixture is plain C89, so CP 3.9 also reports its stamps as
+			// unjustified); what matters here is that the stamp was applied.
+			out, _ := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+			var fr struct {
+				Applied bool `json:"applied"`
+			}
+			if err := json.Unmarshal(out, &fr); err != nil || !fr.Applied {
+				t.Fatalf("fix --apply did not apply: %v\n%s", err, out)
+			}
+			b, err = os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first := strings.SplitN(string(b), "\n", 2)[0]; first != tc.want {
+				t.Fatalf("line 1 after fix:\n got %q\nwant %q", first, tc.want)
+			}
+			_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			lintRan := false
+			for _, g := range rep.Gates {
+				if g.Name == "L1-tartarus-lint" {
+					lintRan = true
+					if g.Status != diag.StatusPass {
+						t.Fatalf("L1-tartarus-lint must pass after the fix:\n%s", raw)
+					}
+				}
+			}
+			if !lintRan {
+				t.Fatalf("L1-tartarus-lint did not run after the fix:\n%s", raw)
+			}
+			for _, d := range rep.Diagnostics {
+				if (d.RuleID == "T-L1-PROVENANCE-STAMP" || d.RuleID == "T-STAMP-TIER-MISMATCH") && strings.HasSuffix(d.File, "np.c") {
+					t.Fatalf("fixed np.c still fails the stamp checks: %+v", d)
+				}
+			}
+		})
+	}
+}
+
+// TestStampLazyE2E (CP 3.9): a c99_strict slice whose files carry
+// non-portable stamps but contain only C89 fails T-STAMP-UNJUSTIFIED on
+// L1-stamp-justified, naming the scanner class found.
+func TestStampLazyE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "85_lazy_stamp")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-stamp-justified", "T-STAMP-UNJUSTIFIED")
+	// CP 3.11: a real check report carries compliance_report, loud here.
+	if cr := rep.ComplianceReport; cr == nil || cr.Tier != "c99_strict" || cr.Portable || cr.PortableRatio != 0 || len(cr.SkippedGates) == 0 {
+		t.Fatalf("compliance_report missing or wrong: %+v", rep.ComplianceReport)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-STAMP-UNJUSTIFIED" && !strings.Contains(d.Message, "class CORE: nothing here needs c99_strict") {
+			t.Fatalf("message must name the class found: %q", d.Message)
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("the stamps agree with the manifest; only the evidence is missing: %+v", d)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
+// TestStampPortableSkipsGate (CP 3.9): a slice with only portable stamps
+// never scans a file; L1-stamp-justified is skipped with the reason.
+func TestStampPortableSkipsGate(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("portable slice must pass verify:\n%s", raw)
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name == "L1-stamp-justified" {
+			found = true
+			if g.Status != diag.StatusSkipped || !strings.Contains(g.Summary, "no non-portable stamps") {
+				t.Fatalf("want L1-stamp-justified skipped with a reason, got %+v", g)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("L1-stamp-justified missing from the report:\n%s", raw)
+	}
+	if cr := rep.ComplianceReport; cr == nil || !cr.Portable || cr.PortableRatio != 1 {
+		t.Fatalf("portable slice: compliance_report missing or wrong: %+v", rep.ComplianceReport)
+	}
+}
+
+// TestContagionFixtures (CP 3.10): each fixture's app slice depends on a
+// slice it may not depend on; check fails T-L0-TIER-CONTAGION at L0-deps,
+// naming both slices, before any sandbox gate runs. The C-on-C++ case is
+// checked in memory: no manifest can declare a C++ tier before CP 4.6a.
+func TestContagionFixtures(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cases := map[string][2]string{
+		"86_tier_contagion_portable_on_c99": {"cg86_app", "cg86_dep"},
+		"87_tier_contagion_lp64_on_gnu":     {"cg87_app", "cg87_dep"},
+		"88_tier_contagion_quarantine":      {"cg88_app", "cg88_quarantine"},
+		"89_tier_contagion_c23_on_gnu":      {"cg89_app", "cg89_dep"},
+	}
+	for name, slices := range cases {
+		t.Run(name, func(t *testing.T) {
+			work := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "negative", name), work)
+			code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(work, "app"), "--phase", "verify", "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("expected failure:\n%s", raw)
+			}
+			assertHasDiag(t, rep, "L0-deps", "T-L0-TIER-CONTAGION")
+			if len(rep.Gates) != 1 || rep.Gates[0].Name != "L0-deps" {
+				t.Fatalf("no gate may run after the firewall fails, got %+v", rep.Gates)
+			}
+			for _, d := range rep.Diagnostics {
+				if !strings.Contains(d.Message, slices[0]) || !strings.Contains(d.Message, slices[1]) {
+					t.Fatalf("diagnostic must name both slices: %q", d.Message)
+				}
+			}
+		})
+	}
+	c := &contract.Manifest{Name: "c", Compliance: "gnu17_linux", Triage: "tartarus_core"}
+	cxx := &contract.Manifest{Name: "cxx", Compliance: "cxx17_strict", Triage: "tartarus_core"}
+	if len(contract.CheckDepEdge(c, cxx)) != 1 {
+		t.Fatal("a C slice depending on a C++ slice must break the firewall")
+	}
+}
+
+// TestContagionUpwardAllowed (CP 3.10): a gnu11_linux slice and a c23_strict
+// slice may depend on a portable slice; check gets past L0-deps into the
+// sandbox gates with no T-L0-TIER-CONTAGION. A cxx17_strict slice on a
+// gnu11_linux slice (one rung apart) is allowed, checked in memory.
+func TestContagionUpwardAllowed(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	work := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "contagion_ok"), work)
+	lockDir(t, filepath.Join(work, "dep"))
+	for _, app := range []string{"gnu_app", "c23_app"} {
+		t.Run(app, func(t *testing.T) {
+			dir := filepath.Join(work, app)
+			lockDir(t, dir)
+			_, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+			sandbox := false
+			for _, g := range rep.Gates {
+				if g.Name == "L0-deps" && g.Status == diag.StatusFail {
+					t.Fatalf("L0-deps failed:\n%s", raw)
+				}
+				if strings.HasPrefix(g.Name, "L1-") {
+					sandbox = true
+				}
+			}
+			for _, d := range rep.Diagnostics {
+				if d.RuleID == "T-L0-TIER-CONTAGION" || d.Gate == "L0-deps" {
+					t.Fatalf("unexpected dependency diagnostic %+v", d)
+				}
+			}
+			if !sandbox {
+				t.Fatalf("check never reached the sandbox gates:\n%s", raw)
+			}
+		})
+	}
+	gnu := &contract.Manifest{Name: "gnu", Compliance: "gnu11_linux", Triage: "tartarus_core"}
+	cxx := &contract.Manifest{Name: "cxx", Compliance: "cxx17_strict", Triage: "tartarus_core"}
+	if bad := contract.CheckDepEdge(cxx, gnu); len(bad) != 0 {
+		t.Fatalf("cxx17_strict on gnu11_linux must pass: %v", bad)
+	}
+}
+
 // TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
 // prints a usable Claude config; stdout carries only protocol lines.
 func TestMCPBinaryE2E(t *testing.T) {
@@ -1735,23 +2131,116 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("expected failure:\n%s", raw)
 	}
+	// CP 3.5: the marker now goes out through t_rt_write and the program ends
+	// on t_rt_trap on every lane; native, musl, ASan and SPARC-user (rule "")
+	// are matched by gate.
 	for _, want := range []struct{ gate, rule string }{
 		{"L2-dos", "T-L2-DOS-ASSERT"},
 		{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
+		{"L4-gcc-O2", ""},
+		{"L4-musl", ""},
+		{"L4-asan-ubsan", ""},
 	} {
 		found := false
 		for _, d := range rep.Diagnostics {
-			if d.Gate != want.gate || d.RuleID != want.rule {
+			if d.Gate != want.gate || (want.rule != "" && d.RuleID != want.rule) {
 				continue
 			}
 			found = true
 			if d.File != "gassert.c" || d.Line != 5 || !strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
 				t.Errorf("%s: got file=%q line=%d message=%q, want gassert.c:5 \"assertion failed: v < 8U\"", want.rule, d.File, d.Line, d.Message)
 			}
+			// CP 3.6: killed by the 3.5 assert trap, classed by its marker.
+			if d.FaultClass != diag.FaultAssert {
+				t.Errorf("%s: fault_class %q, want %q", want.gate, d.FaultClass, diag.FaultAssert)
+			}
 		}
 		if !found {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
 		}
+	}
+
+	// L3-sparc-user runs only for hosted slices: the same fixture, made
+	// hosted, must locate the assert there too.
+	hosted := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), hosted)
+	mp := filepath.Join(hosted, "tartarus.json")
+	mb, err := os.ReadFile(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mp, []byte(strings.Replace(string(mb), `"env": "freestanding"`, `"env": "hosted"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hm, err := contract.LoadManifest(hosted)
+	if err != nil {
+		t.Fatalf("load hosted manifest: %v", err)
+	}
+	lf, err := contract.ComputeLock(hosted, hm)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(hosted, lf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", "L3-sparc-user", "--image", image, "--json")
+	located := false
+	for _, d := range hrep.Diagnostics {
+		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
+			located = true
+		}
+	}
+	if !located {
+		t.Errorf("L3-sparc-user did not locate gassert.c:5 with fault_class assert:\n%s", hraw)
+	}
+
+	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
+	// 66000-byte table (after line 5) takes the DOS/32A fallback, which links
+	// the T_RT_FLAT half of arch/dos/t_rt_asm.asm.
+	big := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), big)
+	appendFile := func(name, text string) {
+		f, err := os.OpenFile(filepath.Join(big, name), os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if _, err := f.WriteString(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendFile("gassert.c", "struct gassert_big_s {\n    t_u8 a[32000];\n    t_u8 b[32000];\n    t_u8 c[2000];\n};\n"+
+		"static const struct gassert_big_s g_gassert_big = { {0}, {0}, {0} };\n"+
+		"t_u8 gassert_big(t_u32 i)\n{\n    return g_gassert_big.b[i % 32000UL];\n}\n")
+	hb, err := os.ReadFile(filepath.Join(big, "gassert.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(big, "gassert.h"), []byte(strings.Replace(string(hb),
+		"t_u32 gassert_check(t_u32 v);", "t_u32 gassert_check(t_u32 v);\nt_u8 gassert_big(t_u32 i);", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bm, err := contract.LoadManifest(big)
+	if err != nil {
+		t.Fatalf("load big manifest: %v", err)
+	}
+	blf, err := contract.ComputeLock(big, bm)
+	if err != nil {
+		t.Fatalf("compute lock: %v", err)
+	}
+	if err := contract.WriteLock(big, blf); err != nil {
+		t.Fatalf("write lock: %v", err)
+	}
+	_, brep, braw := runTartarusJSON(t, bin, "check", big, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
+	located = false
+	for _, d := range brep.Diagnostics {
+		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS-ASSERT" && d.File == "gassert.c" && d.Line == 5 &&
+			strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
+			located = true
+		}
+	}
+	if !located || !strings.Contains(braw, "32-bit extended fallback assertion failed") {
+		t.Errorf("L2-dos 32-bit fallback did not locate gassert.c:5:\n%s", braw)
 	}
 }
 

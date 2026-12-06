@@ -1,0 +1,168 @@
+# tartarus.json manifest reference
+
+Every slice has one `tartarus.json` at its root. `schema_version` picks the
+shape: **1** (shipped through v0.3.0) or **2** (v0.4.0, M3 CP 3.1). A v1
+manifest loads and hashes exactly as it did before v2 existed; v2 only adds
+optional fields, so upgrading is a one-line change.
+
+## Common to v1 and v2
+
+| Field | Meaning |
+| :- | :- |
+| `schema_version` | `1` or `2`. |
+| `tartarus_version` | Optional; the Tartarus release that wrote the file. |
+| `name` | Slice identifier. |
+| `mode` | `greenfield` or `brownfield`. |
+| `triage` | `tartarus_core`, `extract_core` or `foreign_quarantine`. |
+| `purpose` | One sentence stating the slice's exact responsibility. |
+| `env` | `freestanding` or `hosted`. |
+| `concurrency` | `pure` or `concurrent`. |
+| `memory` | `no_alloc` or `explicit_allocator`. |
+| `header` | The single public `.h`, relative to the slice. |
+| `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). |
+| `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
+| `unverified_boundary` | What the slice assumes the caller guarantees. |
+| `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
+| `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
+| `quarantine_caps` | Quarantine only; thin-shell limits below the hard ceilings. |
+| `legacy_oracle` | Brownfield only: `dialect` (same enum), `sources`, `include_dirs`, `cflags`. |
+
+## v2 only
+
+Any of these in a `schema_version: 1` file is an error, not a silent ignore.
+
+| Field | Meaning |
+| :- | :- |
+| `compliance` | The declared tier: `portable` (default), `c89_lp64`, `c99_strict`, `c11_strict`, `c17_strict`, `c23_strict`, `gnu99_linux`, `gnu11_linux`, `gnu17_linux`, `gnu11_kernel`. |
+| `compliance_reason` | Required (at least 10 characters) when `compliance` is not `portable`; forbidden when it is. |
+| `kind` | `library` (default), `executable` or `kernel_image`. |
+| `targets` | Lane names, each matching `^[a-z0-9][a-z0-9_-]*$`. Unknown lanes are rejected from 3.3 on. |
+| `include_dirs` | Relative directories that must stay inside the slice. |
+| `defines` | `NAME` or `NAME=VALUE`, NAME a C identifier. |
+| `negative_probes` | Deliberately faulty programs a gate must reject (CP 3.7, see below): `[{"id", "file", "gate", "expect_fault_class"}]`. |
+
+`portable` (Tier 0) slices may not `define` a feature-test macro
+(`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
+`_BSD_SOURCE`, `_ISOC99_SOURCE`, `_ISOC11_SOURCE`, `_LARGEFILE64_SOURCE`,
+`_FILE_OFFSET_BITS`) nor a reserved name (`_` plus an uppercase letter, or a
+leading `__`): a `-D` switch would reach interfaces the guidelines ban.
+
+### Provenance stamps (Stamp v2)
+
+Line 1 of every `.c` and `.h` file in a v2 slice declares its compliance
+(CP 3.8, the first of the D2 non-portability locks):
+
+```c
+/* @tartarus-file version=<v> schema=2 env=<env> mem=<mem> compliance=portable */
+/* @tartarus-file version=<v> schema=2 env=<env> mem=<mem> compliance=non_portable profile=<compliance> reason=<why> */
+```
+
+`L1-tartarus-lint` checks it against the manifest: a stamp whose compliance
+or profile disagrees with `compliance`, or a non-portable stamp with an empty
+reason, is `T-STAMP-TIER-MISMATCH`; a missing or malformed stamp, or a
+`schema=1` stamp in a v2 slice, is `T-L1-PROVENANCE-STAMP`. The stamp line is
+exempt from the 100-column limit. v1 slices keep the `schema=1` form.
+`tartarus fix --apply` writes a missing stamp from the manifest (the reason is
+`compliance_reason`).
+
+A non-portable stamp must be earned (CP 3.9): `L1-stamp-justified` runs
+`t_cscan` once on each non-portable file and fails `T-STAMP-UNJUSTIFIED` when
+the file has none of its profile's minimum evidence. `c89_lp64` needs an
+`#include` of `tartarus_u64opt.h` or a use of `t_u64n` in code;
+`c99_strict`, `c11_strict` and `c17_strict` need scanner class `MODERN_C` with
+no GNU, OS or C++ evidence (a GNU extension fails a strict dialect instead of
+justifying it); `c23_strict` needs `nullptr` or `constexpr` in code,
+confirmed by the scanner (other C23 constructs are not detected yet and fail
+closed); `gnu*_linux` and `gnu11_kernel` need GNU extensions, modern C or OS
+headers, and no C++. Portable files are never scanned; with no non-portable
+stamp the gate is skipped with the reason.
+
+### Upgrading a slice
+
+`tartarus upgrade <dir> --to 0.4.0` migrates a v0.3 slice (CP 3.12, D15):
+manifest `schema_version` 1 to 2 with `tartarus_version` 0.4.0 and
+`compliance: portable`, every header, source and test stamp from `schema=1`
+to `schema=2`, and a lock re-pin. It is a dry run that prints the plan and a
+diff unless `--apply` is given, and running it again changes nothing. The
+slice must first match its current lock (a slice with no lock is migrated
+but not locked: run `check --phase contract` next); a locked header, test or
+legacy oracle source may change only by exactly the expected line 1 stamp, the manifest only in those three keys, formal
+harnesses and negative probes not at all, or `upgrade` refuses and writes
+nothing. A failure while writing restores every file already replaced, and
+the lock keeps its `oracle_diff_lines`. The re-pin is logged as an amendment with `mechanical: true`, which
+never counts against `max_amendments`. `--renames` applies
+`internal/upgrade/renames.json` (empty in 0.4.0). `check` and `amend` compare
+`tartarus_version` (major.minor) with the CLI before the sandbox and fail
+`T-L0-VERSION-SKEW` on a mismatch (and when the CLI's own version is not a
+release version); a manifest without `tartarus_version` is not judged.
+
+### Non-portability is loud
+
+`check` and `amend` attach `compliance_report` to every contract and verify
+report (CP 3.11): the tier, the claim state (C++ tiers claim nothing under
+MISRA C:2025; GNU C tiers claim it only while the extension inventory counts
+zero uses), `portable_ratio` (`.c`/`.h` sources stamped portable, or stamped
+`schema=1`, over all of them; tests, harnesses and assembly excluded; computed
+from stamps alone), the non-portable files with their profile and reason, and
+the gates the tier matrix skips. A slice that is not fully portable prints a
+`⚠ NON-PORTABLE COMPLIANT` banner before the report; a portable slice prints
+`portable_ratio=100%`. A `c23_strict` banner states that C23 constructs are
+expected for the tier. `tartarus export` of a non-portable slice (or one with
+non-portable dependencies) opens every file and a dist `README.md` with a
+banner naming the tier, reason and files; a portable export is unchanged.
+
+### Tier firewall
+
+A slice may depend only on slices that are at least as portable as itself,
+checked on every edge of the dependency graph before any gate runs (CP 3.10,
+D2 lock 4). The ladder, most portable first: `portable` 0 < `c89_lp64` 1 <
+`c99_strict`, `c11_strict`, `c17_strict`, `c23_strict` 2 < `gnu99_linux`,
+`gnu11_linux`, `gnu17_linux`, `gnu11_kernel` 3 < `cxx17_strict`,
+`cxx20_strict`, `cxx23_strict` 4 < `gnu++17_linux`, `gnu++20_linux`,
+`gnu++23_linux` 5 (the C++ tiers become valid in CP 4.6a). So a C slice never
+depends on a C++ slice. Only a `foreign_quarantine` shell (and, from M4, an
+adopted-mode slice) may depend on quarantine code. A breach fails
+`T-L0-TIER-CONTAGION`, one diagnostic per offending edge; there is no
+override.
+
+### Negative probes
+
+A negative probe proves a gate really catches a bug class for this slice. Each
+entry names a `.c` file inside the slice with its own `main` (not listed in
+`sources`, `tests` or `formal_harnesses`), a native L4 gate (`L4-gcc-O0`,
+`L4-gcc-O2`, `L4-clang-O0`, `L4-clang-O2`, `L4-asan-ubsan`, `L4-msan`,
+`L4-tysan`, `L4-musl`, or `L4-tsan` for `concurrent` slices) and the
+`fault_class` the run must fail with. Ids are unique and match
+`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`. `foreign_quarantine` slices cannot declare
+probes.
+
+On every verify the `L4-negprobe` gate builds each probe with the slice
+sources (never the slice's tests) in the named gate's profile and runs it. A
+probe that passes fails verify with `T-L4-NEGPROBE-PASSED` (the gate is
+blind); one that fails with another class fails with
+`T-L4-NEGPROBE-WRONG-CLASS`. A plain non-zero exit is `test_failure`, a
+compile error `compile`. The gate's `negative_probes` array in the report
+lists each probe's expected class, decoded class and outcome. When the tier
+matrix skips the named gate the probe is `skipped`; when it makes the gate
+advisory, a probe failure is a warning.
+
+```json
+"negative_probes": [
+  {"id": "stack-oob", "file": "probe_stack_oob.c", "gate": "L4-asan-ubsan", "expect_fault_class": "sanitizer"}
+]
+```
+
+`testdata/negprobe_ok/` is a complete example.
+
+## Locking
+
+The contract lock (`.tartarus-lock.json`) pins the manifest hash, which covers
+every field above. For v2 manifests it also records `compliance`; changing the
+tier after locking fails with `T-L0-CONTRACT-DRIFT` and the message
+`tartarus.json changed since contract lock: compliance <old> -> <new>`.
+
+Negative probes are locked too: `negative_probe_hashes` pins each probe's
+declaration and file bytes by id, beside the digest like `attestation_hash`.
+Editing, removing or adding a probe after locking fails with
+`T-L0-CONTRACT-DRIFT` naming the probe (`locked negative_probe "<id>" modified
+after contract lock`); adding one needs `tartarus amend`.

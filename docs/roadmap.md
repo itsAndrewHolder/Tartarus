@@ -1,0 +1,47 @@
+# Tartarus roadmap after v0.4.0 (Andrew's vision)
+
+This is the single place that records Andrew's direction for releases after v0.4.0, gathered from conversations on 2026-12-04 and 2026-12-05. It is a pointer document, not a plan. Each release gets its own plan when it starts, and the plan's grill-me session can change anything here. Sources are linked so nothing depends on chat history.
+
+## Standing axioms (apply to every release)
+
+1. **Compliance never costs capability**, and that includes performance (mission, `docs/v0.4.0/mission.md`).
+2. **Meet C and C++ users where they are.** Users who don't share the Tier 0 C89 view still get real value: C99–C23, GNU C ("the silly extensions" included), kernel C, ISO C++ and GNU C++. Tier 0 portable C89 is the gold path, shown and never forced (U1–U12, `docs/v0.4.0/research/c23-header-defines_decisions.md` and `cxx-tier-and-c-users_decisions.md`).
+3. **The zealotry ladder** (U9), most to least strict: Tier 0 < `c89_lp64` < ISO C by year (c99–c23) < GNU C < ISO C++ by standard < GNU C++. A slice may depend only on equally or more strict slices.
+4. **C++ story: "collapse the pieces, not the codebase"** (U12). C++ users keep their code at their standard; hot or critical kernels move into Tier 0 C89, which links into every C++ standard from C++98 to C++26 (measured 2026-12-05). "Collapse to the first C++ version" was rejected as meaningless for C++.
+5. **Recursive self-improvement rule** (2026-12-04): every release upgrade raises all C code Tartarus relies on to that release's quality bar.
+6. **Shrink-only foreign-dependency ledger** (Q26, `docs/foreign-deps.json`): no new LLVM-based tools; Clang is an oracle only.
+
+## v0.4.1 — cleanup release
+
+- **A cleanup release between v0.4.0 and v0.5.0** (Andrew, 2026-12-05). Scope is yet to be decided; it gets its own plan and review page before work starts.
+
+## v0.5.0 — "Rubicon": xr0
+
+- **First, before xr0 ingestion: a repeatable Tier 0 upgrade path** (Andrew, 2026-12-05). Every release step (0.5.0 → 0.5.1 → 0.6.0 → …) brings every Tier 0 slice in the project, and from v0.6.0 Tartarus itself, up to exactly the new release's standard through chained N → N+1 migrations, with a release-blocking upgrade dogfood: the recursive self-improvement rule (5) made mechanical. Preliminary plan and grill-me questions: `docs/v0.5.0/tier0-upgrade-path.md`.
+- **Ingest xr0 by clean-room reimplementation** (xr0 findings, 2026-12-05): xr0's published design (abstracts, `setup`, `.clump`, propagation) is reimplemented clean-room, carrying no upstream code, in Tier 0 C89 slices behind a Tartarus-owned front end; upstream's 160 test cases are behavioural reference data only (Andrew, 2026-12-05). The features upstream never finished get built by us. xr0's own parser is not extended; there is no `tartarus-xr0` binary built from upstream sources. Upstream is near-abandonware (last blog Aug 2024, last substantive commit Apr 2025, master `cd306c2`, Apache-2.0) and parses only a C89 subset: `docs/v0.5.0/xr0-findings.md`. The v0.4.0 M14 readiness check is the starting point.
+- **xr0 for C++** (2026-12-05): kept, not dropped (xr0 findings, 2026-12-05). C++ gets xr0-style verification through `t_lower` lowering into the new front end; the v0.4.0 C++ tiers (`cxx17/20/23_strict`, `gnu++17/20/23_linux`) are its groundwork.
+- **xr0 for every C user** (2026-12-05): also kept (xr0 findings, 2026-12-05). C99–C23, GNU C and kernel C reach xr0-style verification through `t_lower` and the Tartarus-owned front end, since upstream xr0's parser is not extended.
+- **xr0 and CBMC** (2026-12-05): make CBMC lighter and less costly. Direction (xr0 findings, 2026-12-05): xr0-style abstracts are projected to CBMC contracts, so a callee is proved once and its calls are replaced by the contract. Still to research:
+  - Should xr0 take over checks CBMC does today?
+  - Should xr0 fill CBMC's gaps when a check times out, crashes or can't model a construct?
+  - Known CBMC 6.6 gaps (probed 2026-12-05): STL containers crash the frontend; C++ only up to `--cpp11`; GNU range designators are mis-modelled into false failures. The pre-screen list for these was deferred here from CP 4.6c (U11).
+- The clean-room xr0-style engine as an accepted prover for `t_hot_assert` removal (non-axiomatic proofs only, Q13) — it must first gain `while`/`do` and sound `*`/`/`/`%`, which upstream lacks (xr0 findings, 2026-12-05).
+- The `t_json` CBMC proof needs `TARTARUS_FORMAL_TIMEOUT=120` today; Andrew's low-priority call stands, but xr0 ingestion will not shrink this proof soon (xr0 findings, 2026-12-05): only abstract-to-contract projection can, so the timeout stays as is.
+- Cppcheck replace target is v0.5.0 in the ledger. Andrew also marked Cppcheck a fork/ingestion candidate "in the distant future".
+- Verified C preprocessor `t_cpp`: v0.5.0 or v0.6.0 candidate (Q24).
+
+## v0.6.0 — "Ascension": proof by building, and Tartarus becomes Tier 0
+
+- **Delete the Go host code (`cmd/`, `internal/`) and rewrite Tartarus itself as true Tier 0 C89** (Andrew, 2026-12-04; confirmed for v0.6.0 on 2026-12-05). The retirement no longer waits on an xr0-derived front end (xr0 findings, 2026-12-05): the Tartarus-owned front end is the libclang replacement. The 2026-12-04 note allowed "v0.6.0 or the release after". When that release is planned, the ledger gains a `go-toolchain` replace target. This is the recursive self-improvement path: the tool that enforces Tier 0 is itself Tier 0.
+- Replace libclang in `tartarus-lint` with the **Tartarus-owned front end** (ledger target stays v0.6.0, Q26); it is clean-room from xr0's design, not an extension of xr0's parser (xr0 findings, 2026-12-05).
+- Build and verify a microkernel proof of concept from the v0.4.0 building blocks plus the clean-room xr0-style engine (mission release arc; xr0 findings, 2026-12-05).
+- Weak-memory proofs, proposed direction (xr0 findings, 2026-12-05; needs Andrew's confirmation): GenMC stays dropped (Q26), and the lanes would be DRF-SC plus `t_threads` confinement plus CBMC `goto-instrument --mm` and litmus lanes; herd7 is used only by explicit oracle decision. The mission arc's GenMC sentence is superseded here, not silently rewritten.
+
+## Research directions for the xr0 reimplementation
+
+Verdicts on the four 2026-12-05 ideas (abstracts→CBMC contracts, `t_lower`, C++ boundary models, weak memory designed out), the capability table and the novel ideas live in `docs/v0.5.0/xr0-findings.md` §7–§10. They are proposals until a v0.5.0 grill-me locks them.
+
+## Later or undecided
+
+- MISRA C++:2023 (TC1:2026) covers C++17 only. Buying it would allow a claim only for `cxx17_strict` and would need a new checker, so it's not planned and could be revisited after xr0-for-C++ (2026-12-05).
+- Distro packaging: a v0.4.0 stretch goal.

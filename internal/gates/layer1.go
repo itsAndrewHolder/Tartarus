@@ -15,6 +15,10 @@ import (
 type gateOutput struct {
 	Gate  diag.GateResult
 	Diags []diag.Diagnostic
+	// RunClass (CP 3.7) is the fault class the run itself decoded, never a
+	// rule default: "" for a pass. Negative probes compare it with the class
+	// they expect.
+	RunClass string
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
@@ -37,6 +41,11 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 		func() gateOutput { return runL1C23Forward(ctx, sliceDir, incArgs, allC) },
+		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
+		func() gateOutput {
+			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
+			return runL1StampJustified(ctx, sliceDir, m, stamped)
+		},
 	}
 
 	outputs := make([]gateOutput, len(runners))
@@ -267,6 +276,10 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--slice-name=" + m.Name,
 		"--slice-mode=" + m.Mode,
 		"--header=" + filepath.Clean(m.Header),
+	}
+	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
+	if m.SchemaVersion >= contract.ManifestSchemaV2 {
+		args = append(args, "--compliance="+m.EffectiveCompliance())
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))

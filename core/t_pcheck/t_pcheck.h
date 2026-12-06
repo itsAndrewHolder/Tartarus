@@ -30,6 +30,39 @@ typedef enum t_pcheck_status_e {
     T_PCHECK_ERR_ARG = -1
 } t_pcheck_status_t;
 
+/* Result codes of t_pcheck_parse_stamp. */
+typedef enum t_pcheck_stamp_status_e {
+    T_PCHECK_STAMP_OK = 0,
+    T_PCHECK_STAMP_ERR_ARG = -1,
+    T_PCHECK_STAMP_MISSING = 1,
+    T_PCHECK_STAMP_MALFORMED = 2
+} t_pcheck_stamp_status_t;
+
+/* Compliance declared by a stamp: none for schema=1, else portable or not. */
+typedef enum t_pcheck_stamp_kind_e {
+    T_PCHECK_STAMP_KIND_NONE = 0,
+    T_PCHECK_STAMP_KIND_PORTABLE = 1,
+    T_PCHECK_STAMP_KIND_NON_PORTABLE = 2
+} t_pcheck_stamp_kind_t;
+
+/* Byte range [offset, offset + length) inside the parsed buffer. */
+typedef struct t_pcheck_span_s {
+    t_u32 offset;
+    t_u32 length;
+} t_pcheck_span_t;
+
+/* Fields of a line 1 provenance stamp; unused spans have length 0. */
+typedef struct t_pcheck_stamp_s {
+    t_u32 schema;
+    t_u32 kind;
+    t_pcheck_span_t version;
+    t_pcheck_span_t env;
+    t_pcheck_span_t mem;
+    t_pcheck_span_t compliance;
+    t_pcheck_span_t profile;
+    t_pcheck_span_t reason;
+} t_pcheck_stamp_t;
+
 /* Single hygiene or preprocessor finding recorded during a file scan. */
 typedef struct t_pcheck_finding_s {
     t_u32 kind;
@@ -51,6 +84,19 @@ typedef struct t_pcheck_summary_s {
  * provenance stamp ("@tartarus-file ... version=... schema=1 env=... mem=...").
  */
 t_bool t_pcheck_has_provenance_stamp(const t_u8 *buf, t_u32 len);
+
+/*
+ * Parse the line 1 stamp of buf[0..len) into out without allocating. The
+ * accepted forms, fields in this order and separated by single spaces:
+ *   / * @tartarus-file version=V schema=1 env=E mem=M * /
+ *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=portable * /
+ *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=non_portable
+ *       profile=P reason=R * /   (one line; R is the rest, possibly empty)
+ * Returns T_PCHECK_STAMP_MISSING when line 1 does not open with
+ * "/" "* @tartarus-file ", T_PCHECK_STAMP_MALFORMED for any other deviation,
+ * T_PCHECK_STAMP_ERR_ARG for NULL arguments. out is zeroed first.
+ */
+t_i32 t_pcheck_parse_stamp(const t_u8 *buf, t_u32 len, t_pcheck_stamp_t *out);
 
 /*
  * Return T_TRUE iff any line in [max(1, target_line - 2), target_line]

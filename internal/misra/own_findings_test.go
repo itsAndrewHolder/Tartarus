@@ -82,15 +82,14 @@ func TestOwnFindings(t *testing.T) {
 		}
 		seen[key] = true
 	}
-	// The audit-known assert findings stay listed under 3.5 until it retires them.
-	n := 0
+	// CP 3.5 retired t_assert_fail's fprintf (21.6) and abort (21.8): no entry
+	// is owned by 3.5 and the runtime lists no Rule 21.8 finding.
 	for _, e := range doc.Entries {
-		if e.File == "include/tartarus_runtime.c" && e.OwnerCheckpoint == "3.5" &&
-			(e.Guideline == "Rule 21.6" || e.Guideline == "Rule 21.8") {
-			n++
+		if e.OwnerCheckpoint == "3.5" {
+			t.Errorf("%s:%d %s is still owned by 3.5, which retired it", e.File, e.Line, e.Guideline)
 		}
-	}
-	if n < 2 {
-		t.Errorf("t_assert_fail's 21.6/21.8 findings must be listed with owner 3.5 (found %d)", n)
+		if e.File == "include/tartarus_runtime.c" && e.Guideline == "Rule 21.8" {
+			t.Errorf("include/tartarus_runtime.c:%d lists Rule 21.8; t_assert_fail no longer calls abort", e.Line)
+		}
 	}
 }

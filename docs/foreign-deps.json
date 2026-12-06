@@ -88,7 +88,7 @@
       "scope": "image",
       "disposition": "replace",
       "target_version": "v0.6.0",
-      "reason": "a foreign front end inside a Tartarus tool; replaced by the xr0-derived front end (Q26)",
+      "reason": "a foreign front end inside a Tartarus tool; replaced by the clean-room Tartarus front end built from xr0's published design, no upstream code (Q26)",
       "llvm_based": true,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",

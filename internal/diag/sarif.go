@@ -3,6 +3,7 @@ package diag
 import (
 	"encoding/json"
 	"path"
+	"strconv"
 	"strings"
 )
 
@@ -26,8 +27,9 @@ type sarifLog struct {
 }
 
 type sarifRun struct {
-	Tool    sarifTool     `json:"tool"`
-	Results []sarifResult `json:"results"`
+	Tool       sarifTool         `json:"tool"`
+	Results    []sarifResult     `json:"results"`
+	Properties map[string]string `json:"properties,omitempty"`
 }
 
 type sarifTool struct {
@@ -130,6 +132,14 @@ func (r *Report) SARIF(toolVersion string) ([]byte, error) {
 			}},
 			Results: []sarifResult{},
 		}},
+	}
+	if c := r.ComplianceReport; c != nil {
+		// CP 3.11: non-portability stays loud in machine formats too.
+		log.Runs[0].Properties = map[string]string{
+			"tartarus.compliance.tier":           c.Tier,
+			"tartarus.compliance.portable_ratio": strconv.FormatFloat(c.PortableRatio, 'f', -1, 64),
+			"tartarus.compliance.banner":         strings.Join(c.BannerLines(), "\n"),
+		}
 	}
 
 	if r != nil {

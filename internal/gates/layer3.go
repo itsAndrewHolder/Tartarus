@@ -33,10 +33,39 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) 
 			},
 		}, TraceResult{Gate: gateName, Arch: "sparc32", Skipped: true}
 	}
+	if hasAsm(m) && len(sliceAsmPaths(sliceDir, m, "sparc")) == 0 {
+		gateName := "L3-sparc-user"
+		if m.Env == "freestanding" {
+			gateName = "L3-sparc-leon3"
+		}
+		return asmSkip(gateName, "sparc", "sparc32")
+	}
 	if m.Env == "freestanding" {
 		return runSPARCLeon3(ctx, sliceDir, m)
 	}
 	return runSPARCUser(ctx, sliceDir, m)
+}
+
+// assembleSPARC (CP 3.4) assembles the slice's `.sparc.S` files with the SPARC
+// V8 driver into objects under tmpDir. A failure is reported as T-L3-SPARC-ASM.
+func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
+	var objs []string
+	for i, src := range sliceAsmPaths(sliceDir, m, "sparc") {
+		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
+			"-m32", "-mcpu=v8", "-fno-pie", "-c", src, "-o", obj)
+		if res.ExitCode != 0 {
+			return nil, &gateOutput{
+				Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: res.Duration.Milliseconds(), Summary: "assembly failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
+					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+				}},
+			}, TraceResult{Gate: gateName, Arch: archName}
+		}
+		objs = append(objs, obj)
+	}
+	return objs, nil, TraceResult{}
 }
 
 func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
@@ -89,15 +118,37 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
+	// CP 3.5: the runtime's isolated assembly (t_rt_write, t_rt_trap) is
+	// assembled like crt0.S; the shared assert printer is plain C.
+	rtAsm := runtimeAsmPath("leon3", "sparc")
+	rtAsmObj := filepath.Join(tmpDir, "t_rt_asm.o")
+	rtAsmRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
+		"-m32", "-mcpu=v8", "-fno-pie", "-c", rtAsm, "-o", rtAsmObj)
+	if rtAsmRes.ExitCode != 0 {
+		return gateOutput{
+			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: rtAsmRes.Duration.Milliseconds(), Summary: "t_rt_asm.sparc.S assembly failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
+				Severity: "error", File: filepath.Base(rtAsm), Message: strings.TrimSpace(rtAsmRes.Stderr),
+			}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
 	args = append(args,
 		"-T", ldScript,
 		crt0Obj,
+		rtAsmObj,
 		rtC,
+		runtimeAssertSourcePath(),
 	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
 	args = append(args, rtMathSourcePath(m)...)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	if asmFail != nil {
+		return *asmFail, asmTr
+	}
+	args = append(args, asmObjs...)
 	args = append(args, "-lgcc", "-o", elfPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -173,6 +224,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-BOOT",
 				Severity: "error", Message: "LEON3 kernel did not reach T_LEON3_EXIT: " + detail,
+				FaultClass: emulatorFaultClass(qRes),
 			}},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
@@ -233,7 +285,13 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
 	args = append(args, rtMathSourcePath(m)...)
-	args = append(args, runtimeSourcePath(), "-o", binPath)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	if asmFail != nil {
+		return *asmFail, asmTr
+	}
+	args = append(args, asmObjs...)
+	args = append(args, hostedRuntimeInputs("sparc")...)
+	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {
@@ -277,6 +335,9 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		d := diag.Diagnostic{
 			Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-L3-SPARC-RUNTIME",
 			Severity: "error", Message: detail,
+			// qemu-user re-raises a guest's fatal signal on itself, so the
+			// decoded signal is the guest's.
+			FaultClass: runFaultClass(rRes, false),
 		}
 		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
 		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {

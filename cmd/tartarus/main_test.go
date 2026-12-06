@@ -117,3 +117,12 @@ func TestRunCLIHelpAndVersion(t *testing.T) {
 		t.Fatalf("expected non-zero exit for unknown rule ID")
 	}
 }
+
+func TestMajorMinor(t *testing.T) {
+	for in, want := range map[string]string{"0.3": "0.3", "v0.4.0": "0.4", "v1.7.2-rc1": "1.7", "0.4.0.1": "0.4", "dev": "", "": "", "1.x.0": ""} {
+		got, ok := majorMinor(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("majorMinor(%q) = %q,%v; want %q", in, got, ok, want)
+		}
+	}
+}

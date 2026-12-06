@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -39,6 +40,11 @@ type cmdResult struct {
 	TimedOut bool
 	Err      error
 	Duration time.Duration
+	// CP 3.6 (D18): a process killed by a signal keeps ExitCode -1 (Go's
+	// convention); Signaled, Signal and SignalName carry the decoded signal.
+	Signaled   bool
+	Signal     int
+	SignalName string
 }
 
 func includeDir() string {
@@ -113,6 +119,13 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			res.ExitCode = ee.ExitCode()
+			// A run cancelled from outside is killed by exec.CommandContext;
+			// that SIGKILL is not the program's own fault, so it is not decoded.
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && cctx.Err() == nil {
+				res.Signaled = true
+				res.Signal = int(ws.Signal())
+				res.SignalName = ws.Signal().String()
+			}
 		} else {
 			res.ExitCode = -1
 		}
@@ -149,6 +162,9 @@ func depSourcePaths(m *contract.Manifest) []string {
 			continue
 		}
 		for _, s := range d.Manifest.Sources {
+			if contract.IsAsmSource(s) {
+				continue // assembled per lane by sliceAsmPaths (CP 3.4)
+			}
 			out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 		}
 	}
@@ -178,12 +194,53 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 	return args
 }
 
+// sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
+// Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
+// add it per lane through sliceAsmPaths.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
 	out := make([]string, 0, len(m.Sources))
 	for _, s := range m.Sources {
+		if contract.IsAsmSource(s) {
+			continue
+		}
 		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
 	}
 	return out
+}
+
+// sliceAsmPaths returns the assembly sources for one arch ("x86_64", "sparc",
+// or "dos" for .asm) from the slice and its resolved dependencies.
+func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string {
+	var out []string
+	for _, s := range m.Sources {
+		if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+			out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
+		}
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest == nil {
+			continue
+		}
+		for _, s := range d.Manifest.Sources {
+			if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+				out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
+			}
+		}
+	}
+	return out
+}
+
+// hasAsm reports whether the slice or a dependency carries any assembly.
+func hasAsm(m *contract.Manifest) bool {
+	if m.HasAsmSources() {
+		return true
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && d.Manifest.HasAsmSources() {
+			return true
+		}
+	}
+	return false
 }
 
 func sliceTestPaths(sliceDir string, m *contract.Manifest) []string {
@@ -196,6 +253,29 @@ func sliceTestPaths(sliceDir string, m *contract.Manifest) []string {
 
 func runtimeSourcePath() string {
 	return filepath.Join(includeDir(), "tartarus_runtime.c")
+}
+
+// runtimeAssertSourcePath is the guest assert printer every runtime shares
+// (CP 3.5, Q39).
+func runtimeAssertSourcePath() string {
+	return filepath.Join(includeDir(), "tartarus_rt_assert.c")
+}
+
+// runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
+// and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
+// variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
+func runtimeAsmPath(lane, arch string) string {
+	if lane == "dos" {
+		return filepath.Join(archDir(), "dos", "t_rt_asm.asm")
+	}
+	return filepath.Join(archDir(), lane, "t_rt_asm."+arch+".S")
+}
+
+// hostedRuntimeInputs are the hosted runtime's sources for one Linux arch:
+// they replace runtimeSourcePath() in every build that links and runs a
+// binary (CP 3.5). CBMC keeps runtimeSourcePath() alone.
+func hostedRuntimeInputs(arch string) []string {
+	return []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
 }
 
 func isCppPath(p string) bool {
@@ -259,7 +339,8 @@ func compileAndLinkDialect(
 		args = append(args, cForeign...)
 		args = append(args, c89Tests...)
 		args = append(args, extraC89...)
-		args = append(args, runtimeSourcePath(), "-o", outBin)
+		args = append(args, hostedRuntimeInputs("x86_64")...)
+		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
 
@@ -268,10 +349,10 @@ func compileAndLinkDialect(
 	var objs []string
 	var totalDur time.Duration
 
-	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+1)
+	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+3)
 	cRuntimeAndTests = append(cRuntimeAndTests, c89Tests...)
 	cRuntimeAndTests = append(cRuntimeAndTests, extraC89...)
-	cRuntimeAndTests = append(cRuntimeAndTests, runtimeSourcePath())
+	cRuntimeAndTests = append(cRuntimeAndTests, hostedRuntimeInputs("x86_64")...)
 	for i, cf := range cRuntimeAndTests {
 		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
 		cArgs := []string{"-std=c89", "-pedantic-errors"}

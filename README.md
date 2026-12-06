@@ -132,5 +132,5 @@ Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic r
 ## Roadmap (Phase 2+)
 
 - Thin MCP server wrapper over the verified Go verification core
-- Bounded lifetime/static verifier experiments (Xr0 fork / GenMC for weak-memory concurrency)
+- Bounded lifetime/static verifier experiments (xr0-style abstracts reimplemented clean-room in Tier 0 C89 slices behind a Tartarus-owned front end; GenMC stays dropped, weak memory goes through DRF-SC, `t_threads` confinement and CBMC `goto-instrument --mm` / litmus lanes — see [`docs/v0.5.0/xr0-findings.md`](docs/v0.5.0/xr0-findings.md))
 - Exploring a 32-bit SPARC `musl` port for freestanding-to-hosted parity

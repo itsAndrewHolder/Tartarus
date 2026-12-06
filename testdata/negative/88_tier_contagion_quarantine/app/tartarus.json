@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "cg88_app",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 88_tier_contagion_quarantine: a tartarus_core slice depending on a quarantine shell (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cg88_app.h",
+  "sources": [
+    "cg88_app.c"
+  ],
+  "tests": [
+    "test_cg88_app.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

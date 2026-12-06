@@ -92,8 +92,13 @@ func TestSchemaEveryRule(t *testing.T) {
 				Replacement:   "x",
 				Applicability: ApplicabilityMachine,
 			}}
-			d.FaultClass = "correctness"
-			d.Provenance = &Provenance{}
+			d.FaultClass = FaultSignalSegv // a site override survives the fill pass
+			d.Provenance = &ProvenanceEntry{
+				Lane:             "analysis",
+				Toolchain:        "tartarus-lint",
+				ToolchainVersion: "0.4.0",
+				ToolchainSource:  "pinned_image",
+			}
 		}
 		rep.Diagnostics = append(rep.Diagnostics, d)
 	}
@@ -115,7 +120,44 @@ func TestSchemaEveryRule(t *testing.T) {
 		}
 	}
 
+	for _, d := range rep.Diagnostics {
+		if !ValidFaultClass(d.FaultClass) {
+			t.Fatalf("rule %s: fill pass left class %q", d.RuleID, d.FaultClass)
+		}
+	}
 	validateReportAgainstSchema(t, rep)
+}
+
+// TestSchemaFaultClassRequired (CP 3.6): an error needs a class from the
+// closed set; a warning may omit it.
+func TestSchemaFaultClassRequired(t *testing.T) {
+	root, err := LoadSchemaFile(filepath.Join("..", "..", "schemas", "report.v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := func(sev, class string) any {
+		d := map[string]any{"gate": "g", "tool": "t", "rule_id": "T-L1-X", "severity": sev,
+			"message": "m", "fingerprint": "0123456789abcdef", "occurrences": float64(1)}
+		if class != "" {
+			d["fault_class"] = class
+		}
+		return map[string]any{"report_schema": float64(ReportSchemaVersion), "status": "fail", "phase": "verify",
+			"gates": []any{}, "diagnostics": []any{d}}
+	}
+	for _, c := range []struct {
+		sev, class string
+		ok         bool
+	}{
+		{"error", "static", true},
+		{"error", "", false},
+		{"error", "correctness", false},
+		{"warning", "", true},
+	} {
+		errs := ValidateJSON(root, doc(c.sev, c.class))
+		if (len(errs) == 0) != c.ok {
+			t.Errorf("severity %s class %q: valid=%v, want %v (%v)", c.sev, c.class, len(errs) == 0, c.ok, errs)
+		}
+	}
 }
 
 // TestFingerprintStable requires identical input to give an identical value

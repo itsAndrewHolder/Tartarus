@@ -124,6 +124,10 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		}
 		prof.RecordTrace = true
 		prof.Arch = gate
+		prof.AsmInputs = sliceAsmPaths(dir, m, "x86_64")
+		if hasAsm(m) && len(prof.AsmInputs) == 0 {
+			return asmSkip(gate, "x86_64", gate)
+		}
 		tmp, err := os.MkdirTemp("", "tartarus-impl-*")
 		if err != nil {
 			return gateOutput{}, TraceResult{Gate: gate}
@@ -131,7 +135,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		defer os.RemoveAll(tmp)
 		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
-		inputs = append(inputs, runtimeSourcePath())
+		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m), inputs, *prof)
 	}
 }

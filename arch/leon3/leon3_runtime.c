@@ -74,6 +74,9 @@ static void uart_put_u32(unsigned long v)
         v /= 10UL;
         ++idx;
     }
+    /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
+     * printer is off the assert path, so the check cannot re-enter it). */
+    T_ASSERT(v == 0UL);
     while (idx > 0) {
         --idx;
         uart_putc(buf[idx]);
@@ -104,6 +107,9 @@ static void uart_put_hex32(unsigned long v)
 
 void t_leon3_report_trap(unsigned int tt, unsigned int pc)
 {
+    /* crt0.S passes the 8-bit SPARC trap type. A failure ends in _leon3_halt
+     * with traps disabled (error mode), so it cannot recurse (CP 3.5). */
+    T_ASSERT(tt <= 0xFFU);
     uart_init();
     uart_puts("T_LEON3_TRAP:");
     switch (tt) {
@@ -133,18 +139,9 @@ void t_leon3_report_trap(unsigned int tt, unsigned int pc)
     _leon3_halt();
 }
 
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    uart_init();
-    uart_puts("TARTARUS_ASSERT_FAIL: ");
-    uart_puts(file != NULL ? file : "<unknown>");
-    uart_putc(':');
-    uart_put_u32(line);
-    uart_puts(": ");
-    uart_puts(expr != NULL ? expr : "<unknown>");
-    uart_putc('\n');
-    _leon3_halt();
-}
+/* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
+ * arch/leon3/t_rt_asm.sparc.S writes it to APBUART0 (enabled by t_leon3_start
+ * before main) and stops in _leon3_halt, as before. */
 
 void t_secure_zero(void *ptr, size_t len)
 {

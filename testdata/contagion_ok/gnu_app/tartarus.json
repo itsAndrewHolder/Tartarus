@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "cgok_gnu",
+  "compliance": "gnu11_linux",
+  "compliance_reason": "Contagion fixture slice declared gnu11_linux (CP 3.10)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture contagion_ok: dependencies on more portable slices are allowed (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cgok_gnu.h",
+  "sources": [
+    "cgok_gnu.c"
+  ],
+  "tests": [
+    "test_cgok_gnu.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}
