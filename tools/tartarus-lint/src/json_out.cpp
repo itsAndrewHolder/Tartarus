@@ -64,25 +64,44 @@ std::string makeRelativeFile(const std::string &path, const LintConfig &cfg) {
     return normPath;
 }
 
+static bool escapeInto(const std::string &s, std::string &out) {
+    const t_u32 srcLen = static_cast<t_u32>(s.size());
+    const t_u32 dstCap = srcLen * 6U;
+    t_u32 outLen = 0U;
+    out.assign(dstCap, '\0');
+    if (t_json_escape_str(reinterpret_cast<const t_u8 *>(s.data()), srcLen,
+                          reinterpret_cast<t_u8 *>(&out[0]), dstCap, &outLen) != T_JSON_OK) {
+        return false;
+    }
+    out.resize(outLen);
+    return true;
+}
+
 static std::string escapeJSON(const std::string &s) {
     if (s.empty()) {
         return "";
     }
-    const t_u32 srcLen = static_cast<t_u32>(s.size());
-    const t_u32 dstCap = srcLen * 6U;
-    std::string out(dstCap, '\0');
-    t_u32 outLen = 0U;
-    t_bool ok = t_json_escape_str(
-        reinterpret_cast<const t_u8 *>(s.data()),
-        srcLen,
-        reinterpret_cast<t_u8 *>(&out[0]),
-        dstCap,
-        &outLen);
-    if (ok != T_TRUE) {
-        return "";
+    std::string out;
+    if (escapeInto(s, out)) {
+        return out;
     }
-    out.resize(outLen);
-    return out;
+    // Not well-formed UTF-8 (the escaper refuses it): escape each sequence on
+    // its own and replace only the bytes that do not form one with \ufffd.
+    std::string res;
+    std::size_t i = 0U;
+    while (i < s.size()) {
+        const unsigned char lead = static_cast<unsigned char>(s[i]);
+        std::size_t n = (lead < 0x80U) ? 1U : (lead < 0xE0U) ? 2U : (lead < 0xF0U) ? 3U : 4U;
+        std::string piece;
+        if ((i + n <= s.size()) && escapeInto(s.substr(i, n), piece)) {
+            res += piece;
+            i += n;
+        } else {
+            res += "\\ufffd";
+            i += 1U;
+        }
+    }
+    return res;
 }
 
 void dedupeAndSortDiagnostics(std::vector<LintDiagnostic> &diags) {

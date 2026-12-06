@@ -99,7 +99,9 @@ int main(void)
         "e3b0c44298fc1c149afbf4c8996fb924"
         "27ae41e4649b934ca495991b7852b855";
 
-    t_json_init(&p);
+    if (t_json_init(&p) != T_JSON_OK) {
+        return 4;
+    }
     if (t_sha256_hash((const t_u8 *)"", (t_u32)0U, digest) != T_SHA256_OK) {
         return 1;
     }

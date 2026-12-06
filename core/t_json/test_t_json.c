@@ -1,581 +1,1351 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_json.h"
 
-static t_u32 test_strlen(const char *s)
-{
-    t_u32 n = (t_u32)0U;
+/* Token storage of the table tests. */
+#define TEST_TOKS 64U
+/* Tokens of A46, the tile-map document. */
+#define TEST_A46_TOKS 61U
+/* Sentinel words pre-filled into tokens and counts that must stay untouched. */
+#define TEST_FILL_WORD ((t_u32)0xA5A5A5A5UL)
+#define TEST_FILL_INT ((t_i32)0x5A5A5A5AL)
+/* Sentinel byte pre-filled into output that must stay untouched. */
+#define TEST_FILL 0xA5U
+/* Opening brackets of R102 (R103 is one fewer). */
+#define TEST_DEEP_LEN 65U
+/* Escaper output space: the longest row (172 bytes) plus two quotes, rounded up. */
+#define TEST_ESC_CAP 200U
+/* Bytes the tests write. */
+#define TEST_LBRACK 0x5BU
+#define TEST_QUOTE 0x22U
+#define TEST_RBRACK 0x5DU
+#define TEST_LBRACE 0x7BU
+#define TEST_RBRACE 0x7DU
+/* Token storage of the NOMEM retry and of the prefix-resumption test. */
+#define TEST_RETRY_TOKS 10U
+/* Bytes of the NOMEM retry input: two spaces and A25. */
+#define TEST_RETRY_LEN 28U
+#define TEST_RESUME_TOKS 32U
+/* Room for the largest nesting text built at run time (386 bytes). */
+#define TEST_DEPTH_BUF 400U
+/* Rows of the generated vector tables. */
+#define TV_ACC_ROWS 52U
+#define TV_TOKS 135U
+#define TV_REJ_ROWS 105U
+#define TV_CNT_ROWS 9U
+#define TV_ESC_ROWS 19U
+#define TV_A46_LEN 457U
 
-    T_ASSERT(s != NULL);
-    /* BOUND: All test string literals are strictly under 512 bytes. */
-    while ((n < (t_u32)512U) && (s[n] != '\0')) {
-        n = n + (t_u32)1U;
-    }
-    return n;
-}
+/* One expected token. */
+typedef struct exp_tok_s {
+    t_u32 type;
+    t_i32 start;
+    t_i32 end;
+    t_u32 size;
+    t_i32 parent;
+} exp_tok_t;
 
-static t_bool test_bytes_eq(const t_u8 *a, const t_u8 *b, t_u32 n)
+/* Accepted row: input, its length, first expected token in tv_toks, token count. */
+typedef struct tv_acc_s {
+    const char *in;
+    t_u32 len;
+    t_u32 first;
+    t_u32 count;
+} tv_acc_t;
+
+/* Refused row: input, its length, status in token and count mode. */
+typedef struct tv_rej_s {
+    const char *in;
+    t_u32 len;
+    t_json_status_t status;
+} tv_rej_t;
+
+/* Count-mode row: input, its length, token count. */
+typedef struct tv_cnt_s {
+    const char *in;
+    t_u32 len;
+    t_u32 count;
+} tv_cnt_t;
+
+/* Escaper row: input, its length, status, output, output length R. */
+typedef struct tv_esc_s {
+    const char *in;
+    t_u32 len;
+    t_json_status_t status;
+    const char *out;
+    t_u32 out_len;
+} tv_esc_t;
+
+/* Generated from docs/specs/t_json.md tables; inputs as C literals with octal bytes. */
+/* Accepted rows (A46 separately): input, length, first expected token, token count. */
+static const tv_acc_t tv_acc[TV_ACC_ROWS] = {
+    { "{}", 2U, 0U, 1U }, /* A01 */
+    { "[]", 2U, 1U, 1U }, /* A02 */
+    { "[{},{}]", 7U, 2U, 3U }, /* A03 */
+    { "{\"a\":0}", 7U, 5U, 3U }, /* A04 */
+    { "{\"a\":[]}", 8U, 8U, 3U }, /* A05 */
+    { "{\"a\":{},\"b\":{}}", 15U, 11U, 5U }, /* A06 */
+    { "{\012 \"Day\": 26,\012 \"Month\": 9,\012 \"Year\": 12"
+        "\012 }", 41U, 16U, 7U }, /* A07 */
+    { "{\"a\": 0, \"b\": \"c\"}", 18U, 23U, 5U }, /* A08 */
+    { "[10]", 4U, 28U, 2U }, /* A09 */
+    { "{\"boolVar\" : true }", 19U, 30U, 3U }, /* A10 */
+    { "{\"boolVar\" : false }", 20U, 33U, 3U }, /* A11 */
+    { "{\"nullVar\" : null }", 19U, 36U, 3U }, /* A12 */
+    { "{\"intVar\" : 12}", 15U, 39U, 3U }, /* A13 */
+    { "{\"floatVar\" : 12.345}", 21U, 42U, 3U }, /* A14 */
+    { "{\"strVar\" : \"hello world\"}", 26U, 45U, 3U }, /* A15 */
+    { "{\"strVar\" : \"escapes: \\/\\r\\n\\t\\b\\f\\\"\\\\\"}", 40U, 48U, 3U }, /* A16 */
+    { "{\"strVar\": \"\"}", 14U, 51U, 3U }, /* A17 */
+    { "{\"a\":\"\\uAbcD\"}", 14U, 54U, 3U }, /* A18 */
+    { "{\"a\":\"str\\u0000\"}", 17U, 57U, 3U }, /* A19 */
+    { "{\"a\":\"\\uFFFFstr\"}", 17U, 60U, 3U }, /* A20 */
+    { "{\"a\":[\"\\u0280\"]}", 16U, 63U, 4U }, /* A21 */
+    { "{\"key {1\": 1234}", 16U, 67U, 3U }, /* A22 */
+    { "{\"key\": 1}", 10U, 70U, 3U }, /* A23 */
+    { "{\"x\": \"va\\\\ue\", \"y\": \"value y\"}", 31U, 73U, 5U }, /* A24 */
+    { "[ 1, true, [123, \"hello\"]]", 26U, 78U, 6U }, /* A25 */
+    { "0", 1U, 84U, 1U }, /* A26 */
+    { "-0", 2U, 85U, 1U }, /* A27 */
+    { "\"x\"", 3U, 86U, 1U }, /* A28 */
+    { "true", 4U, 87U, 1U }, /* A29 */
+    { " null ", 6U, 88U, 1U }, /* A30 */
+    { "1e5", 3U, 89U, 1U }, /* A31 */
+    { "-12.5E-3", 8U, 90U, 1U }, /* A32 */
+    { "0.0e+0", 6U, 91U, 1U }, /* A33 */
+    { "123456789012345678901234567890", 30U, 92U, 1U }, /* A34 */
+    { "[-1,0.5,1E2,2e-2]", 17U, 93U, 5U }, /* A35 */
+    { "{\"\":\"\"}", 7U, 98U, 3U }, /* A36 */
+    { "\"\\uD83D\\uDE00\"", 14U, 101U, 1U }, /* A37 */
+    { "\"\\ud800\\udc00\"", 14U, 102U, 1U }, /* A38 */
+    { "\"caf\303\251 \342\202\254 \360\237\230\200\"", 16U, 103U, 1U }, /* A39 */
+    { "\"\177\"", 3U, 104U, 1U }, /* A40 */
+    { "\"/\"", 3U, 105U, 1U }, /* A41 */
+    { "[[],[[]],{}]", 12U, 106U, 5U }, /* A42 */
+    { "{\"a\":{\"b\":{\"c\":[1,{\"d\":null}]}}}", 32U, 111U, 11U }, /* A43 */
+    { " \011\015\012{ \"k\" : [ 1 , 2 ] } \011\015\012", 27U, 122U, 5U }, /* A44 */
+    { "\"\357\273\277\"", 5U, 127U, 1U }, /* A45 */
+    { "\"\302\200\"", 4U, 128U, 1U }, /* A47 */
+    { "\"\337\277\"", 4U, 129U, 1U }, /* A48 */
+    { "\"\340\240\200\"", 5U, 130U, 1U }, /* A49 */
+    { "\"\355\237\277\"", 5U, 131U, 1U }, /* A50 */
+    { "\"\356\200\200\"", 5U, 132U, 1U }, /* A51 */
+    { "\"\360\220\200\200\"", 6U, 133U, 1U }, /* A52 */
+    { "\"\364\217\277\277\"", 6U, 134U, 1U } /* A53 */
+};
+
+/* Expected tokens of the accepted rows, in row order. */
+static const exp_tok_t tv_toks[TV_TOKS] = {
+    { T_JSON_OBJECT, 0, 2, 0U, -1 },
+    { T_JSON_ARRAY, 0, 2, 0U, -1 },
+    { T_JSON_ARRAY, 0, 7, 2U, -1 },
+    { T_JSON_OBJECT, 1, 3, 0U, 0 },
+    { T_JSON_OBJECT, 4, 6, 0U, 0 },
+    { T_JSON_OBJECT, 0, 7, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_PRIMITIVE, 5, 6, 0U, 1 },
+    { T_JSON_OBJECT, 0, 8, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_ARRAY, 5, 7, 0U, 1 },
+    { T_JSON_OBJECT, 0, 15, 2U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_OBJECT, 5, 7, 0U, 1 },
+    { T_JSON_STRING, 9, 10, 1U, 0 },
+    { T_JSON_OBJECT, 12, 14, 0U, 3 },
+    { T_JSON_OBJECT, 0, 41, 3U, -1 },
+    { T_JSON_STRING, 4, 7, 1U, 0 },
+    { T_JSON_PRIMITIVE, 10, 12, 0U, 1 },
+    { T_JSON_STRING, 16, 21, 1U, 0 },
+    { T_JSON_PRIMITIVE, 24, 25, 0U, 3 },
+    { T_JSON_STRING, 29, 33, 1U, 0 },
+    { T_JSON_PRIMITIVE, 36, 38, 0U, 5 },
+    { T_JSON_OBJECT, 0, 18, 2U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_PRIMITIVE, 6, 7, 0U, 1 },
+    { T_JSON_STRING, 10, 11, 1U, 0 },
+    { T_JSON_STRING, 15, 16, 0U, 3 },
+    { T_JSON_ARRAY, 0, 4, 1U, -1 },
+    { T_JSON_PRIMITIVE, 1, 3, 0U, 0 },
+    { T_JSON_OBJECT, 0, 19, 1U, -1 },
+    { T_JSON_STRING, 2, 9, 1U, 0 },
+    { T_JSON_PRIMITIVE, 13, 17, 0U, 1 },
+    { T_JSON_OBJECT, 0, 20, 1U, -1 },
+    { T_JSON_STRING, 2, 9, 1U, 0 },
+    { T_JSON_PRIMITIVE, 13, 18, 0U, 1 },
+    { T_JSON_OBJECT, 0, 19, 1U, -1 },
+    { T_JSON_STRING, 2, 9, 1U, 0 },
+    { T_JSON_PRIMITIVE, 13, 17, 0U, 1 },
+    { T_JSON_OBJECT, 0, 15, 1U, -1 },
+    { T_JSON_STRING, 2, 8, 1U, 0 },
+    { T_JSON_PRIMITIVE, 12, 14, 0U, 1 },
+    { T_JSON_OBJECT, 0, 21, 1U, -1 },
+    { T_JSON_STRING, 2, 10, 1U, 0 },
+    { T_JSON_PRIMITIVE, 14, 20, 0U, 1 },
+    { T_JSON_OBJECT, 0, 26, 1U, -1 },
+    { T_JSON_STRING, 2, 8, 1U, 0 },
+    { T_JSON_STRING, 13, 24, 0U, 1 },
+    { T_JSON_OBJECT, 0, 40, 1U, -1 },
+    { T_JSON_STRING, 2, 8, 1U, 0 },
+    { T_JSON_STRING, 13, 38, 0U, 1 },
+    { T_JSON_OBJECT, 0, 14, 1U, -1 },
+    { T_JSON_STRING, 2, 8, 1U, 0 },
+    { T_JSON_STRING, 12, 12, 0U, 1 },
+    { T_JSON_OBJECT, 0, 14, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_STRING, 6, 12, 0U, 1 },
+    { T_JSON_OBJECT, 0, 17, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_STRING, 6, 15, 0U, 1 },
+    { T_JSON_OBJECT, 0, 17, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_STRING, 6, 15, 0U, 1 },
+    { T_JSON_OBJECT, 0, 16, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_ARRAY, 5, 15, 1U, 1 },
+    { T_JSON_STRING, 7, 13, 0U, 2 },
+    { T_JSON_OBJECT, 0, 16, 1U, -1 },
+    { T_JSON_STRING, 2, 8, 1U, 0 },
+    { T_JSON_PRIMITIVE, 11, 15, 0U, 1 },
+    { T_JSON_OBJECT, 0, 10, 1U, -1 },
+    { T_JSON_STRING, 2, 5, 1U, 0 },
+    { T_JSON_PRIMITIVE, 8, 9, 0U, 1 },
+    { T_JSON_OBJECT, 0, 31, 2U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_STRING, 7, 13, 0U, 1 },
+    { T_JSON_STRING, 17, 18, 1U, 0 },
+    { T_JSON_STRING, 22, 29, 0U, 3 },
+    { T_JSON_ARRAY, 0, 26, 3U, -1 },
+    { T_JSON_PRIMITIVE, 2, 3, 0U, 0 },
+    { T_JSON_PRIMITIVE, 5, 9, 0U, 0 },
+    { T_JSON_ARRAY, 11, 25, 2U, 0 },
+    { T_JSON_PRIMITIVE, 12, 15, 0U, 3 },
+    { T_JSON_STRING, 18, 23, 0U, 3 },
+    { T_JSON_PRIMITIVE, 0, 1, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 2, 0U, -1 },
+    { T_JSON_STRING, 1, 2, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 4, 0U, -1 },
+    { T_JSON_PRIMITIVE, 1, 5, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 3, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 8, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 6, 0U, -1 },
+    { T_JSON_PRIMITIVE, 0, 30, 0U, -1 },
+    { T_JSON_ARRAY, 0, 17, 4U, -1 },
+    { T_JSON_PRIMITIVE, 1, 3, 0U, 0 },
+    { T_JSON_PRIMITIVE, 4, 7, 0U, 0 },
+    { T_JSON_PRIMITIVE, 8, 11, 0U, 0 },
+    { T_JSON_PRIMITIVE, 12, 16, 0U, 0 },
+    { T_JSON_OBJECT, 0, 7, 1U, -1 },
+    { T_JSON_STRING, 2, 2, 1U, 0 },
+    { T_JSON_STRING, 5, 5, 0U, 1 },
+    { T_JSON_STRING, 1, 13, 0U, -1 },
+    { T_JSON_STRING, 1, 13, 0U, -1 },
+    { T_JSON_STRING, 1, 15, 0U, -1 },
+    { T_JSON_STRING, 1, 2, 0U, -1 },
+    { T_JSON_STRING, 1, 2, 0U, -1 },
+    { T_JSON_ARRAY, 0, 12, 3U, -1 },
+    { T_JSON_ARRAY, 1, 3, 0U, 0 },
+    { T_JSON_ARRAY, 4, 8, 1U, 0 },
+    { T_JSON_ARRAY, 5, 7, 0U, 2 },
+    { T_JSON_OBJECT, 9, 11, 0U, 0 },
+    { T_JSON_OBJECT, 0, 32, 1U, -1 },
+    { T_JSON_STRING, 2, 3, 1U, 0 },
+    { T_JSON_OBJECT, 5, 31, 1U, 1 },
+    { T_JSON_STRING, 7, 8, 1U, 2 },
+    { T_JSON_OBJECT, 10, 30, 1U, 3 },
+    { T_JSON_STRING, 12, 13, 1U, 4 },
+    { T_JSON_ARRAY, 15, 29, 2U, 5 },
+    { T_JSON_PRIMITIVE, 16, 17, 0U, 6 },
+    { T_JSON_OBJECT, 18, 28, 1U, 6 },
+    { T_JSON_STRING, 20, 21, 1U, 8 },
+    { T_JSON_PRIMITIVE, 23, 27, 0U, 9 },
+    { T_JSON_OBJECT, 4, 23, 1U, -1 },
+    { T_JSON_STRING, 7, 8, 1U, 0 },
+    { T_JSON_ARRAY, 12, 21, 2U, 1 },
+    { T_JSON_PRIMITIVE, 14, 15, 0U, 2 },
+    { T_JSON_PRIMITIVE, 18, 19, 0U, 2 },
+    { T_JSON_STRING, 1, 4, 0U, -1 },
+    { T_JSON_STRING, 1, 3, 0U, -1 },
+    { T_JSON_STRING, 1, 3, 0U, -1 },
+    { T_JSON_STRING, 1, 4, 0U, -1 },
+    { T_JSON_STRING, 1, 4, 0U, -1 },
+    { T_JSON_STRING, 1, 4, 0U, -1 },
+    { T_JSON_STRING, 1, 5, 0U, -1 },
+    { T_JSON_STRING, 1, 5, 0U, -1 }
+};
+
+/* Refused rows (R102 and R103 are built at run time): input, length, status. */
+static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
+    { "{\"a\"\0120}", 7U, T_JSON_ERR_INVAL }, /* R01 */
+    { "{\"a\", 0}", 8U, T_JSON_ERR_INVAL }, /* R02 */
+    { "{\"a\": {2}}", 10U, T_JSON_ERR_INVAL }, /* R03 */
+    { "{\"a\": {2: 3}}", 13U, T_JSON_ERR_INVAL }, /* R04 */
+    { "{\"a\": {\"a\": 2 3}}", 17U, T_JSON_ERR_INVAL }, /* R05 */
+    { "{\"a\": 1]", 8U, T_JSON_ERR_INVAL }, /* R06 */
+    { "{\"a\":\"str\\uFFGFstr\"}", 20U, T_JSON_ERR_INVAL }, /* R07 */
+    { "{\"a\":\"str\\u@FfF\"}", 17U, T_JSON_ERR_INVAL }, /* R08 */
+    { "{{\"a\":[\"\\u028\"]}", 16U, T_JSON_ERR_INVAL }, /* R09 */
+    { "\"key 1\": 1234}", 14U, T_JSON_ERR_INVAL }, /* R10 */
+    { "{\"key 1\": 1234", 14U, T_JSON_ERR_PART }, /* R11 */
+    { "{\"key 1\": 1234}}", 16U, T_JSON_ERR_INVAL }, /* R12 */
+    { "\"key 1\"}: 1234", 14U, T_JSON_ERR_INVAL }, /* R13 */
+    { "{\"key 1\":{\"key 2\": 1234}", 24U, T_JSON_ERR_PART }, /* R14 */
+    { "{true: 1}", 9U, T_JSON_ERR_INVAL }, /* R15 */
+    { "{1: 1}", 6U, T_JSON_ERR_INVAL }, /* R16 */
+    { "{{\"key\": 1}: 2}", 15U, T_JSON_ERR_INVAL }, /* R17 */
+    { "{[1,2]: 2}", 10U, T_JSON_ERR_INVAL }, /* R18 */
+    { "{ \"name\" : \"Jack\", \"age\" : 27 } { \"name\" : \"Ann"
+        "a\", ", 51U, T_JSON_ERR_INVAL }, /* R19 */
+    { "{\"a\"}", 5U, T_JSON_ERR_INVAL }, /* R20 */
+    { "{\"a\": 1, \"b\"}", 13U, T_JSON_ERR_INVAL }, /* R21 */
+    { "{\"a\",\"b\":1}", 11U, T_JSON_ERR_INVAL }, /* R22 */
+    { "{\"a\":1,}", 8U, T_JSON_ERR_INVAL }, /* R23 */
+    { "{\"a\":\"b\":\"c\"}", 13U, T_JSON_ERR_INVAL }, /* R24 */
+    { "{,}", 3U, T_JSON_ERR_INVAL }, /* R25 */
+    { "[10}", 4U, T_JSON_ERR_INVAL }, /* R26 */
+    { "[1,,3]", 6U, T_JSON_ERR_INVAL }, /* R27 */
+    { "[\"a\": 1]", 8U, T_JSON_ERR_INVAL }, /* R28 */
+    { "key1: \"value\"\012key2 : 123", 24U, T_JSON_ERR_INVAL }, /* R29 */
+    { "a: 0garbage", 11U, T_JSON_ERR_INVAL }, /* R30 */
+    { "\"key {1\": 1234", 14U, T_JSON_ERR_INVAL }, /* R31 */
+    { "", 0U, T_JSON_ERR_PART }, /* R32 */
+    { "   ", 3U, T_JSON_ERR_PART }, /* R33 */
+    { "[", 1U, T_JSON_ERR_PART }, /* R34 */
+    { "[1,", 3U, T_JSON_ERR_PART }, /* R35 */
+    { "{\"a\":", 5U, T_JSON_ERR_PART }, /* R36 */
+    { "{\"a\"", 4U, T_JSON_ERR_PART }, /* R37 */
+    { "01", 2U, T_JSON_ERR_INVAL }, /* R38 */
+    { "-", 1U, T_JSON_ERR_PART }, /* R39 */
+    { "1.", 2U, T_JSON_ERR_PART }, /* R40 */
+    { ".5", 2U, T_JSON_ERR_INVAL }, /* R41 */
+    { "1.e5", 4U, T_JSON_ERR_INVAL }, /* R42 */
+    { "+1", 2U, T_JSON_ERR_INVAL }, /* R43 */
+    { "1e", 2U, T_JSON_ERR_PART }, /* R44 */
+    { "1e+", 3U, T_JSON_ERR_PART }, /* R45 */
+    { "-a", 2U, T_JSON_ERR_INVAL }, /* R46 */
+    { "tru", 3U, T_JSON_ERR_PART }, /* R47 */
+    { "trux", 4U, T_JSON_ERR_INVAL }, /* R48 */
+    { "nul", 3U, T_JSON_ERR_PART }, /* R49 */
+    { "True", 4U, T_JSON_ERR_INVAL }, /* R50 */
+    { "NaN", 3U, T_JSON_ERR_INVAL }, /* R51 */
+    { "Infinity", 8U, T_JSON_ERR_INVAL }, /* R52 */
+    { "[1 2]", 5U, T_JSON_ERR_INVAL }, /* R53 */
+    { "[true false]", 12U, T_JSON_ERR_INVAL }, /* R54 */
+    { "[1,]", 4U, T_JSON_ERR_INVAL }, /* R55 */
+    { "[,1]", 4U, T_JSON_ERR_INVAL }, /* R56 */
+    { "{} x", 4U, T_JSON_ERR_INVAL }, /* R57 */
+    { "{}{}", 4U, T_JSON_ERR_INVAL }, /* R58 */
+    { "{}\000", 3U, T_JSON_ERR_INVAL }, /* R59 */
+    { "\013{}", 3U, T_JSON_ERR_INVAL }, /* R60 */
+    { "\014{}", 3U, T_JSON_ERR_INVAL }, /* R61 */
+    { "[1]]", 4U, T_JSON_ERR_INVAL }, /* R62 */
+    { "[1}", 3U, T_JSON_ERR_INVAL }, /* R63 */
+    { "{\"a\":1]", 7U, T_JSON_ERR_INVAL }, /* R64 */
+    { "truefalse", 9U, T_JSON_ERR_INVAL }, /* R65 */
+    { "[true1]", 7U, T_JSON_ERR_INVAL }, /* R66 */
+    { "[1true]", 7U, T_JSON_ERR_INVAL }, /* R67 */
+    { "[\"a\"\"b\"]", 8U, T_JSON_ERR_INVAL }, /* R68 */
+    { "\"abc", 4U, T_JSON_ERR_PART }, /* R69 */
+    { "\"a\\", 3U, T_JSON_ERR_PART }, /* R70 */
+    { "\"\\x\"", 4U, T_JSON_ERR_INVAL }, /* R71 */
+    { "\"\\u12\"", 6U, T_JSON_ERR_INVAL }, /* R72 */
+    { "\"\\u12", 5U, T_JSON_ERR_PART }, /* R73 */
+    { "\"\\U0041\"", 8U, T_JSON_ERR_INVAL }, /* R74 */
+    { "\"a\000b\"", 5U, T_JSON_ERR_INVAL }, /* R75 */
+    { "\"a\037b\"", 5U, T_JSON_ERR_INVAL }, /* R76 */
+    { "\"a\011b\"", 5U, T_JSON_ERR_INVAL }, /* R77 */
+    { "\"a\012b\"", 5U, T_JSON_ERR_INVAL }, /* R78 */
+    { "'a'", 3U, T_JSON_ERR_INVAL }, /* R79 */
+    { "\"\\uD800\"", 8U, T_JSON_ERR_INVAL }, /* R80 */
+    { "\"\\uDC00\"", 8U, T_JSON_ERR_INVAL }, /* R81 */
+    { "\"\\uD800\\u0041\"", 14U, T_JSON_ERR_INVAL }, /* R82 */
+    { "\"\\uD800x\"", 9U, T_JSON_ERR_INVAL }, /* R83 */
+    { "\"\\uD800\\n\"", 10U, T_JSON_ERR_INVAL }, /* R84 */
+    { "\"\\uD800\\", 8U, T_JSON_ERR_PART }, /* R85 */
+    { "\"\\uD800", 7U, T_JSON_ERR_PART }, /* R86 */
+    { "\"\\uD800\\uD800\"", 14U, T_JSON_ERR_INVAL }, /* R87 */
+    { "\"\\uDBFF\\uE000\"", 14U, T_JSON_ERR_INVAL }, /* R88 */
+    { "\"\300\200\"", 4U, T_JSON_ERR_INVAL }, /* R89 */
+    { "\"\301\277\"", 4U, T_JSON_ERR_INVAL }, /* R90 */
+    { "\"\355\240\200\"", 5U, T_JSON_ERR_INVAL }, /* R91 */
+    { "\"\364\220\200\200\"", 6U, T_JSON_ERR_INVAL }, /* R92 */
+    { "\"\377\"", 3U, T_JSON_ERR_INVAL }, /* R93 */
+    { "\"\200\"", 3U, T_JSON_ERR_INVAL }, /* R94 */
+    { "\"\342\202", 3U, T_JSON_ERR_PART }, /* R95 */
+    { "\"\342\202\"", 4U, T_JSON_ERR_INVAL }, /* R96 */
+    { "\"\340\200\200\"", 5U, T_JSON_ERR_INVAL }, /* R97 */
+    { "\"\360\200\200\200\"", 6U, T_JSON_ERR_INVAL }, /* R98 */
+    { "\"\365\200\200\200\"", 6U, T_JSON_ERR_INVAL }, /* R99 */
+    { "\357\273\277{}", 5U, T_JSON_ERR_INVAL }, /* R100 */
+    { "[\303\251]", 4U, T_JSON_ERR_INVAL }, /* R101 */
+    { "\"\340\237\277\"", 5U, T_JSON_ERR_INVAL }, /* R104 */
+    { "\"\355\277\277\"", 5U, T_JSON_ERR_INVAL }, /* R105 */
+    { "\"\360\217\277\277\"", 6U, T_JSON_ERR_INVAL }, /* R106 */
+    { "\"\342(\241\"", 5U, T_JSON_ERR_INVAL } /* R107 */
+};
+
+/* Count-mode rows: input, length, count. */
+static const tv_cnt_t tv_cnt[TV_CNT_ROWS] = {
+    { "{}", 2U, 1U },
+    { "[]", 2U, 1U },
+    { "[[]]", 4U, 2U },
+    { "[[], []]", 8U, 3U },
+    { "[[], [[]], [[], []]]", 20U, 7U },
+    { "[\"a\", [[], []]]", 15U, 5U },
+    { "[[], \"[], [[]]\", [[]]]", 22U, 5U },
+    { "[1, 2, 3]", 9U, 4U },
+    { "[1, 2, [3, \"a\"], null]", 22U, 7U }
+};
+
+/* Escaper rows: input, length, status, output, output length. */
+static const tv_esc_t tv_esc[TV_ESC_ROWS] = {
+    { "", 0U, T_JSON_OK,
+      "", 0U }, /* E01 */
+    { "abc", 3U, T_JSON_OK,
+      "abc", 3U }, /* E02 */
+    { "a\"b", 3U, T_JSON_OK,
+      "a\\\"b", 4U }, /* E03 */
+    { "a\\b", 3U, T_JSON_OK,
+      "a\\\\b", 4U }, /* E04 */
+    { "/", 1U, T_JSON_OK,
+      "/", 1U }, /* E05 */
+    { "\010\014\012\015\011", 5U, T_JSON_OK,
+      "\\b\\f\\n\\r\\t", 10U }, /* E06 */
+    { "\000", 1U, T_JSON_OK,
+      "\\u0000", 6U }, /* E07 */
+    { "\037", 1U, T_JSON_OK,
+      "\\u001f", 6U }, /* E08 */
+    { "\177", 1U, T_JSON_OK,
+      "\177", 1U }, /* E09 */
+    { "\000\001\002\003\004\005\006\007\010\011\012\013\014\015"
+      "\016\017\020\021\022\023\024\025\026\027\030\031\032\033"
+      "\034\035\036\037", 32U, T_JSON_OK,
+      "\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007"
+      "\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u001"
+      "2\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001"
+      "a\\u001b\\u001c\\u001d\\u001e\\u001f", 172U }, /* E10 */
+    { "caf\303\251", 5U, T_JSON_OK,
+      "caf\303\251", 5U }, /* E11 */
+    { "\360\237\230\200", 4U, T_JSON_OK,
+      "\360\237\230\200", 4U }, /* E12 */
+    { "\"\\", 2U, T_JSON_OK,
+      "\\\"\\\\", 4U }, /* E13 */
+    { "line1\012line2", 11U, T_JSON_OK,
+      "line1\\nline2", 12U }, /* E14 */
+    { "\303", 1U, T_JSON_ERR_INVAL,
+      "", 0U }, /* E15 */
+    { "\355\240\200", 3U, T_JSON_ERR_INVAL,
+      "", 0U }, /* E16 */
+    { "\300\257", 2U, T_JSON_ERR_INVAL,
+      "", 0U }, /* E17 */
+    { "\377", 1U, T_JSON_ERR_INVAL,
+      "", 0U }, /* E18 */
+    { "a\342\202", 3U, T_JSON_ERR_INVAL,
+      "", 0U } /* E19 */
+};
+
+/* A46, the 457-byte tile-map document. */
+static const char tv_a46[TV_A46_LEN + 1U] =
+    "{ \"height\":10, \"layers\":[ { \"data\":[6,6], \"height"
+    "\":10, \"name\":\"Calque de Tile 1\", \"opacity\":1, \"t"
+    "ype\":\"tilelayer\", \"visible\":true, \"width\":10, \"x"
+    "\":0, \"y\":0 }], \"orientation\":\"orthogonal\", \"prop"
+    "erties\": { }, \"tileheight\":32, \"tilesets\":[ { \"fir"
+    "stgid\":1, \"image\":\"..\\/images\\/tiles.png\", \"imag"
+    "eheight\":64, \"imagewidth\":160, \"margin\":0, \"name\""
+    ":\"Tiles\", \"properties\":{}, \"spacing\":0, \"tileheig"
+    "ht\":32, \"tilewidth\":32 }], \"tilewidth\":32, \"versio"
+    "n\":1, \"width\":10 }";
+
+/* Fill every field of n tokens with the sentinel pattern. */
+static void td_fill(t_json_tok_t *t, t_u32 n)
 {
     t_u32 i;
 
-    T_ASSERT(a != NULL);
-    T_ASSERT(b != NULL);
-    /* BOUND: Compares exactly n bytes. */
-    for (i = (t_u32)0U; i < n; i = i + (t_u32)1U) {
-        if (a[i] != b[i]) {
-            return T_FALSE;
-        }
+    for (i = 0U; i < n; ++i) {
+        t[i].type = TEST_FILL_WORD;
+        t[i].start = TEST_FILL_INT;
+        t[i].end = TEST_FILL_INT;
+        t[i].size = TEST_FILL_WORD;
+        t[i].parent = TEST_FILL_INT;
     }
-    return T_TRUE;
 }
 
-static t_bool test_tok_eq(const char *buf,
-                          const t_json_tok_t *tok,
-                          t_u32 exp_type,
-                          const char *exp_str,
-                          t_u32 exp_size,
-                          t_i32 exp_parent)
+/* T_TRUE iff token t still holds the sentinel pattern in every field. */
+static t_bool td_is_fill(const t_json_tok_t *t)
 {
-    t_u32 exp_len;
-    t_u32 tok_len;
-    const t_u8 *ubuf;
+    t_bool same = T_FALSE;
 
-    T_ASSERT(buf != NULL);
-    T_ASSERT(tok != NULL);
-    T_ASSERT(exp_str != NULL);
-    if ((tok->type != exp_type) || (tok->size != exp_size) ||
-        (tok->parent != exp_parent)) {
-        return T_FALSE;
+    if ((t->type == TEST_FILL_WORD) && (t->start == TEST_FILL_INT) && (t->end == TEST_FILL_INT) &&
+        (t->size == TEST_FILL_WORD) && (t->parent == TEST_FILL_INT)) {
+        same = T_TRUE;
     }
-    if ((tok->start < (t_i32)0) || (tok->end < tok->start)) {
-        return T_FALSE;
-    }
-    exp_len = test_strlen(exp_str);
-    tok_len = (t_u32)(tok->end - tok->start);
-    if (tok_len != exp_len) {
-        return T_FALSE;
-    }
-    /* SAFETY: Cast and offset stay within caller-verified buf bounds. */
-    ubuf = (const t_u8 *)buf;
-    return test_bytes_eq(ubuf + (t_u32)tok->start, (const t_u8 *)exp_str, exp_len);
+    return same;
 }
 
-static t_bool test_check_tree(const t_json_tok_t *toks, t_u32 count, t_u32 len)
+/* T_TRUE iff token t equals the expected token e in every field. */
+static t_bool td_tok_eq(const t_json_tok_t *t, const exp_tok_t *e)
 {
-    t_u32 i;
-    t_u32 j;
-    t_u32 children;
+    t_bool same = T_FALSE;
 
-    T_ASSERT(toks != NULL);
-    /* BOUND: Checks each of the count parsed tokens. */
-    for (i = (t_u32)0U; i < count; i = i + (t_u32)1U) {
-        if ((toks[i].start < (t_i32)0) || (toks[i].end < toks[i].start) ||
-            ((t_u32)toks[i].end > len)) {
-            return T_FALSE;
-        }
-        if ((toks[i].parent < T_JSON_NONE) || (toks[i].parent >= (t_i32)i)) {
-            return T_FALSE;
-        }
-        children = (t_u32)0U;
-        /* BOUND: Counts direct children among tokens following i. */
-        for (j = i + (t_u32)1U; j < count; j = j + (t_u32)1U) {
-            if (toks[j].parent == (t_i32)i) {
-                children = children + (t_u32)1U;
-            }
-        }
-        if (children != toks[i].size) {
-            return T_FALSE;
-        }
+    if ((t->type == e->type) && (t->start == e->start) && (t->end == e->end) &&
+        (t->size == e->size) && (t->parent == e->parent)) {
+        same = T_TRUE;
     }
-    return T_TRUE;
+    return same;
 }
 
-static t_i32 parse_str(const char *js, t_json_tok_t *toks, t_u32 max_toks)
+/* Count mode on a fresh parser: status and count. */
+static void td_count(const char *in, t_u32 len, t_json_status_t want, t_u32 count)
 {
     t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+    t_json_status_t st;
+
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: test input literal viewed as bytes; len is its exact length. */
+    st = t_json_parse(&p, (const t_u8 *)in, len, NULL, 0U, &n);
+    T_ASSERT(st == want);
+    if (want == T_JSON_OK) {
+        T_ASSERT(n == count);
+    } else {
+        T_ASSERT(n == TEST_FILL_WORD);
+    }
+}
+
+/* One accepted row in token mode (64 tokens) and in count mode. */
+static void td_accept_row(const tv_acc_t *row)
+{
+    t_json_tok_t toks[TEST_TOKS];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+    t_u32 i;
+
+    td_fill(toks, TEST_TOKS);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: test input literal viewed as bytes; row->len is its exact length. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)row->in, row->len, toks, TEST_TOKS, &n) ==
+             T_JSON_OK);
+    T_ASSERT(n == row->count);
+    for (i = 0U; i < TEST_TOKS; ++i) {
+        if (i < n) {
+            T_ASSERT(td_tok_eq(&toks[i], &tv_toks[row->first + i]) == T_TRUE);
+        } else {
+            T_ASSERT(td_is_fill(&toks[i]) == T_TRUE);
+        }
+    }
+    td_count(row->in, row->len, T_JSON_OK, row->count);
+}
+
+/* A46: count, three spelled-out tokens, nine members of the root. */
+static void td_accept_a46(void)
+{
+    static const exp_tok_t a46_root = { T_JSON_OBJECT, 0, 457, 9U, -1 };
+    static const exp_tok_t a46_tok3 = { T_JSON_STRING, 16, 22, 1U, 0 };
+    static const exp_tok_t a46_last = { T_JSON_PRIMITIVE, 453, 455, 0U, 59 };
+    t_json_tok_t toks[TEST_A46_TOKS];
+    t_json_parser_t p;
+    t_u32 n = 0U;
+    t_u32 kids = 0U;
+    t_u32 i;
+
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: the A46 literal viewed as bytes; TV_A46_LEN is its exact length. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)tv_a46, TV_A46_LEN, toks, TEST_A46_TOKS, &n) ==
+             T_JSON_OK);
+    T_ASSERT(n == TEST_A46_TOKS);
+    T_ASSERT(td_tok_eq(&toks[0], &a46_root) == T_TRUE);
+    T_ASSERT(td_tok_eq(&toks[3], &a46_tok3) == T_TRUE);
+    T_ASSERT(td_tok_eq(&toks[TEST_A46_TOKS - 1U], &a46_last) == T_TRUE);
+    for (i = 0U; i < n; ++i) {
+        if (toks[i].parent == 0) {
+            kids += 1U;
+        }
+    }
+    T_ASSERT(kids == 9U);
+    td_count(tv_a46, TV_A46_LEN, T_JSON_OK, TEST_A46_TOKS);
+}
+
+static void test_accept_table(void)
+{
+    t_u32 i;
+
+    for (i = 0U; i < TV_ACC_ROWS; ++i) {
+        td_accept_row(&tv_acc[i]);
+    }
+    T_ASSERT(i == TV_ACC_ROWS);
+    td_accept_a46();
+}
+
+/* One refused input in token mode (64 tokens, count untouched) and count mode. */
+static void td_reject(const t_u8 *in, t_u32 len, t_json_status_t want)
+{
+    t_json_tok_t toks[TEST_TOKS];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, in, len, toks, TEST_TOKS, &n) == want);
+    T_ASSERT(n == TEST_FILL_WORD);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, in, len, NULL, 0U, &n) == want);
+    T_ASSERT(n == TEST_FILL_WORD);
+}
+
+static void test_reject_table(void)
+{
+    t_u8 deep[TEST_DEEP_LEN];
+    t_u32 i;
+
+    for (i = 0U; i < TV_REJ_ROWS; ++i) {
+        /* SAFETY: test input literal viewed as bytes; len is its exact length. */
+        td_reject((const t_u8 *)tv_rej[i].in, tv_rej[i].len, tv_rej[i].status);
+    }
+    for (i = 0U; i < TEST_DEEP_LEN; ++i) {
+        deep[i] = TEST_LBRACK;
+    }
+    td_reject(deep, TEST_DEEP_LEN, T_JSON_ERR_DEPTH);
+    td_reject(deep, TEST_DEEP_LEN - 1U, T_JSON_ERR_PART);
+    td_reject(NULL, 0U, T_JSON_ERR_PART);
+}
+
+static void test_count_mode(void)
+{
+    t_u32 i;
+
+    for (i = 0U; i < TV_CNT_ROWS; ++i) {
+        td_count(tv_cnt[i].in, tv_cnt[i].len, T_JSON_OK, tv_cnt[i].count);
+    }
+    T_ASSERT(i == TV_CNT_ROWS);
+}
+
+/* T_TRUE iff the first n bytes of a and b match. */
+static t_bool td_bytes_eq(const t_u8 *a, const t_u8 *b, t_u32 n)
+{
+    t_bool same = T_TRUE;
+    t_u32 i;
+
+    for (i = 0U; i < n; ++i) {
+        if (a[i] != b[i]) {
+            same = T_FALSE;
+        }
+    }
+    return same;
+}
+
+/* T_TRUE iff bytes [from, to) of buf all hold the fill byte. */
+static t_bool td_untouched(const t_u8 *buf, t_u32 from, t_u32 to)
+{
+    t_bool same = T_TRUE;
+    t_u32 i;
+
+    for (i = from; i < to; ++i) {
+        if (buf[i] != TEST_FILL) {
+            same = T_FALSE;
+        }
+    }
+    return same;
+}
+
+/* Escape row e into a filled buffer of capacity cap and check the documented result. */
+static void td_escape_row(const tv_esc_t *e, t_u32 cap)
+{
+    t_u8 dst[TEST_ESC_CAP];
+    t_u32 r = TEST_FILL_WORD;
+    t_json_status_t st;
+    t_u32 i;
+
+    T_ASSERT(cap <= TEST_ESC_CAP);
+    for (i = 0U; i < TEST_ESC_CAP; ++i) {
+        dst[i] = TEST_FILL;
+    }
+    /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
+    st = t_json_escape_str((const t_u8 *)e->in, e->len, dst, cap, &r);
+    if (e->status != T_JSON_OK) {
+        T_ASSERT((st == e->status) && (r == TEST_FILL_WORD));
+        T_ASSERT(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
+    } else if (cap < e->out_len) {
+        T_ASSERT((st == T_JSON_ERR_CAPACITY) && (r == e->out_len));
+        T_ASSERT(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
+    } else {
+        T_ASSERT((st == T_JSON_OK) && (r == e->out_len));
+        /* SAFETY: expected output literal viewed as bytes; out_len is its exact length. */
+        T_ASSERT(td_bytes_eq(dst, (const t_u8 *)e->out, r) == T_TRUE);
+        T_ASSERT(td_untouched(dst, r, TEST_ESC_CAP) == T_TRUE);
+    }
+}
+
+/* The escaper row with spec id E<num> (rows are stored in id order from E01). */
+static const tv_esc_t *td_esc(t_u32 num)
+{
+    T_ASSERT((num >= 1U) && (num <= TV_ESC_ROWS));
+    return &tv_esc[num - 1U];
+}
+
+static void test_escape_exact_fit(void)
+{
+    td_escape_row(td_esc(14U), 12U);
+    td_escape_row(td_esc(14U), 16U);
+}
+
+static void test_escape_one_short(void)
+{
+    td_escape_row(td_esc(14U), 11U);
+}
+
+/* Size query: dst NULL, capacity 0. */
+static void td_size_query(const tv_esc_t *e, t_json_status_t want)
+{
+    t_u32 r = TEST_FILL_WORD;
+
+    /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
+    T_ASSERT(t_json_escape_str((const t_u8 *)e->in, e->len, NULL, 0U, &r) == want);
+    T_ASSERT(r == e->out_len);
+}
+
+static void test_escape_size_query(void)
+{
+    td_size_query(td_esc(3U), T_JSON_ERR_CAPACITY);
+    td_size_query(td_esc(10U), T_JSON_ERR_CAPACITY);
+    td_size_query(td_esc(14U), T_JSON_ERR_CAPACITY);
+    td_size_query(td_esc(1U), T_JSON_OK);
+}
+
+static void test_escape_control_chars(void)
+{
+    td_escape_row(td_esc(6U), TEST_ESC_CAP);
+    td_escape_row(td_esc(7U), TEST_ESC_CAP);
+    td_escape_row(td_esc(8U), TEST_ESC_CAP);
+    td_escape_row(td_esc(10U), TEST_ESC_CAP);
+    T_ASSERT(td_esc(10U)->out_len == 172U);
+}
+
+static void test_escape_over_limit(void)
+{
+    t_u8 one[1];
+    t_u8 dst[4];
+    t_u32 r = TEST_FILL_WORD;
+
+    one[0] = 0x61U;
+    dst[0] = TEST_FILL;
+    T_ASSERT(t_json_escape_str(one, T_JSON_MAX_LIMIT + 1UL, dst, 4U, &r) == T_JSON_ERR_ARG);
+    T_ASSERT((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
+}
+
+/* The argument rows of the escaper's edge-case table. */
+static void td_escape_args(void)
+{
+    t_u8 dst[4];
+    t_u32 r = TEST_FILL_WORD;
+
+    dst[0] = TEST_FILL;
+    /* SAFETY: ASCII literal viewed as bytes. */
+    T_ASSERT(t_json_escape_str((const t_u8 *)"ab", 2U, dst, 4U, NULL) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_escape_str(NULL, 1U, dst, 4U, &r) == T_JSON_ERR_ARG);
+    /* SAFETY: ASCII literal viewed as bytes. */
+    T_ASSERT(t_json_escape_str((const t_u8 *)"ab", 2U, NULL, 4U, &r) == T_JSON_ERR_ARG);
+    T_ASSERT((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
+    T_ASSERT(t_json_escape_str(NULL, 0U, NULL, 0U, &r) == T_JSON_OK);
+    T_ASSERT(r == 0U);
+    T_ASSERT(t_json_escape_str(NULL, 0U, dst, 4U, &r) == T_JSON_OK);
+    T_ASSERT((r == 0U) && (dst[0] == TEST_FILL));
+}
+
+static void test_escape_rows(void)
+{
+    const tv_esc_t *e;
+    t_u32 i;
+
+    for (i = 0U; i < TV_ESC_ROWS; ++i) {
+        e = &tv_esc[i];
+        td_escape_row(e, TEST_ESC_CAP);
+        if ((e->status == T_JSON_OK) && (e->out_len != 0U)) {
+            td_escape_row(e, e->out_len);
+            td_escape_row(e, e->out_len - 1U);
+        }
+    }
+    td_escape_args();
+}
+
+/* Quote the output of row e and parse it back: one string token spanning it. */
+static void td_roundtrip(const tv_esc_t *e)
+{
+    t_u8 lit[TEST_ESC_CAP];
+    t_json_tok_t tok[2];
+    t_json_parser_t p;
+    t_u32 r = 0U;
+    t_u32 n = 0U;
+    t_u32 close;
+
+    T_ASSERT((e->out_len + 2U) <= TEST_ESC_CAP);
+    /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
+    T_ASSERT(t_json_escape_str((const t_u8 *)e->in, e->len, &lit[1], TEST_ESC_CAP - 2U, &r) ==
+             T_JSON_OK);
+    lit[0] = TEST_QUOTE;
+    close = r + 1U;
+    lit[close] = TEST_QUOTE;
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, lit, r + 2U, tok, 2U, &n) == T_JSON_OK);
+    T_ASSERT((n == 1U) && (tok[0].type == T_JSON_STRING) && (tok[0].start == 1));
+    T_ASSERT((tok[0].end == (t_i32)close) && (tok[0].parent == T_JSON_NONE));
+}
+
+static void test_escape_roundtrip(void)
+{
+    t_u32 i;
+
+    for (i = 0U; i < TV_ESC_ROWS; ++i) {
+        if (tv_esc[i].status == T_JSON_OK) {
+            td_roundtrip(&tv_esc[i]);
+        }
+    }
+    T_ASSERT(i == TV_ESC_ROWS);
+}
+
+/* Parse in with a fresh parser and storage for cap tokens; expect status want. */
+static void tc_expect(const t_u8 *in, t_u32 len, t_u32 cap, t_json_status_t want)
+{
+    t_json_tok_t toks[TEST_TOKS];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+
+    T_ASSERT(cap <= TEST_TOKS);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, in, len, toks, cap, &n) == want);
+    if (want != T_JSON_OK) {
+        T_ASSERT(n == TEST_FILL_WORD);
+    }
+}
+
+/* Every status is non-negative, differs from T_JSON_NONE and from every other one. */
+static void tc_statuses_distinct(void)
+{
+    static const t_json_status_t all[7] = {
+        T_JSON_OK, T_JSON_ERR_ARG, T_JSON_ERR_NOMEM, T_JSON_ERR_INVAL,
+        T_JSON_ERR_PART, T_JSON_ERR_DEPTH, T_JSON_ERR_CAPACITY
+    };
+    t_u32 i;
+    t_u32 j;
+
+    for (i = 0U; i < 7U; ++i) {
+        T_ASSERT(((t_i32)all[i] >= 0) && ((t_i32)all[i] != T_JSON_NONE));
+        for (j = 0U; j < i; ++j) {
+            T_ASSERT(all[i] != all[j]);
+        }
+    }
+}
+
+static void test_nomem_vs_no_parent(void)
+{
+    static const exp_tok_t want[2] = {
+        { T_JSON_ARRAY, 0, 3, 1U, -1 }, { T_JSON_PRIMITIVE, 1, 2, 0U, 0 }
+    };
+    t_json_tok_t toks[2];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: ASCII literal viewed as input bytes. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 1U, &n) == T_JSON_ERR_NOMEM);
+    T_ASSERT(n == TEST_FILL_WORD);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: ASCII literal viewed as input bytes. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 2U, &n) == T_JSON_OK);
+    T_ASSERT((n == 2U) && (td_tok_eq(&toks[0], &want[0]) == T_TRUE));
+    T_ASSERT(td_tok_eq(&toks[1], &want[1]) == T_TRUE);
+    T_ASSERT(toks[0].parent == T_JSON_NONE);
+    tc_statuses_distinct();
+}
+
+static void test_nomem_retry(void)
+{
+    static const exp_tok_t want[6] = {
+        { T_JSON_ARRAY, 2, 28, 3U, -1 }, { T_JSON_PRIMITIVE, 4, 5, 0U, 0 },
+        { T_JSON_PRIMITIVE, 7, 11, 0U, 0 }, { T_JSON_ARRAY, 13, 27, 2U, 0 },
+        { T_JSON_PRIMITIVE, 14, 17, 0U, 3 }, { T_JSON_STRING, 20, 25, 0U, 3 }
+    };
+    static const char doc[] = "  [ 1, true, [123, \"hello\"]]";
+    t_json_tok_t first[TEST_RETRY_TOKS];
+    t_json_tok_t big[TEST_RETRY_TOKS];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+    t_u32 k;
+    t_u32 i;
+
+    for (k = 0U; k <= 5U; ++k) {
+        td_fill(first, TEST_RETRY_TOKS);
+        td_fill(big, TEST_RETRY_TOKS);
+        T_ASSERT(t_json_init(&p) == T_JSON_OK);
+        /* SAFETY: ASCII literal viewed as input bytes; TEST_RETRY_LEN is its length. */
+        T_ASSERT(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, first, k, &n) ==
+                 T_JSON_ERR_NOMEM);
+        for (i = 0U; i < k; ++i) {
+            big[i] = first[i];
+        }
+        /* SAFETY: as above. */
+        T_ASSERT(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, big, TEST_RETRY_TOKS, &n) ==
+                 T_JSON_OK);
+        T_ASSERT(n == 6U);
+        for (i = 0U; i < 6U; ++i) {
+            T_ASSERT(td_tok_eq(&big[i], &want[i]) == T_TRUE);
+        }
+    }
+}
+
+/* Every prefix of accepted row r on one parser, in token mode then count mode. */
+static void tc_resume_row(const tv_acc_t *r)
+{
+    t_json_tok_t toks[TEST_RESUME_TOKS];
+    t_json_parser_t p;
+    t_u32 n = 0U;
+    t_u32 k;
+    t_u32 i;
+
+    T_ASSERT(r->count <= TEST_RESUME_TOKS);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    for (k = 1U; k < r->len; ++k) {
+        /* SAFETY: test input literal viewed as bytes; k is below its length. */
+        T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, k, toks, TEST_RESUME_TOKS, &n) ==
+                 T_JSON_ERR_PART);
+    }
+    /* SAFETY: as above, full length. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, r->len, toks, TEST_RESUME_TOKS, &n) ==
+             T_JSON_OK);
+    T_ASSERT(n == r->count);
+    for (i = 0U; i < n; ++i) {
+        T_ASSERT(td_tok_eq(&toks[i], &tv_toks[r->first + i]) == T_TRUE);
+    }
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    for (k = 1U; k < r->len; ++k) {
+        /* SAFETY: as above. */
+        T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, k, NULL, 0U, &n) == T_JSON_ERR_PART);
+    }
+    /* SAFETY: as above. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, r->len, NULL, 0U, &n) == T_JSON_OK);
+    T_ASSERT(n == r->count);
+}
+
+static void test_resume_prefixes(void)
+{
+    /* tv_acc rows of A24, A25, A37 and A39. */
+    static const t_u32 rows[4] = { 23U, 24U, 36U, 38U };
+    t_u32 i;
+
+    for (i = 0U; i < 4U; ++i) {
+        tc_resume_row(&tv_acc[rows[i]]);
+    }
+    T_ASSERT(i == 4U);
+}
+
+/* levels opening brackets then as many closing ones; returns the length. */
+static t_u32 tc_brackets(t_u8 *buf, t_u32 levels)
+{
+    t_u32 i;
+
+    for (i = 0U; i < levels; ++i) {
+        buf[i] = TEST_LBRACK;
+        buf[levels + i] = TEST_RBRACK;
+    }
+    return levels * 2U;
+}
+
+/* levels - 1 copies of {"a": around [] then the closing braces; returns the length. */
+static t_u32 tc_objects(t_u8 *buf, t_u32 levels)
+{
+    static const t_u8 head[5] = { 0x7BU, 0x22U, 0x61U, 0x22U, 0x3AU };
+    t_u32 at = 0U;
+    t_u32 i;
+    t_u32 j;
+
+    for (i = 1U; i < levels; ++i) {
+        for (j = 0U; j < 5U; ++j) {
+            buf[at + j] = head[j];
+        }
+        at += 5U;
+    }
+    buf[at] = TEST_LBRACK;
+    buf[at + 1U] = TEST_RBRACK;
+    at += 2U;
+    for (i = 1U; i < levels; ++i) {
+        buf[at] = TEST_RBRACE;
+        at += 1U;
+    }
+    return at;
+}
+
+/* Alternating [ and {"a": for levels - 1 levels around {}, closed in order. */
+static t_u32 tc_alternating(t_u8 *buf, t_u32 levels)
+{
+    static const t_u8 head[5] = { 0x7BU, 0x22U, 0x61U, 0x22U, 0x3AU };
+    t_u32 at = 0U;
+    t_u32 i;
+    t_u32 j;
+
+    for (i = 0U; (i + 1U) < levels; ++i) {
+        if ((i & 1U) == 0U) {
+            buf[at] = TEST_LBRACK;
+            at += 1U;
+        } else {
+            for (j = 0U; j < 5U; ++j) {
+                buf[at + j] = head[j];
+            }
+            at += 5U;
+        }
+    }
+    buf[at] = TEST_LBRACE;
+    buf[at + 1U] = TEST_RBRACE;
+    at += 2U;
+    for (i = levels - 1U; i > 0U; --i) {
+        buf[at] = (((i - 1U) & 1U) == 0U) ? TEST_RBRACK : TEST_RBRACE;
+        at += 1U;
+    }
+    return at;
+}
+
+/* 64 nested arrays in token mode: every token of the spec's formula. */
+static void tc_depth64_tokens(void)
+{
+    t_u8 buf[TEST_DEPTH_BUF];
+    t_json_tok_t toks[TEST_TOKS];
+    t_json_parser_t p;
+    t_u32 n = 0U;
+    t_u32 len = tc_brackets(buf, 64U);
+    t_u32 end;
+    t_u32 k;
+
+    T_ASSERT(len == 128U);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, buf, len, toks, TEST_TOKS, &n) == T_JSON_OK);
+    T_ASSERT(n == 64U);
+    for (k = 0U; k < 63U; ++k) {
+        T_ASSERT((toks[k].type == T_JSON_ARRAY) && (toks[k].start == (t_i32)k));
+        end = 128U - k;
+        T_ASSERT((toks[k].end == (t_i32)end) && (toks[k].size == 1U));
+        T_ASSERT(toks[k].parent == ((t_i32)k - 1));
+    }
+    T_ASSERT((toks[63].start == 63) && (toks[63].end == 65) && (toks[63].size == 0U));
+    T_ASSERT(toks[63].parent == 62);
+}
+
+static void test_depth_64_ok(void)
+{
+    t_u8 buf[TEST_DEPTH_BUF];
     t_u32 len;
 
-    T_ASSERT(js != NULL);
-    len = test_strlen(js);
-    t_json_init(&p);
-    /* SAFETY: Cast from char* to const t_u8* for byte-wise JSON parsing. */
-    return t_json_parse(&p, (const t_u8 *)js, len, toks, max_toks);
+    tc_depth64_tokens();
+    len = tc_objects(buf, 64U);
+    T_ASSERT(len == 380U);
+    /* SAFETY: the built bytes viewed as the char input td_count takes. */
+    td_count((const char *)buf, len, T_JSON_OK, 127U);
+    len = tc_alternating(buf, 64U);
+    T_ASSERT(len == 252U);
+    /* SAFETY: the built bytes viewed as the char input td_count takes. */
+    td_count((const char *)buf, len, T_JSON_OK, 95U);
 }
 
-static int test_empty_and_containers(void)
+/* buf[0..len) wrapped in one more pair of square brackets; returns the length. */
+static t_u32 tc_wrap(t_u8 *buf, t_u32 len)
 {
-    t_json_tok_t toks[8];
-    t_i32 rc;
-
-    rc = parse_str("", toks, (t_u32)8U);
-    if (rc != (t_i32)0) {
-        return 1;
-    }
-    rc = parse_str(" \t\r\n ", toks, (t_u32)8U);
-    if (rc != (t_i32)0) {
-        return 2;
-    }
-    rc = parse_str("{}", toks, (t_u32)8U);
-    if ((rc != (t_i32)1) || (toks[0].type != T_JSON_OBJECT) ||
-        (toks[0].start != (t_i32)0) || (toks[0].end != (t_i32)2) ||
-        (toks[0].size != (t_u32)0U) || (toks[0].parent != T_JSON_NONE)) {
-        return 3;
-    }
-    rc = parse_str("[]", toks, (t_u32)8U);
-    if ((rc != (t_i32)1) || (toks[0].type != T_JSON_ARRAY) ||
-        (toks[0].start != (t_i32)0) || (toks[0].end != (t_i32)2) ||
-        (toks[0].size != (t_u32)0U) || (toks[0].parent != T_JSON_NONE)) {
-        return 4;
-    }
-    rc = parse_str("[{},{}]", toks, (t_u32)8U);
-    if ((rc != (t_i32)3) || (test_check_tree(toks, (t_u32)3U, (t_u32)7U) != T_TRUE)) {
-        return 5;
-    }
-    if ((toks[0].type != T_JSON_ARRAY) || (toks[0].size != (t_u32)2U) ||
-        (toks[1].parent != (t_i32)0) || (toks[2].parent != (t_i32)0)) {
-        return 6;
-    }
-    t_emit_i32("empty_containers_rc", rc);
-    return 0;
-}
-
-static int test_objects_valid(void)
-{
-    t_json_tok_t toks[12];
-    const char *s1 = "{\"a\":0}";
-    const char *s2 = "{\"a\":[]}";
-    const char *s3 = "{\"a\":{},\"b\":{}}";
-    const char *s4 = "{\n \"Day\": 26,\n \"Month\": 9,\n \"Year\": 12\n }";
-    const char *s5 = "{\"a\": 0, \"b\": \"c\"}";
-    t_i32 rc;
-
-    rc = parse_str(s1, toks, (t_u32)12U);
-    if ((rc != (t_i32)3) || (test_check_tree(toks, (t_u32)3U, test_strlen(s1)) != T_TRUE) ||
-        (test_tok_eq(s1, &toks[1], T_JSON_STRING, "a", (t_u32)1U, (t_i32)0) != T_TRUE) ||
-        (test_tok_eq(s1, &toks[2], T_JSON_PRIMITIVE, "0", (t_u32)0U, (t_i32)1) != T_TRUE)) {
-        return 10;
-    }
-    rc = parse_str(s2, toks, (t_u32)12U);
-    if ((rc != (t_i32)3) || (toks[2].type != T_JSON_ARRAY) || (toks[2].parent != (t_i32)1)) {
-        return 11;
-    }
-    rc = parse_str(s3, toks, (t_u32)12U);
-    if ((rc != (t_i32)5) || (toks[0].size != (t_u32)2U) ||
-        (toks[2].parent != (t_i32)1) || (toks[4].parent != (t_i32)3)) {
-        return 12;
-    }
-    rc = parse_str(s4, toks, (t_u32)12U);
-    if ((rc != (t_i32)7) || (test_check_tree(toks, (t_u32)7U, test_strlen(s4)) != T_TRUE) ||
-        (test_tok_eq(s4, &toks[5], T_JSON_STRING, "Year", (t_u32)1U, (t_i32)0) != T_TRUE) ||
-        (test_tok_eq(s4, &toks[6], T_JSON_PRIMITIVE, "12", (t_u32)0U, (t_i32)5) != T_TRUE)) {
-        return 13;
-    }
-    rc = parse_str(s5, toks, (t_u32)12U);
-    if ((rc != (t_i32)5) || (test_check_tree(toks, (t_u32)5U, test_strlen(s5)) != T_TRUE) ||
-        (test_tok_eq(s5, &toks[3], T_JSON_STRING, "b", (t_u32)1U, (t_i32)0) != T_TRUE) ||
-        (test_tok_eq(s5, &toks[4], T_JSON_STRING, "c", (t_u32)0U, (t_i32)3) != T_TRUE)) {
-        return 14;
-    }
-    t_emit_u32("obj_valid_s5_size", toks[0].size);
-    return 0;
-}
-
-static int test_strict_invalid_objects(void)
-{
-    static const char *const bad_cases[9] = {
-        "{\"a\"\n0}",
-        "{\"a\", 0}",
-        "{\"a\": {2}}",
-        "{\"a\": {2: 3}}",
-        "{\"a\": {\"a\": 2 3}}",
-        "{true: 1}",
-        "{1: 1}",
-        "{{\"key\": 1}: 2}",
-        "{[1,2]: 2}"
-    };
-    t_json_tok_t toks[12];
     t_u32 i;
-    t_i32 rc = (t_i32)0;
 
-    T_ASSERT(bad_cases[0] != NULL);
-    /* BOUND: Iterates over fixed 9 invalid strict object test cases. */
-    for (i = (t_u32)0U; i < (t_u32)9U; i = i + (t_u32)1U) {
-        rc = parse_str(bad_cases[i], toks, (t_u32)12U);
-        if (rc != T_JSON_ERR_INVAL) {
-            return (int)((t_u32)20U + i);
-        }
+    for (i = len; i > 0U; --i) {
+        buf[i] = buf[i - 1U];
     }
-    t_emit_i32("strict_invalid_last", rc);
-    return 0;
+    buf[0] = TEST_LBRACK;
+    buf[len + 1U] = TEST_RBRACK;
+    return len + 2U;
 }
 
-static int test_arrays_and_brackets(void)
+static void test_depth_65_fails(void)
 {
-    t_json_tok_t toks[12];
-    const char *arr = "[10]";
-    t_i32 rc;
-
-    rc = parse_str(arr, toks, (t_u32)12U);
-    if ((rc != (t_i32)2) ||
-        (test_tok_eq(arr, &toks[1], T_JSON_PRIMITIVE, "10", (t_u32)0U, (t_i32)0) != T_TRUE)) {
-        return 30;
-    }
-    if (parse_str("{\"a\": 1]", toks, (t_u32)12U) != T_JSON_ERR_INVAL) {
-        return 31;
-    }
-    if (parse_str("\"key 1\": 1234}", toks, (t_u32)12U) != T_JSON_ERR_INVAL) {
-        return 32;
-    }
-    if (parse_str("{\"key 1\": 1234", toks, (t_u32)12U) != T_JSON_ERR_PART) {
-        return 33;
-    }
-    if (parse_str("{\"key 1\": 1234}}", toks, (t_u32)12U) != T_JSON_ERR_INVAL) {
-        return 34;
-    }
-    if (parse_str("\"key 1\"}: 1234", toks, (t_u32)12U) != T_JSON_ERR_INVAL) {
-        return 35;
-    }
-    rc = parse_str("{\"key {1\": 1234}", toks, (t_u32)12U);
-    if (rc != (t_i32)3) {
-        return 36;
-    }
-    if (parse_str("{\"key 1\":{\"key 2\": 1234}", toks, (t_u32)12U) != T_JSON_ERR_PART) {
-        return 37;
-    }
-    t_emit_i32("brackets_valid_rc", rc);
-    return 0;
-}
-
-static int test_primitives(void)
-{
-    t_json_tok_t toks[8];
-    const char *p_true = "{\"b\": true}";
-    const char *p_false = "{\"b\": false}";
-    const char *p_null = "{\"n\": null}";
-    const char *p_int = "{\"i\": 12}";
-    const char *p_flt = "{\"f\": 12.345}";
-    const char *p_neg = "{\"m\": -42}";
-    const char *p_sp = "123 ";
-    t_i32 rc;
-
-    if ((parse_str(p_true, toks, (t_u32)8U) != (t_i32)3) ||
-        (test_tok_eq(p_true, &toks[2], T_JSON_PRIMITIVE, "true", (t_u32)0U, (t_i32)1) != T_TRUE)) {
-        return 40;
-    }
-    if ((parse_str(p_false, toks, (t_u32)8U) != (t_i32)3) ||
-        (test_tok_eq(p_false, &toks[2], T_JSON_PRIMITIVE,
-                     "false", (t_u32)0U, (t_i32)1) != T_TRUE)) {
-        return 41;
-    }
-    if ((parse_str(p_null, toks, (t_u32)8U) != (t_i32)3) ||
-        (test_tok_eq(p_null, &toks[2], T_JSON_PRIMITIVE, "null", (t_u32)0U, (t_i32)1) != T_TRUE)) {
-        return 42;
-    }
-    if ((parse_str(p_int, toks, (t_u32)8U) != (t_i32)3) ||
-        (parse_str(p_flt, toks, (t_u32)8U) != (t_i32)3) ||
-        (parse_str(p_neg, toks, (t_u32)8U) != (t_i32)3)) {
-        return 43;
-    }
-    if (parse_str("123", toks, (t_u32)8U) != T_JSON_ERR_PART) {
-        return 44;
-    }
-    rc = parse_str(p_sp, toks, (t_u32)8U);
-    if ((rc != (t_i32)1) ||
-        (test_tok_eq(p_sp, &toks[0], T_JSON_PRIMITIVE, "123", (t_u32)0U, T_JSON_NONE) != T_TRUE)) {
-        return 45;
-    }
-    t_emit_i32("prim_delimited_rc", rc);
-    return 0;
-}
-
-static int test_strings_and_escapes(void)
-{
-    t_json_tok_t toks[8];
-    const char *s_hw = "{\"s\": \"hello world\"}";
-    const char *s_esc = "{\"s\": \"\\\"\\\\\\/\\b\\f\\r\\n\\t\"}";
-    const char *s_emp = "{\"s\": \"\"}";
-    t_i32 rc;
-
-    if ((parse_str(s_hw, toks, (t_u32)8U) != (t_i32)3) ||
-        (test_tok_eq(s_hw, &toks[2], T_JSON_STRING,
-                     "hello world", (t_u32)0U, (t_i32)1) != T_TRUE)) {
-        return 50;
-    }
-    if (parse_str(s_esc, toks, (t_u32)8U) != (t_i32)3) {
-        return 51;
-    }
-    if ((parse_str(s_emp, toks, (t_u32)8U) != (t_i32)3) || (toks[2].start != toks[2].end)) {
-        return 52;
-    }
-    if ((parse_str("{\"a\":\"\\uAbcD\"}", toks, (t_u32)8U) != (t_i32)3) ||
-        (parse_str("{\"a\":\"\\u0000\"}", toks, (t_u32)8U) != (t_i32)3) ||
-        (parse_str("{\"a\":\"\\uFFFF\"}", toks, (t_u32)8U) != (t_i32)3)) {
-        return 53;
-    }
-    rc = parse_str("{\"a\":[\"\\u0280\"]}", toks, (t_u32)8U);
-    if (rc != (t_i32)4) {
-        return 54;
-    }
-    if ((parse_str("{\"a\":\"\\uFFGF\"}", toks, (t_u32)8U) != T_JSON_ERR_INVAL) ||
-        (parse_str("{\"a\":\"\\u@FfF\"}", toks, (t_u32)8U) != T_JSON_ERR_INVAL) ||
-        (parse_str("{\"a\":\"\\u028\"}", toks, (t_u32)8U) != T_JSON_ERR_INVAL) ||
-        (parse_str("{\"a\":\"\\q\"}", toks, (t_u32)8U) != T_JSON_ERR_INVAL)) {
-        return 55;
-    }
-    if (parse_str("\"\\u028", toks, (t_u32)8U) != T_JSON_ERR_PART) {
-        return 56;
-    }
-    t_emit_i32("strings_u0280_rc", rc);
-    return 0;
-}
-
-static int test_streaming_part(void)
-{
+    t_u8 buf[TEST_DEPTH_BUF];
     t_json_parser_t p;
-    t_json_tok_t toks[10];
-    const char *s1 = "{\"x\": \"va\\\\ue\", \"y\": \"value y\"}";
-    const char *s2 = "[ 1, true, [123, \"hello\"]]";
-    t_u32 len1;
-    t_u32 len2;
-    t_u32 i;
-    t_i32 rc = (t_i32)0;
+    t_u32 n = TEST_FILL_WORD;
+    t_u32 len = tc_brackets(buf, 65U);
 
-    len1 = test_strlen(s1);
-    t_json_init(&p);
-    /* BOUND: Streams 1..len1 bytes of s1 incrementally. */
-    for (i = (t_u32)1U; i <= len1; i = i + (t_u32)1U) {
-        rc = t_json_parse(&p, (const t_u8 *)s1, i, toks, (t_u32)10U);
-        if (i < len1) {
-            if (rc != T_JSON_ERR_PART) {
-                return 60;
-            }
-        } else {
-            if (rc != (t_i32)5) {
-                return 61;
-            }
-        }
-    }
-    if (test_tok_eq(s1, &toks[2], T_JSON_STRING, "va\\\\ue", (t_u32)0U, (t_i32)1) != T_TRUE) {
-        return 62;
-    }
-    len2 = test_strlen(s2);
-    t_json_init(&p);
-    /* BOUND: Streams 1..len2 bytes of s2 incrementally. */
-    for (i = (t_u32)1U; i <= len2; i = i + (t_u32)1U) {
-        rc = t_json_parse(&p, (const t_u8 *)s2, i, toks, (t_u32)10U);
-        if (i < len2) {
-            if (rc != T_JSON_ERR_PART) {
-                return 63;
-            }
-        } else {
-            if (rc != (t_i32)6) {
-                return 64;
-            }
-        }
-    }
-    t_emit_i32("stream_s2_rc", rc);
-    return 0;
+    T_ASSERT(len == 130U);
+    tc_expect(buf, len, TEST_TOKS, T_JSON_ERR_DEPTH);
+    tc_expect(buf, len, 10U, T_JSON_ERR_NOMEM);
+    /* SAFETY: the built bytes viewed as the char input td_count takes. */
+    td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
+    len = tc_objects(buf, 65U);
+    T_ASSERT(len == 386U);
+    /* SAFETY: the built bytes viewed as the char input td_count takes. */
+    td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
+    len = tc_wrap(buf, tc_alternating(buf, 64U));
+    T_ASSERT(len == 254U);
+    /* SAFETY: the built bytes viewed as the char input td_count takes. */
+    td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_DEPTH);
+    T_ASSERT(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT(n == TEST_FILL_WORD);
 }
 
-static int test_nomem_and_length_and_dryrun(void)
+/* Argument errors: nothing read, parser, token and count unchanged. */
+static void tc_args_refused(void)
 {
+    t_json_tok_t tok[1];
     t_json_parser_t p;
-    t_json_tok_t small_toks[6];
-    t_json_tok_t big_toks[10];
-    const char *s = "  [ 1, true, [123, \"hello\"]]";
-    const char *non_nul = "{\"a\": 0}garbage";
-    static const t_u8 emb_nul[12] = {
-        (t_u8)'{', (t_u8)'"', (t_u8)'a', (t_u8)'"', (t_u8)':', (t_u8)'0',
-        (t_u8)'}', (t_u8)0U, (t_u8)'b', (t_u8)'a', (t_u8)'d', (t_u8)'!'
-    };
-    t_u32 len = test_strlen(s);
-    t_u32 cap;
-    t_u32 j;
-    t_i32 rc;
+    t_u8 one[1];
+    t_u32 n = TEST_FILL_WORD;
 
-    /* BOUND: Tests initial token capacities 0..5 before growing to 10. */
-    for (cap = (t_u32)0U; cap < (t_u32)6U; cap = cap + (t_u32)1U) {
-        t_json_init(&p);
-        rc = t_json_parse(&p, (const t_u8 *)s, len, small_toks, cap);
-        if (rc != T_JSON_ERR_NOMEM) {
-            return 70;
-        }
-        /* BOUND: Copies p.toknext <= cap <= 5 tokens into grown buffer. */
-        for (j = (t_u32)0U; j < p.toknext; j = j + (t_u32)1U) {
-            big_toks[j] = small_toks[j];
-        }
-        rc = t_json_parse(&p, (const t_u8 *)s, len, big_toks, (t_u32)10U);
-        if ((rc != (t_i32)6) || (test_check_tree(big_toks, (t_u32)6U, len) != T_TRUE)) {
-            return 71;
-        }
-    }
-    t_json_init(&p);
-    rc = t_json_parse(&p, (const t_u8 *)non_nul, (t_u32)8U, big_toks, (t_u32)10U);
-    if (rc != (t_i32)3) {
-        return 72;
-    }
-    t_json_init(&p);
-    if (t_json_parse(&p, emb_nul, (t_u32)12U, big_toks, (t_u32)10U) != (t_i32)3) {
-        return 73;
-    }
-    if ((parse_str("{}", NULL, (t_u32)0U) != (t_i32)1) ||
-        (parse_str("[]", NULL, (t_u32)0U) != (t_i32)1) ||
-        (parse_str("[[]]", NULL, (t_u32)0U) != (t_i32)2) ||
-        (parse_str("[[], [[]], [[], []]]", NULL, (t_u32)0U) != (t_i32)7) ||
-        (parse_str("[[], \"[], [[]]\", [[]]]", NULL, (t_u32)0U) != (t_i32)5) ||
-        (parse_str("[1, 2, [3, \"a\"], null]", NULL, (t_u32)0U) != (t_i32)7)) {
-        return 74;
-    }
-    if (t_json_parse(NULL, (const t_u8 *)"{}", (t_u32)2U, big_toks, (t_u32)10U) != T_JSON_ERR_ARG) {
-        return 75;
-    }
-    if (t_json_parse(&p, NULL, (t_u32)2U, big_toks, (t_u32)10U) != T_JSON_ERR_ARG) {
-        return 76;
-    }
-    t_emit_i32("nomem_dryrun_rc", rc);
-    return 0;
+    one[0] = 0x31U;
+    td_fill(tok, 1U);
+    T_ASSERT(t_json_init(NULL) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(NULL, one, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_parse(&p, one, 1U, tok, 1U, NULL) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_parse(&p, NULL, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_parse(&p, one, 1U, NULL, 1U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT(t_json_parse(&p, one, T_JSON_MAX_LIMIT + 1UL, tok, 1U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT((n == TEST_FILL_WORD) && (td_is_fill(&tok[0]) == T_TRUE));
+    T_ASSERT(t_json_parse(&p, one, 1U, tok, 1U, &n) == T_JSON_OK);
+    T_ASSERT((n == 1U) && (tok[0].type == T_JSON_PRIMITIVE));
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, NULL, 0U, tok, 1U, &n) == T_JSON_ERR_PART);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    T_ASSERT(t_json_parse(&p, one, 1U, tok, 0U, &n) == T_JSON_ERR_NOMEM);
 }
 
-static int test_complex_and_manifest(void)
+/* A finished parser (after OK or INVAL) refuses until init. */
+static void tc_args_finished(const char *in, t_json_status_t first)
 {
-    static t_json_tok_t toks[68];
-    t_i32 rc_rep;
-    t_i32 rc_part;
-    t_i32 rc_man;
-    const char *report_js =
-        "{ \"status\":\"pass\", \"gates\":[ { \"id\":1, \"checks\":[6,6], "
-        "\"name\":\"L2-dos\", \"ok\":true, \"ms\":2427, \"arch\":\"dos16\" } ], "
-        "\"meta\":{}, \"targets\":[ { \"abi\":\"leon3\", "
-        "\"path\":\"..\\/arch\\/leon3.ld\", \"bits\":32, \"trap\":0, "
-        "\"flags\":{} } ], \"version\":1 }";
-    const char *stream_trunc =
-        "{ \"slice\" : \"t_json\", \"gates\" : 18 } { \"slice\" : \"t_cscan\", ";
-    const char *manifest =
-        "{\"schema_version\":1,\"name\":\"t_json\",\"env\":\"freestanding\","
-        "\"concurrency\":\"pure\",\"memory\":\"no_alloc\","
-        "\"sources\":[\"t_json.c\"],\"cbmc_unwind\":8}";
+    t_json_tok_t toks[4];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+    t_u32 kept;
 
-    rc_rep = parse_str(report_js, toks, (t_u32)68U);
-    if ((rc_rep != (t_i32)37) ||
-        (test_check_tree(toks, (t_u32)37U, test_strlen(report_js)) != T_TRUE)) {
-        return 80;
-    }
-    rc_part = parse_str(stream_trunc, toks, (t_u32)68U);
-    if (rc_part != T_JSON_ERR_PART) {
-        return 81;
-    }
-    rc_man = parse_str(manifest, toks, (t_u32)68U);
-    if ((rc_man != (t_i32)16) || (toks[0].size != (t_u32)7U) ||
-        (test_check_tree(toks, (t_u32)16U, test_strlen(manifest)) != T_TRUE)) {
-        return 82;
-    }
-    t_emit_i32("nested_report_rc", rc_rep);
-    t_emit_i32("multi_obj_part_rc", rc_part);
-    t_emit_i32("manifest_rc", rc_man);
-    return 0;
+    td_fill(toks, 4U);
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: ASCII literal of three bytes viewed as input. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == first);
+    kept = n;
+    toks[3].size = 77U;
+    /* SAFETY: as above. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == T_JSON_ERR_ARG);
+    T_ASSERT((n == kept) && (toks[3].size == 77U));
+    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: ASCII literal viewed as input bytes. */
+    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 4U, &n) == T_JSON_OK);
+    T_ASSERT(n == 2U);
 }
 
-static int test_escape_str_cases(void)
+static void test_parse_args(void)
 {
-    t_u8 dst[32];
-    t_u32 out_len = (t_u32)0U;
-    static const t_u8 std_esc[5] = {
-        (t_u8)0x08U, (t_u8)0x0CU, (t_u8)0x0AU, (t_u8)0x0DU, (t_u8)0x09U
-    };
-    static const t_u8 ctrl_bytes[3] = { (t_u8)0x00U, (t_u8)0x01U, (t_u8)0x1FU };
-    static const t_u8 utf8_bytes[9] = {
-        (t_u8)0xC3U, (t_u8)0xA9U, (t_u8)0xE2U, (t_u8)0x82U, (t_u8)0xACU,
-        (t_u8)0xF0U, (t_u8)0x9FU, (t_u8)0x98U, (t_u8)0x80U
-    };
-    t_bool ok;
+    tc_args_refused();
+    tc_args_finished("[1]", T_JSON_OK);
+    tc_args_finished("[1}", T_JSON_ERR_INVAL);
+}
 
-    ok = t_json_escape_str((const t_u8 *)"hello/world", (t_u32)11U, dst, (t_u32)32U, &out_len);
-    if ((ok != T_TRUE) || (out_len != (t_u32)11U) ||
-        (test_bytes_eq(dst, (const t_u8 *)"hello/world", (t_u32)11U) != T_TRUE)) {
-        return 90;
+/* Expected T_JSON_TBL_STRUCT class of byte b. */
+static t_u32 tc_struct(t_u32 b)
+{
+    t_u32 v = 0U;
+
+    if ((b == 0x20U) || (b == 0x09U) || (b == 0x0AU) || (b == 0x0DU)) {
+        v = 1U;
+    } else if (b == 0x7BU) {
+        v = 2U;
+    } else if (b == 0x7DU) {
+        v = 3U;
+    } else if (b == 0x5BU) {
+        v = 4U;
+    } else if (b == 0x5DU) {
+        v = 5U;
+    } else if (b == 0x22U) {
+        v = 6U;
+    } else if (b == 0x3AU) {
+        v = 7U;
+    } else if (b == 0x2CU) {
+        v = 8U;
+    } else if ((b == 0x2DU) || ((b >= 0x30U) && (b <= 0x39U))) {
+        v = 9U;
+    } else if ((b == 0x74U) || (b == 0x66U) || (b == 0x6EU)) {
+        v = 10U;
+    } else {
+        v = 0U;
     }
-    ok = t_json_escape_str((const t_u8 *)"a\"b\\c", (t_u32)5U, dst, (t_u32)32U, &out_len);
-    if ((ok != T_TRUE) || (out_len != (t_u32)7U) ||
-        (test_bytes_eq(dst, (const t_u8 *)"a\\\"b\\\\c", (t_u32)7U) != T_TRUE)) {
-        return 91;
+    return v;
+}
+
+/* Expected T_JSON_TBL_STRING class of a byte from 0x80 up. */
+static t_u32 tc_string_high(t_u32 b)
+{
+    t_u32 v = 4U;
+
+    if ((b >= 0xC2U) && (b <= 0xDFU)) {
+        v = 5U;
+    } else if (b == 0xE0U) {
+        v = 6U;
+    } else if (b == 0xEDU) {
+        v = 8U;
+    } else if ((b >= 0xE1U) && (b <= 0xEFU)) {
+        v = 7U;
+    } else if (b == 0xF0U) {
+        v = 9U;
+    } else if ((b >= 0xF1U) && (b <= 0xF3U)) {
+        v = 10U;
+    } else if (b == 0xF4U) {
+        v = 11U;
+    } else {
+        v = 4U;
     }
-    ok = t_json_escape_str(std_esc, (t_u32)5U, dst, (t_u32)32U, &out_len);
-    if ((ok != T_TRUE) || (out_len != (t_u32)10U) ||
-        (test_bytes_eq(dst, (const t_u8 *)"\\b\\f\\n\\r\\t", (t_u32)10U) != T_TRUE)) {
-        return 92;
+    return v;
+}
+
+/* Expected T_JSON_TBL_STRING class of byte b. */
+static t_u32 tc_string(t_u32 b)
+{
+    t_u32 v = 0U;
+
+    if (b == 0x22U) {
+        v = 1U;
+    } else if (b == 0x5CU) {
+        v = 2U;
+    } else if (b < 0x20U) {
+        v = 3U;
+    } else if (b >= 0x80U) {
+        v = tc_string_high(b);
+    } else {
+        v = 0U;
     }
-    ok = t_json_escape_str(ctrl_bytes, (t_u32)3U, dst, (t_u32)32U, &out_len);
-    if ((ok != T_TRUE) || (out_len != (t_u32)18U) ||
-        (test_bytes_eq(dst, (const t_u8 *)"\\u0000\\u0001\\u001f", (t_u32)18U) != T_TRUE)) {
-        return 93;
+    return v;
+}
+
+/* Expected T_JSON_TBL_NUMBER class of byte b. */
+static t_u32 tc_number(t_u32 b)
+{
+    t_u32 v = 0U;
+
+    if (b == 0x30U) {
+        v = 1U;
+    } else if ((b >= 0x31U) && (b <= 0x39U)) {
+        v = 2U;
+    } else if (b == 0x2DU) {
+        v = 3U;
+    } else if (b == 0x2BU) {
+        v = 4U;
+    } else if (b == 0x2EU) {
+        v = 5U;
+    } else if ((b == 0x65U) || (b == 0x45U)) {
+        v = 6U;
+    } else if ((b == 0x20U) || (b == 0x09U) || (b == 0x0AU) || (b == 0x0DU)) {
+        v = 7U;
+    } else if ((b == 0x2CU) || (b == 0x5DU) || (b == 0x7DU)) {
+        v = 7U;
+    } else {
+        v = 0U;
     }
-    ok = t_json_escape_str(utf8_bytes, (t_u32)9U, dst, (t_u32)32U, &out_len);
-    if ((ok != T_TRUE) || (out_len != (t_u32)9U) ||
-        (test_bytes_eq(dst, utf8_bytes, (t_u32)9U) != T_TRUE)) {
-        return 94;
+    return v;
+}
+
+/* Expected T_JSON_TBL_ESCAPE kind of byte b after a backslash. */
+static t_u32 tc_escape(t_u32 b)
+{
+    t_u32 v = 0U;
+
+    if ((b == 0x22U) || (b == 0x5CU) || (b == 0x2FU) || (b == 0x62U)) {
+        v = 1U;
+    } else if ((b == 0x66U) || (b == 0x6EU) || (b == 0x72U) || (b == 0x74U)) {
+        v = 1U;
+    } else if (b == 0x75U) {
+        v = 2U;
+    } else {
+        v = 0U;
     }
-    if ((t_json_escape_str((const t_u8 *)"", (t_u32)0U, dst, (t_u32)0U, &out_len) != T_TRUE) ||
-        (out_len != (t_u32)0U)) {
-        return 95;
+    return v;
+}
+
+/* Expected T_JSON_TBL_HEX value of byte b. */
+static t_u32 tc_hex(t_u32 b)
+{
+    t_u32 v = 16U;
+
+    if ((b >= 0x30U) && (b <= 0x39U)) {
+        v = b - 0x30U;
+    } else if ((b >= 0x61U) && (b <= 0x66U)) {
+        v = (b - 0x61U) + 10U;
+    } else if ((b >= 0x41U) && (b <= 0x46U)) {
+        v = (b - 0x41U) + 10U;
+    } else {
+        v = 16U;
     }
-    if ((t_json_escape_str((const t_u8 *)"\n", (t_u32)1U, dst, (t_u32)2U, &out_len) != T_TRUE) ||
-        (out_len != (t_u32)2U) ||
-        (t_json_escape_str((const t_u8 *)"\n", (t_u32)1U, dst, (t_u32)1U, &out_len) != T_FALSE) ||
-        (t_json_escape_str(ctrl_bytes, (t_u32)1U, dst, (t_u32)5U, &out_len) != T_FALSE)) {
-        return 96;
+    return v;
+}
+
+/* Expected T_JSON_TBL_ESCCHAR letter of byte b (0 when b has no two-byte escape). */
+static t_u32 tc_escchar(t_u32 b)
+{
+    t_u32 v = 0U;
+
+    if ((b == 0x22U) || (b == 0x5CU)) {
+        v = b;
+    } else if (b == 0x08U) {
+        v = 0x62U;
+    } else if (b == 0x0CU) {
+        v = 0x66U;
+    } else if (b == 0x0AU) {
+        v = 0x6EU;
+    } else if (b == 0x0DU) {
+        v = 0x72U;
+    } else if (b == 0x09U) {
+        v = 0x74U;
+    } else {
+        v = 0U;
     }
-    if ((t_json_escape_str(NULL, (t_u32)0U, dst, (t_u32)8U, &out_len) != T_FALSE) ||
-        (t_json_escape_str((const t_u8 *)"a", (t_u32)1U, NULL, (t_u32)8U, &out_len) != T_FALSE) ||
-        (t_json_escape_str((const t_u8 *)"a", (t_u32)1U, dst, (t_u32)8U, NULL) != T_FALSE)) {
-        return 97;
+    return v;
+}
+
+/* Expected T_JSON_TBL_ESCLEN length of byte b. */
+static t_u32 tc_esclen(t_u32 b)
+{
+    t_u32 v = 1U;
+
+    if (tc_escchar(b) != 0U) {
+        v = 2U;
+    } else if (b < 0x20U) {
+        v = 6U;
+    } else {
+        v = 1U;
     }
-    t_emit_u32("escape_ctrl_len", (t_u32)18U);
-    return 0;
+    return v;
+}
+
+static void test_class_tables_match_predicates(void)
+{
+    t_u32 b;
+    t_u8 c;
+
+    for (b = 0U; b < 256U; ++b) {
+        c = (t_u8)b;
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_STRUCT, c) == tc_struct(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_STRING, c) == tc_string(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_NUMBER, c) == tc_number(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCAPE, c) == tc_escape(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_HEX, c) == tc_hex(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCLEN, c) == tc_esclen(b));
+        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCCHAR, c) == tc_escchar(b));
+    }
+    T_ASSERT(t_json_table_entry((t_json_table_t)T_JSON_TBL_COUNT, 0U) == 0xFFFFFFFFUL);
 }
 
 int main(void)
 {
-    int rc;
-
-    rc = test_empty_and_containers();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_objects_valid();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_strict_invalid_objects();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_arrays_and_brackets();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_primitives();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_strings_and_escapes();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_streaming_part();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_nomem_and_length_and_dryrun();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_complex_and_manifest();
-    if (rc != 0) {
-        return rc;
-    }
-    rc = test_escape_str_cases();
-    if (rc != 0) {
-        return rc;
-    }
-    t_emit_u32("t_json_all_ok", (t_u32)1U);
+    test_accept_table();
+    test_reject_table();
+    test_count_mode();
+    test_nomem_vs_no_parent();
+    test_nomem_retry();
+    test_resume_prefixes();
+    test_depth_64_ok();
+    test_depth_65_fails();
+    test_parse_args();
+    test_class_tables_match_predicates();
+    test_escape_exact_fit();
+    test_escape_one_short();
+    test_escape_size_query();
+    test_escape_control_chars();
+    test_escape_over_limit();
+    test_escape_rows();
+    test_escape_roundtrip();
     return 0;
 }

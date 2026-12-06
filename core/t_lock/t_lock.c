@@ -536,7 +536,7 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
                          t_lock_report_t *out_report)
 {
     t_json_parser_t parser;
-    t_i32 parsed;
+    t_u32 parsed = (t_u32)0U;
     lock_json_view_t jv;
     const char *m_ptr = NULL;
     const char *h_ptr = NULL;
@@ -553,15 +553,14 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
         return (t_i32)T_LOCK_ERR_ARG;
     }
     lock_init_report(out_report);
-    t_json_init(&parser);
-    parsed = t_json_parse(&parser, json_buf, json_len, tok_buf, tok_cap);
-    if (parsed < (t_i32)0) {
+    (void)t_json_init(&parser);
+    if (t_json_parse(&parser, json_buf, json_len, tok_buf, tok_cap, &parsed) != T_JSON_OK) {
         out_report->status = (t_i32)T_LOCK_ERR_JSON;
         return out_report->status;
     }
     jv.buf = json_buf;
     jv.toks = tok_buf;
-    jv.count = (t_u32)parsed;
+    jv.count = parsed;
     T_ASSERT(jv.count <= tok_cap);
 
     rc = lock_validate_root(&jv);

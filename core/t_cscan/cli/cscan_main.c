@@ -33,11 +33,20 @@ static void cscan_write_json_str(const char *s)
     while ((len < (t_u32)40U) && (s[len] != '\0')) {
         len = len + (t_u32)1U;
     }
+    /* Keep the cut on a UTF-8 boundary: drop continuation bytes left without their end. */
+    while ((len > (t_u32)0U) && (s[len] != '\0') &&
+           ((((const t_u8 *)s)[len] & (t_u8)0xC0U) == (t_u8)0x80U)) {
+        len = len - (t_u32)1U;
+    }
     cscan_put_char('"');
-    if ((len > (t_u32)0U) &&
-        (t_json_escape_str((const t_u8 *)s, len, esc_buf,
-                           (t_u32)sizeof(esc_buf), &out_len) == T_TRUE)) {
-        cscan_put_bytes(esc_buf, out_len);
+    if (len > (t_u32)0U) {
+        if (t_json_escape_str((const t_u8 *)s, len, esc_buf,
+                              (t_u32)sizeof(esc_buf), &out_len) == T_JSON_OK) {
+            cscan_put_bytes(esc_buf, out_len);
+        } else {
+            /* Not well-formed UTF-8: a replacement character instead. */
+            cscan_put_bytes((const t_u8 *)"\\ufffd", (t_u32)6U);
+        }
     }
     cscan_put_char('"');
 }
