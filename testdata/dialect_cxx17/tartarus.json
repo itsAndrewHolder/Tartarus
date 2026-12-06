@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "dcxx17",
+  "purpose": "C++17 strict dialect fixture exercising class and template with C++ drivers (CP 4.6b)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "cxx17_strict",
+  "compliance_reason": "C++17 strict dialect fixture exercising class, template, and C++ driver routing (CP 4.6b)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "dcxx17.hpp",
+  "sources": ["dcxx17.cpp"],
+  "tests": ["test_dcxx17.cpp"],
+  "formal_harnesses": []
+}

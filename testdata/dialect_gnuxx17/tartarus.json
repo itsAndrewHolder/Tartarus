@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "dgnuxx17",
+  "purpose": "GNU C++17 dialect fixture exercising gnu++17_linux with C++ drivers (CP 4.6b, U10)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "gnu++17_linux",
+  "compliance_reason": "GNU C++17 dialect fixture exercising gnu++17_linux with -std=gnu++17 and non-pedantic mode (CP 4.6b, U10)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "dgnuxx17.hpp",
+  "sources": ["dgnuxx17.cpp"],
+  "tests": ["test_dgnuxx17.cpp"],
+  "formal_harnesses": []
+}

@@ -85,8 +85,14 @@ var (
 const misraCheckerGate = "L1-cppcheck-misra"
 
 const reasonMisraNoC23Claim = "MISRA C:2025 makes no claim for C23: the guidelines do not cover the C23 " +
-	"dialect, so there is no rule set to apply. Only the C23 tier skips this MISRA checker; the Q6 floor " +
-	"keeps it required in every other tier, and Tartarus's own lint rules still run for C23."
+	"dialect, so there is no rule set to apply. The Q6 floor keeps this MISRA checker required in every " +
+	"MISRA-claiming C tier, and Tartarus's own lint rules still run for C23."
+
+const reasonMisraNoCxxClaim = "MISRA C:2025 makes no claim for C++: the guidelines cover C only, so " +
+	"there is no MISRA C rule set to apply to a C++ tier. Tartarus's own lint rules still run for C++."
+
+const reasonMuslNoCxxDriver = "The musl lane ships musl-gcc (C only) and has no C++ driver or libstdc++; " +
+	"a C++ slice cannot compile or link against musl."
 
 // Matrix is gate name -> compliance name -> Cell. It is built from the compact
 // rules above rather than written out cell by cell, so a rule change is one edit.
@@ -147,6 +153,12 @@ func classifyCell(gate, compliance string) Cell {
 	// 4.3/4.4 split the MISRA rules inside tartarus-lint by dialect).
 	if gate == misraCheckerGate && compliance == complianceC23Strict {
 		return Cell{Mode: ModeSkip, Reason: reasonMisraNoC23Claim}
+	}
+	if gate == misraCheckerGate && contract.IsCxxTier(compliance) {
+		return Cell{Mode: ModeSkip, Reason: reasonMisraNoCxxClaim}
+	}
+	if gate == "L4-musl" && contract.IsCxxTier(compliance) {
+		return Cell{Mode: ModeSkip, Reason: reasonMuslNoCxxDriver}
 	}
 	// CP 4.4 (C23 QC): CBMC 6.6.0 --c23 accepts nullptr but fails to parse C23
 	// constexpr (syntax error before 'constexpr' on testdata/dialect_c23/d23.c).

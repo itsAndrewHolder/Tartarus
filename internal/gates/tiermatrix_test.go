@@ -243,11 +243,18 @@ func TestMisraFloorGatesRequired(t *testing.T) {
 			case ModeAdvisory:
 				t.Errorf("MISRA floor gate %q must never be advisory (%s)", gate, comp)
 			case ModeSkip:
-				if comp != "c23_strict" {
-					t.Errorf("MISRA floor gate %q may only skip for c23_strict, skipped for %s", gate, comp)
-				}
-				if !strings.Contains(cell.Reason, "C23") {
-					t.Errorf("MISRA floor skip for %q/%s must name the C23 incompatibility, got %q", gate, comp, cell.Reason)
+				if gate != misraCheckerGate {
+					t.Errorf("MISRA floor gate %q must never skip (skipped for %s)", gate, comp)
+				} else if comp == "c23_strict" {
+					if !strings.Contains(cell.Reason, "C23") {
+						t.Errorf("MISRA floor skip for %q/%s must name the C23 incompatibility, got %q", gate, comp, cell.Reason)
+					}
+				} else if contract.IsCxxTier(comp) {
+					if !strings.Contains(cell.Reason, "C++") {
+						t.Errorf("MISRA floor skip for %q/%s must name the C++ incompatibility, got %q", gate, comp, cell.Reason)
+					}
+				} else {
+					t.Errorf("MISRA floor gate %q may only skip for c23_strict or C++ tiers, skipped for %s", gate, comp)
 				}
 			default:
 				t.Errorf("MISRA floor gate %q/%s has invalid mode %q", gate, comp, cell.Mode)

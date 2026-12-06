@@ -388,56 +388,97 @@ func sliceOracleIncludeArgs(sliceDir string, m *contract.Manifest) []string {
 	return args
 }
 
-// compileAndLinkDialect compiles mixed C/C++ sources + strict C89 runtime/tests under compilerFamily ("gcc" or "clang")
-// and standard dialect ("c89", "c99", "c11", "gnu11", "c++17"), linking objects cleanly.
+func toolAvailable(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+func isCxxDialect(dialect string) bool {
+	return strings.HasPrefix(dialect, "c++") || strings.HasPrefix(dialect, "gnu++")
+}
+
+func stdArgsForDialect(dialect string) []string {
+	if dialect == "" || dialect == "c89" {
+		return []string{"-std=c89", "-pedantic-errors"}
+	}
+	if strings.HasPrefix(dialect, "gnu") {
+		return []string{"-std=" + dialect}
+	}
+	return []string{"-std=" + dialect, "-pedantic-errors"}
+}
+
+func driverForCompliance(family, compliance string) string {
+	isCxx := contract.IsCxxTier(compliance)
+	if strings.HasPrefix(family, "clang") {
+		if isCxx {
+			return "clang++-20"
+		}
+		return "clang-20"
+	}
+	if isCxx {
+		return "g++"
+	}
+	return "gcc"
+}
+
+// compileAndLinkDialect compiles C or C++ sources + tests + strict C89 runtime under
+// driver ("gcc" or "clang"), sourceDialect, and testDialect, linking objects cleanly.
 func compileAndLinkDialect(
 	ctx context.Context,
-	workDir, objDir, outBin, compilerFamily, dialect string,
-	commonFlags, incArgs, sources, c89Tests, extraC89 []string,
+	workDir, objDir, outBin, driver, sourceDialect, testDialect string,
+	commonFlags, incArgs, sources, tests, extraC89 []string,
 ) (cmdResult, string) {
 	cBin := "gcc"
 	cppBin := "g++"
-	if strings.HasPrefix(compilerFamily, "clang") {
+	if strings.HasPrefix(driver, "clang") {
 		cBin = "clang-20"
 		cppBin = "clang++-20"
 	}
 
-	var cForeign, cppForeign []string
+	var cSources, cppSources []string
 	for _, s := range sources {
 		if isCppPath(s) {
-			cppForeign = append(cppForeign, s)
+			cppSources = append(cppSources, s)
 		} else {
-			cForeign = append(cForeign, s)
+			cSources = append(cSources, s)
+		}
+	}
+	var cTests, cppTests []string
+	for _, t := range tests {
+		if isCppPath(t) {
+			cppTests = append(cppTests, t)
+		} else {
+			cTests = append(cTests, t)
 		}
 	}
 
-	// Fast single-command path when all files are C.
-	if len(cppForeign) == 0 && dialect != "c++17" {
-		args := []string{"-std=" + dialect}
-		if dialect != "c89" && dialect != "" {
+	// Fast single-command path when all files and dialects are C.
+	if len(cppSources) == 0 && len(cppTests) == 0 && !isCxxDialect(sourceDialect) && !isCxxDialect(testDialect) {
+		args := []string{"-std=" + sourceDialect}
+		if sourceDialect != "c89" && sourceDialect != "" {
 			args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
 		}
 		args = append(args, commonFlags...)
 		args = append(args, incArgs...)
-		args = append(args, cForeign...)
-		args = append(args, c89Tests...)
+		args = append(args, cSources...)
+		args = append(args, cTests...)
 		args = append(args, extraC89...)
 		args = append(args, hostedRuntimeInputs("x86_64")...)
 		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
 
-	// Mixed C89 tests/runtime + C++ implementation: compile .c as strict C89, .cpp as C++, link with C++ driver.
+	// C++ or mixed C/C++ build: compile C runtime/extraC89 as strict C89, C sources/tests
+	// in their C dialect, C++ sources/tests in their C++ dialect, and link with the C++ driver.
 	_ = os.MkdirAll(objDir, 0755)
 	var objs []string
 	var totalDur time.Duration
 
-	cRuntimeAndTests := make([]string, 0, len(c89Tests)+len(extraC89)+3)
-	cRuntimeAndTests = append(cRuntimeAndTests, c89Tests...)
-	cRuntimeAndTests = append(cRuntimeAndTests, extraC89...)
-	cRuntimeAndTests = append(cRuntimeAndTests, hostedRuntimeInputs("x86_64")...)
-	for i, cf := range cRuntimeAndTests {
-		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
+	cRuntime := make([]string, 0, len(extraC89)+3)
+	cRuntime = append(cRuntime, extraC89...)
+	cRuntime = append(cRuntime, hostedRuntimeInputs("x86_64")...)
+	for i, cf := range cRuntime {
+		obj := filepath.Join(objDir, fmt.Sprintf("rt_%d.o", i))
 		cArgs := cStdArgs(nil)
 		cArgs = append(cArgs, commonFlags...)
 		cArgs = append(cArgs, incArgs...)
@@ -451,9 +492,24 @@ func compileAndLinkDialect(
 		objs = append(objs, obj)
 	}
 
-	for i, cf := range cForeign {
-		cStd := dialect
-		if cStd == "c++17" {
+	for i, cf := range cTests {
+		obj := filepath.Join(objDir, fmt.Sprintf("ct_%d.o", i))
+		cArgs := stdArgsForDialect(testDialect)
+		cArgs = append(cArgs, commonFlags...)
+		cArgs = append(cArgs, incArgs...)
+		cArgs = append(cArgs, "-c", cf, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, workDir, cBin, cArgs...)
+		totalDur += res.Duration
+		if res.ExitCode != 0 {
+			res.Duration = totalDur
+			return res, cBin
+		}
+		objs = append(objs, obj)
+	}
+
+	for i, cf := range cSources {
+		cStd := sourceDialect
+		if isCxxDialect(cStd) {
 			cStd = "gnu11"
 		}
 		obj := filepath.Join(objDir, fmt.Sprintf("cf_%d.o", i))
@@ -470,13 +526,26 @@ func compileAndLinkDialect(
 		objs = append(objs, obj)
 	}
 
-	cppStd := dialect
-	if !strings.HasPrefix(cppStd, "c++") && !strings.HasPrefix(cppStd, "gnu++") {
-		cppStd = "c++17"
-	}
-	for i, pf := range cppForeign {
+	srcCppArgs := stdArgsForDialect(sourceDialect)
+	for i, pf := range cppSources {
 		obj := filepath.Join(objDir, fmt.Sprintf("cpp_%d.o", i))
-		pArgs := []string{"-std=" + cppStd}
+		pArgs := append([]string{}, srcCppArgs...)
+		pArgs = append(pArgs, commonFlags...)
+		pArgs = append(pArgs, incArgs...)
+		pArgs = append(pArgs, "-c", pf, "-o", obj)
+		res := runCmd(ctx, CompileTimeout, nil, workDir, cppBin, pArgs...)
+		totalDur += res.Duration
+		if res.ExitCode != 0 {
+			res.Duration = totalDur
+			return res, cppBin
+		}
+		objs = append(objs, obj)
+	}
+
+	testCppArgs := stdArgsForDialect(testDialect)
+	for i, pf := range cppTests {
+		obj := filepath.Join(objDir, fmt.Sprintf("cppt_%d.o", i))
+		pArgs := append([]string{}, testCppArgs...)
 		pArgs = append(pArgs, commonFlags...)
 		pArgs = append(pArgs, incArgs...)
 		pArgs = append(pArgs, "-c", pf, "-o", obj)

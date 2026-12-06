@@ -30,6 +30,15 @@ var cbmcPropFailRe = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
+	if contract.IsCxxTier(m.EffectiveCompliance()) {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    v.Name(),
+				Status:  diag.StatusSkipped,
+				Summary: "CBMC C++17+ support pending CP 4.6c",
+			},
+		}
+	}
 	harnesses := sliceTestPaths(sliceDir, m)
 	if len(m.FormalHarnesses) > 0 {
 		harnesses = make([]string, 0, len(m.FormalHarnesses))

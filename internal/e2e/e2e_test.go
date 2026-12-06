@@ -322,6 +322,7 @@ var negativeFixtures = []struct {
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
+	{"52_cxx_source_as_c_tier", "L0-manifest", "T-L0-MANIFEST"},
 	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
@@ -527,23 +528,25 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
 
-			m, err := contract.LoadManifest(workDir)
-			if err != nil {
-				t.Fatalf("load manifest: %v", err)
-			}
-			if m.LegacyOracle != nil {
-				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-				if ccode != 0 {
-					t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
-				}
-			} else {
-				// Lock contract directly for single-defect verify tests
-				lf, err := contract.ComputeLock(workDir, m)
+			if tc.gate != "L0-manifest" {
+				m, err := contract.LoadManifest(workDir)
 				if err != nil {
-					t.Fatalf("compute lock: %v", err)
+					t.Fatalf("load manifest: %v", err)
 				}
-				if err := contract.WriteLock(workDir, lf); err != nil {
-					t.Fatalf("write lock: %v", err)
+				if m.LegacyOracle != nil {
+					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+					if ccode != 0 {
+						t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
+					}
+				} else {
+					// Lock contract directly for single-defect verify tests
+					lf, err := contract.ComputeLock(workDir, m)
+					if err != nil {
+						t.Fatalf("compute lock: %v", err)
+					}
+					if err := contract.WriteLock(workDir, lf); err != nil {
+						t.Fatalf("write lock: %v", err)
+					}
 				}
 			}
 

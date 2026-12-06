@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "badcxx",
+  "purpose": "Negative fixture: C++ source declared under c17_strict C tier (CP 4.6b)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c17_strict",
+  "compliance_reason": "Negative fixture verifying a C tier rejects .cpp source files at contract validation",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "badcxx.h",
+  "sources": ["badcxx.cpp"],
+  "tests": ["test_badcxx.c"],
+  "formal_harnesses": []
+}

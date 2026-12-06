@@ -65,6 +65,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
+| `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |
 | `59_fix_never_touches_lock` | `fix --apply` | `fix` | `T-FIX-LOCKED` (stamp missing only in the locked header and test; nothing may change) |
 | `60_fingerprint_repeat` | `verify` (3 unchanged runs) | `L0-circuit-breaker` | `T-L0-CIRCUIT-BREAKER` (message names the repeated fingerprints; run 2 diagnostics carry `repeat_of_attempt`) |
 | `65_diff_uninit_res` | `verify` | `L4-msan` | `T-L4-MSAN` |

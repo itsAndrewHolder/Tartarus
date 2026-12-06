@@ -99,6 +99,17 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	}
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, l2Out.Gate, l3Out.Gate)
+	if contract.IsCxxTier(compliance) {
+		otherL3 := "L3-sparc-user"
+		if l3Out.Gate.Name == "L3-sparc-user" {
+			otherL3 = "L3-sparc-leon3"
+		}
+		rep.Gates = append(rep.Gates, diag.GateResult{
+			Name:    otherL3,
+			Status:  diag.StatusSkipped,
+			Summary: Classify(otherL3, compliance).Reason,
+		})
+	}
 	rep.Gates = append(rep.Gates, l4Gates...)
 	rep.Gates = append(rep.Gates, diffOut.Gate)
 	rep.Gates = append(rep.Gates, l5Gates...)
@@ -151,7 +162,7 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
 	}
-	stampProvenance(ctx, rep.Gates, sdkPresent())
+	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
 	rep.SortAndDedupe()
 	return rep
@@ -191,7 +202,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
 	}
-	stampProvenance(ctx, rep.Gates, sdkPresent())
+	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
 	rep.SortAndDedupe()
 	return rep
@@ -290,7 +301,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
 	}
-	stampProvenance(ctx, rep.Gates, sdkPresent())
+	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
 	if len(rep.Diagnostics) > 0 {
 		rep.Status = diag.StatusFail

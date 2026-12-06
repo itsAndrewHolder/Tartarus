@@ -29,7 +29,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	// 1. Polyglot header check (C89 + C++17)
+	// 1. Polyglot header check (C89 + C++17, or C++ own standard for C++ tiers per U5)
 	startPoly := time.Now()
 	probeC := filepath.Join(tmpDir, "probe_c89.c")
 	probeCpp := filepath.Join(tmpDir, "probe_cpp17.cpp")
@@ -38,27 +38,39 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	_ = os.WriteFile(probeCpp, []byte(probeBody), 0644)
 
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
-	cArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror", "-fsyntax-only")
-	cArgs = append(cArgs, incArgs...)
-	cArgs = append(cArgs, probeC)
-	cRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", cArgs...)
-
-	// CP 4.2 (U1/U8/U9/U10): C++17 consumption is a Tier 0/1 promise; skip the
-	// C++ probe for tiers ranked 2 or above while still running the C probe.
-	skipCppProbe := false
-	if rank, ok := contract.TierRank(m.EffectiveCompliance()); ok && rank >= contract.RankStrictC {
-		skipCppProbe = true
-	}
-	var cppRes cmdResult
-	if !skipCppProbe {
-		cppArgs := append([]string{"-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
+	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
+	var cRes, cppRes cmdResult
+	var polySummary string
+	if isCxx {
+		// CP 4.6b (U5): a C++ slice's public header is a C++ API; skip the C89 probe
+		// and compile the header in the slice's own C++ standard.
+		cppArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror", "-fsyntax-only")
+		cppArgs = append(cppArgs, incArgs...)
 		cppArgs = append(cppArgs, probeCpp)
 		cppRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", cppArgs...)
-	}
+		polySummary = fmt.Sprintf("clang++-20 %s (C89 probe skipped: a C++ slice's public header is a C++ API)", stdFlagLabel(m))
+	} else {
+		cArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror", "-fsyntax-only")
+		cArgs = append(cArgs, incArgs...)
+		cArgs = append(cArgs, probeC)
+		cRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", cArgs...)
 
-	polySummary := stdFlagLabel(m)
-	if skipCppProbe {
-		polySummary += " (C++ probe skipped: C++ consumption is a Tier 0 promise)"
+		// CP 4.2 (U1/U8/U9/U10): C++17 consumption is a Tier 0/1 promise; skip the
+		// C++ probe for tiers ranked 2 or above while still running the C probe.
+		skipCppProbe := false
+		if rank, ok := contract.TierRank(m.EffectiveCompliance()); ok && rank >= contract.RankStrictC {
+			skipCppProbe = true
+		}
+		if !skipCppProbe {
+			cppArgs := append([]string{"-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
+			cppArgs = append(cppArgs, probeCpp)
+			cppRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", cppArgs...)
+		}
+
+		polySummary = stdFlagLabel(m)
+		if skipCppProbe {
+			polySummary += " (C++ probe skipped: C++ consumption is a Tier 0 promise)"
+		}
 	}
 	polyGate := diag.GateResult{
 		Name:       "L0-polyglot-header",
@@ -102,7 +114,19 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		objDir := filepath.Join(tmpDir, "q_objs")
 		compRes, compTool = compileAndLinkDialect(
 			ctx, sliceDir, objDir, binPath,
-			"gcc", m.EffectiveForeignDialect(),
+			"gcc", m.EffectiveForeignDialect(), "c89",
+			[]string{"-Wall", "-Wextra", "-Werror"},
+			incArgs,
+			sliceSourcePaths(sliceDir, m),
+			sliceTestPaths(sliceDir, m),
+			extraC89,
+		)
+	} else if isCxx {
+		objDir := filepath.Join(tmpDir, "cxx_objs")
+		dialect := m.EffectiveSourceDialect()
+		compRes, compTool = compileAndLinkDialect(
+			ctx, sliceDir, objDir, binPath,
+			"gcc", dialect, dialect,
 			[]string{"-Wall", "-Wextra", "-Werror"},
 			incArgs,
 			sliceSourcePaths(sliceDir, m),
@@ -155,7 +179,7 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
 		oComp, oTool := compileAndLinkDialect(
 			ctx, sliceDir, oracleObjDir, oracleBin,
-			"gcc", m.EffectiveOracleDialect(),
+			"gcc", m.EffectiveOracleDialect(), "c89",
 			[]string{"-Wall", "-Wextra", "-DTARTARUS_NO_INLINE_RTMATH"},
 			oracleIncArgs,
 			sliceOracleSourcePaths(sliceDir, m),
