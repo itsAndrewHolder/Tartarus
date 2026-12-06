@@ -72,7 +72,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	cr = Compute(d23, m23, cliOptions())
 	out = human(cr)
 	if !strings.Contains(out, "is tier c23_strict (slice declared c23_strict)") || !strings.Contains(out, "expected for this tier: nullptr, constexpr") ||
-		strings.Contains(out, "claim:") || strings.Contains(out, "(MODERN_C)") || strings.Contains(out, "(GNU_EXT)") ||
+		!strings.Contains(out, "claim: none (C23 is outside MISRA C:2025 scope)") || strings.Contains(out, "(MODERN_C)") || strings.Contains(out, "(GNU_EXT)") ||
 		cr.PortableRatio != 0 || len(cr.NonPortableFiles) != 2 {
 		t.Fatalf("c23_strict banner:\n%s\n%+v", out, cr)
 	}

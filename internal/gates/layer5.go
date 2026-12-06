@@ -185,7 +185,7 @@ func runCBMCWithAsm(ctx context.Context, gate, tmpDir string, args, syms []strin
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--c89", a == "--c99", a == "--c11":
+		case a == "--c89", a == "--c99", a == "--c11", a == "--c23":
 			front = append(front, "-std="+strings.TrimPrefix(a, "--"))
 		case a == "--gcc":
 			// goto-cc is already a gcc driver; omit --gcc from cbmc check args.

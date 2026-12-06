@@ -2408,6 +2408,7 @@ func cmdAudit(args []string) int {
 		in.Report, in.ReportFrom = &rep, from
 	}
 	if m != nil {
+		in.Compliance = m.EffectiveCompliance()
 		// The review is read from the slice itself: the fast verify may run
 		// on a locked copy, but the attestation always belongs to dir.
 		rev, rerr := contract.LoadReview(dir)
@@ -2561,6 +2562,10 @@ func cmdReview(args []string) int {
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "review:", err)
+		return 2
+	}
+	if m.EffectiveCompliance() == contract.ComplianceC23Strict {
+		fmt.Fprintf(os.Stderr, "review: not applicable: %s declares compliance c23_strict (outside MISRA C:2025 scope; claim: none)\n", dir)
 		return 2
 	}
 	who := strings.TrimSpace(*reviewer)

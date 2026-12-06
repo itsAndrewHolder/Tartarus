@@ -64,6 +64,7 @@
       }
     },
     "compliance_report": {"$ref": "#/$defs/complianceReport"},
+    "claim": {"type": "string"},
     "coverage": {"$ref": "#/$defs/floorCoverage"}
   },
   "$defs": {

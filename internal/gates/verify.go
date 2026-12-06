@@ -132,6 +132,9 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	}
 
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
+	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
+		rep.Claim = "none"
+	}
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
@@ -169,6 +172,9 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 	}
 
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
+	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
+		rep.Claim = "none"
+	}
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
@@ -265,6 +271,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	}
 
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
+	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
+		rep.Claim = "none"
+	}
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	if len(rep.Diagnostics) > 0 {

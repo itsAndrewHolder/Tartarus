@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d23",
+  "purpose": "C23 strict dialect fixture with no MISRA claim (CP 4.4)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 strict dialect fixture exercising nullptr, constexpr, attributes, digit separators, binary literals, and bool (CP 4.4)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d23.h",
+  "sources": ["d23.c"],
+  "tests": ["test_d23.c"],
+  "formal_harnesses": []
+}

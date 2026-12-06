@@ -41,6 +41,8 @@ const C23Expected = "nullptr, constexpr, typeof/typeof_unqual, bool/true/false a
 // extension inventory counts zero uses. Other tiers show their reason instead.
 func Claim(tier string, inv *GNUInventory) string {
 	switch {
+	case tier == contract.ComplianceC23Strict:
+		return "none (C23 is outside MISRA C:2025 scope)"
 	case strings.HasPrefix(tier, "cxx"), strings.HasPrefix(tier, "gnu++"):
 		return "none (MISRA C:2025 does not cover C++)"
 	case strings.HasPrefix(tier, "gnu"):

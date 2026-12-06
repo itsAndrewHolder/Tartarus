@@ -142,6 +142,11 @@ func classifyCell(gate, compliance string) Cell {
 	if gate == misraCheckerGate && compliance == complianceC23Strict {
 		return Cell{Mode: ModeSkip, Reason: reasonMisraNoC23Claim}
 	}
+	// CP 4.4 (C23 QC): CBMC 6.6.0 --c23 accepts nullptr but fails to parse C23
+	// constexpr (syntax error before 'constexpr' on testdata/dialect_c23/d23.c).
+	if gate == "L5-cbmc" && compliance == complianceC23Strict {
+		return Cell{Mode: ModeSkip, Reason: "CBMC 6.6.0 --c23 accepts nullptr but fails to parse C23 constexpr (probed on testdata/dialect_c23/d23.c)"}
+	}
 	return Cell{Mode: ModeRequired}
 }
 

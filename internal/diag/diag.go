@@ -230,6 +230,8 @@ type Report struct {
 	// ComplianceReport (CP 3.11, D2): always set by check for the contract
 	// and verify phases once the manifest loads.
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
+	// Claim (CP 4.4, Q6): top-level MISRA claim status (e.g. "none" for c23_strict).
+	Claim string `json:"claim,omitempty"`
 	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.
 	Coverage *FloorCoverage `json:"coverage,omitempty"`
 }

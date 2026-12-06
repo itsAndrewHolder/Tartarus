@@ -247,8 +247,10 @@ func cbmcStdArgs(m *contract.Manifest) []string {
 	switch flag {
 	case "-std=c99":
 		return []string{"--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
-	case "-std=c11", "-std=c17", "-std=c23":
+	case "-std=c11", "-std=c17":
 		return []string{"--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=c23":
+		return []string{"--c23", "-DTARTARUS_NO_INLINE_RTMATH"}
 	case "-std=gnu99":
 		return []string{"--gcc", "--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
 	case "-std=gnu11", "-std=gnu17":
@@ -266,8 +268,10 @@ func clangClStdArgs(m *contract.Manifest) []string {
 	switch flag {
 	case "-std=c99", "-std=gnu99", "-std=c11", "-std=gnu11":
 		return []string{"/std:c11"}
-	case "-std=c17", "-std=gnu17", "-std=c23":
+	case "-std=c17", "-std=gnu17":
 		return []string{"/std:c17"}
+	case "-std=c23":
+		return []string{"/clang:-std=c23"}
 	default:
 		return nil
 	}
