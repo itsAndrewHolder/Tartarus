@@ -325,7 +325,7 @@ func (r *Report) EnrichHints() {
 		if r.Diagnostics[i].RuleID != "" {
 			r.Diagnostics[i].Hint = fmt.Sprintf("Run 'tartarus explain %s' or 'tartarus guide' for remediation guidance.", r.Diagnostics[i].RuleID)
 		} else {
-			r.Diagnostics[i].Hint = "Run 'tartarus guide' for C89 verification rules and remediation guidance."
+			r.Diagnostics[i].Hint = "Run 'tartarus guide' for verification rules and remediation guidance for the slice's C standard."
 		}
 	}
 }

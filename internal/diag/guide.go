@@ -23,13 +23,13 @@ type GuideDoc struct {
 func BuildGuide(version string) GuideDoc {
 	return GuideDoc{
 		Version: version,
-		Summary: "Tartarus C89 Verification Playbook (zero tribal knowledge)",
+		Summary: "Tartarus Verification Playbook (Tier 0 C89 portable through Tier 3 GNU; zero tribal knowledge)",
 		Sections: []GuideSection{
 			{
 				Title: "1. Core Workflow",
 				Lines: []string{
 					"tartarus doctor --json                  Verify container toolchains & emulators",
-					"tartarus init <dir>                     Scaffold greenfield C89 slice + header",
+					"tartarus init <dir>                     Scaffold greenfield slice + header",
 					"tartarus check <dir> --phase contract   Lock manifest/header/tests (red-phase)",
 					"tartarus check <dir> --phase verify --fast   ~1.5s L1 pre-flight (0 retry cost)",
 					"tartarus check <dir> --phase verify     Full 22-gate L1-L5 verification",
@@ -38,11 +38,11 @@ func BuildGuide(version string) GuideDoc {
 				},
 			},
 			{
-				Title: "2. Mandatory C89 & rulebook_rev: 3 Rules",
+				Title: "2. Mandatory Compliance & rulebook_rev: 3 Rules",
 				Lines: []string{
 					"- Line 1 of every .h/.c: /* @tartarus-file version=" + tver.Number + " schema=1 env=... mem=... */ in a schema_version 1 slice; in a schema_version 2 slice: schema=2 env=... mem=... compliance=portable */ (non-portable tiers: compliance=non_portable profile=<tier> reason=<why> */). 'tartarus fix --apply' writes a missing one.",
 					"- Keep lines <= 100 columns; freestanding local stack frames <= 2048 bytes.",
-					"- Pure C89: /* */ comments only, top-of-block decls, (void) empty params, no VLAs.",
+					"- Language standard: Tier 0/1 uses strict C89 (/* */ comments, top-of-block decls, (void) empty params, no VLAs); Tier 2 uses C99/C11/C17/C23; Tier 3 allows GNU extensions.",
 					"- Portable widths: t_u8..t_u32, t_i8..t_i32, t_bool (T_TRUE/T_FALSE) from tartarus.h.",
 					"- Only 2 function-like macros allowed: T_ASSERT(cond) and T_STATIC_ASSERT(cond, tag).",
 					"- Document every exported .h function & typedef struct/enum directly above it.",

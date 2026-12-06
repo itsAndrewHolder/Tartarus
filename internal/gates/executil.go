@@ -202,6 +202,77 @@ func cIncludeRuntimeArgsForLane(sliceDir string, m *contract.Manifest, lane stri
 	return args
 }
 
+// cStdArgs returns the compiler -std=... flag (plus -pedantic-errors when the
+// tier requires strict ISO conformance) from contract.StdFlag.
+// For C99+ dialects, also passes -DTARTARUS_NO_INLINE_RTMATH so t_rtmath.h's
+// C99 static-inline definitions do not collide with t_rtmath.c (until CP 5.11).
+func cStdArgs(m *contract.Manifest) []string {
+	flag, pedantic := contract.StdFlag(m)
+	args := []string{flag}
+	if pedantic {
+		args = append(args, "-pedantic-errors")
+	}
+	if flag != "-std=c89" {
+		args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
+	}
+	return args
+}
+
+// stdFlagLabel returns the short "std=<dialect>" label for gate summaries.
+func stdFlagLabel(m *contract.Manifest) string {
+	flag, _ := contract.StdFlag(m)
+	return strings.TrimPrefix(flag, "-")
+}
+
+// cppcheckStdFlag maps the slice's compliance standard to Cppcheck's --std= flag.
+func cppcheckStdFlag(m *contract.Manifest) string {
+	flag, _ := contract.StdFlag(m)
+	switch flag {
+	case "-std=c99", "-std=gnu99":
+		return "--std=c99"
+	case "-std=c11", "-std=gnu11":
+		return "--std=c11"
+	case "-std=c17", "-std=gnu17":
+		return "--std=c17"
+	case "-std=c23":
+		return "--std=c23"
+	default:
+		return "--std=c89"
+	}
+}
+
+// cbmcStdArgs maps the slice's compliance standard to CBMC language flags.
+func cbmcStdArgs(m *contract.Manifest) []string {
+	flag, _ := contract.StdFlag(m)
+	switch flag {
+	case "-std=c99":
+		return []string{"--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=c11", "-std=c17", "-std=c23":
+		return []string{"--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=gnu99":
+		return []string{"--gcc", "--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=gnu11", "-std=gnu17":
+		return []string{"--gcc", "--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+	default:
+		return []string{"--c89"}
+	}
+}
+
+// clangClStdArgs maps the slice's compliance standard to clang-cl /std: flags.
+// MSVC/clang-cl has no /std:c99 or /std:c23 switch today; C99 maps to /std:c11
+// and C23 maps to /std:c17 (CP 4.4 handles C23-specific MSVC behaviour).
+func clangClStdArgs(m *contract.Manifest) []string {
+	flag, _ := contract.StdFlag(m)
+	switch flag {
+	case "-std=c99", "-std=gnu99", "-std=c11", "-std=gnu11":
+		return []string{"/std:c11"}
+	case "-std=c17", "-std=gnu17", "-std=c23":
+		return []string{"/std:c17"}
+	default:
+		return nil
+	}
+}
+
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
 // add it per lane through sliceAsmPaths.
@@ -363,7 +434,7 @@ func compileAndLinkDialect(
 	cRuntimeAndTests = append(cRuntimeAndTests, hostedRuntimeInputs("x86_64")...)
 	for i, cf := range cRuntimeAndTests {
 		obj := filepath.Join(objDir, fmt.Sprintf("c89_%d.o", i))
-		cArgs := []string{"-std=c89", "-pedantic-errors"}
+		cArgs := cStdArgs(nil)
 		cArgs = append(cArgs, commonFlags...)
 		cArgs = append(cArgs, incArgs...)
 		cArgs = append(cArgs, "-c", cf, "-o", obj)

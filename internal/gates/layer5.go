@@ -58,12 +58,11 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	}
 	defer os.RemoveAll(tmpDir)
 
-	args := []string{
-		"--c89",
+	args := append(cbmcStdArgs(m),
 		"-D__CPROVER__",
-		"-I" + includeDir(),
-		"-I" + sliceDir,
-	}
+		"-I"+includeDir(),
+		"-I"+sliceDir,
+	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args,
@@ -186,8 +185,10 @@ func runCBMCWithAsm(ctx context.Context, gate, tmpDir string, args, syms []strin
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--c89":
-			front = append(front, "-std=c89")
+		case a == "--c89", a == "--c99", a == "--c11":
+			front = append(front, "-std="+strings.TrimPrefix(a, "--"))
+		case a == "--gcc":
+			// goto-cc is already a gcc driver; omit --gcc from cbmc check args.
 		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
 			front = append(front, a)
 		case a == "--object-bits" || a == "--unwind":

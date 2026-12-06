@@ -34,9 +34,9 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	resDir := clangResourceDir(ctx)
 
 	runners := []func() gateOutput{
-		func() gateOutput { return runL1GCC(ctx, sliceDir, incArgs, allC) },
-		func() gateOutput { return runL1Clang(ctx, sliceDir, incArgs, allC) },
-		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, incArgs, resDir, srcs) },
+		func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) },
+		func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) },
+		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) },
 		func() gateOutput { return runL1Cppcheck(ctx, sliceDir, m, srcs) },
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
@@ -68,20 +68,20 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	return gates, diags
 }
 
-func runL1GCC(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
-	args := []string{
-		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+	args := append(cStdArgs(m),
+		"-Wall", "-Wextra", "-Werror",
 		"-Wconversion", "-Wsign-conversion", "-Wshadow",
 		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
 		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
 		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
 		"-fanalyzer", "-fsyntax-only",
-	}
+	)
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
-	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: stdFlagLabel(m)}
 	if res.ExitCode == 0 {
 		return gateOutput{Gate: g}
 	}
@@ -145,21 +145,25 @@ func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []stri
 	return gateOutput{Gate: g, Diags: ds}
 }
 
-func runL1Clang(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
-	args := []string{
-		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-Wdeclaration-after-statement", "-Wswitch-enum", "-Wunreachable-code",
+func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+	stdFlag, _ := contract.StdFlag(m)
+	args := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
+	if stdFlag == "-std=c89" {
+		args = append(args, "-Wdeclaration-after-statement")
+	}
+	args = append(args,
+		"-Wswitch-enum", "-Wunreachable-code",
 		"-Wimplicit-fallthrough", "-Wconversion", "-Wsign-conversion", "-Wshadow",
 		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
 		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
 		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
 		"-fsyntax-only",
-	}
+	)
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", args...)
-	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: stdFlagLabel(m)}
 	if res.ExitCode == 0 {
 		return gateOutput{Gate: g}
 	}
@@ -174,13 +178,14 @@ func runL1Clang(ctx context.Context, sliceDir string, incArgs, files []string) g
 	return gateOutput{Gate: g, Diags: ds}
 }
 
-func runL1ClangTidy(ctx context.Context, sliceDir string, incArgs []string, resDir string, files []string) gateOutput {
+func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, files []string) gateOutput {
 	args := []string{
 		"--config-file=" + tidyConfigPath(),
 		"--quiet",
 	}
 	args = append(args, files...)
-	args = append(args, "--", "-std=c89", "-pedantic-errors")
+	args = append(args, "--")
+	args = append(args, cStdArgs(m)...)
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}
@@ -222,7 +227,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 
 	args := []string{
 		"--cppcheck-build-dir=" + cbDir,
-		"--std=c89",
+		cppcheckStdFlag(m),
 		"--enable=warning,style,performance,portability",
 		"--addon=misra",
 		"--xml",
@@ -285,8 +290,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
 	}
+	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
-	args = append(args, "--", "-std=c89")
+	args = append(args, "--", stdFlag)
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}

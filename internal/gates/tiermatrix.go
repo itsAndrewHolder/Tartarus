@@ -60,24 +60,9 @@ var complianceDialect = map[string]string{
 	"gnu11_kernel":      "gnu11",
 }
 
-// c89CompileGateFlags maps a pure compile gate to the place where it pins
-// -std=c89 -pedantic-errors. These gates compile the slice and nothing else, so
-// for a tier that is not C89 they have nothing they can compile. M4 (CP 4.2)
-// parameterizes them by dialect; until then they are skipped, and a skip is
-// always reported with its reason, never silently dropped (CP 3.2 step 5).
-var c89CompileGateFlags = map[string]string{
-	"L1-gcc":      "layer1.go:64",
-	"L1-clang":    "layer1.go:141",
-	"L4-gcc-O0":   "layer4.go:765",
-	"L4-gcc-O2":   "layer4.go:775",
-	"L4-clang-O0": "layer4.go:784",
-	"L4-clang-O2": "layer4.go:794",
-}
-
 // Lane gates build with a toolchain that only accepts C89: the Open Watcom DOS
-// lane and the -std=c89 SPARC lane (layer3.go:86, layer3.go:229). A toolchain
-// that cannot compile the tier's language is the only justification for a skip
-// on a lane gate.
+// lane (layer2.go) and the SPARC lanes (layer3.go). A toolchain that cannot
+// compile the tier's language is the only justification for a skip on a lane gate.
 var (
 	dosLaneGates   = []string{"L2-dos"}
 	sparcLaneGates = []string{"L3-sparc-leon3", "L3-sparc-user"}
@@ -124,15 +109,10 @@ func classifyCell(gate, compliance string) Cell {
 		// Unknown compliance: fail safe by running everything.
 		dialect = dialectC89
 	}
-	if ref, ok := c89CompileGateFlags[gate]; ok && dialect != dialectC89 {
-		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
-			"%s compiles the slice with -std=c89 -pedantic-errors (%s); a %s slice is not C89 source, "+
-				"so the gate has nothing it can compile. CP 4.2 parameterizes the dialect.", gate, ref, compliance)}
-	}
 	if containsGate(dosLaneGates, gate) && dialect != dialectC89 {
 		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
-			"The 16/32-bit DOS lane builds with Open Watcom (wcc), which accepts C89 only (layer2.go); "+
-				"a %s slice is not C89 source, so the DOS lane cannot build or run it for this tier.", compliance)}
+			"The 16/32-bit DOS lane builds with Open Watcom (wcc), which accepts C89 only; "+
+				"a %s slice is not C89 source.", compliance)}
 	}
 	if compliance == contract.ComplianceC89LP64 {
 		switch {
@@ -146,9 +126,14 @@ func classifyCell(gate, compliance string) Cell {
 	}
 	if containsGate(sparcLaneGates, gate) && dialect != dialectC89 {
 		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
-			"The SPARC lane compiles with -std=c89 -pedantic-errors (layer3.go:86 for LEON3, layer3.go:229 "+
-				"for SPARC user), which cannot accept a %s slice, so the gate is skipped until CP 4.2 "+
-				"parameterizes the lane dialect.", compliance)}
+			"The SPARC lane compiles as strict C89 (layer3.go); a %s slice is not C89 source.", compliance)}
+	}
+	// CP 4.2 (U8/U9/U10): L1-c23-forward is a Tier 0/1 forward-compatibility
+	// promise; tiers ranked 2 or above already compile in their own dialect.
+	if gate == "L1-c23-forward" {
+		if rank, ok := contract.TierRank(compliance); ok && rank >= contract.RankStrictC {
+			return Cell{Mode: ModeSkip, Reason: "Tier 0/1 forward-compatibility promise"}
+		}
 	}
 	// Only the pure MISRA checker skips for C23. L1-tartarus-lint is mostly
 	// Tartarus's own rules and L1-no-suppress only reads source text, so both
@@ -170,8 +155,9 @@ func containsGate(list []string, gate string) bool {
 }
 
 // Classify returns the cell for one gate in one compliance tier. An empty
-// compliance means portable; an unknown gate or compliance is required, so a gate
-// nobody classified still runs.
+// compliance means portable; an unknown gate or compliance fails safe to
+// ModeRequired, so a new dialect name added without a matrix row silently
+// loses every tier skip until it is added to complianceDialect and TierRank.
 func Classify(gate, compliance string) Cell {
 	if compliance == "" {
 		compliance = compliancePortable

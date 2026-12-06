@@ -38,18 +38,33 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	_ = os.WriteFile(probeCpp, []byte(probeBody), 0644)
 
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
-	cArgs := append([]string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
+	cArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror", "-fsyntax-only")
+	cArgs = append(cArgs, incArgs...)
 	cArgs = append(cArgs, probeC)
 	cRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", cArgs...)
 
-	cppArgs := append([]string{"-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
-	cppArgs = append(cppArgs, probeCpp)
-	cppRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", cppArgs...)
+	// CP 4.2 (U1/U8/U9/U10): C++17 consumption is a Tier 0/1 promise; skip the
+	// C++ probe for tiers ranked 2 or above while still running the C probe.
+	skipCppProbe := false
+	if rank, ok := contract.TierRank(m.EffectiveCompliance()); ok && rank >= contract.RankStrictC {
+		skipCppProbe = true
+	}
+	var cppRes cmdResult
+	if !skipCppProbe {
+		cppArgs := append([]string{"-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
+		cppArgs = append(cppArgs, probeCpp)
+		cppRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", cppArgs...)
+	}
 
+	polySummary := stdFlagLabel(m)
+	if skipCppProbe {
+		polySummary += " (C++ probe skipped: C++ consumption is a Tier 0 promise)"
+	}
 	polyGate := diag.GateResult{
 		Name:       "L0-polyglot-header",
 		Status:     diag.StatusPass,
 		DurationMs: time.Since(startPoly).Milliseconds(),
+		Summary:    polySummary,
 	}
 	if cRes.ExitCode != 0 || cppRes.ExitCode != 0 {
 		polyGate.Status = diag.StatusFail
@@ -95,7 +110,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			extraC89,
 		)
 	} else {
-		compArgs := []string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"}
+		compArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
 		compArgs = append(compArgs, incArgs...)
 		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m)...)
 		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)

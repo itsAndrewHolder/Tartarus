@@ -62,7 +62,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	out := human(cr)
 	if !strings.HasPrefix(out, "⚠ NON-PORTABLE COMPLIANT: npc99 is tier c99_strict (") ||
 		!strings.Contains(out, "portable_ratio=0%") || !strings.Contains(out, "npc99.c (c99_strict)") ||
-		!strings.Contains(out, "L1-gcc:") || strings.Contains(out, "test_npc99.c") {
+		!strings.Contains(out, "L2-dos:") || strings.Contains(out, "test_npc99.c") {
 		t.Fatalf("banner:\n%s", out)
 	}
 

@@ -56,7 +56,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 
-	profiles := layer4Profiles()
+	profiles := layer4ProfilesFor(m)
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
 	if hasAsm(m) && len(asmX86) == 0 {
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
@@ -90,10 +90,10 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 
 	if m.Concurrency == "concurrent" {
-		tsanArgs := []string{
-			"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+		tsanArgs := append(cStdArgs(m),
+			"-O1", "-g", "-fno-omit-frame-pointer",
 			"-fsanitize=thread",
-		}
+		)
 		if m.Env == "freestanding" {
 			tsanArgs = append(tsanArgs, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
 		}
@@ -312,11 +312,11 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	depIncs := depIncludeArgs(m)
 	for i, src := range mingwFiles {
 		obj := filepath.Join(winTmp, fmt.Sprintf("mgw_%d.o", i))
-		mgwArgs := []string{
-			"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		mgwArgs := append(cStdArgs(m),
+			"-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-			"-I" + includeDir(), "-I" + sliceDir,
-		}
+			"-I"+includeDir(), "-I"+sliceDir,
+		)
 		mgwArgs = append(mgwArgs, depIncs...)
 		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "x86_64-w64-mingw32-gcc", mgwArgs...)
@@ -350,10 +350,10 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		summary = "mingw-w64 + clang-cl UCRT"
 		for i, src := range sliceSourcePaths(sliceDir, m) {
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
-			clArgs := []string{
+			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 				"-D_CRT_SECURE_NO_WARNINGS",
-			}
+			}, clangClStdArgs(m)...)
 			if m.Name == "t_rtmath" {
 				clArgs = append(clArgs, "-DTARTARUS_NO_INLINE_RTMATH")
 			}
@@ -395,12 +395,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		for _, src := range sliceSourcePaths(sliceDir, m) {
-			clMsvcArgs := []string{
-				"--target=x86_64-pc-windows-msvc",
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+			clMsvcArgs := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
+			clMsvcArgs = append(clMsvcArgs,
+				"-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I" + includeDir(), "-I" + sliceDir,
-			}
+				"-I"+includeDir(), "-I"+sliceDir,
+			)
 			clMsvcArgs = append(clMsvcArgs, depIncs...)
 			clMsvcArgs = append(clMsvcArgs,
 				"-isystem", "/usr/x86_64-w64-mingw32/include",
@@ -723,7 +723,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	profrawPath := filepath.Join(covTmp, "default.profraw")
 	profdataPath := filepath.Join(covTmp, "default.profdata")
 
-	compArgs := []string{"-std=c89", "-pedantic-errors", "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping"}
+	compArgs := append(cStdArgs(m), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
 	compArgs = append(compArgs, incArgs...)
 	compArgs = append(compArgs, cInputs...)
 	compArgs = append(compArgs, "-o", binPath)
@@ -849,15 +849,23 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 // concurrent-only L4-tsan lane is added by RunLayer4. CP 2.10's
 // implementation-defined profile probe reuses these exact flags.
 func layer4Profiles() []buildProfile {
+	return layer4ProfilesFor(nil)
+}
+
+func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
+	std := cStdArgs(m)
+	withStd := func(rest ...string) []string {
+		out := make([]string, 0, len(std)+len(rest))
+		out = append(out, std...)
+		return append(out, rest...)
+	}
 	return []buildProfile{
 		{
-			Gate:     "L4-gcc-O0",
-			Arch:     "linux-x86_64-gcc-O0",
-			Compiler: "gcc",
-			RuleID:   "T-L4-GCC-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
+			Gate:        "L4-gcc-O0",
+			Arch:        "linux-x86_64-gcc-O0",
+			Compiler:    "gcc",
+			RuleID:      "T-L4-GCC-O0",
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{
 			Gate:        "L4-gcc-O2",
@@ -865,18 +873,14 @@ func layer4Profiles() []buildProfile {
 			Compiler:    "gcc",
 			RuleID:      "T-L4-GCC-O2",
 			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2",
-			},
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2"),
 		},
 		{
-			Gate:     "L4-clang-O0",
-			Arch:     "linux-x86_64-clang-O0",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-CLANG-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
+			Gate:        "L4-clang-O0",
+			Arch:        "linux-x86_64-clang-O0",
+			Compiler:    "clang-20",
+			RuleID:      "T-L4-CLANG-O0",
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{
 			Gate:        "L4-clang-O2",
@@ -884,19 +888,17 @@ func layer4Profiles() []buildProfile {
 			Compiler:    "clang-20",
 			RuleID:      "T-L4-CLANG-O2",
 			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing",
-			},
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing"),
 		},
 		{
 			Gate:     "L4-asan-ubsan",
 			Compiler: "clang-20",
 			RuleID:   "T-L4-ASAN-UBSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=address,undefined,unsigned-integer-overflow",
 				"-fno-sanitize-recover=all",
-			},
+			),
 			RunEnv: []string{
 				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
 				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
@@ -907,10 +909,10 @@ func layer4Profiles() []buildProfile {
 			Gate:     "L4-msan",
 			Compiler: "clang-20",
 			RuleID:   "T-L4-MSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=memory", "-fsanitize-memory-track-origins=2",
-			},
+			),
 			RunEnv: []string{
 				"MSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
 			},
@@ -920,10 +922,10 @@ func layer4Profiles() []buildProfile {
 			Gate:     "L4-tysan",
 			Compiler: "clang-20",
 			RuleID:   "T-L4-TYSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=type",
-			},
+			),
 			RunEnv: []string{
 				"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
 			},
@@ -933,9 +935,7 @@ func layer4Profiles() []buildProfile {
 			Gate:     "L4-musl",
 			Compiler: "musl-gcc",
 			RuleID:   "T-L4-MUSL",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
-			},
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2"),
 		},
 	}
 }

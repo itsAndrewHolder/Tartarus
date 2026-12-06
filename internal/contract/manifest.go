@@ -63,6 +63,41 @@ var ComplianceNames = []string{
 	ComplianceGNU11Kernel,
 }
 
+// StdFlagForCompliance maps a compliance tier to its GCC/Clang -std= flag and
+// whether -pedantic-errors applies (true for strict ISO C tiers, false for GNU
+// tiers). Total over ComplianceNames; empty or unknown defaults to C89 strict.
+func StdFlagForCompliance(compliance string) (string, bool) {
+	switch compliance {
+	case "", CompliancePortable, ComplianceC89LP64:
+		return "-std=c89", true
+	case ComplianceC99Strict:
+		return "-std=c99", true
+	case ComplianceC11Strict:
+		return "-std=c11", true
+	case ComplianceC17Strict:
+		return "-std=c17", true
+	case ComplianceC23Strict:
+		return "-std=c23", true
+	case ComplianceGNU99Linux:
+		return "-std=gnu99", false
+	case ComplianceGNU11Linux, ComplianceGNU11Kernel:
+		return "-std=gnu11", false
+	case ComplianceGNU17Linux:
+		return "-std=gnu17", false
+	default:
+		return "-std=c89", true
+	}
+}
+
+// StdFlag returns the -std= flag and pedantic-errors bit for m's effective
+// compliance tier. A nil manifest defaults to Tier 0 (-std=c89, true).
+func StdFlag(m *Manifest) (string, bool) {
+	if m == nil {
+		return StdFlagForCompliance("")
+	}
+	return StdFlagForCompliance(m.EffectiveCompliance())
+}
+
 // ManifestKinds is the closed set of slice kinds; omitting kind means library.
 var ManifestKinds = []string{"library", "executable", "kernel_image"}
 
