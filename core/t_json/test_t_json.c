@@ -75,7 +75,7 @@ typedef struct tv_esc_s {
     t_u32 out_len;
 } tv_esc_t;
 
-/* Generated from docs/specs/t_json.md tables; inputs as C literals with octal bytes. */
+/* Specification test vectors; inputs as C literals with octal bytes. */
 /* Accepted rows (A46 separately): input, length, first expected token, token count. */
 static const tv_acc_t tv_acc[TV_ACC_ROWS] = {
     { "{}", 2U, 0U, 1U }, /* A01 */

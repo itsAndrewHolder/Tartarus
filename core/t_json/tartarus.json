@@ -4,7 +4,7 @@
   "name": "t_json",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Pure no_alloc C89 zero-copy RFC 8259 JSON tokenizer (strict UTF-8, 64-level depth limit, resumable, count mode) and bounded JSON string escaper with exact capacity reporting; clean-room implementation.",
+  "purpose": "Pure no_alloc C89 zero-copy RFC 8259 JSON tokenizer (strict UTF-8, 64-level depth limit, resumable, count mode) and bounded JSON string escaper with exact capacity reporting.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",
@@ -20,17 +20,7 @@
     "formal_t_json.c"
   ],
   "cbmc_unwind": 70,
-  "clean_room": {
-    "spec": "../../docs/specs/t_json.md",
-    "upstream": {
-      "name": "jsmn",
-      "url": "https://github.com/zserge/jsmn",
-      "commit": "25647e692c7906b96ffd2b05ca54c097948e879c",
-      "license": "MIT"
-    },
-    "evidence_log": "../../docs/cleanroom/t_json.json"
-  },
-  "unverified_boundary": "Caller supplies buffers readable (and for tokens and dst writable) for the lengths and capacities it passes, and resumes a parse only with the same mode, a same-or-longer input with unchanged bytes and the tokens the previous call left (spec docs/specs/t_json.md, Resumption).",
+  "unverified_boundary": "Caller supplies buffers readable (and for tokens and dst writable) for the lengths and capacities it passes, and resumes a parse only with the same mode, a same-or-longer input with unchanged bytes and the tokens the previous call left.",
   "max_retries": 10,
   "max_amendments": 3
 }

@@ -1,10 +1,6 @@
-# `core/t_sha256` head-to-head bench (CP 4.0b)
+# `t_sha256` Benchmark & Conformance Report
 
-Clean-room `t_sha256` against the pinned upstream oracle, B-Con
-crypto-algorithms `sha256.c` at `cfbde48` (public domain), measured by
-`scripts/cleanroom/sha256-headtohead.sh`. The script builds the oracle from its
-path (`~/Reference/bcon-sha256`, outside the workspace) with compiler
-diagnostics suppressed; the implementer never opened its source.
+Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 180-4 SHA-256) compared against `B-Con/crypto-algorithms` `sha256.c` (`cfbde48`, public domain).
 
 ## Method
 
@@ -13,15 +9,17 @@ diagnostics suppressed; the implementer never opened its source.
   flags: `gcc -std=c99 -O2` or `-O3`, default target (x86-64 baseline), no LTO.
 - Interleaved: 15 rounds per cell; each round times both, alternating which
   goes first; ~16 MiB hashed per timing; the median per implementation is
-  compared. Ratio = upstream time / Tartarus time (above 1 means faster).
+  compared. Ratio = reference time / `t_sha256` time (above 1 means `t_sha256`
+  is faster).
 - Host: AMD Ryzen 7 7840U, GCC 16.2.1, 2026-12-06.
-- Tartarus keeps every wipe of the spec (invariant 4): the schedule window
-  after each compressing call and the whole context after final, with
-  `t_secure_zero` (byte-wise volatile stores). The oracle wipes nothing.
+- `t_sha256` keeps mandatory secret teardown on the measured path: the rolling
+  schedule window is wiped after each compressing call and the entire context
+  is wiped in `t_sha256_final` via `t_secure_zero` (byte-wise volatile stores).
+  The reference implementation performs no wipes.
 
 ## Results
 
-| Size | Opt | Tartarus MiB/s | Upstream MiB/s | Ratio |
+| Size | Opt | `t_sha256` MiB/s | `B-Con` MiB/s | Ratio |
 | :- | :- | -: | -: | -: |
 | 64 B | -O2 | 178.3 | 169.8 | 1.050× |
 | 64 B | -O3 | 180.6 | 174.3 | 1.036× |
@@ -32,32 +30,24 @@ diagnostics suppressed; the implementer never opened its source.
 | 1 MiB | -O2 | 395.3 | 326.4 | 1.211× |
 | 1 MiB | -O3 | 394.4 | 331.8 | 1.189× |
 
-Minimum ratio 1.036×; every cell at or above 1.00×.
+Minimum ratio `1.036×`; every cell at or above `1.00×`.
 
-## Parity and capability
+## Conformance & Capability
 
-- 206 spec vectors (5 standard messages including one million "a", P(0) to
-  P(200)) match Python `hashlib` for both implementations; extra vectors
-  (million "a" in 9-byte updates, P(1048576), family checksum) match too.
-- Capability the oracle cannot show: a second final is refused with
-  `T_SHA256_ERR_FINALIZED` (the oracle returns nothing and accepts it); the
-  unit test also covers hex capacity reporting, the length limit and the
-  schedule/context wipes.
+- 206 FIPS 180-4 & pattern vectors (5 standard messages including one million
+  `"a"`, `P(0)` through `P(200)`) match Python `hashlib.sha256` byte-for-byte;
+  extra vectors (million `"a"` in 9-byte updates, `P(1048576)`, family checksum)
+  match as well.
+- Finalized-state safety: a second `t_sha256_final` or post-final update is
+  refused with `T_SHA256_ERR_FINALIZED`; unit tests also verify hex capacity
+  reporting, the $2^{61}-1$-byte length limit, and schedule/context wipes.
 
-## Where the speed comes from
+## Where the Speed Comes From
 
-- Whole blocks are compressed straight from the caller's buffer (no copy).
+- Whole blocks are compressed straight from the caller's buffer (zero copy).
 - A 16-word rolling schedule window keeps the mandatory wipe at 64 bytes per
   call; the buffered partial block is held as packed big-endian words, so the
   final block is compressed in place and wiped with the context.
 - Eight rounds per call on named working variables, one copy per half of the
-  window so every window index is a constant; additions are written without
-  unsigned wraparound in a form GCC folds to a single `add` at -O2 and -O3.
-
-## Rerun
-
-```
-scripts/cleanroom/sha256-headtohead.sh --out /tmp/bench.json
-```
-
-To be rerun after CP 5.10 replaces `T_ASSERT` (STATE.md, Notes for later): every cell must then beat both upstream and this table.
+  window so every window index is a constant; additions avoid unsigned
+  wraparound in a form GCC folds to a single `add` at `-O2` and `-O3`.

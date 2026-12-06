@@ -4,7 +4,7 @@
   "name": "t_sha256",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Pure no_alloc C89 SHA-256 (FIPS 180-4) with streaming, one-shot, hex formatting and constant-time digest comparison; clean-room implementation.",
+  "purpose": "Pure no_alloc C89 SHA-256 (FIPS 180-4) with streaming, one-shot, hex formatting and constant-time digest comparison.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",
@@ -20,16 +20,6 @@
     "formal_t_sha256.c"
   ],
   "cbmc_unwind": 65,
-  "clean_room": {
-    "spec": "../../docs/specs/t_sha256.md",
-    "upstream": {
-      "name": "B-Con crypto-algorithms (sha256)",
-      "url": "https://github.com/B-Con/crypto-algorithms",
-      "commit": "cfbde48414baacf51fc7c74f275190881f037d32",
-      "license": "LicenseRef-public-domain"
-    },
-    "evidence_log": "../../docs/cleanroom/t_sha256.json"
-  },
   "unverified_boundary": "none",
   "max_retries": 10,
   "max_amendments": 3

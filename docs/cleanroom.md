@@ -1,12 +1,17 @@
 # Clean-Room Enforcement (Rev 8.2 / CP 4.0a)
 
-Clean-room is Andrew's standard for his own repos, for licence hygiene: the
-Tartarus project and his Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...)
-take only clean-room code, whatever the upstream licence, so the licence he
-chooses covers every line. Tier 0 code does not have to be clean-room in
-itself: a user's Tier 0 slice may be ported or ratcheted, and the five controls
-below are offered to users, never required. For the project's own slices they
-are enforced mechanically — never by honour system:
+Tartarus offers optional, mechanically enforced clean-room verification controls
+(`tartarus audit --clean-room`) for projects that want reproducible clean-room
+auditing. Tier 0 code does not have to be clean-room in itself: a user's Tier 0
+slice may be ported or ratcheted, and the controls below are opt-in.
+
+> **Publication & archiving policy (2026-12-06):** Clean-room behavioral specs
+> and JSON evidence logs are retained privately (not published in public
+> repositories). After Team A/B/C verification passes, archive the spec and
+> evidence log privately, remove the temporary `clean_room` manifest stanza from
+> the public tree, re-lock and re-verify, keep `BENCH.md` public, and keep
+> public `README.md` files focused strictly on the library's own capabilities
+> and performance.
 
 ## 1. Visibility boundary (Q1)
 

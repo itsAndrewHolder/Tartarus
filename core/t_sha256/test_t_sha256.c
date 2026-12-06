@@ -11,7 +11,7 @@
  * Length of the 9-byte streaming check. The spec's three ~1 MiB vectors
  * (million "a" one-shot and in 9-byte updates, P(1048576)) do not fit the
  * 16-bit DOS lane's fixed 15 s budget (~10 KiB/s there); they are checked on
- * the host against Python hashlib by scripts/cleanroom/sha256-headtohead.sh.
+ * the host against Python hashlib by the host benchmark and parity harness.
  */
 #define TEST_STEP_LEN 1000U
 /* Value used to pre-fill buffers that must stay untouched. */

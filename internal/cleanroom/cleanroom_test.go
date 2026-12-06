@@ -68,12 +68,7 @@ func TestCleanRoomSimilarityCalibrated(t *testing.T) {
 		t.Fatalf("read jsmn: %v", err)
 	}
 
-	// 1. Pre-redo core/t_json vs jsmn.h MUST fail similarity (until CP 4.0c replaces it).
-	// If core/t_json already carries a clean_room block (after CP 4.0c), test against a synthetic clone instead.
-	tjsonManifest, err := os.ReadFile(filepath.Join(repoRoot, "core", "t_json", "tartarus.json"))
-	if err != nil {
-		t.Fatalf("read core/t_json/tartarus.json: %v", err)
-	}
+	// 1. Original core/t_json vs jsmn.h MUST pass similarity; a synthetic copy of jsmn.h MUST fail.
 	tjsonH, err := os.ReadFile(filepath.Join(repoRoot, "core", "t_json", "t_json.h"))
 	if err != nil {
 		t.Fatalf("read core/t_json/t_json.h: %v", err)
@@ -85,8 +80,12 @@ func TestCleanRoomSimilarityCalibrated(t *testing.T) {
 	resJSON := CompareSources([]string{string(tjsonH), string(tjsonC)}, upSrcs, DefaultThresholds())
 	t.Logf("core/t_json vs jsmn.h: tok_cont=%.3f tok_jac=%.3f id_jac=%.3f shared=%v passed=%v reason=%s",
 		resJSON.TokenContainment, resJSON.TokenJaccard, resJSON.IdentJaccard, resJSON.SharedIdentifiers, resJSON.Passed, resJSON.Reason)
-	if !containsCleanRoomBlock(string(tjsonManifest)) && resJSON.Passed {
-		t.Fatalf("expected pre-redo core/t_json vs jsmn.h to FAIL similarity, got PASS: %+v", resJSON)
+	if !resJSON.Passed {
+		t.Fatalf("expected original core/t_json vs jsmn.h to PASS similarity, got FAIL: %+v", resJSON)
+	}
+	resClone := CompareSources(upSrcs, upSrcs, DefaultThresholds())
+	if resClone.Passed {
+		t.Fatalf("expected direct copy of jsmn.h vs jsmn.h to FAIL similarity, got PASS: %+v", resClone)
 	}
 
 	// 2. Independent C slice (core/t_rtmath) vs jsmn.h MUST pass similarity.
@@ -104,17 +103,6 @@ func TestCleanRoomSimilarityCalibrated(t *testing.T) {
 	if !resRT.Passed {
 		t.Fatalf("expected independent core/t_rtmath vs jsmn.h to PASS similarity, got FAIL: %+v", resRT)
 	}
-}
-
-func containsCleanRoomBlock(manifestJSON string) bool {
-	return len(manifestJSON) > 0 && (filepath.Base(manifestJSON) != "") && (func() bool {
-		for i := 0; i+12 <= len(manifestJSON); i++ {
-			if manifestJSON[i:i+12] == `"clean_room"` {
-				return true
-			}
-		}
-		return false
-	})()
 }
 
 func TestCleanRoomVisibility(t *testing.T) {
