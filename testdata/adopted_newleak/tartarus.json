@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "name": "adopted_newleak",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Copy of adopted_jsmn with one newly introduced memory leak (CP 4.10 ratchet regression fixture)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "explicit_allocator",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_jsmn"
+  },
+  "unverified_boundary": "Whole adopted C project verified via upstream test oracle and sanitizers; never Tier 0"
+}

@@ -502,6 +502,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "fixing a fuzz-discovered crash or harness defect requires root-cause debugging of the parser or target code",
 	},
+	"T-ADOPT-RATCHET-REGRESSION": {
+		ID:         "T-ADOPT-RATCHET-REGRESSION",
+		FaultClass: FaultContract, Layer: "Adopt",
+		Summary:           "An adopted project's per-rule finding count or LSan leak count increased above its recorded shrink-only .tartarus-adopted.json baseline.",
+		Rationale:         "Once an adopted project is baselined in .tartarus-adopted.json (Q9), per-rule finding counts and LSan leak counts may only stay equal or shrink; any increase or newly introduced rule fails verification.",
+		Hint:              "Fix the newly introduced leak or finding reported in the regression diagnostic and rerun tartarus adopt <dir>; the baseline tightens automatically as counts shrink.",
+		Example:           "tartarus ratchet status ./adopted_project",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "resolving a newly introduced leak or finding regression in an adopted project requires fixing the offending C or C++ source",
+	},
 
 	// --- Layer 1: Static C89 / AST / PP / Hygiene / Quarantine / Compilers ---
 	"T-FIX-LOCKED": {

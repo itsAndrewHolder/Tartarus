@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -165,7 +166,14 @@ func normaliseTracePath(raw, tmpDir string) string {
 
 // inSliceTracePath reports whether p names a file inside the slice under test.
 func inSliceTracePath(p string) bool {
-	if p == "" || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "<") || strings.HasPrefix(p, "??") {
+	if p == "" || strings.HasPrefix(p, "<") || strings.HasPrefix(p, "??") || strings.Contains(p, "\\") {
+		return false
+	}
+	if len(p) >= 2 && p[1] == ':' {
+		return false
+	}
+	cleaned := path.Clean(p)
+	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "/") || strings.HasPrefix(cleaned, "../") {
 		return false
 	}
 	return true

@@ -1511,6 +1511,118 @@ func cmdTriage(args []string) int {
 	return 1
 }
 
+// adoptedHardFloorGates maps adopt gates whose failure can never be ratcheted
+// away to their canonical rule ID. T-ADOPT-LSAN, T-L4-GCC-ANALYZER
+// (adopt-gcc-analyzer) and C++ slice findings are ratchetable debt (CP 4.10).
+var adoptedHardFloorGates = map[string]string{
+	"adopt-manifest":  "T-ADOPT-MANIFEST",
+	"adopt-setup":     "T-ADOPT-BUILD",
+	"adopt-build-cmd": "T-ADOPT-BUILD",
+	"adopt-compdb":    "T-L0-COMPDB",
+	"adopt-build":     "T-ADOPT-BUILD",
+	"adopt-oracle":    "T-ADOPT-ORACLE",
+	"adopt-fuzz":      "T-ADOPT-FUZZ",
+	"adopt-sandbox":   "T-L0-SANDBOX",
+}
+
+// adoptedHardFloorRules are the diagnostic rules that always block the ratchet,
+// independent of which gate reported them.
+var adoptedHardFloorRules = map[string]bool{
+	"T-ADOPT-MANIFEST":  true,
+	"T-ADOPT-BUILD":     true,
+	"T-ADOPT-ORACLE":    true,
+	"T-ADOPT-ASAN":      true,
+	"T-ADOPT-UBSAN":     true,
+	"T-ADOPT-PASSENGER": true,
+	"T-ADOPT-FUZZ":      true,
+	"T-L0-COMPDB":       true,
+}
+
+// adoptedHardFloorFailure reports whether an adopt run tripped the hard safety
+// floor, returning the offending gates/diagnostics for ratchet init reporting.
+func adoptedHardFloorFailure(ar gates.AdoptReport) (bool, []diag.Diagnostic) {
+	var off []diag.Diagnostic
+	hasOracleDiag := false
+	for _, d := range ar.Diagnostics {
+		if d.Severity != "" && d.Severity != "error" {
+			continue
+		}
+		if adoptedHardFloorRules[d.RuleID] {
+			if d.RuleID == "T-ADOPT-ORACLE" {
+				hasOracleDiag = true
+			}
+			off = append(off, d)
+		}
+	}
+	if ar.OracleExit != 0 && !hasOracleDiag {
+		off = append(off, diag.Diagnostic{
+			Gate:     "adopt-oracle",
+			Tool:     "tartarus",
+			RuleID:   "T-ADOPT-ORACLE",
+			Severity: "error",
+			Message:  fmt.Sprintf("oracle exited %d; the adopted project's own tests failed", ar.OracleExit),
+			Hint:     "Fix the failing adopted test before ratcheting; the safety floor is never suppressed.",
+		})
+	}
+	for _, g := range ar.Gates {
+		ruleID, ok := adoptedHardFloorGates[g.Name]
+		if g.Status != diag.StatusFail || !ok {
+			continue
+		}
+		if ruleID == "T-ADOPT-ORACLE" && hasOracleDiag {
+			continue
+		}
+		off = append(off, diag.Diagnostic{
+			Gate:     g.Name,
+			Tool:     "tartarus",
+			RuleID:   ruleID,
+			Severity: "error",
+			Message:  fmt.Sprintf("hard-floor adopt gate %s failed: %s", g.Name, g.Summary),
+			Hint:     "Only per-rule findings, LSan leaks and gcc-analyzer/C++ slice findings may be ratcheted.",
+		})
+	}
+	return len(off) > 0, off
+}
+
+// adoptedSanitizerGateFailed reports the failing adopt-sanitizers gate index, if any.
+func adoptedSanitizerGateFailed(ar gates.AdoptReport) (int, bool) {
+	for i, g := range ar.Gates {
+		if g.Name == "adopt-sanitizers" && g.Status == diag.StatusFail {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+// adoptedSanitizerOnlyLeaks reports whether every error diagnostic emitted by
+// adopt-sanitizers is a T-ADOPT-LSAN finding (and at least one exists).
+func adoptedSanitizerOnlyLeaks(diags []diag.Diagnostic) bool {
+	seenLSan := false
+	for _, d := range diags {
+		if d.Gate != "adopt-sanitizers" {
+			continue
+		}
+		if d.Severity != "" && d.Severity != "error" {
+			continue
+		}
+		if d.RuleID != "T-ADOPT-LSAN" {
+			return false
+		}
+		seenLSan = true
+	}
+	return seenLSan
+}
+
+// adoptedHasFailingGate reports whether any gate in gatesList has StatusFail.
+func adoptedHasFailingGate(gatesList []diag.GateResult) bool {
+	for _, g := range gatesList {
+		if g.Status == diag.StatusFail {
+			return true
+		}
+	}
+	return false
+}
+
 func cmdAdopt(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"image":           true,
@@ -1697,24 +1809,429 @@ func cmdAdopt(args []string) int {
 		})
 	}
 
-	// Write .tartarus-adopted.json baseline on the host only when the adopt run
-	// passed (so a failing first run never blesses leaks or oracle failures).
-	existingBaseline, _ := gates.LoadAdoptedBaseline(absDir)
-	if ar.Status == diag.StatusPass {
-		b := ar.Baseline()
-		if existingBaseline != nil && (ar.Fuzz == nil || !ar.Fuzz.Enabled) {
-			b.FuzzHarness = existingBaseline.FuzzHarness
-			b.FuzzCrashes = existingBaseline.FuzzCrashes
+	// CP 4.10: the adopted baseline is shrink-only. A corrupt or unknown-schema
+	// baseline is a hard error and is never silently overwritten.
+	baselinePath := filepath.Join(absDir, contract.AdoptedBaselineFilename)
+	existingBaseline, lerr := contract.LoadAdoptedBaseline(absDir)
+	if lerr != nil {
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: "cannot evaluate adopted ratchet: baseline is unreadable",
+		})
+		ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+			Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+			Severity: "error", File: contract.AdoptedBaselineFilename,
+			Message: lerr.Error(),
+			Hint:    "Repair or delete " + contract.AdoptedBaselineFilename + " and rerun tartarus adopt; Tartarus never resets a baseline for you.",
+		})
+		return emitAdopt(ar)
+	}
+
+	// First adopt run (CP 4.9 behavior): write baseline only when the adopt run
+	// passed and does not exceed any recorded monotonic ratchet floor (anti-gaming).
+	if existingBaseline == nil {
+		if ar.Status == diag.StatusPass {
+			b := ar.Baseline()
+			total := contract.AdoptedTotalDebt(&b)
+			st, serr := contract.LoadState(absDir)
+			if serr != nil {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("load state: %v", serr),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+					Severity: "error", Message: serr.Error(),
+				})
+				return emitAdopt(ar)
+			}
+			if st.RatchetFloor != nil && total > *st.RatchetFloor {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("adopted debt (%d) exceeds recorded monotonic ratchet floor (%d)", total, *st.RatchetFloor),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+					Severity: "error", File: contract.AdoptedBaselineFilename,
+					Message: fmt.Sprintf("computed adopted debt (%d) exceeds recorded monotonic ratchet floor (%d); delete-and-reinit inflation blocked.", total, *st.RatchetFloor),
+					Hint:    "Fix adopted debt below the historical floor before creating a new baseline.",
+				})
+				return emitAdopt(ar)
+			}
+			if bPath, werr := contract.WriteAdoptedBaseline(absDir, b); werr != nil {
+				ar.Status = diag.StatusFail
+				ar.Error = fmt.Sprintf("write %s: %v", contract.AdoptedBaselineFilename, werr)
+			} else {
+				ar.BaselinePath = bPath
+				if st.RatchetFloor == nil || total < *st.RatchetFloor {
+					floor := total
+					st.RatchetFloor = &floor
+					if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+						ar.Status = diag.StatusFail
+						ar.Gates = append(ar.Gates, diag.GateResult{
+							Name: "adopt-ratchet", Status: diag.StatusFail,
+							Summary: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+						})
+						ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+							Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+							Severity: "error", Message: saveErr.Error(),
+						})
+						return emitAdopt(ar)
+					}
+				}
+			}
 		}
-		if bPath, werr := gates.WriteAdoptedBaseline(absDir, b); werr != nil {
-			ar.Status = diag.StatusFail
-			ar.Error = fmt.Sprintf("write %s: %v", gates.AdoptedBaselineFilename, werr)
-		} else {
-			ar.BaselinePath = bPath
+		return emitAdopt(ar)
+	}
+
+	// Baseline exists: evaluate the per-rule, per-leak shrink-only ratchet.
+	cur := ar.Baseline()
+	if ar.Fuzz == nil || !ar.Fuzz.Enabled {
+		cur.FuzzHarness = existingBaseline.FuzzHarness
+		cur.FuzzCrashes = existingBaseline.FuzzCrashes
+	}
+
+	if hardFloor, _ := adoptedHardFloorFailure(ar); hardFloor {
+		// Hard safety floor tripped: never pass, never shrink or rewrite the baseline.
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		if ar.OracleExit == 0 {
+			// Sanitizers ran (e.g. ASan failure alongside a new leak): surface
+			// any regression findings without shrinking the stored baseline.
+			eval := contract.EvaluateAdoptedRatchet(existingBaseline, cur, ar.Diagnostics)
+			ar.RatchetDeltas = eval.Deltas
+			if len(eval.Regressions) > 0 {
+				ar.Diagnostics = append(ar.Diagnostics, eval.Regressions...)
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("adopted ratchet: %d regression(s) recorded; baseline NOT shrunk (hard safety floor tripped)", len(eval.Regressions)),
+				})
+			}
+		}
+		return emitAdopt(ar)
+	}
+
+	eval := contract.EvaluateAdoptedRatchet(existingBaseline, cur, ar.Diagnostics)
+	ar.Ratchet = &diag.RatchetSummary{
+		BaselineBefore: eval.BaselineBefore,
+		BaselineAfter:  eval.BaselineAfter,
+		ShrunkBy:       eval.ShrunkBy,
+		DebtCleared:    eval.DebtCleared,
+	}
+	ar.RatchetDeltas = eval.Deltas
+
+	if !eval.Passed {
+		ar.Status = diag.StatusFail
+		ar.Diagnostics = append(ar.Diagnostics, eval.Regressions...)
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: fmt.Sprintf("adopted ratchet regression(s): %d regression(s) above shrink-only baseline (before=%d after=%d); baseline NOT written",
+				len(eval.Regressions), eval.BaselineBefore, eval.BaselineAfter),
+		})
+		return emitAdopt(ar)
+	}
+
+	// Ratchet passed. Baselined LSan leaks are ratcheted debt, so if adopt-sanitizers
+	// failed solely on T-ADOPT-LSAN within the recorded count, mark it pass and
+	// downgrade the baselined leak diagnostics to warnings.
+	if i, failed := adoptedSanitizerGateFailed(ar); failed && ar.LeakCount > 0 && ar.LeakCount <= existingBaseline.LeakCount && adoptedSanitizerOnlyLeaks(ar.Diagnostics) {
+		ar.Gates[i].Status = diag.StatusPass
+		ar.Gates[i].Summary = fmt.Sprintf("ASan/UBSan passed; LSan leaks baselined via shrink-only ratchet (%d -> %d)", existingBaseline.LeakCount, ar.LeakCount)
+		for j := range ar.Diagnostics {
+			if ar.Diagnostics[j].Gate == "adopt-sanitizers" && ar.Diagnostics[j].RuleID == "T-ADOPT-LSAN" {
+				ar.Diagnostics[j].Severity = "warning"
+			}
 		}
 	}
 
+	// Derive pass/fail from the remaining gates: never convert an unexplained
+	// failing gate into a pass or shrink the baseline on an incomplete run.
+	if adoptedHasFailingGate(ar.Gates) {
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: "adopted ratchet skipped shrink because another gate failed",
+		})
+		return emitAdopt(ar)
+	}
+	ar.Status = diag.StatusPass
+
+	if eval.Improved {
+		bPath, werr := contract.WriteAdoptedBaseline(absDir, eval.NextBaseline)
+		if werr != nil {
+			ar.Status = diag.StatusFail
+			ar.Gates = append(ar.Gates, diag.GateResult{
+				Name: "adopt-ratchet", Status: diag.StatusFail,
+				Summary: fmt.Sprintf("write %s: %v", contract.AdoptedBaselineFilename, werr),
+			})
+			ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+				Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-WRITE",
+				Severity: "error", File: contract.AdoptedBaselineFilename, Message: werr.Error(),
+				Hint: "Check that the project directory is writable by the current user.",
+			})
+			return emitAdopt(ar)
+		}
+		ar.BaselinePath = bPath
+		st, serr := contract.LoadState(absDir)
+		if serr != nil {
+			ar.Status = diag.StatusFail
+			ar.Gates = append(ar.Gates, diag.GateResult{
+				Name: "adopt-ratchet", Status: diag.StatusFail,
+				Summary: fmt.Sprintf("load ratchet floor state: %v", serr),
+			})
+			ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+				Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+				Severity: "error", Message: serr.Error(),
+			})
+			return emitAdopt(ar)
+		}
+		total := contract.AdoptedTotalDebt(&eval.NextBaseline)
+		if st.RatchetFloor == nil || total < *st.RatchetFloor {
+			floor := total
+			st.RatchetFloor = &floor
+			if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+					Severity: "error", Message: saveErr.Error(),
+				})
+				return emitAdopt(ar)
+			}
+		}
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted ratchet shrunk %d -> %d finding(s) (shrunk_by=%d); baseline updated",
+				eval.BaselineBefore, eval.BaselineAfter, eval.ShrunkBy),
+		})
+	} else {
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted ratchet unchanged (leak_count=%d, total_rules=%d)",
+				eval.LeakAfter, eval.TotalRulesAfter),
+		})
+	}
+
 	return emitAdopt(ar)
+}
+
+// ratchetAdoptedStatus reports the recorded .tartarus-adopted.json baseline
+// (CP 4.10). It never mutates the file.
+func ratchetAdoptedStatus(slice, dir string, st *contract.State, asJSON bool) int {
+	b, err := contract.LoadAdoptedBaseline(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: err.Error(),
+				Hint:    "Repair or delete " + contract.AdoptedBaselineFilename + "; Tartarus never resets an adopted baseline.",
+			}},
+		}, asJSON)
+	}
+	if b == nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-MISSING",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: "no adopted baseline recorded; run tartarus adopt or tartarus ratchet init first.",
+				Hint:    "tartarus ratchet init " + dir + " records the first shrink-only adopted baseline.",
+			}},
+		}, asJSON)
+	}
+	total := contract.AdoptedTotalDebt(b)
+	if st != nil && st.RatchetFloor != nil && total > *st.RatchetFloor {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: fmt.Sprintf("stored adopted baseline debt (%d) exceeds recorded monotonic ratchet floor (%d).", total, *st.RatchetFloor),
+				Hint:    "Restore the un-inflated .tartarus-adopted.json or reduce debt below the historical floor.",
+			}},
+		}, asJSON)
+	}
+	return outputReport(diag.Report{
+		Status: diag.StatusPass,
+		Phase:  diag.PhaseRatchet,
+		Slice:  slice,
+		Ratchet: &diag.RatchetSummary{
+			BaselineBefore: total,
+			BaselineAfter:  total,
+			DebtCleared:    total == 0,
+		},
+		Gates: []diag.GateResult{{
+			Name:   "L1-ratchet",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted baseline: leak_count=%d rules=%d total_debt=%d",
+				b.LeakCount, len(b.RuleCounts), total),
+		}},
+	}, asJSON)
+}
+
+// ratchetAdoptedInit records the first .tartarus-adopted.json baseline for an
+// adopted-mode project by running one in-sandbox adopt pass (CP 4.10).
+func ratchetAdoptedInit(slice, dir, image string, st *contract.State, asJSON bool) int {
+	if contract.AdoptedBaselineExists(dir) {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-ALREADY-EXISTS",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: contract.AdoptedBaselineFilename + " already exists; re-initializing to inflate adopted debt is forbidden.",
+				Hint:    "Adopted baselines only shrink: rerun tartarus adopt " + dir + " after fixing findings.",
+			}},
+		}, asJSON)
+	}
+	absDir, aerr := filepath.Abs(dir)
+	if aerr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+				Severity: "error", Message: aerr.Error(),
+			}},
+		}, asJSON)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseRatchet, slice, err, asJSON)
+	}
+
+	raw, runErr := docker.RunInSandboxRaw(ctx, image, absDir,
+		"adopt", "--project-dir=/workspace/src", "--host-dir="+absDir)
+	var ar gates.AdoptReport
+	if uerr := json.Unmarshal(raw, &ar); uerr != nil {
+		msg := fmt.Sprintf("invalid adopt JSON from runner: %v", uerr)
+		if runErr != nil {
+			msg = runErr.Error()
+		}
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+				Severity: "error", Message: msg,
+			}},
+		}, asJSON)
+	}
+
+	if hard, hd := adoptedHardFloorFailure(ar); hard {
+		rep := diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Gates: []diag.GateResult{{
+				Name: "L1-ratchet-init", Status: diag.StatusFail,
+				Summary: "adopted baseline rejected by the hard safety floor",
+			}},
+		}
+		for _, d := range hd {
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet",
+				RuleID: "T-RATCHET-UNSAFE-BASELINE", Severity: "error",
+				File: d.File, Line: d.Line, Column: d.Column,
+				Message: fmt.Sprintf("non-ratchetable adopt failure (%s/%s): %s", d.Gate, d.RuleID, d.Message),
+				Hint:    "Fix build, oracle, ASan/UBSan, and passenger failures before initializing an adopted ratchet.",
+			})
+		}
+		rep.SortAndDedupe()
+		return outputReport(rep, asJSON)
+	}
+
+	// Only LSan leak failures are ratchetable when the runner returned StatusFail;
+	// reject any other failing gate rather than blessing an incomplete run.
+	if ar.Status != diag.StatusPass {
+		otherFail := false
+		for _, g := range ar.Gates {
+			if g.Status != diag.StatusFail {
+				continue
+			}
+			if g.Name == "adopt-sanitizers" && ar.LeakCount > 0 && adoptedSanitizerOnlyLeaks(ar.Diagnostics) {
+				continue
+			}
+			otherFail = true
+			break
+		}
+		if otherFail || (ar.LeakCount == 0 && adoptedHasFailingGate(ar.Gates)) {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+				Gates: []diag.GateResult{{
+					Name: "L1-ratchet-init", Status: diag.StatusFail,
+					Summary: "adopted baseline rejected: non-ratchetable failure prevented clean baseline capture",
+				}},
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-UNSAFE-BASELINE",
+					Severity: "error",
+					Message:  "adopt run failed outside ratchetable LSan/rule debt; fix the failing gate before initializing a baseline.",
+				}},
+			}, asJSON)
+		}
+	}
+
+	b := ar.Baseline()
+	total := contract.AdoptedTotalDebt(&b)
+	if st.RatchetFloor != nil && total > *st.RatchetFloor {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+				Severity: "error",
+				Message:  fmt.Sprintf("computed adopted debt (%d) exceeds recorded monotonic ratchet floor (%d); delete-and-reinit inflation blocked.", total, *st.RatchetFloor),
+				Hint:     "Fix adopted debt below the historical floor before initializing a baseline.",
+			}},
+		}, asJSON)
+	}
+
+	bPath, werr := contract.WriteAdoptedBaseline(absDir, b)
+	if werr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-WRITE",
+				Severity: "error", File: contract.AdoptedBaselineFilename, Message: werr.Error(),
+			}},
+		}, asJSON)
+	}
+	floor := total
+	st.RatchetFloor = &floor
+	if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+				Severity: "error", Message: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+			}},
+		}, asJSON)
+	}
+
+	return outputReport(diag.Report{
+		Status: diag.StatusPass,
+		Phase:  diag.PhaseRatchet,
+		Slice:  slice,
+		Ratchet: &diag.RatchetSummary{
+			BaselineBefore: total,
+			BaselineAfter:  total,
+			DebtCleared:    total == 0,
+		},
+		Gates: []diag.GateResult{{
+			Name:   "L1-ratchet-init",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("initialized adopted shrink-only baseline (leak_count=%d rules=%d total_debt=%d) -> %s",
+				b.LeakCount, len(b.RuleCounts), total, filepath.Base(bPath)),
+		}},
+	}, asJSON)
 }
 
 func cmdRatchet(args []string) int {
@@ -1730,7 +2247,7 @@ func cmdRatchet(args []string) int {
 		return 2
 	}
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json] [--format text|json|sarif]")
 		return 2
 	}
 	action := pos[0]
@@ -1759,6 +2276,9 @@ func cmdRatchet(args []string) int {
 
 	switch action {
 	case "status":
+		if m.IsAdopted() {
+			return ratchetAdoptedStatus(m.Name, dir, st, *asJSON)
+		}
 		if m.Mode != "brownfield" {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
@@ -1795,6 +2315,9 @@ func cmdRatchet(args []string) int {
 		}, *asJSON)
 
 	case "init":
+		if m.IsAdopted() {
+			return ratchetAdoptedInit(m.Name, dir, *image, st, *asJSON)
+		}
 		if m.Mode != "brownfield" {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,

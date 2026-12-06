@@ -2,8 +2,6 @@ package gates
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,12 +19,12 @@ import (
 
 // AdoptedBaselineFilename is the baseline file written by `tartarus adopt`
 // and consumed by CP 4.10's shrink-only adopted ratchet.
-const AdoptedBaselineFilename = ".tartarus-adopted.json"
+const AdoptedBaselineFilename = contract.AdoptedBaselineFilename
 
 const (
 	adoptCommandTimeout = 120 * time.Second
 	adoptFuzzTimeout    = 30 * time.Second
-	adoptBaselineSchema = 1
+	adoptBaselineSchema = contract.AdoptedBaselineSchema
 )
 
 // AdoptOptions configures an in-sandbox adopted-mode verification run (CP 4.9).
@@ -36,19 +34,10 @@ type AdoptOptions struct {
 	Baseline    *AdoptedBaseline // optional pre-loaded baseline for diffing
 }
 
-// AdoptedBaseline records the per-rule finding counts, oracle exit code, and
-// LSan leak count written to .tartarus-adopted.json (CP 4.9, consumed by CP 4.10).
-type AdoptedBaseline struct {
-	SchemaVersion int            `json:"schema_version"`
-	Project       string         `json:"project"`
-	OracleExit    int            `json:"oracle_exit"`
-	LeakCount     int            `json:"leak_count"`
-	RuleCounts    map[string]int `json:"rule_counts"`
-	FuzzHarness   string         `json:"fuzz_harness,omitempty"`
-	FuzzCrashes   int            `json:"fuzz_crashes,omitempty"`
-	CxxSlices     []string       `json:"cxx_slices,omitempty"`
-	Passengers    []string       `json:"passengers,omitempty"`
-}
+// AdoptedBaseline is contract.AdoptedBaseline: the per-rule finding counts,
+// oracle exit code, and LSan leak count written to .tartarus-adopted.json
+// (CP 4.9, consumed by CP 4.10).
+type AdoptedBaseline = contract.AdoptedBaseline
 
 // AdoptUnit describes one language-split unit in an adopted project:
 //   - kind="adopted_c": adopted C translation units (no tier, no MISRA claim)
@@ -92,23 +81,25 @@ type AdoptFuzzReport struct {
 
 // AdoptReport is the structured JSON payload returned by `tartarus adopt --json`.
 type AdoptReport struct {
-	ReportSchema int               `json:"report_schema"`
-	Status       string            `json:"status"`
-	Phase        string            `json:"phase"`
-	Project      string            `json:"project"`
-	Dir          string            `json:"dir"`
-	Claim        string            `json:"claim"`
-	ClaimReason  string            `json:"claim_reason"`
-	OracleExit   int               `json:"oracle_exit"`
-	LeakCount    int               `json:"leak_count"`
-	RuleCounts   map[string]int    `json:"rule_counts"`
-	BaselinePath string            `json:"baseline_path,omitempty"`
-	Units        []AdoptUnit       `json:"units"`
-	Fuzz         *AdoptFuzzReport  `json:"fuzz"`
-	Gates        []diag.GateResult `json:"gates"`
-	Diagnostics  []diag.Diagnostic `json:"diagnostics"`
-	Summary      *diag.Summary     `json:"summary,omitempty"`
-	Error        string            `json:"error,omitempty"`
+	ReportSchema  int                         `json:"report_schema"`
+	Status        string                      `json:"status"`
+	Phase         string                      `json:"phase"`
+	Project       string                      `json:"project"`
+	Dir           string                      `json:"dir"`
+	Claim         string                      `json:"claim"`
+	ClaimReason   string                      `json:"claim_reason"`
+	OracleExit    int                         `json:"oracle_exit"`
+	LeakCount     int                         `json:"leak_count"`
+	RuleCounts    map[string]int              `json:"rule_counts"`
+	BaselinePath  string                      `json:"baseline_path,omitempty"`
+	Ratchet       *diag.RatchetSummary        `json:"ratchet,omitempty"`
+	RatchetDeltas []contract.AdoptedRuleDelta `json:"ratchet_deltas,omitempty"`
+	Units         []AdoptUnit                 `json:"units"`
+	Fuzz          *AdoptFuzzReport            `json:"fuzz"`
+	Gates         []diag.GateResult           `json:"gates"`
+	Diagnostics   []diag.Diagnostic           `json:"diagnostics"`
+	Summary       *diag.Summary               `json:"summary,omitempty"`
+	Error         string                      `json:"error,omitempty"`
 }
 
 // Baseline extracts the persistable .tartarus-adopted.json snapshot from r.
@@ -154,6 +145,36 @@ func (r AdoptReport) FormatHuman() string {
 	fmt.Fprintf(&b, "  oracle_exit: %d  leak_count: %d\n", r.OracleExit, r.LeakCount)
 	if r.BaselinePath != "" {
 		fmt.Fprintf(&b, "  baseline: %s\n", r.BaselinePath)
+	}
+	if r.Ratchet != nil {
+		hasRegression := r.Status != diag.StatusPass
+		for _, d := range r.RatchetDeltas {
+			if d.Delta > 0 {
+				hasRegression = true
+				break
+			}
+		}
+		switch {
+		case hasRegression:
+			fmt.Fprintf(&b, "  ratchet: %d adopted finding(s) — regression(s) recorded, baseline NOT updated\n", r.Ratchet.BaselineAfter)
+		case r.Ratchet.DebtCleared && r.Ratchet.ShrunkBy > 0:
+			fmt.Fprintf(&b, "  ratchet: %d -> 0 adopted finding(s) — debt cleared\n", r.Ratchet.BaselineBefore)
+		case r.Ratchet.ShrunkBy > 0:
+			fmt.Fprintf(&b, "  ratchet: %d -> %d adopted finding(s) (shrunk by %d)\n",
+				r.Ratchet.BaselineBefore, r.Ratchet.BaselineAfter, r.Ratchet.ShrunkBy)
+		default:
+			fmt.Fprintf(&b, "  ratchet: %d adopted finding(s), unchanged (shrink-only)\n", r.Ratchet.BaselineAfter)
+		}
+	}
+	if len(r.RatchetDeltas) > 0 {
+		b.WriteString("  ratchet deltas:\n")
+		for _, d := range r.RatchetDeltas {
+			kind := "improved"
+			if d.Delta > 0 {
+				kind = "regressed"
+			}
+			fmt.Fprintf(&b, "    %-28s %d -> %d (%+d) %s\n", d.RuleID, d.Before, d.After, d.Delta, kind)
+		}
 	}
 	if r.Error != "" {
 		fmt.Fprintf(&b, "  error: %s\n", r.Error)
@@ -214,62 +235,12 @@ func (r AdoptReport) FormatHuman() string {
 // LoadAdoptedBaseline reads .tartarus-adopted.json from projectDir.
 // Returns (nil, nil) if the baseline file does not exist yet.
 func LoadAdoptedBaseline(projectDir string) (*AdoptedBaseline, error) {
-	path := filepath.Join(projectDir, AdoptedBaselineFilename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var b AdoptedBaseline
-	if err := json.Unmarshal(data, &b); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", AdoptedBaselineFilename, err)
-	}
-	if b.RuleCounts == nil {
-		b.RuleCounts = map[string]int{}
-	}
-	return &b, nil
+	return contract.LoadAdoptedBaseline(projectDir)
 }
 
 // WriteAdoptedBaseline atomically writes .tartarus-adopted.json inside projectDir.
 func WriteAdoptedBaseline(projectDir string, b AdoptedBaseline) (string, error) {
-	if b.SchemaVersion == 0 {
-		b.SchemaVersion = adoptBaselineSchema
-	}
-	if b.RuleCounts == nil {
-		b.RuleCounts = map[string]int{}
-	}
-	data, err := json.MarshalIndent(b, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	data = append(data, '\n')
-	dest := filepath.Join(projectDir, AdoptedBaselineFilename)
-	tmp, err := os.CreateTemp(projectDir, ".tartarus-adopted-*.tmp")
-	if err != nil {
-		return "", err
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		_ = os.Remove(tmpPath)
-		return "", err
-	}
-	return dest, nil
+	return contract.WriteAdoptedBaseline(projectDir, b)
 }
 
 var (
