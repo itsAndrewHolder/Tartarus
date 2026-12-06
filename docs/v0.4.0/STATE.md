@@ -153,6 +153,12 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 
 **xr0 research (2026-12-05):** upstream xr0 is near-abandonware; v0.5.0 ingestion is a **clean-room Tier 0 C89 reimplementation carrying no upstream code** (Andrew). Durable record: `docs/v0.5.0/xr0-findings.md` (status, design, soundness holes, idea verdicts, open questions). CP 14.6 was fixed: no `tartarus-xr0` dependency, full `xr0_own_gaps` inventory, pin `cd306c2`.
 
+**v0.4.1 clean-room legal hygiene & pre-spec black-box probing (Andrew, 2026-12-06, ahead of v0.5.0 xr0 ingestion):**
+- Promote a pre-spec "Team A+" black-box probe step owning `scripts/cleanroom/<slice>-probe.sh` (fixed-seed payload generators, upstream adapter, independent oracle, interleaved median bench, differential fuzz corpus) — reused by Team C so cost is paid once.
+- Extend the clean-room spec template with optional H2 sections: `## Performance Targets & Measurement` (per-shape floors with risk margins, scaling laws, `perf stat` bottleneck class, host/compiler env), `## Observation Provenance` (tagging every quantitative claim `bench | fuzz | standard §x | Tartarus Qn`), `## Public Resource Budgets` (`sizeof`/stack ceilings), and `## Probe Artefacts` (pinned hashes of `docs/cleanroom/<slice>/probes/*.json`).
+- Add `T-L0-CLEANROOM-PROVENANCE` (verifies every quantitative claim has a provenance channel and probe hashes match) plus a narrow struct/field/state-name denylist, and document the upstream-source-read rule explicitly in `docs/cleanroom.md` §2.
+- Retro-fit existing specs (`t_json.md:220-226`, `t_sha256.md:84-87`) where prose leans toward internal implementation choices instead of observable behaviour.
+
 - After xr0 ingestion (xr0-derived front end, target v0.6.0) or the release after it, retire the Go host code (`cmd/`, `internal/`) and rewrite it as true Tier 0 C89 Tartarus code throughout. **Note (xr0 findings, 2026-12-05):** this is now fixed for v0.6.0 and no longer waits on an xr0-derived front end; the Tartarus-owned front end is the libclang replacement.
 - Standing rule for every release upgrade: all C code Tartarus relies on is raised to the new release's quality standard as part of the upgrade (the RSI path).
 - Feed both into the next release's plan; the foreign-dependency ledger (`docs/foreign-deps.json`, CP 0.9) gains a `go-toolchain` replace target when that release is planned.
