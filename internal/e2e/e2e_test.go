@@ -280,7 +280,7 @@ t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_ca
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -874,7 +874,7 @@ func TestV020FeaturesE2E(t *testing.T) {
 			t.Fatalf("contract lock failed:\n%s", raw)
 		}
 
-		goodImpl := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		goodImpl := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 t_bool fdemo_ready(t_u32 value)
@@ -918,7 +918,7 @@ t_bool fdemo_ready(t_u32 value)
 		}
 
 		// Zero-clobber amend: update test without overwriting real fdemo.c
-		amendedTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		amendedTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 int main(void)
@@ -943,7 +943,7 @@ int main(void)
 		}
 
 		// Vacuous amend MUST be rejected
-		vacuousTest := `/* @tartarus-file version=0.2.0 schema=1 env=freestanding mem=no_alloc */
+		vacuousTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "fdemo.h"
 
 int main(void)
@@ -964,8 +964,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("expected full 22-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("expected full 24-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1085,8 +1085,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("wraptest full 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("wraptest full 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1108,8 +1108,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 22 {
-			t.Fatalf("t_lock multi-dep 22-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+			t.Fatalf("t_lock multi-dep 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false

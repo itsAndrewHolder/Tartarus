@@ -17,6 +17,11 @@
       "checkpoint": "2.1-2.18",
       "bytes": 718054,
       "reason": "Measured 2026-12-04 on tartarus:dev rebuilt at 9b24759 (M2 close): total 3520353138 minus the previous allowance 3519635084. Go runner growth (MISRA tables, audit, review, directives), the embedded docs/misra JSON, and four Open Watcom lib286 math libraries for DOS float (existing component). No new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "3.1-3.12",
+      "bytes": 288997,
+      "reason": "Measured 2026-12-06 on tartarus:dev rebuilt at the M3 close (d4e6d4b plus the doctor fix): total 3520642135 minus the previous allowance 3520353138. Go runner growth (manifest v2 and compliance tiers, lanes and provenance, fault classes, negative probes, Stamp v2, tier contagion, compliance report, upgrade) and the isolated runtime assembly; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0
