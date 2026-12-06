@@ -255,9 +255,28 @@ func cbmcStdArgs(m *contract.Manifest) []string {
 		return []string{"--gcc", "--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
 	case "-std=gnu11", "-std=gnu17":
 		return []string{"--gcc", "--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=c++17", "-std=c++20", "-std=c++23":
+		return []string{"--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
+	case "-std=gnu++17", "-std=gnu++20", "-std=gnu++23":
+		return []string{"--gcc", "--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
 	default:
 		return []string{"--c89"}
 	}
+}
+
+// cbmcStdLabel returns the language flags from cbmcStdArgs joined by spaces
+// (e.g. "--cpp11", "--gcc --c11", "--cpp11 --gcc", "--c89") for gate summaries.
+func cbmcStdLabel(stdArgs []string) string {
+	var parts []string
+	for _, a := range stdArgs {
+		if strings.HasPrefix(a, "--") {
+			parts = append(parts, a)
+		}
+	}
+	if len(parts) == 0 {
+		return "--c89"
+	}
+	return strings.Join(parts, " ")
 }
 
 // clangClStdArgs maps the slice's compliance standard to clang-cl /std: flags.

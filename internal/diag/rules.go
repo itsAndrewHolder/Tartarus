@@ -1462,7 +1462,7 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultProofFailure, Layer: "L5",
 		Summary:           "CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample.",
 		Rationale:         "Proves absence of UB, OOB, null deref, and invariant violations across all symbolic inputs.",
-		Hint:              "Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed.",
+		Hint:              "Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 xr0 work).",
 		Example:           "if (len > MAX_CAP) { return ERR_ARG; }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "interpreting a CBMC counterexample and tightening the property is a formal-design task",

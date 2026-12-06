@@ -172,7 +172,7 @@
       "role": "Layer 5 bounded proofs of slice properties.",
       "scope": "image",
       "disposition": "keep_oracle",
-      "reason": "independent formal oracle; bounded proofs are checked by CBMC, not by Tartarus itself",
+      "reason": "independent formal oracle; bounded proofs are checked by CBMC, not by Tartarus itself. Probe (2026-12-05, CBMC 6.6.0): --cpp11 is the C++ ceiling, --gcc is used for GNU tiers, std::vector triggers a frontend crash (reported as an honest skip), and GNU range designators are mis-sized into a false FAILURE; constructs CBMC cannot model are deferred to xr0 in docs/v0.5.0/vision.md",
       "llvm_based": false,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",
