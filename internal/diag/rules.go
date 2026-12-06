@@ -361,6 +361,16 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */",
 		FingerprintInputs: fpStd, FixKind: FixKindMachine,
 	},
+	"T-STAMP-UNJUSTIFIED": {
+		ID:         "T-STAMP-UNJUSTIFIED",
+		FaultClass: FaultContract, Layer: "L1",
+		Summary:           "A file is stamped non_portable, but nothing in it needs the stamped profile.",
+		Rationale:         "D2 lock 3: a non-portable stamp must be earned, so code that is really portable C89 cannot be parked in a lax tier. Minimum evidence (t_cscan): c89_lp64 an #include of tartarus_u64opt.h or a use of t_u64n; c99/c11/c17_strict class MODERN_C with no GNU, OS or C++ evidence (a GNU extension fails a strict dialect instead of justifying it); c23_strict nullptr or constexpr in the code, confirmed by the scanner's C23 bit, class MODERN_C and no GNU, OS or C++ evidence (typeof, bool/true/false, #embed and [[attributes]] are not detected yet and fail closed); gnu*_linux and gnu11_kernel GNU extensions, modern C or OS headers, no C++.",
+		Hint:              "Restamp the file compliance=portable and move it to a portable slice, or use the construct the profile exists for; the message names the scanner class found and the minimum evidence.",
+		Example:           "np.c is stamped non_portable profile=c99_strict, but class CORE: nothing here needs c99_strict.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether to restamp the file portable or to keep the tier is a contract decision",
+	},
 	"T-STAMP-TIER-MISMATCH": {
 		ID:         "T-STAMP-TIER-MISMATCH",
 		FaultClass: FaultContract, Layer: "L1",

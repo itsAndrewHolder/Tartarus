@@ -65,6 +65,18 @@ exempt from the 100-column limit. v1 slices keep the `schema=1` form.
 `tartarus fix --apply` writes a missing stamp from the manifest (the reason is
 `compliance_reason`).
 
+A non-portable stamp must be earned (CP 3.9): `L1-stamp-justified` runs
+`t_cscan` once on each non-portable file and fails `T-STAMP-UNJUSTIFIED` when
+the file has none of its profile's minimum evidence. `c89_lp64` needs an
+`#include` of `tartarus_u64opt.h` or a use of `t_u64n` in code;
+`c99_strict`, `c11_strict` and `c17_strict` need scanner class `MODERN_C` with
+no GNU, OS or C++ evidence (a GNU extension fails a strict dialect instead of
+justifying it); `c23_strict` needs `nullptr` or `constexpr` in code,
+confirmed by the scanner (other C23 constructs are not detected yet and fail
+closed); `gnu*_linux` and `gnu11_kernel` need GNU extensions, modern C or OS
+headers, and no C++. Portable files are never scanned; with no non-portable
+stamp the gate is skipped with the reason.
+
 ### Negative probes
 
 A negative probe proves a gate really catches a bug class for this slice. Each

@@ -1901,9 +1901,15 @@ func TestFixWritesV2StampE2E(t *testing.T) {
 				t.Fatal(err)
 			}
 			lockDir(t, workDir)
-			out, err := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
-			if err != nil {
-				t.Fatalf("fix --apply failed: %v\n%s", err, out)
+			// fix exits non-zero while other findings remain (the c17_strict
+			// fixture is plain C89, so CP 3.9 also reports its stamps as
+			// unjustified); what matters here is that the stamp was applied.
+			out, _ := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+			var fr struct {
+				Applied bool `json:"applied"`
+			}
+			if err := json.Unmarshal(out, &fr); err != nil || !fr.Applied {
+				t.Fatalf("fix --apply did not apply: %v\n%s", err, out)
 			}
 			b, err = os.ReadFile(src)
 			if err != nil {
@@ -1931,6 +1937,53 @@ func TestFixWritesV2StampE2E(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestStampLazyE2E (CP 3.9): a c99_strict slice whose files carry
+// non-portable stamps but contain only C89 fails T-STAMP-UNJUSTIFIED on
+// L1-stamp-justified, naming the scanner class found.
+func TestStampLazyE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := lockFixture(t, root, "85_lazy_stamp")
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-stamp-justified", "T-STAMP-UNJUSTIFIED")
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-STAMP-UNJUSTIFIED" && !strings.Contains(d.Message, "class CORE: nothing here needs c99_strict") {
+			t.Fatalf("message must name the class found: %q", d.Message)
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("the stamps agree with the manifest; only the evidence is missing: %+v", d)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
+// TestStampPortableSkipsGate (CP 3.9): a slice with only portable stamps
+// never scans a file; L1-stamp-justified is skipped with the reason.
+func TestStampPortableSkipsGate(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("portable slice must pass verify:\n%s", raw)
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name == "L1-stamp-justified" {
+			found = true
+			if g.Status != diag.StatusSkipped || !strings.Contains(g.Summary, "no non-portable stamps") {
+				t.Fatalf("want L1-stamp-justified skipped with a reason, got %+v", g)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("L1-stamp-justified missing from the report:\n%s", raw)
 	}
 }
 

@@ -262,6 +262,7 @@ var gateLanes = map[string][]string{
 	"L1-cppcheck-misra":   {LaneAnalysis},
 	"L1-gcc":              {LaneX8664GCC},
 	"L1-no-suppress":      {LaneAnalysis},
+	"L1-stamp-justified":  {LaneAnalysis},
 	"L1-quarantine-shell": {LaneAnalysis},
 	"L1-ratchet":          {LaneAnalysis},
 	"L1-ratchet-init":     {LaneAnalysis},

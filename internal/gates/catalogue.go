@@ -46,6 +46,7 @@ var gateCatalogue = []string{
 	"L1-quarantine-shell",
 	"L1-ratchet",
 	"L1-ratchet-init",
+	"L1-stamp-justified",
 	"L1-tartarus-lint",
 
 	// Layer 2: 16/32-bit DOS lane.

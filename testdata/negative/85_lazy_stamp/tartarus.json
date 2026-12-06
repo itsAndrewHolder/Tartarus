@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "t_np",
+  "compliance": "c99_strict",
+  "compliance_reason": "Lazy stamp fixture: declares C99 but uses only C89 (CP 3.9)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 85_lazy_stamp: non-portable stamps on plain C89 files (CP 3.9)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "np.h",
+  "sources": [
+    "np.c"
+  ],
+  "tests": [
+    "test_np.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

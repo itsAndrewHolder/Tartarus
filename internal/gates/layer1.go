@@ -42,6 +42,10 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 		func() gateOutput { return runL1C23Forward(ctx, sliceDir, incArgs, allC) },
 		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
+		func() gateOutput {
+			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
+			return runL1StampJustified(ctx, sliceDir, m, stamped)
+		},
 	}
 
 	outputs := make([]gateOutput, len(runners))
