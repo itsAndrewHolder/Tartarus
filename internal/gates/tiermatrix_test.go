@@ -21,8 +21,8 @@ import (
 // a reason in our own words, and portable (Tier 0) never skips.
 func TestTierMatrix(t *testing.T) {
 	comps := contract.ComplianceNames
-	if len(comps) != 10 {
-		t.Fatalf("expected the ten compliance names, got %d: %v", len(comps), comps)
+	if len(comps) != 16 {
+		t.Fatalf("expected the sixteen compliance names, got %d: %v", len(comps), comps)
 	}
 	names := AllGateNames()
 	if len(names) == 0 {

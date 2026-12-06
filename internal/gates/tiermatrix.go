@@ -24,7 +24,7 @@ type Cell struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// TierRow is one gate with its ten compliance cells.
+// TierRow is one gate with its sixteen compliance cells.
 type TierRow struct {
 	Name  string          `json:"name"`
 	Cells map[string]Cell `json:"cells"`
@@ -58,6 +58,12 @@ var complianceDialect = map[string]string{
 	"gnu11_linux":       "gnu11",
 	"gnu17_linux":       "gnu17",
 	"gnu11_kernel":      "gnu11",
+	"cxx17_strict":      "c++17",
+	"cxx20_strict":      "c++20",
+	"cxx23_strict":      "c++23",
+	"gnu++17_linux":     "gnu++17",
+	"gnu++20_linux":     "gnu++20",
+	"gnu++23_linux":     "gnu++23",
 }
 
 // Lane gates build with a toolchain that only accepts C89: the Open Watcom DOS
@@ -218,6 +224,12 @@ var columnAbbrev = map[string]string{
 	"gnu11_linux":       "G11",
 	"gnu17_linux":       "G17",
 	"gnu11_kernel":      "GK",
+	"cxx17_strict":      "X17",
+	"cxx20_strict":      "X20",
+	"cxx23_strict":      "X23",
+	"gnu++17_linux":     "GX17",
+	"gnu++20_linux":     "GX20",
+	"gnu++23_linux":     "GX23",
 }
 
 func columnLabel(compliance string) string {

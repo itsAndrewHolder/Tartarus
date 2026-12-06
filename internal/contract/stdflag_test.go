@@ -18,8 +18,14 @@ func TestStdFlagTotal(t *testing.T) {
 		ComplianceC23Strict:   {"-std=c23", true},
 		ComplianceGNU99Linux:  {"-std=gnu99", false},
 		ComplianceGNU11Linux:  {"-std=gnu11", false},
-		ComplianceGNU17Linux:  {"-std=gnu17", false},
-		ComplianceGNU11Kernel: {"-std=gnu11", false},
+		ComplianceGNU17Linux:   {"-std=gnu17", false},
+		ComplianceGNU11Kernel:  {"-std=gnu11", false},
+		ComplianceCxx17Strict:  {"-std=c++17", true},
+		ComplianceCxx20Strict:  {"-std=c++20", true},
+		ComplianceCxx23Strict:  {"-std=c++23", true},
+		ComplianceGnuxx17Linux: {"-std=gnu++17", false},
+		ComplianceGnuxx20Linux: {"-std=gnu++20", false},
+		ComplianceGnuxx23Linux: {"-std=gnu++23", false},
 	}
 
 	for _, name := range ComplianceNames {

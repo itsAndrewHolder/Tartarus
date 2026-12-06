@@ -34,22 +34,28 @@ const (
 	ManifestSchemaV2 = 2
 )
 
-// The ten compliance names (M3 D5). Tier 0 is portable; omitting the field
-// means portable.
+// The sixteen compliance names (M3 D5, U4/U10). Tier 0 is portable; omitting
+// the field means portable.
 const (
-	CompliancePortable    = "portable"
-	ComplianceC89LP64     = "c89_lp64"
-	ComplianceC99Strict   = "c99_strict"
-	ComplianceC11Strict   = "c11_strict"
-	ComplianceC17Strict   = "c17_strict"
-	ComplianceC23Strict   = "c23_strict"
-	ComplianceGNU99Linux  = "gnu99_linux"
-	ComplianceGNU11Linux  = "gnu11_linux"
-	ComplianceGNU17Linux  = "gnu17_linux"
-	ComplianceGNU11Kernel = "gnu11_kernel"
+	CompliancePortable     = "portable"
+	ComplianceC89LP64      = "c89_lp64"
+	ComplianceC99Strict    = "c99_strict"
+	ComplianceC11Strict    = "c11_strict"
+	ComplianceC17Strict    = "c17_strict"
+	ComplianceC23Strict    = "c23_strict"
+	ComplianceGNU99Linux   = "gnu99_linux"
+	ComplianceGNU11Linux   = "gnu11_linux"
+	ComplianceGNU17Linux   = "gnu17_linux"
+	ComplianceGNU11Kernel  = "gnu11_kernel"
+	ComplianceCxx17Strict  = "cxx17_strict"
+	ComplianceCxx20Strict  = "cxx20_strict"
+	ComplianceCxx23Strict  = "cxx23_strict"
+	ComplianceGnuxx17Linux = "gnu++17_linux"
+	ComplianceGnuxx20Linux = "gnu++20_linux"
+	ComplianceGnuxx23Linux = "gnu++23_linux"
 )
 
-// ComplianceNames is the closed set of compliance tiers, in tier order.
+// ComplianceNames is the closed set of sixteen compliance tiers, in tier order.
 var ComplianceNames = []string{
 	CompliancePortable,
 	ComplianceC89LP64,
@@ -61,11 +67,28 @@ var ComplianceNames = []string{
 	ComplianceGNU11Linux,
 	ComplianceGNU17Linux,
 	ComplianceGNU11Kernel,
+	ComplianceCxx17Strict,
+	ComplianceCxx20Strict,
+	ComplianceCxx23Strict,
+	ComplianceGnuxx17Linux,
+	ComplianceGnuxx20Linux,
+	ComplianceGnuxx23Linux,
+}
+
+// IsCxxTier reports whether compliance is one of the six C++ / GNU C++ tiers.
+func IsCxxTier(compliance string) bool {
+	switch compliance {
+	case ComplianceCxx17Strict, ComplianceCxx20Strict, ComplianceCxx23Strict,
+		ComplianceGnuxx17Linux, ComplianceGnuxx20Linux, ComplianceGnuxx23Linux:
+		return true
+	default:
+		return false
+	}
 }
 
 // StdFlagForCompliance maps a compliance tier to its GCC/Clang -std= flag and
-// whether -pedantic-errors applies (true for strict ISO C tiers, false for GNU
-// tiers). Total over ComplianceNames; empty or unknown defaults to C89 strict.
+// whether -pedantic-errors applies (true for strict ISO C/C++ tiers, false for
+// GNU tiers). Total over ComplianceNames; empty or unknown defaults to C89 strict.
 func StdFlagForCompliance(compliance string) (string, bool) {
 	switch compliance {
 	case "", CompliancePortable, ComplianceC89LP64:
@@ -84,9 +107,28 @@ func StdFlagForCompliance(compliance string) (string, bool) {
 		return "-std=gnu11", false
 	case ComplianceGNU17Linux:
 		return "-std=gnu17", false
+	case ComplianceCxx17Strict:
+		return "-std=c++17", true
+	case ComplianceCxx20Strict:
+		return "-std=c++20", true
+	case ComplianceCxx23Strict:
+		return "-std=c++23", true
+	case ComplianceGnuxx17Linux:
+		return "-std=gnu++17", false
+	case ComplianceGnuxx20Linux:
+		return "-std=gnu++20", false
+	case ComplianceGnuxx23Linux:
+		return "-std=gnu++23", false
 	default:
 		return "-std=c89", true
 	}
+}
+
+// EffectiveSourceDialect returns the language dialect name corresponding to
+// m's compliance tier (never reusing quarantine-only EffectiveForeignDialect).
+func (m *Manifest) EffectiveSourceDialect() string {
+	flag, _ := StdFlag(m)
+	return strings.TrimPrefix(flag, "-std=")
 }
 
 // StdFlag returns the -std= flag and pedantic-errors bit for m's effective
@@ -463,13 +505,18 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	if err := validateRelPath(sliceDir, m.Header); err != nil {
 		return fmt.Errorf("header: %w", err)
 	}
-	if !strings.HasSuffix(m.Header, ".h") {
+	isCxx := IsCxxTier(m.EffectiveCompliance())
+	if isCxx {
+		if !strings.HasSuffix(m.Header, ".hpp") && !strings.HasSuffix(m.Header, ".hh") && !strings.HasSuffix(m.Header, ".h") {
+			return fmt.Errorf("header %q must have .hpp, .hh, or .h extension for C++ tier %s", m.Header, m.EffectiveCompliance())
+		}
+	} else if !strings.HasSuffix(m.Header, ".h") {
 		return fmt.Errorf("header %q must have .h extension", m.Header)
 	}
 	if len(m.Sources) == 0 {
 		return fmt.Errorf("manifest requires at least one source file")
 	}
-	allowCppSources := m.Triage == "foreign_quarantine"
+	allowCppSources := m.Triage == "foreign_quarantine" || isCxx
 	for _, s := range m.Sources {
 		if err := validateRelPath(sliceDir, s); err != nil {
 			return fmt.Errorf("source: %w", err)
@@ -485,7 +532,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			}
 			continue
 		}
-		if !isValidSourceExt(s, allowCppSources) {
+		if isCxx {
+			if !strings.HasSuffix(s, ".cpp") && !strings.HasSuffix(s, ".cc") && !strings.HasSuffix(s, ".cxx") {
+				return fmt.Errorf("source %q must have .cpp, .cc, or .cxx extension for C++ tier %s (no .c sources)", s, m.EffectiveCompliance())
+			}
+		} else if !isValidSourceExt(s, allowCppSources) {
 			if allowCppSources {
 				return fmt.Errorf("source %q must have .c, .cc, or .cpp extension", s)
 			}
@@ -499,7 +550,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		if err := validateRelPath(sliceDir, t); err != nil {
 			return fmt.Errorf("test: %w", err)
 		}
-		if !strings.HasSuffix(t, ".c") {
+		if isCxx {
+			if !strings.HasSuffix(t, ".cpp") && !strings.HasSuffix(t, ".cc") && !strings.HasSuffix(t, ".cxx") {
+				return fmt.Errorf("test %q must have .cpp, .cc, or .cxx extension for C++ tier %s", t, m.EffectiveCompliance())
+			}
+		} else if !strings.HasSuffix(t, ".c") {
 			return fmt.Errorf("test %q must have .c extension", t)
 		}
 	}
@@ -507,7 +562,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		if err := validateRelPath(sliceDir, fh); err != nil {
 			return fmt.Errorf("formal_harness: %w", err)
 		}
-		if !strings.HasSuffix(fh, ".c") {
+		if isCxx {
+			if !strings.HasSuffix(fh, ".cpp") && !strings.HasSuffix(fh, ".cc") && !strings.HasSuffix(fh, ".cxx") {
+				return fmt.Errorf("formal_harness %q must have .cpp, .cc, or .cxx extension for C++ tier %s", fh, m.EffectiveCompliance())
+			}
+		} else if !strings.HasSuffix(fh, ".c") {
 			return fmt.Errorf("formal_harness %q must have .c extension", fh)
 		}
 	}
@@ -542,7 +601,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	return nil
 }
 
-// ValidCompliance reports whether name is one of the ten compliance tiers.
+// ValidCompliance reports whether name is one of the sixteen compliance tiers.
 func ValidCompliance(name string) bool {
 	return containsString(ComplianceNames, name)
 }
