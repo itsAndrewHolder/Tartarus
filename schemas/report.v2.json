@@ -65,6 +65,10 @@
     },
     "compliance_report": {"$ref": "#/$defs/complianceReport"},
     "claim": {"type": "string"},
+    "claim_reason": {
+      "type": "string",
+      "description": "CP 4.6d: human-readable reason when top-level claim is none."
+    },
     "coverage": {"$ref": "#/$defs/floorCoverage"},
     "gnu_inventory": {
       "type": "array",

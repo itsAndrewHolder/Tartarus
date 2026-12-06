@@ -23,7 +23,7 @@ type GuideDoc struct {
 func BuildGuide(version string) GuideDoc {
 	return GuideDoc{
 		Version: version,
-		Summary: "Tartarus Verification Playbook (Tier 0 C89 portable through Tier 3 GNU; zero tribal knowledge)",
+		Summary: "Tartarus Verification Playbook (Tier 0 C89 portable through Tier 5 GNU C++; zero tribal knowledge)",
 		Sections: []GuideSection{
 			{
 				Title: "1. Core Workflow",
@@ -42,7 +42,7 @@ func BuildGuide(version string) GuideDoc {
 				Lines: []string{
 					"- Line 1 of every .h/.c: /* @tartarus-file version=" + tver.Number + " schema=1 env=... mem=... */ in a schema_version 1 slice; in a schema_version 2 slice: schema=2 env=... mem=... compliance=portable */ (non-portable tiers: compliance=non_portable profile=<tier> reason=<why> */). 'tartarus fix --apply' writes a missing one.",
 					"- Keep lines <= 100 columns; freestanding local stack frames <= 2048 bytes.",
-					"- Language standard: Tier 0/1 uses strict C89 (/* */ comments, top-of-block decls, (void) empty params, no VLAs); Tier 2 uses C99/C11/C17/C23; Tier 3 allows GNU extensions.",
+					"- Language standard: Tier 0/1 uses strict C89 (/* */ comments, top-of-block decls, (void) empty params, no VLAs); Tier 2 uses C99/C11/C17/C23; Tier 3 allows GNU C extensions; Tier 4/5 (cxx17/20/23_strict, gnu++17/20/23_linux) give C++ slices full Tartarus QC with claim: none (MISRA C:2025 does not cover C++).",
 					"- Portable widths: t_u8..t_u32, t_i8..t_i32, t_bool (T_TRUE/T_FALSE) from tartarus.h.",
 					"- Only 2 function-like macros allowed: T_ASSERT(cond) and T_STATIC_ASSERT(cond, tag).",
 					"- Document every exported .h function & typedef struct/enum directly above it.",
@@ -67,7 +67,8 @@ func BuildGuide(version string) GuideDoc {
 				Lines: []string{
 					"- Deps: add \"deps\": [\"../dep\"] in tartarus.json (lock deps first).",
 					"- Export: tartarus export <dir> --out <dist> [--modular] (zero-collision 2-file C89).",
-					"- Brownfield: tartarus triage <dir> -> legacy_oracle -> tartarus ratchet init <dir>.",
+					"- Brownfield & C++: tartarus triage <dir> proposes cxx17_strict (or cxx20_strict/cxx23_strict) for C++ input — C++ slices get full Tartarus QC, and Tier 0 portable C89 is the gold path offered, never forced (moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement).",
+					"- Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated .hpp (measured 2026-12-05) — see tartarus migrate --extract.",
 				},
 			},
 			{

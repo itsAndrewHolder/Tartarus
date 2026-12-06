@@ -22,7 +22,7 @@ Coding agents naturally take shortcuts when verification is weak: weakening asse
 
 - **Anti-gaming contract locks:** SHA-256 lockfiles freeze `tartarus.json`, polyglot headers, characterization tests, formal harnesses, and pinned `"deps"` digests before implementation starts, backed by retry/amendment circuit-breakers.
 - **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks, while audited modular primitives (`t_wrap_*_u32`, `t_rotl_u32`, `t_rotr_u32` via `core/t_rtmath/`) support intentional wraparound without disabling UBSan checks.
-- **Brownfield incremental adoption:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), mechanically verified `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite without breaking working behavior.
+- **Brownfield incremental adoption & C++ slices:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), C++ tiers (`cxx17_strict`/`cxx20_strict`/`cxx23_strict`, `gnu++17/20/23_linux` — full Tartarus QC with `claim: none (MISRA C:2025 does not cover C++)`), explicit opt-in `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite. Tier 0 portable C89 is the gold path offered, never forced: collapse the pieces, not the codebase — keep your C++ where it is, and move hot or critical kernels into Tier 0 C89 slices that link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05; see `tartarus migrate --extract`).
 - **7 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), and [`core/t_pcheck/`](core/t_pcheck)) verify across all 20 Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
 - **Host Safety, Built-In Teacher & Standalone Export:** Every sandbox enforces `--init`, `--cpus=2`, `--memory=2g`, `--pids-limit=256`, a `180s` watchdog, and `tartarus cleanup`; `tartarus guide`, `tartarus explain`, and inline diagnostic `hint`s teach C89 rules directly; and `tartarus export` emits self-contained SQLite-style 2-file amalgamations (or `--modular`) with zero symbol collisions.
 
@@ -94,7 +94,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 ### 3. Brownfield Triage, Oracle & Shrink-Only Ratchet
 
 ```bash
-# Scan an existing C / GNU / C++ directory into Tier 0/1A/1B/1C/2 with a C99-C23 rewrite checklist
+# Scan an existing C / GNU / C++ directory (proposes cxx17_strict for C++, or Tier 0/1A/1B/1C/2 for C)
 ./bin/tartarus triage ./my_legacy_repo
 
 # Lock a brownfield slice (runs legacy_oracle if configured and freezes T_DIFF traces)

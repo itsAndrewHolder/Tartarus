@@ -85,7 +85,9 @@ func Compute(dir string, m *contract.Manifest, opt Options) *diag.ComplianceRepo
 		if f == "." || seen[f] || contract.IsAsmSource(f) {
 			continue
 		}
-		if ext := strings.ToLower(filepath.Ext(f)); ext != ".c" && ext != ".h" {
+		switch strings.ToLower(filepath.Ext(f)) {
+		case ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx":
+		default:
 			continue
 		}
 		seen[f] = true

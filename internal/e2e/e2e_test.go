@@ -150,7 +150,7 @@ func TestDoctorE2E(t *testing.T) {
 func TestPositiveExamplesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
-	for _, name := range []string{"ringbuf", "concurrent_counter"} {
+	for _, name := range []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "examples", name), workDir)
@@ -182,6 +182,11 @@ t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
 t_bool ringbuf_is_full(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+`
+			} else if name == "cxx_ringbuf" {
+				stub += `namespace cxx_ringbuf {
+t_u32 drain_sum_u32(RingBuf<t_u32, 8U> &rb) noexcept { (void)rb; return 0U; }
+}
 `
 			} else {
 				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }

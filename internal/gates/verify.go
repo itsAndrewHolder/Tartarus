@@ -161,6 +161,7 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
+		rep.ClaimReason = claimReason(m.EffectiveCompliance())
 	}
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
@@ -201,6 +202,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
+		rep.ClaimReason = claimReason(m.EffectiveCompliance())
 	}
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
@@ -300,6 +302,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	if rep.Coverage != nil && rep.Coverage.Claim == "none" {
 		rep.Claim = "none"
+		rep.ClaimReason = claimReason(m.EffectiveCompliance())
 	}
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
@@ -308,4 +311,15 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	}
 	rep.SortAndDedupe()
 	return rep
+}
+
+func claimReason(tier string) string {
+	switch {
+	case contract.IsCxxTier(tier):
+		return "MISRA C:2025 does not cover C++"
+	case tier == contract.ComplianceC23Strict:
+		return "C23 is outside MISRA C:2025 scope"
+	default:
+		return ""
+	}
 }

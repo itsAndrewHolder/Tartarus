@@ -122,6 +122,8 @@ func (r *TriageReport) FormatHuman() string {
 			fmt.Fprintf(&b, "       - %s\n", item)
 		}
 	}
+	b.WriteString("Note: C++ slices get full Tartarus QC (cxx17_strict, cxx20_strict, cxx23_strict). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement.\n")
+	b.WriteString("Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated .hpp (measured 2026-12-05) — see tartarus migrate --extract.\n")
 	return b.String()
 }
 
@@ -205,7 +207,7 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 		items = append(items, "Remove <signal.h> or isolate OS signal setup in foreign_quarantine.")
 	}
 	if flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 {
-		items = append(items, "Isolate C++ STL/classes behind extern \"C\" polyglot boundary (foreign_quarantine).")
+		items = append(items, "Propose cxx17_strict slice: C++ slices get full Tartarus QC; C++20/C++23 are available as cxx20_strict/cxx23_strict (foreign_quarantine stays available as a deliberate, named exception, not the default).")
 	}
 
 	var boundary string
@@ -214,8 +216,10 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 		boundary = "OS locale/iconv tables and host charset conversion outside verified C89 core"
 	case flags&featPOSIXHdr != 0 || flags&featWin32Hdr != 0 || flags&featSignalHdr != 0 || flags&featPthreadHdr != 0:
 		boundary = "Host OS system calls, handles, and errno translations at process boundary"
-	case flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 || tier == 4:
-		boundary = "C++/foreign runtime objects across extern \"C\" thin-shell adapter"
+	case flags&(featCppHdr|featCppKW|featCppScopeOp) != 0:
+		boundary = "C++ slice verified as cxx17_strict (moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement; foreign_quarantine is opt-in)"
+	case tier == 4:
+		boundary = "Foreign runtime objects across extern \"C\" thin-shell adapter"
 	case tier == 0:
 		boundary = "Caller-supplied validated input buffers"
 	default:

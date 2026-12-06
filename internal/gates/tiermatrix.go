@@ -290,7 +290,7 @@ func (r TierMatrixReport) WriteText(w io.Writer) error {
 
 	fmt.Fprintf(&b, "%-*s", nameWidth, "gate")
 	for _, comp := range comps {
-		fmt.Fprintf(&b, "%-4s", columnLabel(comp))
+		fmt.Fprintf(&b, "%-5s", columnLabel(comp))
 	}
 	b.WriteString("\n")
 
@@ -301,7 +301,7 @@ func (r TierMatrixReport) WriteText(w io.Writer) error {
 			if mode == "" {
 				mode = ModeRequired
 			}
-			fmt.Fprintf(&b, "%-4s", modeAbbrev(mode))
+			fmt.Fprintf(&b, "%-5s", modeAbbrev(mode))
 		}
 		b.WriteString("\n")
 	}

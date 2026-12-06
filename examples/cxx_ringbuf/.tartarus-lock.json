@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "cxx_ringbuf",
+  "locked_at": "2026-12-06T17:43:42Z",
+  "manifest_hash": "4c92202148629df6290978bafd2290a97f65655a233ea106ebb37418a8839280",
+  "header_file": "ringbuf.hpp",
+  "header_hash": "eb43f7388b0a836e8861d675d544ff1cac3c2998b64ace85666ee4999b98b68e",
+  "test_hashes": {
+    "test_ringbuf.cpp": "1ea0afb9ad8299eeb89f0a1ad2cc82cef8c3bbb38acd02f29e66a7136388cac1"
+  },
+  "formal_hashes": {
+    "formal/ringbuf_harness.cpp": "3729ca8a01537267b5be3197332b3d6b88cab611e419fd67245a029c537fccf9"
+  },
+  "compliance": "cxx17_strict",
+  "lock_digest": "744c8f26d50d07747a20da87b9a9dfb55dbc282e21ff0748bd42f415cc65616a"
+}
