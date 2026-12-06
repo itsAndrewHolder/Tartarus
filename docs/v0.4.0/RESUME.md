@@ -23,12 +23,14 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 - **Undecided details:** if the card leaves a name, path or field to you, choose one, record it in the card's **Files** evidence and in `STATE.md` → *Notes for later*, and keep it consistent. If a choice would change a locked decision or the card's scope, stop and ask Andrew.
 - **Scope guard:** if a step turns out much larger than the card suggests (for example "fix every slice below 80%" finds more than 3 slices), finish what fits, record the remainder as a proposed new checkpoint in *Notes for later*, and stop with a report. Never silently grow a checkpoint.
 - Large reading (≥ 3 files or > 300 lines) can be delegated to a read-only subagent if your harness has one; you still verify its claims before acting.
+- Split a DeepSeek review of a large change into two jobs: a parser/slice job and a callers job. One whole-diff job timed out after 23 min (CP 4.0c).
 
 ## 3. Verify
 
 - Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep … || false` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
 - Run every command in the card's **Verify** block. All must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
 - If a check fails twice for the same reason, stop and report the failure with its output. Do not weaken a test, a gate or a rule to make it pass.
+- Keep a `--json` output file valid: timing wrappers inside a Verify script print their timings to stderr, never to a stdout that is redirected into the JSON file.
 
 ## 4. Record and stop
 
@@ -49,9 +51,11 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 | **No secrets** | Never write API keys, tokens, private keys, `.env` files or hostnames into the repo or into a subagent task. |
 | **Zero deviations** | Tier 0 is MISRA C:2025 compliant with **zero deviations and no permits**. Capability comes from compliant mechanisms (see `plan.md` §3, Axiom 11), never from suppressing a finding. |
 | **Tier 0 is the source of truth** | Every new C core is born Tier 0 (D20): all gates, CBMC, bench and fuzz harness. |
-| **Tier 0 is clean-room only** | (Andrew, 2026-12-06) Every Tier 0 line in Tartarus or a Tartarus Tier 0 repo is clean-room, whatever the upstream licence; foreign code is never ported or ratcheted into Tier 0 (the ratchet is for users' and Tartarus's own code). A redo of an existing fork is specified from the original upstream, never from our derived code, and the implementer sees neither. A clean-room slice must beat upstream on capability and performance (1.0x or better). Never claim clean-room without evidence (session log; from Rev 8.2 a locked `clean_room` entry and the similarity gate). See `skills/tartarus/SKILL.md` §6 and STATE.md "Notes for later". |
+| **Clean-room is for Tartarus and Andrew's Tier 0 repos** | (Andrew, 2026-12-06; scope restated 2026-12-06, CP 4.0c) Tier 0 code does not have to be clean-room in itself. The Tartarus project and Andrew's Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...) take only clean-room code, whatever the upstream licence, so the licence Andrew chooses covers every line; foreign code is never ported or ratcheted into them. A user's Tier 0 slice may be ported or ratcheted, and the clean-room tooling is offered to users, never required. A redo of an existing fork is specified from the original upstream, never from our derived code, and the implementer sees neither. A clean-room slice must beat upstream on capability and performance (1.0x or better). Never claim clean-room without evidence (session log; from Rev 8.2 a locked `clean_room` entry and the similarity gate). See `skills/tartarus/SKILL.md` §6 and STATE.md "Notes for later". |
 | **Rebuild before verify** | After changing `cmd/tartarus-runner`, `internal/contract` or anything else the image embeds, run `make image` before trusting a verify: a stale `tartarus:dev` passed CP 4.0b's slice while the runner bug was still there. |
 | **Loud verify steps** | Each Verify step prints `<step> FAILED` before exiting; `set -e` alone stopped a CP 4.0b verify script silently at the failing step. |
+| **E2E needs its flag** | Plain `go test ./...` skips the E2E suite (it needs `TARTARUS_E2E`); a card that changes C fixtures in `internal/e2e` must also run `make test-e2e`. |
+| **Loud recipe steps** | Makefile recipe steps chained with `;` need `|| exit 1`; a recipe fails silently otherwise (`make dogfood` hid a broken copy that way). |
 
 ## Where things are
 

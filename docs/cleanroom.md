@@ -1,8 +1,12 @@
 # Clean-Room Enforcement (Rev 8.2 / CP 4.0a)
 
-Every line of Tier 0 code in Tartarus or a Tartarus Tier 0 repo must be a
-clean-room implementation, whatever the upstream licence. Clean-room is
-enforced mechanically — never by honour system — through five controls:
+Clean-room is Andrew's standard for his own repos, for licence hygiene: the
+Tartarus project and his Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...)
+take only clean-room code, whatever the upstream licence, so the licence he
+chooses covers every line. Tier 0 code does not have to be clean-room in
+itself: a user's Tier 0 slice may be ported or ratcheted, and the five controls
+below are offered to users, never required. For the project's own slices they
+are enforced mechanically — never by honour system:
 
 ## 1. Visibility boundary (Q1)
 
@@ -98,3 +102,11 @@ a valid schema v1 JSON evidence log at `clean_room.evidence_log`:
 ```
 
 Run `tartarus audit <dir> --clean-room [--upstream <path>] [--json]` to verify.
+
+## 6. Copies of a clean-room slice (CP 4.0c)
+
+A copy of a clean-room slice needs a git repo holding `docs/specs` and `docs/cleanroom`:
+the e2e helper `cleanRoomCoreDir` and the dogfood copies under `core/red_*` build one.
+The manifest's `../../docs/...` paths resolve from the repo root, so without that layout
+they escape the repository boundary and the copy fails. Copy the directory tree, not the
+slice folder alone.

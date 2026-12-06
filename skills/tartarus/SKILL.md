@@ -100,6 +100,7 @@ Require `"status": "pass"` before trusting verification runs.
   - Avoid 3-level nested loops or 32×32 symbolic multiply equivalence miters in a single CBMC query.
   - Keep data concrete and control symbolic. Symbolic message bytes pushed through a hash or cipher round function exhaust memory (over 2 GB, killed); prove bounds and overflow with concrete data and symbolic split points, capacities and indexes, and leave digest values to unit vectors.
   - `cbmc_unwind` bounds every loop CBMC reaches, including loops inside called functions: a `t_secure_zero` over a 112-byte struct fails at unwind 65, so wipe member by member (each at most 64 bytes).
+- CBMC keeps a constant array over 64 elements field-sensitive only when it is `static const`; a plain `const` table at file scope is one monolithic object.
   - On `VERIFICATION FAILED` the report may not name the property; rerun `--only L5-cbmc`, then one bounded probe (rule below) and grep for `FAILURE`.
   - For composed multi-dep slices (`"deps"`), write **compositional** formal harnesses proving the parent's own invariants and boundary checks without re-unrolling already-verified heavy deps (e.g., `t_sha256` or `t_json_parse`) 66× inside one query.
   - **Strict Container Orphan & Hardware Safety Rule:** NEVER run bare ad-hoc `docker run ... cbmc` probes. Always prefer `tartarus check`. If an ad-hoc `docker run` probe is ever strictly necessary, it MUST include `--rm --init --cpus=2 --memory=2g --memory-swap=2g --label tartarus.ephemeral=true --name tartarus-probe-$$`, wrap the inner command with `timeout 30s ...`, and remove the container in a shell `trap 'docker rm -f tartarus-probe-$$ >/dev/null 2>&1 || true' EXIT` so cancelled commands can NEVER orphan containers burning host CPU/RAM.
@@ -129,6 +130,7 @@ Require `"status": "pass"` before trusting verification runs.
 - **Single-use tables:** MISRA 8.9 wants a table used by one function declared inside it as `static const`.
 - **Bound asserts and cppcheck:** cppcheck assumes `t_assert_fail` returns, so `T_ASSERT(t < 64U)` before `k[t]` can raise a redundant-condition or out-of-bounds warning; assert a property such as `(t % 8U) == 0U` instead.
 - **Index arithmetic:** clang-tidy flags implicit widening in `&p[i * 4U]`; keep a running offset (`at += 4U`).
+- **Instruction-bound code (CP 4.0c, `t_json` at IPC ~5.5):** wins come from fewer instructions per byte. Keep a hot helper at one call site so it inlines; work on a local copy of parser state and write it back once; follow a stored link to the open container instead of searching; run the DFA beside the scan loop so the loop exit depends only on the byte class. Word-at-a-time string scanning was slower than a byte loop.
 
 ## 4. Fast Pre-Flight & Batched Verify
 
@@ -169,8 +171,9 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 6. Clean-Room Reimplementation Protocol
 
-**Rules (Andrew, 2026-12-06; mechanically enforced since CP 4.0a / Rev 8.2, see `docs/cleanroom.md`):**
-- **Tier 0 is clean-room only.** Every line of Tier 0 code in the Tartarus repo or any Tartarus Tier 0 repo is a clean-room implementation, whatever the upstream licence (MIT and public domain included). Foreign code is never ported or ratcheted into Tier 0; the ratchet is for users' own code and Tartarus's own code. Upstream programs stay oracles.
+**Rules (Andrew, 2026-12-06; mechanically enforced in Tartarus and Andrew's Tier 0 repos since CP 4.0a / Rev 8.2, see `docs/cleanroom.md`):**
+- **Chunked callers cut on UTF-8 boundaries.** A caller that feeds text in chunks (`tartarus-cscan`, `tartarus-core`, the lint bridge) must cut on sequence boundaries: the clean-room escaper refuses a split sequence, so a bad cut shows up as `\ufffd` or an error.
+- **Clean-room is for Tartarus and Andrew's Tier 0 repos.** Tier 0 code does not have to be clean-room in itself. The Tartarus repo and Andrew's Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...) take only clean-room code, whatever the upstream licence (MIT and public domain included), because the licence must cover every line. Foreign code is never ported or ratcheted into them; a user's Tier 0 slice may be ported or ratcheted, and the clean-room tooling is offered to users, never required. Upstream programs stay oracles.
 - **Visibility boundary (`~/Reference/`):** Upstream reference checkouts (`jsmn`, `xr0`, B-Con, etc.) live outside `~/Work` in `~/Reference/`, never mounted into the implementer's subagent jail. Verify with `scripts/check-cleanroom-visibility.sh` (also checked by `tartarus doctor` as `doc-cleanroom-visibility` and `tartarus audit --clean-room`).
 - **A redo of an existing fork** is specified from the original upstream project (e.g. jsmn for `t_json`, FIPS 180-4 for `t_sha256`), never from our derived code; the implementer sees neither. Existing tests survive only as behavioural vectors after spec-role review.
 - **Beat what you replace (`>= 1.00x`).** Acceptance needs capability tests (upstream's behavioural corpus re-expressed, plus cases upstream fails) and performance benchmarks with upstream as the reference, at `1.00x` or better.
