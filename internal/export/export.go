@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
@@ -42,6 +43,16 @@ type ExportError struct {
 
 func (e *ExportError) Error() string { return e.Err.Error() }
 func (e *ExportError) Unwrap() error { return e.Err }
+
+// depRuleError keeps the tier firewall's rule id when lock or dependency
+// resolution fails on a contagion edge (CP 3.10).
+func depRuleError(fallback string, err error) error {
+	var tc *contract.TierContagionError
+	if errors.As(err, &tc) {
+		return &ExportError{RuleID: "T-L0-TIER-CONTAGION", Err: err}
+	}
+	return &ExportError{RuleID: fallback, Err: err}
+}
 
 type parsedHeader struct {
 	GuardName     string
@@ -441,7 +452,7 @@ func Export(opts Options) (Result, error) {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-MANIFEST", Err: err}
 	}
 	if err := contract.VerifyLock(opts.SliceDir, m); err != nil {
-		return Result{}, &ExportError{RuleID: "T-EXPORT-LOCK", Err: err}
+		return Result{}, depRuleError("T-EXPORT-LOCK", err)
 	}
 	lf, err := contract.LoadLock(opts.SliceDir)
 	if err != nil {
@@ -449,7 +460,7 @@ func Export(opts Options) (Result, error) {
 	}
 	deps, err := contract.ResolveDeps(opts.SliceDir, m)
 	if err != nil {
-		return Result{}, &ExportError{RuleID: "T-EXPORT-DEPS", Err: err}
+		return Result{}, depRuleError("T-EXPORT-DEPS", err)
 	}
 	if err := contract.VerifyDepsLocked(deps); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-DEPS", Err: err}

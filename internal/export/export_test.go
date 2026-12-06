@@ -1,6 +1,9 @@
 package export
 
 import (
+	"errors"
+	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"os/exec"
@@ -171,5 +174,18 @@ func TestExportRejectsUnlockedSlice(t *testing.T) {
 	ee, ok := err.(*ExportError)
 	if !ok || ee.RuleID != "T-EXPORT-LOCK" {
 		t.Fatalf("expected T-EXPORT-LOCK, got %v", err)
+	}
+}
+
+// TestDepRuleErrorKeepsContagion (CP 3.10): a contagion edge found through
+// lock verification or dependency resolution keeps its own rule id.
+func TestDepRuleErrorKeepsContagion(t *testing.T) {
+	tc := &contract.TierContagionError{Edges: []contract.ContagionEdge{{From: "a", To: "b"}}}
+	var ee *ExportError
+	if err := depRuleError("T-EXPORT-LOCK", fmt.Errorf("compute lock: %w", tc)); !errors.As(err, &ee) || ee.RuleID != "T-L0-TIER-CONTAGION" {
+		t.Fatalf("got %v", err)
+	}
+	if err := depRuleError("T-EXPORT-DEPS", errors.New("x")); !errors.As(err, &ee) || ee.RuleID != "T-EXPORT-DEPS" {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "cg87_app",
+  "compliance": "c89_lp64",
+  "compliance_reason": "Contagion fixture slice declared c89_lp64 (CP 3.10)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 87_tier_contagion_lp64_on_gnu: c89_lp64 slice depending on a gnu11_linux slice (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cg87_app.h",
+  "sources": [
+    "cg87_app.c"
+  ],
+  "tests": [
+    "test_cg87_app.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "name": "cg89_app",
+  "compliance": "c23_strict",
+  "compliance_reason": "Contagion fixture slice declared c23_strict (CP 3.10)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 89_tier_contagion_c23_on_gnu: c23_strict slice depending on a gnu11_linux slice (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cg89_app.h",
+  "sources": [
+    "cg89_app.c"
+  ],
+  "tests": [
+    "test_cg89_app.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

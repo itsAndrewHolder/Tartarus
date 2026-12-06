@@ -135,6 +135,22 @@ func main() {
 				Manifest: dm,
 			})
 		}
+		// Tier firewall (CP 3.10) for a runner started directly: the mounts
+		// are the flattened transitive closure, and the root may be no less
+		// portable than any of them (with every edge monotone this is the
+		// same verdict as the host's per-edge check).
+		var tierDiags []diag.Diagnostic
+		for _, rd := range m.ResolvedDeps {
+			for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
+				tierDiags = append(tierDiags, diag.Diagnostic{
+					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
+					Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
+				})
+			}
+		}
+		if len(tierDiags) > 0 {
+			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
+		}
 
 		var rep diag.Report
 		switch sub {

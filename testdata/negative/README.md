@@ -42,6 +42,10 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `72_stamp_nonportable_in_portable` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` is stamped `compliance=non_portable` in a portable slice; CP 3.8) |
 | `73_stamp_portable_in_nonportable` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` is stamped `compliance=portable` in a `c17_strict` slice; CP 3.8) |
 | `79_stamp_empty_reason` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` has a non-portable stamp with an empty reason; CP 3.8) |
+| `86_tier_contagion_portable_on_c99` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (run by `TestContagionFixtures`: a portable slice depends on a `c99_strict` slice; CP 3.10) |
+| `87_tier_contagion_lp64_on_gnu` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (`c89_lp64` on `gnu11_linux`; CP 3.10) |
+| `88_tier_contagion_quarantine` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (a `tartarus_core` slice on a `foreign_quarantine` shell; CP 3.10) |
+| `89_tier_contagion_c23_on_gnu` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (`c23_strict` on `gnu11_linux`; C23 gets no exemption; CP 3.10) |
 | `85_lazy_stamp` | `verify` | `L1-stamp-justified` | `T-STAMP-UNJUSTIFIED` (run by `TestStampLazyE2E`: every file is stamped `non_portable profile=c99_strict` but contains only C89, scanner class CORE; CP 3.9) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |

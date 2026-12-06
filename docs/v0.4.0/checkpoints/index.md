@@ -104,7 +104,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 3.7 | Contract-lock `negative_probes` | 3.6 | D18 | 3.4 (split, part 2/2) | done |
 | 3.8 | Ship Provenance Stamp v2 | 3.1 | D2 | 3.5 (renumbered) | done |
 | 3.9 | Add `T-STAMP-UNJUSTIFIED` | 3.8 | D2 | 3.6 (renumbered) | done |
-| 3.10 | Add the `T-L0-TIER-CONTAGION` firewall | 3.1 | D2, Q10 | 3.7 (renumbered) | todo |
+| 3.10 | Add the `T-L0-TIER-CONTAGION` firewall | 3.1 | D2, Q10 | 3.7 (renumbered) | done |
 | 3.11 | Report non-portable code loudly | 3.2, 3.8 | D2 | 3.8 (renumbered) | todo |
 | 3.12 | Add `tartarus upgrade --to 0.4.0` | 3.1, 3.8 | D15 | 3.9 (renumbered) | todo |
 

@@ -120,6 +120,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "breaking a dependency cycle requires architectural restructuring chosen by the designer",
 	},
+	"T-L0-TIER-CONTAGION": {
+		ID:         "T-L0-TIER-CONTAGION",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A slice depends on a slice of a less portable tier, or a non-quarantine slice depends on quarantine code.",
+		Rationale:         "D2 lock 4: portability cannot leak in through a dependency. Ladder (lower is more portable): portable 0 < c89_lp64 1 < c99/c11/c17/c23_strict 2 < gnu99/gnu11/gnu17_linux, gnu11_kernel 3 < cxx17/20/23_strict 4 < gnu++17/20/23_linux 5; every edge must point to an equal or lower rung, so a C slice never depends on C++. Q10: only foreign_quarantine shells (and, from M4, adopted-mode slices) may depend on quarantine code. There is no override.",
+		Hint:              "Raise the dependent's compliance tier honestly (with a compliance_reason), or move the needed code behind a portable interface in a slice of the dependent's tier or lower.",
+		Example:           "slice \"app\" (portable) depends on slice \"fast\" (c99_strict): a dependency may not be less portable than its dependent (rank 2 > 0)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "raising a tier or restructuring the dependency graph is a design decision",
+	},
 	"T-L0-DEP-UNLOCKED": {
 		ID:         "T-L0-DEP-UNLOCKED",
 		FaultClass: FaultContract, Layer: "L0",

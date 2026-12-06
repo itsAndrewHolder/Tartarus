@@ -640,24 +640,43 @@ func cmdSetupMSVC(args []string) int {
 	return 0
 }
 
-func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, *diag.Diagnostic) {
+func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, []diag.Diagnostic) {
 	if len(m.Deps) == 0 {
 		return nil, nil, nil
 	}
 	deps, err := contract.ResolveDeps(dir, m)
+	var tc *contract.TierContagionError
+	if errors.As(err, &tc) {
+		ds := make([]diag.Diagnostic, 0, len(tc.Edges))
+		rootDir, _ := filepath.Abs(dir)
+		if real, rerr := filepath.EvalSymlinks(rootDir); rerr == nil {
+			rootDir = real
+		}
+		for _, e := range tc.Edges {
+			file := contract.ManifestFilename
+			if rel, rerr := filepath.Rel(rootDir, e.FromDir); rerr == nil && e.FromDir != "" {
+				file = filepath.ToSlash(filepath.Join(rel, contract.ManifestFilename))
+			}
+			ds = append(ds, diag.Diagnostic{
+				Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-TIER-CONTAGION", Severity: "error",
+				File: file, Message: e.Message(), Hint: e.Hint(),
+			})
+		}
+		return nil, nil, ds
+	}
 	if err != nil {
 		ruleID := "T-L0-DEPS"
 		if strings.Contains(err.Error(), "dependency cycle") {
 			ruleID = "T-L0-DEP-CYCLE"
 		}
-		return nil, nil, &diag.Diagnostic{
+		return nil, nil, []diag.Diagnostic{{
 			Gate:     "L0-deps",
 			Tool:     "tartarus",
 			RuleID:   ruleID,
 			Severity: "error",
 			Message:  err.Error(),
 			Hint:     "Fix dependency paths or cycles in tartarus.json 'deps'.",
-		}
+		}}
 	}
 	if err := contract.VerifyDepsLocked(deps); err != nil {
 		ruleID := "T-L0-DEP-DRIFT"
@@ -665,14 +684,14 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 		if errors.As(err, &dl) && dl.RuleID != "" {
 			ruleID = dl.RuleID
 		}
-		return nil, nil, &diag.Diagnostic{
+		return nil, nil, []diag.Diagnostic{{
 			Gate:     "L0-deps",
 			Tool:     "tartarus",
 			RuleID:   ruleID,
 			Severity: "error",
 			Message:  err.Error(),
 			Hint:     "Run 'tartarus check --phase contract' on each dependency slice before locking or verifying the parent slice.",
-		}
+		}}
 	}
 	mounts := make([]docker.DepMount, 0, len(deps))
 	flags := make([]string, 0, len(deps))
@@ -681,6 +700,14 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 		flags = append(flags, "--dep="+d.Name)
 	}
 	return mounts, flags, nil
+}
+
+// depsSummary is the L0-deps gate summary: the one message, or a count.
+func depsSummary(ds []diag.Diagnostic) string {
+	if len(ds) == 1 {
+		return ds[0].Message
+	}
+	return fmt.Sprintf("%d dependency edges break the tier firewall (%s)", len(ds), ds[0].RuleID)
 }
 
 func cmdCheck(args []string) int {
@@ -754,8 +781,8 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
-	if depDiag != nil {
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
 		return outputReport(diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         *phase,
@@ -765,9 +792,9 @@ func cmdCheck(args []string) int {
 			Amendments:    len(st.Amendments),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
 			}},
-			Diagnostics: []diag.Diagnostic{*depDiag},
+			Diagnostics: depDiags,
 		}, *asJSON)
 	}
 
@@ -1059,8 +1086,8 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiag := resolveHostDepMounts(dir, m)
-	if depDiag != nil {
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
 		return outputReport(diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseContract,
@@ -1070,9 +1097,9 @@ func cmdAmend(args []string) int {
 			Amendments:    len(st.Amendments),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-deps", Status: diag.StatusFail, Summary: depDiag.Message,
+				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
 			}},
-			Diagnostics: []diag.Diagnostic{*depDiag},
+			Diagnostics: depDiags,
 		}, *asJSON)
 	}
 

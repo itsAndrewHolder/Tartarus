@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "name": "cgok_dep",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture contagion_ok: dependencies on more portable slices are allowed (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "cgok_dep.h",
+  "sources": [
+    "cgok_dep.c"
+  ],
+  "tests": [
+    "test_cgok_dep.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

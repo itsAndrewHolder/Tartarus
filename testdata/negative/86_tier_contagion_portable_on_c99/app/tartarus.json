@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "cg86_app",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture 86_tier_contagion_portable_on_c99: portable slice depending on a c99_strict slice (CP 3.10)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../dep"
+  ],
+  "header": "cg86_app.h",
+  "sources": [
+    "cg86_app.c"
+  ],
+  "tests": [
+    "test_cg86_app.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

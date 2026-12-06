@@ -1987,6 +1987,84 @@ func TestStampPortableSkipsGate(t *testing.T) {
 	}
 }
 
+// TestContagionFixtures (CP 3.10): each fixture's app slice depends on a
+// slice it may not depend on; check fails T-L0-TIER-CONTAGION at L0-deps,
+// naming both slices, before any sandbox gate runs. The C-on-C++ case is
+// checked in memory: no manifest can declare a C++ tier before CP 4.6a.
+func TestContagionFixtures(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cases := map[string][2]string{
+		"86_tier_contagion_portable_on_c99": {"cg86_app", "cg86_dep"},
+		"87_tier_contagion_lp64_on_gnu":     {"cg87_app", "cg87_dep"},
+		"88_tier_contagion_quarantine":      {"cg88_app", "cg88_quarantine"},
+		"89_tier_contagion_c23_on_gnu":      {"cg89_app", "cg89_dep"},
+	}
+	for name, slices := range cases {
+		t.Run(name, func(t *testing.T) {
+			work := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "negative", name), work)
+			code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(work, "app"), "--phase", "verify", "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("expected failure:\n%s", raw)
+			}
+			assertHasDiag(t, rep, "L0-deps", "T-L0-TIER-CONTAGION")
+			if len(rep.Gates) != 1 || rep.Gates[0].Name != "L0-deps" {
+				t.Fatalf("no gate may run after the firewall fails, got %+v", rep.Gates)
+			}
+			for _, d := range rep.Diagnostics {
+				if !strings.Contains(d.Message, slices[0]) || !strings.Contains(d.Message, slices[1]) {
+					t.Fatalf("diagnostic must name both slices: %q", d.Message)
+				}
+			}
+		})
+	}
+	c := &contract.Manifest{Name: "c", Compliance: "gnu17_linux", Triage: "tartarus_core"}
+	cxx := &contract.Manifest{Name: "cxx", Compliance: "cxx17_strict", Triage: "tartarus_core"}
+	if len(contract.CheckDepEdge(c, cxx)) != 1 {
+		t.Fatal("a C slice depending on a C++ slice must break the firewall")
+	}
+}
+
+// TestContagionUpwardAllowed (CP 3.10): a gnu11_linux slice and a c23_strict
+// slice may depend on a portable slice; check gets past L0-deps into the
+// sandbox gates with no T-L0-TIER-CONTAGION. A cxx17_strict slice on a
+// gnu11_linux slice (one rung apart) is allowed, checked in memory.
+func TestContagionUpwardAllowed(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	work := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "contagion_ok"), work)
+	lockDir(t, filepath.Join(work, "dep"))
+	for _, app := range []string{"gnu_app", "c23_app"} {
+		t.Run(app, func(t *testing.T) {
+			dir := filepath.Join(work, app)
+			lockDir(t, dir)
+			_, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+			sandbox := false
+			for _, g := range rep.Gates {
+				if g.Name == "L0-deps" && g.Status == diag.StatusFail {
+					t.Fatalf("L0-deps failed:\n%s", raw)
+				}
+				if strings.HasPrefix(g.Name, "L1-") {
+					sandbox = true
+				}
+			}
+			for _, d := range rep.Diagnostics {
+				if d.RuleID == "T-L0-TIER-CONTAGION" || d.Gate == "L0-deps" {
+					t.Fatalf("unexpected dependency diagnostic %+v", d)
+				}
+			}
+			if !sandbox {
+				t.Fatalf("check never reached the sandbox gates:\n%s", raw)
+			}
+		})
+	}
+	gnu := &contract.Manifest{Name: "gnu", Compliance: "gnu11_linux", Triage: "tartarus_core"}
+	cxx := &contract.Manifest{Name: "cxx", Compliance: "cxx17_strict", Triage: "tartarus_core"}
+	if bad := contract.CheckDepEdge(cxx, gnu); len(bad) != 0 {
+		t.Fatalf("cxx17_strict on gnu11_linux must pass: %v", bad)
+	}
+}
+
 // TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
 // prints a usable Claude config; stdout carries only protocol lines.
 func TestMCPBinaryE2E(t *testing.T) {

@@ -20,7 +20,7 @@ optional fields, so upgrading is a one-line change.
 | `memory` | `no_alloc` or `explicit_allocator`. |
 | `header` | The single public `.h`, relative to the slice. |
 | `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). |
-| `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. |
+| `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
 | `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
@@ -76,6 +76,20 @@ confirmed by the scanner (other C23 constructs are not detected yet and fail
 closed); `gnu*_linux` and `gnu11_kernel` need GNU extensions, modern C or OS
 headers, and no C++. Portable files are never scanned; with no non-portable
 stamp the gate is skipped with the reason.
+
+### Tier firewall
+
+A slice may depend only on slices that are at least as portable as itself,
+checked on every edge of the dependency graph before any gate runs (CP 3.10,
+D2 lock 4). The ladder, most portable first: `portable` 0 < `c89_lp64` 1 <
+`c99_strict`, `c11_strict`, `c17_strict`, `c23_strict` 2 < `gnu99_linux`,
+`gnu11_linux`, `gnu17_linux`, `gnu11_kernel` 3 < `cxx17_strict`,
+`cxx20_strict`, `cxx23_strict` 4 < `gnu++17_linux`, `gnu++20_linux`,
+`gnu++23_linux` 5 (the C++ tiers become valid in CP 4.6a). So a C slice never
+depends on a C++ slice. Only a `foreign_quarantine` shell (and, from M4, an
+adopted-mode slice) may depend on quarantine code. A breach fails
+`T-L0-TIER-CONTAGION`, one diagnostic per offending edge; there is no
+override.
 
 ### Negative probes
 
