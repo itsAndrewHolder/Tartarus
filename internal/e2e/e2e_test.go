@@ -1282,7 +1282,7 @@ int main(void) {
     t_json_tok_t toks[8];
     const t_u8 js[] = "{\"a\":1}";
     if (t_sha256_hash((const t_u8 *)"abc", 3U, dig) != T_SHA256_OK) return 1;
-    if (t_sha256_to_hex(dig, hex, 65U) != T_SHA256_OK) return 2;
+    if (t_sha256_to_hex(dig, hex, 65U, NULL) != T_SHA256_OK) return 2;
     t_json_init(&p);
     if (t_json_parse(&p, js, 7U, toks, 8U) <= 0) return 3;
     if (t_lock_is_hex64(hex, 64U) != T_TRUE) return 4;

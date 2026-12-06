@@ -132,3 +132,53 @@ func TestCleanRoomLockDrift(t *testing.T) {
 		t.Fatalf("expected traversal rejection, got: %v", err)
 	}
 }
+
+// CP 4.0b: inside the sandbox only the slice is mounted, so a repository-level
+// clean_room.spec (../../docs/specs/x.md) cannot resolve there. The runner's
+// loader checks shape only; the host loader still enforces the boundary.
+func TestCleanRoomSandboxLoaderSkipsResolution(t *testing.T) {
+	dir := t.TempDir()
+	v := version.Number
+	files := map[string]string{
+		"demo.h":      fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=freestanding mem=no_alloc compliance=portable */\n#ifndef DEMO_H\n#define DEMO_H\nint demo_f(void);\n#endif\n", v),
+		"demo.c":      fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=freestanding mem=no_alloc compliance=portable */\n#include \"demo.h\"\nint demo_f(void) { return 0; }\n", v),
+		"test_demo.c": fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=freestanding mem=no_alloc compliance=portable */\n#include \"demo.h\"\nint main(void) { return demo_f(); }\n", v),
+	}
+	manifest := func(spec string) string {
+		return fmt.Sprintf(`{"schema_version": 2, "tartarus_version": %q, "name": "demo",
+  "mode": "greenfield", "triage": "tartarus_core", "purpose": "sandbox loader test",
+  "env": "freestanding", "concurrency": "pure", "memory": "no_alloc", "compliance": "portable",
+  "header": "demo.h", "sources": ["demo.c"], "tests": ["test_demo.c"],
+  "clean_room": {"spec": %q, "upstream": {"name": "ref", "url": "https://example.invalid/ref",
+    "commit": "abcdef0", "license": "MIT"}, "evidence_log": "../../docs/cleanroom/demo.json"},
+  "unverified_boundary": "none", "max_retries": 3, "max_amendments": 1}`, v, spec)
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(spec string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "tartarus.json"), []byte(manifest(spec)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("../../docs/specs/demo.md")
+	if _, err := LoadManifestInSandbox(dir); err != nil {
+		t.Fatalf("LoadManifestInSandbox rejected a repo-level spec path: %v", err)
+	}
+	if _, err := LoadManifest(dir); err == nil || !strings.Contains(err.Error(), "escapes repository boundary") {
+		t.Fatalf("LoadManifest must still enforce the boundary, got %v", err)
+	}
+	for _, dirLike := range []string{".", "../../docs/", ".."} {
+		write(dirLike)
+		if _, err := LoadManifestInSandbox(dir); err == nil || !strings.Contains(err.Error(), "must name a file") {
+			t.Fatalf("LoadManifestInSandbox must reject directory-shaped spec %q, got %v", dirLike, err)
+		}
+	}
+	write("/abs/spec.md")
+	if _, err := LoadManifestInSandbox(dir); err == nil || !strings.Contains(err.Error(), "must be a relative path") {
+		t.Fatalf("LoadManifestInSandbox must still reject an absolute path, got %v", err)
+	}
+}

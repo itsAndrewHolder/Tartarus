@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-func validateCleanRoomConfig(sliceDir string, cfg *CleanRoomConfig) error {
+func validateCleanRoomConfig(sliceDir string, cfg *CleanRoomConfig, resolve bool) error {
 	if cfg == nil {
 		return nil
 	}
-	if err := validateCleanRoomPath(sliceDir, cfg.Spec, "clean_room.spec", true); err != nil {
+	if err := validateCleanRoomPath(sliceDir, cfg.Spec, "clean_room.spec", resolve, true); err != nil {
 		return err
 	}
-	if err := validateCleanRoomPath(sliceDir, cfg.EvidenceLog, "clean_room.evidence_log", false); err != nil {
+	if err := validateCleanRoomPath(sliceDir, cfg.EvidenceLog, "clean_room.evidence_log", resolve, false); err != nil {
 		return err
 	}
 	if strings.TrimSpace(cfg.Upstream.Name) == "" {
@@ -57,7 +57,9 @@ func cleanRoomBoundaryRoot(sliceDir string) (string, error) {
 	}
 }
 
-func validateCleanRoomPath(sliceDir, rel, field string, mustExist bool) error {
+// resolve=false checks shape only (inside the sandbox, where the repository
+// is not mounted); the host resolves the path against the repository root.
+func validateCleanRoomPath(sliceDir, rel, field string, resolve, mustExist bool) error {
 	if strings.TrimSpace(rel) == "" {
 		return fmt.Errorf("%s is required", field)
 	}
@@ -66,6 +68,13 @@ func validateCleanRoomPath(sliceDir, rel, field string, mustExist bool) error {
 	}
 	if filepath.IsAbs(rel) {
 		return fmt.Errorf("%s %q must be a relative path", field, rel)
+	}
+	if !resolve {
+		base := filepath.Base(filepath.Clean(rel))
+		if mustExist && (base == "." || base == ".." || strings.HasSuffix(rel, "/")) {
+			return fmt.Errorf("%s %q must name a file, not a directory", field, rel)
+		}
+		return nil
 	}
 	root, err := cleanRoomBoundaryRoot(sliceDir)
 	if err != nil {

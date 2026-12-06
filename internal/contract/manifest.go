@@ -151,6 +151,18 @@ type Manifest struct {
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
 func LoadManifest(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, true)
+}
+
+// LoadManifestInSandbox is LoadManifest for tartarus-runner, where only the
+// slice (and its deps) is mounted: clean_room spec and evidence paths point at
+// repository-level docs outside the mount, so they are checked for shape only.
+// The host CLI resolves them against the repository (L0-cleanroom-spec).
+func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, false)
+}
+
+func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -169,7 +181,7 @@ func LoadManifest(sliceDir string) (*Manifest, error) {
 	if m.MaxAmendments == 0 {
 		m.MaxAmendments = DefaultMaxAmendments
 	}
-	if err := m.Validate(sliceDir); err != nil {
+	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -250,6 +262,10 @@ func isAllowedOracleCFlag(flag string) bool {
 
 // Validate checks schema fields, enums, and referenced file paths.
 func (m *Manifest) Validate(sliceDir string) error {
+	return m.validate(sliceDir, true)
+}
+
+func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
 		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
 	}
@@ -399,7 +415,7 @@ func (m *Manifest) Validate(sliceDir string) error {
 		}
 	}
 	if m.CleanRoom != nil {
-		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom); err != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
 			return err
 		}
 	}

@@ -55,7 +55,8 @@ test-e2e: build
 
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
-		mkdir -p "$$TMPD/red_cscan" "$$TMPD/red_tjson" "$$TMPD/core"; \
+		mkdir -p "$$TMPD/red_cscan" "$$TMPD/red_tjson" "$$TMPD/core" "$$TMPD/docs"; \
+		git init -q "$$TMPD"; cp -a docs/specs docs/cleanroom "$$TMPD/docs/"; \
 		cp -a core/t_cscan/. "$$TMPD/red_cscan/"; \
 		rm -f "$$TMPD/red_cscan/.tartarus-lock.json" "$$TMPD/red_cscan/.tartarus-state.json"; \
 		printf '/* @tartarus-file version=$(VERSION_NUM) schema=1 env=freestanding mem=no_alloc */\n#include "t_cscan.h"\nvoid t_cscan_result_init(t_cscan_result_t *out) { (void)out; }\nt_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) { (void)buf; (void)len; (void)is_cpp_ext; (void)out; return T_FALSE; }\n' > "$$TMPD/red_cscan/t_cscan_lex.c"; \

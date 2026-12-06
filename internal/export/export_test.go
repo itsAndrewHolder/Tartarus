@@ -100,10 +100,10 @@ int main(void)
         "27ae41e4649b934ca495991b7852b855";
 
     t_json_init(&p);
-    if (t_sha256_hash((const t_u8 *)"", (t_u32)0U, digest) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_hash((const t_u8 *)"", (t_u32)0U, digest) != T_SHA256_OK) {
         return 1;
     }
-    if (t_sha256_to_hex(digest, hex, (t_u32)T_SHA256_HEX_SIZE) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_to_hex(digest, hex, (t_u32)T_SHA256_HEX_SIZE, NULL) != T_SHA256_OK) {
         return 2;
     }
     if (t_lock_is_hex64(ok_hex, (t_u32)64U) != T_TRUE) {

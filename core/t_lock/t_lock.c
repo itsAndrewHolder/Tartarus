@@ -87,7 +87,7 @@ static t_i32 lock_feed_cstr(t_sha256_ctx_t *sha, const char *lit, t_u32 len)
 {
     /* SAFETY: ASCII constant string byte view for SHA-256 streaming. */
     const t_u8 *bytes = (const t_u8 *)lit;
-    if (t_sha256_update(sha, bytes, len) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_update(sha, bytes, len) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     return (t_i32)T_LOCK_OK;
@@ -107,7 +107,7 @@ t_i32 t_lock_hash_begin(t_lock_hasher_t *h,
         return (t_i32)T_LOCK_ERR_HEX;
     }
     h->active = T_FALSE;
-    if (t_sha256_init(&h->sha) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_init(&h->sha) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     if (lock_feed_cstr(&h->sha, manifest_hash, manifest_len) != (t_i32)T_LOCK_OK) {
@@ -194,10 +194,10 @@ t_i32 t_lock_hash_final(t_lock_hasher_t *h, char out_hex[T_SHA256_HEX_SIZE])
         return (t_i32)T_LOCK_ERR_ARG;
     }
     h->active = T_FALSE;
-    if (t_sha256_final(&h->sha, digest) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_final(&h->sha, digest) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
-    if (t_sha256_to_hex(digest, out_hex, (t_u32)T_SHA256_HEX_SIZE) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_to_hex(digest, out_hex, T_SHA256_HEX_SIZE, NULL) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     T_ASSERT(out_hex[T_LOCK_HEX_LEN] == '\0');

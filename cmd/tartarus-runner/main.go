@@ -91,7 +91,7 @@ func main() {
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		_ = fs.Parse(os.Args[2:])
 
-		m, err := contract.LoadManifest(*sliceDir)
+		m, err := contract.LoadManifestInSandbox(*sliceDir)
 		if err != nil {
 			rep := diag.Report{
 				Status: diag.StatusFail,
@@ -109,7 +109,7 @@ func main() {
 
 		for _, dn := range depNames {
 			depPath := filepath.Join(*depsDir, dn)
-			dm, derr := contract.LoadManifest(depPath)
+			dm, derr := contract.LoadManifestInSandbox(depPath)
 			if derr != nil || dm.Name != dn {
 				msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
 				if derr == nil {

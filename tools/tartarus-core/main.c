@@ -400,14 +400,14 @@ static int cmd_sha256(int argc, char **argv)
         fprintf(stderr, "tartarus-core sha256: failed to open %s\n", argv[2]);
         return 2;
     }
-    if (t_sha256_init(&ctx) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_init(&ctx) != T_SHA256_OK) {
         (void)fclose(fp);
         return 2;
     }
     for (;;) {
         nread = fread(chunk, 1U, sizeof(chunk), fp);
         if (nread > 0U) {
-            if (t_sha256_update(&ctx, chunk, (t_u32)nread) != (t_i32)T_SHA256_OK) {
+            if (t_sha256_update(&ctx, chunk, (t_u32)nread) != T_SHA256_OK) {
                 (void)fclose(fp);
                 fprintf(stderr, "tartarus-core sha256: input size overflow\n");
                 return 2;
@@ -418,10 +418,10 @@ static int cmd_sha256(int argc, char **argv)
         }
     }
     (void)fclose(fp);
-    if (t_sha256_final(&ctx, digest) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_final(&ctx, digest) != T_SHA256_OK) {
         return 2;
     }
-    if (t_sha256_to_hex(digest, hex, (t_u32)sizeof(hex)) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_to_hex(digest, hex, (t_u32)sizeof(hex), NULL) != T_SHA256_OK) {
         return 2;
     }
     printf("%s\n", hex);
