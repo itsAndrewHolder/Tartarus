@@ -61,7 +61,7 @@ func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []dia
 	byKind := make(map[string][]string)
 	var ds []diag.Diagnostic
 
-	files := append([]string{m.Header}, m.Sources...)
+	files := append(append([]string{m.Header}, m.AllSources()...), m.GeneratedHeaders()...)
 	seen := make(map[string]bool)
 	for _, rel := range files {
 		if rel == "" {

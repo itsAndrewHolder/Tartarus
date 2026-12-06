@@ -637,7 +637,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 			depSrcBuf.WriteString(makeStaticProtos(ph.ProtoSection))
 			depSrcBuf.WriteString("\n\n")
 		}
-		for _, sf := range d.Manifest.Sources {
+		for _, sf := range d.Manifest.AllSources() {
 			raw, rerr := os.ReadFile(filepath.Join(d.Dir, filepath.Clean(sf)))
 			if rerr != nil {
 				return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -652,7 +652,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	}
 
 	var sliceCodeBuf strings.Builder
-	for _, sf := range m.Sources {
+	for _, sf := range m.AllSources() {
 		raw, rerr := os.ReadFile(filepath.Join(opts.SliceDir, filepath.Clean(sf)))
 		if rerr != nil {
 			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -829,7 +829,7 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 		if err := writeFile(hdrName, string(hRaw)); err != nil {
 			return err
 		}
-		for _, sf := range sm.Sources {
+		for _, sf := range sm.AllSources() {
 			cName := filepath.Base(sf)
 			cRaw, err := os.ReadFile(filepath.Join(dir, filepath.Clean(sf)))
 			if err != nil {

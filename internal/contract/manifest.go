@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -190,6 +191,50 @@ type CleanRoomConfig struct {
 	EvidenceLog string            `json:"evidence_log"`
 }
 
+// GeneratedEntry declares files produced by a code generator (CP 4.7, Q7).
+// Generated outputs are verified at the slice's declared tier like any other
+// source; there is no per-file exemption.
+type GeneratedEntry struct {
+	Tool    string   `json:"tool"`
+	Version string   `json:"version"`
+	Inputs  []string `json:"inputs"`
+	Outputs []string `json:"outputs"`
+	Command string   `json:"command"`
+}
+
+var generatedForbiddenKeys = map[string]bool{
+	"quarantine": true,
+	"exempt":     true,
+	"tier":       true,
+	"compliance": true,
+	"triage":     true,
+	"waive":      true,
+	"suppress":   true,
+}
+
+// UnmarshalJSON rejects per-file quarantine/exemption fields and unknown keys
+// inside generated[] entries (CP 4.7, Q7: no per-file exemption).
+func (g *GeneratedEntry) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for k := range raw {
+		if generatedForbiddenKeys[strings.ToLower(k)] {
+			return fmt.Errorf("per-file %q is forbidden in generated[] (Q7): generated outputs must pass the slice's declared tier, or the whole slice must declare triage='foreign_quarantine'", k)
+		}
+	}
+	type alias GeneratedEntry
+	var a alias
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil {
+		return err
+	}
+	*g = GeneratedEntry(a)
+	return nil
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -214,6 +259,7 @@ type Manifest struct {
 	LegacyOracle       *LegacyOracle    `json:"legacy_oracle,omitempty"`
 	Header             string           `json:"header"`
 	Sources            []string         `json:"sources"`
+	Generated          []GeneratedEntry `json:"generated,omitempty"`
 	Tests              []string         `json:"tests"`
 	Deps               []string         `json:"deps,omitempty"`
 	FormalHarnesses    []string         `json:"formal_harnesses,omitempty"`
@@ -297,7 +343,7 @@ func isValidSourceExt(rel string, allowCpp bool) bool {
 	if strings.HasSuffix(rel, ".c") {
 		return true
 	}
-	if allowCpp && (strings.HasSuffix(rel, ".cpp") || strings.HasSuffix(rel, ".cc")) {
+	if allowCpp && (strings.HasSuffix(rel, ".cpp") || strings.HasSuffix(rel, ".cc") || strings.HasSuffix(rel, ".cxx")) {
 		return true
 	}
 	return false
@@ -361,6 +407,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
 			{"clean_room", m.CleanRoom != nil},
+			{"generated", len(m.Generated) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -401,6 +448,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	}
 	// CP 3.1: declare a compliance tier (default portable), justify it when it is
 	// not portable, and validate the v2-only contract fields.
+	if m.Triage == "foreign_quarantine" && m.Compliance != "" {
+		return fmt.Errorf("compliance %q is forbidden when triage is 'foreign_quarantine': quarantining a slice forfeits its compliance tier", m.Compliance)
+	}
 	compliance := m.EffectiveCompliance()
 	if !ValidCompliance(compliance) {
 		return fmt.Errorf("invalid compliance %q (expected one of %s)", m.Compliance, strings.Join(ComplianceNames, ", "))
@@ -513,10 +563,13 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	} else if !strings.HasSuffix(m.Header, ".h") {
 		return fmt.Errorf("header %q must have .h extension", m.Header)
 	}
-	if len(m.Sources) == 0 {
+	allowCppSources := m.Triage == "foreign_quarantine" || isCxx
+	if err := m.validateGenerated(sliceDir, isCxx, allowCppSources); err != nil {
+		return err
+	}
+	if len(m.AllSources()) == 0 {
 		return fmt.Errorf("manifest requires at least one source file")
 	}
-	allowCppSources := m.Triage == "foreign_quarantine" || isCxx
 	for _, s := range m.Sources {
 		if err := validateRelPath(sliceDir, s); err != nil {
 			return fmt.Errorf("source: %w", err)
@@ -725,7 +778,7 @@ func AsmArch(rel string) string {
 
 // HasAsmSources reports whether any slice source is isolated assembly.
 func (m *Manifest) HasAsmSources() bool {
-	for _, s := range m.Sources {
+	for _, s := range m.AllSources() {
 		if IsAsmSource(s) {
 			return true
 		}
@@ -759,14 +812,220 @@ func (m *Manifest) validateAsmSource(s string) error {
 	return nil
 }
 
-// HasCppSources reports whether any slice source uses C++ extensions (.cpp/.cc).
+// HasCppSources reports whether any slice source uses C++ extensions (.cpp/.cc/.cxx).
 func (m *Manifest) HasCppSources() bool {
-	for _, s := range m.Sources {
-		if strings.HasSuffix(s, ".cpp") || strings.HasSuffix(s, ".cc") {
+	for _, s := range m.AllSources() {
+		if strings.HasSuffix(s, ".cpp") || strings.HasSuffix(s, ".cc") || strings.HasSuffix(s, ".cxx") {
 			return true
 		}
 	}
 	return false
+}
+
+// IsTartarusOwnedGenerator reports whether tool names a Tartarus-owned
+// generator (e.g. "tartarus gen", "tartarus-gen", "/usr/local/bin/tartarus gen",
+// "tartarus_gen"). Q7 forbids quarantining Tartarus-owned generated code; it
+// must pass its slice's declared tier.
+func IsTartarusOwnedGenerator(tool string) bool {
+	fields := strings.Fields(strings.TrimSpace(tool))
+	if len(fields) == 0 {
+		return false
+	}
+	head := strings.ToLower(filepath.Base(strings.ReplaceAll(fields[0], "\\", "/")))
+	if head == "tartarus" || head == "tartarusgen" {
+		return true
+	}
+	for _, sep := range []string{"-", "_", "."} {
+		if strings.HasPrefix(head, "tartarus"+sep) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsGeneratedHeaderExt reports whether a path uses a C or C++ header extension.
+func IsGeneratedHeaderExt(p string) bool {
+	return strings.HasSuffix(p, ".h") || strings.HasSuffix(p, ".hpp") ||
+		strings.HasSuffix(p, ".hh") || strings.HasSuffix(p, ".hxx")
+}
+
+func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources bool) error {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	seenOut := make(map[string]bool)
+	nonGenTestOrFormal := make(map[string]string, len(m.Tests)+len(m.FormalHarnesses))
+	for _, tf := range m.Tests {
+		nonGenTestOrFormal[filepath.ToSlash(filepath.Clean(tf))] = "tests"
+	}
+	for _, fh := range m.FormalHarnesses {
+		nonGenTestOrFormal[filepath.ToSlash(filepath.Clean(fh))] = "formal_harnesses"
+	}
+	for i, g := range m.Generated {
+		if strings.TrimSpace(g.Tool) == "" {
+			return fmt.Errorf("generated[%d]: tool is required", i)
+		}
+		if strings.TrimSpace(g.Version) == "" {
+			return fmt.Errorf("generated[%d]: version is required", i)
+		}
+		if strings.TrimSpace(g.Command) == "" {
+			return fmt.Errorf("generated[%d]: command is required", i)
+		}
+		if len(g.Inputs) == 0 {
+			return fmt.Errorf("generated[%d]: at least one input file is required", i)
+		}
+		if len(g.Outputs) == 0 {
+			return fmt.Errorf("generated[%d]: at least one output file is required", i)
+		}
+		if m.Triage == "foreign_quarantine" && (IsTartarusOwnedGenerator(g.Tool) || IsTartarusOwnedGenerator(g.Command)) {
+			return fmt.Errorf("generated[%d]: Tartarus-owned generator %q may never be quarantined (Q7); generated outputs must pass the slice's declared tier", i, g.Tool)
+		}
+		seenIn := make(map[string]bool, len(g.Inputs))
+		for _, in := range g.Inputs {
+			if err := validateRelPath(sliceDir, in); err != nil {
+				return fmt.Errorf("generated[%d] input: %w", i, err)
+			}
+			key := filepath.ToSlash(filepath.Clean(in))
+			if seenIn[key] {
+				return fmt.Errorf("generated[%d]: duplicate input %q", i, in)
+			}
+			seenIn[key] = true
+		}
+		for _, out := range g.Outputs {
+			if err := validateRelPath(sliceDir, out); err != nil {
+				return fmt.Errorf("generated[%d] output: %w", i, err)
+			}
+			key := filepath.ToSlash(filepath.Clean(out))
+			if seenOut[key] {
+				return fmt.Errorf("generated[%d]: duplicate generated output %q", i, out)
+			}
+			if where, bad := nonGenTestOrFormal[key]; bad {
+				return fmt.Errorf("generated[%d]: output %q may not also be listed in %s", i, out, where)
+			}
+			seenOut[key] = true
+			if IsGeneratedHeaderExt(out) {
+				if !allowCppSources && !strings.HasSuffix(out, ".h") {
+					return fmt.Errorf("generated[%d] output %q: C++ header extension is not allowed for tier %s", i, out, m.EffectiveCompliance())
+				}
+				continue
+			}
+			if IsAsmSource(out) {
+				if m.Triage == "foreign_quarantine" {
+					return fmt.Errorf("generated[%d] output %q: isolated assembly is not allowed in a foreign_quarantine slice", i, out)
+				}
+				if err := m.validateAsmSource(out); err != nil {
+					return fmt.Errorf("generated[%d] output: %w", i, err)
+				}
+				continue
+			}
+			if isCxx {
+				if !strings.HasSuffix(out, ".cpp") && !strings.HasSuffix(out, ".cc") && !strings.HasSuffix(out, ".cxx") {
+					return fmt.Errorf("generated[%d] output %q must have .cpp, .cc, or .cxx extension for C++ tier %s (no .c sources)", i, out, m.EffectiveCompliance())
+				}
+			} else if !isValidSourceExt(out, allowCppSources) {
+				if allowCppSources {
+					return fmt.Errorf("generated[%d] output %q must have .c, .cc, .cpp, or header extension", i, out)
+				}
+				return fmt.Errorf("generated[%d] output %q must have .c or .h extension", i, out)
+			}
+		}
+	}
+	return nil
+}
+
+// AllSources returns the deduplicated list of slice source files: hand-written
+// sources followed by any non-header generated[] outputs not already listed.
+func (m *Manifest) AllSources() []string {
+	out := make([]string, 0, len(m.Sources)+len(m.Generated))
+	seen := make(map[string]bool, len(m.Sources)+len(m.Generated))
+	for _, s := range m.Sources {
+		key := filepath.ToSlash(filepath.Clean(s))
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, s)
+		}
+	}
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if IsGeneratedHeaderExt(o) {
+				continue
+			}
+			key := filepath.ToSlash(filepath.Clean(o))
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+// GeneratedHeaders returns deduplicated generated[] header outputs excluding m.Header.
+func (m *Manifest) GeneratedHeaders() []string {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	headerKey := filepath.ToSlash(filepath.Clean(m.Header))
+	seen := map[string]bool{headerKey: true}
+	var out []string
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if !IsGeneratedHeaderExt(o) {
+				continue
+			}
+			key := filepath.ToSlash(filepath.Clean(o))
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+// GeneratedOutputPaths returns every cleaned relative path declared in generated[].outputs.
+func (m *Manifest) GeneratedOutputPaths() []string {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	var out []string
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			out = append(out, filepath.ToSlash(filepath.Clean(o)))
+		}
+	}
+	return out
+}
+
+// GeneratedForFile finds the GeneratedEntry that produces filePath when
+// filePath resolves to a slice-relative output path (relative, ./-prefixed,
+// container /workspace/src/<rel>, or sliceDir/<rel>). Paths outside the slice
+// or in unrelated directories never match by bare basename.
+func (m *Manifest) GeneratedForFile(sliceDir, filePath string) (GeneratedEntry, bool) {
+	if len(m.Generated) == 0 || strings.TrimSpace(filePath) == "" {
+		return GeneratedEntry{}, false
+	}
+	norm := filepath.ToSlash(filepath.Clean(filePath))
+	if sliceDir != "" {
+		sd := filepath.ToSlash(filepath.Clean(sliceDir))
+		if strings.HasPrefix(norm, sd+"/") {
+			norm = strings.TrimPrefix(norm, sd+"/")
+		}
+	}
+	norm = strings.TrimPrefix(norm, "/workspace/src/")
+	norm = strings.TrimPrefix(norm, "./")
+	if strings.HasPrefix(norm, "/") || strings.HasPrefix(norm, "../") {
+		return GeneratedEntry{}, false
+	}
+
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if filepath.ToSlash(filepath.Clean(o)) == norm {
+				return g, true
+			}
+		}
+	}
+	return GeneratedEntry{}, false
 }
 
 // EffectiveForeignDialect returns the compiler standard for foreign_quarantine slices.

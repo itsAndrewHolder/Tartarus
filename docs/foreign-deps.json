@@ -312,6 +312,23 @@
       "image_bytes": 0,
       "introduced_in": "v0.4.0",
       "covers": []
+    },
+    {
+      "id": "bison-flex",
+      "component": "GNU Bison & Flex parser/lexer generators",
+      "pin": "bison=2:3.8.2+dfsg-1+b2, flex=2.6.4-8.2+b4 (debian:trixie-slim)",
+      "role": "Generate C parser/lexer sources for adopted/legacy grammars (CP 4.7, Q7); outputs are verified at the slice's declared tier or the whole slice is quarantined.",
+      "scope": "image",
+      "disposition": "replace",
+      "target_version": "v0.5.0",
+      "reason": "Measured image delta 3224948 bytes (3.08 MiB) vs prior tartarus:dev (total 3524127735 bytes, under 4.5 GB cap); replace with Tartarus-owned Tier 0 parser templates by v0.5.0 (Q7/Q12)",
+      "llvm_based": false,
+      "image_bytes": 3224948,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:bison",
+        "apt:flex"
+      ]
     }
   ]
 }

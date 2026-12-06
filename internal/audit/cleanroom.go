@@ -226,11 +226,12 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 }
 
 func readSliceCSources(sliceDir string, m *contract.Manifest) ([]string, error) {
-	paths := make([]string, 0, 1+len(m.Sources))
+	allSrcs := m.AllSources()
+	paths := make([]string, 0, 1+len(allSrcs))
 	if m.Header != "" {
 		paths = append(paths, m.Header)
 	}
-	paths = append(paths, m.Sources...)
+	paths = append(paths, allSrcs...)
 	out := make([]string, 0, len(paths))
 	for _, rel := range paths {
 		ext := strings.ToLower(filepath.Ext(rel))

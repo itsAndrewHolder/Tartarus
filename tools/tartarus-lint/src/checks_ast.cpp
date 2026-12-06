@@ -563,6 +563,9 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     unsigned complexity = 1 + computeComplexity(FD->getBody());
 
     if (Cfg_.quarantine) {
+        if (tartarus::isGeneratedFile(file, Cfg_)) {
+            return true;
+        }
         if (lines > Cfg_.max_func_lines) {
             addDiag("T-L1-QUARANTINE-FUNC-LEN", FD->getLocation(),
                     "Quarantine shell function '" + fname + "' has " + std::to_string(lines) +

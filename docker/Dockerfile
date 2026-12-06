@@ -152,10 +152,12 @@ ARG LLVM_KEY_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    bison=2:3.8.2+dfsg-1+b2 \
     ca-certificates \
     cbmc \
     cppcheck \
     dosfstools \
+    flex=2.6.4-8.2+b4 \
     g++ \
     gcc \
     gcc-mingw-w64-x86-64 \
@@ -221,6 +223,8 @@ RUN ldconfig \
     && qemu-sparc32plus --version >/dev/null \
     && x86_64-w64-mingw32-gcc --version >/dev/null \
     && cbmc --version >/dev/null \
+    && bison --version >/dev/null \
+    && flex --version >/dev/null \
     && xwin --version >/dev/null \
     && useradd -m -u 1000 -s /bin/bash tartarus \
     && mkdir -p /workspace/src /deps \

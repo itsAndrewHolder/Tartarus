@@ -49,8 +49,9 @@ func (m *Manifest) validateNegativeProbes(sliceDir string) error {
 	if m.Triage == "foreign_quarantine" {
 		return fmt.Errorf("negative_probes are not supported for foreign_quarantine slices (their L4 lane does not run probes)")
 	}
-	listed := make(map[string]bool, len(m.Sources)+len(m.Tests)+len(m.FormalHarnesses))
-	for _, group := range [][]string{m.Sources, m.Tests, m.FormalHarnesses} {
+	allSrcs := m.AllSources()
+	listed := make(map[string]bool, len(allSrcs)+len(m.Tests)+len(m.FormalHarnesses))
+	for _, group := range [][]string{allSrcs, m.Tests, m.FormalHarnesses} {
 		for _, f := range group {
 			listed[cleanRel(f)] = true
 		}

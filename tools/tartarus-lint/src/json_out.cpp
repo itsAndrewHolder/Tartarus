@@ -50,6 +50,18 @@ bool isTestFile(const std::string &path, const LintConfig &cfg) {
     return false;
 }
 
+bool isGeneratedFile(const std::string &path, const LintConfig &cfg) {
+    std::string normPath = normalizePathStr(path);
+    std::string rel = makeRelativeFile(normPath, cfg);
+    for (const std::string &gf : cfg.generated_files) {
+        std::string normGF = normalizePathStr(gf);
+        if (normGF == rel || normGF == normPath) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string makeRelativeFile(const std::string &path, const LintConfig &cfg) {
     std::string normPath = normalizePathStr(path);
     std::string normSlice = normalizePathStr(cfg.slice_dir);

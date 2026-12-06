@@ -63,6 +63,9 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
 		func() gateOutput {
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
+			for _, gh := range m.GeneratedHeaders() {
+				stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(gh)))
+			}
 			return runL1StampJustified(ctx, sliceDir, m, stamped)
 		},
 	}
@@ -539,6 +542,9 @@ func runL1QuarantineShell(
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
+	}
+	for _, gf := range m.GeneratedOutputPaths() {
+		args = append(args, "--generated-file="+filepath.Clean(gf))
 	}
 	args = append(args, targets...)
 	args = append(args, "--", "-std="+dialect)

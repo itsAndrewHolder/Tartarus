@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "gbp",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Bison-generated parser fixture proving generated sources are verified at the slice tier with generator input noted (CP 4.7, Q7)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "parser.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "bison",
+      "version": "2:3.8.2+dfsg-1+b2",
+      "inputs": [
+        "parser.y"
+      ],
+      "outputs": [
+        "parser.c"
+      ],
+      "command": "bison --no-lines -o parser.c parser.y"
+    }
+  ],
+  "tests": [
+    "test_parser.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -38,6 +38,7 @@ struct LintConfig {
     std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
     std::string header_file;
     std::vector<std::string> test_files;
+    std::vector<std::string> generated_files;
     bool quarantine = false;
     unsigned max_shell_loc = 150;
     unsigned max_func_lines = 40;
@@ -49,6 +50,7 @@ struct LintConfig {
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);
 bool isTestFile(const std::string &path, const LintConfig &cfg);
+bool isGeneratedFile(const std::string &path, const LintConfig &cfg);
 std::string makeRelativeFile(const std::string &path, const LintConfig &cfg);
 std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags);
 void dedupeAndSortDiagnostics(std::vector<LintDiagnostic> &diags);

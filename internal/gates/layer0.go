@@ -161,6 +161,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			}}
 		}
 		rep.Diagnostics = append(rep.Diagnostics, ds...)
+		annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 		rep.Gates = append(rep.Gates, compGate)
 		rep.SortAndDedupe()
 		return rep, binPath, false
@@ -327,6 +328,7 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
 	}
 
+	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	rep.SortAndDedupe()
 	return rep
 }
@@ -410,6 +412,7 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
 	}
 
+	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	rep.SortAndDedupe()
 	return rep
 }

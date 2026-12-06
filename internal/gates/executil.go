@@ -161,7 +161,7 @@ func depSourcePaths(m *contract.Manifest) []string {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.Sources {
+		for _, s := range d.Manifest.AllSources() {
 			if contract.IsAsmSource(s) {
 				continue // assembled per lane by sliceAsmPaths (CP 3.4)
 			}
@@ -300,8 +300,9 @@ func clangClStdArgs(m *contract.Manifest) []string {
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
 // add it per lane through sliceAsmPaths.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
-	out := make([]string, 0, len(m.Sources))
-	for _, s := range m.Sources {
+	all := m.AllSources()
+	out := make([]string, 0, len(all))
+	for _, s := range all {
 		if contract.IsAsmSource(s) {
 			continue
 		}
@@ -314,7 +315,7 @@ func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
 // or "dos" for .asm) from the slice and its resolved dependencies.
 func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string {
 	var out []string
-	for _, s := range m.Sources {
+	for _, s := range m.AllSources() {
 		if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
 			out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
 		}
@@ -323,7 +324,7 @@ func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string 
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.Sources {
+		for _, s := range d.Manifest.AllSources() {
 			if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
 				out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 			}

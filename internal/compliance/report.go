@@ -64,20 +64,30 @@ func Claim(tier string, inv *GNUInventory) string {
 // its profile and reason; a missing or unreadable stamp is listed as
 // "unstamped". The ratio comes from stamps alone, never from a code scan.
 func Compute(dir string, m *contract.Manifest, opt Options) *diag.ComplianceReport {
+	isQuarantine := m.Triage == "foreign_quarantine"
 	tier := m.EffectiveCompliance()
+	claim := Claim(tier, opt.GNU)
+	reason := m.ComplianceReason
+	if isQuarantine {
+		tier = "quarantine"
+		claim = "none (foreign_quarantine)"
+		if strings.TrimSpace(reason) == "" {
+			reason = m.UnverifiedBoundary
+		}
+	}
 	cr := &diag.ComplianceReport{
 		Slice:            m.Name,
 		Tier:             tier,
-		Portable:         tier == contract.CompliancePortable,
-		Reason:           m.ComplianceReason,
-		Claim:            Claim(tier, opt.GNU),
+		Portable:         !isQuarantine && tier == contract.CompliancePortable,
+		Reason:           reason,
+		Claim:            claim,
 		NonPortableFiles: []diag.NonPortableFile{},
 		SkippedGates:     []diag.ComplianceSkipGate{},
 	}
-	if tier == contract.ComplianceC23Strict {
+	if !isQuarantine && tier == contract.ComplianceC23Strict {
 		cr.ExpectedConstructs = C23Expected
 	}
-	files := append([]string{m.Header}, m.Sources...)
+	files := append(append([]string{m.Header}, m.AllSources()...), m.GeneratedHeaders()...)
 	seen := map[string]bool{}
 	total, portable := 0, 0
 	for _, f := range files {
@@ -92,6 +102,10 @@ func Compute(dir string, m *contract.Manifest, opt Options) *diag.ComplianceRepo
 		}
 		seen[f] = true
 		total++
+		if isQuarantine {
+			cr.NonPortableFiles = append(cr.NonPortableFiles, diag.NonPortableFile{File: f, Profile: "quarantine", Reason: reason})
+			continue
+		}
 		st, ok := readStamp(filepath.Join(dir, filepath.FromSlash(f)))
 		switch {
 		case ok && (st.Schema == 1 || !st.NonPortable):
@@ -103,7 +117,7 @@ func Compute(dir string, m *contract.Manifest, opt Options) *diag.ComplianceRepo
 		}
 	}
 	cr.PortableRatio = Ratio(portable, total)
-	if opt.Classify != nil {
+	if opt.Classify != nil && !isQuarantine {
 		names := append([]string(nil), opt.Gates...)
 		sort.Strings(names)
 		for _, g := range names {

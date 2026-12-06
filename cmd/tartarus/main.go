@@ -44,6 +44,8 @@ func printUsage(sub string) {
 	switch sub {
 	case "doctor":
 		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
+	case "image-size":
+		fmt.Println("usage: tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--json]")
 	case "fix":
 		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
 	case "mcp":
@@ -439,6 +441,29 @@ func runImplProfile(ctx context.Context, image string, asJSON bool, docsDir stri
 		return 1
 	}
 	return 0
+}
+
+// cmdImageSize implements `tartarus image-size` (alias for `doctor --image-report`, CP 0.5 / 4.7).
+func cmdImageSize(args []string) int {
+	fs := flag.NewFlagSet("image-size", flag.ContinueOnError)
+	addBudgetFlag(fs)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	budgetFile := fs.String("budget-file", gates.DefaultBudgetFile, "Image budget JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	return runImageReport(ctx, *image, *budgetFile, format)
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).
@@ -1893,6 +1918,8 @@ func runCLI(args []string) int {
 		return 0
 	case "doctor":
 		return cmdDoctor(args[1:])
+	case "image-size":
+		return cmdImageSize(args[1:])
 	case "init":
 		return cmdInit(args[1:])
 	case "check":

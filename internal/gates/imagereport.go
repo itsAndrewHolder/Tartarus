@@ -25,6 +25,15 @@ const imageInspectTimeout = 30 * time.Second
 
 // BudgetAddition is one measured, justified growth of the image.
 type BudgetAddition struct {
+	Name       string `json:"name,omitempty"`
+	Checkpoint string `json:"checkpoint"`
+	Bytes      int64  `json:"bytes"`
+	Reason     string `json:"reason"`
+}
+
+// ImageDelta is one named measured size change recorded in the image budget.
+type ImageDelta struct {
+	Name       string `json:"name"`
 	Checkpoint string `json:"checkpoint"`
 	Bytes      int64  `json:"bytes"`
 	Reason     string `json:"reason"`
@@ -54,6 +63,7 @@ type ImageReport struct {
 	ReleaseBytes       int64             `json:"release_bytes"`
 	AllowedBytes       int64             `json:"allowed_bytes"`
 	WineAllowanceBytes int64             `json:"wine_allowance_bytes"`
+	Deltas             []ImageDelta      `json:"deltas"`
 	Layers             []ImageLayer      `json:"layers"`
 	Status             string            `json:"status"`
 	Phase              string            `json:"phase"`
@@ -207,6 +217,19 @@ func BuildImageReport(image string, totalBytes int64, rawHistory []byte, budget 
 		return ImageReport{}, err
 	}
 	allowed, overCap, overRatchet := EvaluateImageBudget(totalBytes, budget)
+	deltas := make([]ImageDelta, 0, len(budget.Additions))
+	for _, a := range budget.Additions {
+		name := strings.TrimSpace(a.Name)
+		if name == "" {
+			name = a.Checkpoint
+		}
+		deltas = append(deltas, ImageDelta{
+			Name:       name,
+			Checkpoint: a.Checkpoint,
+			Bytes:      a.Bytes,
+			Reason:     a.Reason,
+		})
+	}
 	rep := ImageReport{
 		ReportSchema:       diag.ReportSchemaVersion,
 		Image:              image,
@@ -215,6 +238,7 @@ func BuildImageReport(image string, totalBytes int64, rawHistory []byte, budget 
 		ReleaseBytes:       budget.ReleaseBytes,
 		AllowedBytes:       allowed,
 		WineAllowanceBytes: budget.WineAllowanceBytes,
+		Deltas:             deltas,
 		Layers:             layers,
 		Status:             diag.StatusPass,
 		Phase:              diag.PhaseDoctor,

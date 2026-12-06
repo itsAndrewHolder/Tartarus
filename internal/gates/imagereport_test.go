@@ -79,19 +79,29 @@ func withFakeInspector(t *testing.T, f ImageInspector) {
 
 func TestInspectImageReportUnderBudget(t *testing.T) {
 	withFakeInspector(t, fakeInspector{total: 2000, raw: `{"CreatedBy":"ADD rootfs","Size":"2000"}`})
-	rep, err := InspectImageReport(context.Background(), "tartarus:dev", ImageBudget{CapBytes: 4000, ReleaseBytes: 4000})
+	rep, err := InspectImageReport(context.Background(), "tartarus:dev", ImageBudget{
+		CapBytes:     4000,
+		ReleaseBytes: 4000,
+		Additions: []BudgetAddition{
+			{Checkpoint: "0.10", Bytes: 100, Reason: "growth"},
+			{Name: "bison-flex", Checkpoint: "4.7", Bytes: 200, Reason: "bison and flex"},
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rep.Status != "pass" || rep.AllowedBytes != 4000 || len(rep.Layers) != 1 || len(rep.Diagnostics) != 0 {
 		t.Fatalf("unexpected report: %+v", rep)
 	}
+	if len(rep.Deltas) != 2 || rep.Deltas[0].Name != "0.10" || rep.Deltas[1].Name != "bison-flex" {
+		t.Fatalf("unexpected deltas: %+v", rep.Deltas)
+	}
 	data, err := json.Marshal(rep)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"image", "total_bytes", "cap_bytes", "release_bytes", "allowed_bytes",
-		"wine_allowance_bytes", "layers", "created_by", "size_bytes"} {
+		"wine_allowance_bytes", "deltas", "layers", "created_by", "size_bytes"} {
 		if !strings.Contains(string(data), `"`+key+`"`) {
 			t.Errorf("JSON is missing key %q: %s", key, data)
 		}
