@@ -146,7 +146,13 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 6. Clean-Room Reimplementation Protocol
 
+**Rules (Andrew, 2026-12-06; enforcement lands with the v0.4.0 Rev 8.2 clean-room card):**
+- **Tier 0 is clean-room only.** Every line of Tier 0 code in the Tartarus repo or any Tartarus Tier 0 repo is a clean-room implementation, whatever the upstream licence (MIT and public domain included). Foreign code is never ported or ratcheted into Tier 0; the ratchet is for users' own code and Tartarus's own code. Upstream programs stay oracles.
+- **A redo of an existing fork** is specified from the original upstream project (e.g. jsmn for `t_json`), never from our derived code; the implementer sees neither. Existing tests survive only as behavioural vectors after spec-role review.
+- **Beat what you replace.** Acceptance needs capability tests (upstream's behavioural corpus re-expressed, plus cases upstream fails) and performance benchmarks with upstream as the reference, at 1.0x or better.
+- **No claim without evidence.** Never call code clean-room (README, commit, doc) without the evidence: spec handoff and implementer-session log, and from Rev 8.2 a locked `clean_room` manifest entry and a passing similarity gate. Lesson: `t_json` was claimed clean-room and is derived from jsmn (see `THIRD-PARTY-NOTICES.md`).
+
 When reimplementing an open-source reference C library cleanly under Tartarus (`MIT OR Apache-2.0`):
 1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.
-2. **Team B (Clean-Room Implementer):** Works isolated from the upstream repo, passing `--phase contract`, `--fast`, and full 22-gate `--phase verify`.
+2. **Team B (Clean-Room Implementer):** Never sees the upstream source or any code derived from it: isolation is by visibility (the upstream checkout is not readable from the implementer's workspace or subagent jail), not by promise. Passes `--phase contract`, `--fast`, and the full `--phase verify`.
 3. **Team C (Parity, Benchmark & Upgrade Auditor):** Runs an isolated `/tmp` differential parity harness comparing upstream reference behavior against the clean-room slice under ASan/UBSan + polyglot C++ linkage + clean-room overlap audit, **plus** verifies the **Immediate, Unmistakable Upgrade Axiom**: exports standalone 2-file `tartarus export` artifacts and runs a head-to-head `-O2` throughput/binary-size benchmark against upstream (zero performance-cliff regressions accepted; every shipped fork must be an immediate upgrade in capability, safety, API hygiene, or performance).
