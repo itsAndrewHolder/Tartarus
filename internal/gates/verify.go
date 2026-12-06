@@ -131,6 +131,7 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		rep.Status = diag.StatusFail
 	}
 
+	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
@@ -167,6 +168,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 		rep.Status = diag.StatusFail
 	}
 
+	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	rep.SortAndDedupe()
@@ -262,6 +264,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		})
 	}
 
+	rep.Coverage = diag.BuildFloorCoverage(m.EffectiveCompliance(), rep.Diagnostics)
 	stampProvenance(ctx, rep.Gates, sdkPresent())
 
 	if len(rep.Diagnostics) > 0 {

@@ -63,7 +63,8 @@
         "$ref": "#/$defs/diagnostic"
       }
     },
-    "compliance_report": {"$ref": "#/$defs/complianceReport"}
+    "compliance_report": {"$ref": "#/$defs/complianceReport"},
+    "coverage": {"$ref": "#/$defs/floorCoverage"}
   },
   "$defs": {
     "status": {
@@ -372,6 +373,40 @@
             "additionalProperties": false,
             "required": ["gate"],
             "properties": {"gate": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "floorCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim", "floor_size"],
+      "properties": {
+        "claim": {"type": "string", "enum": ["misra_c2025_c90", "misra_c2025_c99", "misra_c2025_c11", "none"]},
+        "floor_size": {"type": "integer", "minimum": 0},
+        "guidelines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "status"],
+            "properties": {
+              "id": {"type": "string"},
+              "status": {"type": "string", "enum": ["enforced", "partial", "unenforced", "n/a(edition)", "finding"]}
+            }
+          }
+        },
+        "dialect_waivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["guideline", "dialect", "reason"],
+            "properties": {
+              "guideline": {"type": "string"},
+              "dialect": {"type": "string"},
+              "reason": {"type": "string"}
+            }
           }
         }
       }

@@ -230,6 +230,8 @@ type Report struct {
 	// ComplianceReport (CP 3.11, D2): always set by check for the contract
 	// and verify phases once the manifest loads.
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
+	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.
+	Coverage *FloorCoverage `json:"coverage,omitempty"`
 }
 
 // ComplianceReport makes non-portability loud: the slice's tier, its claim
