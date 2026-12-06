@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/audit"
+	"github.com/itsAndrewHolder/Tartarus/internal/cleanroom"
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -68,7 +69,7 @@ func printUsage(sub string) {
 	case "guide":
 		fmt.Println("usage: tartarus guide [--json]")
 	case "audit":
-		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
+		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit <dir> --clean-room [--upstream <path>] [--json] | tartarus audit --ub [--json]")
 	case "review":
 		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
 	case "upgrade":
@@ -88,7 +89,7 @@ Commands:
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
-  audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
+  audit       Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)
   review      Record a review attestation for a non-mechanical directive
   upgrade     Migrate a slice to a newer release (dry run unless --apply)
   guide       Print the compact built-in Tartarus C89 & workflow playbook
@@ -349,6 +350,29 @@ func cmdDoctor(args []string) int {
 	}
 	// CP 2.6: host-side, never inside the image; always passes.
 	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
+	if wsRoot := cleanroom.DefaultWorkspaceRoot(); wsRoot != "" {
+		if violations := cleanroom.CheckVisibility(wsRoot, nil); len(violations) > 0 {
+			rep.Gates = append(rep.Gates, diag.GateResult{
+				Name:    "doc-cleanroom-visibility",
+				Status:  "fail",
+				Summary: strings.Join(violations, "; "),
+			})
+			rep.Status = "fail"
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				RuleID:   "T-L0-CLEANROOM-EVIDENCE",
+				Gate:     "doc-cleanroom-visibility",
+				Tool:     "tartarus",
+				Severity: "error",
+				Message:  strings.Join(violations, "; "),
+			})
+		} else {
+			rep.Gates = append(rep.Gates, diag.GateResult{
+				Name:    "doc-cleanroom-visibility",
+				Status:  "pass",
+				Summary: "0 upstream reference clones inside " + wsRoot,
+			})
+		}
+	}
 	return outputReport(rep, *asJSON)
 }
 
@@ -2264,10 +2288,12 @@ func cmdMisraFindings(args []string) int {
 // Tier 0 deviation or an unrecorded suppression; with --strict, also when
 // any guideline is not compliant or Disapplied.
 func cmdAudit(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true, "upstream": true})
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
 	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
+	cleanRoomMode := fs.Bool("clean-room", false, "Run the clean-room spec, evidence log, visibility, and similarity audit (CP 4.0a)")
+	upstreamPath := fs.String("upstream", "", "Path to upstream reference source (outside ~/Work) for --clean-room similarity/spec checks")
 	strict := fs.Bool("strict", false, "Also fail on any finding, unenforced or evidence-missing guideline")
 	reportPath := fs.String("report", "", "Use this `check --json` report instead of running a fast verify")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -2277,6 +2303,29 @@ func cmdAudit(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if *cleanRoomMode {
+		if len(pos) < 1 {
+			printUsage("audit")
+			return 2
+		}
+		rep := audit.BuildCleanRoom(audit.CleanRoomInputs{
+			SliceDir:     pos[0],
+			UpstreamPath: *upstreamPath,
+		})
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(rep); err != nil {
+				return 2
+			}
+		} else {
+			fmt.Print(rep.FormatHuman())
+		}
+		if rep.Status == "pass" {
+			return 0
+		}
+		return 1
 	}
 	if *ubMode && !*gcs {
 		l, err := misra.LoadUBLedger()

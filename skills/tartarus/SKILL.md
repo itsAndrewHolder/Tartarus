@@ -146,11 +146,12 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 6. Clean-Room Reimplementation Protocol
 
-**Rules (Andrew, 2026-12-06; enforcement lands with the v0.4.0 Rev 8.2 clean-room card):**
+**Rules (Andrew, 2026-12-06; mechanically enforced since CP 4.0a / Rev 8.2, see `docs/cleanroom.md`):**
 - **Tier 0 is clean-room only.** Every line of Tier 0 code in the Tartarus repo or any Tartarus Tier 0 repo is a clean-room implementation, whatever the upstream licence (MIT and public domain included). Foreign code is never ported or ratcheted into Tier 0; the ratchet is for users' own code and Tartarus's own code. Upstream programs stay oracles.
-- **A redo of an existing fork** is specified from the original upstream project (e.g. jsmn for `t_json`), never from our derived code; the implementer sees neither. Existing tests survive only as behavioural vectors after spec-role review.
-- **Beat what you replace.** Acceptance needs capability tests (upstream's behavioural corpus re-expressed, plus cases upstream fails) and performance benchmarks with upstream as the reference, at 1.0x or better.
-- **No claim without evidence.** Never call code clean-room (README, commit, doc) without the evidence: spec handoff and implementer-session log, and from Rev 8.2 a locked `clean_room` manifest entry and a passing similarity gate. Lesson: `t_json` was claimed clean-room and is derived from jsmn (see `THIRD-PARTY-NOTICES.md`).
+- **Visibility boundary (`~/Reference/`):** Upstream reference checkouts (`jsmn`, `xr0`, B-Con, etc.) live outside `~/Work` in `~/Reference/`, never mounted into the implementer's subagent jail. Verify with `scripts/check-cleanroom-visibility.sh` (also checked by `tartarus doctor` as `doc-cleanroom-visibility` and `tartarus audit --clean-room`).
+- **A redo of an existing fork** is specified from the original upstream project (e.g. jsmn for `t_json`, FIPS 180-4 for `t_sha256`), never from our derived code; the implementer sees neither. Existing tests survive only as behavioural vectors after spec-role review.
+- **Beat what you replace (`>= 1.00x`).** Acceptance needs capability tests (upstream's behavioural corpus re-expressed, plus cases upstream fails) and performance benchmarks with upstream as the reference, at `1.00x` or better.
+- **No claim without locked evidence.** Declare `clean_room: {spec, upstream: {name, url, commit, license}, evidence_log}` in `tartarus.json` (schema v2; `clean_room_spec_hash` pinned in `.tartarus-lock.json`) and pass `tartarus audit <dir> --clean-room [--upstream <path>] [--json]` (`L0-cleanroom-spec` / `T-L0-CLEANROOM-SPEC`, dual-metric `L0-cleanroom-similarity` / `T-L0-CLEANROOM-SIMILARITY`, and versioned JSON evidence log / `T-L0-CLEANROOM-EVIDENCE`).
 
 When reimplementing an open-source reference C library cleanly under Tartarus (`MIT OR Apache-2.0`):
 1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.

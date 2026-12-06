@@ -96,6 +96,23 @@ type QuarantineCaps struct {
 	MaxComplexity int `json:"max_complexity,omitempty"`
 }
 
+// CleanRoomUpstream identifies the upstream project that a clean-room slice
+// specifies its behaviour from (Rev 8.2 Q3).
+type CleanRoomUpstream struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Commit  string `json:"commit"`
+	License string `json:"license"`
+}
+
+// CleanRoomConfig declares the locked clean-room provenance metadata in
+// tartarus.json schema_version 2 (Rev 8.2 Q3).
+type CleanRoomConfig struct {
+	Spec        string            `json:"spec"`
+	Upstream    CleanRoomUpstream `json:"upstream"`
+	EvidenceLog string            `json:"evidence_log"`
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -109,26 +126,27 @@ type Manifest struct {
 	Memory          string `json:"memory"`
 	// CP 3.1 (schema_version 2) fields. All omitempty: a v1 manifest, or a v2
 	// manifest that leaves them out, marshals exactly as it did before.
-	Compliance         string          `json:"compliance,omitempty"`
-	ComplianceReason   string          `json:"compliance_reason,omitempty"`
-	Kind               string          `json:"kind,omitempty"`
-	Targets            []string        `json:"targets,omitempty"`
-	IncludeDirs        []string        `json:"include_dirs,omitempty"`
-	Defines            []string        `json:"defines,omitempty"`
-	ForeignDialect     string          `json:"foreign_dialect,omitempty"`
-	QuarantineCaps     *QuarantineCaps `json:"quarantine_caps,omitempty"`
-	LegacyOracle       *LegacyOracle   `json:"legacy_oracle,omitempty"`
-	Header             string          `json:"header"`
-	Sources            []string        `json:"sources"`
-	Tests              []string        `json:"tests"`
-	Deps               []string        `json:"deps,omitempty"`
-	FormalHarnesses    []string        `json:"formal_harnesses,omitempty"`
-	NegativeProbes     []NegativeProbe `json:"negative_probes,omitempty"`
-	CBMCUnwind         int             `json:"cbmc_unwind,omitempty"`
-	UnverifiedBoundary string          `json:"unverified_boundary"`
-	MaxRetries         int             `json:"max_retries"`
-	MaxAmendments      int             `json:"max_amendments"`
-	ResolvedDeps       []ResolvedDep   `json:"-"`
+	Compliance         string           `json:"compliance,omitempty"`
+	ComplianceReason   string           `json:"compliance_reason,omitempty"`
+	Kind               string           `json:"kind,omitempty"`
+	Targets            []string         `json:"targets,omitempty"`
+	IncludeDirs        []string         `json:"include_dirs,omitempty"`
+	Defines            []string         `json:"defines,omitempty"`
+	ForeignDialect     string           `json:"foreign_dialect,omitempty"`
+	QuarantineCaps     *QuarantineCaps  `json:"quarantine_caps,omitempty"`
+	LegacyOracle       *LegacyOracle    `json:"legacy_oracle,omitempty"`
+	Header             string           `json:"header"`
+	Sources            []string         `json:"sources"`
+	Tests              []string         `json:"tests"`
+	Deps               []string         `json:"deps,omitempty"`
+	FormalHarnesses    []string         `json:"formal_harnesses,omitempty"`
+	NegativeProbes     []NegativeProbe  `json:"negative_probes,omitempty"`
+	CleanRoom          *CleanRoomConfig `json:"clean_room,omitempty"`
+	CBMCUnwind         int              `json:"cbmc_unwind,omitempty"`
+	UnverifiedBoundary string           `json:"unverified_boundary"`
+	MaxRetries         int              `json:"max_retries"`
+	MaxAmendments      int              `json:"max_amendments"`
+	ResolvedDeps       []ResolvedDep    `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
@@ -249,6 +267,7 @@ func (m *Manifest) Validate(sliceDir string) error {
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
+			{"clean_room", m.CleanRoom != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -377,6 +396,11 @@ func (m *Manifest) Validate(sliceDir string) error {
 			if !isAllowedOracleCFlag(cf) {
 				return fmt.Errorf("legacy_oracle cflag %q is not allowlisted", cf)
 			}
+		}
+	}
+	if m.CleanRoom != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom); err != nil {
+			return err
 		}
 	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {

@@ -21,6 +21,8 @@ var gateCatalogue = []string{
 	"L0-brownfield-baseline-tests",
 	"L0-brownfield-oracle",
 	"L0-circuit-breaker",
+	"L0-cleanroom-similarity",
+	"L0-cleanroom-spec",
 	"L0-contract-compile",
 	"L0-contract-lock",
 	"L0-core-lock-verify",

@@ -40,6 +40,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `include_dirs` | Relative directories that must stay inside the slice. |
 | `defines` | `NAME` or `NAME=VALUE`, NAME a C identifier. |
 | `negative_probes` | Deliberately faulty programs a gate must reject (CP 3.7, see below): `[{"id", "file", "gate", "expect_fault_class"}]`. |
+| `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
@@ -154,6 +155,31 @@ advisory, a probe failure is a warning.
 
 `testdata/negprobe_ok/` is a complete example.
 
+### Clean-room provenance (`clean_room`)
+
+Any Tier 0 slice reimplemented from an upstream project's behaviour declares
+`clean_room` in `tartarus.json` (schema v2 only; see `docs/cleanroom.md`):
+
+```json
+"clean_room": {
+  "spec": "docs/specs/my_slice.md",
+  "upstream": {
+    "name": "example",
+    "url": "https://example.invalid/repo",
+    "commit": "abcdef0",
+    "license": "MIT"
+  },
+  "evidence_log": "docs/cleanroom/my_slice.json"
+}
+```
+
+`tartarus audit <dir> --clean-room [--upstream <path>] [--json]` checks the
+code-free Markdown spec (`L0-cleanroom-spec` / `T-L0-CLEANROOM-SPEC`), the
+versioned JSON evidence log (`T-L0-CLEANROOM-EVIDENCE`), workspace visibility
+(upstream clones must live outside `~/Work`, e.g. `~/Reference/`), and
+dual-metric source similarity (`L0-cleanroom-similarity` /
+`T-L0-CLEANROOM-SIMILARITY`). `testdata/cleanroom_ok/` is a complete example.
+
 ## Locking
 
 The contract lock (`.tartarus-lock.json`) pins the manifest hash, which covers
@@ -166,3 +192,8 @@ declaration and file bytes by id, beside the digest like `attestation_hash`.
 Editing, removing or adding a probe after locking fails with
 `T-L0-CONTRACT-DRIFT` naming the probe (`locked negative_probe "<id>" modified
 after contract lock`); adding one needs `tartarus amend`.
+
+When `clean_room` is declared, `clean_room_spec_hash` pins the SHA-256 of
+`clean_room.spec` beside the digest (never inside it, so v1 and non-clean-room
+locks stay byte-identical). Editing the spec after contract lock fails
+`T-L0-CONTRACT-DRIFT` (`locked clean_room spec <path> modified after contract lock`).

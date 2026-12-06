@@ -238,6 +238,8 @@ var gateLanes = map[string][]string{
 	"L0-brownfield-baseline-tests": {LaneAnalysis},
 	"L0-brownfield-oracle":         {LaneAnalysis},
 	"L0-circuit-breaker":           {LaneAnalysis},
+	"L0-cleanroom-similarity":      {LaneAnalysis},
+	"L0-cleanroom-spec":            {LaneAnalysis},
 	"L0-contract-compile":          {LaneX8664GCC},
 	"L0-contract-lock":             {LaneAnalysis},
 	"L0-core-lock-verify":          {LaneAnalysis},

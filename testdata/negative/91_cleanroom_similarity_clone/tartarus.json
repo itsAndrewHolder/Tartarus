@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "clone_bad",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture: translated clone fails similarity gate",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "clone_bad.h",
+  "sources": ["clone_bad.c"],
+  "tests": ["test_clone_bad.c"],
+  "unverified_boundary": "none",
+  "max_retries": 3,
+  "max_amendments": 1
+}

@@ -1,0 +1,98 @@
+# Clean-Room Enforcement (Rev 8.2 / CP 4.0a)
+
+Every line of Tier 0 code in Tartarus or a Tartarus Tier 0 repo must be a
+clean-room implementation, whatever the upstream licence. Clean-room is
+enforced mechanically — never by honour system — through five controls:
+
+## 1. Visibility boundary (Q1)
+
+Upstream reference checkouts (`jsmn`, `xr0`, B-Con, etc.) live **outside**
+`~/Work` in `~/Reference/`, which is never mounted into the implementer's
+`subagent` MCP jail (`/workspace`).
+
+- Host pre-check: `scripts/check-cleanroom-visibility.sh [--workspace <dir>] [--upstream <path>]...`
+- Integrated into `tartarus doctor` (`doc-cleanroom-visibility`) and `tartarus audit --clean-room`.
+- Any declared upstream path or known upstream clone directory inside `~/Work` fails the check.
+
+## 2. Code-free behavioural spec (`L0-cleanroom-spec` / `T-L0-CLEANROOM-SPEC`, Q2)
+
+Team A (Spec Extractor) writes a structured Markdown spec containing five
+mandatory H2 sections:
+
+1. `## Purpose`
+2. `## Public Contract & Invariants`
+3. `## Edge Cases & Error Semantics`
+4. `## Black-Box Test Vectors`
+5. `## Out-of-Scope / Upstream Gaps`
+
+`L0-cleanroom-spec` rejects:
+- Fenced C/C++/header code blocks (```` ```c ````, ```` ```cpp ````, ```` ```h ````, etc.) or unlabeled code blocks containing C syntax.
+- C preprocessor directives (`#include`, `#define`, `#ifdef`, `#pragma`, etc.).
+- C control-flow/statement syntax (`typedef struct`, `for (...;...;...)`, `switch (...) {`, `return ...;`).
+- Coined upstream internal identifiers extracted from `--upstream` (e.g. `toksuper`, `jsmn_alloc_token`).
+
+## 3. Locked `clean_room` manifest field (Q3)
+
+Manifest schema v2 accepts an optional `clean_room` object (rejected in v1):
+
+```json
+"clean_room": {
+  "spec": "docs/specs/<slice>.md",
+  "upstream": {
+    "name": "<project>",
+    "url": "https://...",
+    "commit": "<sha>",
+    "license": "<spdx>"
+  },
+  "evidence_log": "docs/cleanroom/<slice>.json"
+}
+```
+
+`.tartarus-lock.json` pins `clean_room.spec` in `clean_room_spec_hash` beside
+the lock digest (just like `attestation_hash` and `negative_probe_hashes`), so
+v1 and non-clean-room locks stay byte-identical while spec drift fails
+`T-L0-CONTRACT-DRIFT`.
+
+## 4. Dual-metric similarity gate (`L0-cleanroom-similarity` / `T-L0-CLEANROOM-SIMILARITY`, Q4)
+
+Pure-Go (zero new foreign dependencies, Q26) comparison of candidate `.c`/`.h`
+files against `--upstream`:
+
+1. **Winnowed normalized C token n-grams** (`k=5`, `w=4`, comments/whitespace stripped, identifiers/literals normalized, long constant tables collapsed to `CONST_TABLE`): fails at containment `>= 0.25`.
+2. **Non-generic identifier Jaccard** (C keywords, Tartarus primitives, 1–2 char loop vars, and ultra-generic C names excluded; dominant project prefix stripped): fails at Jaccard `>= 0.12`.
+
+Calibrated empirically so pre-redo `core/t_json` vs `~/Reference/jsmn/jsmn.h`
+fails (`id_jac = 0.167`, 13 shared identifiers) while independent C slices
+(`core/t_rtmath` vs `jsmn.h`) pass (`id_jac = 0.000`).
+
+## 5. Validated JSON evidence log (`T-L0-CLEANROOM-EVIDENCE`, Q5)
+
+No slice or README may claim clean-room without a locked `clean_room` block and
+a valid schema v1 JSON evidence log at `clean_room.evidence_log`:
+
+```json
+{
+  "schema_version": 1,
+  "slice": "<name>",
+  "spec_path": "<rel-path>",
+  "spec_sha256": "<hex>",
+  "upstream": {"name": "...", "url": "...", "commit": "...", "license": "..."},
+  "spec_role": {"agent": "...", "session_id": "...", "date": "YYYY-MM-DD"},
+  "implementer_role": {"agent": "...", "session_id": "...", "date": "YYYY-MM-DD"},
+  "upstream_outside_workspace": true,
+  "similarity_check": {
+    "tool_version": "0.3.0",
+    "upstream_commit": "...",
+    "token_containment": 0.05,
+    "ident_jaccard": 0.00,
+    "status": "pass"
+  },
+  "parity_and_bench": {
+    "parity_passed": true,
+    "upstream_failing_cases_passed": true,
+    "min_throughput_ratio": 1.05
+  }
+}
+```
+
+Run `tartarus audit <dir> --clean-room [--upstream <path>] [--json]` to verify.

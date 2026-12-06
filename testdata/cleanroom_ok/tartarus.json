@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "cleanroom_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive fixture for CP 4.0a clean-room enforcement",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "cleanroom_ok.h",
+  "sources": ["cleanroom_ok.c"],
+  "tests": ["test_cleanroom_ok.c"],
+  "clean_room": {
+    "spec": "spec.md",
+    "upstream": {
+      "name": "example-ref",
+      "url": "https://example.invalid/example-ref",
+      "commit": "1111111",
+      "license": "MIT"
+    },
+    "evidence_log": "evidence.json"
+  },
+  "unverified_boundary": "none",
+  "max_retries": 3,
+  "max_amendments": 1
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "spec_code_bad",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture: clean-room spec contains C code",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "spec_code_bad.h",
+  "sources": ["spec_code_bad.c"],
+  "tests": ["test_spec_code_bad.c"],
+  "clean_room": {
+    "spec": "spec.md",
+    "upstream": {
+      "name": "example-ref",
+      "url": "https://example.invalid/example-ref",
+      "commit": "1111111",
+      "license": "MIT"
+    },
+    "evidence_log": "evidence.json"
+  },
+  "unverified_boundary": "none",
+  "max_retries": 3,
+  "max_amendments": 1
+}

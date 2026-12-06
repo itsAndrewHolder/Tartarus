@@ -112,7 +112,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 4.0a | Enforce the clean-room process (visibility boundary, `L0-cleanroom-spec`, locked `clean_room`, `T-L0-CLEANROOM-SIMILARITY`, JSON evidence log & `audit --clean-room`) | 2.13, 3.1, 3.2 | Rev 8.2 Q1–Q5, Q26 | new (Rev 8.2) | todo |
+| 4.0a | Enforce the clean-room process (visibility boundary, `L0-cleanroom-spec`, locked `clean_room`, `T-L0-CLEANROOM-SIMILARITY`, JSON evidence log & `audit --clean-room`) | 2.13, 3.1, 3.2 | Rev 8.2 Q1–Q5, Q26 | new (Rev 8.2) | done |
 | 4.0b | Clean-room redo of `core/t_sha256` from FIPS 180-4 | 4.0a | Rev 8.2 Q1–Q6, Q9, Q29, Q31, Q39 | new (Rev 8.2) | todo |
 | 4.0c | Clean-room redo of `core/t_json` (parser + escaper) from jsmn & RFC 8259 | 4.0a, 4.0b | Rev 8.2 Q1–Q8, Q22, Q29, Q39 | new (Rev 8.2) | todo |
 | 4.1 | Add Tier 1 `c89_lp64` with the `tartarus_u64opt.h` operator header | 2.10, 3.2, 3.3, 3.8 | Q15 | 4.1 (modified) | todo |

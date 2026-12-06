@@ -41,6 +41,10 @@ type Lockfile struct {
 	// AttestationHash pins .tartarus-review.json (CP 2.17). Omitted for slices
 	// without an attestation, so pre-2.17 locks keep their JSON and digest.
 	AttestationHash string `json:"attestation_hash,omitempty"`
+	// CleanRoomSpecHash pins clean_room.spec (CP 4.0a, Rev 8.2 Q3). Sits beside
+	// the digest like attestation_hash and negative_probe_hashes so v1 locks
+	// and non-clean-room locks stay byte-identical.
+	CleanRoomSpecHash string `json:"clean_room_spec_hash,omitempty"`
 	// Compliance pins the declared compliance tier (CP 3.1). Empty for v1
 	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
 	// digest they already have; it sits beside the digest, never inside it.
@@ -265,6 +269,15 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		return nil, fmt.Errorf("hash %s: %w", ReviewFile, err)
 	}
 
+	// CP 4.0a (Rev 8.2 Q3): pin clean_room.spec beside the digest when declared.
+	cleanRoomSpecHash := ""
+	if m.CleanRoom != nil {
+		cleanRoomSpecHash, err = FileSHA256(sliceDir, m.CleanRoom.Spec)
+		if err != nil {
+			return nil, fmt.Errorf("hash clean_room spec %s: %w", m.CleanRoom.Spec, err)
+		}
+	}
+
 	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
 	compliance := ""
 	if m.SchemaVersion >= ManifestSchemaV2 {
@@ -287,6 +300,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		OracleDiffLines:     normDiff,
 		DepLocks:            depLocks,
 		AttestationHash:     attestHash,
+		CleanRoomSpecHash:   cleanRoomSpecHash,
 		Compliance:          compliance,
 		LockDigest:          hex.EncodeToString(h.Sum(nil)),
 	}, nil
@@ -342,6 +356,13 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 	// the probe list) so the error names the probe.
 	if err := negativeProbeDrift(lf.NegativeProbeHashes, cur.NegativeProbeHashes); err != nil {
 		return err
+	}
+	// CP 4.0a: check clean_room.spec pin before manifest hash so drift names the spec.
+	if lf.CleanRoomSpecHash != cur.CleanRoomSpecHash {
+		if m.CleanRoom == nil {
+			return fmt.Errorf("locked clean_room spec removed after contract lock")
+		}
+		return fmt.Errorf("locked clean_room spec %s modified after contract lock", m.CleanRoom.Spec)
 	}
 	if lf.ManifestHash != cur.ManifestHash {
 		return fmt.Errorf("tartarus.json changed since contract lock")
