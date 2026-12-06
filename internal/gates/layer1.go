@@ -30,7 +30,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
 	allC := append(append([]string{}, srcs...), tests...)
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
 	resDir := clangResourceDir(ctx)
 
 	runners := []func() gateOutput{
@@ -231,6 +231,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
+	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	if m.Concurrency == "concurrent" && m.Env == "hosted" {
 		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
 	}
@@ -307,6 +308,23 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}},
 		}
 	}
+	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, lineNo := range scanU64OptIncludes(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-TIER0-U64OPT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
+					Message: "tartarus_u64opt.h requires Tier 1 (compliance: c89_lp64) or higher; Tier 0 (portable) slices must use opaque t_u64 instead",
+					Hint:    "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 for LP64-only slices.",
+				})
+			}
+		}
+	}
 	if len(ds) > 0 || res.ExitCode != 0 {
 		g.Status = diag.StatusFail
 		if len(ds) == 0 {
@@ -323,7 +341,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
 	resDir := clangResourceDir(ctx)
 	dialect := m.EffectiveForeignDialect()
 	caps := m.EffectiveQuarantineCaps()

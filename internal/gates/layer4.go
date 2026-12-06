@@ -48,7 +48,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 	defer os.RemoveAll(tmpDir)
 
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
 	cInputs := make([]string, 0, len(m.Sources)+len(m.Tests)+len(m.ResolvedDeps)+2)
 	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m)...)
 	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)

@@ -37,7 +37,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	_ = os.WriteFile(probeC, []byte(probeBody), 0644)
 	_ = os.WriteFile(probeCpp, []byte(probeBody), 0644)
 
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
 	cArgs := append([]string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
 	cArgs = append(cArgs, probeC)
 	cRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", cArgs...)
@@ -131,7 +131,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 }
 
 func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath string, m *contract.Manifest, rep *diag.Report) {
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
 	if m.LegacyOracle != nil {
 		startOracle := time.Now()
 		oracleBin := filepath.Join(tmpDir, "legacy_oracle_bin")

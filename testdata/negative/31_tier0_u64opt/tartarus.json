@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "u64bad",
+  "purpose": "Negative fixture: Tier 0 portable slice includes tartarus_u64opt.h",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "u64bad.h",
+  "sources": ["u64bad.c"],
+  "tests": ["test_u64bad.c"],
+  "formal_harnesses": []
+}

@@ -21,6 +21,14 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 		t.Fatalf("TartarusTypesH in runtime_assets.go drifted from include/tartarus_types.h")
 	}
 
+	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(u64optRaw) != TartarusU64OptH {
+		t.Fatalf("TartarusU64OptH in runtime_assets.go drifted from include/tartarus_u64opt.h")
+	}
+
 	rtmathRaw, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath.c"))
 	if err != nil {
 		t.Fatal(err)

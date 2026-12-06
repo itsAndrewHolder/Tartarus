@@ -795,6 +795,11 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
 		return nil, nil, err
 	}
+	if m.EffectiveCompliance() != contract.CompliancePortable {
+		if err := writeFile("tartarus_u64opt.h", TartarusU64OptH); err != nil {
+			return nil, nil, err
+		}
+	}
 	rtSrc := TartarusRuntimeCBase
 	if m.Concurrency == "concurrent" {
 		if err := writeFile("tartarus_sync.h", TartarusSyncH); err != nil {

@@ -37,12 +37,25 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		defer wg.Done()
 		l1Gates, l1Diags = RunLayer1(ctx, sliceDir, m)
 	}()
+	compliance := m.EffectiveCompliance()
 	go func() {
 		defer wg.Done()
+		if compliance != contract.CompliancePortable && Classify("L2-dos", compliance).Mode == ModeSkip {
+			l2Out = gateOutput{Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusSkipped}}
+			return
+		}
 		l2Out, l2Trace = RunLayer2DOS(ctx, sliceDir, m)
 	}()
 	go func() {
 		defer wg.Done()
+		if compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", compliance).Mode == ModeSkip && Classify("L3-sparc-user", compliance).Mode == ModeSkip {
+			name := "L3-sparc-leon3"
+			if m.Env == "hosted" {
+				name = "L3-sparc-user"
+			}
+			l3Out = gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped}}
+			return
+		}
 		l3Out, l3Trace = RunLayer3SPARC(ctx, sliceDir, m)
 	}()
 	go func() {
@@ -99,7 +112,6 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 
 	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
 	// (the default) are untouched: nothing is skipped, no finding is softened.
-	compliance := m.EffectiveCompliance()
 	if compliance != contract.CompliancePortable {
 		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
 	}

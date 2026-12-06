@@ -2,6 +2,23 @@ package export
 
 import "github.com/itsAndrewHolder/Tartarus/internal/version"
 
+// TartarusU64OptH is the embedded copy of include/tartarus_u64opt.h, shipped
+// only when the slice's compliance tier allows native LP64 64-bit operators.
+const TartarusU64OptH = `/*
+ * Tartarus Tier 1+ Native 64-Bit Unsigned Operator Type (c89_lp64+)
+ *
+ * Offered only to LP64 lanes whose Dir 1.1 profile records a 64-bit
+ * unsigned long. Tier 0 (portable) slices must use opaque t_u64 instead.
+ */
+
+#ifndef TARTARUS_U64OPT_H
+#define TARTARUS_U64OPT_H
+
+typedef unsigned long t_u64n;
+
+#endif /* TARTARUS_U64OPT_H */
+`
+
 // TartarusTypesH matches include/tartarus_types.h verbatim.
 const TartarusTypesH = `#ifndef TARTARUS_TYPES_H
 #define TARTARUS_TYPES_H

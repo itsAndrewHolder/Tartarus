@@ -134,6 +134,16 @@ func classifyCell(gate, compliance string) Cell {
 			"The 16/32-bit DOS lane builds with Open Watcom (wcc), which accepts C89 only (layer2.go); "+
 				"a %s slice is not C89 source, so the DOS lane cannot build or run it for this tier.", compliance)}
 	}
+	if compliance == contract.ComplianceC89LP64 {
+		switch {
+		case containsGate(dosLaneGates, gate):
+			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; DOS is I16LP32/ILP32)"}
+		case gate == "L4-win-llp64":
+			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; Windows is LLP64)"}
+		case containsGate(sparcLaneGates, gate):
+			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; SPARC is ILP32)"}
+		}
+	}
 	if containsGate(sparcLaneGates, gate) && dialect != dialectC89 {
 		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
 			"The SPARC lane compiles with -std=c89 -pedantic-errors (layer3.go:86 for LEON3, layer3.go:229 "+

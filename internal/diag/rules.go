@@ -661,6 +661,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deleting the marker is mechanical, but the finding it hid needs a real code fix",
 	},
+	"T-L1-TIER0-U64OPT": {
+		ID:         "T-L1-TIER0-U64OPT",
+		FaultClass: FaultContract, Layer: "L1",
+		Summary:           "A Tier 0 (portable) slice includes tartarus_u64opt.h.",
+		Rationale:         "tartarus_u64opt.h exposes native 64-bit unsigned long operators (t_u64n), which cannot compile on 16/32-bit or LLP64 lanes (Q15). It is permitted only from Tier 1 (c89_lp64) up.",
+		Hint:              "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 in tartarus.json.",
+		Example:           "Bad (Tier 0):  #include \"tartarus_u64opt.h\"\nGood (Tier 0): use opaque t_u64_* operations\nGood (Tier 1): set \"compliance\": \"c89_lp64\" in tartarus.json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "choosing between opaque t_u64 for Tier 0 portability and raising the slice tier to c89_lp64 is a design decision",
+	},
 	"T-L1-GOTO-POLICY": {
 		ID:         "T-L1-GOTO-POLICY",
 		FaultClass: FaultStatic, Layer: "L1",

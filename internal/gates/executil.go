@@ -194,6 +194,14 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 	return args
 }
 
+// cIncludeRuntimeArgsForLane returns cIncludeRuntimeArgs plus the LP64-only
+// tartarus_u64opt.h include directory when both the lane and slice tier permit it.
+func cIncludeRuntimeArgsForLane(sliceDir string, m *contract.Manifest, lane string) []string {
+	args := cIncludeRuntimeArgs(sliceDir, m)
+	args = append(args, u64OptIncludeArgs(lane, m.EffectiveCompliance())...)
+	return args
+}
+
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
 // add it per lane through sliceAsmPaths.

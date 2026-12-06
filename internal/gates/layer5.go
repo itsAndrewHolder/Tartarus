@@ -65,6 +65,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
+	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args,
 		"--object-bits", "12",
 		"--bounds-check",
