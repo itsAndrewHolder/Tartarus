@@ -77,6 +77,9 @@ func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArg
 		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
 		"-fanalyzer", "-fsyntax-only",
 	)
+	if isKernelProfile(m) {
+		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
+	}
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
@@ -159,6 +162,9 @@ func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incA
 		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
 		"-fsyntax-only",
 	)
+	if isKernelProfile(m) {
+		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
+	}
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
@@ -327,6 +333,23 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
 					Message: "tartarus_u64opt.h requires Tier 1 (compliance: c89_lp64) or higher; Tier 0 (portable) slices must use opaque t_u64 instead",
 					Hint:    "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 for LP64-only slices.",
+				})
+			}
+		}
+	}
+	// CP 4.6 (D6): kernel profile forbids floating-point types and operations.
+	if isKernelProfile(m) {
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, h := range scanKernelFloat(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-KERNEL-NO-FLOAT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
+					Message: fmt.Sprintf("floating-point construct %q is forbidden in the gnu11_kernel profile", h.Token),
+					Hint:    "Replace floating-point types and operations with integer or fixed-point arithmetic (kernel code runs with -mgeneral-regs-only).",
 				})
 			}
 		}

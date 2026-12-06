@@ -150,6 +150,9 @@ func classifyCell(gate, compliance string) Cell {
 	if gate == "L4-win-llp64" && strings.HasPrefix(compliance, "gnu") {
 		return Cell{Mode: ModeSkip, Reason: "Tier 3 GNU/Linux slice targets Linux, not Windows LLP64"}
 	}
+	if (gate == "L4-musl" || gate == "L4-msan") && compliance == contract.ComplianceGNU11Kernel {
+		return Cell{Mode: ModeSkip, Reason: "kernel profile"}
+	}
 	return Cell{Mode: ModeRequired}
 }
 

@@ -62,6 +62,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `29_dos_large_stack_frame` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-FRAME` |
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
 | `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
+| `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `59_fix_never_touches_lock` | `fix --apply` | `fix` | `T-FIX-LOCKED` (stamp missing only in the locked header and test; nothing may change) |

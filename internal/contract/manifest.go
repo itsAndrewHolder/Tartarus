@@ -343,9 +343,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		return fmt.Errorf("manifest 'purpose' is required")
 	}
 	switch m.Env {
-	case "freestanding", "hosted":
+	case "freestanding", "hosted", "kernel":
 	default:
-		return fmt.Errorf("invalid env %q (expected freestanding or hosted)", m.Env)
+		return fmt.Errorf("invalid env %q (expected freestanding, hosted, or kernel)", m.Env)
 	}
 	switch m.Concurrency {
 	case "pure", "concurrent":

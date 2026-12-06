@@ -681,6 +681,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "rewriting a GNU extension to ISO C requires choosing an equivalent portable construct",
 	},
+	"T-L1-KERNEL-NO-FLOAT": {
+		ID:         "T-L1-KERNEL-NO-FLOAT",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Floating-point type or operation used in a gnu11_kernel slice.",
+		Rationale:         "Kernel code compiles with -mgeneral-regs-only and cannot use FPU/SSE registers (D6).",
+		Hint:              "Replace float/double types and operations with integer or fixed-point arithmetic.",
+		Example:           "Bad:  float x = 1.5f * y;\nGood: t_u32 x = (y * 3U) / 2U;",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "converting floating-point math to fixed-point or integer arithmetic requires choosing scaling and rounding semantics",
+	},
 	"T-L4-GCC-ANALYZER": {
 		ID:         "T-L4-GCC-ANALYZER",
 		FaultClass: FaultStatic, Layer: "L4",

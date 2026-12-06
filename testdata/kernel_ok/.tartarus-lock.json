@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "kok",
+  "locked_at": "2026-12-06T15:48:52Z",
+  "manifest_hash": "a5a312389849ef3c9524513dd90282f192587e9557f68611bb6934769470709f",
+  "header_file": "kok.h",
+  "header_hash": "7e34755d5e4815f5780c046a8a1dcc29274510ed095fac3afeecc163c7de6e40",
+  "test_hashes": {
+    "test_kok.c": "34652c854808f5c8189f25ae4c416555f2ae249c763a35e0e832a8db95b8b619"
+  },
+  "compliance": "gnu11_kernel",
+  "lock_digest": "5da46ea6a932d2f310c7416d96e58c9122735677dbec8aed9b44ecf14bf19b84"
+}

@@ -319,6 +319,7 @@ var negativeFixtures = []struct {
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
+	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
 	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
