@@ -295,6 +295,7 @@ var negativeFixtures = []struct {
 	ruleID string
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
 	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},

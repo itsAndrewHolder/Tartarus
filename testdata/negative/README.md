@@ -46,6 +46,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `87_tier_contagion_lp64_on_gnu` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (`c89_lp64` on `gnu11_linux`; CP 3.10) |
 | `88_tier_contagion_quarantine` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (a `tartarus_core` slice on a `foreign_quarantine` shell; CP 3.10) |
 | `89_tier_contagion_c23_on_gnu` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (`c23_strict` on `gnu11_linux`; C23 gets no exemption; CP 3.10) |
+| `64_version_skew` | `verify` | `L0-version` | `T-L0-VERSION-SKEW` (manifest `tartarus_version` 0.2.0 against a newer CLI; judged on the host before the sandbox; CP 3.12) |
 | `85_lazy_stamp` | `verify` | `L1-stamp-justified` | `T-STAMP-UNJUSTIFIED` (run by `TestStampLazyE2E`: every file is stamped `non_portable profile=c99_strict` but contains only C89, scanner class CORE; CP 3.9) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |

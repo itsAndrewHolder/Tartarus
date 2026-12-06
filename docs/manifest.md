@@ -77,6 +77,25 @@ closed); `gnu*_linux` and `gnu11_kernel` need GNU extensions, modern C or OS
 headers, and no C++. Portable files are never scanned; with no non-portable
 stamp the gate is skipped with the reason.
 
+### Upgrading a slice
+
+`tartarus upgrade <dir> --to 0.4.0` migrates a v0.3 slice (CP 3.12, D15):
+manifest `schema_version` 1 to 2 with `tartarus_version` 0.4.0 and
+`compliance: portable`, every header, source and test stamp from `schema=1`
+to `schema=2`, and a lock re-pin. It is a dry run that prints the plan and a
+diff unless `--apply` is given, and running it again changes nothing. The
+slice must first match its current lock (a slice with no lock is migrated
+but not locked: run `check --phase contract` next); a locked header, test or
+legacy oracle source may change only by exactly the expected line 1 stamp, the manifest only in those three keys, formal
+harnesses and negative probes not at all, or `upgrade` refuses and writes
+nothing. A failure while writing restores every file already replaced, and
+the lock keeps its `oracle_diff_lines`. The re-pin is logged as an amendment with `mechanical: true`, which
+never counts against `max_amendments`. `--renames` applies
+`internal/upgrade/renames.json` (empty in 0.4.0). `check` and `amend` compare
+`tartarus_version` (major.minor) with the CLI before the sandbox and fail
+`T-L0-VERSION-SKEW` on a mismatch (and when the CLI's own version is not a
+release version); a manifest without `tartarus_version` is not judged.
+
 ### Non-portability is loud
 
 `check` and `amend` attach `compliance_report` to every contract and verify

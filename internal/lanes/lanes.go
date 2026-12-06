@@ -251,6 +251,7 @@ var gateLanes = map[string][]string{
 	"L0-sandbox":                   {LaneAnalysis},
 	"L0-setup":                     {LaneAnalysis},
 	"L0-state":                     {LaneAnalysis},
+	"L0-version":                   {LaneAnalysis},
 
 	// Layer 1: gcc compile gates on the gcc lane (including the C23
 	// forward-compatibility oracle, which gcc answers), clang/clang-tidy on the

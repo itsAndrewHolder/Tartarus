@@ -54,6 +54,9 @@ type Amendment struct {
 	Reason     string `json:"reason"`
 	PrevDigest string `json:"prev_digest"`
 	NewDigest  string `json:"new_digest"`
+	// Mechanical marks a re-pin by `tartarus upgrade` (CP 3.12, D15): logged
+	// like any amendment, but never counted against max_amendments.
+	Mechanical bool `json:"mechanical,omitempty"`
 }
 
 // State tracks verification retries, contract amendments, and monotonic ratchet floor.
@@ -86,6 +89,18 @@ type State struct {
 	// rule id, so the breaker message can name the repeat as
 	// "<fingerprint> (<RULE_ID>)". Render-only, like LastRepeated.
 	LastFingerprintRules map[string]string `json:"last_fingerprint_rules,omitempty"`
+}
+
+// BudgetedAmendments counts the amendments that spend the max_amendments
+// budget: every one except mechanical re-pins.
+func (s *State) BudgetedAmendments() int {
+	n := 0
+	for _, a := range s.Amendments {
+		if !a.Mechanical {
+			n++
+		}
+	}
+	return n
 }
 
 // ClearRepeats forgets the recorded fingerprint history (CP 1.3). Called on a

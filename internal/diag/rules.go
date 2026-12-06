@@ -120,6 +120,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "breaking a dependency cycle requires architectural restructuring chosen by the designer",
 	},
+	"T-L0-VERSION-SKEW": {
+		ID:         "T-L0-VERSION-SKEW",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "The slice's tartarus_version (major.minor) differs from this Tartarus CLI.",
+		Rationale:         "D15: a contract is judged only by the release it targets. An older slice is migrated mechanically and honestly by `tartarus upgrade` (manifest, stamps and lock re-pin, locked files changed only by the stamp line, no amendment spent); a newer slice needs a newer CLI. Checked on the host before anything reaches the sandbox.",
+		Hint:              "Run 'tartarus upgrade <dir> --to <version>' (dry run first, then --apply), or install the release a newer slice targets.",
+		Example:           "slice ringbuf targets Tartarus 0.2.0, older than this CLI (0.4.0)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the upgrade is mechanical but must be run deliberately, dry run first",
+	},
 	"T-L0-TIER-CONTAGION": {
 		ID:         "T-L0-TIER-CONTAGION",
 		FaultClass: FaultContract, Layer: "L0",

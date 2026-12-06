@@ -168,3 +168,29 @@ func TestResolveDepsTierContagionTransitive(t *testing.T) {
 		t.Fatalf("want one edge f -> g (g already visited via e), got %v", err)
 	}
 }
+
+func TestStampOnlyChange(t *testing.T) {
+	v1 := "/* @tartarus-file version=x schema=1 env=freestanding mem=no_alloc */\nint a;\n"
+	v2 := "/* @tartarus-file version=y schema=2 env=freestanding mem=no_alloc compliance=portable */\nint a;\n"
+	ok := func(next string) bool { return StampOnlyChange([]byte(v1), []byte(next), "y", "portable", "") }
+	if !ok(v2) {
+		t.Fatal("exact stamp-only change rejected")
+	}
+	crlf := strings.ReplaceAll(v1, "\n", "\r\n")
+	if !StampOnlyChange([]byte(crlf), []byte(strings.ReplaceAll(v2, "\n", "\r\n")), "y", "portable", "") {
+		t.Fatal("CRLF stamp-only change rejected")
+	}
+	for _, bad := range []string{
+		v1, // no-op is not a migration
+		strings.Replace(v2, "int a;", "int b;", 1),
+		strings.Replace(v2, "env=freestanding", "env=hosted", 1),
+		strings.Replace(v2, " */", " */ int evil;", 1),
+		strings.Replace(v2, "version=y", "version=z", 1),
+		strings.TrimSuffix(v2, "\n"),
+		"/* @tartarus-file version=y schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c99_strict reason=r */\nint a;\n",
+	} {
+		if ok(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

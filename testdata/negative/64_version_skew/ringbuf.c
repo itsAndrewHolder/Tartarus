@@ -1,0 +1,119 @@
+/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+#include "ringbuf.h"
+
+static t_u32 rb_advance(t_u32 idx, t_u32 cap)
+{
+    t_u32 next;
+    T_ASSERT(cap > 0U);
+    T_ASSERT(idx < cap);
+    next = idx + 1U;
+    if (next >= cap) {
+        next = 0U;
+    }
+    return next;
+}
+
+int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
+{
+    t_u32 i;
+
+    if ((rb == NULL) || (backing == NULL) || (capacity == 0U)) {
+        return RB_ERR_ARG;
+    }
+    T_ASSERT(capacity <= 65536UL);
+
+    rb->storage = backing;
+    rb->capacity = capacity;
+    rb->head = 0U;
+    rb->tail = 0U;
+    rb->count = 0U;
+
+    for (i = 0U; i < capacity; ++i) {
+        rb->storage[i] = 0U;
+    }
+    return RB_OK;
+}
+
+int ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
+{
+    if ((rb == NULL) || (rb->storage == NULL) || (rb->capacity == 0U)) {
+        return RB_ERR_ARG;
+    }
+    T_ASSERT(rb->count <= rb->capacity);
+    T_ASSERT(rb->head < rb->capacity);
+
+    if (rb->count >= rb->capacity) {
+        return RB_ERR_FULL;
+    }
+
+    rb->storage[rb->head] = byte;
+    rb->head = rb_advance(rb->head, rb->capacity);
+    rb->count = rb->count + 1U;
+    return RB_OK;
+}
+
+int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
+{
+    if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
+        return RB_ERR_ARG;
+    }
+    T_ASSERT(rb->count <= rb->capacity);
+    T_ASSERT(rb->tail < rb->capacity);
+
+    if (rb->count == 0U) {
+        return RB_ERR_EMPTY;
+    }
+
+    *out_byte = rb->storage[rb->tail];
+    rb->storage[rb->tail] = 0U;
+    rb->tail = rb_advance(rb->tail, rb->capacity);
+    rb->count = rb->count - 1U;
+    return RB_OK;
+}
+
+int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte)
+{
+    if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
+        return RB_ERR_ARG;
+    }
+    T_ASSERT(rb->count <= rb->capacity);
+    T_ASSERT(rb->tail < rb->capacity);
+
+    if (rb->count == 0U) {
+        return RB_ERR_EMPTY;
+    }
+    *out_byte = rb->storage[rb->tail];
+    return RB_OK;
+}
+
+t_u32 ringbuf_count(const t_ringbuf_t *rb)
+{
+    if (rb == NULL) {
+        return 0U;
+    }
+    return rb->count;
+}
+
+t_u32 ringbuf_capacity(const t_ringbuf_t *rb)
+{
+    if (rb == NULL) {
+        return 0U;
+    }
+    return rb->capacity;
+}
+
+t_bool ringbuf_is_empty(const t_ringbuf_t *rb)
+{
+    if (rb == NULL) {
+        return T_TRUE;
+    }
+    return (rb->count == 0U) ? T_TRUE : T_FALSE;
+}
+
+t_bool ringbuf_is_full(const t_ringbuf_t *rb)
+{
+    if (rb == NULL) {
+        return T_FALSE;
+    }
+    return (rb->count >= rb->capacity) ? T_TRUE : T_FALSE;
+}

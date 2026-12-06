@@ -41,7 +41,7 @@ var workspacePrefixes = []string{"/workspace/src/", "/workspace/", "/src/"}
 
 // StampLine renders the CP 1.5 provenance stamp line (no trailing newline).
 func StampLine(version, env, mem string) string {
-	return fmt.Sprintf("/* @tartarus-file version=%s schema=1 env=%s mem=%s */", version, env, mem)
+	return contract.StampLineV1(version, env, mem)
 }
 
 // StampLineV2 renders the CP 3.8 schema=2 stamp for a schema_version 2
@@ -49,14 +49,7 @@ func StampLine(version, env, mem string) string {
 // profile and the manifest's compliance_reason as reason. The reason is put on
 // one line and can never close the comment early.
 func StampLineV2(version, env, mem, compliance, reason string) string {
-	if compliance == "" || compliance == "portable" {
-		return fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=%s mem=%s compliance=portable */",
-			version, env, mem)
-	}
-	r := strings.Join(strings.Fields(reason), " ")
-	r = strings.ReplaceAll(r, "*/", "* /")
-	return fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=%s mem=%s compliance=non_portable profile=%s reason=%s */",
-		version, env, mem, compliance, r)
+	return contract.StampLineV2(version, env, mem, compliance, reason)
 }
 
 // StampFor picks the stamp a manifest wants: schema=1 for schema_version 1,

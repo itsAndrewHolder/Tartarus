@@ -106,7 +106,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 3.9 | Add `T-STAMP-UNJUSTIFIED` | 3.8 | D2 | 3.6 (renumbered) | done |
 | 3.10 | Add the `T-L0-TIER-CONTAGION` firewall | 3.1 | D2, Q10 | 3.7 (renumbered) | done |
 | 3.11 | Report non-portable code loudly | 3.2, 3.8 | D2 | 3.8 (renumbered) | done |
-| 3.12 | Add `tartarus upgrade --to 0.4.0` | 3.1, 3.8 | D15 | 3.9 (renumbered) | todo |
+| 3.12 | Add `tartarus upgrade --to 0.4.0` | 3.1, 3.8 | D15 | 3.9 (renumbered) | done |
 
 ## M4: The front door (any C in) (19)
 
