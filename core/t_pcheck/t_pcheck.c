@@ -148,6 +148,181 @@ t_bool t_pcheck_has_provenance_stamp(const t_u8 *buf, t_u32 len)
     return pcheck_contains(buf, (t_u32)0U, line_end, "*/", (t_u32)2U);
 }
 
+/* Length of the stamp prefix "/" "* @tartarus-file ". */
+enum { PCHECK_STAMP_PREFIX_LEN = 18 };
+
+static void pcheck_span_clear(t_pcheck_span_t *sp)
+{
+    sp->offset = (t_u32)0U;
+    sp->length = (t_u32)0U;
+    T_ASSERT(sp->length == (t_u32)0U);
+}
+
+static void pcheck_stamp_clear(t_pcheck_stamp_t *out)
+{
+    t_pcheck_stamp_kind_t none = T_PCHECK_STAMP_KIND_NONE;
+    out->schema = (t_u32)0U;
+    out->kind = (t_u32)none;
+    pcheck_span_clear(&out->version);
+    pcheck_span_clear(&out->env);
+    pcheck_span_clear(&out->mem);
+    pcheck_span_clear(&out->compliance);
+    pcheck_span_clear(&out->profile);
+    pcheck_span_clear(&out->reason);
+    T_ASSERT(out->schema == (t_u32)0U);
+}
+
+/*
+ * Locate the field list of line 1: on success *body_start / *body_end bound
+ * the text between the prefix and the closing " " "* /".
+ */
+static t_i32 pcheck_stamp_frame(const t_u8 *buf, t_u32 len,
+                                t_u32 *body_start, t_u32 *body_end)
+{
+    t_u32 line_end = (t_u32)0U;
+    t_u32 close;
+    while ((line_end < len) && (buf[line_end] != (t_u8)'\n')) {
+        ++line_end;
+    }
+    T_ASSERT(line_end <= len);
+    if (pcheck_match_at(buf, (t_u32)0U, line_end,
+            "/* @tartarus-file ", (t_u32)PCHECK_STAMP_PREFIX_LEN) == T_FALSE) {
+        return (t_i32)T_PCHECK_STAMP_MISSING;
+    }
+    line_end = pcheck_trim_end(buf, (t_u32)0U, line_end);
+    if (line_end < ((t_u32)PCHECK_STAMP_PREFIX_LEN + (t_u32)3U)) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    close = line_end - (t_u32)2U;
+    if ((pcheck_match_at(buf, close, line_end, "*/", (t_u32)2U) == T_FALSE) ||
+        (buf[close - (t_u32)1U] != (t_u8)' ') ||
+        (pcheck_contains(buf, (t_u32)0U, close, "*/", (t_u32)2U) == T_TRUE)) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    *body_start = (t_u32)PCHECK_STAMP_PREFIX_LEN;
+    *body_end = close - (t_u32)1U;
+    return (t_i32)T_PCHECK_STAMP_OK;
+}
+
+/*
+ * Read "key=value" at *pos (value: one or more non-space bytes), store the
+ * value span, and step past it and one separating space. T_FALSE if absent.
+ */
+static t_bool pcheck_stamp_field(const t_u8 *buf, t_u32 *pos, t_u32 end,
+                                 const char *key, t_u32 key_len,
+                                 t_pcheck_span_t *val)
+{
+    t_u32 cur;
+    T_ASSERT(key_len > (t_u32)0U);
+    if (pcheck_match_at(buf, *pos, end, key, key_len) == T_FALSE) {
+        return T_FALSE;
+    }
+    cur = *pos + key_len;
+    val->offset = cur;
+    while ((cur < end) && (buf[cur] != (t_u8)' ')) {
+        ++cur;
+    }
+    val->length = cur - val->offset;
+    if (val->length == (t_u32)0U) {
+        return T_FALSE;
+    }
+    if (cur < end) {
+        ++cur;
+    }
+    *pos = cur;
+    return T_TRUE;
+}
+
+static t_bool pcheck_span_is(const t_u8 *buf, const t_pcheck_span_t *sp,
+                             const char *lit, t_u32 lit_len)
+{
+    T_ASSERT(lit_len > (t_u32)0U);
+    if (sp->length != lit_len) {
+        return T_FALSE;
+    }
+    return pcheck_match_at(buf, sp->offset, sp->offset + sp->length, lit, lit_len);
+}
+
+/* Parse the schema=2 tail (compliance, and for non_portable profile/reason). */
+static t_i32 pcheck_stamp_tail(const t_u8 *buf, t_u32 pos, t_u32 end,
+                               t_pcheck_stamp_t *out)
+{
+    t_u32 cur = pos;
+    T_ASSERT(pos <= end);
+    if (pcheck_stamp_field(buf, &cur, end, "compliance=", (t_u32)11U,
+            &out->compliance) == T_FALSE) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    if (pcheck_span_is(buf, &out->compliance, "portable", (t_u32)8U) == T_TRUE) {
+        out->kind = (t_u32)T_PCHECK_STAMP_KIND_PORTABLE;
+        return (cur == end) ? (t_i32)T_PCHECK_STAMP_OK : (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    if (pcheck_span_is(buf, &out->compliance, "non_portable", (t_u32)12U) == T_FALSE) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    out->kind = (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE;
+    if ((cur == end) ||
+        (pcheck_stamp_field(buf, &cur, end, "profile=", (t_u32)8U,
+            &out->profile) == T_FALSE) ||
+        (pcheck_match_at(buf, cur, end, "reason=", (t_u32)7U) == T_FALSE)) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    out->reason.offset = cur + (t_u32)7U;
+    out->reason.length = end - out->reason.offset;
+    return (t_i32)T_PCHECK_STAMP_OK;
+}
+
+/* Parse version, schema, env and mem; returns the position after mem. */
+static t_i32 pcheck_stamp_head(const t_u8 *buf, t_u32 *pos, t_u32 end,
+                               t_pcheck_stamp_t *out)
+{
+    t_pcheck_span_t schema;
+    pcheck_span_clear(&schema);
+    T_ASSERT(schema.length == (t_u32)0U);
+    if ((pcheck_stamp_field(buf, pos, end, "version=", (t_u32)8U, &out->version) == T_FALSE) ||
+        (pcheck_stamp_field(buf, pos, end, "schema=", (t_u32)7U, &schema) == T_FALSE) ||
+        (pcheck_stamp_field(buf, pos, end, "env=", (t_u32)4U, &out->env) == T_FALSE) ||
+        (pcheck_stamp_field(buf, pos, end, "mem=", (t_u32)4U, &out->mem) == T_FALSE)) {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    if (pcheck_span_is(buf, &schema, "1", (t_u32)1U) == T_TRUE) {
+        out->schema = (t_u32)1U;
+    } else if (pcheck_span_is(buf, &schema, "2", (t_u32)1U) == T_TRUE) {
+        out->schema = (t_u32)2U;
+    } else {
+        return (t_i32)T_PCHECK_STAMP_MALFORMED;
+    }
+    return (t_i32)T_PCHECK_STAMP_OK;
+}
+
+t_i32 t_pcheck_parse_stamp(const t_u8 *buf, t_u32 len, t_pcheck_stamp_t *out)
+{
+    t_u32 pos = (t_u32)0U;
+    t_u32 end = (t_u32)0U;
+    t_pcheck_stamp_status_t bad_arg = T_PCHECK_STAMP_ERR_ARG;
+    t_i32 rc;
+    if ((buf == NULL) || (out == NULL)) {
+        return (t_i32)bad_arg;
+    }
+    pcheck_stamp_clear(out);
+    rc = pcheck_stamp_frame(buf, len, &pos, &end);
+    if (rc == (t_i32)T_PCHECK_STAMP_OK) {
+        rc = pcheck_stamp_head(buf, &pos, end, out);
+    }
+    if (rc == (t_i32)T_PCHECK_STAMP_OK) {
+        if (out->schema == (t_u32)1U) {
+            rc = (pos == end) ? (t_i32)T_PCHECK_STAMP_OK : (t_i32)T_PCHECK_STAMP_MALFORMED;
+        } else {
+            rc = pcheck_stamp_tail(buf, pos, end, out);
+        }
+    }
+    if (rc != (t_i32)T_PCHECK_STAMP_OK) {
+        pcheck_stamp_clear(out);
+    }
+    T_ASSERT((rc != (t_i32)T_PCHECK_STAMP_OK) || (out->version.length > (t_u32)0U));
+    return rc;
+}
+
 t_bool t_pcheck_has_safety_comment(const t_u8 *buf, t_u32 len, t_u32 target_line)
 {
     t_u32 start_line;

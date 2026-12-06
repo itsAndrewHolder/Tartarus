@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 /* Negative probe (CP 3.7): a stack out-of-bounds write L4-asan-ubsan must
  * report as fault_class sanitizer. It never runs as a normal test. */
 #include "np.h"

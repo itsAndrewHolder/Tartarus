@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #ifndef ASM_OK_H
 #define ASM_OK_H
 

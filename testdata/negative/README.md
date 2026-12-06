@@ -39,6 +39,9 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `82_asm_inline` | `verify` | `L1-asm-isolation` | `T-L1-ASM-INLINE` |
 | `83_asm_undocumented` | `verify` | `L1-asm-isolation` | `T-L1-ASM-UNDOCUMENTED` |
 | `84_asm_undeclared` | `verify` | `L1-asm-isolation` | `T-L1-ASM-UNDECLARED` |
+| `72_stamp_nonportable_in_portable` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` is stamped `compliance=non_portable` in a portable slice; CP 3.8) |
+| `73_stamp_portable_in_nonportable` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` is stamped `compliance=portable` in a `c17_strict` slice; CP 3.8) |
+| `79_stamp_empty_reason` | `verify` | `L1-tartarus-lint` | `T-STAMP-TIER-MISMATCH` (run by `TestStampTierMismatchE2E`: `np.c` has a non-portable stamp with an empty reason; CP 3.8) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |

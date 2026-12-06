@@ -39,6 +39,109 @@ static void test_provenance_stamp(void)
     T_ASSERT(t_pcheck_has_provenance_stamp((const t_u8 *)"", (t_u32)0U) == T_FALSE);
 }
 
+static t_bool span_eq(const char *buf, const t_pcheck_span_t *sp, const char *want)
+{
+    t_u32 n = cstr_len_u32(want);
+    t_u32 i;
+    T_ASSERT(sp != NULL);
+    if (sp->length != n) {
+        return T_FALSE;
+    }
+    for (i = (t_u32)0U; i < n; ++i) {
+        if (buf[sp->offset + i] != want[i]) {
+            return T_FALSE;
+        }
+    }
+    return T_TRUE;
+}
+
+static t_i32 parse_cstr(const char *s, t_pcheck_stamp_t *st)
+{
+    T_ASSERT(s != NULL);
+    return t_pcheck_parse_stamp((const t_u8 *)s, cstr_len_u32(s), st);
+}
+
+static void test_parse_stamp_valid(void)
+{
+    t_pcheck_stamp_t st;
+    const char *v1 =
+        "/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n";
+    const char *v2p =
+        "/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc"
+        " compliance=portable */\r\nint x;\n";
+    const char *v2n =
+        "/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc"
+        " compliance=non_portable profile=gnu11_linux reason=uses epoll */\n";
+    const char *v2e =
+        "/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc"
+        " compliance=non_portable profile=gnu11_linux reason= */";
+
+    T_ASSERT(parse_cstr(v1, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    T_ASSERT((st.schema == (t_u32)1U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_NONE));
+    T_ASSERT(span_eq(v1, &st.version, "0.3.0") == T_TRUE);
+    T_ASSERT(span_eq(v1, &st.env, "freestanding") == T_TRUE);
+    T_ASSERT(span_eq(v1, &st.mem, "no_alloc") == T_TRUE);
+    T_ASSERT(st.reason.length == (t_u32)0U);
+
+    T_ASSERT(parse_cstr(v2p, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    T_ASSERT((st.schema == (t_u32)2U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_PORTABLE));
+    T_ASSERT(span_eq(v2p, &st.compliance, "portable") == T_TRUE);
+    T_ASSERT(st.profile.length == (t_u32)0U);
+
+    T_ASSERT(parse_cstr(v2n, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    T_ASSERT(st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE);
+    T_ASSERT(span_eq(v2n, &st.profile, "gnu11_linux") == T_TRUE);
+    T_ASSERT(span_eq(v2n, &st.reason, "uses epoll") == T_TRUE);
+
+    /* An empty reason parses; the lint rejects it (T-STAMP-TIER-MISMATCH). */
+    T_ASSERT(parse_cstr(v2e, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    T_ASSERT((st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE) &&
+             (st.reason.length == (t_u32)0U));
+}
+
+static void test_parse_stamp_invalid(void)
+{
+    t_pcheck_stamp_t st;
+    const char *missing = "int x;\n";
+    const char *late = "\n/* @tartarus-file version=1 schema=1 env=a mem=b */\n";
+    const char *bad_schema = "/* @tartarus-file version=1 schema=3 env=a mem=b */";
+    const char *order = "/* @tartarus-file schema=1 version=1 env=a mem=b */";
+    const char *extra = "/* @tartarus-file version=1 schema=1 env=a mem=b x=y */";
+    const char *no_close = "/* @tartarus-file version=1 schema=1 env=a mem=b";
+    const char *early_close = "/* @tartarus-file version=1 */ schema=1 env=a mem=b */";
+    const char *no_comp = "/* @tartarus-file version=1 schema=2 env=a mem=b */";
+    const char *bad_comp = "/* @tartarus-file version=1 schema=2 env=a mem=b compliance=x */";
+    const char *no_prof =
+        "/* @tartarus-file version=1 schema=2 env=a mem=b compliance=non_portable */";
+    const char *no_reason =
+        "/* @tartarus-file version=1 schema=2 env=a mem=b compliance=non_portable"
+        " profile=c17_strict */";
+    const char *port_tail =
+        "/* @tartarus-file version=1 schema=2 env=a mem=b compliance=portable reason=x */";
+    const char *dbl = "/* @tartarus-file version=1  schema=1 env=a mem=b */";
+
+    T_ASSERT(parse_cstr(missing, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
+    T_ASSERT(parse_cstr(late, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
+    T_ASSERT(parse_cstr(bad_schema, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(order, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(extra, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(no_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(early_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(no_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(bad_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(no_prof, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(no_reason, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(port_tail, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    T_ASSERT(parse_cstr(dbl, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    /* A failed parse leaves every field zeroed. */
+    T_ASSERT((st.schema == (t_u32)0U) && (st.version.length == (t_u32)0U));
+    T_ASSERT(t_pcheck_parse_stamp(NULL, (t_u32)4U, &st) == (t_i32)T_PCHECK_STAMP_ERR_ARG);
+    T_ASSERT(t_pcheck_parse_stamp((const t_u8 *)missing, (t_u32)4U, NULL) ==
+             (t_i32)T_PCHECK_STAMP_ERR_ARG);
+    T_ASSERT(t_pcheck_parse_stamp((const t_u8 *)"", (t_u32)0U, &st) ==
+             (t_i32)T_PCHECK_STAMP_MISSING);
+}
+
 static void test_pp_line(void)
 {
     const char *u1 = "#undef FOO";
@@ -168,6 +271,8 @@ static void test_scan_file_and_caps(void)
 int main(void)
 {
     test_provenance_stamp();
+    test_parse_stamp_valid();
+    test_parse_stamp_invalid();
     test_pp_line();
     test_safety_and_doc_comments();
     test_scan_file_and_caps();

@@ -1781,6 +1781,159 @@ func TestFixApplyUnlockedE2E(t *testing.T) {
 	}
 }
 
+// stampFixtures (CP 3.8) are the three schema=2 stamps that disagree with
+// their manifest; TestStampTierMismatchE2E runs them (not the table).
+var stampFixtures = []string{
+	"72_stamp_nonportable_in_portable",
+	"73_stamp_portable_in_nonportable",
+	"79_stamp_empty_reason",
+}
+
+// TestStampTierMismatchE2E (CP 3.8): a stamp whose compliance disagrees with
+// the manifest, or a non-portable stamp with no reason, fails
+// T-STAMP-TIER-MISMATCH on L1-tartarus-lint, and the report matches the schema.
+func TestStampTierMismatchE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	for _, name := range stampFixtures {
+		t.Run(name, func(t *testing.T) {
+			workDir := lockFixture(t, root, name)
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			if code == 0 || rep.Status == diag.StatusPass {
+				t.Fatalf("expected verify to fail:\n%s", raw)
+			}
+			assertHasDiag(t, rep, "L1-tartarus-lint", "T-STAMP-TIER-MISMATCH")
+			for _, d := range rep.Diagnostics {
+				if d.RuleID == "T-STAMP-TIER-MISMATCH" && !strings.HasSuffix(d.File, "np.c") {
+					t.Fatalf("mismatch must point at np.c (the only mis-stamped file): %+v", d)
+				}
+			}
+			validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+		})
+	}
+}
+
+// v2StampSlice copies testdata/negprobe_ok (a portable schema_version 2
+// slice with schema=2 stamps) without its lock and replaces line 1 of np.c.
+func v2StampSlice(t *testing.T, root, firstLine string) string {
+	t.Helper()
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	src := filepath.Join(workDir, "np.c")
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(b)
+	if i := strings.IndexByte(body, '\n'); i >= 0 {
+		body = body[i+1:]
+	}
+	if firstLine != "" {
+		body = firstLine + "\n" + body
+	}
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+func lockDir(t *testing.T, dir string) {
+	t.Helper()
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStampSchema1OnV2E2E (CP 3.8): a schema=1 stamp in a schema_version 2
+// slice is T-L1-PROVENANCE-STAMP with the hint to run tartarus upgrade.
+func TestStampSchema1OnV2E2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */")
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-L1-PROVENANCE-STAMP" && !strings.Contains(d.Hint, "tartarus upgrade") {
+			t.Fatalf("hint must say to run tartarus upgrade: %+v", d)
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("a schema=1 stamp is not a tier mismatch: %+v", d)
+		}
+	}
+}
+
+// TestFixWritesV2StampE2E (CP 3.8): fix --apply writes the schema=2 stamp
+// from the manifest for a missing one: compliance=portable in a portable
+// slice, compliance=non_portable profile=<tier> reason=<compliance_reason>
+// otherwise. The fixed slice then passes the stamp checks.
+func TestFixWritesV2StampE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cases := []struct {
+		name, dir, want string
+	}{
+		{"portable", "negprobe_ok",
+			"/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */"},
+		{"c17_strict", "negative/73_stamp_portable_in_nonportable",
+			"/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c17_strict reason=Fixture slice declared at the C17 tier (CP 3.8) */"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			workDir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(tc.dir)), workDir)
+			src := filepath.Join(workDir, "np.c")
+			b, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(b)
+			body = body[strings.IndexByte(body, '\n')+1:]
+			if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lockDir(t, workDir)
+			out, err := exec.Command(bin, "fix", workDir, "--apply", "--image", image, "--json").Output()
+			if err != nil {
+				t.Fatalf("fix --apply failed: %v\n%s", err, out)
+			}
+			b, err = os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first := strings.SplitN(string(b), "\n", 2)[0]; first != tc.want {
+				t.Fatalf("line 1 after fix:\n got %q\nwant %q", first, tc.want)
+			}
+			_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+			lintRan := false
+			for _, g := range rep.Gates {
+				if g.Name == "L1-tartarus-lint" {
+					lintRan = true
+					if g.Status != diag.StatusPass {
+						t.Fatalf("L1-tartarus-lint must pass after the fix:\n%s", raw)
+					}
+				}
+			}
+			if !lintRan {
+				t.Fatalf("L1-tartarus-lint did not run after the fix:\n%s", raw)
+			}
+			for _, d := range rep.Diagnostics {
+				if (d.RuleID == "T-L1-PROVENANCE-STAMP" || d.RuleID == "T-STAMP-TIER-MISMATCH") && strings.HasSuffix(d.File, "np.c") {
+					t.Fatalf("fixed np.c still fails the stamp checks: %+v", d)
+				}
+			}
+		})
+	}
+}
+
 // TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
 // prints a usable Claude config; stdout carries only protocol lines.
 func TestMCPBinaryE2E(t *testing.T) {

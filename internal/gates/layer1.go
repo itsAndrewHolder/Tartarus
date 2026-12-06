@@ -273,6 +273,10 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--slice-mode=" + m.Mode,
 		"--header=" + filepath.Clean(m.Header),
 	}
+	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
+	if m.SchemaVersion >= contract.ManifestSchemaV2 {
+		args = append(args, "--compliance="+m.EffectiveCompliance())
+	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
 	}

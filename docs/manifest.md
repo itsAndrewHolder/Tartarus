@@ -47,6 +47,24 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 `_FILE_OFFSET_BITS`) nor a reserved name (`_` plus an uppercase letter, or a
 leading `__`): a `-D` switch would reach interfaces the guidelines ban.
 
+### Provenance stamps (Stamp v2)
+
+Line 1 of every `.c` and `.h` file in a v2 slice declares its compliance
+(CP 3.8, the first of the D2 non-portability locks):
+
+```c
+/* @tartarus-file version=<v> schema=2 env=<env> mem=<mem> compliance=portable */
+/* @tartarus-file version=<v> schema=2 env=<env> mem=<mem> compliance=non_portable profile=<compliance> reason=<why> */
+```
+
+`L1-tartarus-lint` checks it against the manifest: a stamp whose compliance
+or profile disagrees with `compliance`, or a non-portable stamp with an empty
+reason, is `T-STAMP-TIER-MISMATCH`; a missing or malformed stamp, or a
+`schema=1` stamp in a v2 slice, is `T-L1-PROVENANCE-STAMP`. The stamp line is
+exempt from the 100-column limit. v1 slices keep the `schema=1` form.
+`tartarus fix --apply` writes a missing stamp from the manifest (the reason is
+`compliance_reason`).
+
 ### Negative probes
 
 A negative probe proves a gate really catches a bug class for this slice. Each

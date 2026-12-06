@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "t_np",
+  "compliance": "c17_strict",
+  "compliance_reason": "Fixture slice declared at the C17 tier (CP 3.8)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 73: a portable stamp in a c17_strict slice (CP 3.8)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "np.h",
+  "sources": [
+    "np.c"
+  ],
+  "tests": [
+    "test_np.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

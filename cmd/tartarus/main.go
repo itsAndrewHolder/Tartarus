@@ -524,7 +524,9 @@ func cmdInit(args []string) int {
 	mData = append(mData, '\n')
 
 	stampVer := strings.TrimPrefix(Version, "v")
-	stamp := fmt.Sprintf("/* @tartarus-file version=%s schema=1 env=%s mem=%s */", stampVer, *env, *mem)
+	// CP 3.8: init writes a schema_version 2 portable manifest, so its files
+	// carry the matching schema=2 stamp.
+	stamp := fix.StampLineV2(stampVer, *env, *mem, contract.CompliancePortable, "")
 
 	headerBody := fmt.Sprintf(`%s
 #ifndef %s
@@ -1792,7 +1794,8 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	fix.AttachStampFixes(&rep, dir, version.Number, m.Env, m.Memory)
+	fix.AttachStampFixes(&rep, dir, fix.StampFor(version.Number, m.SchemaVersion, m.Env, m.Memory,
+		m.EffectiveCompliance(), m.ComplianceReason))
 	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
 	diff, err := plan.Diff(dir)
 	if err != nil {

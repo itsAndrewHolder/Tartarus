@@ -42,6 +42,9 @@ struct LintConfig {
     unsigned max_shell_loc = 150;
     unsigned max_func_lines = 40;
     unsigned max_complexity = 8;
+    // CP 3.8: the manifest's compliance tier, set only for schema_version 2
+    // manifests. Empty keeps the schema=1 presence check.
+    std::string compliance;
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);

@@ -2,16 +2,16 @@
   "schema_version": 1,
   "rulebook_rev": 3,
   "slice": "t_np",
-  "locked_at": "2026-12-05T23:35:23Z",
+  "locked_at": "2026-12-05T23:59:19Z",
   "manifest_hash": "eea51326c5e098b3c5a40cf2637f5717f757f28cfc18dd8bf0e148c46bca2c6e",
   "header_file": "np.h",
-  "header_hash": "54152e5cf5b5af43bb14f696aaac18af2953ed304f06fa5d1adfa6d836bb8ae4",
+  "header_hash": "a64b1355fd3e04853c37e1b1d4b0d820c0ab8921ca0c7a0e5e39849065bc5cd3",
   "test_hashes": {
-    "test_np.c": "59d8badfe81e0fed1b3b8f688b68b648315da2db308721b5ab656edeb7379423"
+    "test_np.c": "d9f2e052710e7d15073f2a8d9e3f1b9fcdb7c5cb0f8daeb327df65ffd780c0c9"
   },
   "negative_probe_hashes": {
-    "stack-oob": "04668f04932c203df3a2f52abcb196830621cb601422864c1f5bd40c17737f36"
+    "stack-oob": "1beb948468103aa65da6d9eab6c814f8938d187f9cf159e9759045a5dd208eee"
   },
   "compliance": "portable",
-  "lock_digest": "eaf72defe42d37c56161f670fa7b2a7155f0a7f50f85c8902675aed5964bcd37"
+  "lock_digest": "cd7c14177f2f1479b8d926fbc698b1142d0eb473d945b0aa2e1976b66c21402d"
 }

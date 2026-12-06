@@ -114,6 +114,80 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
     }
 }
 
+namespace {
+
+std::string spanText(const std::string &content, const t_pcheck_span_t &sp) {
+    return content.substr(sp.offset, sp.length);
+}
+
+bool blankText(const std::string &s) {
+    return s.find_first_not_of(" \t") == std::string::npos;
+}
+
+} // namespace
+
+// checkStampV2 (CP 3.8) checks line 1 of a file in a schema_version 2 slice.
+// A missing, malformed or schema=1 stamp is T-L1-PROVENANCE-STAMP; a stamp
+// whose compliance disagrees with the manifest, or a non-portable stamp with
+// an empty reason, is T-STAMP-TIER-MISMATCH. Returns true when the stamp
+// parsed (whatever its verdict).
+bool TartarusPPCallbacks::checkStampV2(const std::string &content, const std::string &RelPath) {
+    const bool manifestPortable = (Cfg_.compliance == "portable");
+    std::string want = "/* @tartarus-file version=<v> schema=2 env=" + Cfg_.env + " mem=" +
+                       Cfg_.memory + " compliance=";
+    want += manifestPortable ? std::string("portable */")
+                             : "non_portable profile=" + Cfg_.compliance + " reason=<why> */";
+
+    t_pcheck_stamp_t st;
+    t_i32 rc = t_pcheck_parse_stamp(reinterpret_cast<const t_u8 *>(content.data()),
+                                    static_cast<t_u32>(content.size()), &st);
+    LintDiagnostic d;
+    d.severity = "error";
+    d.file = RelPath;
+    d.line = 1;
+    d.column = 1;
+    if (rc != static_cast<t_i32>(T_PCHECK_STAMP_OK)) {
+        d.rule_id = "T-L1-PROVENANCE-STAMP";
+        d.message = (rc == static_cast<t_i32>(T_PCHECK_STAMP_MISSING))
+                        ? "File is missing required Tartarus provenance stamp on line 1."
+                        : "Line 1 Tartarus provenance stamp is malformed.";
+        d.hint = "Write line 1 as: " + want + " (or run 'tartarus fix --apply').";
+        Diags_.push_back(d);
+        return false;
+    }
+    if (st.schema == 1U) {
+        d.rule_id = "T-L1-PROVENANCE-STAMP";
+        d.message = "File carries a schema=1 provenance stamp, but tartarus.json is schema_version 2.";
+        d.hint = "run tartarus upgrade (or write line 1 as: " + want + ")";
+        Diags_.push_back(d);
+        // Not a v2 stamp, so it gets no line-length exemption.
+        return false;
+    }
+    const bool stampPortable = (st.kind == static_cast<t_u32>(T_PCHECK_STAMP_KIND_PORTABLE));
+    // Every applicable verdict is reported in one message, so an author
+    // fixes the stamp in one round trip.
+    std::string why;
+    auto add = [&why](const std::string &s) { why += (why.empty() ? "" : "; ") + s; };
+    if (manifestPortable && !stampPortable) {
+        add("stamp declares compliance=non_portable, but tartarus.json declares portable");
+    } else if (!manifestPortable && stampPortable) {
+        add("stamp declares compliance=portable, but tartarus.json declares " + Cfg_.compliance);
+    } else if (!stampPortable && spanText(content, st.profile) != Cfg_.compliance) {
+        add("stamp profile=" + spanText(content, st.profile) + " differs from tartarus.json compliance " +
+            Cfg_.compliance);
+    }
+    if (!stampPortable && blankText(spanText(content, st.reason))) {
+        add("non-portable stamp has an empty reason");
+    }
+    if (!why.empty()) {
+        d.rule_id = "T-STAMP-TIER-MISMATCH";
+        d.message = "Provenance stamp disagrees with the manifest: " + why + ".";
+        d.hint = "Write line 1 as: " + want;
+        Diags_.push_back(d);
+    }
+    return true;
+}
+
 void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
                                               const std::string &RelPath,
                                               bool IsHeader) {
@@ -138,8 +212,23 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
         return;
     }
 
+    // CP 3.8: a schema_version 2 manifest checks the schema=2 stamp instead of
+    // the schema=1 presence test, and a parsed stamp line is exempt from the
+    // 100-column limit (a non-portable stamp carries a free-text reason).
+    const bool v2Stamps = !Cfg_.quarantine && !Cfg_.compliance.empty();
+    bool stampParsed = false;
+    if (v2Stamps) {
+        stampParsed = checkStampV2(content, RelPath);
+    }
+
     for (t_u32 i = 0; i < summary.finding_count; ++i) {
         const t_pcheck_finding_t &f = findings[i];
+        if (v2Stamps && f.kind == static_cast<t_u32>(T_PCHECK_KIND_PROVENANCE_STAMP)) {
+            continue;
+        }
+        if (stampParsed && f.kind == static_cast<t_u32>(T_PCHECK_KIND_LINE_LEN) && f.line == 1U) {
+            continue;
+        }
         if (Cfg_.quarantine) {
             if (f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_GUARD) &&
                 f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_EXTERN_C) &&

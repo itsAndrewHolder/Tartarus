@@ -88,7 +88,7 @@ func TestFixDryRunNoWrite(t *testing.T) {
 
 	stamp := StampLine("0.4.0", "hosted", "no_alloc")
 	rep := stampReport("a.c")
-	AttachStampFixes(&rep, dir, "0.4.0", "hosted", "no_alloc")
+	AttachStampFixes(&rep, dir, StampLine("0.4.0", "hosted", "no_alloc"))
 
 	if got := len(rep.Diagnostics[0].Fixes); got != 1 {
 		t.Fatalf("attached %d fixes, want 1", got)
@@ -293,7 +293,7 @@ func TestFixApplyStamp(t *testing.T) {
 
 		stamp := StampLine("0.4.0", "freestanding", "explicit_allocator")
 		rep := stampReport("d.c")
-		AttachStampFixes(&rep, dir, "0.4.0", "freestanding", "explicit_allocator")
+		AttachStampFixes(&rep, dir, StampLine("0.4.0", "freestanding", "explicit_allocator"))
 		plan := Build(rep, dir, map[string]bool{})
 		if len(plan.Edits) != 1 {
 			t.Fatalf("got %d edits, want 1", len(plan.Edits))
@@ -318,7 +318,7 @@ func TestFixApplyStamp(t *testing.T) {
 
 		fresh := StampLine("0.4.0", "hosted", "no_alloc")
 		rep := stampReport("e.c")
-		AttachStampFixes(&rep, dir, "0.4.0", "hosted", "no_alloc")
+		AttachStampFixes(&rep, dir, StampLine("0.4.0", "hosted", "no_alloc"))
 		plan := Build(rep, dir, map[string]bool{})
 		if len(plan.Edits) != 1 {
 			t.Fatalf("got %d edits, want 1", len(plan.Edits))
@@ -356,5 +356,23 @@ func TestRelPath(t *testing.T) {
 		if got := RelPath(dir, tc.in); got != tc.want {
 			t.Errorf("RelPath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+// TestStampLineV2 (CP 3.8): schema_version 2 manifests get the schema=2
+// stamp; a non-portable reason is put on one line and cannot close the
+// comment early.
+func TestStampLineV2(t *testing.T) {
+	if got, want := StampFor("0.4.0", 2, "hosted", "no_alloc", "portable", ""),
+		"/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc compliance=portable */"; got != want {
+		t.Fatalf("portable: got %q want %q", got, want)
+	}
+	got := StampFor("0.4.0", 2, "hosted", "no_alloc", "gnu11_linux", "uses epoll\n for */ the loop")
+	want := "/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc compliance=non_portable profile=gnu11_linux reason=uses epoll for * / the loop */"
+	if got != want {
+		t.Fatalf("non-portable: got %q want %q", got, want)
+	}
+	if got := StampFor("0.4.0", 1, "hosted", "no_alloc", "portable", ""); got != StampLine("0.4.0", "hosted", "no_alloc") {
+		t.Fatalf("schema_version 1 must keep the schema=1 stamp, got %q", got)
 	}
 }
