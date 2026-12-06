@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "jsmn_mini.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "jsmn_mini.c", "-o", "jsmn_mini.o"]
+  },
+  {
+    "directory": ".",
+    "file": "test_jsmn.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "test_jsmn.c", "-o", "test_jsmn.o"]
+  }
+]

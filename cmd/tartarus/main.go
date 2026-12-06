@@ -59,6 +59,9 @@ func printUsage(sub string) {
 	case "triage":
 		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		fmt.Println("       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
+	case "adopt":
+		fmt.Println("usage: tartarus adopt <dir> [--fuzz <harness>] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]")
+		fmt.Println("       (note: --format sarif emits findings only; use --json for full units/fuzz/baseline output)")
 	case "ratchet":
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
@@ -66,7 +69,7 @@ func printUsage(sub string) {
 	case "cleanup":
 		fmt.Println("usage: tartarus cleanup [--json]")
 	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
@@ -89,6 +92,7 @@ Commands:
   check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
+  adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
@@ -966,6 +970,19 @@ func cmdCheck(args []string) int {
 			}},
 		}, *asJSON)
 	}
+	if m.IsAdopted() {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  *phase,
+			Slice:  m.Name,
+			Gates:  []diag.GateResult{{Name: "L0-manifest", Status: diag.StatusFail, Summary: "mode 'adopted' uses tartarus adopt, not tartarus check"}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename,
+				Message: "manifest declares mode='adopted'; adopted projects carry no Tier 0-5 compliance claim — run 'tartarus adopt <dir>' instead of 'tartarus check'",
+			}},
+		}, *asJSON)
+	}
 
 	if d := versionSkew(m); d != nil {
 		return outputCheckReport(dir, m, diag.Report{
@@ -1494,6 +1511,212 @@ func cmdTriage(args []string) int {
 	return 1
 }
 
+func cmdAdopt(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"image":           true,
+		"max-diagnostics": true,
+		"format":          true,
+		"fuzz":            true,
+	})
+	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
+	addBudgetFlag(fs)
+	image := fs.String("image", envDefaultImage(), "Docker image")
+	asJSON := fs.Bool("json", false, "output JSON report")
+	fuzzPath := fs.String("fuzz", "", "opt-in fuzz harness path inside the adopted project (off by default)")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("adopt")
+			return 0
+		}
+		return 2
+	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", ferr)
+		return 2
+	}
+	if len(pos) != 1 {
+		printUsage("adopt")
+		return 2
+	}
+	dir := pos[0]
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve project dir %q: %v\n", dir, err)
+		return 2
+	}
+	info, err := os.Stat(absDir)
+	if err != nil || !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "project directory %q does not exist\n", dir)
+		return 2
+	}
+
+	emitAdopt := func(ar gates.AdoptReport) int {
+		ar.ReportSchema = diag.ReportSchemaVersion
+		ar.Dir = dir
+		if ar.Units == nil {
+			ar.Units = []gates.AdoptUnit{}
+		}
+		if ar.Gates == nil {
+			ar.Gates = []diag.GateResult{}
+		}
+		if ar.Diagnostics == nil {
+			ar.Diagnostics = []diag.Diagnostic{}
+		}
+		if ar.RuleCounts == nil {
+			ar.RuleCounts = map[string]int{}
+		}
+		if ar.Fuzz == nil {
+			ar.Fuzz = &gates.AdoptFuzzReport{Enabled: false}
+		}
+		if len(ar.Diagnostics) > 0 {
+			tmp := diag.Report{Status: ar.Status, Phase: ar.Phase, Gates: ar.Gates, Diagnostics: ar.Diagnostics}
+			tmp.EnrichHints()
+			tmp.Stamp()
+			tmp.ApplyBudget(maxDiagnostics)
+			ar.Diagnostics = tmp.Diagnostics
+			ar.Summary = tmp.Summary
+		}
+		if format == "sarif" {
+			printSARIF(&diag.Report{Status: ar.Status, Phase: ar.Phase, Slice: ar.Project, Gates: ar.Gates, Diagnostics: ar.Diagnostics})
+		} else if format == "json" {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(ar)
+		} else {
+			fmt.Print(ar.FormatHuman())
+		}
+		if ar.Status == diag.StatusPass {
+			return 0
+		}
+		return 1
+	}
+
+	m, err := contract.LoadManifest(absDir)
+	if err != nil {
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       err.Error(),
+			Gates:       []diag.GateResult{{Name: "adopt-manifest", Status: diag.StatusFail, Summary: err.Error()}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename, Message: err.Error(),
+			}},
+		})
+	}
+	if !m.IsAdopted() {
+		msg := fmt.Sprintf("manifest mode is %q; tartarus adopt requires mode='adopted'", m.Mode)
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Project:     m.Name,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       msg,
+			Gates:       []diag.GateResult{{Name: "adopt-manifest", Status: diag.StatusFail, Summary: msg}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename, Message: msg,
+			}},
+		})
+	}
+
+	// Resolve optional --fuzz harness relative to project dir without escaping it
+	// (check project-relative first, then CWD-relative for callers passing
+	// `<project>/harness`, and resolve symlinks before containment check).
+	relFuzz := ""
+	if strings.TrimSpace(*fuzzPath) != "" {
+		rawFuzz := strings.TrimSpace(*fuzzPath)
+		realProjectDir, rerr := filepath.EvalSymlinks(absDir)
+		if rerr != nil {
+			realProjectDir = absDir
+		}
+		var candAbs string
+		if filepath.IsAbs(rawFuzz) {
+			candAbs = filepath.Clean(rawFuzz)
+		} else {
+			projCand := filepath.Clean(filepath.Join(absDir, rawFuzz))
+			if _, serr := os.Stat(projCand); serr == nil {
+				candAbs = projCand
+			} else if _, serr := os.Stat(rawFuzz); serr == nil {
+				candAbs, _ = filepath.Abs(rawFuzz)
+			} else {
+				candAbs = projCand
+			}
+		}
+		realCand := candAbs
+		if resolved, serr := filepath.EvalSymlinks(candAbs); serr == nil {
+			realCand = resolved
+		} else if parentReal, perr := filepath.EvalSymlinks(filepath.Dir(candAbs)); perr == nil {
+			realCand = filepath.Join(parentReal, filepath.Base(candAbs))
+		}
+		rel, rerr := filepath.Rel(realProjectDir, realCand)
+		if rerr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			fmt.Fprintf(os.Stderr, "--fuzz path %q must lie inside project directory %q\n", rawFuzz, dir)
+			return 2
+		}
+		relFuzz = filepath.ToSlash(rel)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseAdopt, m.Name, err, *asJSON)
+	}
+
+	runnerArgs := []string{"adopt", "--project-dir=/workspace/src", "--host-dir=" + absDir}
+	if relFuzz != "" {
+		runnerArgs = append(runnerArgs, "--fuzz="+relFuzz)
+	}
+
+	raw, runErr := docker.RunInSandboxRaw(ctx, *image, absDir, runnerArgs...)
+	var ar gates.AdoptReport
+	if uerr := json.Unmarshal(raw, &ar); uerr != nil {
+		errMsg := fmt.Sprintf("invalid adopt JSON from runner: %v", uerr)
+		if runErr != nil {
+			errMsg = runErr.Error()
+		}
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Project:     m.Name,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       errMsg,
+			Gates:       []diag.GateResult{{Name: "adopt-sandbox", Status: diag.StatusFail, Summary: errMsg}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-sandbox", Tool: "tartarus", RuleID: "T-ADOPT-BUILD",
+				Severity: "error", Message: errMsg,
+			}},
+		})
+	}
+
+	// Write .tartarus-adopted.json baseline on the host only when the adopt run
+	// passed (so a failing first run never blesses leaks or oracle failures).
+	existingBaseline, _ := gates.LoadAdoptedBaseline(absDir)
+	if ar.Status == diag.StatusPass {
+		b := ar.Baseline()
+		if existingBaseline != nil && (ar.Fuzz == nil || !ar.Fuzz.Enabled) {
+			b.FuzzHarness = existingBaseline.FuzzHarness
+			b.FuzzCrashes = existingBaseline.FuzzCrashes
+		}
+		if bPath, werr := gates.WriteAdoptedBaseline(absDir, b); werr != nil {
+			ar.Status = diag.StatusFail
+			ar.Error = fmt.Sprintf("write %s: %v", gates.AdoptedBaselineFilename, werr)
+		} else {
+			ar.BaselinePath = bPath
+		}
+	}
+
+	return emitAdopt(ar)
+}
+
 func cmdRatchet(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
@@ -1725,6 +1948,7 @@ func cmdExport(args []string) int {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
+	emitCppHeader := fs.Bool("emit-cpp-header", false, "Also emit <slice>.hpp C++ consumer wrapper header with extern \"C\" guards")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1734,15 +1958,16 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
 		return 2
 	}
 	res, err := export.Export(export.Options{
-		SliceDir: pos[0],
-		OutDir:   *outDir,
-		Version:  Version,
-		Modular:  *modular,
-		Verify:   !*noVerify,
+		SliceDir:      pos[0],
+		OutDir:        *outDir,
+		Version:       Version,
+		Modular:       *modular,
+		Verify:        !*noVerify,
+		EmitCppHeader: *emitCppHeader,
 	})
 	if err != nil {
 		ruleID := "T-EXPORT-IO"
@@ -1983,6 +2208,8 @@ func runCLI(args []string) int {
 		return cmdMCP(args[1:])
 	case "triage":
 		return cmdTriage(args[1:])
+	case "adopt":
+		return cmdAdopt(args[1:])
 	case "ratchet":
 		return cmdRatchet(args[1:])
 	case "export":

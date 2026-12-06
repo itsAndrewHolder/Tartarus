@@ -1,0 +1,22 @@
+[
+  {
+    "directory": ".",
+    "file": "core.c",
+    "arguments": ["gcc", "-std=c11", "-Wall", "-I.", "-c", "core.c", "-o", "core.o"]
+  },
+  {
+    "directory": ".",
+    "file": "modern.cpp",
+    "arguments": ["g++", "-std=c++17", "-Wall", "-I.", "-c", "modern.cpp", "-o", "modern.o"]
+  },
+  {
+    "directory": ".",
+    "file": "legacy98.cpp",
+    "arguments": ["g++", "-std=c++98", "-Wall", "-I.", "-c", "legacy98.cpp", "-o", "legacy98.o"]
+  },
+  {
+    "directory": ".",
+    "file": "test_mixed.c",
+    "arguments": ["gcc", "-std=c11", "-Wall", "-I.", "-c", "test_mixed.c", "-o", "test_mixed.o"]
+  }
+]

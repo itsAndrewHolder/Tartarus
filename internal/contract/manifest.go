@@ -235,6 +235,23 @@ func (g *GeneratedEntry) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+const (
+	ModeGreenfield = "greenfield"
+	ModeBrownfield = "brownfield"
+	ModeAdopted    = "adopted"
+)
+
+// AdoptedConfig configures whole-project adopted-mode verification (CP 4.9, Q8).
+// Adopted projects build and test as-is inside the sandbox from a compilation
+// database (and optional build_cmd), run with sanitizers and -fanalyzer, and
+// carry no compliance tier or MISRA claim.
+type AdoptedConfig struct {
+	BuildCmd string            `json:"build_cmd,omitempty"`
+	Compdb   string            `json:"compdb,omitempty"`
+	TestCmd  string            `json:"test_cmd"`
+	Env      map[string]string `json:"env,omitempty"`
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -265,6 +282,7 @@ type Manifest struct {
 	FormalHarnesses    []string         `json:"formal_harnesses,omitempty"`
 	NegativeProbes     []NegativeProbe  `json:"negative_probes,omitempty"`
 	CleanRoom          *CleanRoomConfig `json:"clean_room,omitempty"`
+	Adopted            *AdoptedConfig   `json:"adopted,omitempty"`
 	CBMCUnwind         int              `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string           `json:"unverified_boundary"`
 	MaxRetries         int              `json:"max_retries"`
@@ -408,6 +426,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"negative_probes", len(m.NegativeProbes) > 0},
 			{"clean_room", m.CleanRoom != nil},
 			{"generated", len(m.Generated) > 0},
+			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -419,9 +438,15 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		return fmt.Errorf("manifest 'name' is required")
 	}
 	switch m.Mode {
-	case "greenfield", "brownfield":
+	case ModeGreenfield, ModeBrownfield, ModeAdopted:
 	default:
-		return fmt.Errorf("invalid mode %q (expected greenfield or brownfield)", m.Mode)
+		return fmt.Errorf("invalid mode %q (expected greenfield, brownfield, or adopted)", m.Mode)
+	}
+	if m.Mode == ModeAdopted {
+		return m.validateAdopted(sliceDir, resolveCleanRoom)
+	}
+	if m.Adopted != nil {
+		return fmt.Errorf("adopted config is only allowed when mode is 'adopted'")
 	}
 	switch m.Triage {
 	case "tartarus_core", "extract_core", "foreign_quarantine":
@@ -545,6 +570,45 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
 			return err
 		}
+	}
+	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
+		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
+	}
+	for _, tgt := range m.Targets {
+		if !targetNameRe.MatchString(tgt) {
+			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
+		}
+	}
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
+	}
+	for _, idir := range m.IncludeDirs {
+		if err := validateRelDir(sliceDir, idir); err != nil {
+			return fmt.Errorf("include_dir: %w", err)
+		}
+	}
+	for _, def := range m.Defines {
+		if err := validateDefine(def, false); err != nil {
+			return err
+		}
+	}
+	if m.Header != "" {
+		if err := validateRelPath(sliceDir, m.Header); err != nil {
+			return fmt.Errorf("header: %w", err)
+		}
+	}
+	for _, s := range m.Sources {
+		if err := validateRelPath(sliceDir, s); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	}
+	for _, t := range m.Tests {
+		if err := validateRelPath(sliceDir, t); err != nil {
+			return fmt.Errorf("test: %w", err)
+		}
+	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
 	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
@@ -673,12 +737,168 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
+// IsAdopted reports whether m declares adopted mode (CP 4.9, Q8).
+func (m *Manifest) IsAdopted() bool {
+	return m != nil && m.Mode == ModeAdopted
+}
+
 // EffectiveCompliance returns the declared tier, or portable when omitted.
+// Adopted-mode projects with no declared compliance carry no tier and return "".
 func (m *Manifest) EffectiveCompliance() string {
+	if m == nil {
+		return CompliancePortable
+	}
 	if m.Compliance == "" {
+		if m.Mode == ModeAdopted {
+			return ""
+		}
 		return CompliancePortable
 	}
 	return m.Compliance
+}
+
+// validateAdopted enforces the Layer 0 contract for mode="adopted" (CP 4.9, Q8):
+// adopted projects never receive a compliance tier or MISRA claim, require an
+// adopted config with test_cmd and either compdb or build_cmd, and may omit
+// single-slice header/sources/tests (their TUs come from compile_commands.json).
+func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error {
+	if m.Triage != "" && m.Triage != "adopted" {
+		return fmt.Errorf("invalid triage %q for mode 'adopted' (expected empty or 'adopted')", m.Triage)
+	}
+	if strings.TrimSpace(m.Purpose) == "" {
+		return fmt.Errorf("manifest 'purpose' is required")
+	}
+	if m.Env != "" {
+		switch m.Env {
+		case "freestanding", "hosted", "kernel":
+		default:
+			return fmt.Errorf("invalid env %q (expected freestanding, hosted, or kernel)", m.Env)
+		}
+	}
+	if m.Concurrency != "" {
+		switch m.Concurrency {
+		case "pure", "concurrent":
+		default:
+			return fmt.Errorf("invalid concurrency %q (expected pure or concurrent)", m.Concurrency)
+		}
+	}
+	if m.Memory != "" {
+		switch m.Memory {
+		case "no_alloc", "explicit_allocator":
+		default:
+			return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+		}
+	}
+	if m.Compliance != "" {
+		return fmt.Errorf("compliance %q is forbidden when mode is 'adopted': adopted projects carry no compliance tier or MISRA claim", m.Compliance)
+	}
+	if m.ComplianceReason != "" {
+		return fmt.Errorf("compliance_reason is forbidden when mode is 'adopted'")
+	}
+	if m.ForeignDialect != "" {
+		return fmt.Errorf("foreign_dialect is only allowed when triage is 'foreign_quarantine'")
+	}
+	if m.QuarantineCaps != nil {
+		return fmt.Errorf("quarantine_caps is only allowed when triage is 'foreign_quarantine'")
+	}
+	if m.LegacyOracle != nil {
+		return fmt.Errorf("legacy_oracle is only allowed when mode is 'brownfield'")
+	}
+	if m.CleanRoom != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+			return err
+		}
+	}
+	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
+		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
+	}
+	for _, tgt := range m.Targets {
+		if !targetNameRe.MatchString(tgt) {
+			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
+		}
+	}
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
+	}
+	for _, idir := range m.IncludeDirs {
+		if err := validateRelDir(sliceDir, idir); err != nil {
+			return fmt.Errorf("include_dir: %w", err)
+		}
+	}
+	for _, def := range m.Defines {
+		if err := validateDefine(def, false); err != nil {
+			return err
+		}
+	}
+	if m.Header != "" {
+		if err := validateRelPath(sliceDir, m.Header); err != nil {
+			return fmt.Errorf("header: %w", err)
+		}
+	}
+	for _, s := range m.Sources {
+		if err := validateRelPath(sliceDir, s); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	}
+	for _, t := range m.Tests {
+		if err := validateRelPath(sliceDir, t); err != nil {
+			return fmt.Errorf("test: %w", err)
+		}
+	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if m.Adopted == nil {
+		return fmt.Errorf("mode 'adopted' requires an 'adopted' config block with test_cmd and compdb or build_cmd")
+	}
+	if strings.TrimSpace(m.Adopted.TestCmd) == "" {
+		return fmt.Errorf("adopted.test_cmd is required")
+	}
+	if strings.TrimSpace(m.Adopted.Compdb) == "" && strings.TrimSpace(m.Adopted.BuildCmd) == "" {
+		return fmt.Errorf("adopted requires either adopted.compdb or adopted.build_cmd")
+	}
+	if strings.TrimSpace(m.Adopted.Compdb) != "" {
+		if err := validateRelPath(sliceDir, m.Adopted.Compdb); err != nil {
+			return fmt.Errorf("adopted.compdb: %w", err)
+		}
+	}
+	for k, v := range m.Adopted.Env {
+		if !isCIdentifier(k) {
+			return fmt.Errorf("adopted.env key %q must be a valid environment variable identifier", k)
+		}
+		if strings.ContainsRune(v, '\x00') {
+			return fmt.Errorf("adopted.env[%q] contains NUL byte", k)
+		}
+	}
+	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
+		return fmt.Errorf("manifest 'unverified_boundary' is required")
+	}
+	if m.MaxRetries < 1 || m.MaxAmendments < 0 {
+		return fmt.Errorf("invalid retry/amendment limits")
+	}
+	if len(m.Deps) > 0 {
+		seenDeps := make(map[string]struct{}, len(m.Deps))
+		for _, dep := range m.Deps {
+			if strings.TrimSpace(dep) == "" {
+				return fmt.Errorf("dep path cannot be empty")
+			}
+			if strings.ContainsRune(dep, '\x00') {
+				return fmt.Errorf("dep path %q contains NUL byte", dep)
+			}
+			if filepath.IsAbs(dep) {
+				return fmt.Errorf("dep path %q must be relative to slice directory", dep)
+			}
+			cleanDep := filepath.Clean(dep)
+			if cleanDep == "." {
+				return fmt.Errorf("dep path %q cannot reference the slice itself", dep)
+			}
+			if _, dup := seenDeps[cleanDep]; dup {
+				return fmt.Errorf("duplicate dep path %q", dep)
+			}
+			seenDeps[cleanDep] = struct{}{}
+		}
+	}
+	return nil
 }
 
 // EffectiveKind returns the declared kind, or library when omitted.

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "project": "adopted_mixed",
+  "oracle_exit": 0,
+  "leak_count": 0,
+  "rule_counts": {
+    "T-L4-COVERAGE-FN": 1,
+    "T-L4-COVERAGE-LINE": 1
+  },
+  "cxx_slices": [
+    "modern:cxx17_strict"
+  ],
+  "passengers": [
+    "legacy98"
+  ]
+}

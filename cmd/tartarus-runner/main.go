@@ -82,6 +82,45 @@ func main() {
 		}
 		os.Exit(0)
 
+	case "adopt":
+		fs := flag.NewFlagSet("adopt", flag.ExitOnError)
+		projectDir := fs.String("project-dir", "/workspace/src", "adopted project directory inside container")
+		hostDir := fs.String("host-dir", "", "optional host project path for rebasing absolute compdb paths")
+		fuzzHarness := fs.String("fuzz", "", "optional relative fuzz harness path inside project")
+		_ = fs.Parse(os.Args[2:])
+		ar := gates.RunAdopt(ctx, *projectDir, gates.AdoptOptions{
+			HostDir:     *hostDir,
+			FuzzHarness: *fuzzHarness,
+		})
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(ar); err != nil {
+			fmt.Fprintf(os.Stderr, "encode adopt report: %v\n", err)
+			os.Exit(2)
+		}
+		if ar.Status != diag.StatusPass {
+			os.Exit(1)
+		}
+		os.Exit(0)
+
+	case "adopt-cpp17-hpp":
+		fs := flag.NewFlagSet("adopt-cpp17-hpp", flag.ExitOnError)
+		dir := fs.String("dir", "/workspace/src", "exported bundle directory inside container")
+		hpp := fs.String("hpp", "", "exported <slice>.hpp filename to compile as C++17")
+		_ = fs.Parse(os.Args[2:])
+		g, ds := gates.RunCpp17ConsumerCheck(ctx, *dir, *hpp)
+		status := diag.StatusPass
+		if g.Status != diag.StatusPass {
+			status = diag.StatusFail
+		}
+		rep := diag.Report{
+			Status:      status,
+			Phase:       diag.PhaseAdopt,
+			Gates:       []diag.GateResult{g},
+			Diagnostics: ds,
+		}
+		os.Exit(emitReport(rep))
+
 	case "contract", "amend", "verify", "verify-fast", "verify-only":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")

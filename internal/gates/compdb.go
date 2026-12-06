@@ -662,8 +662,8 @@ func reconcileGroupCompliance(sliceAbsDir, sliceName, lang string, tus []*compdb
 		}
 		var m contract.Manifest
 		if json.Unmarshal(raw, &m) == nil && m.Triage != "foreign_quarantine" {
-			if m.Compliance == "" || contract.ValidCompliance(m.Compliance) {
-				eff := m.EffectiveCompliance()
+			eff := m.EffectiveCompliance()
+			if eff != "" && contract.ValidCompliance(eff) {
 				if (lang == "c++") == contract.IsCxxTier(eff) {
 					return eff
 				}

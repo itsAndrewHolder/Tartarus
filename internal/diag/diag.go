@@ -26,6 +26,7 @@ const (
 	PhaseDoctor   = "doctor"
 	PhaseTriage   = "triage"
 	PhaseRatchet  = "ratchet"
+	PhaseAdopt    = "adopt"
 )
 
 // ReportSchemaVersion is the wire schema version stamped into every Report

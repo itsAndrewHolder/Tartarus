@@ -47,11 +47,12 @@ func TierRank(compliance string) (int, bool) {
 // ContagionEdge is one dependency edge that breaks the firewall. FromDir is
 // the dependent's directory (its tartarus.json holds the edge).
 type ContagionEdge struct {
-	From, FromTier, FromTriage string
-	To, ToTier, ToTriage       string
-	FromDir                    string
-	Why                        string
-	Quarantine                 bool // the Q10 rule is among the reasons
+	From, FromTier, FromTriage, FromMode string
+	To, ToTier, ToTriage, ToMode         string
+	FromDir                              string
+	Why                                  string
+	Quarantine                           bool // the Q10 quarantine rule is among the reasons
+	Adopted                              bool // the Q10 adopted-mode rule is among the reasons
 }
 
 // TierContagionError lists every offending edge (T-L0-TIER-CONTAGION).
@@ -70,6 +71,12 @@ func (e *TierContagionError) Error() string {
 // Message renders one edge for a diagnostic.
 func (ed ContagionEdge) Message() string {
 	from, to := ed.FromTier, ed.ToTier
+	if ed.FromMode == modeAdopted && from == "" {
+		from = "mode " + modeAdopted
+	}
+	if ed.ToMode == modeAdopted && to == "" {
+		to = "mode " + modeAdopted
+	}
 	if ed.Quarantine {
 		from += ", triage " + ed.FromTriage
 		to += ", triage " + ed.ToTriage
@@ -77,8 +84,11 @@ func (ed ContagionEdge) Message() string {
 	return fmt.Sprintf("slice %q (%s) depends on slice %q (%s): %s", ed.From, from, ed.To, to, ed.Why)
 }
 
-// Hint is the fix for this edge: no tier change fixes a quarantine edge.
+// Hint is the fix for this edge: no tier change fixes a quarantine or adopted edge.
 func (ed ContagionEdge) Hint() string {
+	if ed.Adopted {
+		return "Replace the adopted dependency with a verified slice of the dependent's tier or lower, or isolate it behind a foreign_quarantine shell (adopted projects are never Tier 0)."
+	}
 	if ed.Quarantine {
 		return "Replace the quarantine dependency with a portable interface in a slice of the dependent's tier or lower, or make the dependent itself a foreign_quarantine shell."
 	}
@@ -90,7 +100,10 @@ type depEdge struct {
 	fromDir  string
 }
 
-const triageQuarantine = "foreign_quarantine"
+const (
+	triageQuarantine = "foreign_quarantine"
+	modeAdopted      = ModeAdopted
+)
 
 // checkTierContagion checks every edge of the resolved graph (the root's and
 // every dependency's own), so a breach anywhere below the root is found; with
@@ -99,25 +112,38 @@ func checkTierContagion(edges []depEdge) []ContagionEdge {
 	var out []ContagionEdge
 	for _, e := range edges {
 		ft, tt := e.from.EffectiveCompliance(), e.to.EffectiveCompliance()
-		edge := ContagionEdge{From: e.from.Name, FromTier: ft, FromTriage: e.from.Triage,
-			To: e.to.Name, ToTier: tt, ToTriage: e.to.Triage, FromDir: e.fromDir}
-		var whys []string
-		fr, fok := TierRank(ft)
-		tr, tok := TierRank(tt)
-		switch {
-		case !fok || !tok:
-			// Defence in depth: LoadManifest rejects unknown tiers, so this
-			// fires only if ComplianceNames and the ladder drift apart.
-			whys = append(whys, "a tier is not on the portability ladder")
-		case tr > fr:
-			whys = append(whys, fmt.Sprintf("a dependency may not be less portable than its dependent (rank %d > %d)", tr, fr))
+		edge := ContagionEdge{
+			From: e.from.Name, FromTier: ft, FromTriage: e.from.Triage, FromMode: e.from.Mode,
+			To: e.to.Name, ToTier: tt, ToTriage: e.to.Triage, ToMode: e.to.Mode,
+			FromDir: e.fromDir,
 		}
-		// Q10: only quarantine shells (and, from M4, adopted-mode slices:
-		// extend this test when adopted mode exists) may depend on
+		var whys []string
+		// Q10 (CP 4.9): adopted projects carry no compliance tier and are never
+		// Tier 0; only another adopted project or a foreign_quarantine shell
+		// may depend on adopted code. Conversely, an adopted project may depend
+		// on any verified tier or quarantine shell without contaminating it.
+		if e.to.Mode == modeAdopted {
+			if e.from.Mode != modeAdopted && e.from.Triage != triageQuarantine {
+				edge.Adopted = true
+				whys = append(whys, "only an adopted-mode project or foreign_quarantine shell may depend on adopted code")
+			}
+		} else if e.from.Mode != modeAdopted {
+			fr, fok := TierRank(ft)
+			tr, tok := TierRank(tt)
+			switch {
+			case !fok || !tok:
+				// Defence in depth: LoadManifest rejects unknown tiers, so this
+				// fires only if ComplianceNames and the ladder drift apart.
+				whys = append(whys, "a tier is not on the portability ladder")
+			case tr > fr:
+				whys = append(whys, fmt.Sprintf("a dependency may not be less portable than its dependent (rank %d > %d)", tr, fr))
+			}
+		}
+		// Q10: only quarantine shells and adopted-mode projects may depend on
 		// quarantine code.
-		if e.to.Triage == triageQuarantine && e.from.Triage != triageQuarantine {
+		if e.to.Triage == triageQuarantine && e.from.Triage != triageQuarantine && e.from.Mode != modeAdopted {
 			edge.Quarantine = true
-			whys = append(whys, "only a foreign_quarantine shell may depend on quarantine code")
+			whys = append(whys, "only a foreign_quarantine shell or adopted-mode project may depend on quarantine code")
 		}
 		if len(whys) > 0 {
 			edge.Why = strings.Join(whys, "; ")

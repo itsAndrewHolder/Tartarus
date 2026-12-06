@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "project": "adopted_fuzz",
+  "oracle_exit": 0,
+  "leak_count": 0,
+  "rule_counts": {},
+  "fuzz_harness": "harness"
+}

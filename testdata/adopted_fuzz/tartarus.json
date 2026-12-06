@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "name": "adopted_fuzz",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Adopted C parser with opt-in fuzz harness (CP 4.9 fixture)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "explicit_allocator",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_parse"
+  },
+  "unverified_boundary": "Adopted C parser with opt-in libFuzzer harness (off by default)"
+}
