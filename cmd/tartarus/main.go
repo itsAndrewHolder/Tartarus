@@ -58,6 +58,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+	case "bench":
+		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--json]")
 	case "check":
 		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
@@ -102,6 +104,7 @@ Commands:
   doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
   init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
   check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
+  bench       Build and time locked slice benchmarks on one CPU
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
   adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
@@ -926,6 +929,86 @@ func depsSummary(ds []diag.Diagnostic) string {
 		return ds[0].Message
 	}
 	return fmt.Sprintf("%d dependency edges break the tier firewall (%s)", len(ds), ds[0].RuleID)
+}
+
+func cmdBench(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit benchmark results as JSON")
+	lintOnly := fs.Bool("lint-only", false, "Run Layer 1 on the shared benchmark harness")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) != 1 {
+		printUsage("bench")
+		return 2
+	}
+	report := runBench(pos[0], *image, *lintOnly)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(report); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	} else if report.Status != diag.StatusPass {
+		if report.Error != "" {
+			fmt.Fprintln(os.Stderr, "bench:", report.Error)
+		}
+		for _, finding := range report.Diagnostics {
+			fmt.Fprintf(os.Stderr, "%s:%d: %s: %s\n", finding.File, finding.Line, finding.RuleID, finding.Message)
+		}
+	} else if *lintOnly {
+		fmt.Println("Tier 0 benchmark harness passed Layer 1.")
+	} else {
+		for _, result := range report.Benches {
+			fmt.Printf("%s (%s): median=%d ticks p95=%d ticks %.3f ticks/byte %.2f MB/s\n",
+				result.Name, result.Program, result.Median, result.P95, result.CyclesPerByte, result.MBPerSecond)
+		}
+	}
+	if report.Status != diag.StatusPass {
+		return 1
+	}
+	return 0
+}
+
+func runBench(dir, image string, lintOnly bool) gates.BenchReport {
+	fail := func(err error) gates.BenchReport {
+		return gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		return fail(err)
+	}
+	if d := versionSkew(m); d != nil {
+		return fail(errors.New(d.Message))
+	}
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		return gates.BenchReport{Status: diag.StatusFail, Diagnostics: depDiags}
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, image, os.Stderr); err != nil {
+		return fail(err)
+	}
+	runnerArgs := append([]string{"bench"}, depFlags...)
+	if lintOnly {
+		runnerArgs = append(runnerArgs, "--lint-only")
+	}
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, depMounts, runnerArgs...)
+	if err != nil {
+		return fail(err)
+	}
+	var report gates.BenchReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return fail(fmt.Errorf("decode benchmark report: %w", err))
+	}
+	return report
 }
 
 func cmdCheck(args []string) int {
@@ -2793,6 +2876,8 @@ func runCLI(args []string) int {
 		return cmdInit(args[1:])
 	case "check":
 		return cmdCheck(args[1:])
+	case "bench":
+		return cmdBench(args[1:])
 	case "amend":
 		return cmdAmend(args[1:])
 	case "fix":

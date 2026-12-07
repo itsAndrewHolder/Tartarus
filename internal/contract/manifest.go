@@ -279,6 +279,7 @@ type Manifest struct {
 	Sources          []string         `json:"sources"`
 	Generated        []GeneratedEntry `json:"generated,omitempty"`
 	Tests            []string         `json:"tests"`
+	Benches          []string         `json:"benches,omitempty"`
 	Deps             []string         `json:"deps,omitempty"`
 	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
 	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
@@ -427,6 +428,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
+			{"benches", len(m.Benches) > 0},
 			{"clean_room", m.CleanRoom != nil},
 			{"generated", len(m.Generated) > 0},
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
@@ -447,6 +449,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		return fmt.Errorf("invalid mode %q (expected greenfield, brownfield, or adopted)", m.Mode)
 	}
 	if m.Mode == ModeAdopted {
+		if len(m.Benches) > 0 {
+			return fmt.Errorf("benches require a contract-locked slice")
+		}
 		return m.validateAdopted(sliceDir, resolveCleanRoom)
 	}
 	if m.Adopted != nil {
@@ -684,6 +689,10 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			return fmt.Errorf("test %q must have .c extension", t)
 		}
 	}
+	if err := m.validateBenches(sliceDir); err != nil {
+		return err
+	}
+
 	for _, fh := range m.FormalHarnesses {
 		if err := validateRelPath(sliceDir, fh); err != nil {
 			return fmt.Errorf("formal_harness: %w", err)
@@ -1083,6 +1092,33 @@ func IsTartarusOwnedGenerator(tool string) bool {
 		}
 	}
 	return false
+}
+
+// validateBenches checks that each standalone C benchmark has its own entry file.
+func (m *Manifest) validateBenches(sliceDir string) error {
+	if len(m.Benches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for _, group := range [][]string{m.AllSources(), m.Tests, m.FormalHarnesses} {
+		for _, file := range group {
+			seen[relKey(file)] = true
+		}
+	}
+	for _, file := range m.Benches {
+		if err := validateRelPath(sliceDir, file); err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+		key := relKey(file)
+		if filepath.Ext(key) != ".c" {
+			return fmt.Errorf("bench %q must have .c extension", file)
+		}
+		if seen[key] {
+			return fmt.Errorf("bench %q also appears in another source list or is duplicated", file)
+		}
+		seen[key] = true
+	}
+	return nil
 }
 
 // relKey normalizes a relative path using forward slashes across all OSes so

@@ -44,7 +44,7 @@ func TestUpgradeRingbufUnit(t *testing.T) {
 	dir := copySlice(t, filepath.Join("..", "..", "examples", "ringbuf"))
 	before, _ := os.ReadFile(filepath.Join(dir, contract.ManifestFilename))
 	p, err := Build(dir, Target, false)
-	if err != nil || p.NoChanges || len(p.Steps) != 5 {
+	if err != nil || p.NoChanges || len(p.Steps) != 6 {
 		t.Fatalf("plan %+v %v", p, err)
 	}
 	after, _ := os.ReadFile(filepath.Join(dir, contract.ManifestFilename))
@@ -61,6 +61,11 @@ func TestUpgradeRingbufUnit(t *testing.T) {
 	if err := contract.VerifyLock(dir, m); err != nil {
 		t.Fatalf("new lock must verify: %v", err)
 	}
+	bench, err := os.ReadFile(filepath.Join(dir, "bench_ringbuf.c"))
+	if err != nil || !strings.HasPrefix(string(bench), "/* @tartarus-file version=0.4.0 schema=2 ") {
+		t.Fatalf("upgraded bench stamp: %v\n%s", err, bench)
+	}
+
 	st, _ := contract.LoadState(dir)
 	if len(st.Amendments) != 1 || !st.Amendments[0].Mechanical || st.BudgetedAmendments() != 0 {
 		t.Fatalf("state %+v", st)

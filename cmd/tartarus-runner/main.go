@@ -43,7 +43,7 @@ func emitReport(rep diag.Report) int {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|triage> [--slice-dir=/workspace/src]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|bench|triage> [--slice-dir=/workspace/src]")
 		os.Exit(2)
 	}
 
@@ -169,12 +169,13 @@ func main() {
 	case "build":
 		os.Exit(runBuildCommand(ctx, os.Args[2:]))
 
-	case "contract", "amend", "verify", "verify-fast", "verify-only":
+	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
 		var depNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		_ = fs.Parse(os.Args[2:])
 
@@ -237,6 +238,27 @@ func main() {
 		}
 		if len(tierDiags) > 0 {
 			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
+		}
+
+		if sub == "bench" {
+			var bench gates.BenchReport
+			if *lintBench {
+				bench = gates.LintBenchHarness(ctx)
+			} else {
+				var err error
+				bench, err = gates.RunBench(ctx, *sliceDir, m)
+				if err != nil {
+					bench = gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
+				}
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(bench); err != nil {
+				fmt.Fprintf(os.Stderr, "encode bench report: %v\n", err)
+				os.Exit(2)
+			}
+			if bench.Status != diag.StatusPass {
+				os.Exit(1)
+			}
+			return
 		}
 
 		var rep diag.Report

@@ -951,6 +951,11 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string) ([]Diagnos
 				continue
 			}
 			file = CleanSlicePath(rawFile)
+			if filepath.IsAbs(file) && filepath.IsAbs(sliceDir) {
+				if rel, err := filepath.Rel(sliceDir, file); err == nil && filepath.IsLocal(rel) {
+					file = filepath.ToSlash(rel)
+				}
+			}
 			line = e.Locations[0].Line
 			col = e.Locations[0].Column
 		}

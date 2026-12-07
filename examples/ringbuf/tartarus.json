@@ -1,6 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "tartarus_version": "0.3.0",
+  "compliance": "portable",
   "name": "ringbuf",
   "mode": "greenfield",
   "triage": "tartarus_core",
@@ -11,6 +12,7 @@
   "header": "ringbuf.h",
   "sources": ["ringbuf.c"],
   "tests": ["test_ringbuf.c"],
+  "benches": ["bench_ringbuf.c"],
   "unverified_boundary": "Caller supplies valid backing byte array matching declared capacity",
   "max_retries": 10,
   "max_amendments": 3

@@ -148,6 +148,9 @@ func LockedFiles(dir string, m *contract.Manifest) map[string]bool {
 	for _, tf := range m.Tests {
 		add(tf)
 	}
+	for _, bench := range m.Benches {
+		add(bench)
+	}
 	for _, fh := range m.FormalHarnesses {
 		add(fh)
 	}

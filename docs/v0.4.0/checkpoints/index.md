@@ -140,7 +140,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
 | 5.1 | Read a cycle counter from isolated `.S` per lane | 3.5, 3.3, 3.4 | Q39 | 5.1 (split, part 1/2) | done |
-| 5.2 | Add the C89 bench harness and `tartarus bench` | 5.1 | Q39 | 5.1 (split, part 2/2) | todo |
+| 5.2 | Add the C89 bench harness and `tartarus bench` | 5.1 | Q39 | 5.1 (split, part 2/2) | done |
 | 5.3 | Add `L4-size` budgets | 3.3 | — | 5.2 (renumbered) | todo |
 | 5.4 | Add `L4-asm-check` | 3.3 | D7 | 5.3 (renumbered) | todo |
 | 5.5 | Add `L4-bench` against `bench_oracle` | 5.2 | Q16, D7 | 5.4 (renumbered) | todo |
