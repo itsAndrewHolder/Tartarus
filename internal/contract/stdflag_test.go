@@ -10,14 +10,14 @@ func TestStdFlagTotal(t *testing.T) {
 		flag     string
 		pedantic bool
 	}{
-		CompliancePortable:    {"-std=c89", true},
-		ComplianceC89LP64:     {"-std=c89", true},
-		ComplianceC99Strict:   {"-std=c99", true},
-		ComplianceC11Strict:   {"-std=c11", true},
-		ComplianceC17Strict:   {"-std=c17", true},
-		ComplianceC23Strict:   {"-std=c23", true},
-		ComplianceGNU99Linux:  {"-std=gnu99", false},
-		ComplianceGNU11Linux:  {"-std=gnu11", false},
+		CompliancePortable:     {"-std=c89", true},
+		ComplianceC89LP64:      {"-std=c89", true},
+		ComplianceC99Strict:    {"-std=c99", true},
+		ComplianceC11Strict:    {"-std=c11", true},
+		ComplianceC17Strict:    {"-std=c17", true},
+		ComplianceC23Strict:    {"-std=c23", true},
+		ComplianceGNU99Linux:   {"-std=gnu99", false},
+		ComplianceGNU11Linux:   {"-std=gnu11", false},
 		ComplianceGNU17Linux:   {"-std=gnu17", false},
 		ComplianceGNU11Kernel:  {"-std=gnu11", false},
 		ComplianceCxx17Strict:  {"-std=c++17", true},

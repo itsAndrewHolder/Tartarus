@@ -85,11 +85,11 @@ func TestCxxGates(t *testing.T) {
 
 func TestCxxDialectRouting(t *testing.T) {
 	cases := []struct {
-		comp        string
-		wantStd     string
+		comp         string
+		wantStd      string
 		wantPedantic bool
-		wantGCC     string
-		wantClang   string
+		wantGCC      string
+		wantClang    string
 	}{
 		{contract.ComplianceCxx17Strict, "-std=c++17", true, "g++", "clang++-20"},
 		{contract.ComplianceCxx20Strict, "-std=c++20", true, "g++", "clang++-20"},
