@@ -2,7 +2,7 @@
 
 This file is for **any model** (Claude, Gemini, or another) starting with an empty context window. Andrew starts a session with something like:
 
-> `/goal Work until the next checkpoint.`
+> `/goal Complete CP <id>: <title>`
 
 Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
@@ -34,18 +34,18 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
 ## 4. Record and stop
 
-1. Update `STATE.md`: move the checkpoint to *Done* with today's date and a one-line result; set **Current** to none and **Next** to the card's *Next*.
-2. Report to Andrew: **"Done CP <id>. Next: CP <id>: <title>."** and list anything placed in *Notes for later*.
-3. Stop. One `/goal Work until the next checkpoint.` = one checkpoint.
+1. Update `STATE.md`: move the checkpoint to *Done* with today's date and a one-line result; set **Current** to none and **Next** to the card's *Next*, and flip the checkpoint's row in `checkpoints/index.md`.
+2. Commit the checkpoint changes, `STATE.md` and `checkpoints/index.md` together under the milestone go-ahead. Put **"Done CP <id>. Next: CP <id>: <title>."** in report part 2 and list anything placed in *Notes for later*. Use `Goal condition met: <id> (<commit>)` as the final line (agent-brain PROCEDURES §5.3).
+3. Stop. One `/goal Complete CP <id>: <title>` = one checkpoint.
 
-**Switching harness** (Claude Code, Gemini/Antigravity or another): nothing here changes. The global `AGENTS.md` "Harness handoff" section sets the shared report shape and goal handling; run the session preflight first if the harness has no hook for it. Only Claude Code can republish the review page: other harnesses commit doc changes as usual and end their report with `artifact: republish pending (<files>)`.
+**Switching harness** (Claude Code, Gemini/Antigravity or another): nothing here changes. The global `AGENTS.md` "Harness handoff" section sets the shared report shape and goal handling; run the session preflight first if the harness has no hook for it. Only Claude Code can republish the review page: other harnesses commit doc changes as usual and put `artifact: republish pending (<files>)` in *Your steps*.
 
 ## Standing rules (always apply)
 
 | Rule | What it means |
 | :- | :- |
-| **Git go-ahead** | Ask Andrew for an explicit "go-ahead" before `git add/commit/tag/push` or any GitHub write on the Tartarus repo. One go-ahead per milestone covers that milestone's checkpoint commits (D1); milestone tags and pushes are confirmed separately. Without a go-ahead, stop after the work is verified and uncommitted. |
-| **Milestone CI gate** | (Andrew, 2026-12-04; branch naming updated 2026-12-06) Remote CI never blocks a checkpoint. Work each milestone on one local version-prefixed branch (`<version>-m<N>`, e.g. `0.4.0-m4`); a checkpoint closes on its local Verify. Any Done-when/Verify item that needs a pushed workflow or a remote run (`gh run list`, "after Andrew's push", `workflow_dispatch`) is recorded in `STATE.md` under *Deferred to the milestone CI gate* and checked off there. At the milestone's last checkpoint, the final report ends with Andrew's single push command (`! git -C ~/Work/Tartarus push -u origin <version>-m<N>`); the next session opens the PR, runs the deferred checks against it, fixes failures and merges. No push commands for Andrew between milestones. |
+| **Git go-ahead** | Ask Andrew for an explicit "go-ahead" before `git add/commit/tag/push` or any GitHub write on the Tartarus repo. One go-ahead per milestone covers that milestone's checkpoint commits (D1). Tags, pushes and PRs require separate confirmation. Without a go-ahead, stop after the work is verified and uncommitted. |
+| **Milestone CI gate** | (Andrew, 2026-12-04; branch naming updated 2026-12-06) Remote CI never blocks a checkpoint. Work each milestone on one local version-prefixed branch (`<version>-m<N>`, e.g. `0.4.0-m4`); a checkpoint closes on its local Verify. Any Done-when/Verify item that needs a pushed workflow or a remote run (`gh run list`, "after Andrew's push", `workflow_dispatch`) is recorded in `STATE.md` under *Deferred to the milestone CI gate* and checked off there. At the milestone's last checkpoint, the final report ends with Andrew's single push command (`! git -C ~/Work/Tartarus push -u origin <version>-m<N>`); Andrew pushes and opens the milestone PR. After the PR's `ci` is green, the agent checks the deferred items and tags and merges only with Andrew's explicit go-ahead. After the merge, follow agent-brain PROCEDURES §6.6. No push commands for Andrew between milestones. |
 | **Host safety** | Every Docker run or build is bounded: timeouts, `--init`, CPU/RAM/PID caps and a cleanup trap. After any Docker use, `./bin/tartarus cleanup --json` must report 0 orphans. An orphaned container is a critical failure. |
 | **MISRA licence** | Andrew owns a licensed MISRA C:2025 PDF. Never copy its text into code, docs, commits, memory, prompts or subagent tasks. Use guideline numbers, categories and Tartarus's own paraphrase only. The facts table `c2025-table.json` (from CP 2.5) is the only source of rule facts in the repo. |
 | **No secrets** | Never write API keys, tokens, private keys, `.env` files or hostnames into the repo or into a subagent task. |
@@ -61,7 +61,7 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
 | File | Purpose |
 | :- | :- |
-| `STATE.md` | Progress pointer, done log, notes for later. **The only file a worker edits besides code.** |
+| `STATE.md` | Progress pointer, done log, notes for later. **Workers update this file and `checkpoints/index.md` with each checkpoint.** |
 | `checkpoints/index.md` | One line per checkpoint: id, title, dependencies, decisions, status. |
 | `checkpoints/M<n>.md` | The self-contained cards, one file per milestone. |
 | `checkpoints/milestones.md` | Purpose, entry and exit condition of each milestone. |

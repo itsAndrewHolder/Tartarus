@@ -59,7 +59,7 @@ go test ./...                     # always
 
 **Do not.** Guardrails: what is out of scope, which locked decision must not be reopened, which shortcut is forbidden.
 
-**On completion.** Update `STATE.md` (current → this id done, next → <next id>), append one line to the checkpoint log in `STATE.md`, and report: "Done CP <id>. Next: CP <next id>: <title>."
+**On completion.** Update `STATE.md` (current → this id done, next → <next id>), append one line to the checkpoint log in `STATE.md`, and flip the checkpoint's row in `checkpoints/index.md`. Put "Done CP <id>. Next: CP <next id>: <title>." in report part 2. End with `Goal condition met: <id> (<commit>)` (agent-brain PROCEDURES §5.3).
 ```
 
 ## Milestone file format
@@ -75,4 +75,4 @@ Each `checkpoints/M<n>.md` starts with:
 **Checkpoints.** <n>.1 … <n>.<last> (<count>)
 ```
 
-…followed by the cards in order, and ends with a **Milestone close** card-like section: run the full milestone verification, the walkthrough, ask for the tag go-ahead, tag `v0.4.0-m<n>`, write the EverOS milestone note.
+…followed by the cards in order, and ends with a **Milestone close** card-like section: run local verification and the walkthrough, then end the local close with Andrew's single push command. Andrew opens the milestone PR. After its `ci` is green, tag and merge with his explicit go-ahead, then follow agent-brain PROCEDURES §6.6.
