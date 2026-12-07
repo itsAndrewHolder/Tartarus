@@ -253,6 +253,26 @@ type AdoptedConfig struct {
 	Env      map[string]string `json:"env,omitempty"`
 }
 
+// SizeBudget caps linked section and memory-region sizes in bytes.
+type SizeBudget struct {
+	Text    *uint64           `json:"text,omitempty"`
+	ROData  *uint64           `json:"rodata,omitempty"`
+	Data    *uint64           `json:"data,omitempty"`
+	BSS     *uint64           `json:"bss,omitempty"`
+	Regions map[string]uint64 `json:"regions,omitempty"`
+}
+
+// UnmarshalJSON rejects misspelled ceilings instead of silently uncapping them.
+func (b *SizeBudget) UnmarshalJSON(data []byte) error {
+	type fields SizeBudget
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode((*fields)(b)); err != nil {
+		return fmt.Errorf("size_budget: %w", err)
+	}
+	return nil
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -286,6 +306,7 @@ type Manifest struct {
 	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
 	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
+	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
 	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
 	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string        `json:"unverified_boundary"`
@@ -433,6 +454,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"generated", len(m.Generated) > 0},
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
 			{"exec_oracle", m.ExecOracle != nil},
+			{"size_budget", m.SizeBudget != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -829,6 +851,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 	}
 	if m.ExecOracle != nil {
 		return fmt.Errorf("exec_oracle is not allowed when mode is 'adopted'")
+	}
+	if m.SizeBudget != nil {
+		return fmt.Errorf("size_budget requires a contract-locked slice")
 	}
 	if m.CleanRoom != nil {
 		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {

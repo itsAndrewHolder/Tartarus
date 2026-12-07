@@ -20,7 +20,7 @@ var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 // RunLayer3SPARC executes the dual 32-bit big-endian SPARC V8 gate:
 //   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
 //   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
-func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	if m.Triage == "foreign_quarantine" {
 		gateName := "L3-sparc-user"
 		if m.Env == "freestanding" {
@@ -42,9 +42,9 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) 
 		return asmSkip(gateName, "sparc", "sparc32")
 	}
 	if m.Env == "freestanding" {
-		return runSPARCLeon3(ctx, sliceDir, m)
+		return runSPARCLeon3(ctx, sliceDir, m, sizes)
 	}
-	return runSPARCUser(ctx, sliceDir, m)
+	return runSPARCUser(ctx, sliceDir, m, sizes)
 }
 
 // assembleSPARC (CP 3.4) assembles the slice's `.sparc.S` files with the SPARC
@@ -69,7 +69,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName str
 	return objs, nil, TraceResult{}
 }
 
-func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-leon3"
 	const archName = "sparc32-leon3"
 
@@ -152,6 +152,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	}
 	args = append(args, asmObjs...)
 	args = append(args, "-lgcc", "-o", elfPath)
+	var mapPath string
+	if sizes != nil && sizes.budget != nil && len(sizes.budget.Regions) != 0 {
+		mapPath = filepath.Join(tmpDir, "leon3.map")
+		args = append(args, "-Wl,-Map,"+mapPath)
+	}
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {
@@ -167,6 +172,8 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 			Diags: ds,
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
+
+	sizes.elf(lanes.LaneLeon3Bare, elfPath, mapPath)
 
 	qRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-sparc",
 		"-M", "leon3_generic",
@@ -261,7 +268,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	}, trace
 }
 
-func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-user"
 	const archName = "sparc32-glibc"
 
@@ -309,6 +316,8 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			Diags: ds,
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
+
+	sizes.elf(lanes.LaneSPARCUser, binPath, "")
 
 	rRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-sparc32plus", "-L", DefaultSPARC32Sysroot, binPath)
 	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()

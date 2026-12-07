@@ -299,6 +299,7 @@ var gateLanes = map[string][]string{
 	"L4-msan":         {LaneX8664Clang},
 	"L4-musl":         {LaneX8664Musl},
 	"L4-setup":        {LaneAnalysis},
+	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
 	"L4-tsan":         {LaneX8664Clang},
 	"L4-tysan":        {LaneX8664Clang},
 	"L4-negprobe":     {LaneX8664Clang},
@@ -321,7 +322,7 @@ func ForGate(gate string, sdkPresent bool) []string {
 	}
 	out := make([]string, 0, len(base)+1)
 	out = append(out, base...)
-	if gate == GateWinLLP64 && sdkPresent {
+	if (gate == GateWinLLP64 || gate == "L4-size") && sdkPresent {
 		out = append(out, LaneWinLLP64ClangCL)
 	}
 	return out

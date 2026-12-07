@@ -159,6 +159,17 @@ type GateResult struct {
 	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
 	// ran, with the class it expected and the class the run decoded.
 	NegativeProbes []NegativeProbeRun `json:"negative_probes,omitempty"`
+	Sizes          []LaneSize         `json:"sizes,omitempty"`
+}
+
+// LaneSize records section and linker-region byte counts for one artifact.
+type LaneSize struct {
+	Lane    string            `json:"lane"`
+	Text    uint64            `json:"text"`
+	ROData  uint64            `json:"rodata"`
+	Data    uint64            `json:"data"`
+	BSS     uint64            `json:"bss"`
+	Regions map[string]uint64 `json:"regions,omitempty"`
 }
 
 // Negative probe outcomes (CP 3.7).

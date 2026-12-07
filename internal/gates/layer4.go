@@ -29,13 +29,14 @@ type buildProfile struct {
 	// AsmInputs (CP 3.4) are the slice's x86_64 `.S` files, assembled with
 	// Compiler -c into per-gate objects and linked with the C inputs.
 	AsmInputs []string
+	Sizes     *sizeRun
 }
 
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
 // returning gate results, diagnostics, and execution traces for Differential Execution.
-func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	if m.Triage == "foreign_quarantine" {
-		return runQuarantineLayer4(ctx, sliceDir, m)
+		return runQuarantineLayer4(ctx, sliceDir, m, sizes)
 	}
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
 	if err != nil {
@@ -89,6 +90,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
+		profiles[i].Sizes = sizes
 	}
 
 	if m.Concurrency == "concurrent" {
@@ -161,7 +163,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			outputs[len(profiles)] = o
 			return
 		}
-		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m)
+		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
 	}()
 	go func() {
 		defer wg.Done()
@@ -314,6 +316,8 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
+	measureNative(p.Sizes, p.Gate, binPath)
+
 	runEnv := p.RunEnv
 	if p.Sanitizer != "" {
 		runEnv = withSymbolizer(runEnv)
@@ -388,7 +392,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}, tr
 }
 
-func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
+func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, sizes *sizeRun) gateOutput {
 	const gateName = "L4-win-llp64"
 	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
 		return gateOutput{
@@ -404,6 +408,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 
 	var totalMs int64
 	var diags []diag.Diagnostic
+	var mingwObjs, msvcObjs []string
 
 	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
 	mingwFiles := sliceSourcePaths(sliceDir, m)
@@ -439,7 +444,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				}
 			}
 			diags = append(diags, ds...)
+		} else {
+			mingwObjs = append(mingwObjs, obj)
 		}
+	}
+	if len(mingwObjs) == len(mingwFiles) {
+		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, mingwObjs)
 	}
 
 	// 2. If host user configured MSVC SDK via `tartarus setup-msvc --accept-ms-eula`,
@@ -453,7 +463,8 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	summary := "mingw-w64 + clang-msvc"
 	if _, err := os.Stat(crtInc); err == nil {
 		summary = "mingw-w64 + clang-cl UCRT"
-		for i, src := range sliceSourcePaths(sliceDir, m) {
+		msvcFiles := sliceSourcePaths(sliceDir, m)
+		for i, src := range msvcFiles {
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
 			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
@@ -494,7 +505,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 					}
 				}
 				diags = append(diags, ds...)
+			} else {
+				msvcObjs = append(msvcObjs, obj)
 			}
+		}
+		if len(msvcObjs) == len(msvcFiles) {
+			sizes.coff(ctx, lanes.LaneWinLLP64ClangCL, winTmp, msvcObjs)
 		}
 	} else {
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
@@ -554,7 +570,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	}
 }
 
-func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
 	if err != nil {
 		res := []diag.GateResult{{
@@ -643,6 +659,8 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				}
 				return
 			}
+
+			measureNative(sizes, p.Gate, binPath)
 
 			runEnv := p.RunEnv
 			if p.Sanitizer != "" {

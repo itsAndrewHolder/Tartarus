@@ -64,6 +64,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
 | `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
+| `33_size_budget` | `verify` | `L4-size` | `T-L4-SIZE-BUDGET` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |

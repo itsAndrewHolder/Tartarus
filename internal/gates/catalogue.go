@@ -73,6 +73,7 @@ var gateCatalogue = []string{
 	"L4-musl",
 	"L4-negprobe",
 	"L4-setup",
+	"L4-size",
 	"L4-tsan",
 	"L4-tysan",
 	"L4-win-llp64",

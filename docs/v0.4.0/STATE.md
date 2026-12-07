@@ -7,7 +7,7 @@
 | Plan revision | Rev 8.2 (Rev 8.1 + enforced clean-room Q1–Q9, 289 rows / 283 active checkpoints), signed off by Andrew 2026-12-06 |
 | Milestone | M5 on local branch `0.4.0-m5` (from `main` at e73f1f2). M4 (the front door) closed 2026-12-07: tag `v0.4.0-m4` on ac6ab56, PR #7 merged (f852a9a), follow-up fixes PR #8 and #9 (e73f1f2). M3 closed 2026-12-06: tag `v0.4.0-m3` on 64e0c5a, PR #6 (1f9e884). M2: `v0.4.0-m2` on 60f291e, PR #5. M1: `v0.4.0-m1` on 9a7fc98, PR #4. M0: `v0.4.0-m0` at ea79b19 |
 | **Current** | none |
-| **Next** | **CP 5.3: Add `L4-size` budgets** (`checkpoints/M5.md`). |
+| **Next** | **CP 5.4: Add `L4-asm-check`** (`checkpoints/M5.md`). |
 | Milestone go-ahead (D1) | given for M5 (Andrew, 2026-12-07; local commits on `0.4.0-m5` only, pushes and tags confirmed separately) |
 | Branch | `0.4.0-m5` (local, fast-forwarded to `main` at e73f1f2; Andrew pushes once at the end of M5) |
 | Last tag | `v0.4.0-m4` (ac6ab56); release.yml stops on it by design (tag != v$(VERSION)), as for M0-M3 |
@@ -115,6 +115,7 @@
 
 | 2026-12-07 | 5.1 | Added isolated native x86, DOS and LEON3 cycle readers, registered their sources for the lane runtime, Dir 4.2 audit and modular export, and verified ringbuf, the CPU-pinned native test, FreeDOS (16-bit and DOS32A) and bare-metal LEON3 smoke probes on a rebuilt `tartarus:dev`. Cleanup reported 0 orphans. |
 | 2026-12-07 | 5.2 | Added the C89 harness and native `tartarus bench` with schema-v2 benchmark locks. Ringbuf repeated at 0.40% median spread on a rebuilt `tartarus:dev`. Tier 0 Layer 1, DOS and SPARC harness compilation, ordinary ringbuf verify, and the uncached Verify block passed with 0 orphans. |
+| 2026-12-07 | 5.3 | Added schema-v2 `size_budget` and deterministic `L4-size` section and memory-region reports. Fixture `33_size_budget` fails by one byte on LEON3 (12,596 vs. 12,595) and reports RAM usage. Report-only `core/t_lock`, two identical ringbuf size reports, the DOS32 fallback, and the full E2E suite passed on rebuilt `tartarus:dev` with formal timeout 120 and zero orphans. DeepSeek findings resolved. |
 
 ## Deferred to the milestone CI gate
 
@@ -192,6 +193,8 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 - **SQLite design triage (Andrew, 2026-12-06):** incorporated into `docs/roadmap.md` — `v0.4.1` takes only two lightweight doc/process hooks (Team A+ anti-tautology probe provenance + lean manual `docs/release-checklist.md`); `v0.5.1` pulls in Lesson 4 (test stratification `verify --profile t0..t4` + content-digest gate verdict caching for the speed mandate); all new verification gates (defensive-site classification, `L4-mcdc`, `L4-faultsweep`, `L4-crash`, `L4-objequiv`, `L0-test-provenance`/`T-L4-TAUTOLOGY`, full attested release checklist) are held off until post-`v0.6.0` (`v0.6.x`–`v1.0`) to avoid throwaway Go code before Go retirement. Full analysis archived in `agent-brain/archives/research/sqlite-lessons-post-060.md`.
 
 ## Notes for later
+
+- **CP 5.3 measurement:** `gates[].sizes` reports linked bytes by lane. The gate reuses optimized verification executables, reads the Watcom map for the selected DOS mode, and uses a relocatable COFF link for the compile-only Windows lane. The resolved GNU linker map supplies LEON3 MEMORY ranges. The full E2E run completed with a bounded 20-minute Go suite timeout after the default 10-minute timeout interrupted the first run.
 
 - **CP 5.2 choices for CP 5.3–5.5:** Each `benches` entry is a separate C program. Go checks its SHA-256 pin in `bench_hashes` alongside the unchanged C lock digest recipe. The benchmark runner uses the native GCC lane and pins execution to an allowed CPU. The C harness emits integer ticks and byte counts through the runtime console writer. Go calibrates TSC ticks outside the sample and reports MB/s. Use `tartarus bench <slice> --lint-only --json` for the shared harness's untimed Layer 1 checks.
 

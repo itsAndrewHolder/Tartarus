@@ -1,0 +1,16 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_size",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Exercise a linked text budget exceeded by one byte",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_size.h",
+  "sources": ["t_size.c"],
+  "tests": ["test_t_size.c"],
+  "size_budget": {"text": 12595, "regions": {"RAM": 16384}},
+  "unverified_boundary": "none"
+}

@@ -27,6 +27,7 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	var coreLockRan, execOracleRan bool
 	var l2Trace, l3Trace TraceResult
 	var l4Traces []TraceResult
+	sizes := &sizeRun{budget: m.SizeBudget}
 
 	var wg sync.WaitGroup
 	wg.Add(7)
@@ -49,7 +50,7 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 			l2Out = gateOutput{Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusSkipped}}
 			return
 		}
-		l2Out, l2Trace = RunLayer2DOS(ctx, sliceDir, m)
+		l2Out, l2Trace = runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
 	}()
 	go func() {
 		defer wg.Done()
@@ -61,11 +62,11 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 			l3Out = gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped}}
 			return
 		}
-		l3Out, l3Trace = RunLayer3SPARC(ctx, sliceDir, m)
+		l3Out, l3Trace = RunLayer3SPARC(ctx, sliceDir, m, sizes)
 	}()
 	go func() {
 		defer wg.Done()
-		l4Gates, l4Diags, l4Traces = RunLayer4(ctx, sliceDir, m)
+		l4Gates, l4Diags, l4Traces = RunLayer4(ctx, sliceDir, m, sizes)
 	}()
 	go func() {
 		defer wg.Done()
@@ -120,7 +121,9 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		})
 	}
 	rep.Gates = append(rep.Gates, l4Gates...)
-	rep.Gates = append(rep.Gates, diffOut.Gate)
+	sizeOut := sizes.result()
+	rep.Gates = append(rep.Gates, sizeOut.Gate, diffOut.Gate)
+	rep.Diagnostics = append(rep.Diagnostics, sizeOut.Diags...)
 	rep.Gates = append(rep.Gates, l5Gates...)
 
 	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
@@ -221,7 +224,7 @@ var VerifyGateNames = []string{
 	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
 	"L3-sparc-leon3", "L3-sparc-user",
-	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-tsan", "L4-tysan", "L4-win-llp64",
+	"L4-setup", "L4-asan-ubsan", "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-size", "L4-tsan", "L4-tysan", "L4-win-llp64",
 	"L5-cbmc",
 }
 
@@ -237,8 +240,8 @@ func IsVerifyGate(gate string) bool {
 
 // RunVerifyOnly (CP 1.7) reruns one verify gate: it runs only the layer that
 // produces the gate and keeps that gate, its layer's setup gate and their
-// diagnostics. L4-diff-exec compares traces from L2, L3 and L4, so it reruns
-// the full verify and filters. It never touches the lock, state or ratchet.
+// diagnostics. L4-diff-exec and L4-size consume artifacts from L2, L3 and
+// L4, so they rerun full verify and filter. It never touches the lock, state or ratchet.
 func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
 	var gs []diag.GateResult
 	var ds []diag.Diagnostic
@@ -251,7 +254,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		if out, ran := RunExecOracle(ctx, sliceDir, m); ran {
 			gs, ds = []diag.GateResult{out.Gate}, out.Diags
 		}
-	case gate == "L4-diff-exec":
+	case gate == "L4-diff-exec" || gate == sizeGate:
 		full := RunVerify(ctx, sliceDir, m)
 		gs, ds = full.Gates, full.Diagnostics
 	case strings.HasPrefix(gate, "L1-"):
@@ -260,10 +263,10 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
 	case strings.HasPrefix(gate, "L3-"):
-		out, _ := RunLayer3SPARC(ctx, sliceDir, m)
+		out, _ := RunLayer3SPARC(ctx, sliceDir, m, nil)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
 	case strings.HasPrefix(gate, "L4-"):
-		gs, ds, _ = RunLayer4(ctx, sliceDir, m)
+		gs, ds, _ = RunLayer4(ctx, sliceDir, m, nil)
 	case strings.HasPrefix(gate, "L5-"):
 		gs, ds = RunLayer5(ctx, sliceDir, m)
 	}

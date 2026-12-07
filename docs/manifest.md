@@ -42,6 +42,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `negative_probes` | Deliberately faulty programs a gate must reject (CP 3.7, see below): `[{"id", "file", "gate", "expect_fault_class"}]`. |
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
+| `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
@@ -203,6 +204,30 @@ match (timing is never compared). Supported normalizers are `strip_ansi`,
 
 `testdata/exec_oracle/pass/` and `testdata/exec_oracle/diff/` are complete
 examples.
+
+### Linked size budgets
+
+A full verify reports section sizes in `gates[].sizes` for the lanes that link.
+For example, `"size_budget": {"text": 32768, "bss": 4096, "regions": {"RAM": 65536}}`
+caps linked text and BSS on every measured lane and caps RAM on the lane
+whose linker script declares it. An omitted ceiling leaves that size uncapped.
+Zero is a ceiling of zero bytes. A size equal to its ceiling passes.
+Section families include split subsections and per-instance TLS storage
+(`.tdata` in data and `.tbss` in BSS).
+
+Linux uses its uninstrumented optimized binaries. DOS reports the linked
+16-bit program or its 32-bit fallback from the Watcom segment map. SPARC uses
+the linked executable for the slice's environment. These artifacts include
+the tests and their linked runtime. Windows is a compile-only lane and
+reports a relocatable COFF link of its compiled inputs. Use the lane name
+when comparing results across runs.
+
+Region budgets count allocated output section bytes in each named
+`MEMORY` region. Initialized sections with distinct runtime and load
+regions count toward both. Extra address space reserved by a linker symbol
+outside output sections is excluded. Every configured region must appear
+in a measured link map. Ambiguous overlapping memory regions fail measurement.
+The bundled LEON3 script declares `RAM`.
 
 ## Locking
 

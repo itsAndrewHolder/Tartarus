@@ -22,7 +22,7 @@ var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 // or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
 // with COM1 capture and JPL Rule 10 canary guards.
 func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
-	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto)
+	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto, nil)
 }
 
 // DOS lane modes: auto is the gate's behaviour (16-bit, falling back to
@@ -34,7 +34,7 @@ const (
 	dosModeOnly32
 )
 
-func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int) (gateOutput, TraceResult) {
+func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun) (gateOutput, TraceResult) {
 	force32 := mode == dosModeOnly32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
@@ -113,6 +113,8 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	if modeLabel == "32-bit extended fallback" {
 		archTag = "dos32"
 	}
+
+	sizes.dos(archTag, dosMapPath(tmpDir))
 
 	// Prepare writable FreeDOS boot floppy copy in /tmp
 	imgPath := filepath.Join(tmpDir, "fd.img")

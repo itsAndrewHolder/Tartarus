@@ -117,6 +117,23 @@
             "$ref": "#/$defs/provenanceEntry"
           }
         },
+        "sizes": {
+          "description": "Linked section and memory region sizes in bytes by lane.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["lane", "text", "rodata", "data", "bss"],
+            "additionalProperties": false,
+            "properties": {
+              "lane": {"type": "string", "minLength": 1},
+              "text": {"type": "integer", "minimum": 0},
+              "rodata": {"type": "integer", "minimum": 0},
+              "data": {"type": "integer", "minimum": 0},
+              "bss": {"type": "integer", "minimum": 0},
+              "regions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+            }
+          }
+        },
         "negative_probes": {
           "description": "CP 3.7 (D18): on the L4-negprobe gate, one entry per negative probe: the id, the gate it targets, the class it expects, the class the run decoded, and the outcome.",
           "type": "array",
