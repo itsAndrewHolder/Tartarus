@@ -63,6 +63,7 @@ var gateCatalogue = []string{
 
 	// Layer 4: optimisation, sanitizer, data-model and trace-diff gates.
 	"L4-asan-ubsan",
+	"L4-bench",
 	"L4-clang-O0",
 	"L4-clang-O2",
 	"L4-coverage",

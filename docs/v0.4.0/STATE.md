@@ -6,8 +6,8 @@
 | :- | :- |
 | Plan revision | Rev 8.2 (Rev 8.1 + enforced clean-room Q1–Q9, 289 rows / 283 active checkpoints), signed off by Andrew 2026-12-06 |
 | Milestone | M5 on local branch `0.4.0-m5` (from `main` at e73f1f2). M4 (the front door) closed 2026-12-07: tag `v0.4.0-m4` on ac6ab56, PR #7 merged (f852a9a), follow-up fixes PR #8 and #9 (e73f1f2). M3 closed 2026-12-06: tag `v0.4.0-m3` on 64e0c5a, PR #6 (1f9e884). M2: `v0.4.0-m2` on 60f291e, PR #5. M1: `v0.4.0-m1` on 9a7fc98, PR #4. M0: `v0.4.0-m0` at ea79b19 |
-| **Current** | **CP 5.4 done** |
-| **Next** | **CP 5.5: Add `L4-bench` against `bench_oracle`** (`checkpoints/M5.md`). |
+| **Current** | **CP 5.5 done** |
+| **Next** | **CP 5.6: Add the content-addressed gate-result cache** (`checkpoints/M5.md`). |
 | Milestone go-ahead (D1) | given for M5 (Andrew, 2026-12-07; local commits on `0.4.0-m5` only, pushes and tags confirmed separately) |
 | Branch | `0.4.0-m5` (local, fast-forwarded to `main` at e73f1f2; Andrew pushes once at the end of M5) |
 | Last tag | `v0.4.0-m4` (ac6ab56); release.yml stops on it by design (tag != v$(VERSION)), as for M0-M3 |
@@ -117,6 +117,7 @@
 | 2026-12-07 | 5.2 | Added the C89 harness and native `tartarus bench` with schema-v2 benchmark locks. Ringbuf repeated at 0.40% median spread on a rebuilt `tartarus:dev`. Tier 0 Layer 1, DOS and SPARC harness compilation, ordinary ringbuf verify, and the uncached Verify block passed with 0 orphans. |
 | 2026-12-07 | 5.3 | Added schema-v2 `size_budget` and deterministic `L4-size` section and memory-region reports. Fixture `33_size_budget` fails by one byte on LEON3 (12,596 vs. 12,595) and reports RAM usage. Report-only `core/t_lock`, two identical ringbuf size reports, the DOS32 fallback, and the full E2E suite passed on rebuilt `tartarus:dev` with formal timeout 120 and zero orphans. DeepSeek findings resolved. |
 | 2026-12-07 | 5.4 | Added deterministic `L4-asm-check` for marked hot definitions. Fixture `34_asm_call_cliff` reports `t_hot_div` calling `__udivdi3` on i386. The passing fixture checked native x86-64/i386, Watcom DOS16/DOS32 and LEON3 in 70 ms. The full `core/t_rtmath` Verify measured the gate at 170 ms across the same five lanes. Rebuilt `tartarus:dev`, passed the card Verify with formal timeout 120 and confirmed 0 orphans. All four existing E2E cases affected by the added gate count passed. DeepSeek review findings resolved or scoped to later cards. |
+| 2026-12-07 | 5.5 | Added schema-v2 `bench_oracle` with locked reference inputs and a minimum ratio of 1.00 by default. `bench` and `export` compare medians from three alternating rounds on one pinned CPU. Source oracles share the C adapter in one process. A standalone command is a single locked executable measured in separate processes. Verified on rebuilt `tartarus:dev` with formal timeout 120. The card Verify and `go test ./...` passed. The source fixtures measured 2.046× and 0.491×, and the uncached stability test measured 0.30% spread. The command oracle and both export outcomes passed their checks, and ordinary `check` omitted the timed gate. DeepSeek review led to structured export errors, explicit execution modes, stricter command locking, per-round spread and sandbox regression coverage. Cleanup reported 0 orphans. |
 
 ## Deferred to the milestone CI gate
 

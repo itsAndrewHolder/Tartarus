@@ -274,6 +274,23 @@ func (b *SizeBudget) UnmarshalJSON(data []byte) error {
 }
 
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
+// BenchOracle selects the named T_BENCH result to compare against a reference.
+// Sources replace the slice implementation behind the same C adapter.
+// Command names one standalone executable relative to the slice.
+type BenchOracle struct {
+	Sources            []string `json:"sources,omitempty"`
+	Command            []string `json:"command,omitempty"`
+	MinThroughputRatio *float64 `json:"min_throughput_ratio,omitempty"`
+	Workload           string   `json:"workload"`
+}
+
+func (o BenchOracle) Minimum() float64 {
+	if o.MinThroughputRatio != nil {
+		return *o.MinThroughputRatio
+	}
+	return 1.0
+}
+
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
 	TartarusVersion string `json:"tartarus_version,omitempty"`
@@ -299,6 +316,7 @@ type Manifest struct {
 	Sources          []string         `json:"sources"`
 	Generated        []GeneratedEntry `json:"generated,omitempty"`
 	Tests            []string         `json:"tests"`
+	BenchOracle      *BenchOracle     `json:"bench_oracle,omitempty"`
 	Benches          []string         `json:"benches,omitempty"`
 	Deps             []string         `json:"deps,omitempty"`
 	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
@@ -449,7 +467,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
-			{"benches", len(m.Benches) > 0},
+			{"benches", len(m.Benches) > 0 || m.BenchOracle != nil},
 			{"clean_room", m.CleanRoom != nil},
 			{"generated", len(m.Generated) > 0},
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
@@ -471,7 +489,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		return fmt.Errorf("invalid mode %q (expected greenfield, brownfield, or adopted)", m.Mode)
 	}
 	if m.Mode == ModeAdopted {
-		if len(m.Benches) > 0 {
+		if len(m.Benches) > 0 || m.BenchOracle != nil {
 			return fmt.Errorf("benches require a contract-locked slice")
 		}
 		return m.validateAdopted(sliceDir, resolveCleanRoom)
@@ -1121,6 +1139,52 @@ func IsTartarusOwnedGenerator(tool string) bool {
 
 // validateBenches checks that each standalone C benchmark has its own entry file.
 func (m *Manifest) validateBenches(sliceDir string) error {
+	if o := m.BenchOracle; o != nil {
+		if len(m.Benches) == 0 || (len(o.Sources) == 0) == (len(o.Command) == 0) {
+			return fmt.Errorf("bench_oracle requires benches and exactly one of sources or command")
+		}
+		if len(o.Command) > 1 {
+			return fmt.Errorf("bench_oracle command must name one standalone executable without arguments")
+		}
+		if strings.TrimSpace(o.Workload) == "" || !(o.Minimum() >= 1.0) {
+			return fmt.Errorf("bench_oracle requires a workload and a minimum throughput ratio of at least 1.0")
+		}
+		paths := o.Sources
+		if len(o.Command) > 0 {
+			paths = o.Command[:1]
+		}
+		seen := make(map[string]bool)
+		for _, file := range paths {
+			if err := validateRelPath(sliceDir, file); err != nil {
+				return fmt.Errorf("bench_oracle: %w", err)
+			}
+			full := filepath.Join(sliceDir, file)
+			resolved, err := filepath.EvalSymlinks(full)
+			if err != nil {
+				return fmt.Errorf("resolve bench_oracle %q: %w", file, err)
+			}
+			root, err := filepath.EvalSymlinks(sliceDir)
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, resolved)
+			if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("bench_oracle file %q escapes slice directory", file)
+			}
+			info, err := os.Stat(resolved)
+			if err != nil || !info.Mode().IsRegular() {
+				return fmt.Errorf("bench_oracle file %q must be regular", file)
+			}
+			if len(o.Command) > 0 && info.Mode()&0111 == 0 {
+				return fmt.Errorf("bench_oracle command %q must be executable", file)
+			}
+			key := relKey(file)
+			if seen[key] || (len(o.Sources) > 0 && filepath.Ext(key) != ".c") {
+				return fmt.Errorf("invalid or duplicate bench_oracle source %q", file)
+			}
+			seen[key] = true
+		}
+	}
 	if len(m.Benches) == 0 {
 		return nil
 	}

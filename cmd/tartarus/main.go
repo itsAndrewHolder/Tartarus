@@ -970,6 +970,9 @@ func cmdBench(args []string) int {
 				result.Name, result.Program, result.Median, result.P95, result.CyclesPerByte, result.MBPerSecond)
 		}
 	}
+	if !*asJSON && report.Status == diag.StatusPass && report.BenchOracle != nil {
+		fmt.Println(report.Gates[0].Summary)
+	}
 	if report.Status != diag.StatusPass {
 		return 1
 	}
@@ -2565,8 +2568,9 @@ func cmdCleanup(args []string) int {
 }
 
 func cmdExport(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
 	emitCppHeader := fs.Bool("emit-cpp-header", false, "Also emit <slice>.hpp C++ consumer wrapper header with extern \"C\" guards")
@@ -2581,6 +2585,29 @@ func cmdExport(args []string) int {
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
 		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
 		return 2
+	}
+	m, err := contract.LoadManifest(pos[0])
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: "export",
+			Gates:       []diag.GateResult{{Name: "export", Status: diag.StatusFail, Summary: err.Error()}},
+			Diagnostics: []diag.Diagnostic{{Gate: "export", Tool: "tartarus-export", RuleID: "T-EXPORT-MANIFEST", Severity: "error", Message: err.Error()}},
+		}, *asJSON)
+	}
+	var bench *gates.BenchReport
+	if m.BenchOracle != nil {
+		report := runBench(pos[0], *image, false)
+		if report.Status != diag.StatusPass {
+			if report.Error != "" {
+				report.Gates = append(report.Gates, diag.GateResult{Name: "L4-bench", Status: diag.StatusFail, Summary: report.Error})
+				report.Diagnostics = append(report.Diagnostics, diag.Diagnostic{
+					Gate: "L4-bench", Tool: "tartarus", RuleID: "T-L4-BENCH-RUN", Severity: "error", Message: report.Error,
+				})
+			}
+			return outputReport(diag.Report{Status: report.Status, Phase: "export", Slice: m.Name,
+				Gates: report.Gates, Diagnostics: report.Diagnostics}, *asJSON)
+		}
+		bench = &report
 	}
 	res, err := export.Export(export.Options{
 		SliceDir:      pos[0],
@@ -2617,10 +2644,21 @@ func cmdExport(args []string) int {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(res)
+		if bench != nil {
+			_ = enc.Encode(struct {
+				export.Result
+				BenchOracle *gates.BenchOracleResult `json:"bench_oracle"`
+				Gates       []diag.GateResult        `json:"gates"`
+			}{res, bench.BenchOracle, bench.Gates})
+		} else {
+			_ = enc.Encode(res)
+		}
 		return 0
 	}
 	fmt.Printf("Exported %s (%s) -> %s\n", res.Slice, res.Mode, res.OutDir)
+	if bench != nil {
+		fmt.Printf("  L4-bench:     %s\n", bench.Gates[0].Summary)
+	}
 	fmt.Printf("  lock_digest: %s\n", res.LockDigest)
 	if len(res.Deps) > 0 {
 		fmt.Printf("  deps:        %s\n", strings.Join(res.Deps, ", "))

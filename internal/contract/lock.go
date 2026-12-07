@@ -31,7 +31,8 @@ type Lockfile struct {
 	FormalHashes    map[string]string `json:"formal_hashes,omitempty"`
 	// VerifyLock checks benchmark files directly, as with negative probes.
 	// Keeping the map beside LockDigest preserves core/t_lock compatibility.
-	BenchHashes map[string]string `json:"bench_hashes,omitempty"`
+	BenchOracleHashes map[string]string `json:"bench_oracle_hashes,omitempty"`
+	BenchHashes       map[string]string `json:"bench_hashes,omitempty"`
 	// CP 3.7: per-probe pins (declaration + file bytes), keyed by probe id.
 	// Like attestation_hash they sit beside the digest, never inside it: the
 	// C verifier (core/t_lock) keeps its digest recipe, the probe list is
@@ -166,6 +167,22 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 		testHashes[tf] = th
 	}
+	var benchOracleHashes map[string]string
+	if o := m.BenchOracle; o != nil {
+		files := o.Sources
+		if len(o.Command) > 0 {
+			files = o.Command[:1]
+		}
+		benchOracleHashes = make(map[string]string, len(files))
+		for _, file := range files {
+			hash, err := FileSHA256(sliceDir, file)
+			if err != nil {
+				return nil, fmt.Errorf("hash bench oracle %s: %w", file, err)
+			}
+			benchOracleHashes[relKey(file)] = hash
+		}
+	}
+
 	var benchHashes map[string]string
 	if len(m.Benches) > 0 {
 		benchHashes = make(map[string]string, len(m.Benches))
@@ -357,6 +374,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		TestHashes:             testHashes,
 		FormalHashes:           formalHashes,
 		BenchHashes:            benchHashes,
+		BenchOracleHashes:      benchOracleHashes,
 		NegativeProbeHashes:    probeHashes,
 		OracleSourceHashes:     oracleSourceHashes,
 		OracleDiffLines:        normDiff,
@@ -444,6 +462,9 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 		return err
 	}
 	if err := generatedHashDrift("bench file", lf.BenchHashes, cur.BenchHashes); err != nil {
+		return err
+	}
+	if err := generatedHashDrift("bench oracle file", lf.BenchOracleHashes, cur.BenchOracleHashes); err != nil {
 		return err
 	}
 	if lf.ManifestHash != cur.ManifestHash {
