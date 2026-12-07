@@ -58,7 +58,10 @@ func cleanRoomCoreDir(t *testing.T, root string) string {
 		t.Fatalf("git init %s: %v\n%s", base, err, out)
 	}
 	for _, d := range []string{"specs", "cleanroom"} {
-		copyDir(t, filepath.Join(root, "docs", d), filepath.Join(base, "docs", d))
+		src := filepath.Join(root, "docs", d)
+		if _, err := os.Stat(src); err == nil {
+			copyDir(t, src, filepath.Join(base, "docs", d))
+		}
 	}
 	core := filepath.Join(base, "core")
 	if err := os.MkdirAll(core, 0755); err != nil {
@@ -1560,22 +1563,24 @@ func TestReportSchemaE2E(t *testing.T) {
 		t.Run(tc.dir, func(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
-			m, err := contract.LoadManifest(workDir)
-			if err != nil {
-				t.Fatalf("load manifest: %v", err)
-			}
-			if m.LegacyOracle != nil {
-				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-				if ccode != 0 {
-					t.Fatalf("oracle contract lock failed:\n%s", craw)
-				}
-			} else {
-				lf, err := contract.ComputeLock(workDir, m)
+			if tc.gate != "L0-manifest" {
+				m, err := contract.LoadManifest(workDir)
 				if err != nil {
-					t.Fatalf("compute lock: %v", err)
+					t.Fatalf("load manifest: %v", err)
 				}
-				if err := contract.WriteLock(workDir, lf); err != nil {
-					t.Fatalf("write lock: %v", err)
+				if m.LegacyOracle != nil {
+					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+					if ccode != 0 {
+						t.Fatalf("oracle contract lock failed:\n%s", craw)
+					}
+				} else {
+					lf, err := contract.ComputeLock(workDir, m)
+					if err != nil {
+						t.Fatalf("compute lock: %v", err)
+					}
+					if err := contract.WriteLock(workDir, lf); err != nil {
+						t.Fatalf("write lock: %v", err)
+					}
 				}
 			}
 			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")

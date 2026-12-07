@@ -41,8 +41,8 @@
     },
     {
       "checkpoint": "M4-nightly-fix",
-      "bytes": 4528,
-      "reason": "Measured 2026-12-06 on tartarus:dev (total 3524750376 minus 3524745848): Go runner AnalyzerTimeout (90s) and TimedOut handling for L1-clang-tidy and L1-cppcheck-misra. Code growth only; no new component."
+      "bytes": 4656,
+      "reason": "Measured 2026-12-06 on tartarus:dev (total 3524750504 minus 3524745848): Go runner AnalyzerTimeout (90s) and TimedOut handling for L1-clang-tidy/L1-cppcheck-misra, runL1Clang tool-name normalization, plus 11-byte embedded own-findings.json line-number re-pin. Code/metadata growth only; no new component."
     }
   ],
   "wine_allowance_bytes": 0
