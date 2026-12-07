@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "gen_container",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Fixture proving tartarus gen code-generator framework emits plain C89 verified at Tier 0 and verified by tartarus gen check (CP 4.15, Q7, Q39)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "gen_stub.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "gen_stub.h",
+        "gen_stub.c"
+      ],
+      "command": "tartarus gen container --kind stub --type t_u32 --name gen_stub --resident-cap 4 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_gen_stub.c"
+  ],
+  "formal_harnesses": [
+    "formal_gen_stub.c"
+  ],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

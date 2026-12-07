@@ -27,6 +27,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/upgrade"
@@ -41,6 +42,9 @@ func signalContext() (context.Context, context.CancelFunc) {
 }
 
 const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
+
+const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
+	"       tartarus gen check <slice> [--json]"
 
 func printUsage(sub string) {
 	switch sub {
@@ -86,6 +90,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
 	case "build":
 		fmt.Println("usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
+	case "gen":
+		fmt.Println(genUsage)
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -107,6 +113,7 @@ Commands:
   upgrade     Migrate a slice to a newer release (dry run unless --apply)
   migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
   build       Compile a slice for a target lane (native|dos|sparc) with BUILD.json provenance
+  gen         Generate plain C89 files from registered templates and verify with gen check
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -2814,6 +2821,8 @@ func runCLI(args []string) int {
 		return cmdMigrate(args[1:])
 	case "build":
 		return cmdBuild(args[1:])
+	case "gen":
+		return cmdGen(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -4087,4 +4096,180 @@ func cmdReview(args []string) int {
 		fmt.Printf("warning: stale review evidence for Dir %s; re-record it and re-lock the contract\n", strings.Join(stale, ", "))
 	}
 	return 0
+}
+
+func cmdGen(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, genUsage)
+		return 2
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		printUsage("gen")
+		return 0
+	case "container":
+		return cmdGenContainer(args[1:])
+	case "check":
+		return cmdGenCheck(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "gen: unknown subcommand %q\n%s\n", args[0], genUsage)
+		return 2
+	}
+}
+
+func cmdGenContainer(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"kind":         true,
+		"type":         true,
+		"name":         true,
+		"resident-cap": true,
+		"codec":        true,
+		"out":          true,
+		"slice":        true,
+	})
+	fs := flag.NewFlagSet("gen container", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	kind := fs.String("kind", "", "registered template kind")
+	elemType := fs.String("type", "", "C89 element type")
+	name := fs.String("name", "", "C89 identifier prefix and base filename")
+	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
+	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
+	outDir := fs.String("out", ".", "output directory")
+	sliceDir := fs.String("slice", "", "slice directory containing tartarus.json (defaults to --out)")
+	force := fs.Bool("force", false, "overwrite hand-edited generated files")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("gen")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "gen container: %v\n%s\n", err, genUsage)
+		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) > 0 {
+		fmt.Fprintf(os.Stderr, "gen container: unexpected arguments %q\n%s\n", pos, genUsage)
+		return 2
+	}
+
+	targetSlice := strings.TrimSpace(*sliceDir)
+	if targetSlice == "" {
+		targetSlice = *outDir
+	}
+	req := gen.ContainerRequest{
+		Kind:        *kind,
+		ElemType:    *elemType,
+		Name:        *name,
+		ResidentCap: *residentCap,
+		Codec:       *codec,
+		OutDir:      *outDir,
+		Force:       *force,
+	}
+	res, err := gen.GenerateContainer(gen.DefaultRegistry, req, targetSlice)
+	if err != nil {
+		if errors.Is(err, gen.ErrUsage) {
+			fmt.Fprintf(os.Stderr, "gen container: %v\n%s\n", err, genUsage)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if encErr := enc.Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()}); encErr != nil {
+				fmt.Fprintf(os.Stderr, "gen container: %v\n", encErr)
+				return 2
+			}
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "gen container: %v\n", err)
+		return 1
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen container: %v\n", err)
+			return 2
+		}
+		return 0
+	}
+	fmt.Printf("generated %s (%s)\n", strings.Join(res.Outputs, ", "), res.Command)
+	if res.ManifestUpdated {
+		if res.LockUpdated {
+			fmt.Println("updated tartarus.json and .tartarus-lock.json")
+		} else {
+			fmt.Println("updated tartarus.json (no lockfile present; run 'tartarus check <slice> --phase contract' to lock)")
+		}
+	} else {
+		fmt.Fprintf(os.Stderr, "warning: no tartarus.json in %s; generator command was not recorded in a slice manifest\n", targetSlice)
+	}
+	return 0
+}
+
+func cmdGenCheck(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
+	fs := flag.NewFlagSet("gen check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "emit JSON output")
+
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("gen")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "gen check: %v\n%s\n", err, genUsage)
+		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) != 1 {
+		fmt.Fprintf(os.Stderr, "gen check: expected exactly 1 slice directory (got %d)\n%s\n", len(pos), genUsage)
+		return 2
+	}
+
+	res, err := gen.CheckSlice(gen.DefaultRegistry, pos[0])
+	if err != nil {
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if encErr := enc.Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()}); encErr != nil {
+				fmt.Fprintf(os.Stderr, "gen check: %v\n", encErr)
+				return 2
+			}
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+		return 1
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+			return 2
+		}
+		if res.Pass() {
+			return 0
+		}
+		return 1
+	}
+
+	if res.Pass() {
+		fmt.Printf("gen check OK: %s (%d files match across %d entries)\n", res.Slice, res.CheckedFiles, res.CheckedEntries)
+		return 0
+	}
+	for _, d := range res.Diffs {
+		fmt.Printf("gen check FAIL: %s:%d: %s\n", d.File, d.Line, d.Reason)
+		if d.Committed != "" || d.Regenerated != "" {
+			fmt.Printf("  committed:   %s\n  regenerated: %s\n", d.Committed, d.Regenerated)
+		}
+	}
+	return 1
 }

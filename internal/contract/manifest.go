@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -1084,6 +1085,12 @@ func IsTartarusOwnedGenerator(tool string) bool {
 	return false
 }
 
+// relKey normalizes a relative path using forward slashes across all OSes so
+// backslash-delimited paths from Windows cannot split lock or dedupe keys on Linux.
+func relKey(p string) string {
+	return path.Clean(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"))
+}
+
 // IsGeneratedHeaderExt reports whether a path uses a C or C++ header extension.
 func IsGeneratedHeaderExt(p string) bool {
 	return strings.HasSuffix(p, ".h") || strings.HasSuffix(p, ".hpp") ||
@@ -1112,8 +1119,8 @@ func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources boo
 		if strings.TrimSpace(g.Command) == "" {
 			return fmt.Errorf("generated[%d]: command is required", i)
 		}
-		if len(g.Inputs) == 0 {
-			return fmt.Errorf("generated[%d]: at least one input file is required", i)
+		if len(g.Inputs) == 0 && !(IsTartarusOwnedGenerator(g.Tool) && IsTartarusOwnedGenerator(g.Command)) {
+			return fmt.Errorf("generated[%d]: at least one input file is required (only Tartarus-owned generators naming tartarus in both tool and command may omit file inputs)", i)
 		}
 		if len(g.Outputs) == 0 {
 			return fmt.Errorf("generated[%d]: at least one output file is required", i)
@@ -1126,7 +1133,7 @@ func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources boo
 			if err := validateRelPath(sliceDir, in); err != nil {
 				return fmt.Errorf("generated[%d] input: %w", i, err)
 			}
-			key := filepath.ToSlash(filepath.Clean(in))
+			key := relKey(in)
 			if seenIn[key] {
 				return fmt.Errorf("generated[%d]: duplicate input %q", i, in)
 			}
@@ -1136,7 +1143,7 @@ func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources boo
 			if err := validateRelPath(sliceDir, out); err != nil {
 				return fmt.Errorf("generated[%d] output: %w", i, err)
 			}
-			key := filepath.ToSlash(filepath.Clean(out))
+			key := relKey(out)
 			if seenOut[key] {
 				return fmt.Errorf("generated[%d]: duplicate generated output %q", i, out)
 			}
@@ -1170,6 +1177,130 @@ func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources boo
 				return fmt.Errorf("generated[%d] output %q must have .c or .h extension", i, out)
 			}
 		}
+	}
+	return nil
+}
+
+// UpsertGenerated adds or updates a generated[] entry in m. If an existing
+// entry has the exact same normalized output set and tool, it is replaced in
+// place; if outputs partially overlap or belong to a different tool, an error
+// is returned so an unrelated generator entry is never silently clobbered.
+func (m *Manifest) UpsertGenerated(entry GeneratedEntry) error {
+	if len(entry.Outputs) == 0 {
+		return fmt.Errorf("generated entry requires at least one output")
+	}
+	if entry.Inputs == nil {
+		entry.Inputs = []string{}
+	}
+	newSet := make(map[string]bool, len(entry.Outputs))
+	cleanedOutputs := make([]string, 0, len(entry.Outputs))
+	for _, out := range entry.Outputs {
+		raw := strings.TrimSpace(out)
+		key := relKey(raw)
+		if raw == "" || key == "." || key == ".." || strings.HasPrefix(key, "../") || strings.HasPrefix(key, "/") || filepath.IsAbs(raw) {
+			return fmt.Errorf("generated entry has invalid output path %q", out)
+		}
+		if newSet[key] {
+			return fmt.Errorf("generated entry contains duplicate output %q", out)
+		}
+		newSet[key] = true
+		cleanedOutputs = append(cleanedOutputs, key)
+	}
+	entry.Outputs = cleanedOutputs
+	newTool := strings.TrimSpace(entry.Tool)
+	for i, existing := range m.Generated {
+		exSet := generatedOutputKeySet(existing.Outputs)
+		if !generatedOutputSetsOverlap(newSet, exSet) {
+			continue
+		}
+		if sameGeneratedOutputSet(newSet, exSet) && strings.TrimSpace(existing.Tool) == newTool {
+			m.Generated[i] = entry
+			return nil
+		}
+		return fmt.Errorf("generated outputs %v conflict with existing generated[%d] (%s: %v)",
+			entry.Outputs, i, existing.Tool, existing.Outputs)
+	}
+	m.Generated = append(m.Generated, entry)
+	return nil
+}
+
+func generatedOutputKeySet(paths []string) map[string]bool {
+	set := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		set[relKey(p)] = true
+	}
+	return set
+}
+
+func generatedOutputSetsOverlap(a, b map[string]bool) bool {
+	for k := range a {
+		if b[k] {
+			return true
+		}
+	}
+	return false
+}
+
+func sameGeneratedOutputSet(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// WriteManifest atomically writes tartarus.json inside sliceDir.
+func WriteManifest(sliceDir string, m *Manifest) error {
+	if m == nil {
+		return fmt.Errorf("cannot write nil manifest")
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(sliceDir, ManifestFilename+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	dst := filepath.Join(sliceDir, ManifestFilename)
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(dst); err == nil {
+		mode = st.Mode().Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	if dirFD, err := os.Open(sliceDir); err == nil {
+		_ = dirFD.Sync()
+		_ = dirFD.Close()
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
 func setupGeneratedSlice(t *testing.T, manifestJSON string) string {
@@ -216,6 +218,179 @@ func TestGeneratedLockHashesAndDrift(t *testing.T) {
 	}
 	if err := VerifyLock(dir, m); err == nil || !strings.Contains(err.Error(), "generated output parser.c") {
 		t.Fatalf("expected generated output drift error, got %v", err)
+	}
+}
+
+func TestGeneratedTartarusGenEmptyInputsAndUpsert(t *testing.T) {
+	dir := setupGeneratedSlice(t, `{
+  "schema_version": 2,
+  "name": "gen_demo",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Tartarus gen empty-inputs test",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "parser.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "`+version.Number+`",
+      "inputs": [],
+      "outputs": ["parser.h", "parser.c"],
+      "command": "tartarus gen container --kind stub --type t_u32 --name parser --resident-cap 4 --codec none --out ."
+    }
+  ],
+  "tests": ["test_parser.c"],
+  "unverified_boundary": "none"
+}`)
+
+	m, err := LoadManifest(dir)
+	if err != nil {
+		t.Fatalf("tartarus gen with empty inputs should validate: %v", err)
+	}
+	lf, err := ComputeLock(dir, m)
+	if err != nil {
+		t.Fatalf("ComputeLock: %v", err)
+	}
+	if len(lf.GeneratedInputHashes) != 0 {
+		t.Fatalf("expected empty GeneratedInputHashes when inputs empty, got %+v", lf.GeneratedInputHashes)
+	}
+	if len(lf.GeneratedOutputHashes) != 2 || lf.GeneratedOutputHashes["parser.h"] == "" || lf.GeneratedOutputHashes["parser.c"] == "" {
+		t.Fatalf("expected both outputs hashed, got %+v", lf.GeneratedOutputHashes)
+	}
+	if err := WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyLock(dir, m); err != nil {
+		t.Fatalf("VerifyLock failed: %v", err)
+	}
+
+	// External generators like bison must still require >= 1 input file.
+	badDir := setupGeneratedSlice(t, `{
+  "schema_version": 2,
+  "name": "gen_demo",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Bison empty-inputs must fail",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "parser.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "bison",
+      "version": "3.8.2",
+      "inputs": [],
+      "outputs": ["parser.c"],
+      "command": "bison parser.y"
+    }
+  ],
+  "tests": ["test_parser.c"],
+  "unverified_boundary": "none"
+}`)
+	if _, err := LoadManifest(badDir); err == nil || !strings.Contains(err.Error(), "at least one input file") {
+		t.Fatalf("expected bison empty inputs error, got %v", err)
+	}
+
+	// Spoofing tool:"tartarus" with a non-Tartarus command must also be rejected for empty inputs.
+	spoofDir := setupGeneratedSlice(t, `{
+  "schema_version": 2,
+  "name": "gen_demo",
+  "mode": "brownfield",
+  "triage": "tartarus_core",
+  "purpose": "Spoofed tartarus tool with bison command must fail empty inputs",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "parser.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus",
+      "version": "`+version.Number+`",
+      "inputs": [],
+      "outputs": ["parser.c"],
+      "command": "bison parser.y"
+    }
+  ],
+  "tests": ["test_parser.c"],
+  "unverified_boundary": "none"
+}`)
+	if _, err := LoadManifest(spoofDir); err == nil || !strings.Contains(err.Error(), "at least one input file") {
+		t.Fatalf("expected spoofed tartarus tool + bison command empty inputs error, got %v", err)
+	}
+
+	// UpsertGenerated rejects duplicate or invalid outputs within the entry itself.
+	if err := m.UpsertGenerated(GeneratedEntry{
+		Tool:    "tartarus gen",
+		Version: version.Number,
+		Inputs:  []string{},
+		Outputs: []string{"parser.c", "./parser.c"},
+		Command: "tartarus gen container --kind stub --type t_u32 --name parser --resident-cap 4 --codec none --out .",
+	}); err == nil {
+		t.Fatalf("expected duplicate output inside entry error")
+	}
+	if err := m.UpsertGenerated(GeneratedEntry{
+		Tool:    "tartarus gen",
+		Version: version.Number,
+		Inputs:  []string{},
+		Outputs: []string{"../escape.c"},
+		Command: "tartarus gen container --kind stub --type t_u32 --name parser --resident-cap 4 --codec none --out .",
+	}); err == nil {
+		t.Fatalf("expected escaping output path error")
+	}
+
+	// UpsertGenerated replaces identical output set with same tool.
+	updated := GeneratedEntry{
+		Tool:    "tartarus gen",
+		Version: version.Number,
+		Inputs:  []string{},
+		Outputs: []string{"./parser.h", "parser.c"},
+		Command: "tartarus gen container --kind stub --type t_u32 --name parser --resident-cap 8 --codec none --out .",
+	}
+	if err := m.UpsertGenerated(updated); err != nil {
+		t.Fatalf("UpsertGenerated replace failed: %v", err)
+	}
+	if len(m.Generated) != 1 || !strings.Contains(m.Generated[0].Command, "--resident-cap 8") {
+		t.Fatalf("expected in-place replace, got %+v", m.Generated)
+	}
+
+	// Partial overlap or different tool must be rejected.
+	if err := m.UpsertGenerated(GeneratedEntry{
+		Tool:    "tartarus gen",
+		Version: version.Number,
+		Inputs:  []string{},
+		Outputs: []string{"parser.c"},
+		Command: "tartarus gen container --kind stub --type t_u32 --name parser --resident-cap 8 --codec none --out .",
+	}); err == nil {
+		t.Fatalf("expected partial overlap error")
+	}
+	if err := m.UpsertGenerated(GeneratedEntry{
+		Tool:    "bison",
+		Version: "3.8.2",
+		Inputs:  []string{"parser.y"},
+		Outputs: []string{"parser.h", "parser.c"},
+		Command: "bison parser.y",
+	}); err == nil {
+		t.Fatalf("expected different-tool overlap error")
+	}
+
+	// WriteManifest round-trip preserves valid manifest.
+	if err := WriteManifest(dir, m); err != nil {
+		t.Fatalf("WriteManifest: %v", err)
+	}
+	m2, err := LoadManifest(dir)
+	if err != nil {
+		t.Fatalf("LoadManifest after WriteManifest: %v", err)
+	}
+	if len(m2.Generated) != 1 || m2.Generated[0].Command != updated.Command {
+		t.Fatalf("round-trip mismatch: %+v", m2.Generated)
 	}
 }
 

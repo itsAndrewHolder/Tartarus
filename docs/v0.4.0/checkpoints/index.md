@@ -133,7 +133,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 4.12 | Add `tartarus migrate` with the shrink-only `TierRatchet` | 3.8, 4.2 | D13 | 4.12 | done |
 | 4.13 | Add `tartarus build` | 3.3 | Q11 | 4.13 | done |
 | 4.14 | Add persona guides | 4.6, 4.9, 4.6d | Q22 | 4.14 | done |
-| 4.15 | Add the `tartarus gen` code-generator framework with `gen check` | 4.7 | Q7, Q39 (generator command recorded in the manifest; typed containers via generator, no function-like macros) | new in Rev 8 | todo |
+| 4.15 | Add the `tartarus gen` code-generator framework with `gen check` | 4.7 | Q7, Q39 (generator command recorded in the manifest; typed containers via generator, no function-like macros) | new in Rev 8 | done |
 
 ## M5: Performance proof, scale and the preprocessor-free Tier 0 (13)
 

@@ -290,11 +290,13 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 	// CP 4.7: pin every generated[] input and output file beside the digest.
 	var genInHashes, genOutHashes map[string]string
 	if len(m.Generated) > 0 {
-		genInHashes = make(map[string]string)
 		genOutHashes = make(map[string]string)
 		for _, g := range m.Generated {
 			for _, in := range g.Inputs {
-				key := filepath.ToSlash(filepath.Clean(in))
+				if genInHashes == nil {
+					genInHashes = make(map[string]string)
+				}
+				key := relKey(in)
 				ih, err := FileSHA256(sliceDir, in)
 				if err != nil {
 					return nil, fmt.Errorf("hash generated input %s: %w", in, err)
@@ -302,7 +304,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 				genInHashes[key] = ih
 			}
 			for _, out := range g.Outputs {
-				key := filepath.ToSlash(filepath.Clean(out))
+				key := relKey(out)
 				oh, err := FileSHA256(sliceDir, out)
 				if err != nil {
 					return nil, fmt.Errorf("hash generated output %s: %w", out, err)
