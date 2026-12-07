@@ -263,8 +263,19 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	}
 	args = append(args, incArgs...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-tidy-20", args...)
+	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "clang-tidy-20", args...)
 	g := diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if res.TimedOut {
+		g.Status = diag.StatusFail
+		g.Summary = "timeout"
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
+				Severity: "error", Message: fmt.Sprintf("clang-tidy timed out after %s", AnalyzerTimeout),
+			}},
+		}
+	}
 	if isCxx {
 		g.Summary = "clang-tidy-20 " + stdFlagLabel(m)
 	}
@@ -317,8 +328,19 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	}
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "cppcheck", args...)
+	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "cppcheck", args...)
 	g := diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if res.TimedOut {
+		g.Status = diag.StatusFail
+		g.Summary = "timeout"
+		return gateOutput{
+			Gate: g,
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-ERROR",
+				Severity: "error", Message: fmt.Sprintf("cppcheck timed out after %s", AnalyzerTimeout),
+			}},
+		}
+	}
 
 	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr)
 	if err != nil {
