@@ -16,14 +16,17 @@ var runtimeAsmStartup = map[string]bool{"arch/leon3/crt0.S": true}
 
 // TestRuntimeAsmIsolation (CP 3.5): every assembly file under arch/ either is
 // named in runtimeAsmStartup or passes the T-L1-ASM-* checks (annotation,
-// arch, declared and listed symbols) against include/tartarus_rt_asm.h.
+// arch, declared and listed symbols) against the runtime headers.
 // scripts/lint-runtimes.sh runs it.
 func TestRuntimeAsmIsolation(t *testing.T) {
 	root := filepath.Join("..", "..")
 	header := readHeaderDecls(root, &contract.Manifest{Header: "include/tartarus_rt_asm.h"})
-	for _, sym := range []string{"t_rt_write", "t_rt_trap"} {
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "include/tartarus_cycles.h"}) {
+		header[sym] = true
+	}
+	for _, sym := range []string{"t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi"} {
 		if !header[sym] {
-			t.Fatalf("include/tartarus_rt_asm.h does not declare %s", sym)
+			t.Fatalf("runtime headers do not declare %s", sym)
 		}
 	}
 	n := 0

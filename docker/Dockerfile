@@ -81,6 +81,7 @@ WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
 COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \

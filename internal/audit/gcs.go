@@ -9,6 +9,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 )
 
@@ -172,6 +173,16 @@ func Build(in Inputs) GCS {
 			// A review directive (CP 2.17) is compliant only with a fresh
 			// attestation, whether or not the slice has one.
 			reviewRow(&r, id, in.Review, stale[id])
+			if id == "4.2" {
+				seen := make(map[string]bool)
+				for _, lane := range lanes.All() {
+					if lane.CycleSource == "" || seen[lane.CycleSource] {
+						continue
+					}
+					seen[lane.CycleSource] = true
+					r.Evidence = append(r.Evidence, "runtime assembly for review: arch/"+lane.CycleSource)
+				}
+			}
 		case hasDir && drow.Status == misra.StatusUnenforced:
 			r.Status = StatusUnenforced
 			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]

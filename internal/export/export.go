@@ -805,8 +805,9 @@ func writeNonPortableBanner(outDir string, files []string, sliceDir string, m *c
 		return nil, nil
 	}
 	for _, f := range files {
-		if ext := strings.ToLower(filepath.Ext(f)); ext != ".c" && ext != ".h" {
-			continue // a C comment belongs only in C files
+		ext := strings.ToLower(filepath.Ext(f))
+		if ext != ".c" && ext != ".h" && ext != ".s" && ext != ".asm" {
+			continue
 		}
 		p := filepath.Join(outDir, f)
 		b, err := os.ReadFile(p)
@@ -816,8 +817,18 @@ func writeNonPortableBanner(outDir string, files []string, sliceDir string, m *c
 		// The banner never displaces a line 1 provenance comment
 		// (@tartarus-file stamp or @tartarus-export line): it goes right after.
 		out := banner + string(b)
-		if first, rest, ok := strings.Cut(string(b), "\n"); ok && strings.HasPrefix(first, "/* @tartarus-") {
-			out = first + "\n" + banner + rest
+		switch ext {
+		case ".s":
+			if end := strings.Index(string(b), "*/\n"); end >= 0 {
+				out = string(b[:end+3]) + banner + string(b[end+3:])
+			}
+		case ".asm":
+			first, rest, _ := strings.Cut(string(b), "\n")
+			out = first + "\n" + dosExportBanner(banner) + rest
+		default:
+			if first, rest, ok := strings.Cut(string(b), "\n"); ok && strings.HasPrefix(first, "/* @tartarus-") {
+				out = first + "\n" + banner + rest
+			}
 		}
 		if err := os.WriteFile(p, []byte(out), 0644); err != nil {
 			return nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
@@ -836,7 +847,11 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 	var cFiles []string
 
 	writeFile := func(name, content string) error {
-		if err := os.WriteFile(filepath.Join(opts.OutDir, name), []byte(content), 0644); err != nil {
+		target := filepath.Join(opts.OutDir, name)
+		if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+			return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+		if err := os.WriteFile(target, []byte(content), 0644); err != nil {
 			return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 		}
 		files = append(files, name)
@@ -847,6 +862,12 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 		return nil, nil, err
 	}
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
+		return nil, nil, err
+	}
+	if err := writeFile("tartarus_cycles.h", TartarusCyclesH); err != nil {
+		return nil, nil, err
+	}
+	if err := cycleRuntimeAssets(writeFile); err != nil {
 		return nil, nil, err
 	}
 	if m.EffectiveCompliance() != contract.CompliancePortable {

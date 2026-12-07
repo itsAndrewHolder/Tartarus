@@ -83,6 +83,7 @@ type Lane struct {
 	Arch            string `json:"arch"`
 	Toolchain       string `json:"toolchain"`
 	Emulator        string `json:"emulator,omitempty"`
+	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
 }
 
 // registry is the closed set of lanes, in All()/Names() order. The order is
@@ -102,6 +103,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664GCC,
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -111,6 +113,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Clang,
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -120,6 +123,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Musl,
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -147,6 +151,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneDOS16,
+		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -157,6 +162,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneDOS32,
+		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -167,6 +173,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneLeon3Bare,
+		CycleSource:     "leon3/cycles.sparc.S",
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,

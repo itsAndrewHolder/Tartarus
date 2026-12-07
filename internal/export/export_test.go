@@ -265,7 +265,15 @@ func TestExportBanner(t *testing.T) {
 			if first, rest, _ := strings.Cut(body, "\n"); strings.HasPrefix(first, "/* @tartarus-") {
 				body = rest
 			}
-			if !strings.HasPrefix(body, exportBannerGolden) {
+			want := exportBannerGolden
+			switch filepath.Ext(f) {
+			case ".S":
+				_, body, _ = strings.Cut(body, "*/\n")
+			case ".asm":
+				_, body, _ = strings.Cut(body, "\n")
+				want = dosExportBanner(want)
+			}
+			if !strings.HasPrefix(body, want) {
 				t.Fatalf("%s (modular=%v) lacks the golden banner:\n%.400s", f, modular, b)
 			}
 		}

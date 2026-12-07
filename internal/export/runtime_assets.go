@@ -1,6 +1,14 @@
 package export
 
-import "github.com/itsAndrewHolder/Tartarus/internal/version"
+import (
+	"io/fs"
+	"path"
+	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/arch"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
+)
 
 // TartarusU64OptH is the embedded copy of include/tartarus_u64opt.h, shipped
 // only when the slice's compliance tier allows native LP64 64-bit operators.
@@ -17,6 +25,70 @@ const TartarusU64OptH = `/*
 typedef unsigned long t_u64n;
 
 #endif /* TARTARUS_U64OPT_H */
+`
+
+// cycleRuntimeAssets returns the optional assembly sources in modular exports.
+// Compile the file selected for the target alongside the lane runtime.
+func cycleRuntimeAssets(write func(string, string) error) error {
+	seen := make(map[string]bool)
+	for _, lane := range lanes.All() {
+		source := lane.CycleSource
+		if source == "" || seen[source] {
+			continue
+		}
+		seen[source] = true
+		raw, err := fs.ReadFile(arch.CycleSources, source)
+		if err != nil {
+			return err
+		}
+		if err := write(path.Join("arch", source), string(raw)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dosExportBanner translates the C comment into equivalent MASM comments.
+func dosExportBanner(banner string) string {
+	banner = strings.TrimPrefix(banner, "/* ")
+	banner = strings.TrimSuffix(banner, " */\n")
+	return "; " + strings.ReplaceAll(banner, "\n * ", "\n; ") + "\n"
+}
+
+// TartarusCyclesH matches include/tartarus_cycles.h verbatim.
+const TartarusCyclesH = `#ifndef TARTARUS_CYCLES_H
+#define TARTARUS_CYCLES_H
+
+#include "tartarus_types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Lane-local timing on native Linux x86, bare-metal LEON3, and DOS.
+ * Values cannot be compared across lanes. QEMU readings are relative proxies.
+ * Native x86 returns TSC ticks, at the reference frequency on invariant-TSC
+ * CPUs. A sample costs three reads: hi, lo, then hi again. Accept the sample
+ * when both high words agree and keep samples on the same CPU.
+ * LEON3 returns GPTIMER ticks at the board's prescaler rate. It uses the
+ * Tartarus startup and linker symbol _gptimer_tick_value. The high word is
+ * zero. Subtract the low words modulo 2^32 for intervals under one wrap.
+ * DOS combines the BIOS tick word and PIT phase into a 32-bit proxy with
+ * a zero high word. A pending IRQ0 and the PIT mode can skew short samples.
+ */
+
+/* Read the low word of the lane's timing counter. */
+t_u32 t_cycles_lo(void);
+
+/* Read the high word, or return zero on the 32-bit counter lanes. */
+t_u32 t_cycles_hi(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* TARTARUS_CYCLES_H */
 `
 
 // TartarusTypesH matches include/tartarus_types.h verbatim.

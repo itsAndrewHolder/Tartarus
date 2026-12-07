@@ -1,6 +1,9 @@
 OUTPUT_FORMAT("elf32-sparc")
 ENTRY(_start)
 
+/* GRLIB GPTIMER 1 value register on the Tartarus LEON3 board. */
+_gptimer_tick_value = 0x80000310;
+
 MEMORY
 {
     RAM (rwx) : ORIGIN = 0x40000000, LENGTH = 64M

@@ -11,6 +11,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 var leon3ExitRe = regexp.MustCompile(`T_LEON3_EXIT:(-?\d+)`)
@@ -137,6 +138,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		"-T", ldScript,
 		crt0Obj,
 		rtAsmObj,
+		cycleSourcePath(lanes.LaneLeon3Bare),
 		rtC,
 		runtimeAssertSourcePath(),
 	)

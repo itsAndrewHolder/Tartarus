@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -379,7 +380,16 @@ func runtimeAsmPath(lane, arch string) string {
 // they replace runtimeSourcePath() in every build that links and runs a
 // binary (CP 3.5). CBMC keeps runtimeSourcePath() alone.
 func hostedRuntimeInputs(arch string) []string {
-	return []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+	if arch == "x86_64" {
+		inputs = append(inputs, cycleSourcePath(lanes.LaneX8664GCC))
+	}
+	return inputs
+}
+
+func cycleSourcePath(lane string) string {
+	profile, _ := lanes.Get(lane)
+	return filepath.Join(archDir(), profile.CycleSource)
 }
 
 func isCppPath(p string) bool {

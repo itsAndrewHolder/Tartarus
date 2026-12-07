@@ -12,6 +12,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
@@ -358,13 +359,18 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if use32 {
 		asmFlags = []string{"-zq", "-we", "-bt=dos"}
 	}
-	// CP 3.5: the runtime's t_rt_write/t_rt_trap come first; the 32-bit lane
+	// CP 3.5: runtime assembly comes first; the 32-bit lane
 	// selects the flat-model half with -dT_RT_FLAT.
-	asmSrcs := append([]string{runtimeAsmPath("dos", "")}, sliceAsmPaths(sliceDir, m, "dos")...)
+	lane := lanes.LaneDOS16
+	if use32 {
+		lane = lanes.LaneDOS32
+	}
+	runtimeAsm := []string{runtimeAsmPath("dos", ""), cycleSourcePath(lane)}
+	asmSrcs := append(runtimeAsm, sliceAsmPaths(sliceDir, m, "dos")...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
 		args := append([]string{}, asmFlags...)
-		if use32 && i == 0 {
+		if use32 && i < len(runtimeAsm) {
 			args = append(args, "-dT_RT_FLAT")
 		}
 		args = append(args, "-fo="+objPath, src)
