@@ -40,6 +40,8 @@ func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
+const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
+
 func printUsage(sub string) {
 	switch sub {
 	case "doctor":
@@ -73,7 +75,7 @@ func printUsage(sub string) {
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
-		fmt.Println("usage: tartarus guide [--json]")
+		fmt.Println(guideUsage)
 	case "audit":
 		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit <dir> --clean-room [--upstream <path>] [--json] | tartarus audit --ub [--json]")
 	case "review":
@@ -2682,19 +2684,74 @@ func formatGuidelineHuman(g misra.Guideline) string {
 }
 
 func cmdGuide(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"persona": true})
 	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "Emit JSON output")
-	if err := fs.Parse(args); err != nil {
+	persona := fs.String("persona", "", "Print a persona playbook (<name> or list)")
+	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			printUsage("guide")
 			return 0
 		}
+		fmt.Fprintf(os.Stderr, "guide: %v\n", err)
 		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) > 0 {
+		fmt.Fprintf(os.Stderr, "unexpected arguments %q\n%s\n", pos, guideUsage)
+		return 2
+	}
+	personaSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "persona" {
+			personaSet = true
+		}
+	})
+	if personaSet {
+		p := strings.ToLower(strings.TrimSpace(*persona))
+		if p == "" {
+			fmt.Fprintf(os.Stderr, "empty --persona value (valid: %s, list)\n", strings.Join(diag.PersonaIDs(), ", "))
+			return 2
+		}
+		if p == "list" {
+			if *asJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				if err := enc.Encode(diag.ListPersonas()); err != nil {
+					fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+					return 1
+				}
+				return 0
+			}
+			fmt.Print(diag.FormatPersonaList())
+			return 0
+		}
+		doc, ok := diag.LookupPersona(p)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown persona %q (valid: %s, list)\n", *persona, strings.Join(diag.PersonaIDs(), ", "))
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(doc); err != nil {
+				fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		fmt.Print(doc.FormatHuman())
+		return 0
 	}
 	g := diag.BuildGuide(Version)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(g)
+		if err := enc.Encode(g); err != nil {
+			fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+			return 1
+		}
 		return 0
 	}
 	fmt.Print(g.FormatHuman())

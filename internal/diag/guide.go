@@ -105,3 +105,395 @@ func (g GuideDoc) FormatHuman() string {
 	}
 	return b.String()
 }
+
+// ---------------------------------------------------------------------------
+// CP 4.14 — persona guides.
+//
+// A persona is one onboarding track for a class of projects. Status is NOT
+// stored on the definition: it is derived from personaStatusTable so the
+// catalogue and the status table cannot drift apart.
+// ---------------------------------------------------------------------------
+
+// PersonaStatus says whether the workflow a persona describes is usable today
+// or is still planned.
+type PersonaStatus string
+
+const (
+	// PersonaStatusAvailableNow marks a persona whose workflow ships today.
+	PersonaStatusAvailableNow PersonaStatus = "available now"
+	// PersonaStatusArrivesInM12 marks a persona whose full workflow lands in M12.
+	PersonaStatusArrivesInM12 PersonaStatus = "arrives in M12"
+)
+
+// SharedMeetUsersOpening is the single sentence both the cxx and gnu-kernel
+// personas open with, so a C++ or GNU C team reads the same promise first.
+const SharedMeetUsersOpening = "Full Tartarus QC where you are; Tier 0 offered, never forced."
+
+// PersonaGuide is one onboarding track for a class of projects.
+type PersonaGuide struct {
+	ID                    string        `json:"id"`
+	Status                PersonaStatus `json:"status"`
+	Opening               string        `json:"opening,omitempty"`
+	Audience              string        `json:"audience"`
+	RecommendedCompliance string        `json:"recommended_compliance"`
+	DeliveredBy           string        `json:"delivered_by,omitempty"`
+	FirstCommands         [3]string     `json:"first_commands"`
+	Pitfalls              []string      `json:"pitfalls"`
+	Rules                 []string      `json:"rules"`
+}
+
+// personaStatusTable is the one and only source of persona status.
+var personaStatusTable = map[string]PersonaStatus{
+	"portable":   PersonaStatusAvailableNow,
+	"kernel":     PersonaStatusAvailableNow,
+	"linux-gnu":  PersonaStatusAvailableNow,
+	"adopt":      PersonaStatusAvailableNow,
+	"cxx":        PersonaStatusAvailableNow,
+	"gnu-kernel": PersonaStatusAvailableNow,
+	"embedded":   PersonaStatusArrivesInM12,
+	"driver":     PersonaStatusArrivesInM12,
+	"hpc":        PersonaStatusArrivesInM12,
+	"wasm":       PersonaStatusArrivesInM12,
+}
+
+// personaDef is one catalogue entry. It deliberately carries no Status field.
+type personaDef struct {
+	ID                    string
+	Opening               string
+	Audience              string
+	RecommendedCompliance string
+	DeliveredBy           string
+	FirstCommands         [3]string
+	Pitfalls              []string
+	Rules                 []string
+}
+
+// personaDefs is the canonical persona catalogue, in display order.
+var personaDefs = []personaDef{
+	{
+		ID:                    "portable",
+		Audience:              "Greenfield firmware, safety-critical libraries, and any slice that must build unchanged on every C89 toolchain.",
+		RecommendedCompliance: "portable (Tier 0 strict C89)",
+		FirstCommands: [3]string{
+			"tartarus init demo_slice --env freestanding",
+			"tartarus check demo_slice --phase contract",
+			"tartarus check demo_slice --phase verify",
+		},
+		Pitfalls: []string{
+			"Tier 0 strict C89 allows zero exceptions and zero suppressions; every L1 finding is fixed in the source, not annotated away.",
+			"Capabilities come from compliant mechanisms, not escapes: typed static containers, t_host layered over t_os, linker-placed registers, and hand-written .S adapters.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22); replace it with an explicit static work stack.",
+		},
+		Rules: []string{
+			"T-L1-SUPPRESSION",
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+			"T-L1-LINE-LEN",
+			"T-L1-SAFETY-COMMENT",
+		},
+	},
+	{
+		ID:                    "embedded",
+		Audience:              "Bare-metal MCU firmware on Cortex-M0/M33 and RISC-V soft cores, where the linker script and the register map are part of the contract.",
+		RecommendedCompliance: "portable (Tier 0 strict C89) plus the L3-armv6m and L3-riscv64-virt lanes",
+		DeliveredBy:           "M12 for the lane primitives (CP 12.14, CP 12.15, CP 12.19, CP 12.20); reference slice in M13 (CP 13.2)",
+		FirstCommands: [3]string{
+			"tartarus init m0_slice --env freestanding",
+			"tartarus check m0_slice --phase contract",
+			"tartarus check m0_slice --phase verify",
+		},
+		Pitfalls: []string{
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22): boot and interrupt paths use explicit static work stacks.",
+			"Planned, not shipped today: CP 12.14 accepts per-slice linker scripts, CP 12.15 maps device registers with linker-placed extern volatile structs, CP 12.19 adds the L3-armv6m strict-alignment lane, and CP 12.20 adds the L3-riscv64-virt bare-metal lane.",
+			"Until those checkpoints land you can still scaffold and verify a freestanding slice; CP 13.2 (M13) is the reference examples/embedded_m0 project that shows the finished workflow.",
+		},
+		Rules: []string{
+			"T-L1-STACK-FRAME",
+			"T-L1-NO-RECURSION",
+			"T-L1-SUPPRESSION",
+		},
+	},
+	{
+		ID:                    "driver",
+		Audience:              "Device-driver and HAL authors who hand MMIO registers to upper layers through typed accessors.",
+		RecommendedCompliance: "freestanding portable slice (Tier 0) with the kernel-style HAL lanes",
+		DeliveredBy:           "M12 for the HAL primitives (CP 12.14, CP 12.15, CP 12.16, CP 12.17, CP 12.18, CP 12.21)",
+		FirstCommands: [3]string{
+			"tartarus init hal_slice --env freestanding",
+			"tartarus check hal_slice --phase contract",
+			"tartarus build hal_slice --target native",
+		},
+		Pitfalls: []string{
+			"Planned, not shipped today: CP 12.14 per-slice linker scripts, CP 12.15 linker-placed extern volatile register structs, CP 12.16 the sync-hook contract wired to real HALs, CP 12.17 T-L0-CORE-DEPENDS-ON-HAL, CP 12.18 T-L1-MMIO-OUTSIDE-HAL, and CP 12.21 fixmap windows for runtime-discovered devices.",
+			"Keep every MMIO access inside the HAL slice; upper layers only ever call typed accessors.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22).",
+		},
+		Rules: []string{
+			"T-L1-NO-RECURSION",
+			"T-L1-SAFETY-COMMENT",
+			"T-L1-STACK-FRAME",
+		},
+	},
+	{
+		ID:                    "kernel",
+		Audience:              "Linux-kernel-style freestanding C: no libc, no floating point, no recursion, small stacks.",
+		RecommendedCompliance: "gnu11_kernel (CP 4.6)",
+		FirstCommands: [3]string{
+			"tartarus check kslice --phase contract",
+			"tartarus check kslice --phase verify",
+			"tartarus explain T-L1-KERNEL-NO-FLOAT",
+		},
+		Pitfalls: []string{
+			"Set \"compliance\": \"gnu11_kernel\" and \"env\": \"kernel\" in tartarus.json; this compiles with -ffreestanding -fno-builtin -mgeneral-regs-only and caps local stack frames at 4096 B.",
+			"T-L1-KERNEL-NO-FLOAT keeps floating point out of kernel slices; L4-musl and L4-msan are skipped on this profile.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22): kernel slices always use explicit loops.",
+			"U7 claim: the MISRA C:2025 claim holds only while L1-gnu-inventory counts zero GNU extensions; otherwise the slice reports claim: none (uses GNU extensions: <kinds>) while every Tartarus gate still runs.",
+		},
+		Rules: []string{
+			"T-L1-KERNEL-NO-FLOAT",
+			"T-L1-GNU-INVENTORY",
+			"T-L4-GCC-ANALYZER",
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+			"T-L1-SUPPRESSION",
+		},
+	},
+	{
+		ID:                    "hpc",
+		Audience:              "Numerical and HPC kernels that want SIMD and accelerator paths inside a verifiable slice.",
+		RecommendedCompliance: "portable (Tier 0 strict C89) with accelerator HAL slices",
+		DeliveredBy:           "M12 for the accelerator primitives (CP 12.23, CP 12.24, CP 12.25, CP 12.31, CP 12.32); reference slice in M13 (CP 13.1)",
+		FirstCommands: [3]string{
+			"tartarus init hpc_slice --env freestanding",
+			"tartarus check hpc_slice --phase contract",
+			"tartarus build hpc_slice --target native",
+		},
+		Pitfalls: []string{
+			"Planned, not shipped today: CP 12.23 adds hpc_accel triage with scalar_ref and L4-accel-diff, CP 12.24 accepts hand-written SIMD .S kernels as Tier 0, CP 12.25 adds NEON hpc_accel under qemu-aarch64, CP 12.31 adds the OpenCL wrapper, and CP 12.32 adds the CUDA/NVRTC wrapper.",
+			"The scalar reference is the oracle: every vector or accelerator path is diffed against it before it counts as verified.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22).",
+			"CP 13.1 (M13) builds the reference examples/hpc_fir_filter project: scalar, SIMD .S, NEON, and t_threads in one slice.",
+		},
+		Rules: []string{
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+			"T-L1-SUPPRESSION",
+		},
+	},
+	{
+		ID:                    "linux-gnu",
+		Audience:              "GNU-flavoured Linux userspace projects that must keep their existing C dialect and still get full Tartarus QC.",
+		RecommendedCompliance: "gnu99_linux, gnu11_linux, gnu17_linux (CP 4.5)",
+		FirstCommands: [3]string{
+			"tartarus triage gnu_slice",
+			"tartarus check gnu_slice --phase contract",
+			"tartarus check gnu_slice --phase verify --only L1-gnu-inventory",
+		},
+		Pitfalls: []string{
+			"L1-gnu-inventory classifies every GNU extension in use, so the inventory stays a reviewed list rather than an accident.",
+			"L4-gcc-analyzer runs -fanalyzer on this dialect; L4-win-llp64 is skipped on these profiles.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22).",
+			"U7 claim: the MISRA C:2025 claim holds only while L1-gnu-inventory counts zero GNU extensions; otherwise the slice reports claim: none (uses GNU extensions: <kinds>) while every Tartarus gate still runs.",
+		},
+		Rules: []string{
+			"T-L1-GNU-INVENTORY",
+			"T-L4-GCC-ANALYZER",
+			"T-L1-SUPPRESSION",
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+		},
+	},
+	{
+		ID:                    "wasm",
+		Audience:              "Portable sandboxed targets that want the same verified C sources compiled for wasm.",
+		RecommendedCompliance: "portable (Tier 0 strict C89) plus the L4-wasm32 lane",
+		DeliveredBy:           "M12 for the wasm lane primitives (CP 12.1, CP 12.2, CP 12.3)",
+		FirstCommands: [3]string{
+			"tartarus init wasm_slice --env freestanding",
+			"tartarus check wasm_slice --phase contract",
+			"tartarus check wasm_slice --phase verify",
+		},
+		Pitfalls: []string{
+			"Planned, not shipped today: CP 12.1 records the L4-wasm32 lane, CP 12.2 guards against wasm-only false failures with a second interpreter, and CP 12.3 adds the wasm export target.",
+			"Until that lane lands, verify the same sources as a freestanding portable slice; the QC gates are identical.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22).",
+		},
+		Rules: []string{
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+			"T-L1-SUPPRESSION",
+		},
+	},
+	{
+		ID:                    "adopt",
+		Audience:              "Brownfield C/C++ projects that must start verifying as-is, today, without a rewrite.",
+		RecommendedCompliance: "adopted brownfield profile with a shrink-only L1 ratchet",
+		DeliveredBy:           "CP 4.9 and CP 4.10",
+		FirstCommands: [3]string{
+			"tartarus triage --compdb compile_commands.json --write",
+			"tartarus adopt legacy_proj",
+			"tartarus ratchet init legacy_proj",
+		},
+		Pitfalls: []string{
+			"The .tartarus-adopted.json baseline is shrink-only: tartarus ratchet shows how much L1 debt remains and never lets it grow.",
+			"Every adopted slice gets ASan/UBSan/LSan, an execution oracle, and fuzzing before its verdict counts.",
+			"C++17 and newer translation units become sibling cxx*_strict slices; pre-C++17 code rides along as passengers.",
+			"Recursion and dynamic allocation are allowed only in adopted code (Q22); brand-new Tier 0 code never gets either.",
+		},
+		Rules: []string{
+			"T-ADOPT-RATCHET-REGRESSION",
+			"T-ADOPT-PASSENGER",
+			"T-ADOPT-ORACLE",
+			"T-ADOPT-ASAN",
+			"T-ADOPT-UBSAN",
+			"T-ADOPT-LSAN",
+			"T-ADOPT-FUZZ",
+		},
+	},
+	{
+		ID:                    "cxx",
+		Opening:               SharedMeetUsersOpening,
+		Audience:              "C++17/20/23 libraries and executables that want verification without leaving C++.",
+		RecommendedCompliance: "cxx17_strict, cxx20_strict, cxx23_strict (or gnu++17_linux, gnu++20_linux, gnu++23_linux)",
+		FirstCommands: [3]string{
+			"tartarus triage cxx_slice",
+			"tartarus check cxx_slice --phase contract",
+			"tartarus check cxx_slice --phase verify",
+		},
+		Pitfalls: []string{
+			"Every Tartarus gate that can run on C++ runs on C++, and the slice reports claim: none because MISRA C:2025 does not cover C++.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22); L1-tartarus-lint also enforces T-L1-NO-RECURSION on C++ slices.",
+			"Optional gold path, never a requirement: tartarus migrate --to portable --extract cxx_slice moves a hot kernel into a Tier 0 C89 slice, and tartarus export cxx_slice --out dist --emit-cpp-header publishes it back as a header your C++ keeps including.",
+		},
+		Rules: []string{
+			"T-L1-NO-RECURSION",
+			"T-L1-SUPPRESSION",
+			"T-L1-STACK-FRAME",
+			"T-L1-LINE-LEN",
+		},
+	},
+	{
+		ID:                    "gnu-kernel",
+		Opening:               SharedMeetUsersOpening,
+		Audience:              "Teams that write GNU C for Linux userspace or for a freestanding kernel and cannot give up their extensions.",
+		RecommendedCompliance: "gnu99_linux, gnu11_linux, gnu17_linux, or gnu11_kernel for freestanding builds",
+		FirstCommands: [3]string{
+			"tartarus check gnu_slice --phase contract",
+			"tartarus check gnu_slice --phase verify",
+			"tartarus check gnu_slice --phase verify --only L4-gcc-analyzer",
+		},
+		Pitfalls: []string{
+			"L1-gnu-inventory classifies each GNU extension you use, and L4-gcc-analyzer adds -fanalyzer to the L4 lane.",
+			"Freestanding limits on gnu11_kernel: -ffreestanding -fno-builtin -mgeneral-regs-only, a 4096 B stack cap, and T-L1-KERNEL-NO-FLOAT.",
+			"Recursion is banned in Tiers 0-3 and allowed only in adopted code (Q22).",
+			"U7 claim: the MISRA C:2025 claim holds only at zero GNU extensions; otherwise the slice reports claim: none (uses GNU extensions: <kinds>) while every Tartarus gate still runs.",
+		},
+		Rules: []string{
+			"T-L1-GNU-INVENTORY",
+			"T-L4-GCC-ANALYZER",
+			"T-L1-KERNEL-NO-FLOAT",
+			"T-L1-SUPPRESSION",
+			"T-L1-NO-RECURSION",
+			"T-L1-STACK-FRAME",
+		},
+	},
+}
+
+// toGuide materialises a catalogue entry, deriving Status from the table.
+func (d personaDef) toGuide() PersonaGuide {
+	return PersonaGuide{
+		ID:                    d.ID,
+		Status:                personaStatusTable[d.ID],
+		Opening:               d.Opening,
+		Audience:              d.Audience,
+		RecommendedCompliance: d.RecommendedCompliance,
+		DeliveredBy:           d.DeliveredBy,
+		FirstCommands:         d.FirstCommands,
+		Pitfalls:              append([]string(nil), d.Pitfalls...),
+		Rules:                 append([]string(nil), d.Rules...),
+	}
+}
+
+// ListPersonas returns every persona in canonical order with Status filled in.
+func ListPersonas() []PersonaGuide {
+	out := make([]PersonaGuide, 0, len(personaDefs))
+	for _, d := range personaDefs {
+		out = append(out, d.toGuide())
+	}
+	return out
+}
+
+// LookupPersona resolves one persona by ID.
+func LookupPersona(id string) (PersonaGuide, bool) {
+	for _, d := range personaDefs {
+		if d.ID == id {
+			return d.toGuide(), true
+		}
+	}
+	return PersonaGuide{}, false
+}
+
+// PersonaIDs lists every persona ID in canonical order.
+func PersonaIDs() []string {
+	out := make([]string, 0, len(personaDefs))
+	for _, d := range personaDefs {
+		out = append(out, d.ID)
+	}
+	return out
+}
+
+// PersonaStatusFor reports the status of one persona ID.
+func PersonaStatusFor(id string) (PersonaStatus, bool) {
+	st, ok := personaStatusTable[id]
+	return st, ok
+}
+
+// FormatHuman renders one persona as a terminal card.
+func (p PersonaGuide) FormatHuman() string {
+	var b strings.Builder
+	if p.Opening != "" {
+		b.WriteString(p.Opening)
+		b.WriteString("\n\n")
+	}
+	fmt.Fprintf(&b, "Persona: %s\n", p.ID)
+	fmt.Fprintf(&b, "Status: %s\n", p.Status)
+	fmt.Fprintf(&b, "Audience: %s\n", p.Audience)
+	fmt.Fprintf(&b, "Recommended compliance: %s\n", p.RecommendedCompliance)
+	if p.DeliveredBy != "" {
+		fmt.Fprintf(&b, "Delivered by: %s\n", p.DeliveredBy)
+	}
+	b.WriteString("First three commands:\n")
+	for i, cmd := range p.FirstCommands {
+		fmt.Fprintf(&b, "  %d. %s\n", i+1, cmd)
+	}
+	b.WriteString("Pitfalls:\n")
+	for _, pitfall := range p.Pitfalls {
+		fmt.Fprintf(&b, "  - %s\n", pitfall)
+	}
+	b.WriteString("Rules:\n")
+	for _, rule := range p.Rules {
+		fmt.Fprintf(&b, "  - %s  (tartarus explain %s)\n", rule, rule)
+	}
+	return b.String()
+}
+
+// FormatPersonaList renders one aligned line per persona: id, status, and the
+// recommended compliance profile.
+func FormatPersonaList() string {
+	personas := ListPersonas()
+	idWidth := 0
+	statusWidth := 0
+	for _, p := range personas {
+		if len(p.ID) > idWidth {
+			idWidth = len(p.ID)
+		}
+		if len(p.Status) > statusWidth {
+			statusWidth = len(p.Status)
+		}
+	}
+	var b strings.Builder
+	for _, p := range personas {
+		fmt.Fprintf(&b, "%-*s  %-*s  %s\n", idWidth, p.ID, statusWidth, string(p.Status), p.RecommendedCompliance)
+	}
+	return b.String()
+}
