@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,18 @@ func emitReport(rep diag.Report) int {
 		return 2
 	}
 	if rep.Status != diag.StatusPass {
+		return 1
+	}
+	return 0
+}
+
+func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
+	response.Report.Stamp()
+	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
+		fmt.Fprintf(os.Stderr, "encode cache response: %v\n", err)
+		return 2
+	}
+	if response.Status != diag.StatusPass {
 		return 1
 	}
 	return 0
@@ -177,6 +190,10 @@ func main() {
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
 		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
+		var cacheInput bool
+		if sub == "verify" {
+			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
+		}
 		_ = fs.Parse(os.Args[2:])
 
 		m, err := contract.LoadManifestInSandbox(*sliceDir)
@@ -259,6 +276,19 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		}
+
+		if cacheInput {
+			const maxCacheInput = 32 << 20
+			var inputs gates.VerifyInvocations
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxCacheInput+1))
+			if err != nil || len(raw) > maxCacheInput || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
+				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
+				response := gates.RunVerifyInvocations(ctx, *sliceDir, m, nil)
+				response.Uncacheable = true
+				os.Exit(emitVerifyCacheResponse(response))
+			}
+			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocations(ctx, *sliceDir, m, inputs)))
 		}
 
 		var rep diag.Report

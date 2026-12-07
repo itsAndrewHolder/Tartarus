@@ -13,6 +13,22 @@ import (
 // RunVerify batches Layers 1, 2 (DOS), 3 (SPARC), 4 (Linux + Windows LLP64),
 // and 5 (CBMC) concurrently inside the sandboxed container, then diffs cross-arch traces.
 func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+	return RunVerifyInvocations(ctx, sliceDir, m, nil).Report
+}
+
+func optionalInvocation(out gateOutput, ran bool) VerifyInvocation {
+	if !ran {
+		return VerifyInvocation{}
+	}
+	return VerifyInvocation{Gates: []diag.GateResult{out.Gate}, Diags: out.Diags}
+}
+
+func skippedInvocation(name, reason string) VerifyInvocation {
+	return optionalInvocation(gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: reason}}, true)
+}
+
+// RunVerifyInvocations replays eligible layer outputs and runs missing layers.
+func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
@@ -21,59 +37,81 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	var l1Gates, l4Gates, l5Gates []diag.GateResult
-	var l1Diags, l4Diags, l5Diags []diag.Diagnostic
-	var l2Out, l3Out, coreLockOut, execOracleOut gateOutput
-	var coreLockRan, execOracleRan bool
-	var l2Trace, l3Trace TraceResult
-	var l4Traces []TraceResult
-	sizes := &sizeRun{budget: m.SizeBudget}
-
-	var wg sync.WaitGroup
-	wg.Add(7)
-	go func() {
-		defer wg.Done()
-		coreLockOut, coreLockRan = VerifyLockIntegrityWithCore(ctx, sliceDir)
-	}()
-	go func() {
-		defer wg.Done()
-		execOracleOut, execOracleRan = RunExecOracle(ctx, sliceDir, m)
-	}()
-	go func() {
-		defer wg.Done()
-		l1Gates, l1Diags = RunLayer1(ctx, sliceDir, m)
-	}()
 	compliance := m.EffectiveCompliance()
-	go func() {
-		defer wg.Done()
-		if compliance != contract.CompliancePortable && Classify("L2-dos", compliance).Mode == ModeSkip {
-			l2Out = gateOutput{Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusSkipped}}
-			return
-		}
-		l2Out, l2Trace = runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
-	}()
-	go func() {
-		defer wg.Done()
-		if compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", compliance).Mode == ModeSkip && Classify("L3-sparc-user", compliance).Mode == ModeSkip {
-			name := "L3-sparc-leon3"
-			if m.Env == "hosted" {
-				name = "L3-sparc-user"
+	calls := [...]func(context.Context, *sizeRun) VerifyInvocation{
+		cacheCoreLock: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir)
+			return optionalInvocation(out, ran)
+		},
+		cacheExecOracle: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			out, ran := RunExecOracle(ctx, sliceDir, m)
+			return optionalInvocation(out, ran)
+		},
+		cacheLayer1: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			gs, ds := RunLayer1(ctx, sliceDir, m)
+			return VerifyInvocation{Gates: gs, Diags: ds}
+		},
+		cacheLayer2: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
+			if c := Classify("L2-dos", compliance); compliance != contract.CompliancePortable && c.Mode == ModeSkip {
+				return skippedInvocation("L2-dos", c.Reason)
 			}
-			l3Out = gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped}}
-			return
-		}
-		l3Out, l3Trace = RunLayer3SPARC(ctx, sliceDir, m, sizes)
-	}()
-	go func() {
-		defer wg.Done()
-		l4Gates, l4Diags, l4Traces = RunLayer4(ctx, sliceDir, m, sizes)
-	}()
-	go func() {
-		defer wg.Done()
-		l5Gates, l5Diags = RunLayer5(ctx, sliceDir, m)
-	}()
+			out, trace := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
+			v := optionalInvocation(out, true)
+			v.Traces = []TraceResult{trace}
+			return v
+		},
+		cacheLayer3: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
+			if compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", compliance).Mode == ModeSkip && Classify("L3-sparc-user", compliance).Mode == ModeSkip {
+				name := "L3-sparc-leon3"
+				if m.Env == "hosted" {
+					name = "L3-sparc-user"
+				}
+				return skippedInvocation(name, Classify(name, compliance).Reason)
+			}
+			out, trace := RunLayer3SPARC(ctx, sliceDir, m, sizes)
+			v := optionalInvocation(out, true)
+			v.Traces = []TraceResult{trace}
+			return v
+		},
+		cacheLayer4: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
+			gs, ds, traces := RunLayer4(ctx, sliceDir, m, sizes)
+			return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
+		},
+		cacheLayer5: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			gs, ds := RunLayer5(ctx, sliceDir, m)
+			return VerifyInvocation{Gates: gs, Diags: ds}
+		},
+	}
+
+	results := make([]VerifyInvocation, len(calls))
+	hits := make([]bool, len(calls))
+	var wg sync.WaitGroup
+	for i, call := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if cached, ok := inputs[verifyInvocationNames[i]]; ok && cached.cacheable() {
+				results[i], hits[i] = cached, true
+				return
+			}
+			sizes := &sizeRun{budget: m.SizeBudget}
+			callCtx, interrupted := trackCacheInterruption(ctx)
+			results[i] = call(callCtx, sizes)
+			results[i].Interrupted = interrupted.Load()
+			results[i].Sizes, results[i].SizeDiags = sizes.sizes, sizes.diags
+		}()
+	}
 	wg.Wait()
 
+	sizes := &sizeRun{budget: m.SizeBudget}
+	var allTraces []TraceResult
+	for _, i := range []int{cacheLayer4, cacheLayer2, cacheLayer3} {
+		allTraces = append(allTraces, results[i].Traces...)
+		sizes.sizes = append(sizes.sizes, results[i].Sizes...)
+		sizes.diags = append(sizes.diags, results[i].SizeDiags...)
+	}
+
+	reportCtx, reportInterrupted := trackCacheInterruption(ctx)
 	var diffOut gateOutput
 	if m.Triage == "foreign_quarantine" {
 		diffOut = gateOutput{
@@ -84,9 +122,6 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 			},
 		}
 	} else {
-		allTraces := make([]TraceResult, 0, 3+len(l4Traces))
-		allTraces = append(allTraces, l4Traces...)
-		allTraces = append(allTraces, l2Trace, l3Trace)
 		if lf, err := contract.LoadLock(sliceDir); err == nil && len(lf.OracleDiffLines) > 0 {
 			allTraces = append(allTraces, TraceResult{
 				Gate:      "L0-brownfield-oracle",
@@ -99,39 +134,28 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 		diffOut = RunDiffExec(allTraces)
 	}
 
-	if coreLockRan {
-		rep.Gates = append(rep.Gates, coreLockOut.Gate)
-		rep.Diagnostics = append(rep.Diagnostics, coreLockOut.Diags...)
-	}
-	if execOracleRan {
-		rep.Gates = append(rep.Gates, execOracleOut.Gate)
-		rep.Diagnostics = append(rep.Diagnostics, execOracleOut.Diags...)
-	}
-	rep.Gates = append(rep.Gates, l1Gates...)
-	rep.Gates = append(rep.Gates, l2Out.Gate, l3Out.Gate)
-	if contract.IsCxxTier(compliance) {
-		otherL3 := "L3-sparc-user"
-		if l3Out.Gate.Name == "L3-sparc-user" {
-			otherL3 = "L3-sparc-leon3"
+	for i, result := range results {
+		if i == cacheLayer5 {
+			sizeOut := sizes.result()
+			rep.Gates = append(rep.Gates, sizeOut.Gate, diffOut.Gate)
+			rep.Diagnostics = append(rep.Diagnostics, sizeOut.Diags...)
 		}
-		rep.Gates = append(rep.Gates, diag.GateResult{
-			Name:    otherL3,
-			Status:  diag.StatusSkipped,
-			Summary: Classify(otherL3, compliance).Reason,
-		})
+		for _, gate := range result.Gates {
+			if hits[i] {
+				markCached(&gate)
+			}
+			rep.Gates = append(rep.Gates, gate)
+		}
+		rep.Diagnostics = append(rep.Diagnostics, result.Diags...)
+		if i == cacheLayer3 && contract.IsCxxTier(compliance) {
+			other := "L3-sparc-user"
+			if result.Gates[0].Name == other {
+				other = "L3-sparc-leon3"
+			}
+			rep.Gates = append(rep.Gates, skippedInvocation(other, Classify(other, compliance).Reason).Gates...)
+		}
 	}
-	rep.Gates = append(rep.Gates, l4Gates...)
-	sizeOut := sizes.result()
-	rep.Gates = append(rep.Gates, sizeOut.Gate, diffOut.Gate)
-	rep.Diagnostics = append(rep.Diagnostics, sizeOut.Diags...)
-	rep.Gates = append(rep.Gates, l5Gates...)
-
-	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
-	rep.Diagnostics = append(rep.Diagnostics, l2Out.Diags...)
-	rep.Diagnostics = append(rep.Diagnostics, l3Out.Diags...)
-	rep.Diagnostics = append(rep.Diagnostics, l4Diags...)
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
-	rep.Diagnostics = append(rep.Diagnostics, l5Diags...)
 
 	if isGNUTier(compliance) {
 		invOut, inv := runL1GNUInventory(sliceDir, m)
@@ -172,10 +196,21 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 
 	applyFloorAndClaim(&rep, m)
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
-	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
+	stampProvenanceFor(reportCtx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
 	rep.SortAndDedupe()
-	return rep
+	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load()}
+	if inputs != nil {
+		response.Invocations = make(VerifyInvocations)
+		for i, result := range results {
+			response.Uncacheable = response.Uncacheable || result.Interrupted || len(result.Gates) > 0 && !result.cacheable()
+			if !hits[i] && result.cacheable() {
+				response.Invocations[verifyInvocationNames[i]] = result
+			}
+
+		}
+	}
+	return response
 }
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback

@@ -232,5 +232,7 @@ RUN ldconfig \
     && mkdir -p /workspace/src /deps \
     && chown -R tartarus:tartarus /workspace /deps
 
+# The host can select the cache transport before starting the runner.
+LABEL org.tartarus.verify-cache-protocol="1"
 USER tartarus
 WORKDIR /workspace/src

@@ -423,6 +423,7 @@ func runExecOracleCmd(ctx context.Context, cmdStr string, args []string, stdinBy
 		StderrTruncated: errW.Truncated(),
 	}
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) || errors.Is(err, exec.ErrWaitDelay) {
+		markCacheInterruption(ctx)
 		res.TimedOut = true
 		res.ExitCode = -1
 		return res

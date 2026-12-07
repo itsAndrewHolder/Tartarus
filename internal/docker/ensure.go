@@ -85,3 +85,19 @@ func clipDetail(s string, n int) string {
 	}
 	return s[len(s)-n:]
 }
+
+// InspectVerifyImage pins the image by immutable ID and detects the optional
+// cache protocol without starting a container, including for older images.
+func InspectVerifyImage(ctx context.Context, image string) (id string, cacheProtocol bool, err error) {
+	const format = `{{.Id}} {{index .Config.Labels "org.tartarus.verify-cache-protocol"}}`
+	raw, err := dockerExec(ctx, dockerBin, "image", "inspect", "--format", format, image).Output()
+	if err != nil {
+		return "", false, err
+	}
+	id, protocol, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
+	digest, ok := strings.CutPrefix(id, "sha256:")
+	if !ok || len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" {
+		return "", false, fmt.Errorf("invalid Docker image ID")
+	}
+	return id, protocol == "1", nil
+}

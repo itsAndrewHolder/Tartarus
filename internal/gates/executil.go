@@ -112,6 +112,9 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 		Duration: time.Since(start),
 		Err:      err,
 	}
+	if cctx.Err() != nil {
+		markCacheInterruption(ctx)
+	}
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		res.TimedOut = true
 		res.ExitCode = -1

@@ -177,6 +177,11 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 // RunInSandboxRawWithDeps executes tartarus-runner inside a locked-down ephemeral Docker container
 // with optional read-only dependency slice mounts under /deps/<name>.
 func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]byte, error) {
+	return RunInSandboxWithInput(ctx, image, hostPath, deps, nil, runnerArgs...)
+}
+
+// RunInSandboxWithInput passes an optional runner protocol payload on stdin.
+func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []DepMount, input []byte, runnerArgs ...string) ([]byte, error) {
 	if image == "" {
 		image = DefaultImage()
 	}
@@ -186,10 +191,18 @@ func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps [
 		return nil, err
 	}
 
+	if input != nil {
+		args = append([]string{"run", "-i"}, args[1:]...)
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, dockerBin, args...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
+
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

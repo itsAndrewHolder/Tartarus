@@ -24,6 +24,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
@@ -59,9 +60,9 @@ func printUsage(sub string) {
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
 	case "bench":
-		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--json]")
+		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
@@ -936,6 +937,7 @@ func cmdBench(args []string) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit benchmark results as JSON")
+	fs.Bool("no-cache", false, "Run without the gate cache (benchmarks always run live)")
 	lintOnly := fs.Bool("lint-only", false, "Run Layer 1 on the shared benchmark harness")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -1022,6 +1024,7 @@ func cmdCheck(args []string) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
+	noCache := fs.Bool("no-cache", false, "Run gates without reading or writing the gate cache")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -1033,7 +1036,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -1237,7 +1240,7 @@ func cmdCheck(args []string) int {
 	if *only != "" {
 		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
 	}
-	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+	rep, err := runCheckGates(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1343,6 +1346,68 @@ func cmdCheck(args []string) int {
 	rep.Amendments = st.BudgetedAmendments()
 	rep.MaxAmendments = m.MaxAmendments
 	return outputCheckReport(dir, m, rep, *asJSON)
+}
+
+// runCheckGates keeps the persistent cache on the host. The sandbox never
+// gets a writable mount to cached verification evidence.
+func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (diag.Report, error) {
+	run := func() (diag.Report, error) {
+		return docker.RunInSandboxWithDeps(ctx, image, dir, deps, args...)
+	}
+	if bypass {
+		return run()
+	}
+	id, cacheProtocol, err := docker.InspectVerifyImage(ctx, image)
+	if err != nil {
+		return run()
+	}
+	image = id
+	if !cacheProtocol {
+		return run()
+	}
+	input := func() (gates.CacheInput, error) {
+		dependencies := make(map[string]string, len(deps))
+		for _, dep := range deps {
+			tree, err := gates.CacheTreeDigest(dep.HostDir)
+			if err != nil {
+				return gates.CacheInput{}, err
+			}
+			dependencies[dep.Name] = tree
+		}
+		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String())
+		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
+		if err != nil {
+			return gates.CacheInput{}, err
+		}
+		if sdk, err := docker.HostMSVCSDKDir(); err == nil {
+			if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
+				keyInput.SDK, err = gates.CacheSDKDigest(sdk)
+				if err != nil {
+					return gates.CacheInput{}, err
+				}
+			}
+		}
+		return keyInput, nil
+	}
+	return gates.RunVerifyCached(ctx, gates.DefaultGateCache(), input, args[0],
+		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
+			if invocations == nil {
+				report, err := run()
+				return gates.VerifyCacheResponse{Report: report}, err
+			}
+			payload, err := json.Marshal(invocations)
+			if err != nil {
+				return gates.VerifyCacheResponse{}, err
+			}
+			cacheArgs := append(append([]string(nil), args...), "--cache-input")
+			raw, err := docker.RunInSandboxWithInput(ctx, image, dir, deps, payload, cacheArgs...)
+			if err != nil {
+				return gates.VerifyCacheResponse{}, err
+			}
+			var response gates.VerifyCacheResponse
+			err = json.Unmarshal(raw, &response)
+			return response, err
+		})
 }
 
 func cmdAmend(args []string) int {
