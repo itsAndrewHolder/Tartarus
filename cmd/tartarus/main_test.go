@@ -246,3 +246,41 @@ func TestCmdTriageCompdb(t *testing.T) {
 		t.Fatalf("expected tartarus.json draft written: %v", err)
 	}
 }
+
+func TestCmdBuildArgs(t *testing.T) {
+	// Missing positional -> exit 2.
+	if rc := cmdBuild([]string{"--target", "native"}); rc != 2 {
+		t.Fatalf("expected exit 2 for missing slice dir, got %d", rc)
+	}
+	// Extra positional -> exit 2.
+	if rc := cmdBuild([]string{"examples/ringbuf", "extra"}); rc != 2 {
+		t.Fatalf("expected exit 2 for extra positional arg, got %d", rc)
+	}
+	// Invalid --target -> exit 2.
+	if rc := cmdBuild([]string{"examples/ringbuf", "--target", "wasm"}); rc != 2 {
+		t.Fatalf("expected exit 2 for invalid --target, got %d", rc)
+	}
+	// Invalid --format -> exit 2.
+	if rc := cmdBuild([]string{"examples/ringbuf", "--format", "sarif"}); rc != 2 {
+		t.Fatalf("expected exit 2 for invalid --format, got %d", rc)
+	}
+	// Conflicting --json and --format text -> exit 2.
+	if rc := cmdBuild([]string{"examples/ringbuf", "--json", "--format", "text"}); rc != 2 {
+		t.Fatalf("expected exit 2 for --json + --format text, got %d", rc)
+	}
+	// --help -> exit 0.
+	if _, rc := captureStdout(t, func() int { return cmdBuild([]string{"--help"}) }); rc != 0 {
+		t.Fatalf("expected exit 0 for --help, got %d", rc)
+	}
+	// Tier 1 c89_lp64 refused on DOS before Docker -> exit 1 with non-portable 64-bit in .summary.
+	tier1 := filepath.Join("..", "..", "testdata", "tier1_lp64_ok")
+	out, rc := captureStdout(t, func() int {
+		return cmdBuild([]string{tier1, "--target", "dos", "--json"})
+	})
+	if rc != 1 {
+		t.Fatalf("expected exit 1 for tier1_lp64_ok on dos, got %d (out=%s)", rc, out)
+	}
+	if !strings.Contains(out, "non-portable 64-bit") || !strings.Contains(out, `"T-BUILD-UNSUPPORTED-TARGET"`) {
+		t.Fatalf("expected non-portable 64-bit summary and T-BUILD-UNSUPPORTED-TARGET in:\n%s", out)
+	}
+}

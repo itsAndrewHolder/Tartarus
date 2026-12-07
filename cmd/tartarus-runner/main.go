@@ -166,6 +166,9 @@ func main() {
 		}
 		os.Exit(0)
 
+	case "build":
+		os.Exit(runBuildCommand(ctx, os.Args[2:]))
+
 	case "contract", "amend", "verify", "verify-fast", "verify-only":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
@@ -259,4 +262,178 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown runner subcommand %q\n", sub)
 		os.Exit(2)
 	}
+}
+
+func runBuildCommand(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
+	depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
+	var depNames stringListFlag
+	fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+	target := fs.String("target", gates.BuildTargetNative, "build target: native, dos, or sparc")
+	ver := fs.String("version", "", "Tartarus CLI version for BUILD.json breadcrumb")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	tgt := strings.ToLower(strings.TrimSpace(*target))
+	if !gates.ValidBuildTarget(tgt) {
+		fmt.Fprintf(os.Stderr, "invalid --target %q (expected one of: %s)\n", *target, strings.Join(gates.BuildTargets, ", "))
+		return 2
+	}
+
+	emitBuild := func(payload gates.BuildSandboxPayload) int {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(payload); err != nil {
+			fmt.Fprintf(os.Stderr, "encode build payload: %v\n", err)
+			return 2
+		}
+		if payload.Report.Status != diag.StatusPass {
+			return 1
+		}
+		return 0
+	}
+
+	m, err := contract.LoadManifestInSandbox(*sliceDir)
+	if err != nil {
+		payload := gates.BuildSandboxPayload{
+			Report: gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Target:       tgt,
+				Summary:      err.Error(),
+				Artifacts:    []string{},
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L0-manifest",
+					Tool:     "tartarus-runner",
+					RuleID:   "T-BUILD-MANIFEST",
+					Severity: "error",
+					File:     contract.ManifestFilename,
+					Message:  err.Error(),
+				}},
+			},
+		}
+		return emitBuild(payload)
+	}
+
+	for _, dn := range depNames {
+		depPath := filepath.Join(*depsDir, dn)
+		dm, derr := contract.LoadManifestInSandbox(depPath)
+		if derr != nil || dm.Name != dn {
+			msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
+			if derr == nil {
+				msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
+			}
+			payload := gates.BuildSandboxPayload{
+				Report: gates.BuildReport{
+					ReportSchema: diag.ReportSchemaVersion,
+					Status:       diag.StatusFail,
+					Phase:        gates.BuildPhase,
+					Slice:        m.Name,
+					Tier:         m.EffectiveCompliance(),
+					Target:       tgt,
+					Summary:      msg,
+					Artifacts:    []string{},
+					Diagnostics: []diag.Diagnostic{{
+						Gate:     "L0-deps",
+						Tool:     "tartarus-runner",
+						RuleID:   "T-L0-DEPS",
+						Severity: "error",
+						Message:  msg,
+					}},
+				},
+			}
+			return emitBuild(payload)
+		}
+		m.ResolvedDeps = append(m.ResolvedDeps, contract.ResolvedDep{
+			Name:     dn,
+			Dir:      depPath,
+			Manifest: dm,
+		})
+	}
+
+	var tierDiags []diag.Diagnostic
+	for _, rd := range m.ResolvedDeps {
+		for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
+			tierDiags = append(tierDiags, diag.Diagnostic{
+				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
+				Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
+			})
+		}
+	}
+	if len(tierDiags) > 0 {
+		payload := gates.BuildSandboxPayload{
+			Report: gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Summary:      tierDiags[0].Message,
+				Artifacts:    []string{},
+				Diagnostics:  tierDiags,
+			},
+		}
+		return emitBuild(payload)
+	}
+
+	tmpOut, err := os.MkdirTemp("", "tartarus-build-*")
+	if err != nil {
+		payload := gates.BuildSandboxPayload{
+			Report: gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Summary:      fmt.Sprintf("create sandbox build dir: %v", err),
+				Artifacts:    []string{},
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "build-" + tgt,
+					Tool:     "tartarus-runner",
+					RuleID:   "T-BUILD-IO",
+					Severity: "error",
+					Message:  err.Error(),
+				}},
+			},
+		}
+		return emitBuild(payload)
+	}
+	defer func() { _ = os.RemoveAll(tmpOut) }()
+
+	rep := gates.RunBuild(ctx, m, gates.BuildOptions{
+		SliceDir: *sliceDir,
+		Target:   tgt,
+		OutDir:   tmpOut,
+		Version:  *ver,
+	})
+	// Clear sandbox-internal paths so host output never prints /tmp/tartarus-build-*.
+	rep.OutDir = ""
+	rep.Breadcrumb = ""
+
+	payload := gates.BuildSandboxPayload{
+		Report:     rep,
+		Breadcrumb: rep.Provenance,
+	}
+	if rep.Status == diag.StatusPass {
+		blobs, cerr := gates.CollectBuildArtifacts(tmpOut)
+		if cerr != nil {
+			payload.Report.Status = diag.StatusFail
+			payload.Report.Summary = fmt.Sprintf("collect build artifacts: %v", cerr)
+			payload.Report.Diagnostics = append(payload.Report.Diagnostics, diag.Diagnostic{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus-runner",
+				RuleID:   "T-BUILD-IO",
+				Severity: "error",
+				Message:  cerr.Error(),
+			})
+			payload.Breadcrumb = nil
+		} else {
+			payload.Artifacts = blobs
+		}
+	}
+	return emitBuild(payload)
 }

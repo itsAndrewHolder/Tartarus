@@ -82,6 +82,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
 	case "migrate":
 		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
+	case "build":
+		fmt.Println("usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -102,6 +104,7 @@ Commands:
   review      Record a review attestation for a non-mechanical directive
   upgrade     Migrate a slice to a newer release (dry run unless --apply)
   migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
+  build       Compile a slice for a target lane (native|dos|sparc) with BUILD.json provenance
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -2752,6 +2755,8 @@ func runCLI(args []string) int {
 		return cmdUpgrade(args[1:])
 	case "migrate":
 		return cmdMigrate(args[1:])
+	case "build":
+		return cmdBuild(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -3179,6 +3184,321 @@ func cmdMigrate(args []string) int {
 		rep.PortableRatioDelta = rep.PortableRatio - rep.PortableRatioBefore
 	}
 	emitMigrateReport(rep, wantJSON)
+	return 0
+}
+
+func emitBuildReport(rep gates.BuildReport, asJSON bool) {
+	if rep.ReportSchema == 0 {
+		rep.ReportSchema = diag.ReportSchemaVersion
+	}
+	if rep.Phase == "" {
+		rep.Phase = gates.BuildPhase
+	}
+	if rep.Artifacts == nil {
+		rep.Artifacts = []string{}
+	}
+	if rep.Diagnostics == nil {
+		rep.Diagnostics = []diag.Diagnostic{}
+	}
+	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
+	tmpRep.EnrichHints()
+	rep.Diagnostics = tmpRep.Diagnostics
+	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return
+	}
+	fmt.Print(gates.FormatBuildHuman(rep))
+}
+
+// cmdBuild (CP 4.13, Q11): compile-only slice build for a target lane from the
+// lane registry inside the Docker sandbox, writing reproducible artifacts and
+// BUILD.json to build/<slice>/<target>/ (or --out).
+func cmdBuild(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"target": true,
+		"out":    true,
+		"image":  true,
+		"format": true,
+	})
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	target := fs.String("target", gates.BuildTargetNative, "Target lane: native, dos, or sparc")
+	outOverride := fs.String("out", "", "Override output directory (default: build/<slice>/<target>)")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	format := fs.String("format", "", "Output format: text or json")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("build")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "build: %v\n", err)
+		return 2
+	}
+	wantJSON := *asJSON
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "":
+	case "text":
+		if *asJSON {
+			fmt.Fprintln(os.Stderr, "build: cannot combine --json with --format text")
+			return 2
+		}
+	case "json":
+		wantJSON = true
+	default:
+		fmt.Fprintf(os.Stderr, "build: invalid --format %q (expected text or json)\n", *format)
+		return 2
+	}
+	if len(pos) != 1 {
+		if wantJSON {
+			fmt.Fprintln(os.Stderr, "usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
+		} else {
+			printUsage("build")
+		}
+		return 2
+	}
+	tgt := strings.ToLower(strings.TrimSpace(*target))
+	if !gates.ValidBuildTarget(tgt) {
+		fmt.Fprintf(os.Stderr, "build: invalid --target %q (expected one of: %s)\n",
+			*target, strings.Join(gates.BuildTargets, ", "))
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "build: %v\n", err)
+		return 2
+	}
+
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Target:       tgt,
+			Summary:      err.Error(),
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-MANIFEST",
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  err.Error(),
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	outDir := strings.TrimSpace(*outOverride)
+	if outDir == "" {
+		outDir, err = gates.DefaultBuildOutDir(m.Name, tgt)
+		if err != nil {
+			rep := gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Summary:      err.Error(),
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "build-" + tgt,
+					Tool:     "tartarus",
+					RuleID:   "T-BUILD-MANIFEST",
+					Severity: "error",
+					File:     contract.ManifestFilename,
+					Message:  err.Error(),
+				}},
+			}
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	}
+
+	ln, skipReason, ok := gates.CheckBuildCompatibility(m, tgt)
+	if !ok {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      skipReason,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-UNSUPPORTED-TARGET",
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  skipReason,
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      depsSummary(depDiags),
+			Diagnostics:  depDiags,
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      err.Error(),
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-IMAGE-PULL",
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	runnerArgs := []string{"build", "--target", tgt, "--version", Version}
+	runnerArgs = append(runnerArgs, depFlags...)
+	raw, runErr := docker.RunInSandboxRawWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+
+	var payload gates.BuildSandboxPayload
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if jerr := json.Unmarshal(raw, &payload); jerr != nil {
+			msg := fmt.Sprintf("decode sandbox build output: %v", jerr)
+			rep := gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Lane:         ln.Name,
+				Summary:      msg,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "build-" + tgt,
+					Tool:     "tartarus",
+					RuleID:   "T-BUILD-IO",
+					Severity: "error",
+					Message:  msg,
+				}},
+			}
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	} else {
+		msg := "empty output from sandbox build runner"
+		if runErr != nil {
+			msg = runErr.Error()
+		}
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      msg,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-IO",
+				Severity: "error",
+				Message:  msg,
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	rep := payload.Report
+	rep.OutDir = ""
+	rep.Breadcrumb = ""
+	if rep.Status != diag.StatusPass {
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	if len(payload.Artifacts) == 0 || len(payload.Artifacts) != len(rep.Artifacts) {
+		rep.Status = diag.StatusFail
+		rep.Summary = fmt.Sprintf("sandbox artifact mismatch: expected %d artifact(s), received %d", len(rep.Artifacts), len(payload.Artifacts))
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "build-" + tgt,
+			Tool:     "tartarus",
+			RuleID:   "T-BUILD-IO",
+			Severity: "error",
+			Message:  rep.Summary,
+		})
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+	wantNames := make(map[string]bool, len(rep.Artifacts))
+	for _, n := range rep.Artifacts {
+		wantNames[n] = true
+	}
+	for _, b := range payload.Artifacts {
+		if !wantNames[b.Name] {
+			rep.Status = diag.StatusFail
+			rep.Summary = fmt.Sprintf("sandbox returned unexpected artifact %q", b.Name)
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-IO",
+				Severity: "error",
+				Message:  rep.Summary,
+			})
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	}
+
+	if err := gates.WriteBuildArtifacts(outDir, payload.Artifacts, payload.Breadcrumb); err != nil {
+		rep.Status = diag.StatusFail
+		rep.OutDir = outDir
+		rep.Breadcrumb = ""
+		rep.Summary = fmt.Sprintf("write build artifacts to %s: %v", outDir, err)
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "build-" + tgt,
+			Tool:     "tartarus",
+			RuleID:   "T-BUILD-IO",
+			Severity: "error",
+			Message:  rep.Summary,
+		})
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	rep.OutDir = outDir
+	rep.Breadcrumb = filepath.Join(outDir, gates.BuildBreadcrumbFile)
+	emitBuildReport(rep, wantJSON)
 	return 0
 }
 

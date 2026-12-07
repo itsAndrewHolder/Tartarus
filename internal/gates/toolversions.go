@@ -40,8 +40,8 @@ func toolVersion(ctx context.Context, tool string) string {
 	}
 
 	args := []string{"--version"}
-	if filepath.Base(tool) == "wcc" {
-		args = nil // wcc prints its banner and exits; no --version flag exists
+	if base := filepath.Base(tool); base == "wcc" || base == "wcc386" {
+		args = nil // wcc/wcc386 print their banner and exit; no --version flag exists
 	}
 	res := runCmd(ctx, probeTimeout, nil, "", tool, args...)
 	out := strings.TrimSpace(res.Stdout)
