@@ -113,26 +113,26 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
 | 4.0a | Enforce the clean-room process (visibility boundary, `L0-cleanroom-spec`, locked `clean_room`, `T-L0-CLEANROOM-SIMILARITY`, JSON evidence log & `audit --clean-room`) | 2.13, 3.1, 3.2 | Rev 8.2 Q1–Q5, Q26 | new (Rev 8.2) | done |
-| 4.0b | Clean-room redo of `core/t_sha256` from FIPS 180-4 | 4.0a | Rev 8.2 Q1–Q6, Q9, Q29, Q31, Q39 | new (Rev 8.2) | todo |
-| 4.0c | Clean-room redo of `core/t_json` (parser + escaper) from jsmn & RFC 8259 | 4.0a, 4.0b | Rev 8.2 Q1–Q8, Q22, Q29, Q39 | new (Rev 8.2) | todo |
-| 4.1 | Add Tier 1 `c89_lp64` with the `tartarus_u64opt.h` operator header | 2.10, 3.2, 3.3, 3.8 | Q15 | 4.1 (modified) | todo |
-| 4.2 | Parameterize the gates by `c99`/`c11`/`c17` | 3.2 | D5, Q6 | 4.2 | todo |
-| 4.3 | Apply the per-dialect MISRA floor | 4.2, 2.5 | Q6 | 4.3 | todo |
-| 4.4 | Carve out `c23_strict` with no MISRA claim | 4.2 | Q6, D5 | 4.4 | todo |
-| 4.5 | Add the `gnu*_linux` Tier 3 with `-fanalyzer` and GNU inventory | 4.2 | Q6, D5 | 4.5 | todo |
-| 4.6 | Add the `gnu11_kernel` profile | 4.5 | D6 | 4.6 | todo |
-| 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` and the GNU C++ tiers `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5, U9, U10 | none (Andrew 2026-12-05 reopened Q3) | todo |
-| 4.6b | Compile and check C++ slices with C++ drivers | 4.2, 4.6a | U3, U5, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
-| 4.6c | CBMC best effort for C++ and GNU, with honest skips | 4.6b | U6, U7 | none (Andrew 2026-12-05 reopened Q3) | todo |
-| 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | todo |
-| 4.7 | Verify generated sources at their declared tier (pinned bison/flex: ledger entry + measured image delta) | 3.1, 0.5, 0.9 | Q7, Q12, Q26 | 4.7 | todo |
-| 4.8 | Import `compile_commands.json` in `triage --compdb` | 3.1 | Q11 | 4.8 | todo |
-| 4.9 | Add adopted mode, with C++ TUs as `cxx*_strict` slices (pre-C++17 TUs as passengers) | 4.8 | Q8, Q3, U3 | 4.9 (modified) | todo |
-| 4.10 | Add the per-rule, per-leak adopted ratchet | 4.9 | Q9 | 4.10 | todo |
-| 4.11 | Add `exec_oracle` | 4.9 | Q8 | 4.11 | todo |
-| 4.12 | Add `tartarus migrate` with the shrink-only `TierRatchet` | 3.8, 4.2 | D13 | 4.12 | todo |
-| 4.13 | Add `tartarus build` | 3.3 | Q11 | 4.13 | todo |
-| 4.14 | Add persona guides | 4.6, 4.9, 4.6d | Q22 | 4.14 | todo |
+| 4.0b | Clean-room redo of `core/t_sha256` from FIPS 180-4 | 4.0a | Rev 8.2 Q1–Q6, Q9, Q29, Q31, Q39 | new (Rev 8.2) | done |
+| 4.0c | Clean-room redo of `core/t_json` (parser + escaper) from jsmn & RFC 8259 | 4.0a, 4.0b | Rev 8.2 Q1–Q8, Q22, Q29, Q39 | new (Rev 8.2) | done |
+| 4.1 | Add Tier 1 `c89_lp64` with the `tartarus_u64opt.h` operator header | 2.10, 3.2, 3.3, 3.8 | Q15 | 4.1 (modified) | done |
+| 4.2 | Parameterize the gates by `c99`/`c11`/`c17` | 3.2 | D5, Q6 | 4.2 | done |
+| 4.3 | Apply the per-dialect MISRA floor | 4.2, 2.5 | Q6 | 4.3 | done |
+| 4.4 | Carve out `c23_strict` with no MISRA claim | 4.2 | Q6, D5 | 4.4 | done |
+| 4.5 | Add the `gnu*_linux` Tier 3 with `-fanalyzer` and GNU inventory | 4.2 | Q6, D5 | 4.5 | done |
+| 4.6 | Add the `gnu11_kernel` profile | 4.5 | D6 | 4.6 | done |
+| 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` and the GNU C++ tiers `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5, U9, U10 | none (Andrew 2026-12-05 reopened Q3) | done |
+| 4.6b | Compile and check C++ slices with C++ drivers | 4.2, 4.6a | U3, U5, U8 | none (Andrew 2026-12-05 reopened Q3) | done |
+| 4.6c | CBMC best effort for C++ and GNU, with honest skips | 4.6b | U6, U7 | none (Andrew 2026-12-05 reopened Q3) | done |
+| 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | done |
+| 4.7 | Verify generated sources at their declared tier (pinned bison/flex: ledger entry + measured image delta) | 3.1, 0.5, 0.9 | Q7, Q12, Q26 | 4.7 | done |
+| 4.8 | Import `compile_commands.json` in `triage --compdb` | 3.1 | Q11 | 4.8 | done |
+| 4.9 | Add adopted mode, with C++ TUs as `cxx*_strict` slices (pre-C++17 TUs as passengers) | 4.8 | Q8, Q3, U3 | 4.9 (modified) | done |
+| 4.10 | Add the per-rule, per-leak adopted ratchet | 4.9 | Q9 | 4.10 | done |
+| 4.11 | Add `exec_oracle` | 4.9 | Q8 | 4.11 | done |
+| 4.12 | Add `tartarus migrate` with the shrink-only `TierRatchet` | 3.8, 4.2 | D13 | 4.12 | done |
+| 4.13 | Add `tartarus build` | 3.3 | Q11 | 4.13 | done |
+| 4.14 | Add persona guides | 4.6, 4.9, 4.6d | Q22 | 4.14 | done |
 | 4.15 | Add the `tartarus gen` code-generator framework with `gen check` | 4.7 | Q7, Q39 (generator command recorded in the manifest; typed containers via generator, no function-like macros) | new in Rev 8 | todo |
 
 ## M5: Performance proof, scale and the preprocessor-free Tier 0 (13)
