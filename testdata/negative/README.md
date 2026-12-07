@@ -52,6 +52,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
 | `21_cbmc_symbolic_bug` | `verify` | `L5-cbmc` | `T-L5-CBMC` |
+| `53_cbmc_cxx_assert_fail` | `verify` | `L5-cbmc` | `T-L5-CBMC` |
 | `22_quarantine_unjustified` | `verify` | `L1-quarantine-shell` | `T-L1-QUARANTINE-UNJUSTIFIED` |
 | `23_quarantine_too_fat` | `verify` | `L1-quarantine-shell` | `T-L1-QUARANTINE-FUNC-LEN` |
 | `24_oracle_behavior_drift` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
@@ -61,6 +62,11 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `28_missing_safety_comment` | `verify` | `L1-tartarus-lint` | `T-L1-SAFETY-COMMENT` |
 | `29_dos_large_stack_frame` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-FRAME` |
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
+| `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
+| `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
+| `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
+| `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
+| `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |
 | `59_fix_never_touches_lock` | `fix --apply` | `fix` | `T-FIX-LOCKED` (stamp missing only in the locked header and test; nothing may change) |
 | `60_fingerprint_repeat` | `verify` (3 unchanged runs) | `L0-circuit-breaker` | `T-L0-CIRCUIT-BREAKER` (message names the repeated fingerprints; run 2 diagnostics carry `repeat_of_attempt`) |
 | `65_diff_uninit_res` | `verify` | `L4-msan` | `T-L4-MSAN` |

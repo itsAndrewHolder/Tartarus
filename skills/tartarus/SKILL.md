@@ -18,6 +18,8 @@ tartarus cleanup --json
 ```
 Require `"status": "pass"` before trusting verification runs.
 
+**Rebuild before trusting a verify.** After changing `cmd/tartarus-runner`, `internal/contract` or anything else the image embeds, run `make image` first: an old `tartarus:dev` can pass a slice whose bug is still there.
+
 ### Built-In Teacher Trio (`guide`, `explain`, `hint`)
 - Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
 - Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`)
@@ -39,6 +41,8 @@ Require `"status": "pass"` before trusting verification runs.
    - `L0-red-phase` fails if the test suite passes against a stub (`T-L0-RED-PHASE-FAIL`).
    - On pass, `.tartarus-lock.json` freezes `tartarus.json`, `header`, `tests`, any `formal_harnesses`, and any `negative_probes` (v2: deliberately faulty programs a named L4 gate must reject with a given `fault_class`; see docs/manifest.md). Never silently mutate locked contract files during implementation retries (`T-L0-CONTRACT-DRIFT`).
 
+**Probe before you lock.** Run the DOS lane and CBMC on a scratch copy before the contract lock. After the lock every fix to a test or harness costs an amendment (default budget 3).
+
 ## 2. Brownfield Incremental Hardening (Legacy C / GNU / C++ Repos)
 
 1. **Triage the legacy codebase first:**
@@ -50,7 +54,8 @@ Require `"status": "pass"` before trusting verification runs.
    - **Tier 1A (`extract_core`)**: Modern C99–C23 (`//`, `<stdint.h>`, designated initializers, `_Static_assert`, C11 threads/atomics). Emits an explicit **C99–C23 Rewrite Checklist**.
    - **Tier 1B (`extract_core`)**: GNU extensions (`__attribute__`, `__builtin_*`, `typeof`, `#pragma once`, `__asm__`).
    - **Tier 1C (`extract_core`)**: Mixed algorithmic code + OS/POSIX/Win32/`<iconv.h>` glue (>150 LOC or GNU+OS). Split pure logic into `extract_core` and leave thin OS shims in Tier 2.
-   - **Tier 2 (`foreign_quarantine`)**: Minimal OS/locale/iconv/C++ adapters behind a strict polyglot C89 `.h` boundary (`unverified_boundary` explicitly named).
+   - **Tier 2 (`foreign_quarantine`)**: Minimal OS/locale/iconv adapters behind a strict polyglot C89 `.h` boundary (`unverified_boundary` explicitly named). Available for C++ as an explicit opt-in, not the default.
+   - **C++ Tiers (`cxx17_strict` / `cxx20_strict` / `cxx23_strict`, `gnu++17_linux` / `gnu++20_linux` / `gnu++23_linux`)**: `triage` proposes `cxx17_strict` for C++ input. C++ slices get full Tartarus QC (with `claim: none (MISRA C:2025 does not cover C++)`; `explain --tiers` shows all six C++ columns and skip reasons). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind `extern "C"` is a recommendation for mixed projects, not a requirement. Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05) — see `tartarus migrate --extract`.
 2. **Legacy Characterization Oracle (`mode: "brownfield"`):**
    - For rewrite/extract slices, specify `"legacy_oracle": { "dialect": "gnu11", "sources": ["legacy/old.c"], "cflags": [...] }` in `tartarus.json`.
    - Write locked C89 characterization tests using `t_emit_u32` / `t_emit_i32`, then run `tartarus check ./slice --phase contract --json`. Tartarus compiles & runs the legacy oracle (`L0-brownfield-oracle`), requires exit `0`, and freezes its `T_DIFF:` trace inside `.tartarus-lock.json`. During `verify`, `L4-diff-exec` rejects any divergence (`T-L4-DIFF-DIVERGENCE`) across legacy oracle, Linux, DOS, and SPARC.
@@ -83,7 +88,7 @@ Require `"status": "pass"` before trusting verification runs.
   - Entry `T_ASSERT(...)` defensive preconditions are smart-exempted from benign Cppcheck `knownConditionTrueFalse`/`nullPointerRedundantCheck`, while deref-before-check warnings, tautological `T_ASSERT(1)`, and `T-MISRA-10.3`/`10.4` remain strictly fatal.
 - **Pure C89 syntax:** `/* ... */` comments only; declare all local variables at the top of each block before statements; zero VLAs; explicit `(void)` in empty parameter lists.
 - **Portable widths:** Use `t_u8`, `t_i8`, `t_u16`, `t_i16`, `t_u32`, `t_i32`, `t_bool` (`T_TRUE` / `T_FALSE`), and `size_t` from `tartarus.h`. Avoid `long long` and OS `#ifdef`s inside core slices.
-- **Only 2 function-like macros allowed:** `T_ASSERT(cond)` and `T_STATIC_ASSERT(cond, tag)`. Never define user function-like macros (`#define FOO(x)`), `#undef`, `#`, or `##`.
+- **Preprocessor & typed constants (Tier 0):** Today only 2 transitional function-like macros are permitted: `T_ASSERT(cond)` and `T_STATIC_ASSERT(cond, tag)` (never define user function-like macros, `#undef`, `#`, or `##`). By end of v0.4.0 M5 (CP 5.9–5.12a), Tier 0 becomes strictly preprocessor-free — keeping **only `#include` and one whole-file valueless include guard per header**, with zero function-like macros, zero conditional directives, and zero user object-like `#define` constants: use anonymous `enum` for counts/sizes/discriminants and signed sentinels fitting 16-bit `int` (`-32768..32767`), composed 16-bit-safe anonymous `enum` expressions for ICEs `> 32767`, `extern const` in `.h` + `.c` def + per-lane literal folding for header-exported wide/unsigned values (avoiding header `static const` MISRA Rule 8.9 findings), and block/file `static const` for `.c`-private wide values.
 - **Control flow:** Early-return guard clauses and **forward-only `goto cleanup;`** teardown are allowed; backward `goto` and `switch` fallthrough are forbidden. Every `if`/`else`/`for`/`while` body requires `{ }` braces (`if ... else if` needs trailing `else`).
 - **Bounded & iterative:** Zero direct or mutual recursion (`T-L1-NO-RECURSION`). Every loop needs an explicit bounded progress condition modifying the loop variable directly (`T-L1-BOUNDED-LOOP`).
 - **Assertions & limits:** Functions `> 10` logical lines need at least one `T_ASSERT(...)`; max `120` logical lines, `<= 6` parameters, cyclomatic complexity `<= 20` (flat `switch` dispatch excepted), pointer depth `<= 2`, `const` function pointers only. Never mutate function parameters directly (`T-MISRA-17.8`).
@@ -94,6 +99,10 @@ Require `"status": "pass"` before trusting verification runs.
 - **Formal harnesses (Layer 5 CBMC):** Add optional `"formal_harnesses": ["formal_*.c"]` in `tartarus.json` using `t_nondet_u32()` / `t_nondet_u8()` when validating invariants symbolically under CBMC:
   - Keep loop-driving lengths concrete (symbolic `len` in streaming loops unrolls `cbmc_unwind` copies of inner functions before SAT starts, causing `T-L5-CBMC-TIMEOUT`).
   - Avoid 3-level nested loops or 32×32 symbolic multiply equivalence miters in a single CBMC query.
+  - Keep data concrete and control symbolic. Symbolic message bytes pushed through a hash or cipher round function exhaust memory (over 2 GB, killed); prove bounds and overflow with concrete data and symbolic split points, capacities and indexes, and leave digest values to unit vectors.
+  - `cbmc_unwind` bounds every loop CBMC reaches, including loops inside called functions: a `t_secure_zero` over a 112-byte struct fails at unwind 65, so wipe member by member (each at most 64 bytes).
+- CBMC keeps a constant array over 64 elements field-sensitive only when it is `static const`; a plain `const` table at file scope is one monolithic object.
+  - On `VERIFICATION FAILED` the report may not name the property; rerun `--only L5-cbmc`, then one bounded probe (rule below) and grep for `FAILURE`.
   - For composed multi-dep slices (`"deps"`), write **compositional** formal harnesses proving the parent's own invariants and boundary checks without re-unrolling already-verified heavy deps (e.g., `t_sha256` or `t_json_parse`) 66× inside one query.
   - **Strict Container Orphan & Hardware Safety Rule:** NEVER run bare ad-hoc `docker run ... cbmc` probes. Always prefer `tartarus check`. If an ad-hoc `docker run` probe is ever strictly necessary, it MUST include `--rm --init --cpus=2 --memory=2g --memory-swap=2g --label tartarus.ephemeral=true --name tartarus-probe-$$`, wrap the inner command with `timeout 30s ...`, and remove the container in a shell `trap 'docker rm -f tartarus-probe-$$ >/dev/null 2>&1 || true' EXIT` so cancelled commands can NEVER orphan containers burning host CPU/RAM.
 - **Concurrency (`pure` vs `concurrent`):**
@@ -106,6 +115,23 @@ Require `"status": "pass"` before trusting verification runs.
 3. **`T-MISRA-10.8`:** Compute composite `t_u32` arithmetic into a typed `t_u32` local variable *before* casting to `t_i32`.
 4. **`T-MISRA-15.4`:** Avoid multiple `break` exits inside a loop; fold stop conditions into the loop condition or a single `status` variable.
 5. **`T-MISRA-15.7`:** End every `if ... else if` chain with an explicit trailing `else { ... }` branch.
+
+### Lane budgets and fast code under the rules
+
+- **DOS lane time:** `L2-dos` has a fixed 15 s timeout, FreeDOS boot included. 16-bit code hashes about 10 KiB/s (16 KiB took 4 s, 64 KiB 9 s, 256 KiB timed out). Keep a locked unit test under about 64 KiB of work; run MiB-scale vectors in a host parity script instead.
+- **Wrapping adds:** CBMC `--unsigned-overflow-check` and UBSan reject `a + b` that wraps. Hash code needs mod-2^32 adds. This form passes both and GCC folds it to a single `add` at -O2 and -O3 (other spellings kept a branch and ran about 2x slower):
+
+  ```c
+  s = a;
+  if (b > ((t_u32)0xFFFFFFFFUL - a)) { s -= ((t_u32)0xFFFFFFFFUL - b) + 1U; }
+  else { s += b; }
+  ```
+
+- **-O3 loop distribution** can split an inlined round loop and lose the speed; peel the first rounds in source so the loop body stays whole.
+- **Single-use tables:** MISRA 8.9 wants a table used by one function declared inside it as `static const`.
+- **Bound asserts and cppcheck:** cppcheck assumes `t_assert_fail` returns, so `T_ASSERT(t < 64U)` before `k[t]` can raise a redundant-condition or out-of-bounds warning; assert a property such as `(t % 8U) == 0U` instead.
+- **Index arithmetic:** clang-tidy flags implicit widening in `&p[i * 4U]`; keep a running offset (`at += 4U`).
+- **Instruction-bound code (CP 4.0c, `t_json` at IPC ~5.5):** wins come from fewer instructions per byte. Keep a hot helper at one call site so it inlines; work on a local copy of parser state and write it back once; follow a stored link to the open container instead of searching; run the DFA beside the scan loop so the loop exit depends only on the byte class. Word-at-a-time string scanning was slower than a byte loop.
 
 ## 4. Fast Pre-Flight & Batched Verify
 
@@ -146,7 +172,16 @@ Require `"status": "pass"` before trusting verification runs.
 
 ## 6. Clean-Room Reimplementation Protocol
 
+**Rules (Andrew, 2026-12-06; mechanically enforced in Tartarus and Andrew's Tier 0 repos since CP 4.0a / Rev 8.2, see `docs/cleanroom.md`):**
+- **Chunked callers cut on UTF-8 boundaries.** A caller that feeds text in chunks (`tartarus-cscan`, `tartarus-core`, the lint bridge) must cut on sequence boundaries: the clean-room escaper refuses a split sequence, so a bad cut shows up as `\ufffd` or an error.
+- **Clean-room is for Tartarus and Andrew's Tier 0 repos.** Tier 0 code does not have to be clean-room in itself. The Tartarus repo and Andrew's Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...) take only clean-room code, whatever the upstream licence (MIT and public domain included), because the licence must cover every line. Foreign code is never ported or ratcheted into them; a user's Tier 0 slice may be ported or ratcheted, and the clean-room tooling is offered to users, never required. Upstream programs stay oracles.
+- **Visibility boundary (`~/Reference/`):** Upstream reference checkouts (`jsmn`, `xr0`, B-Con, etc.) live outside `~/Work` in `~/Reference/`, never mounted into the implementer's subagent jail. Verify with `scripts/check-cleanroom-visibility.sh` (also checked by `tartarus doctor` as `doc-cleanroom-visibility` and `tartarus audit --clean-room`).
+- **A redo of an existing fork** is specified from the original upstream project (e.g. jsmn for `t_json`, FIPS 180-4 for `t_sha256`), never from our derived code; the implementer sees neither. Existing tests survive only as behavioural vectors after spec-role review.
+- **Beat what you replace (`>= 1.00x`).** Acceptance needs capability tests (upstream's behavioural corpus re-expressed, plus cases upstream fails) and performance benchmarks with upstream as the reference, at `1.00x` or better.
+- **No claim without locked evidence.** During clean-room verification, declare `clean_room: {spec, upstream: {name, url, commit, license}, evidence_log}` in `tartarus.json` (schema v2; `clean_room_spec_hash` pinned in `.tartarus-lock.json`) and pass `tartarus audit <dir> --clean-room [--upstream <path>] [--json]` (`L0-cleanroom-spec` / `T-L0-CLEANROOM-SPEC`, dual-metric `L0-cleanroom-similarity` / `T-L0-CLEANROOM-SIMILARITY`, and versioned JSON evidence log / `T-L0-CLEANROOM-EVIDENCE`).
+- **Private archives & self-focused public READMEs (all existing and future repos, Andrew 2026-12-06):** Never disclose clean-room provenance ("clean-roomed from X", upstream provenance notes, `docs/cleanroom/*.json`, clean-room `docs/specs/*.md`, or `clean_room` manifest stanzas) in public repositories. Once Team C's audit passes, archive `<slice>.spec.md` and `<slice>.evidence.json` privately under `~/.local/share/agent-brain/archives/cleanroom/<slice>/`, remove the temporary `clean_room` stanza and provenance files from the public repo, re-lock (`tartarus amend` / `--phase contract`) and pass `--phase verify`. Keep `BENCH.md` public (without clean-room redo framing). Across all existing and future repos, main `README.md` files focus strictly on what our software brings to the table (capabilities, API, verification guarantees, own absolute performance numbers) and never mention competitors.
+
 When reimplementing an open-source reference C library cleanly under Tartarus (`MIT OR Apache-2.0`):
 1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.
-2. **Team B (Clean-Room Implementer):** Works isolated from the upstream repo, passing `--phase contract`, `--fast`, and full 22-gate `--phase verify`.
+2. **Team B (Clean-Room Implementer):** Never sees the upstream source or any code derived from it: isolation is by visibility (the upstream checkout is not readable from the implementer's workspace or subagent jail), not by promise. Passes `--phase contract`, `--fast`, and the full `--phase verify`.
 3. **Team C (Parity, Benchmark & Upgrade Auditor):** Runs an isolated `/tmp` differential parity harness comparing upstream reference behavior against the clean-room slice under ASan/UBSan + polyglot C++ linkage + clean-room overlap audit, **plus** verifies the **Immediate, Unmistakable Upgrade Axiom**: exports standalone 2-file `tartarus export` artifacts and runs a head-to-head `-O2` throughput/binary-size benchmark against upstream (zero performance-cliff regressions accepted; every shipped fork must be an immediate upgrade in capability, safety, API hygiene, or performance).

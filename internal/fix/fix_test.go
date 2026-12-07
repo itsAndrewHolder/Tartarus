@@ -376,3 +376,10 @@ func TestStampLineV2(t *testing.T) {
 		t.Fatalf("schema_version 1 must keep the schema=1 stamp, got %q", got)
 	}
 }
+
+func TestLockedFilesIncludesTierRatchet(t *testing.T) {
+	locked := LockedFiles(t.TempDir(), nil)
+	if !locked[contract.TierRatchetFilename] {
+		t.Fatalf("LockedFiles must protect %s from mechanical fix edits, got %v", contract.TierRatchetFilename, locked)
+	}
+}

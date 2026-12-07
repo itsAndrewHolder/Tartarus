@@ -30,20 +30,42 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
 	allC := append(append([]string{}, srcs...), tests...)
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
 	resDir := clangResourceDir(ctx)
 
+	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	runners := []func() gateOutput{
-		func() gateOutput { return runL1GCC(ctx, sliceDir, incArgs, allC) },
-		func() gateOutput { return runL1Clang(ctx, sliceDir, incArgs, allC) },
-		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, incArgs, resDir, srcs) },
-		func() gateOutput { return runL1Cppcheck(ctx, sliceDir, m, srcs) },
+		func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) },
+		func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) },
+		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) },
+		func() gateOutput {
+			if isCxx {
+				return gateOutput{Gate: diag.GateResult{
+					Name:    "L1-cppcheck-misra",
+					Status:  diag.StatusSkipped,
+					Summary: Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Reason,
+				}}
+			}
+			return runL1Cppcheck(ctx, sliceDir, m, srcs)
+		},
 		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
-		func() gateOutput { return runL1C23Forward(ctx, sliceDir, incArgs, allC) },
+		func() gateOutput {
+			if isCxx {
+				return gateOutput{Gate: diag.GateResult{
+					Name:    "L1-c23-forward",
+					Status:  diag.StatusSkipped,
+					Summary: Classify("L1-c23-forward", m.EffectiveCompliance()).Reason,
+				}}
+			}
+			return runL1C23Forward(ctx, sliceDir, incArgs, allC)
+		},
 		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
 		func() gateOutput {
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
+			for _, gh := range m.GeneratedHeaders() {
+				stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(gh)))
+			}
 			return runL1StampJustified(ctx, sliceDir, m, stamped)
 		},
 	}
@@ -68,28 +90,49 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	return gates, diags
 }
 
-func runL1GCC(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
-	args := []string{
-		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-Wconversion", "-Wsign-conversion", "-Wshadow",
-		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
-		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
-		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
-		"-fanalyzer", "-fsyntax-only",
+func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
+	driver := driverForCompliance("gcc", m.EffectiveCompliance())
+	var args []string
+	if isCxx {
+		args = append(cStdArgs(m),
+			"-Wall", "-Wextra", "-Werror",
+			"-Wconversion", "-Wsign-conversion", "-Wshadow",
+			"-Wnon-virtual-dtor", "-Woverloaded-virtual",
+			"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+			"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+			"-fsyntax-only",
+		)
+	} else {
+		args = append(cStdArgs(m),
+			"-Wall", "-Wextra", "-Werror",
+			"-Wconversion", "-Wsign-conversion", "-Wshadow",
+			"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
+			"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+			"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+			"-fanalyzer", "-fsyntax-only",
+		)
+	}
+	if isKernelProfile(m) {
+		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
 	}
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
-	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
+	summary := stdFlagLabel(m)
+	if isCxx {
+		summary = driver + " " + summary
+	}
+	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: summary}
 	if res.ExitCode == 0 {
 		return gateOutput{Gate: g}
 	}
 	g.Status = diag.StatusFail
-	ds := diag.ParseCompilerDiagnostics("L1-gcc", "gcc", res.Stderr)
+	ds := diag.ParseCompilerDiagnostics("L1-gcc", driver, res.Stderr)
 	if len(ds) == 0 {
 		ds = []diag.Diagnostic{{
-			Gate: "L1-gcc", Tool: "gcc", RuleID: "T-GCC-ERROR",
+			Gate: "L1-gcc", Tool: driver, RuleID: "T-GCC-ERROR",
 			Severity: "error", Message: strings.TrimSpace(res.Stderr),
 		}}
 	}
@@ -145,42 +188,76 @@ func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []stri
 	return gateOutput{Gate: g, Diags: ds}
 }
 
-func runL1Clang(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
-	args := []string{
-		"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-Wdeclaration-after-statement", "-Wswitch-enum", "-Wunreachable-code",
-		"-Wimplicit-fallthrough", "-Wconversion", "-Wsign-conversion", "-Wshadow",
-		"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
-		"-Wdouble-promotion", "-Wformat=2", "-Wundef",
-		"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
-		"-fsyntax-only",
+func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
+	driver := driverForCompliance("clang", m.EffectiveCompliance())
+	stdFlag, _ := contract.StdFlag(m)
+	args := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
+	if isCxx {
+		args = append(args,
+			"-Wswitch-enum", "-Wunreachable-code",
+			"-Wimplicit-fallthrough", "-Wconversion", "-Wsign-conversion", "-Wshadow",
+			"-Wnon-virtual-dtor", "-Woverloaded-virtual",
+			"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+			"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+			"-fsyntax-only",
+		)
+	} else {
+		if stdFlag == "-std=c89" {
+			args = append(args, "-Wdeclaration-after-statement")
+		}
+		args = append(args,
+			"-Wswitch-enum", "-Wunreachable-code",
+			"-Wimplicit-fallthrough", "-Wconversion", "-Wsign-conversion", "-Wshadow",
+			"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
+			"-Wdouble-promotion", "-Wformat=2", "-Wundef",
+			"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
+			"-fsyntax-only",
+		)
+	}
+	if isKernelProfile(m) {
+		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
 	}
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", args...)
-	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
+	summary := stdFlagLabel(m)
+	if isCxx {
+		summary = driver + " " + summary
+	}
+	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: summary}
 	if res.ExitCode == 0 {
 		return gateOutput{Gate: g}
 	}
 	g.Status = diag.StatusFail
-	ds := diag.ParseCompilerDiagnostics("L1-clang", "clang", res.Stderr)
+	ds := diag.ParseCompilerDiagnostics("L1-clang", driver, res.Stderr)
 	if len(ds) == 0 {
 		ds = []diag.Diagnostic{{
-			Gate: "L1-clang", Tool: "clang", RuleID: "T-CLANG-ERROR",
+			Gate: "L1-clang", Tool: driver, RuleID: "T-CLANG-ERROR",
 			Severity: "error", Message: strings.TrimSpace(res.Stderr),
 		}}
 	}
 	return gateOutput{Gate: g, Diags: ds}
 }
 
-func runL1ClangTidy(ctx context.Context, sliceDir string, incArgs []string, resDir string, files []string) gateOutput {
-	args := []string{
-		"--config-file=" + tidyConfigPath(),
-		"--quiet",
+func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, files []string) gateOutput {
+	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
+	var args []string
+	if isCxx {
+		args = []string{
+			"--checks=-*,bugprone-*,clang-analyzer-*,misc-*,modernize-use-nullptr,modernize-use-override,performance-*,-bugprone-easily-swappable-parameters,-misc-non-private-member-variables-in-classes,-misc-include-cleaner",
+			"--quiet",
+		}
+	} else {
+		args = []string{
+			"--config-file=" + tidyConfigPath(),
+			"--quiet",
+		}
 	}
 	args = append(args, files...)
-	args = append(args, "--", "-std=c89", "-pedantic-errors")
+	args = append(args, "--")
+	args = append(args, cStdArgs(m)...)
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}
@@ -188,6 +265,9 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, incArgs []string, resD
 
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-tidy-20", args...)
 	g := diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if isCxx {
+		g.Summary = "clang-tidy-20 " + stdFlagLabel(m)
+	}
 	combined := res.Stdout + "\n" + res.Stderr
 	ds := diag.ParseCompilerDiagnostics("L1-clang-tidy", "clang-tidy", combined)
 	if res.ExitCode == 0 && len(ds) == 0 {
@@ -222,7 +302,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 
 	args := []string{
 		"--cppcheck-build-dir=" + cbDir,
-		"--std=c89",
+		cppcheckStdFlag(m),
 		"--enable=warning,style,performance,portability",
 		"--addon=misra",
 		"--xml",
@@ -231,6 +311,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
+	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	if m.Concurrency == "concurrent" && m.Env == "hosted" {
 		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
 	}
@@ -284,8 +365,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
 	}
+	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
-	args = append(args, "--", "-std=c89")
+	args = append(args, "--", stdFlag)
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}
@@ -295,6 +377,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	env := []string{"TMPDIR=" + os.TempDir()}
 	res := runCmd(ctx, CompileTimeout, env, sliceDir, "tartarus-lint", args...)
 	g := diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	if contract.IsCxxTier(m.EffectiveCompliance()) {
+		g.Summary = "tartarus-lint " + stdFlagLabel(m)
+	}
 
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", res.Stdout)
 	if err != nil {
@@ -305,6 +390,40 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
 				Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
 			}},
+		}
+	}
+	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, lineNo := range scanU64OptIncludes(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-TIER0-U64OPT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
+					Message: "tartarus_u64opt.h requires Tier 1 (compliance: c89_lp64) or higher; Tier 0 (portable) slices must use opaque t_u64 instead",
+					Hint:    "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 for LP64-only slices.",
+				})
+			}
+		}
+	}
+	// CP 4.6 (D6): kernel profile forbids floating-point types and operations.
+	if isKernelProfile(m) {
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, h := range scanKernelFloat(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-KERNEL-NO-FLOAT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
+					Message: fmt.Sprintf("floating-point construct %q is forbidden in the gnu11_kernel profile", h.Token),
+					Hint:    "Replace floating-point types and operations with integer or fixed-point arithmetic (kernel code runs with -mgeneral-regs-only).",
+				})
+			}
 		}
 	}
 	if len(ds) > 0 || res.ExitCode != 0 {
@@ -323,7 +442,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
 	resDir := clangResourceDir(ctx)
 	dialect := m.EffectiveForeignDialect()
 	caps := m.EffectiveQuarantineCaps()
@@ -423,6 +542,9 @@ func runL1QuarantineShell(
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
+	}
+	for _, gf := range m.GeneratedOutputPaths() {
+		args = append(args, "--generated-file="+filepath.Clean(gf))
 	}
 	args = append(args, targets...)
 	args = append(args, "--", "-std="+dialect)

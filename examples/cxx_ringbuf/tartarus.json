@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "cxx_ringbuf",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "cxx17_strict",
+  "compliance_reason": "C++17 strict reference slice demonstrating full Tartarus QC without STL containers (CP 4.6d)",
+  "purpose": "Fixed-capacity C++17 ring buffer class template with deterministic overflow/underflow checks",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ringbuf.hpp",
+  "sources": ["ringbuf.cpp"],
+  "tests": ["test_ringbuf.cpp"],
+  "formal_harnesses": ["formal/ringbuf_harness.cpp"],
+  "unverified_boundary": "none",
+  "cbmc_unwind": 10,
+  "max_retries": 10,
+  "max_amendments": 3
+}

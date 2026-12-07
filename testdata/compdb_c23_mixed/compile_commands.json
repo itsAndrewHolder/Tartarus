@@ -1,0 +1,22 @@
+[
+  {
+    "directory": ".",
+    "file": "mixed/legacy.c",
+    "command": "cc -std=c99 -Iinclude -O2 -c mixed/legacy.c -o mixed/legacy.o"
+  },
+  {
+    "directory": ".",
+    "file": "mixed/helper.c",
+    "command": "cc -std=c99 -Iinclude -O2 -c mixed/helper.c -o mixed/helper.o"
+  },
+  {
+    "directory": ".",
+    "file": "mixed/modern.c",
+    "command": "cc -std=c23 -Iinclude -O2 -c mixed/modern.c -o mixed/modern.o"
+  },
+  {
+    "directory": ".",
+    "file": "c23_only/feat.c",
+    "command": "cc -std=c23 -O2 -c c23_only/feat.c -o c23_only/feat.o"
+  }
+]

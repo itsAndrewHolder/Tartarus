@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "parse_u32.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "parse_u32.c", "-o", "parse_u32.o"]
+  },
+  {
+    "directory": ".",
+    "file": "test_parse.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "test_parse.c", "-o", "test_parse.o"]
+  }
+]

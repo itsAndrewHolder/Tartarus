@@ -87,7 +87,7 @@ static t_i32 lock_feed_cstr(t_sha256_ctx_t *sha, const char *lit, t_u32 len)
 {
     /* SAFETY: ASCII constant string byte view for SHA-256 streaming. */
     const t_u8 *bytes = (const t_u8 *)lit;
-    if (t_sha256_update(sha, bytes, len) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_update(sha, bytes, len) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     return (t_i32)T_LOCK_OK;
@@ -107,7 +107,7 @@ t_i32 t_lock_hash_begin(t_lock_hasher_t *h,
         return (t_i32)T_LOCK_ERR_HEX;
     }
     h->active = T_FALSE;
-    if (t_sha256_init(&h->sha) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_init(&h->sha) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     if (lock_feed_cstr(&h->sha, manifest_hash, manifest_len) != (t_i32)T_LOCK_OK) {
@@ -194,10 +194,10 @@ t_i32 t_lock_hash_final(t_lock_hasher_t *h, char out_hex[T_SHA256_HEX_SIZE])
         return (t_i32)T_LOCK_ERR_ARG;
     }
     h->active = T_FALSE;
-    if (t_sha256_final(&h->sha, digest) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_final(&h->sha, digest) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
-    if (t_sha256_to_hex(digest, out_hex, (t_u32)T_SHA256_HEX_SIZE) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_to_hex(digest, out_hex, T_SHA256_HEX_SIZE, NULL) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
     T_ASSERT(out_hex[T_LOCK_HEX_LEN] == '\0');
@@ -536,7 +536,7 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
                          t_lock_report_t *out_report)
 {
     t_json_parser_t parser;
-    t_i32 parsed;
+    t_u32 parsed = (t_u32)0U;
     lock_json_view_t jv;
     const char *m_ptr = NULL;
     const char *h_ptr = NULL;
@@ -553,15 +553,14 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
         return (t_i32)T_LOCK_ERR_ARG;
     }
     lock_init_report(out_report);
-    t_json_init(&parser);
-    parsed = t_json_parse(&parser, json_buf, json_len, tok_buf, tok_cap);
-    if (parsed < (t_i32)0) {
+    (void)t_json_init(&parser);
+    if (t_json_parse(&parser, json_buf, json_len, tok_buf, tok_cap, &parsed) != T_JSON_OK) {
         out_report->status = (t_i32)T_LOCK_ERR_JSON;
         return out_report->status;
     }
     jv.buf = json_buf;
     jv.toks = tok_buf;
-    jv.count = (t_u32)parsed;
+    jv.count = parsed;
     T_ASSERT(jv.count <= tok_cap);
 
     rc = lock_validate_root(&jv);

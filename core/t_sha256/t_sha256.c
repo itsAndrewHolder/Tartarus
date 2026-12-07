@@ -1,104 +1,56 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_sha256.h"
 
-static t_u32 sha256_ch(t_u32 x, t_u32 y, t_u32 z)
-{
-    t_u32 not_x = (t_u32)(~x);
-    return (t_u32)((x & y) ^ (not_x & z));
-}
+/* Rounds per block (FIPS 180-4 section 6.2.2). */
+#define SHA_ROUNDS 64U
+/* Rounds per half of the schedule window. */
+#define SHA_ROUND_GROUP 8U
+/* Bytes per 32-bit word. */
+#define SHA_WORD_BYTES 4U
+/* Low bits of the byte total that give the buffered byte count. */
+#define SHA_BLOCK_MASK 63U
+/* Offset of the 64-bit message length field inside the final block. */
+#define SHA_LEN_FIELD_AT 56U
+/* Window words that hold the high and low halves of the bit length. */
+#define SHA_LEN_WORD_HI 14U
+#define SHA_LEN_WORD_LO 15U
+/* Mask of a byte's position inside its 32-bit word. */
+#define SHA_BYTE_IN_WORD 3U
+/* Hex characters of a digest, before the terminating zero byte. */
+#define SHA_HEX_CHARS 64U
+/* Largest 32-bit word. */
+#define SHA_WORD_MAX ((t_u32)0xFFFFFFFFUL)
+/* Largest high word of the byte total: 2^61 - 1 bytes is hi 0x1FFFFFFF, lo all ones. */
+#define SHA_TOTAL_HI_MAX ((t_u32)0x1FFFFFFFUL)
+/* Bits of the low byte total that survive the multiply by 8. */
+#define SHA_LO_BITS_KEEP ((t_u32)0x1FFFFFFFUL)
+/* Phase record: initialised and accepting input. */
+#define SHA_PHASE_ACTIVE ((t_u32)0x5A3CC3A5UL)
+/* Phase record: finalised; only init is accepted. */
+#define SHA_PHASE_DONE ((t_u32)0xD00EF1A7UL)
 
-static t_u32 sha256_maj(t_u32 x, t_u32 y, t_u32 z)
-{
-    return (t_u32)((x & y) ^ (x & z) ^ (y & z));
-}
+/* Round constants K0..K63 (FIPS 180-4 section 4.2.2). */
+static const t_u32 sha_round_k[SHA_ROUNDS] = {
+    (t_u32)0x428A2F98UL, (t_u32)0x71374491UL, (t_u32)0xB5C0FBCFUL, (t_u32)0xE9B5DBA5UL,
+    (t_u32)0x3956C25BUL, (t_u32)0x59F111F1UL, (t_u32)0x923F82A4UL, (t_u32)0xAB1C5ED5UL,
+    (t_u32)0xD807AA98UL, (t_u32)0x12835B01UL, (t_u32)0x243185BEUL, (t_u32)0x550C7DC3UL,
+    (t_u32)0x72BE5D74UL, (t_u32)0x80DEB1FEUL, (t_u32)0x9BDC06A7UL, (t_u32)0xC19BF174UL,
+    (t_u32)0xE49B69C1UL, (t_u32)0xEFBE4786UL, (t_u32)0x0FC19DC6UL, (t_u32)0x240CA1CCUL,
+    (t_u32)0x2DE92C6FUL, (t_u32)0x4A7484AAUL, (t_u32)0x5CB0A9DCUL, (t_u32)0x76F988DAUL,
+    (t_u32)0x983E5152UL, (t_u32)0xA831C66DUL, (t_u32)0xB00327C8UL, (t_u32)0xBF597FC7UL,
+    (t_u32)0xC6E00BF3UL, (t_u32)0xD5A79147UL, (t_u32)0x06CA6351UL, (t_u32)0x14292967UL,
+    (t_u32)0x27B70A85UL, (t_u32)0x2E1B2138UL, (t_u32)0x4D2C6DFCUL, (t_u32)0x53380D13UL,
+    (t_u32)0x650A7354UL, (t_u32)0x766A0ABBUL, (t_u32)0x81C2C92EUL, (t_u32)0x92722C85UL,
+    (t_u32)0xA2BFE8A1UL, (t_u32)0xA81A664BUL, (t_u32)0xC24B8B70UL, (t_u32)0xC76C51A3UL,
+    (t_u32)0xD192E819UL, (t_u32)0xD6990624UL, (t_u32)0xF40E3585UL, (t_u32)0x106AA070UL,
+    (t_u32)0x19A4C116UL, (t_u32)0x1E376C08UL, (t_u32)0x2748774CUL, (t_u32)0x34B0BCB5UL,
+    (t_u32)0x391C0CB3UL, (t_u32)0x4ED8AA4AUL, (t_u32)0x5B9CCA4FUL, (t_u32)0x682E6FF3UL,
+    (t_u32)0x748F82EEUL, (t_u32)0x78A5636FUL, (t_u32)0x84C87814UL, (t_u32)0x8CC70208UL,
+    (t_u32)0x90BEFFFAUL, (t_u32)0xA4506CEBUL, (t_u32)0xBEF9A3F7UL, (t_u32)0xC67178F2UL
+};
 
-static t_u32 sha256_big_sigma0(t_u32 x)
-{
-    t_u32 r2 = t_rotr_u32(x, (t_u32)2U);
-    t_u32 r13 = t_rotr_u32(x, (t_u32)13U);
-    t_u32 r22 = t_rotr_u32(x, (t_u32)22U);
-    return (t_u32)(r2 ^ r13 ^ r22);
-}
-
-static t_u32 sha256_big_sigma1(t_u32 x)
-{
-    t_u32 r6 = t_rotr_u32(x, (t_u32)6U);
-    t_u32 r11 = t_rotr_u32(x, (t_u32)11U);
-    t_u32 r25 = t_rotr_u32(x, (t_u32)25U);
-    return (t_u32)(r6 ^ r11 ^ r25);
-}
-
-static t_u32 sha256_small_sigma0(t_u32 x)
-{
-    t_u32 r7 = t_rotr_u32(x, (t_u32)7U);
-    t_u32 r18 = t_rotr_u32(x, (t_u32)18U);
-    t_u32 s3 = (t_u32)(x >> 3U);
-    return (t_u32)(r7 ^ r18 ^ s3);
-}
-
-static t_u32 sha256_small_sigma1(t_u32 x)
-{
-    t_u32 r17 = t_rotr_u32(x, (t_u32)17U);
-    t_u32 r19 = t_rotr_u32(x, (t_u32)19U);
-    t_u32 s10 = (t_u32)(x >> 10U);
-    return (t_u32)(r17 ^ r19 ^ s10);
-}
-
-static t_u32 sha256_load_be32(const t_u8 *src, t_u32 offset)
-{
-    t_u32 b0 = (t_u32)src[offset];
-    t_u32 b1 = (t_u32)src[offset + (t_u32)1U];
-    t_u32 b2 = (t_u32)src[offset + (t_u32)2U];
-    t_u32 b3 = (t_u32)src[offset + (t_u32)3U];
-    return (t_u32)((b0 << 24U) | (b1 << 16U) | (b2 << 8U) | b3);
-}
-
-static void sha256_store_be32(t_u8 *dst, t_u32 offset, t_u32 val)
-{
-    dst[offset] = (t_u8)((val >> 24U) & (t_u32)0xFFU);
-    dst[offset + (t_u32)1U] = (t_u8)((val >> 16U) & (t_u32)0xFFU);
-    dst[offset + (t_u32)2U] = (t_u8)((val >> 8U) & (t_u32)0xFFU);
-    dst[offset + (t_u32)3U] = (t_u8)(val & (t_u32)0xFFU);
-}
-
-static void sha256_expand_schedule(const t_u8 block[T_SHA256_BLOCK_SIZE], t_u32 w[64])
-{
-    t_u32 i;
-
-    for (i = (t_u32)0U; i < (t_u32)16U; ++i) {
-        w[i] = sha256_load_be32(block, (t_u32)(i * (t_u32)4U));
-    }
-    T_ASSERT(w[0] == sha256_load_be32(block, (t_u32)0U));
-    for (i = (t_u32)16U; i < (t_u32)64U; ++i) {
-        t_u32 s0 = sha256_small_sigma0(w[i - (t_u32)15U]);
-        t_u32 s1 = sha256_small_sigma1(w[i - (t_u32)2U]);
-        t_u32 t_a = t_wrap_add_u32(s1, w[i - (t_u32)7U]);
-        t_u32 t_b = t_wrap_add_u32(s0, w[i - (t_u32)16U]);
-        w[i] = t_wrap_add_u32(t_a, t_b);
-    }
-}
-
-static void sha256_compress(t_u32 state[8], const t_u8 block[T_SHA256_BLOCK_SIZE])
-{
-    static const t_u32 k_sha256[64] = {
-        (t_u32)0x428a2f98UL, (t_u32)0x71374491UL, (t_u32)0xb5c0fbcfUL, (t_u32)0xe9b5dba5UL,
-        (t_u32)0x3956c25bUL, (t_u32)0x59f111f1UL, (t_u32)0x923f82a4UL, (t_u32)0xab1c5ed5UL,
-        (t_u32)0xd807aa98UL, (t_u32)0x12835b01UL, (t_u32)0x243185beUL, (t_u32)0x550c7dc3UL,
-        (t_u32)0x72be5d74UL, (t_u32)0x80deb1feUL, (t_u32)0x9bdc06a7UL, (t_u32)0xc19bf174UL,
-        (t_u32)0xe49b69c1UL, (t_u32)0xefbe4786UL, (t_u32)0x0fc19dc6UL, (t_u32)0x240ca1ccUL,
-        (t_u32)0x2de92c6fUL, (t_u32)0x4a7484aaUL, (t_u32)0x5cb0a9dcUL, (t_u32)0x76f988daUL,
-        (t_u32)0x983e5152UL, (t_u32)0xa831c66dUL, (t_u32)0xb00327c8UL, (t_u32)0xbf597fc7UL,
-        (t_u32)0xc6e00bf3UL, (t_u32)0xd5a79147UL, (t_u32)0x06ca6351UL, (t_u32)0x14292967UL,
-        (t_u32)0x27b70a85UL, (t_u32)0x2e1b2138UL, (t_u32)0x4d2c6dfcUL, (t_u32)0x53380d13UL,
-        (t_u32)0x650a7354UL, (t_u32)0x766a0abbUL, (t_u32)0x81c2c92eUL, (t_u32)0x92722c85UL,
-        (t_u32)0xa2bfe8a1UL, (t_u32)0xa81a664bUL, (t_u32)0xc24b8b70UL, (t_u32)0xc76c51a3UL,
-        (t_u32)0xd192e819UL, (t_u32)0xd6990624UL, (t_u32)0xf40e3585UL, (t_u32)0x106aa070UL,
-        (t_u32)0x19a4c116UL, (t_u32)0x1e376c08UL, (t_u32)0x2748774cUL, (t_u32)0x34b0bcb5UL,
-        (t_u32)0x391c0cb3UL, (t_u32)0x4ed8aa4aUL, (t_u32)0x5b9cca4fUL, (t_u32)0x682e6ff3UL,
-        (t_u32)0x748f82eeUL, (t_u32)0x78a5636fUL, (t_u32)0x84c87814UL, (t_u32)0x8cc70208UL,
-        (t_u32)0x90befffaUL, (t_u32)0xa4506cebUL, (t_u32)0xbef9a3f7UL, (t_u32)0xc67178f2UL
-    };
-    t_u32 w[64];
+/* Working variables a..h of FIPS 180-4 6.2.2. */
+typedef struct sha_vars_s {
     t_u32 a;
     t_u32 b;
     t_u32 c;
@@ -107,284 +59,499 @@ static void sha256_compress(t_u32 state[8], const t_u8 block[T_SHA256_BLOCK_SIZE
     t_u32 f;
     t_u32 g;
     t_u32 h;
-    t_u32 i;
+} sha_vars_t;
 
-    sha256_expand_schedule(block, w);
-    T_ASSERT(w[0] == sha256_load_be32(block, (t_u32)0U));
-    a = state[0];
-    b = state[1];
-    c = state[2];
-    d = state[3];
-    e = state[4];
-    f = state[5];
-    g = state[6];
-    h = state[7];
-
-    for (i = (t_u32)0U; i < (t_u32)64U; ++i) {
-        t_u32 s1 = sha256_big_sigma1(e);
-        t_u32 ch = sha256_ch(e, f, g);
-        t_u32 t1_a = t_wrap_add_u32(h, s1);
-        t_u32 t1_b = t_wrap_add_u32(ch, k_sha256[i]);
-        t_u32 t1_c = t_wrap_add_u32(t1_a, t1_b);
-        t_u32 t1 = t_wrap_add_u32(t1_c, w[i]);
-        t_u32 s0 = sha256_big_sigma0(a);
-        t_u32 maj = sha256_maj(a, b, c);
-        t_u32 t2 = t_wrap_add_u32(s0, maj);
-
-        h = g;
-        g = f;
-        f = e;
-        e = t_wrap_add_u32(d, t1);
-        d = c;
-        c = b;
-        b = a;
-        a = t_wrap_add_u32(t1, t2);
-    }
-
-    state[0] = t_wrap_add_u32(state[0], a);
-    state[1] = t_wrap_add_u32(state[1], b);
-    state[2] = t_wrap_add_u32(state[2], c);
-    state[3] = t_wrap_add_u32(state[3], d);
-    state[4] = t_wrap_add_u32(state[4], e);
-    state[5] = t_wrap_add_u32(state[5], f);
-    state[6] = t_wrap_add_u32(state[6], g);
-    state[7] = t_wrap_add_u32(state[7], h);
-
-    /* Wipe schedule in 64-byte chunks so each t_secure_zero fits cbmc_unwind=66. */
-    t_secure_zero(&w[0], (size_t)T_SHA256_BLOCK_SIZE);
-    t_secure_zero(&w[16], (size_t)T_SHA256_BLOCK_SIZE);
-    t_secure_zero(&w[32], (size_t)T_SHA256_BLOCK_SIZE);
-    t_secure_zero(&w[48], (size_t)T_SHA256_BLOCK_SIZE);
-}
-
-static t_bool sha256_checked_add_bytes(t_u32 bytes_lo, t_u32 bytes_hi, t_u32 len,
-                                       t_u32 *out_lo, t_u32 *out_hi)
+/* (a + b) mod 2^32, written so that no unsigned operation wraps. */
+static t_u32 sha_add(t_u32 a, t_u32 b)
 {
-    t_u32 rem_lo = (t_u32)0xFFFFFFFFUL - bytes_lo;
-    t_u32 new_lo;
-    t_u32 carry;
-    t_u32 new_hi;
+    t_u32 sum = a;
 
-    T_ASSERT(out_lo != NULL);
-    T_ASSERT(out_hi != NULL);
-
-    if (bytes_hi >= (t_u32)0x20000000UL) {
-        return T_FALSE;
-    }
-    if (len > rem_lo) {
-        carry = (t_u32)1U;
-        new_lo = (len - rem_lo) - (t_u32)1U;
+    if (b > (SHA_WORD_MAX - a)) {
+        sum -= (SHA_WORD_MAX - b) + (t_u32)1U;
     } else {
-        carry = (t_u32)0U;
-        new_lo = bytes_lo + len;
+        sum += b;
     }
-    new_hi = bytes_hi + carry;
-    if (new_hi >= (t_u32)0x20000000UL) {
-        return T_FALSE;
-    }
-    *out_lo = new_lo;
-    *out_hi = new_hi;
-    return T_TRUE;
+    return sum;
 }
 
-t_i32 t_sha256_init(t_sha256_ctx_t *ctx)
+/* Rotate x right by n bits, 0 < n < 32, masking the bits that move to the top. */
+static t_u32 sha_rotr(t_u32 x, t_u32 n)
 {
-    t_sha256_status_t st = T_SHA256_OK;
+    t_u32 low = x & (((t_u32)1U << n) - (t_u32)1U);
+
+    return (low << ((t_u32)32U - n)) | (x >> n);
+}
+
+/* Upper-case sigma 0 (FIPS 180-4 4.1.2, equation 4.4). */
+static t_u32 sha_big0(t_u32 x)
+{
+    return sha_rotr(x, 2U) ^ sha_rotr(x, 13U) ^ sha_rotr(x, 22U);
+}
+
+/* Upper-case sigma 1 (equation 4.5). */
+static t_u32 sha_big1(t_u32 x)
+{
+    return sha_rotr(x, 6U) ^ sha_rotr(x, 11U) ^ sha_rotr(x, 25U);
+}
+
+/* Lower-case sigma 0 (equation 4.6). */
+static t_u32 sha_small0(t_u32 x)
+{
+    return sha_rotr(x, 7U) ^ sha_rotr(x, 18U) ^ (x >> 3U);
+}
+
+/* Lower-case sigma 1 (equation 4.7). */
+static t_u32 sha_small1(t_u32 x)
+{
+    return sha_rotr(x, 17U) ^ sha_rotr(x, 19U) ^ (x >> 10U);
+}
+
+/* Ch: bits of f where e is set, bits of g elsewhere (equation 4.2). */
+static t_u32 sha_choose(t_u32 e, t_u32 f, t_u32 g)
+{
+    return g ^ (e & (f ^ g));
+}
+
+/* Maj: per-bit majority of a, b and c (equation 4.3). */
+static t_u32 sha_major(t_u32 a, t_u32 b, t_u32 c)
+{
+    return (a & b) | (c & (a | b));
+}
+
+/* Big-endian 32-bit word from four bytes (FIPS 180-4 section 5.2.1). */
+static t_u32 sha_load_be(const t_u8 *p)
+{
+    t_u32 hi = ((t_u32)p[0] << 24U) | ((t_u32)p[1] << 16U);
+
+    return hi | ((t_u32)p[2] << 8U) | (t_u32)p[3];
+}
+
+/* Four bytes of x, most significant first. */
+static void sha_store_be(t_u8 *p, t_u32 x)
+{
+    p[0] = (t_u8)(x >> 24U);
+    p[1] = (t_u8)((x >> 16U) & 0xFFU);
+    p[2] = (t_u8)((x >> 8U) & 0xFFU);
+    p[3] = (t_u8)(x & 0xFFU);
+}
+
+/* OR n bytes into the packed big-endian words at byte position pos (pos + n <= 64). */
+static void sha_put_bytes(t_u32 *words, t_u32 pos, const t_u8 *src, t_u32 n)
+{
     t_u32 i;
+
+    for (i = 0U; i < n; ++i) {
+        t_u32 at = pos + i;
+        t_u32 shift = ((SHA_WORD_BYTES - 1U) - (at & SHA_BYTE_IN_WORD)) * 8U;
+        words[at >> 2U] |= (t_u32)src[i] << shift;
+    }
+}
+
+/* Plain clear of a 16-word window that is wiped securely later in the same call. */
+static void sha_clear_words(t_u32 *words)
+{
+    t_u32 i;
+
+    for (i = 0U; i < T_SHA256_SCHED_WORDS; ++i) {
+        words[i] = 0U;
+    }
+}
+
+/* Load one 64-byte block into the schedule window (FIPS 180-4 section 5.2.1). */
+static void sha_load_block(t_u32 *w, const t_u8 *blk)
+{
+    t_u32 i;
+    t_u32 off = 0U;
+
+    for (i = 0U; i < T_SHA256_SCHED_WORDS; ++i) {
+        w[i] = sha_load_be(&blk[off]);
+        off += SHA_WORD_BYTES;
+    }
+}
+
+/* Next schedule words into window slots 0..7 (FIPS 180-4 6.2.2 step 1). */
+static void sha_sched_lo(t_u32 *w)
+{
+    w[0U] = sha_add(sha_add(sha_small1(w[14U]), w[9U]), sha_add(sha_small0(w[1U]), w[0U]));
+    w[1U] = sha_add(sha_add(sha_small1(w[15U]), w[10U]), sha_add(sha_small0(w[2U]), w[1U]));
+    w[2U] = sha_add(sha_add(sha_small1(w[0U]), w[11U]), sha_add(sha_small0(w[3U]), w[2U]));
+    w[3U] = sha_add(sha_add(sha_small1(w[1U]), w[12U]), sha_add(sha_small0(w[4U]), w[3U]));
+    w[4U] = sha_add(sha_add(sha_small1(w[2U]), w[13U]), sha_add(sha_small0(w[5U]), w[4U]));
+    w[5U] = sha_add(sha_add(sha_small1(w[3U]), w[14U]), sha_add(sha_small0(w[6U]), w[5U]));
+    w[6U] = sha_add(sha_add(sha_small1(w[4U]), w[15U]), sha_add(sha_small0(w[7U]), w[6U]));
+    w[7U] = sha_add(sha_add(sha_small1(w[5U]), w[0U]), sha_add(sha_small0(w[8U]), w[7U]));
+}
+
+/* Next schedule words into window slots 8..15 (FIPS 180-4 6.2.2 step 1). */
+static void sha_sched_hi(t_u32 *w)
+{
+    w[8U] = sha_add(sha_add(sha_small1(w[6U]), w[1U]), sha_add(sha_small0(w[9U]), w[8U]));
+    w[9U] = sha_add(sha_add(sha_small1(w[7U]), w[2U]), sha_add(sha_small0(w[10U]), w[9U]));
+    w[10U] = sha_add(sha_add(sha_small1(w[8U]), w[3U]), sha_add(sha_small0(w[11U]), w[10U]));
+    w[11U] = sha_add(sha_add(sha_small1(w[9U]), w[4U]), sha_add(sha_small0(w[12U]), w[11U]));
+    w[12U] = sha_add(sha_add(sha_small1(w[10U]), w[5U]), sha_add(sha_small0(w[13U]), w[12U]));
+    w[13U] = sha_add(sha_add(sha_small1(w[11U]), w[6U]), sha_add(sha_small0(w[14U]), w[13U]));
+    w[14U] = sha_add(sha_add(sha_small1(w[12U]), w[7U]), sha_add(sha_small0(w[15U]), w[14U]));
+    w[15U] = sha_add(sha_add(sha_small1(w[13U]), w[8U]), sha_add(sha_small0(w[0U]), w[15U]));
+}
+
+/*
+ * The eight rounds below write each round's new e into the variable that held
+ * d and its new a into the one that held h, so after eight rounds every role is
+ * back in its own variable. Each half of the 16-word window has its own copy so
+ * every window index is a constant.
+ */
+/* Rounds t .. t+7 on window words 0..7 (FIPS 180-4 6.2.2 step 3). */
+static void sha_oct_lo(sha_vars_t *v, const t_u32 *w, t_u32 t)
+{
+    t_u32 t1;
+
+    T_ASSERT((t % SHA_ROUND_GROUP) == 0U);
+    t1 = sha_add(sha_add(v->h, sha_big1(v->e)), sha_add(sha_round_k[t], w[0U]));
+    t1 = sha_add(t1, sha_choose(v->e, v->f, v->g));
+    v->d = sha_add(v->d, t1);
+    v->h = sha_add(t1, sha_add(sha_big0(v->a), sha_major(v->a, v->b, v->c)));
+    t1 = sha_add(sha_add(v->g, sha_big1(v->d)), sha_add(sha_round_k[t + 1U], w[1U]));
+    t1 = sha_add(t1, sha_choose(v->d, v->e, v->f));
+    v->c = sha_add(v->c, t1);
+    v->g = sha_add(t1, sha_add(sha_big0(v->h), sha_major(v->h, v->a, v->b)));
+    t1 = sha_add(sha_add(v->f, sha_big1(v->c)), sha_add(sha_round_k[t + 2U], w[2U]));
+    t1 = sha_add(t1, sha_choose(v->c, v->d, v->e));
+    v->b = sha_add(v->b, t1);
+    v->f = sha_add(t1, sha_add(sha_big0(v->g), sha_major(v->g, v->h, v->a)));
+    t1 = sha_add(sha_add(v->e, sha_big1(v->b)), sha_add(sha_round_k[t + 3U], w[3U]));
+    t1 = sha_add(t1, sha_choose(v->b, v->c, v->d));
+    v->a = sha_add(v->a, t1);
+    v->e = sha_add(t1, sha_add(sha_big0(v->f), sha_major(v->f, v->g, v->h)));
+    t1 = sha_add(sha_add(v->d, sha_big1(v->a)), sha_add(sha_round_k[t + 4U], w[4U]));
+    t1 = sha_add(t1, sha_choose(v->a, v->b, v->c));
+    v->h = sha_add(v->h, t1);
+    v->d = sha_add(t1, sha_add(sha_big0(v->e), sha_major(v->e, v->f, v->g)));
+    t1 = sha_add(sha_add(v->c, sha_big1(v->h)), sha_add(sha_round_k[t + 5U], w[5U]));
+    t1 = sha_add(t1, sha_choose(v->h, v->a, v->b));
+    v->g = sha_add(v->g, t1);
+    v->c = sha_add(t1, sha_add(sha_big0(v->d), sha_major(v->d, v->e, v->f)));
+    t1 = sha_add(sha_add(v->b, sha_big1(v->g)), sha_add(sha_round_k[t + 6U], w[6U]));
+    t1 = sha_add(t1, sha_choose(v->g, v->h, v->a));
+    v->f = sha_add(v->f, t1);
+    v->b = sha_add(t1, sha_add(sha_big0(v->c), sha_major(v->c, v->d, v->e)));
+    t1 = sha_add(sha_add(v->a, sha_big1(v->f)), sha_add(sha_round_k[t + 7U], w[7U]));
+    t1 = sha_add(t1, sha_choose(v->f, v->g, v->h));
+    v->e = sha_add(v->e, t1);
+    v->a = sha_add(t1, sha_add(sha_big0(v->b), sha_major(v->b, v->c, v->d)));
+}
+
+/* Rounds t .. t+7 on window words 8..15 (FIPS 180-4 6.2.2 step 3). */
+static void sha_oct_hi(sha_vars_t *v, const t_u32 *w, t_u32 t)
+{
+    t_u32 t1;
+
+    T_ASSERT((t % SHA_ROUND_GROUP) == 0U);
+    t1 = sha_add(sha_add(v->h, sha_big1(v->e)), sha_add(sha_round_k[t], w[8U]));
+    t1 = sha_add(t1, sha_choose(v->e, v->f, v->g));
+    v->d = sha_add(v->d, t1);
+    v->h = sha_add(t1, sha_add(sha_big0(v->a), sha_major(v->a, v->b, v->c)));
+    t1 = sha_add(sha_add(v->g, sha_big1(v->d)), sha_add(sha_round_k[t + 1U], w[9U]));
+    t1 = sha_add(t1, sha_choose(v->d, v->e, v->f));
+    v->c = sha_add(v->c, t1);
+    v->g = sha_add(t1, sha_add(sha_big0(v->h), sha_major(v->h, v->a, v->b)));
+    t1 = sha_add(sha_add(v->f, sha_big1(v->c)), sha_add(sha_round_k[t + 2U], w[10U]));
+    t1 = sha_add(t1, sha_choose(v->c, v->d, v->e));
+    v->b = sha_add(v->b, t1);
+    v->f = sha_add(t1, sha_add(sha_big0(v->g), sha_major(v->g, v->h, v->a)));
+    t1 = sha_add(sha_add(v->e, sha_big1(v->b)), sha_add(sha_round_k[t + 3U], w[11U]));
+    t1 = sha_add(t1, sha_choose(v->b, v->c, v->d));
+    v->a = sha_add(v->a, t1);
+    v->e = sha_add(t1, sha_add(sha_big0(v->f), sha_major(v->f, v->g, v->h)));
+    t1 = sha_add(sha_add(v->d, sha_big1(v->a)), sha_add(sha_round_k[t + 4U], w[12U]));
+    t1 = sha_add(t1, sha_choose(v->a, v->b, v->c));
+    v->h = sha_add(v->h, t1);
+    v->d = sha_add(t1, sha_add(sha_big0(v->e), sha_major(v->e, v->f, v->g)));
+    t1 = sha_add(sha_add(v->c, sha_big1(v->h)), sha_add(sha_round_k[t + 5U], w[13U]));
+    t1 = sha_add(t1, sha_choose(v->h, v->a, v->b));
+    v->g = sha_add(v->g, t1);
+    v->c = sha_add(t1, sha_add(sha_big0(v->d), sha_major(v->d, v->e, v->f)));
+    t1 = sha_add(sha_add(v->b, sha_big1(v->g)), sha_add(sha_round_k[t + 6U], w[14U]));
+    t1 = sha_add(t1, sha_choose(v->g, v->h, v->a));
+    v->f = sha_add(v->f, t1);
+    v->b = sha_add(t1, sha_add(sha_big0(v->c), sha_major(v->c, v->d, v->e)));
+    t1 = sha_add(sha_add(v->a, sha_big1(v->f)), sha_add(sha_round_k[t + 7U], w[15U]));
+    t1 = sha_add(t1, sha_choose(v->f, v->g, v->h));
+    v->e = sha_add(v->e, t1);
+    v->a = sha_add(t1, sha_add(sha_big0(v->b), sha_major(v->b, v->c, v->d)));
+}
+
+/* The block already loaded in window w into chain (FIPS 180-4 6.2.2); w is consumed. */
+static void sha_rounds(t_u32 *chain, t_u32 *w)
+{
+    sha_vars_t v;
+    t_u32 t;
+
+    v.a = chain[0];
+    v.b = chain[1];
+    v.c = chain[2];
+    v.d = chain[3];
+    v.e = chain[4];
+    v.f = chain[5];
+    v.g = chain[6];
+    v.h = chain[7];
+    sha_oct_lo(&v, w, 0U);
+    sha_oct_hi(&v, w, SHA_ROUND_GROUP);
+    for (t = T_SHA256_SCHED_WORDS; t < SHA_ROUNDS; t += T_SHA256_SCHED_WORDS) {
+        sha_sched_lo(w);
+        sha_oct_lo(&v, w, t);
+        sha_sched_hi(w);
+        sha_oct_hi(&v, w, t + SHA_ROUND_GROUP);
+    }
+    T_ASSERT(t == SHA_ROUNDS);
+    chain[0] = sha_add(chain[0], v.a);
+    chain[1] = sha_add(chain[1], v.b);
+    chain[2] = sha_add(chain[2], v.c);
+    chain[3] = sha_add(chain[3], v.d);
+    chain[4] = sha_add(chain[4], v.e);
+    chain[5] = sha_add(chain[5], v.f);
+    chain[6] = sha_add(chain[6], v.g);
+    chain[7] = sha_add(chain[7], v.h);
+}
+
+/* Clear a schedule window with the Tartarus secure-zero primitive. */
+static void sha_wipe_words(t_u32 *w)
+{
+    t_secure_zero(w, (size_t)T_SHA256_SCHED_WORDS * sizeof(t_u32));
+}
+
+/* Context check shared by update and final (ctx is not NULL). */
+static t_sha256_status_t sha_check_ctx(const t_sha256_ctx_t *ctx)
+{
+    if (ctx->phase == SHA_PHASE_DONE) {
+        return T_SHA256_ERR_FINALIZED;
+    }
+    if ((ctx->phase != SHA_PHASE_ACTIVE) || (ctx->total_hi > SHA_TOTAL_HI_MAX)) {
+        return T_SHA256_ERR_ARG;
+    }
+    return T_SHA256_OK;
+}
+
+/* 1 when adding len to the low byte total carries into the high word. */
+static t_u32 sha_carry(const t_sha256_ctx_t *ctx, t_u32 len)
+{
+    return (len > (SHA_WORD_MAX - ctx->total_lo)) ? (t_u32)1U : (t_u32)0U;
+}
+
+/* Compress every whole block of input straight from the caller's buffer; bytes used. */
+static t_u32 sha_blocks(t_u32 *chain, const t_u8 *input, t_u32 len, t_u32 *w)
+{
+    t_u32 nblocks = len / T_SHA256_BLOCK_SIZE;
+    t_u32 off = 0U;
+    t_u32 b;
+
+    for (b = 0U; b < nblocks; ++b) {
+        sha_load_block(w, &input[off]);
+        sha_rounds(chain, w);
+        off += T_SHA256_BLOCK_SIZE;
+    }
+    T_ASSERT((len - off) < T_SHA256_BLOCK_SIZE);
+    return off;
+}
+
+/*
+ * Append len > 0 checked bytes. A completed partial block is compressed in
+ * place in ctx->pending, whole blocks straight from input through window w,
+ * then pending is wiped (if it was compressed) before the tail is buffered.
+ * Returns T_TRUE when w was used, so the caller wipes it. Precondition: the
+ * caller has already refused overflow, so the totals may be advanced first.
+ */
+static t_bool sha_absorb(t_sha256_ctx_t *ctx, const t_u8 *input, t_u32 len, t_u32 *w)
+{
+    t_u32 fill = ctx->total_lo & SHA_BLOCK_MASK;
+    t_u32 used = 0U;
+    t_bool head = T_FALSE;
+    t_u32 off;
+
+    ctx->total_hi += sha_carry(ctx, len);
+    ctx->total_lo = sha_add(ctx->total_lo, len);
+    if (fill != 0U) {
+        used = T_SHA256_BLOCK_SIZE - fill;
+        if (used > len) {
+            used = len;
+        }
+        sha_put_bytes(ctx->pending, fill, input, used);
+        if ((fill + used) == T_SHA256_BLOCK_SIZE) {
+            sha_rounds(ctx->chain, ctx->pending);
+            head = T_TRUE;
+        }
+    }
+    off = used + sha_blocks(ctx->chain, &input[used], len - used, w);
+    if (head == T_TRUE) {
+        sha_wipe_words(ctx->pending);
+    }
+    T_ASSERT(off <= len);
+    sha_put_bytes(ctx->pending, 0U, &input[off], len - off);
+    return (off > used) ? T_TRUE : T_FALSE;
+}
+
+/* Pad (FIPS 180-4 5.1.1) in place in ctx->pending, run the last block(s), write
+ * the digest, then wipe the whole context (pending is the window used). */
+static void sha_finish(t_sha256_ctx_t *ctx, t_u8 *digest_out)
+{
+    /* The single 1 bit that starts the padding (FIPS 180-4 section 5.1.1). */
+    static const t_u8 sha_pad_marker[1] = { 0x80U };
+    t_u32 fill = ctx->total_lo & SHA_BLOCK_MASK;
+    t_u32 off = 0U;
+    t_u32 i;
+
+    sha_put_bytes(ctx->pending, fill, sha_pad_marker, 1U);
+    if (fill >= SHA_LEN_FIELD_AT) {
+        sha_rounds(ctx->chain, ctx->pending);
+        sha_clear_words(ctx->pending);
+    }
+    ctx->pending[SHA_LEN_WORD_HI] = (ctx->total_hi << 3U) | (ctx->total_lo >> 29U);
+    ctx->pending[SHA_LEN_WORD_LO] = (ctx->total_lo & SHA_LO_BITS_KEEP) << 3U;
+    sha_rounds(ctx->chain, ctx->pending);
+    for (i = 0U; i < T_SHA256_CHAIN_WORDS; ++i) {
+        sha_store_be(&digest_out[off], ctx->chain[i]);
+        off += SHA_WORD_BYTES;
+    }
+    T_ASSERT(i == T_SHA256_CHAIN_WORDS);
+    /* Member by member, so no wipe loop exceeds the window's 64 bytes. */
+    t_secure_zero(ctx->chain, sizeof(ctx->chain));
+    sha_wipe_words(ctx->pending);
+    t_secure_zero(&ctx->total_lo, sizeof(ctx->total_lo));
+    t_secure_zero(&ctx->total_hi, sizeof(ctx->total_hi));
+    ctx->phase = SHA_PHASE_DONE;
+}
+
+t_sha256_status_t t_sha256_init(t_sha256_ctx_t *ctx)
+{
+    /* Initial hash value H(0) (FIPS 180-4 section 5.3.3). */
+    static const t_u32 sha_iv[T_SHA256_CHAIN_WORDS] = {
+        (t_u32)0x6A09E667UL, (t_u32)0xBB67AE85UL, (t_u32)0x3C6EF372UL, (t_u32)0xA54FF53AUL,
+        (t_u32)0x510E527FUL, (t_u32)0x9B05688CUL, (t_u32)0x1F83D9ABUL, (t_u32)0x5BE0CD19UL
+    };
+    t_u32 i;
+
     if (ctx == NULL) {
-        return (t_i32)T_SHA256_ERR_ARG;
+        return T_SHA256_ERR_ARG;
     }
-    ctx->state[0] = (t_u32)0x6a09e667UL;
-    ctx->state[1] = (t_u32)0xbb67ae85UL;
-    ctx->state[2] = (t_u32)0x3c6ef372UL;
-    ctx->state[3] = (t_u32)0xa54ff53aUL;
-    ctx->state[4] = (t_u32)0x510e527fUL;
-    ctx->state[5] = (t_u32)0x9b05688cUL;
-    ctx->state[6] = (t_u32)0x1f83d9abUL;
-    ctx->state[7] = (t_u32)0x5be0cd19UL;
-    ctx->bytes_lo = (t_u32)0U;
-    ctx->bytes_hi = (t_u32)0U;
-    ctx->buf_len = (t_u32)0U;
-    ctx->finalized = T_FALSE;
-    for (i = (t_u32)0U; i < (t_u32)T_SHA256_BLOCK_SIZE; ++i) {
-        ctx->buf[i] = (t_u8)0U;
+    for (i = 0U; i < T_SHA256_CHAIN_WORDS; ++i) {
+        ctx->chain[i] = sha_iv[i];
     }
-    T_ASSERT(ctx->buf_len == (t_u32)0U);
-    return (t_i32)st;
+    T_ASSERT(i == T_SHA256_CHAIN_WORDS);
+    sha_clear_words(ctx->pending);
+    ctx->total_lo = 0U;
+    ctx->total_hi = 0U;
+    ctx->phase = SHA_PHASE_ACTIVE;
+    return T_SHA256_OK;
 }
 
-t_i32 t_sha256_update(t_sha256_ctx_t *ctx, const t_u8 *data, t_u32 len)
+t_sha256_status_t t_sha256_update_sched(t_sha256_ctx_t *ctx, const t_u8 *data, t_u32 len,
+                                        t_u32 *sched_words)
 {
-    t_u32 new_lo;
-    t_u32 new_hi;
-    t_u32 off = (t_u32)0U;
+    t_sha256_status_t st;
 
-    if ((ctx == NULL) || (ctx->finalized != T_FALSE)) {
-        return (t_i32)T_SHA256_ERR_ARG;
+    if ((ctx == NULL) || (sched_words == NULL) || ((data == NULL) && (len != 0U))) {
+        return T_SHA256_ERR_ARG;
     }
-    if (len == (t_u32)0U) {
-        return (t_i32)T_SHA256_OK;
+    st = sha_check_ctx(ctx);
+    if ((st == T_SHA256_OK) && ((ctx->total_hi + sha_carry(ctx, len)) > SHA_TOTAL_HI_MAX)) {
+        st = T_SHA256_ERR_OVERFLOW;
     }
-    if (data == NULL) {
-        return (t_i32)T_SHA256_ERR_ARG;
-    }
-    if (ctx->buf_len >= (t_u32)T_SHA256_BLOCK_SIZE) {
-        return (t_i32)T_SHA256_ERR_ARG;
-    }
-    if (sha256_checked_add_bytes(ctx->bytes_lo, ctx->bytes_hi, len,
-                                 &new_lo, &new_hi) != T_TRUE) {
-        return (t_i32)T_SHA256_ERR_OVERFLOW;
-    }
-
-    ctx->bytes_lo = new_lo;
-    ctx->bytes_hi = new_hi;
-
-    if (ctx->buf_len > (t_u32)0U) {
-        t_u32 space = (t_u32)T_SHA256_BLOCK_SIZE - ctx->buf_len;
-        t_u32 take = (len < space) ? len : space;
-        t_u32 i;
-        for (i = (t_u32)0U; i < take; ++i) {
-            ctx->buf[ctx->buf_len + i] = data[i];
+    if ((st == T_SHA256_OK) && (len != 0U)) {
+        if (sha_absorb(ctx, data, len, sched_words) == T_TRUE) {
+            sha_wipe_words(sched_words);
         }
-        ctx->buf_len += take;
-        off += take;
-        if (ctx->buf_len == (t_u32)T_SHA256_BLOCK_SIZE) {
-            sha256_compress(ctx->state, ctx->buf);
-            ctx->buf_len = (t_u32)0U;
-        }
+        T_ASSERT(ctx->total_hi <= SHA_TOTAL_HI_MAX);
     }
-
-    while ((len - off) >= (t_u32)T_SHA256_BLOCK_SIZE) {
-        t_u32 i;
-        for (i = (t_u32)0U; i < (t_u32)T_SHA256_BLOCK_SIZE; ++i) {
-            ctx->buf[i] = data[off + i];
-        }
-        sha256_compress(ctx->state, ctx->buf);
-        off += (t_u32)T_SHA256_BLOCK_SIZE;
-    }
-
-    if (off < len) {
-        t_u32 rem = len - off;
-        t_u32 i;
-        T_ASSERT(rem < (t_u32)T_SHA256_BLOCK_SIZE);
-        for (i = (t_u32)0U; i < rem; ++i) {
-            ctx->buf[i] = data[off + i];
-        }
-        ctx->buf_len = rem;
-    }
-
-    return (t_i32)T_SHA256_OK;
+    return st;
 }
 
-t_i32 t_sha256_final(t_sha256_ctx_t *ctx, t_u8 out_digest[T_SHA256_DIGEST_SIZE])
+t_sha256_status_t t_sha256_update(t_sha256_ctx_t *ctx, const t_u8 *data, t_u32 len)
 {
-    t_u32 bit_lo;
-    t_u32 bit_hi;
-    t_u32 pos;
-    t_u32 i;
+    t_u32 sched[T_SHA256_SCHED_WORDS];
 
-    if ((ctx == NULL) || (out_digest == NULL) || (ctx->finalized != T_FALSE)) {
-        return (t_i32)T_SHA256_ERR_ARG;
-    }
-    if (ctx->buf_len >= (t_u32)T_SHA256_BLOCK_SIZE) {
-        return (t_i32)T_SHA256_ERR_ARG;
-    }
-
-    bit_lo = (t_u32)(ctx->bytes_lo << 3U);
-    bit_hi = (t_u32)((ctx->bytes_hi << 3U) | (ctx->bytes_lo >> 29U));
-
-    pos = ctx->buf_len;
-    ctx->buf[pos] = (t_u8)0x80U;
-    pos += (t_u32)1U;
-
-    if (pos > (t_u32)56U) {
-        for (i = pos; i < (t_u32)T_SHA256_BLOCK_SIZE; ++i) {
-            ctx->buf[i] = (t_u8)0U;
-        }
-        sha256_compress(ctx->state, ctx->buf);
-        pos = (t_u32)0U;
-    }
-
-    for (i = pos; i < (t_u32)56U; ++i) {
-        ctx->buf[i] = (t_u8)0U;
-    }
-
-    sha256_store_be32(ctx->buf, (t_u32)56U, bit_hi);
-    sha256_store_be32(ctx->buf, (t_u32)60U, bit_lo);
-    sha256_compress(ctx->state, ctx->buf);
-
-    for (i = (t_u32)0U; i < (t_u32)8U; ++i) {
-        sha256_store_be32(out_digest, (t_u32)(i * (t_u32)4U), ctx->state[i]);
-    }
-
-    t_secure_zero(ctx->buf, (size_t)T_SHA256_BLOCK_SIZE);
-    t_secure_zero(ctx->state, sizeof(ctx->state));
-    ctx->bytes_lo = (t_u32)0U;
-    ctx->bytes_hi = (t_u32)0U;
-    ctx->buf_len = (t_u32)0U;
-    ctx->finalized = T_TRUE;
-    T_ASSERT(ctx->finalized == T_TRUE);
-
-    return (t_i32)T_SHA256_OK;
+    return t_sha256_update_sched(ctx, data, len, sched);
 }
 
-t_i32 t_sha256_hash(const t_u8 *data, t_u32 len, t_u8 out_digest[T_SHA256_DIGEST_SIZE])
+t_sha256_status_t t_sha256_final(t_sha256_ctx_t *ctx, t_u8 *digest_out)
+{
+    t_sha256_status_t st;
+
+    if ((ctx == NULL) || (digest_out == NULL)) {
+        return T_SHA256_ERR_ARG;
+    }
+    st = sha_check_ctx(ctx);
+    if (st == T_SHA256_OK) {
+        sha_finish(ctx, digest_out);
+        T_ASSERT(ctx->phase == SHA_PHASE_DONE);
+    }
+    return st;
+}
+
+t_sha256_status_t t_sha256_hash_sched(const t_u8 *data, t_u32 len, t_u8 *digest_out,
+                                      t_u32 *sched_words)
 {
     t_sha256_ctx_t ctx;
-    t_i32 rc;
 
-    if ((out_digest == NULL) || ((len > (t_u32)0U) && (data == NULL))) {
-        return (t_i32)T_SHA256_ERR_ARG;
+    if ((digest_out == NULL) || (sched_words == NULL) || ((data == NULL) && (len != 0U))) {
+        return T_SHA256_ERR_ARG;
     }
-    rc = t_sha256_init(&ctx);
-    if (rc != (t_i32)T_SHA256_OK) {
-        return rc;
+    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    if (len != 0U) {
+        if (sha_absorb(&ctx, data, len, sched_words) == T_TRUE) {
+            sha_wipe_words(sched_words);
+        }
     }
-    rc = t_sha256_update(&ctx, data, len);
-    if (rc != (t_i32)T_SHA256_OK) {
-        t_secure_zero(ctx.buf, (size_t)T_SHA256_BLOCK_SIZE);
-        t_secure_zero(ctx.state, sizeof(ctx.state));
-        return rc;
-    }
-    rc = t_sha256_final(&ctx, out_digest);
-    T_ASSERT((rc != (t_i32)T_SHA256_OK) || (ctx.finalized == T_TRUE));
-    return rc;
+    sha_finish(&ctx, digest_out);
+    T_ASSERT(ctx.phase == SHA_PHASE_DONE);
+    return T_SHA256_OK;
 }
 
-t_i32 t_sha256_to_hex(const t_u8 digest[T_SHA256_DIGEST_SIZE], char *out_hex, t_u32 out_cap)
+t_sha256_status_t t_sha256_hash(const t_u8 *data, t_u32 len, t_u8 *digest_out)
 {
-    static const char hex_digits[17] = "0123456789abcdef";
+    t_u32 sched[T_SHA256_SCHED_WORDS];
+
+    return t_sha256_hash_sched(data, len, digest_out, sched);
+}
+
+t_sha256_status_t t_sha256_to_hex(const t_u8 *digest, char *hex_out, t_u32 hex_cap,
+                                  t_u32 *out_needed)
+{
+    /* Lowercase hexadecimal digits, indexed by nibble value. */
+    static const char sha_hex_digits[17] = "0123456789abcdef";
+    t_u32 at = 0U;
     t_u32 i;
 
-    if ((digest == NULL) || (out_hex == NULL) || (out_cap < (t_u32)T_SHA256_HEX_SIZE)) {
-        return (t_i32)T_SHA256_ERR_ARG;
+    if ((digest == NULL) || ((hex_out == NULL) && (hex_cap != 0U))) {
+        return T_SHA256_ERR_ARG;
     }
-    T_ASSERT(out_cap >= (t_u32)T_SHA256_HEX_SIZE);
-
-    for (i = (t_u32)0U; i < (t_u32)T_SHA256_DIGEST_SIZE; ++i) {
-        t_u32 byte_val = (t_u32)digest[i];
-        t_u32 hi_nib = (byte_val >> 4U) & (t_u32)0x0FU;
-        t_u32 lo_nib = byte_val & (t_u32)0x0FU;
-        t_u32 out_pos = i * (t_u32)2U;
-        out_hex[out_pos] = hex_digits[hi_nib];
-        out_hex[out_pos + (t_u32)1U] = hex_digits[lo_nib];
+    if (out_needed != NULL) {
+        *out_needed = T_SHA256_HEX_SIZE;
     }
-    out_hex[64] = '\0';
-    return (t_i32)T_SHA256_OK;
+    if ((hex_out == NULL) || (hex_cap < T_SHA256_HEX_SIZE)) {
+        return T_SHA256_ERR_CAPACITY;
+    }
+    for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
+        t_u32 byte = (t_u32)digest[i];
+        hex_out[at] = sha_hex_digits[byte >> 4U];
+        hex_out[at + 1U] = sha_hex_digits[byte & 15U];
+        at += 2U;
+    }
+    T_ASSERT(i == T_SHA256_DIGEST_SIZE);
+    hex_out[SHA_HEX_CHARS] = '\0';
+    return T_SHA256_OK;
 }
 
-t_bool t_sha256_equal(const t_u8 a[T_SHA256_DIGEST_SIZE], const t_u8 b[T_SHA256_DIGEST_SIZE])
+t_bool t_sha256_equal(const t_u8 *a, const t_u8 *b)
 {
-    t_u32 diff = (t_u32)0U;
+    t_u8 diff = 0U;
     t_u32 i;
 
     if ((a == NULL) || (b == NULL)) {
         return T_FALSE;
     }
-    T_ASSERT((a != NULL) && (b != NULL));
-
-    for (i = (t_u32)0U; i < (t_u32)T_SHA256_DIGEST_SIZE; ++i) {
-        diff |= (t_u32)(a[i] ^ b[i]);
+    for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
+        diff = (t_u8)(diff | (t_u8)(a[i] ^ b[i]));
     }
-    return (diff == (t_u32)0U) ? T_TRUE : T_FALSE;
+    T_ASSERT(i == T_SHA256_DIGEST_SIZE);
+    return (diff == 0U) ? T_TRUE : T_FALSE;
 }

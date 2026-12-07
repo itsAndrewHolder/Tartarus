@@ -74,8 +74,22 @@ func RunDoctor(ctx context.Context) diag.Report {
 
 	// 2. Verify Cppcheck MISRA addon loads cleanly
 	sampleC := filepath.Join(tmpDir, "ok.c")
+	_ = os.WriteFile(sampleC, []byte("int t_doc_ok(void) { return 0; }\n"), 0644)
+	anRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "gcc", "-fanalyzer", "-fsyntax-only", sampleC)
+	anGate := diag.GateResult{
+		Name:       "doc-gcc-analyzer",
+		Status:     diag.StatusPass,
+		DurationMs: anRes.Duration.Milliseconds(),
+		Summary:    "gcc -fanalyzer ok",
+	}
+	if anRes.ExitCode != 0 {
+		anGate.Status = diag.StatusFail
+		anGate.Summary = strings.TrimSpace(anRes.Stderr)
+		rep.Status = diag.StatusFail
+	}
+	rep.Gates = append(rep.Gates, anGate)
 	_ = os.WriteFile(sampleC, []byte("int ok_fn(int x) { return x + 1; }\n"), 0644)
-	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, "--std=c89", "--addon=misra", "--xml", "--xml-version=2", sampleC)
+	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, cppcheckStdFlag(nil), "--addon=misra", "--xml", "--xml-version=2", sampleC)
 	misraGate := diag.GateResult{Name: "doc-cppcheck-misra", DurationMs: misraRes.Duration.Milliseconds()}
 	if misraRes.ExitCode == 0 && strings.Contains(misraRes.Stderr, "<results") {
 		misraGate.Status = diag.StatusPass
@@ -176,7 +190,8 @@ int main(void) {
 		binFile := filepath.Join(tmpDir, sp.Gate+".bin")
 		_ = os.WriteFile(srcFile, []byte(sp.Code), 0644)
 
-		cargs := append(append([]string{"-std=c89"}, sp.Flags...), srcFile, "-o", binFile)
+		defaultStd, _ := contract.StdFlag(nil)
+		cargs := append(append([]string{defaultStd}, sp.Flags...), srcFile, "-o", binFile)
 		cRes := runCmd(ctx, CompileTimeout, nil, tmpDir, "clang-20", cargs...)
 		if cRes.ExitCode != 0 {
 			rep.Status = diag.StatusFail
@@ -366,7 +381,7 @@ int main(void) {
 `), 0644)
 	elfPath := filepath.Join(ldir, "trap_probe.elf")
 	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", "-std=c89", "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
 		"-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
 		crt0Obj, rtAsmObj, filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
 	if rComp.ExitCode != 0 {
@@ -410,7 +425,7 @@ int main(void) {
 `), 0644)
 
 	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", "-std=c89", "-O2", "-I"+includeDir(),
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-I"+includeDir(),
 		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
@@ -446,7 +461,7 @@ int main(void) {
 }
 `), 0644)
 	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc",
-		"--c89", "-D__CPROVER__", "-I"+includeDir(), cPath, runtimeSourcePath())
+		cbmcStdArgs(nil)[0], "-D__CPROVER__", "-I"+includeDir(), cPath, runtimeSourcePath())
 	combined := res.Stdout + "\n" + res.Stderr
 	if res.ExitCode != 0 && strings.Contains(combined, "VERIFICATION FAILED") {
 		return diag.GateResult{

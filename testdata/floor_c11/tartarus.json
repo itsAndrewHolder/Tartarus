@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d11",
+  "purpose": "C11 strict dialect fixture using _Static_assert (CP 4.2)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict dialect fixture using _Static_assert (CP 4.2)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d11.h",
+  "sources": ["d11.c"],
+  "tests": ["test_d11.c"],
+  "formal_harnesses": []
+}

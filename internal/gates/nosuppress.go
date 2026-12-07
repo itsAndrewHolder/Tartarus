@@ -90,7 +90,8 @@ func splitCLine(text string, inBlock bool) (string, string, bool) {
 func sliceSuppressionFiles(m *contract.Manifest) []string {
 	files := []string{}
 	seen := map[string]bool{}
-	all := append(append([]string{m.Header}, m.Sources...), m.Tests...)
+	all := append(append([]string{m.Header}, m.AllSources()...), m.Tests...)
+	all = append(all, m.GeneratedHeaders()...)
 	for _, f := range all {
 		if f == "" || seen[filepath.Clean(f)] {
 			continue

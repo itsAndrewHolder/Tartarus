@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "dgnuxx17",
+  "locked_at": "2026-12-06T16:22:43Z",
+  "manifest_hash": "539d0243c25548eefac107d91459cd9fc98813e4b2fa62ef16c0aa1b62f69181",
+  "header_file": "dgnuxx17.hpp",
+  "header_hash": "6105bf059468c2f19d762d293988b779331a44496df703daecf8d4fcacae074a",
+  "test_hashes": {
+    "test_dgnuxx17.cpp": "0fda90d4f4ef7c27a1cf52eae359f5c70aaf3cc230d3ec92ac0be40b67d2a184"
+  },
+  "compliance": "gnu++17_linux",
+  "lock_digest": "51466b3dbece7c0bba3fc33813c8f27d9e3ec3d50ca27807af62d8a44cca152d"
+}

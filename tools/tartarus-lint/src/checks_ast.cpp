@@ -469,15 +469,17 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     }
 
     std::string fname = FD->getNameAsString();
-    if (!Cfg_.quarantine && Cfg_.env == "freestanding" &&
+    if (!Cfg_.quarantine && (Cfg_.env == "freestanding" || Cfg_.env == "kernel") &&
         FD->isThisDeclarationADefinition() && FD->hasBody() &&
         locInSlice(FD->getLocation(), false)) {
         uint64_t stackBytes = sumLocalStackBytes(FD->getBody());
-        if (stackBytes > 2048) {
+        uint64_t limit = (Cfg_.env == "kernel") ? 4096U : 2048U;
+        if (stackBytes > limit) {
             addDiag("T-L1-STACK-FRAME", FD->getLocation(),
                     "Function '" + fname + "' allocates " + std::to_string(stackBytes) +
-                        " bytes of local stack variables (freestanding limit is 2048 bytes).",
-                    "Move large local arrays/structs to static storage or caller-owned buffers to prevent 16-bit DOS stack overflow.");
+                        " bytes of local stack variables (" + Cfg_.env + " limit is " +
+                        std::to_string(limit) + " bytes).",
+                    "Move large local arrays/structs to static storage or caller-owned buffers to respect the stack ceiling.");
         }
     }
 
@@ -561,6 +563,9 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     unsigned complexity = 1 + computeComplexity(FD->getBody());
 
     if (Cfg_.quarantine) {
+        if (tartarus::isGeneratedFile(file, Cfg_)) {
+            return true;
+        }
         if (lines > Cfg_.max_func_lines) {
             addDiag("T-L1-QUARANTINE-FUNC-LEN", FD->getLocation(),
                     "Quarantine shell function '" + fname + "' has " + std::to_string(lines) +

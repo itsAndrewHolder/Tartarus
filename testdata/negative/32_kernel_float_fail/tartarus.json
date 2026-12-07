@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "kflt",
+  "purpose": "Negative fixture: float multiply in a gnu11_kernel slice (CP 4.6)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "gnu11_kernel",
+  "compliance_reason": "Negative fixture: float multiply in gnu11_kernel (CP 4.6)",
+  "concurrency": "pure",
+  "env": "kernel",
+  "memory": "no_alloc",
+  "header": "kflt.h",
+  "sources": ["kflt.c"],
+  "tests": ["test_kflt.c"],
+  "formal_harnesses": []
+}

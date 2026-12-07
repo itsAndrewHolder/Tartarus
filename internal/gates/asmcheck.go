@@ -66,7 +66,7 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 	}
 	header := readHeaderDecls(sliceDir, m)
 	nAsm := 0
-	for _, s := range m.Sources {
+	for _, s := range m.AllSources() {
 		if !contract.IsAsmSource(s) {
 			continue
 		}
@@ -88,7 +88,7 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 func findInlineAsm(sliceDir string, m *contract.Manifest) []diag.Diagnostic {
 	seen := map[string]bool{}
 	var files []string
-	for _, f := range append(append([]string{m.Header}, m.Sources...), m.Tests...) {
+	for _, f := range append(append([]string{m.Header}, m.AllSources()...), m.Tests...) {
 		f = filepath.Clean(f)
 		if f == "." || seen[f] || contract.IsAsmSource(f) {
 			continue
@@ -279,10 +279,10 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 			}
 		}
 	}
-	scan(sliceDir, m.Sources)
+	scan(sliceDir, m.AllSources())
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest != nil {
-			scan(d.Dir, d.Manifest.Sources)
+			scan(d.Dir, d.Manifest.AllSources())
 		}
 	}
 	out := make([]string, 0, len(set))

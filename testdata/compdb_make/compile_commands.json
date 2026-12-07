@@ -1,0 +1,52 @@
+[
+  {
+    "directory": ".",
+    "file": "core/calc.c",
+    "arguments": [
+      "cc",
+      "-Iinclude",
+      "-DAPP_VER=1",
+      "-O3",
+      "-g",
+      "-Wall",
+      "-c",
+      "core/calc.c",
+      "-o",
+      "core/calc.o"
+    ]
+  },
+  {
+    "directory": ".",
+    "file": "lib/parser.c",
+    "arguments": [
+      "cc",
+      "-std=c99",
+      "-Iinclude",
+      "-DAPP_VER=1",
+      "-UDEBUG",
+      "-include",
+      "include/mylib.h",
+      "-flto",
+      "-lm",
+      "-c",
+      "lib/parser.c",
+      "-o",
+      "lib/parser.o"
+    ]
+  },
+  {
+    "directory": ".",
+    "file": "linux/sys.c",
+    "arguments": [
+      "cc",
+      "-std=gnu11",
+      "-Iinclude",
+      "-D_GNU_SOURCE",
+      "-O2",
+      "-c",
+      "linux/sys.c",
+      "-o",
+      "linux/sys.o"
+    ]
+  }
+]

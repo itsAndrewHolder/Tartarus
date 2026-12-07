@@ -67,6 +67,20 @@ func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
 	for _, p := range m.NegativeProbes {
 		locked[filepath.Clean(p.File)] = "negative probe"
 	}
+	for _, g := range m.Generated {
+		for _, in := range g.Inputs {
+			k := filepath.Clean(in)
+			if _, exists := locked[k]; !exists {
+				locked[k] = "generated input"
+			}
+		}
+		for _, out := range g.Outputs {
+			k := filepath.Clean(out)
+			if _, exists := locked[k]; !exists {
+				locked[k] = "generated output"
+			}
+		}
+	}
 	// The new manifest decides the expected stamp (version and compliance).
 	var nm *Manifest
 	for _, c := range changes {
@@ -138,7 +152,9 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 	}
 	if !reflect.DeepEqual(lf.OracleDiffLines, old.OracleDiffLines) || !reflect.DeepEqual(lf.FormalHashes, old.FormalHashes) ||
 		!reflect.DeepEqual(lf.NegativeProbeHashes, old.NegativeProbeHashes) || lf.AttestationHash != old.AttestationHash ||
-		!reflect.DeepEqual(lf.DepLocks, old.DepLocks) {
+		!reflect.DeepEqual(lf.DepLocks, old.DepLocks) ||
+		!reflect.DeepEqual(lf.GeneratedInputHashes, old.GeneratedInputHashes) ||
+		!generatedOutputsMatchIgnoringHeader(lf.GeneratedOutputHashes, old.GeneratedOutputHashes, relKey(nm.Header)) {
 		return nil, fmt.Errorf("re-pin would change a pinned input beyond the migration, refusing")
 	}
 	st, err := LoadState(dir)
@@ -275,4 +291,24 @@ func (tx *writeTx) rollback() {
 	for p, b := range tx.orig {
 		_ = os.WriteFile(filepath.Join(tx.dir, p), b, tx.mode[p])
 	}
+}
+
+func generatedOutputsMatchIgnoringHeader(a, b map[string]string, headerKey string) bool {
+	for k, va := range a {
+		if k == headerKey {
+			continue
+		}
+		if vb, ok := b[k]; !ok || va != vb {
+			return false
+		}
+	}
+	for k, vb := range b {
+		if k == headerKey {
+			continue
+		}
+		if va, ok := a[k]; !ok || va != vb {
+			return false
+		}
+	}
+	return true
 }

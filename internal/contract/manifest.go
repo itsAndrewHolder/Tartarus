@@ -1,12 +1,14 @@
 package contract
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -34,22 +36,28 @@ const (
 	ManifestSchemaV2 = 2
 )
 
-// The ten compliance names (M3 D5). Tier 0 is portable; omitting the field
-// means portable.
+// The sixteen compliance names (M3 D5, U4/U10). Tier 0 is portable; omitting
+// the field means portable.
 const (
-	CompliancePortable    = "portable"
-	ComplianceC89LP64     = "c89_lp64"
-	ComplianceC99Strict   = "c99_strict"
-	ComplianceC11Strict   = "c11_strict"
-	ComplianceC17Strict   = "c17_strict"
-	ComplianceC23Strict   = "c23_strict"
-	ComplianceGNU99Linux  = "gnu99_linux"
-	ComplianceGNU11Linux  = "gnu11_linux"
-	ComplianceGNU17Linux  = "gnu17_linux"
-	ComplianceGNU11Kernel = "gnu11_kernel"
+	CompliancePortable     = "portable"
+	ComplianceC89LP64      = "c89_lp64"
+	ComplianceC99Strict    = "c99_strict"
+	ComplianceC11Strict    = "c11_strict"
+	ComplianceC17Strict    = "c17_strict"
+	ComplianceC23Strict    = "c23_strict"
+	ComplianceGNU99Linux   = "gnu99_linux"
+	ComplianceGNU11Linux   = "gnu11_linux"
+	ComplianceGNU17Linux   = "gnu17_linux"
+	ComplianceGNU11Kernel  = "gnu11_kernel"
+	ComplianceCxx17Strict  = "cxx17_strict"
+	ComplianceCxx20Strict  = "cxx20_strict"
+	ComplianceCxx23Strict  = "cxx23_strict"
+	ComplianceGnuxx17Linux = "gnu++17_linux"
+	ComplianceGnuxx20Linux = "gnu++20_linux"
+	ComplianceGnuxx23Linux = "gnu++23_linux"
 )
 
-// ComplianceNames is the closed set of compliance tiers, in tier order.
+// ComplianceNames is the closed set of sixteen compliance tiers, in tier order.
 var ComplianceNames = []string{
 	CompliancePortable,
 	ComplianceC89LP64,
@@ -61,6 +69,77 @@ var ComplianceNames = []string{
 	ComplianceGNU11Linux,
 	ComplianceGNU17Linux,
 	ComplianceGNU11Kernel,
+	ComplianceCxx17Strict,
+	ComplianceCxx20Strict,
+	ComplianceCxx23Strict,
+	ComplianceGnuxx17Linux,
+	ComplianceGnuxx20Linux,
+	ComplianceGnuxx23Linux,
+}
+
+// IsCxxTier reports whether compliance is one of the six C++ / GNU C++ tiers.
+func IsCxxTier(compliance string) bool {
+	switch compliance {
+	case ComplianceCxx17Strict, ComplianceCxx20Strict, ComplianceCxx23Strict,
+		ComplianceGnuxx17Linux, ComplianceGnuxx20Linux, ComplianceGnuxx23Linux:
+		return true
+	default:
+		return false
+	}
+}
+
+// StdFlagForCompliance maps a compliance tier to its GCC/Clang -std= flag and
+// whether -pedantic-errors applies (true for strict ISO C/C++ tiers, false for
+// GNU tiers). Total over ComplianceNames; empty or unknown defaults to C89 strict.
+func StdFlagForCompliance(compliance string) (string, bool) {
+	switch compliance {
+	case "", CompliancePortable, ComplianceC89LP64:
+		return "-std=c89", true
+	case ComplianceC99Strict:
+		return "-std=c99", true
+	case ComplianceC11Strict:
+		return "-std=c11", true
+	case ComplianceC17Strict:
+		return "-std=c17", true
+	case ComplianceC23Strict:
+		return "-std=c23", true
+	case ComplianceGNU99Linux:
+		return "-std=gnu99", false
+	case ComplianceGNU11Linux, ComplianceGNU11Kernel:
+		return "-std=gnu11", false
+	case ComplianceGNU17Linux:
+		return "-std=gnu17", false
+	case ComplianceCxx17Strict:
+		return "-std=c++17", true
+	case ComplianceCxx20Strict:
+		return "-std=c++20", true
+	case ComplianceCxx23Strict:
+		return "-std=c++23", true
+	case ComplianceGnuxx17Linux:
+		return "-std=gnu++17", false
+	case ComplianceGnuxx20Linux:
+		return "-std=gnu++20", false
+	case ComplianceGnuxx23Linux:
+		return "-std=gnu++23", false
+	default:
+		return "-std=c89", true
+	}
+}
+
+// EffectiveSourceDialect returns the language dialect name corresponding to
+// m's compliance tier (never reusing quarantine-only EffectiveForeignDialect).
+func (m *Manifest) EffectiveSourceDialect() string {
+	flag, _ := StdFlag(m)
+	return strings.TrimPrefix(flag, "-std=")
+}
+
+// StdFlag returns the -std= flag and pedantic-errors bit for m's effective
+// compliance tier. A nil manifest defaults to Tier 0 (-std=c89, true).
+func StdFlag(m *Manifest) (string, bool) {
+	if m == nil {
+		return StdFlagForCompliance("")
+	}
+	return StdFlagForCompliance(m.EffectiveCompliance())
 }
 
 // ManifestKinds is the closed set of slice kinds; omitting kind means library.
@@ -96,6 +175,84 @@ type QuarantineCaps struct {
 	MaxComplexity int `json:"max_complexity,omitempty"`
 }
 
+// CleanRoomUpstream identifies the upstream project that a clean-room slice
+// specifies its behaviour from (Rev 8.2 Q3).
+type CleanRoomUpstream struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Commit  string `json:"commit"`
+	License string `json:"license"`
+}
+
+// CleanRoomConfig declares the locked clean-room provenance metadata in
+// tartarus.json schema_version 2 (Rev 8.2 Q3).
+type CleanRoomConfig struct {
+	Spec        string            `json:"spec"`
+	Upstream    CleanRoomUpstream `json:"upstream"`
+	EvidenceLog string            `json:"evidence_log"`
+}
+
+// GeneratedEntry declares files produced by a code generator (CP 4.7, Q7).
+// Generated outputs are verified at the slice's declared tier like any other
+// source; there is no per-file exemption.
+type GeneratedEntry struct {
+	Tool    string   `json:"tool"`
+	Version string   `json:"version"`
+	Inputs  []string `json:"inputs"`
+	Outputs []string `json:"outputs"`
+	Command string   `json:"command"`
+}
+
+var generatedForbiddenKeys = map[string]bool{
+	"quarantine": true,
+	"exempt":     true,
+	"tier":       true,
+	"compliance": true,
+	"triage":     true,
+	"waive":      true,
+	"suppress":   true,
+}
+
+// UnmarshalJSON rejects per-file quarantine/exemption fields and unknown keys
+// inside generated[] entries (CP 4.7, Q7: no per-file exemption).
+func (g *GeneratedEntry) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	for k := range raw {
+		if generatedForbiddenKeys[strings.ToLower(k)] {
+			return fmt.Errorf("per-file %q is forbidden in generated[] (Q7): generated outputs must pass the slice's declared tier, or the whole slice must declare triage='foreign_quarantine'", k)
+		}
+	}
+	type alias GeneratedEntry
+	var a alias
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil {
+		return err
+	}
+	*g = GeneratedEntry(a)
+	return nil
+}
+
+const (
+	ModeGreenfield = "greenfield"
+	ModeBrownfield = "brownfield"
+	ModeAdopted    = "adopted"
+)
+
+// AdoptedConfig configures whole-project adopted-mode verification (CP 4.9, Q8).
+// Adopted projects build and test as-is inside the sandbox from a compilation
+// database (and optional build_cmd), run with sanitizers and -fanalyzer, and
+// carry no compliance tier or MISRA claim.
+type AdoptedConfig struct {
+	BuildCmd string            `json:"build_cmd,omitempty"`
+	Compdb   string            `json:"compdb,omitempty"`
+	TestCmd  string            `json:"test_cmd"`
+	Env      map[string]string `json:"env,omitempty"`
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
@@ -109,30 +266,47 @@ type Manifest struct {
 	Memory          string `json:"memory"`
 	// CP 3.1 (schema_version 2) fields. All omitempty: a v1 manifest, or a v2
 	// manifest that leaves them out, marshals exactly as it did before.
-	Compliance         string          `json:"compliance,omitempty"`
-	ComplianceReason   string          `json:"compliance_reason,omitempty"`
-	Kind               string          `json:"kind,omitempty"`
-	Targets            []string        `json:"targets,omitempty"`
-	IncludeDirs        []string        `json:"include_dirs,omitempty"`
-	Defines            []string        `json:"defines,omitempty"`
-	ForeignDialect     string          `json:"foreign_dialect,omitempty"`
-	QuarantineCaps     *QuarantineCaps `json:"quarantine_caps,omitempty"`
-	LegacyOracle       *LegacyOracle   `json:"legacy_oracle,omitempty"`
-	Header             string          `json:"header"`
-	Sources            []string        `json:"sources"`
-	Tests              []string        `json:"tests"`
-	Deps               []string        `json:"deps,omitempty"`
-	FormalHarnesses    []string        `json:"formal_harnesses,omitempty"`
-	NegativeProbes     []NegativeProbe `json:"negative_probes,omitempty"`
-	CBMCUnwind         int             `json:"cbmc_unwind,omitempty"`
-	UnverifiedBoundary string          `json:"unverified_boundary"`
-	MaxRetries         int             `json:"max_retries"`
-	MaxAmendments      int             `json:"max_amendments"`
-	ResolvedDeps       []ResolvedDep   `json:"-"`
+	Compliance       string           `json:"compliance,omitempty"`
+	ComplianceReason string           `json:"compliance_reason,omitempty"`
+	Kind             string           `json:"kind,omitempty"`
+	Targets          []string         `json:"targets,omitempty"`
+	IncludeDirs      []string         `json:"include_dirs,omitempty"`
+	Defines          []string         `json:"defines,omitempty"`
+	ForeignDialect   string           `json:"foreign_dialect,omitempty"`
+	QuarantineCaps   *QuarantineCaps  `json:"quarantine_caps,omitempty"`
+	LegacyOracle     *LegacyOracle    `json:"legacy_oracle,omitempty"`
+	Header           string           `json:"header"`
+	Sources          []string         `json:"sources"`
+	Generated        []GeneratedEntry `json:"generated,omitempty"`
+	Tests            []string         `json:"tests"`
+	Deps             []string         `json:"deps,omitempty"`
+	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
+	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
+	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
+	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
+	// CP 4.11: executable-level differential oracle (schema v2 only).
+	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
+	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
+	UnverifiedBoundary string        `json:"unverified_boundary"`
+	MaxRetries         int           `json:"max_retries"`
+	MaxAmendments      int           `json:"max_amendments"`
+	ResolvedDeps       []ResolvedDep `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
 func LoadManifest(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, true)
+}
+
+// LoadManifestInSandbox is LoadManifest for tartarus-runner, where only the
+// slice (and its deps) is mounted: clean_room spec and evidence paths point at
+// repository-level docs outside the mount, so they are checked for shape only.
+// The host CLI resolves them against the repository (L0-cleanroom-spec).
+func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, false)
+}
+
+func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -151,7 +325,7 @@ func LoadManifest(sliceDir string) (*Manifest, error) {
 	if m.MaxAmendments == 0 {
 		m.MaxAmendments = DefaultMaxAmendments
 	}
-	if err := m.Validate(sliceDir); err != nil {
+	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -190,7 +364,7 @@ func isValidSourceExt(rel string, allowCpp bool) bool {
 	if strings.HasSuffix(rel, ".c") {
 		return true
 	}
-	if allowCpp && (strings.HasSuffix(rel, ".cpp") || strings.HasSuffix(rel, ".cc")) {
+	if allowCpp && (strings.HasSuffix(rel, ".cpp") || strings.HasSuffix(rel, ".cc") || strings.HasSuffix(rel, ".cxx")) {
 		return true
 	}
 	return false
@@ -232,6 +406,10 @@ func isAllowedOracleCFlag(flag string) bool {
 
 // Validate checks schema fields, enums, and referenced file paths.
 func (m *Manifest) Validate(sliceDir string) error {
+	return m.validate(sliceDir, true)
+}
+
+func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
 		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
 	}
@@ -249,6 +427,10 @@ func (m *Manifest) Validate(sliceDir string) error {
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
+			{"clean_room", m.CleanRoom != nil},
+			{"generated", len(m.Generated) > 0},
+			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
+			{"exec_oracle", m.ExecOracle != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -260,9 +442,15 @@ func (m *Manifest) Validate(sliceDir string) error {
 		return fmt.Errorf("manifest 'name' is required")
 	}
 	switch m.Mode {
-	case "greenfield", "brownfield":
+	case ModeGreenfield, ModeBrownfield, ModeAdopted:
 	default:
-		return fmt.Errorf("invalid mode %q (expected greenfield or brownfield)", m.Mode)
+		return fmt.Errorf("invalid mode %q (expected greenfield, brownfield, or adopted)", m.Mode)
+	}
+	if m.Mode == ModeAdopted {
+		return m.validateAdopted(sliceDir, resolveCleanRoom)
+	}
+	if m.Adopted != nil {
+		return fmt.Errorf("adopted config is only allowed when mode is 'adopted'")
 	}
 	switch m.Triage {
 	case "tartarus_core", "extract_core", "foreign_quarantine":
@@ -273,9 +461,9 @@ func (m *Manifest) Validate(sliceDir string) error {
 		return fmt.Errorf("manifest 'purpose' is required")
 	}
 	switch m.Env {
-	case "freestanding", "hosted":
+	case "freestanding", "hosted", "kernel":
 	default:
-		return fmt.Errorf("invalid env %q (expected freestanding or hosted)", m.Env)
+		return fmt.Errorf("invalid env %q (expected freestanding, hosted, or kernel)", m.Env)
 	}
 	switch m.Concurrency {
 	case "pure", "concurrent":
@@ -289,6 +477,9 @@ func (m *Manifest) Validate(sliceDir string) error {
 	}
 	// CP 3.1: declare a compliance tier (default portable), justify it when it is
 	// not portable, and validate the v2-only contract fields.
+	if m.Triage == "foreign_quarantine" && m.Compliance != "" {
+		return fmt.Errorf("compliance %q is forbidden when triage is 'foreign_quarantine': quarantining a slice forfeits its compliance tier", m.Compliance)
+	}
 	compliance := m.EffectiveCompliance()
 	if !ValidCompliance(compliance) {
 		return fmt.Errorf("invalid compliance %q (expected one of %s)", m.Compliance, strings.Join(ComplianceNames, ", "))
@@ -379,6 +570,55 @@ func (m *Manifest) Validate(sliceDir string) error {
 			}
 		}
 	}
+	if m.ExecOracle != nil {
+		if err := validateExecOracle(sliceDir, m.ExecOracle); err != nil {
+			return err
+		}
+	}
+	if m.CleanRoom != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+			return err
+		}
+	}
+	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
+		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
+	}
+	for _, tgt := range m.Targets {
+		if !targetNameRe.MatchString(tgt) {
+			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
+		}
+	}
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
+	}
+	for _, idir := range m.IncludeDirs {
+		if err := validateRelDir(sliceDir, idir); err != nil {
+			return fmt.Errorf("include_dir: %w", err)
+		}
+	}
+	for _, def := range m.Defines {
+		if err := validateDefine(def, false); err != nil {
+			return err
+		}
+	}
+	if m.Header != "" {
+		if err := validateRelPath(sliceDir, m.Header); err != nil {
+			return fmt.Errorf("header: %w", err)
+		}
+	}
+	for _, s := range m.Sources {
+		if err := validateRelPath(sliceDir, s); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	}
+	for _, t := range m.Tests {
+		if err := validateRelPath(sliceDir, t); err != nil {
+			return fmt.Errorf("test: %w", err)
+		}
+	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
@@ -388,13 +628,21 @@ func (m *Manifest) Validate(sliceDir string) error {
 	if err := validateRelPath(sliceDir, m.Header); err != nil {
 		return fmt.Errorf("header: %w", err)
 	}
-	if !strings.HasSuffix(m.Header, ".h") {
+	isCxx := IsCxxTier(m.EffectiveCompliance())
+	if isCxx {
+		if !strings.HasSuffix(m.Header, ".hpp") && !strings.HasSuffix(m.Header, ".hh") && !strings.HasSuffix(m.Header, ".h") {
+			return fmt.Errorf("header %q must have .hpp, .hh, or .h extension for C++ tier %s", m.Header, m.EffectiveCompliance())
+		}
+	} else if !strings.HasSuffix(m.Header, ".h") {
 		return fmt.Errorf("header %q must have .h extension", m.Header)
 	}
-	if len(m.Sources) == 0 {
+	allowCppSources := m.Triage == "foreign_quarantine" || isCxx
+	if err := m.validateGenerated(sliceDir, isCxx, allowCppSources); err != nil {
+		return err
+	}
+	if len(m.AllSources()) == 0 {
 		return fmt.Errorf("manifest requires at least one source file")
 	}
-	allowCppSources := m.Triage == "foreign_quarantine"
 	for _, s := range m.Sources {
 		if err := validateRelPath(sliceDir, s); err != nil {
 			return fmt.Errorf("source: %w", err)
@@ -410,7 +658,11 @@ func (m *Manifest) Validate(sliceDir string) error {
 			}
 			continue
 		}
-		if !isValidSourceExt(s, allowCppSources) {
+		if isCxx {
+			if !strings.HasSuffix(s, ".cpp") && !strings.HasSuffix(s, ".cc") && !strings.HasSuffix(s, ".cxx") {
+				return fmt.Errorf("source %q must have .cpp, .cc, or .cxx extension for C++ tier %s (no .c sources)", s, m.EffectiveCompliance())
+			}
+		} else if !isValidSourceExt(s, allowCppSources) {
 			if allowCppSources {
 				return fmt.Errorf("source %q must have .c, .cc, or .cpp extension", s)
 			}
@@ -424,7 +676,11 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if err := validateRelPath(sliceDir, t); err != nil {
 			return fmt.Errorf("test: %w", err)
 		}
-		if !strings.HasSuffix(t, ".c") {
+		if isCxx {
+			if !strings.HasSuffix(t, ".cpp") && !strings.HasSuffix(t, ".cc") && !strings.HasSuffix(t, ".cxx") {
+				return fmt.Errorf("test %q must have .cpp, .cc, or .cxx extension for C++ tier %s", t, m.EffectiveCompliance())
+			}
+		} else if !strings.HasSuffix(t, ".c") {
 			return fmt.Errorf("test %q must have .c extension", t)
 		}
 	}
@@ -432,7 +688,11 @@ func (m *Manifest) Validate(sliceDir string) error {
 		if err := validateRelPath(sliceDir, fh); err != nil {
 			return fmt.Errorf("formal_harness: %w", err)
 		}
-		if !strings.HasSuffix(fh, ".c") {
+		if isCxx {
+			if !strings.HasSuffix(fh, ".cpp") && !strings.HasSuffix(fh, ".cc") && !strings.HasSuffix(fh, ".cxx") {
+				return fmt.Errorf("formal_harness %q must have .cpp, .cc, or .cxx extension for C++ tier %s", fh, m.EffectiveCompliance())
+			}
+		} else if !strings.HasSuffix(fh, ".c") {
 			return fmt.Errorf("formal_harness %q must have .c extension", fh)
 		}
 	}
@@ -464,10 +724,15 @@ func (m *Manifest) Validate(sliceDir string) error {
 			seenDeps[cleanDep] = struct{}{}
 		}
 	}
+	if sliceDir != "" {
+		if err := CheckTierRatchet(sliceDir, m); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// ValidCompliance reports whether name is one of the ten compliance tiers.
+// ValidCompliance reports whether name is one of the sixteen compliance tiers.
 func ValidCompliance(name string) bool {
 	return containsString(ComplianceNames, name)
 }
@@ -486,12 +751,176 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
+// IsAdopted reports whether m declares adopted mode (CP 4.9, Q8).
+func (m *Manifest) IsAdopted() bool {
+	return m != nil && m.Mode == ModeAdopted
+}
+
 // EffectiveCompliance returns the declared tier, or portable when omitted.
+// Adopted-mode projects with no declared compliance carry no tier and return "".
 func (m *Manifest) EffectiveCompliance() string {
+	if m == nil {
+		return CompliancePortable
+	}
 	if m.Compliance == "" {
+		if m.Mode == ModeAdopted {
+			return ""
+		}
 		return CompliancePortable
 	}
 	return m.Compliance
+}
+
+// validateAdopted enforces the Layer 0 contract for mode="adopted" (CP 4.9, Q8):
+// adopted projects never receive a compliance tier or MISRA claim, require an
+// adopted config with test_cmd and either compdb or build_cmd, and may omit
+// single-slice header/sources/tests (their TUs come from compile_commands.json).
+func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error {
+	if m.Triage != "" && m.Triage != "adopted" {
+		return fmt.Errorf("invalid triage %q for mode 'adopted' (expected empty or 'adopted')", m.Triage)
+	}
+	if strings.TrimSpace(m.Purpose) == "" {
+		return fmt.Errorf("manifest 'purpose' is required")
+	}
+	if m.Env != "" {
+		switch m.Env {
+		case "freestanding", "hosted", "kernel":
+		default:
+			return fmt.Errorf("invalid env %q (expected freestanding, hosted, or kernel)", m.Env)
+		}
+	}
+	if m.Concurrency != "" {
+		switch m.Concurrency {
+		case "pure", "concurrent":
+		default:
+			return fmt.Errorf("invalid concurrency %q (expected pure or concurrent)", m.Concurrency)
+		}
+	}
+	if m.Memory != "" {
+		switch m.Memory {
+		case "no_alloc", "explicit_allocator":
+		default:
+			return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+		}
+	}
+	if m.Compliance != "" {
+		return fmt.Errorf("compliance %q is forbidden when mode is 'adopted': adopted projects carry no compliance tier or MISRA claim", m.Compliance)
+	}
+	if m.ComplianceReason != "" {
+		return fmt.Errorf("compliance_reason is forbidden when mode is 'adopted'")
+	}
+	if m.ForeignDialect != "" {
+		return fmt.Errorf("foreign_dialect is only allowed when triage is 'foreign_quarantine'")
+	}
+	if m.QuarantineCaps != nil {
+		return fmt.Errorf("quarantine_caps is only allowed when triage is 'foreign_quarantine'")
+	}
+	if m.LegacyOracle != nil {
+		return fmt.Errorf("legacy_oracle is only allowed when mode is 'brownfield'")
+	}
+	if m.ExecOracle != nil {
+		return fmt.Errorf("exec_oracle is not allowed when mode is 'adopted'")
+	}
+	if m.CleanRoom != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+			return err
+		}
+	}
+	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
+		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
+	}
+	for _, tgt := range m.Targets {
+		if !targetNameRe.MatchString(tgt) {
+			return fmt.Errorf("invalid target %q (expected to match ^[a-z0-9][a-z0-9_-]*$)", tgt)
+		}
+	}
+	if err := lanes.ValidateTargets(m.Targets); err != nil {
+		return err
+	}
+	for _, idir := range m.IncludeDirs {
+		if err := validateRelDir(sliceDir, idir); err != nil {
+			return fmt.Errorf("include_dir: %w", err)
+		}
+	}
+	for _, def := range m.Defines {
+		if err := validateDefine(def, false); err != nil {
+			return err
+		}
+	}
+	if m.Header != "" {
+		if err := validateRelPath(sliceDir, m.Header); err != nil {
+			return fmt.Errorf("header: %w", err)
+		}
+	}
+	for _, s := range m.Sources {
+		if err := validateRelPath(sliceDir, s); err != nil {
+			return fmt.Errorf("source: %w", err)
+		}
+	}
+	for _, t := range m.Tests {
+		if err := validateRelPath(sliceDir, t); err != nil {
+			return fmt.Errorf("test: %w", err)
+		}
+	}
+	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if m.Adopted == nil {
+		return fmt.Errorf("mode 'adopted' requires an 'adopted' config block with test_cmd and compdb or build_cmd")
+	}
+	if strings.TrimSpace(m.Adopted.TestCmd) == "" {
+		return fmt.Errorf("adopted.test_cmd is required")
+	}
+	if strings.TrimSpace(m.Adopted.Compdb) == "" && strings.TrimSpace(m.Adopted.BuildCmd) == "" {
+		return fmt.Errorf("adopted requires either adopted.compdb or adopted.build_cmd")
+	}
+	if strings.TrimSpace(m.Adopted.Compdb) != "" {
+		if err := validateRelPath(sliceDir, m.Adopted.Compdb); err != nil {
+			return fmt.Errorf("adopted.compdb: %w", err)
+		}
+	}
+	for k, v := range m.Adopted.Env {
+		if !isCIdentifier(k) {
+			return fmt.Errorf("adopted.env key %q must be a valid environment variable identifier", k)
+		}
+		if strings.ContainsRune(v, '\x00') {
+			return fmt.Errorf("adopted.env[%q] contains NUL byte", k)
+		}
+	}
+	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
+		return fmt.Errorf("manifest 'unverified_boundary' is required")
+	}
+	if m.MaxRetries < 1 || m.MaxAmendments < 0 {
+		return fmt.Errorf("invalid retry/amendment limits")
+	}
+	if len(m.Deps) > 0 {
+		seenDeps := make(map[string]struct{}, len(m.Deps))
+		for _, dep := range m.Deps {
+			if strings.TrimSpace(dep) == "" {
+				return fmt.Errorf("dep path cannot be empty")
+			}
+			if strings.ContainsRune(dep, '\x00') {
+				return fmt.Errorf("dep path %q contains NUL byte", dep)
+			}
+			if filepath.IsAbs(dep) {
+				return fmt.Errorf("dep path %q must be relative to slice directory", dep)
+			}
+			cleanDep := filepath.Clean(dep)
+			if cleanDep == "." {
+				return fmt.Errorf("dep path %q cannot reference the slice itself", dep)
+			}
+			if _, dup := seenDeps[cleanDep]; dup {
+				return fmt.Errorf("duplicate dep path %q", dep)
+			}
+			seenDeps[cleanDep] = struct{}{}
+		}
+	}
+	if sliceDir != "" {
+		if err := CheckTierRatchet(sliceDir, m); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // EffectiveKind returns the declared kind, or library when omitted.
@@ -591,7 +1020,7 @@ func AsmArch(rel string) string {
 
 // HasAsmSources reports whether any slice source is isolated assembly.
 func (m *Manifest) HasAsmSources() bool {
-	for _, s := range m.Sources {
+	for _, s := range m.AllSources() {
 		if IsAsmSource(s) {
 			return true
 		}
@@ -625,14 +1054,350 @@ func (m *Manifest) validateAsmSource(s string) error {
 	return nil
 }
 
-// HasCppSources reports whether any slice source uses C++ extensions (.cpp/.cc).
+// HasCppSources reports whether any slice source uses C++ extensions (.cpp/.cc/.cxx).
 func (m *Manifest) HasCppSources() bool {
-	for _, s := range m.Sources {
-		if strings.HasSuffix(s, ".cpp") || strings.HasSuffix(s, ".cc") {
+	for _, s := range m.AllSources() {
+		if strings.HasSuffix(s, ".cpp") || strings.HasSuffix(s, ".cc") || strings.HasSuffix(s, ".cxx") {
 			return true
 		}
 	}
 	return false
+}
+
+// IsTartarusOwnedGenerator reports whether tool names a Tartarus-owned
+// generator (e.g. "tartarus gen", "tartarus-gen", "/usr/local/bin/tartarus gen",
+// "tartarus_gen"). Q7 forbids quarantining Tartarus-owned generated code; it
+// must pass its slice's declared tier.
+func IsTartarusOwnedGenerator(tool string) bool {
+	fields := strings.Fields(strings.TrimSpace(tool))
+	if len(fields) == 0 {
+		return false
+	}
+	head := strings.ToLower(filepath.Base(strings.ReplaceAll(fields[0], "\\", "/")))
+	if head == "tartarus" || head == "tartarusgen" {
+		return true
+	}
+	for _, sep := range []string{"-", "_", "."} {
+		if strings.HasPrefix(head, "tartarus"+sep) {
+			return true
+		}
+	}
+	return false
+}
+
+// relKey normalizes a relative path using forward slashes across all OSes so
+// backslash-delimited paths from Windows cannot split lock or dedupe keys on Linux.
+func relKey(p string) string {
+	return path.Clean(strings.ReplaceAll(strings.TrimSpace(p), "\\", "/"))
+}
+
+// IsGeneratedHeaderExt reports whether a path uses a C or C++ header extension.
+func IsGeneratedHeaderExt(p string) bool {
+	return strings.HasSuffix(p, ".h") || strings.HasSuffix(p, ".hpp") ||
+		strings.HasSuffix(p, ".hh") || strings.HasSuffix(p, ".hxx")
+}
+
+func (m *Manifest) validateGenerated(sliceDir string, isCxx, allowCppSources bool) error {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	seenOut := make(map[string]bool)
+	nonGenTestOrFormal := make(map[string]string, len(m.Tests)+len(m.FormalHarnesses))
+	for _, tf := range m.Tests {
+		nonGenTestOrFormal[filepath.ToSlash(filepath.Clean(tf))] = "tests"
+	}
+	for _, fh := range m.FormalHarnesses {
+		nonGenTestOrFormal[filepath.ToSlash(filepath.Clean(fh))] = "formal_harnesses"
+	}
+	for i, g := range m.Generated {
+		if strings.TrimSpace(g.Tool) == "" {
+			return fmt.Errorf("generated[%d]: tool is required", i)
+		}
+		if strings.TrimSpace(g.Version) == "" {
+			return fmt.Errorf("generated[%d]: version is required", i)
+		}
+		if strings.TrimSpace(g.Command) == "" {
+			return fmt.Errorf("generated[%d]: command is required", i)
+		}
+		if len(g.Inputs) == 0 && !(IsTartarusOwnedGenerator(g.Tool) && IsTartarusOwnedGenerator(g.Command)) {
+			return fmt.Errorf("generated[%d]: at least one input file is required (only Tartarus-owned generators naming tartarus in both tool and command may omit file inputs)", i)
+		}
+		if len(g.Outputs) == 0 {
+			return fmt.Errorf("generated[%d]: at least one output file is required", i)
+		}
+		if m.Triage == "foreign_quarantine" && (IsTartarusOwnedGenerator(g.Tool) || IsTartarusOwnedGenerator(g.Command)) {
+			return fmt.Errorf("generated[%d]: Tartarus-owned generator %q may never be quarantined (Q7); generated outputs must pass the slice's declared tier", i, g.Tool)
+		}
+		seenIn := make(map[string]bool, len(g.Inputs))
+		for _, in := range g.Inputs {
+			if err := validateRelPath(sliceDir, in); err != nil {
+				return fmt.Errorf("generated[%d] input: %w", i, err)
+			}
+			key := relKey(in)
+			if seenIn[key] {
+				return fmt.Errorf("generated[%d]: duplicate input %q", i, in)
+			}
+			seenIn[key] = true
+		}
+		for _, out := range g.Outputs {
+			if err := validateRelPath(sliceDir, out); err != nil {
+				return fmt.Errorf("generated[%d] output: %w", i, err)
+			}
+			key := relKey(out)
+			if seenOut[key] {
+				return fmt.Errorf("generated[%d]: duplicate generated output %q", i, out)
+			}
+			if where, bad := nonGenTestOrFormal[key]; bad {
+				return fmt.Errorf("generated[%d]: output %q may not also be listed in %s", i, out, where)
+			}
+			seenOut[key] = true
+			if IsGeneratedHeaderExt(out) {
+				if !allowCppSources && !strings.HasSuffix(out, ".h") {
+					return fmt.Errorf("generated[%d] output %q: C++ header extension is not allowed for tier %s", i, out, m.EffectiveCompliance())
+				}
+				continue
+			}
+			if IsAsmSource(out) {
+				if m.Triage == "foreign_quarantine" {
+					return fmt.Errorf("generated[%d] output %q: isolated assembly is not allowed in a foreign_quarantine slice", i, out)
+				}
+				if err := m.validateAsmSource(out); err != nil {
+					return fmt.Errorf("generated[%d] output: %w", i, err)
+				}
+				continue
+			}
+			if isCxx {
+				if !strings.HasSuffix(out, ".cpp") && !strings.HasSuffix(out, ".cc") && !strings.HasSuffix(out, ".cxx") {
+					return fmt.Errorf("generated[%d] output %q must have .cpp, .cc, or .cxx extension for C++ tier %s (no .c sources)", i, out, m.EffectiveCompliance())
+				}
+			} else if !isValidSourceExt(out, allowCppSources) {
+				if allowCppSources {
+					return fmt.Errorf("generated[%d] output %q must have .c, .cc, .cpp, or header extension", i, out)
+				}
+				return fmt.Errorf("generated[%d] output %q must have .c or .h extension", i, out)
+			}
+		}
+	}
+	return nil
+}
+
+// UpsertGenerated adds or updates a generated[] entry in m. If an existing
+// entry has the exact same normalized output set and tool, it is replaced in
+// place; if outputs partially overlap or belong to a different tool, an error
+// is returned so an unrelated generator entry is never silently clobbered.
+func (m *Manifest) UpsertGenerated(entry GeneratedEntry) error {
+	if len(entry.Outputs) == 0 {
+		return fmt.Errorf("generated entry requires at least one output")
+	}
+	if entry.Inputs == nil {
+		entry.Inputs = []string{}
+	}
+	newSet := make(map[string]bool, len(entry.Outputs))
+	cleanedOutputs := make([]string, 0, len(entry.Outputs))
+	for _, out := range entry.Outputs {
+		raw := strings.TrimSpace(out)
+		key := relKey(raw)
+		if raw == "" || key == "." || key == ".." || strings.HasPrefix(key, "../") || strings.HasPrefix(key, "/") || filepath.IsAbs(raw) {
+			return fmt.Errorf("generated entry has invalid output path %q", out)
+		}
+		if newSet[key] {
+			return fmt.Errorf("generated entry contains duplicate output %q", out)
+		}
+		newSet[key] = true
+		cleanedOutputs = append(cleanedOutputs, key)
+	}
+	entry.Outputs = cleanedOutputs
+	newTool := strings.TrimSpace(entry.Tool)
+	for i, existing := range m.Generated {
+		exSet := generatedOutputKeySet(existing.Outputs)
+		if !generatedOutputSetsOverlap(newSet, exSet) {
+			continue
+		}
+		if sameGeneratedOutputSet(newSet, exSet) && strings.TrimSpace(existing.Tool) == newTool {
+			m.Generated[i] = entry
+			return nil
+		}
+		return fmt.Errorf("generated outputs %v conflict with existing generated[%d] (%s: %v)",
+			entry.Outputs, i, existing.Tool, existing.Outputs)
+	}
+	m.Generated = append(m.Generated, entry)
+	return nil
+}
+
+func generatedOutputKeySet(paths []string) map[string]bool {
+	set := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		set[relKey(p)] = true
+	}
+	return set
+}
+
+func generatedOutputSetsOverlap(a, b map[string]bool) bool {
+	for k := range a {
+		if b[k] {
+			return true
+		}
+	}
+	return false
+}
+
+func sameGeneratedOutputSet(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// WriteManifest atomically writes tartarus.json inside sliceDir.
+func WriteManifest(sliceDir string, m *Manifest) error {
+	if m == nil {
+		return fmt.Errorf("cannot write nil manifest")
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(sliceDir, ManifestFilename+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	dst := filepath.Join(sliceDir, ManifestFilename)
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(dst); err == nil {
+		mode = st.Mode().Perm()
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	if dirFD, err := os.Open(sliceDir); err == nil {
+		_ = dirFD.Sync()
+		_ = dirFD.Close()
+	}
+	return nil
+}
+
+// AllSources returns the deduplicated list of slice source files: hand-written
+// sources followed by any non-header generated[] outputs not already listed.
+func (m *Manifest) AllSources() []string {
+	out := make([]string, 0, len(m.Sources)+len(m.Generated))
+	seen := make(map[string]bool, len(m.Sources)+len(m.Generated))
+	for _, s := range m.Sources {
+		key := filepath.ToSlash(filepath.Clean(s))
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, s)
+		}
+	}
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if IsGeneratedHeaderExt(o) {
+				continue
+			}
+			key := filepath.ToSlash(filepath.Clean(o))
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+// GeneratedHeaders returns deduplicated generated[] header outputs excluding m.Header.
+func (m *Manifest) GeneratedHeaders() []string {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	headerKey := filepath.ToSlash(filepath.Clean(m.Header))
+	seen := map[string]bool{headerKey: true}
+	var out []string
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if !IsGeneratedHeaderExt(o) {
+				continue
+			}
+			key := filepath.ToSlash(filepath.Clean(o))
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, o)
+			}
+		}
+	}
+	return out
+}
+
+// GeneratedOutputPaths returns every cleaned relative path declared in generated[].outputs.
+func (m *Manifest) GeneratedOutputPaths() []string {
+	if len(m.Generated) == 0 {
+		return nil
+	}
+	var out []string
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			out = append(out, filepath.ToSlash(filepath.Clean(o)))
+		}
+	}
+	return out
+}
+
+// GeneratedForFile finds the GeneratedEntry that produces filePath when
+// filePath resolves to a slice-relative output path (relative, ./-prefixed,
+// container /workspace/src/<rel>, or sliceDir/<rel>). Paths outside the slice
+// or in unrelated directories never match by bare basename.
+func (m *Manifest) GeneratedForFile(sliceDir, filePath string) (GeneratedEntry, bool) {
+	if len(m.Generated) == 0 || strings.TrimSpace(filePath) == "" {
+		return GeneratedEntry{}, false
+	}
+	norm := filepath.ToSlash(filepath.Clean(filePath))
+	if sliceDir != "" {
+		sd := filepath.ToSlash(filepath.Clean(sliceDir))
+		if strings.HasPrefix(norm, sd+"/") {
+			norm = strings.TrimPrefix(norm, sd+"/")
+		}
+	}
+	norm = strings.TrimPrefix(norm, "/workspace/src/")
+	norm = strings.TrimPrefix(norm, "./")
+	if strings.HasPrefix(norm, "/") || strings.HasPrefix(norm, "../") {
+		return GeneratedEntry{}, false
+	}
+
+	for _, g := range m.Generated {
+		for _, o := range g.Outputs {
+			if filepath.ToSlash(filepath.Clean(o)) == norm {
+				return g, true
+			}
+		}
+	}
+	return GeneratedEntry{}, false
 }
 
 // EffectiveForeignDialect returns the compiler standard for foreign_quarantine slices.

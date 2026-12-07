@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d17",
+  "purpose": "C17 strict dialect fixture using _Static_assert (CP 4.2)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c17_strict",
+  "compliance_reason": "C17 strict dialect fixture using _Static_assert (CP 4.2)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d17.h",
+  "sources": ["d17.c"],
+  "tests": ["test_d17.c"],
+  "formal_harnesses": []
+}

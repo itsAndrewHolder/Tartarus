@@ -63,7 +63,17 @@
         "$ref": "#/$defs/diagnostic"
       }
     },
-    "compliance_report": {"$ref": "#/$defs/complianceReport"}
+    "compliance_report": {"$ref": "#/$defs/complianceReport"},
+    "claim": {"type": "string"},
+    "claim_reason": {
+      "type": "string",
+      "description": "CP 4.6d: human-readable reason when top-level claim is none."
+    },
+    "coverage": {"$ref": "#/$defs/floorCoverage"},
+    "gnu_inventory": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/gnuInventoryEntry"}
+    }
   },
   "$defs": {
     "status": {
@@ -373,6 +383,53 @@
             "required": ["gate"],
             "properties": {"gate": {"type": "string"}, "reason": {"type": "string"}}
           }
+        }
+      }
+    },
+    "floorCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim", "floor_size"],
+      "properties": {
+        "claim": {"type": "string", "enum": ["misra_c2025_c90", "misra_c2025_c99", "misra_c2025_c11", "none"]},
+        "floor_size": {"type": "integer", "minimum": 0},
+        "guidelines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "status"],
+            "properties": {
+              "id": {"type": "string"},
+              "status": {"type": "string", "enum": ["enforced", "partial", "unenforced", "n/a(edition)", "finding"]}
+            }
+          }
+        },
+        "dialect_waivers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["guideline", "dialect", "reason"],
+            "properties": {
+              "guideline": {"type": "string"},
+              "dialect": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "gnuInventoryEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "count"],
+      "properties": {
+        "kind": {"type": "string"},
+        "count": {"type": "integer", "minimum": 1},
+        "locations": {
+          "type": "array",
+          "items": {"type": "string"}
         }
       }
     }

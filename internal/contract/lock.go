@@ -41,6 +41,19 @@ type Lockfile struct {
 	// AttestationHash pins .tartarus-review.json (CP 2.17). Omitted for slices
 	// without an attestation, so pre-2.17 locks keep their JSON and digest.
 	AttestationHash string `json:"attestation_hash,omitempty"`
+	// CleanRoomSpecHash pins clean_room.spec (CP 4.0a, Rev 8.2 Q3). Sits beside
+	// the digest like attestation_hash and negative_probe_hashes so v1 locks
+	// and non-clean-room locks stay byte-identical.
+	CleanRoomSpecHash string `json:"clean_room_spec_hash,omitempty"`
+	// CP 4.7: SHA-256 digests of every generated[] input and output file. Sits
+	// beside the digest so slices without generated[] keep byte-identical locks
+	// and core/t_lock keeps its digest recipe.
+	GeneratedInputHashes  map[string]string `json:"generated_input_hashes,omitempty"`
+	GeneratedOutputHashes map[string]string `json:"generated_output_hashes,omitempty"`
+	// CP 4.11: SHA-256 of every exec_oracle corpus file, keyed by slice-relative
+	// path. Sits beside the digest like generated_*_hashes so slices without
+	// exec_oracle keep byte-identical locks and core/t_lock keeps its digest recipe.
+	ExecOracleCorpusHashes map[string]string `json:"exec_oracle_corpus_hashes,omitempty"`
 	// Compliance pins the declared compliance tier (CP 3.1). Empty for v1
 	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
 	// digest they already have; it sits beside the digest, never inside it.
@@ -265,30 +278,80 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		return nil, fmt.Errorf("hash %s: %w", ReviewFile, err)
 	}
 
+	// CP 4.0a (Rev 8.2 Q3): pin clean_room.spec beside the digest when declared.
+	cleanRoomSpecHash := ""
+	if m.CleanRoom != nil {
+		cleanRoomSpecHash, err = FileSHA256(sliceDir, m.CleanRoom.Spec)
+		if err != nil {
+			return nil, fmt.Errorf("hash clean_room spec %s: %w", m.CleanRoom.Spec, err)
+		}
+	}
+
+	// CP 4.7: pin every generated[] input and output file beside the digest.
+	var genInHashes, genOutHashes map[string]string
+	if len(m.Generated) > 0 {
+		genOutHashes = make(map[string]string)
+		for _, g := range m.Generated {
+			for _, in := range g.Inputs {
+				if genInHashes == nil {
+					genInHashes = make(map[string]string)
+				}
+				key := relKey(in)
+				ih, err := FileSHA256(sliceDir, in)
+				if err != nil {
+					return nil, fmt.Errorf("hash generated input %s: %w", in, err)
+				}
+				genInHashes[key] = ih
+			}
+			for _, out := range g.Outputs {
+				key := relKey(out)
+				oh, err := FileSHA256(sliceDir, out)
+				if err != nil {
+					return nil, fmt.Errorf("hash generated output %s: %w", out, err)
+				}
+				genOutHashes[key] = oh
+			}
+		}
+	}
+
+	// CP 4.11: pin every exec_oracle corpus file beside the digest (never inside it).
+	execCorpusHashes, err := execOracleCorpusHashes(sliceDir, m)
+	if err != nil {
+		return nil, err
+	}
+
 	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
 	compliance := ""
 	if m.SchemaVersion >= ManifestSchemaV2 {
-		compliance = m.EffectiveCompliance()
+		if m.Triage == "foreign_quarantine" {
+			compliance = "quarantine"
+		} else {
+			compliance = m.EffectiveCompliance()
+		}
 	}
 
 	return &Lockfile{
-		SchemaVersion:       1,
-		TartarusVersion:     m.TartarusVersion,
-		RulebookRev:         CurrentRulebookRev,
-		Slice:               m.Name,
-		LockedAt:            time.Now().UTC().Format(time.RFC3339),
-		ManifestHash:        mHash,
-		HeaderFile:          m.Header,
-		HeaderHash:          hHash,
-		TestHashes:          testHashes,
-		FormalHashes:        formalHashes,
-		NegativeProbeHashes: probeHashes,
-		OracleSourceHashes:  oracleSourceHashes,
-		OracleDiffLines:     normDiff,
-		DepLocks:            depLocks,
-		AttestationHash:     attestHash,
-		Compliance:          compliance,
-		LockDigest:          hex.EncodeToString(h.Sum(nil)),
+		SchemaVersion:          1,
+		TartarusVersion:        m.TartarusVersion,
+		RulebookRev:            CurrentRulebookRev,
+		Slice:                  m.Name,
+		LockedAt:               time.Now().UTC().Format(time.RFC3339),
+		ManifestHash:           mHash,
+		HeaderFile:             m.Header,
+		HeaderHash:             hHash,
+		TestHashes:             testHashes,
+		FormalHashes:           formalHashes,
+		NegativeProbeHashes:    probeHashes,
+		OracleSourceHashes:     oracleSourceHashes,
+		OracleDiffLines:        normDiff,
+		DepLocks:               depLocks,
+		AttestationHash:        attestHash,
+		CleanRoomSpecHash:      cleanRoomSpecHash,
+		GeneratedInputHashes:   genInHashes,
+		GeneratedOutputHashes:  genOutHashes,
+		ExecOracleCorpusHashes: execCorpusHashes,
+		Compliance:             compliance,
+		LockDigest:             hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
 
@@ -341,6 +404,27 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 	// CP 3.7: probes are checked before the manifest hash (which also covers
 	// the probe list) so the error names the probe.
 	if err := negativeProbeDrift(lf.NegativeProbeHashes, cur.NegativeProbeHashes); err != nil {
+		return err
+	}
+	// CP 4.0a: check clean_room.spec pin before manifest hash so drift names the spec.
+	if lf.CleanRoomSpecHash != cur.CleanRoomSpecHash {
+		if m.CleanRoom == nil {
+			return fmt.Errorf("locked clean_room spec removed after contract lock")
+		}
+		return fmt.Errorf("locked clean_room spec %s modified after contract lock", m.CleanRoom.Spec)
+	}
+	// CP 4.7: check generated[] inputs and outputs before manifest hash so drift names the file.
+	if err := generatedHashDrift("generated input", lf.GeneratedInputHashes, cur.GeneratedInputHashes); err != nil {
+		return err
+	}
+	if err := generatedHashDrift("generated output", lf.GeneratedOutputHashes, cur.GeneratedOutputHashes); err != nil {
+		return err
+	}
+	// CP 4.11: check exec_oracle removal and corpus files before manifest hash so drift names the cause.
+	if m.ExecOracle == nil && len(lf.ExecOracleCorpusHashes) > 0 {
+		return fmt.Errorf("locked exec_oracle removed after contract lock")
+	}
+	if err := generatedHashDrift("exec_oracle corpus file", lf.ExecOracleCorpusHashes, cur.ExecOracleCorpusHashes); err != nil {
 		return err
 	}
 	if lf.ManifestHash != cur.ManifestHash {
@@ -434,4 +518,35 @@ func SaveState(sliceDir string, st *State) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(filepath.Join(sliceDir, StateFilename), data, 0644)
+}
+
+func generatedHashDrift(kind string, locked, current map[string]string) error {
+	if len(locked) == 0 && len(current) == 0 {
+		return nil
+	}
+	var curKeys []string
+	for k := range current {
+		curKeys = append(curKeys, k)
+	}
+	sort.Strings(curKeys)
+	for _, k := range curKeys {
+		prev, ok := locked[k]
+		if !ok {
+			return fmt.Errorf("locked %s %s added after contract lock", kind, k)
+		}
+		if prev != current[k] {
+			return fmt.Errorf("locked %s %s modified after contract lock", kind, k)
+		}
+	}
+	var lockedKeys []string
+	for k := range locked {
+		lockedKeys = append(lockedKeys, k)
+	}
+	sort.Strings(lockedKeys)
+	for _, k := range lockedKeys {
+		if _, ok := current[k]; !ok {
+			return fmt.Errorf("locked %s %s removed after contract lock", kind, k)
+		}
+	}
+	return nil
 }

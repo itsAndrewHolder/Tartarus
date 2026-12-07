@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "g11df",
+  "purpose": "Negative fixture: GCC -fanalyzer double-free in a gnu11_linux slice (CP 4.5)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "gnu11_linux",
+  "compliance_reason": "Tier 3 gnu11_linux negative fixture for -fanalyzer double-free (CP 4.5)",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "explicit_allocator",
+  "header": "g11df.h",
+  "sources": ["g11df.c"],
+  "tests": ["test_g11df.c"],
+  "formal_harnesses": []
+}

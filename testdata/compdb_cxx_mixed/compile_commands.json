@@ -1,0 +1,32 @@
+[
+  {
+    "directory": ".",
+    "file": "mixed/c_part.c",
+    "command": "cc -std=c99 -O2 -c mixed/c_part.c -o mixed/c_part.o"
+  },
+  {
+    "directory": ".",
+    "file": "mixed/cpp_part.cpp",
+    "command": "c++ -std=c++20 -O2 -c mixed/cpp_part.cpp -o mixed/cpp_part.o"
+  },
+  {
+    "directory": ".",
+    "file": "mixed/extra.cc",
+    "command": "c++ -std=c++20 -O2 -c mixed/extra.cc -o mixed/extra.o"
+  },
+  {
+    "directory": ".",
+    "file": "legacy_cxx/old.cxx",
+    "command": "c++ -std=c++14 -O2 -c legacy_cxx/old.cxx -o legacy_cxx/old.o"
+  },
+  {
+    "directory": ".",
+    "file": "legacy_cxx/nostd.cpp",
+    "command": "c++ -O2 -c legacy_cxx/nostd.cpp -o legacy_cxx/nostd.o"
+  },
+  {
+    "directory": ".",
+    "file": "modern_cxx/v23.cpp",
+    "command": "c++ -std=c++23 -O2 -c modern_cxx/v23.cpp -o modern_cxx/v23.o"
+  }
+]

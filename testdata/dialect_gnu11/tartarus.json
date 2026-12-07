@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "g11",
+  "purpose": "GNU11 Linux Tier 3 fixture using __attribute__ and typeof (CP 4.5)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "gnu11_linux",
+  "compliance_reason": "Tier 3 gnu11_linux fixture exercising __attribute__ and typeof with -fanalyzer (CP 4.5)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "g11.h",
+  "sources": ["g11.c"],
+  "tests": ["test_g11.c"],
+  "formal_harnesses": []
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "mcxx",
+  "locked_at": "2026-12-07T01:33:18Z",
+  "manifest_hash": "6679d6e566489f6753b3bb9d060e1329612d202331d461271851e66fbc70aa0f",
+  "header_file": "mcxx.hpp",
+  "header_hash": "fd91e230946c334c041e85a9753a9fe5ca3e7819d146066446d83d47aed6515b",
+  "test_hashes": {
+    "test_mcxx.cpp": "693c9aede374eb258af97b57a5fbb609172bc9e7009cb7fe0c31ca2029ec48e5"
+  },
+  "compliance": "cxx17_strict",
+  "lock_digest": "52a800c38a70ac562e94b5e1a360c4128d7b0fd11ec6af365f09298205a387bd"
+}

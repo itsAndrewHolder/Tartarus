@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "cbmc_cxx_ok",
+  "purpose": "C++17 strict fixture exercising CBMC --cpp11 with class, template, and new/delete (CP 4.6c)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "cxx17_strict",
+  "compliance_reason": "C++17 strict fixture exercising CBMC --cpp11 best-effort verification (CP 4.6c)",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "explicit_allocator",
+  "header": "cbmc_cxx.hpp",
+  "sources": ["cbmc_cxx.cpp"],
+  "tests": ["test_cbmc_cxx.cpp"],
+  "formal_harnesses": ["formal_cbmc_cxx.cpp"],
+  "cbmc_unwind": 4
+}

@@ -51,6 +51,7 @@ type Row struct {
 type GCS struct {
 	Schema       int            `json:"schema"`
 	Standard     string         `json:"standard"`
+	Claim        string         `json:"claim,omitempty"`
 	Slice        string         `json:"slice"`
 	Report       string         `json:"report"`
 	Deviation    string         `json:"deviation,omitempty"`
@@ -66,6 +67,7 @@ type GCS struct {
 // message, if any.
 type Inputs struct {
 	Slice      string
+	Compliance string
 	ReportFrom string
 	Table      *misra.Table
 	Coverage   *misra.Coverage
@@ -89,6 +91,21 @@ type Inputs struct {
 
 // Build classifies every coverage row (one per C90 guideline).
 func Build(in Inputs) GCS {
+	if in.Compliance == contract.ComplianceC23Strict {
+		g := GCS{
+			Schema:   1,
+			Standard: "MISRA C:2025 (none: c23_strict is outside MISRA C:2025 scope)",
+			Claim:    "none",
+			Slice:    in.Slice,
+			Report:   in.ReportFrom,
+			Summary:  map[string]int{},
+			Rows:     []Row{},
+		}
+		for _, s := range Statuses {
+			g.Summary[s] = 0
+		}
+		return g
+	}
 	if in.Directives == nil {
 		// The embedded table always exists; a nil field means "the default".
 		if d, err := misra.LoadDirectives(); err == nil {

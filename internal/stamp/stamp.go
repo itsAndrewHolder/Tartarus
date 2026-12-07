@@ -116,6 +116,10 @@ func MinimumEvidence(profile string) string {
 		return "nullptr or constexpr in the code, confirmed by the scanner's C23 bit, with scanner class MODERN_C and no GNU, OS or C++ evidence (typeof, bool/true/false, #embed and [[attributes]] are not detected yet, so they fail closed)"
 	case "gnu99_linux", "gnu11_linux", "gnu17_linux", "gnu11_kernel":
 		return "GNU extensions (scanner class GNU_EXT), modern C constructs, or OS/platform headers, and no C++ evidence"
+	case "cxx17_strict", "cxx20_strict", "cxx23_strict":
+		return "C++ constructs (scanner class CPP) and no GNU extensions"
+	case "gnu++17_linux", "gnu++20_linux", "gnu++23_linux":
+		return "C++ constructs (scanner class CPP) or GNU/OS extensions"
 	}
 	return "no evidence rule exists for this profile yet (fails closed)"
 }
@@ -148,6 +152,13 @@ func Justify(profile string, ev Evidence) (ok bool, found string) {
 			return false, found + " with C++ constructs"
 		}
 		return ev.Flags&(FeatMaskModernC|FeatMaskGNU|FeatMaskForeignOS) != 0 || ev.ForeignIncludes > 0, found
+	case "cxx17_strict", "cxx20_strict", "cxx23_strict":
+		if ev.Flags&FeatMaskGNU != 0 {
+			return false, found + " with GNU extensions"
+		}
+		return cpp, found
+	case "gnu++17_linux", "gnu++20_linux", "gnu++23_linux":
+		return cpp || gnuOrOS, found
 	}
 	return false, found + ", no evidence rule for profile " + profile
 }

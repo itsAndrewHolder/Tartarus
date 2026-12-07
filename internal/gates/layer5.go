@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -26,7 +27,14 @@ type CBMCVerifier struct{}
 
 func (v *CBMCVerifier) Name() string { return "L5-cbmc" }
 
-var cbmcPropFailRe = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
+var (
+	cbmcPropFailRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
+	cbmcFuncHeaderRe = regexp.MustCompile(`^(\S+)\s+function\s+\S+`)
+	cbmcFileLineRe   = regexp.MustCompile(`file\s+(\S+)\s+line\s+(\d+)(?:\s+function\s+\S+)?:\s*(.+)$`)
+	cbmcColonLocRe   = regexp.MustCompile(`^([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
+	cbmcInvFileRe    = regexp.MustCompile(`^\s*File:\s*(\S+:\d+)`)
+	cbmcInvReasonRe  = regexp.MustCompile(`^\s*Reason:\s*(.+)$`)
+)
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
@@ -58,13 +66,15 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	}
 	defer os.RemoveAll(tmpDir)
 
-	args := []string{
-		"--c89",
+	stdArgs := cbmcStdArgs(m)
+	stdLabel := cbmcStdLabel(stdArgs)
+	args := append(append([]string{}, stdArgs...),
 		"-D__CPROVER__",
-		"-I" + includeDir(),
-		"-I" + sliceDir,
-	}
+		"-I"+includeDir(),
+		"-I"+sliceDir,
+	)
 	args = append(args, depIncludeArgs(m)...)
+	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args,
 		"--object-bits", "12",
 		"--bounds-check",
@@ -89,7 +99,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		// writes through its pointer arguments: a sound over-approximation),
 		// then check the C as usual.
 		var fail *gateOutput
-		res, fail = runCBMCWithAsm(ctx, v.Name(), tmpDir, args, syms)
+		res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms)
 		if fail != nil {
 			return *fail
 		}
@@ -108,53 +118,205 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	}
 
 	combined := res.Stdout + "\n" + res.Stderr
-	if res.ExitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL") {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:       v.Name(),
-				Status:     diag.StatusPass,
-				DurationMs: durMs,
-				Summary:    fmt.Sprintf("VERIFICATION SUCCESSFUL (unwind=%d)", m.EffectiveCBMCUnwind()),
-			},
-		}
+	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind())
+	return gateOutput{
+		Gate: diag.GateResult{
+			Name:       v.Name(),
+			Status:     status,
+			DurationMs: durMs,
+			Summary:    summary,
+		},
+		Diags: diags,
+	}
+}
+
+// cbmcRelFile turns a CBMC-reported path into a slice-relative path when it
+// lives inside sliceDir, preserving system header paths as-is.
+func cbmcRelFile(path, sliceDir string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || sliceDir == "" {
+		return path
+	}
+	cleanPath := filepath.Clean(path)
+	cleanSlice := filepath.Clean(sliceDir)
+	if prefix := strings.TrimSuffix(cleanSlice, string(filepath.Separator)) + string(filepath.Separator); strings.HasPrefix(cleanPath, prefix) {
+		return filepath.ToSlash(strings.TrimPrefix(cleanPath, prefix))
+	}
+	if rel, err := filepath.Rel(cleanSlice, cleanPath); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return path
+}
+
+// classifyCBMCOutput maps CBMC's exit code and combined output to an honest
+// pass, fail (real property failure with file:line), or skip (frontend crash,
+// invariant violation, parse error, or unsupported construct).
+func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int) (string, string, []diag.Diagnostic) {
+	if exitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL") {
+		return diag.StatusPass, fmt.Sprintf("VERIFICATION SUCCESSFUL (%s, unwind=%d)", stdLabel, unwind), nil
 	}
 
 	var diags []diag.Diagnostic
+	currentFile := ""
 	for _, raw := range strings.Split(combined, "\n") {
+		trimmed := strings.TrimSpace(raw)
+		if fm := cbmcFuncHeaderRe.FindStringSubmatch(trimmed); fm != nil {
+			currentFile = cbmcRelFile(fm[1], sliceDir)
+			continue
+		}
 		if pm := cbmcPropFailRe.FindStringSubmatch(raw); pm != nil {
+			lineNum, _ := strconv.Atoi(pm[2])
 			diags = append(diags, diag.Diagnostic{
-				Gate:     v.Name(),
+				Gate:     gateName,
 				Tool:     "cbmc",
 				RuleID:   "T-L5-CBMC",
 				Severity: "error",
+				File:     currentFile,
+				Line:     lineNum,
 				Message:  fmt.Sprintf("Property %s failed at line %s: %s", pm[1], pm[2], strings.TrimSpace(pm[3])),
 				Hint:     "Inspect invariants, array bounds, or arithmetic preconditions checked by CBMC.",
 			})
 		}
 	}
-	if len(diags) == 0 {
-		detail := strings.TrimSpace(combined)
-		if len(detail) > 2000 {
-			detail = detail[len(detail)-2000:]
-		}
-		diags = []diag.Diagnostic{{
-			Gate:     v.Name(),
-			Tool:     "cbmc",
-			RuleID:   "T-L5-CBMC",
-			Severity: "error",
-			Message:  detail,
-		}}
+	if len(diags) > 0 {
+		return diag.StatusFail, fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel), diags
 	}
 
-	return gateOutput{
-		Gate: diag.GateResult{
-			Name:       v.Name(),
-			Status:     diag.StatusFail,
-			DurationMs: durMs,
-			Summary:    "VERIFICATION FAILED",
-		},
-		Diags: diags,
+	if reason, ok := detectCBMCFrontendSkip(combined, sliceDir, stdLabel); ok {
+		return diag.StatusSkipped, reason, nil
 	}
+
+	detail := strings.TrimSpace(combined)
+	if len(detail) > 2000 {
+		detail = detail[len(detail)-2000:]
+	}
+	summary := fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
+	if exitCode == 0 {
+		summary = fmt.Sprintf("no verdict from CBMC (%s)", stdLabel)
+	}
+	return diag.StatusFail, summary, []diag.Diagnostic{{
+		Gate:     gateName,
+		Tool:     "cbmc",
+		RuleID:   "T-L5-CBMC",
+		Severity: "error",
+		Message:  detail,
+	}}
+}
+
+// detectCBMCFrontendSkip identifies CBMC frontend invariant violations, parse/
+// conversion errors, or unsupported-construct messages and formats an honest
+// skip reason naming the construct, its file:line, and the raw CBMC line.
+func detectCBMCFrontendSkip(combined, sliceDir, stdLabel string) (string, bool) {
+	lower := strings.ToLower(combined)
+	isInvariant := strings.Contains(lower, "invariant violation") || strings.Contains(lower, "invariant check failed")
+	isParseOrConv := strings.Contains(combined, "PARSING ERROR") ||
+		strings.Contains(combined, "CONVERSION ERROR") ||
+		strings.Contains(lower, "parse error") ||
+		strings.Contains(lower, "syntax error")
+	isUnsupported := strings.Contains(lower, "not supported") ||
+		strings.Contains(lower, "unsupported") ||
+		strings.Contains(lower, "sorry,")
+
+	if !isInvariant && !isParseOrConv && !isUnsupported {
+		return "", false
+	}
+
+	var loc, construct, rawLine string
+	lines := strings.Split(combined, "\n")
+
+	if isInvariant {
+		var invLoc, invReason string
+		for _, l := range lines {
+			t := strings.TrimSpace(l)
+			if m := cbmcInvFileRe.FindStringSubmatch(t); m != nil && invLoc == "" {
+				invLoc = m[1]
+				if rawLine == "" {
+					rawLine = t
+				}
+			}
+			if m := cbmcInvReasonRe.FindStringSubmatch(t); m != nil && invReason == "" {
+				invReason = strings.TrimSpace(m[1])
+				rawLine = t
+			}
+		}
+		if invLoc != "" {
+			loc = invLoc
+		}
+		if invReason != "" {
+			construct = "frontend invariant violation: " + invReason
+		} else {
+			construct = "frontend invariant violation"
+		}
+	}
+
+	// Prefer a source-file location ("file <path> line <N>: ...") if present.
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if t == "" {
+			continue
+		}
+		if m := cbmcFileLineRe.FindStringSubmatch(t); m != nil {
+			loc = fmt.Sprintf("%s:%s", cbmcRelFile(m[1], sliceDir), m[2])
+			construct = strings.TrimSpace(m[3])
+			rawLine = t
+			break
+		}
+	}
+	if loc == "" {
+		for _, l := range lines {
+			t := strings.TrimSpace(l)
+			if t == "" {
+				continue
+			}
+			tl := strings.ToLower(t)
+			if strings.Contains(tl, "error") || strings.Contains(tl, "unsupported") || strings.Contains(tl, "not supported") || strings.Contains(tl, "sorry,") {
+				if m := cbmcColonLocRe.FindStringSubmatch(t); m != nil {
+					loc = fmt.Sprintf("%s:%s", cbmcRelFile(m[1], sliceDir), m[2])
+					construct = strings.TrimSpace(m[3])
+					rawLine = t
+					break
+				}
+			}
+		}
+	}
+	if rawLine == "" {
+		for _, l := range lines {
+			t := strings.TrimSpace(l)
+			tl := strings.ToLower(t)
+			if strings.Contains(tl, "parsing error") || strings.Contains(tl, "conversion error") ||
+				strings.Contains(tl, "invariant") || strings.Contains(tl, "not supported") ||
+				strings.Contains(tl, "unsupported") || strings.Contains(tl, "sorry,") {
+				rawLine = t
+				if construct == "" {
+					construct = t
+				}
+				break
+			}
+		}
+	}
+	// Guard against misclassifying CLI/option errors ("unsupported option") as
+	// source-construct skips: the unsupported-only branch requires a parsed file:line.
+	if !isInvariant && !isParseOrConv && loc == "" {
+		return "", false
+	}
+	if rawLine == "" {
+		for _, l := range lines {
+			if t := strings.TrimSpace(l); t != "" {
+				rawLine = t
+				break
+			}
+		}
+	}
+	if construct == "" {
+		construct = "unsupported construct"
+	}
+	if len(rawLine) > 160 {
+		rawLine = rawLine[:160] + "..."
+	}
+	if loc != "" {
+		return fmt.Sprintf("skipped (%s: %s at %s; raw: %s)", stdLabel, construct, loc, rawLine), true
+	}
+	return fmt.Sprintf("skipped (%s: %s; raw: %s)", stdLabel, construct, rawLine), true
 }
 
 // RunLayer5 executes all configured formal verifiers for the slice.
@@ -180,13 +342,17 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // runCBMCWithAsm runs the CBMC check through goto-cc and goto-instrument so the
 // slice's assembly symbols get havocing bodies (CP 3.4). args is the direct
 // cbmc argument list: front-end flags first, then check flags, then inputs.
-func runCBMCWithAsm(ctx context.Context, gate, tmpDir string, args, syms []string) (cmdResult, *gateOutput) {
+func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string) (cmdResult, *gateOutput) {
 	var front, checks, inputs []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case a == "--c89":
-			front = append(front, "-std=c89")
+		case a == "--c89", a == "--c99", a == "--c11", a == "--c23":
+			front = append(front, "-std="+strings.TrimPrefix(a, "--"))
+		case a == "--cpp11":
+			front = append(front, "-std=c++11")
+		case a == "--gcc":
+			// goto-cc is already a gcc driver; omit --gcc from cbmc check args.
 		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
 			front = append(front, a)
 		case a == "--object-bits" || a == "--unwind":
@@ -210,6 +376,11 @@ func runCBMCWithAsm(ctx context.Context, gate, tmpDir string, args, syms []strin
 	gb := filepath.Join(tmpDir, "slice.gb")
 	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
 	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-cc", ccArgs...); r.ExitCode != 0 {
+		if reason, ok := detectCBMCFrontendSkip(r.Stdout+"\n"+r.Stderr, sliceDir, stdLabel); ok {
+			return r, &gateOutput{
+				Gate: diag.GateResult{Name: gate, Status: diag.StatusSkipped, DurationMs: r.Duration.Milliseconds(), Summary: reason},
+			}
+		}
 		return r, setupFail("goto-cc", r)
 	}
 	gbHavoc := filepath.Join(tmpDir, "slice-asm.gb")

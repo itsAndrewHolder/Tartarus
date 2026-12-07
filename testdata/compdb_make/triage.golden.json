@@ -1,0 +1,74 @@
+{
+  "report_schema": 2,
+  "status": "pass",
+  "phase": "triage",
+  "root": "/workspace/src",
+  "summary": {
+    "total_files": 4,
+    "tier_0_core": 2,
+    "tier_1a_modern_c": 1,
+    "tier_1b_gnu_ext": 1,
+    "tier_1c_mixed_io": 0,
+    "tier_2_quarantine": 0
+  },
+  "files": [
+    {
+      "path": "core/calc.c",
+      "tier": 0,
+      "tier_name": "Tier 0",
+      "triage": "tartarus_core",
+      "logical_lines": 5,
+      "comment_lines": 0,
+      "feature_flags": 0,
+      "has_foreign_dep": false,
+      "has_extern_c": false,
+      "suggested_unverified_boundary": "Caller-supplied validated input buffers",
+      "migration_order": 1
+    },
+    {
+      "path": "include/mylib.h",
+      "tier": 0,
+      "tier_name": "Tier 0",
+      "triage": "tartarus_core",
+      "logical_lines": 5,
+      "comment_lines": 0,
+      "feature_flags": 0,
+      "has_foreign_dep": false,
+      "has_extern_c": false,
+      "suggested_unverified_boundary": "Caller-supplied validated input buffers",
+      "migration_order": 2
+    },
+    {
+      "path": "lib/parser.c",
+      "tier": 1,
+      "tier_name": "Tier 1A",
+      "triage": "extract_core",
+      "logical_lines": 8,
+      "comment_lines": 1,
+      "feature_flags": 1,
+      "has_foreign_dep": true,
+      "has_extern_c": false,
+      "rewrite_checklist": [
+        "Convert // line comments to strict C89 /* ... */ comments."
+      ],
+      "suggested_unverified_boundary": "Legacy dialect assumptions audited via L0 characterization oracle before C89 migration",
+      "migration_order": 3
+    },
+    {
+      "path": "linux/sys.c",
+      "tier": 2,
+      "tier_name": "Tier 1B",
+      "triage": "extract_core",
+      "logical_lines": 6,
+      "comment_lines": 0,
+      "feature_flags": 1024,
+      "has_foreign_dep": true,
+      "has_extern_c": false,
+      "rewrite_checklist": [
+        "Replace GNU typeof/__typeof__ with explicit typedefs."
+      ],
+      "suggested_unverified_boundary": "Legacy dialect assumptions audited via L0 characterization oracle before C89 migration",
+      "migration_order": 4
+    }
+  ]
+}

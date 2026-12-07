@@ -88,7 +88,7 @@
       "scope": "image",
       "disposition": "replace",
       "target_version": "v0.6.0",
-      "reason": "a foreign front end inside a Tartarus tool; replaced by the clean-room Tartarus front end built from xr0's published design, no upstream code (Q26)",
+      "reason": "a foreign front end inside a Tartarus tool; replaced by the Tartarus-owned Tier 0 front end (Q26)",
       "llvm_based": true,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",
@@ -172,7 +172,7 @@
       "role": "Layer 5 bounded proofs of slice properties.",
       "scope": "image",
       "disposition": "keep_oracle",
-      "reason": "independent formal oracle; bounded proofs are checked by CBMC, not by Tartarus itself",
+      "reason": "independent formal oracle; bounded proofs are checked by CBMC, not by Tartarus itself. Probe (2026-12-05, CBMC 6.6.0): --cpp11 is the C++ ceiling, --gcc is used for GNU tiers, std::vector triggers a frontend crash (reported as an honest skip), and GNU range designators are mis-sized into a false FAILURE; constructs CBMC cannot model are deferred to xr0 in docs/v0.5.0/vision.md",
       "llvm_based": false,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",
@@ -312,6 +312,23 @@
       "image_bytes": 0,
       "introduced_in": "v0.4.0",
       "covers": []
+    },
+    {
+      "id": "bison-flex",
+      "component": "GNU Bison & Flex parser/lexer generators",
+      "pin": "bison=2:3.8.2+dfsg-1+b2, flex=2.6.4-8.2+b4 (debian:trixie-slim)",
+      "role": "Generate C parser/lexer sources for adopted/legacy grammars (CP 4.7, Q7); outputs are verified at the slice's declared tier or the whole slice is quarantined.",
+      "scope": "image",
+      "disposition": "replace",
+      "target_version": "v0.5.0",
+      "reason": "Measured image delta 3224948 bytes (3.08 MiB) vs prior tartarus:dev (total 3524127735 bytes, under 4.5 GB cap); replace with Tartarus-owned Tier 0 parser templates by v0.5.0 (Q7/Q12)",
+      "llvm_based": false,
+      "image_bytes": 3224948,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:bison",
+        "apt:flex"
+      ]
     }
   ]
 }

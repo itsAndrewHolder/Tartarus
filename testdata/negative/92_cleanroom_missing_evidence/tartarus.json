@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "missing_evidence",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture: README claims clean-room without manifest clean_room block or evidence log",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "missing_evidence.h",
+  "sources": ["missing_evidence.c"],
+  "tests": ["test_missing_evidence.c"],
+  "unverified_boundary": "none",
+  "max_retries": 3,
+  "max_amendments": 1
+}

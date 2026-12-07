@@ -40,8 +40,8 @@ func toolVersion(ctx context.Context, tool string) string {
 	}
 
 	args := []string{"--version"}
-	if filepath.Base(tool) == "wcc" {
-		args = nil // wcc prints its banner and exits; no --version flag exists
+	if base := filepath.Base(tool); base == "wcc" || base == "wcc386" {
+		args = nil // wcc/wcc386 print their banner and exit; no --version flag exists
 	}
 	res := runCmd(ctx, probeTimeout, nil, "", tool, args...)
 	out := strings.TrimSpace(res.Stdout)
@@ -69,7 +69,24 @@ func sdkPresent() bool {
 // versions are probed once per tool per call and only for gates that ran.
 // Entries from different lane names are never merged (user_supplied stays
 // distinct from pinned_image).
+// cxxDriverForTool maps C compiler tool names to their C++ driver counterparts
+// so gate provenance on C++ tiers records the C++ driver and its version (CP 4.6b).
+func cxxDriverForTool(tool string) string {
+	switch tool {
+	case "gcc":
+		return "g++"
+	case "clang", "clang-20":
+		return "clang++-20"
+	default:
+		return tool
+	}
+}
+
 func stampProvenance(ctx context.Context, results []diag.GateResult, sdk bool) {
+	stampProvenanceFor(ctx, results, sdk, false)
+}
+
+func stampProvenanceFor(ctx context.Context, results []diag.GateResult, sdk, isCxx bool) {
 	cache := make(map[string]string, 4)
 	ver := func(tool string) string {
 		if tool == "" {
@@ -101,6 +118,9 @@ func stampProvenance(ctx context.Context, results []diag.GateResult, sdk bool) {
 			tool := lanes.ToolFor(g.Name)
 			if tool == "" {
 				tool = l.Toolchain
+			}
+			if isCxx {
+				tool = cxxDriverForTool(tool)
 			}
 			e := diag.ProvenanceEntry{
 				Lane:            name,

@@ -47,6 +47,26 @@ func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	return absBin, imageName, repoRoot
 }
 
+// cleanRoomCoreDir returns a fresh "core" directory inside a temporary git
+// repository that also holds the repo's docs/specs and docs/cleanroom, so the
+// copied clean-room slices (t_json, t_sha256) resolve their manifest's
+// ../../docs paths inside the repository boundary.
+func cleanRoomCoreDir(t *testing.T, root string) string {
+	t.Helper()
+	base := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", base).CombinedOutput(); err != nil {
+		t.Fatalf("git init %s: %v\n%s", base, err, out)
+	}
+	for _, d := range []string{"specs", "cleanroom"} {
+		copyDir(t, filepath.Join(root, "docs", d), filepath.Join(base, "docs", d))
+	}
+	core := filepath.Join(base, "core")
+	if err := os.MkdirAll(core, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return core
+}
+
 func copyDir(t *testing.T, src, dst string) {
 	t.Helper()
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
@@ -130,7 +150,7 @@ func TestDoctorE2E(t *testing.T) {
 func TestPositiveExamplesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
-	for _, name := range []string{"ringbuf", "concurrent_counter"} {
+	for _, name := range []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "examples", name), workDir)
@@ -162,6 +182,11 @@ t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
 t_bool ringbuf_is_full(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
+`
+			} else if name == "cxx_ringbuf" {
+				stub += `namespace cxx_ringbuf {
+t_u32 drain_sum_u32(RingBuf<t_u32, 8U> &rb) noexcept { (void)rb; return 0U; }
+}
 `
 			} else {
 				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
@@ -247,7 +272,7 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 	})
 
 	t.Run("core_t_json", func(t *testing.T) {
-		workDir := t.TempDir()
+		workDir := filepath.Join(cleanRoomCoreDir(t, root), "t_json")
 		copyDir(t, filepath.Join(root, "core", "t_json"), workDir)
 		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
 		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
@@ -257,17 +282,20 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 		if err != nil {
 			t.Fatal(err)
 		}
-		stub := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
+		stub := `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_json.h"
-void t_json_init(t_json_parser_t *p) { (void)p; }
-t_i32 t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens) {
-    (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens;
-    return T_JSON_ERR_INVAL;
+t_json_status_t t_json_init(t_json_parser_t *p) { (void)p; return T_JSON_ERR_ARG; }
+t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens,
+                             t_u32 max_tokens, t_u32 *out_count) {
+    (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens; (void)out_count;
+    return T_JSON_ERR_ARG;
 }
-t_bool t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) {
+t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap,
+                                  t_u32 *out_len) {
     (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len;
-    return T_FALSE;
+    return T_JSON_ERR_ARG;
 }
+t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; return 0U; }
 `
 		if err := os.WriteFile(srcPath, []byte(stub), 0644); err != nil {
 			t.Fatal(err)
@@ -295,6 +323,12 @@ var negativeFixtures = []struct {
 	ruleID string
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
+	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
+	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
+	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
+	{"52_cxx_source_as_c_tier", "L0-manifest", "T-L0-MANIFEST"},
+	{"53_cbmc_cxx_assert_fail", "L5-cbmc", "T-L5-CBMC"},
 	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
@@ -500,23 +534,25 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			workDir := t.TempDir()
 			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
 
-			m, err := contract.LoadManifest(workDir)
-			if err != nil {
-				t.Fatalf("load manifest: %v", err)
-			}
-			if m.LegacyOracle != nil {
-				ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-				if ccode != 0 {
-					t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
-				}
-			} else {
-				// Lock contract directly for single-defect verify tests
-				lf, err := contract.ComputeLock(workDir, m)
+			if tc.gate != "L0-manifest" {
+				m, err := contract.LoadManifest(workDir)
 				if err != nil {
-					t.Fatalf("compute lock: %v", err)
+					t.Fatalf("load manifest: %v", err)
 				}
-				if err := contract.WriteLock(workDir, lf); err != nil {
-					t.Fatalf("write lock: %v", err)
+				if m.LegacyOracle != nil {
+					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+					if ccode != 0 {
+						t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
+					}
+				} else {
+					// Lock contract directly for single-defect verify tests
+					lf, err := contract.ComputeLock(workDir, m)
+					if err != nil {
+						t.Fatalf("compute lock: %v", err)
+					}
+					if err := contract.WriteLock(workDir, lf); err != nil {
+						t.Fatalf("write lock: %v", err)
+					}
 				}
 			}
 
@@ -1095,7 +1131,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
 	t.Run("multidep_t_lock_verify", func(t *testing.T) {
-		base := t.TempDir()
+		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
 			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
 			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
@@ -1127,7 +1163,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 	})
 
 	t.Run("dep_unlocked_and_drift", func(t *testing.T) {
-		base := t.TempDir()
+		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
 			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
 			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
@@ -1280,11 +1316,12 @@ int main(void) {
     char hex[65];
     t_json_parser_t p;
     t_json_tok_t toks[8];
+    t_u32 count = 0U;
     const t_u8 js[] = "{\"a\":1}";
     if (t_sha256_hash((const t_u8 *)"abc", 3U, dig) != T_SHA256_OK) return 1;
-    if (t_sha256_to_hex(dig, hex, 65U) != T_SHA256_OK) return 2;
-    t_json_init(&p);
-    if (t_json_parse(&p, js, 7U, toks, 8U) <= 0) return 3;
+    if (t_sha256_to_hex(dig, hex, 65U, NULL) != T_SHA256_OK) return 2;
+    if (t_json_init(&p) != T_JSON_OK) return 5;
+    if (t_json_parse(&p, js, 7U, toks, 8U, &count) != T_JSON_OK || count != 3U) return 3;
     if (t_lock_is_hex64(hex, 64U) != T_TRUE) return 4;
     return 0;
 }

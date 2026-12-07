@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "cbmc_cxx_ok",
+  "locked_at": "2026-12-06T17:07:31Z",
+  "manifest_hash": "a8e8efcdb2789388983aa5a4d6c814525275c8a58ff5bec805e38a056cdcac37",
+  "header_file": "cbmc_cxx.hpp",
+  "header_hash": "52aea8683388b2246b1c1bf7e06eda00b9074545b43d74a564a2df9d55f27a3b",
+  "test_hashes": {
+    "test_cbmc_cxx.cpp": "f87286cadc72abaa749185a11527bf5fe17e615b4842e8bbb44729bf2e79ed6f"
+  },
+  "formal_hashes": {
+    "formal_cbmc_cxx.cpp": "8daf3a61fb42e4bc298519e9dc1541f488642c3dfd2721650478009e626d2932"
+  },
+  "compliance": "cxx17_strict",
+  "lock_digest": "e9d0dee99c5d627a285294eb002f9622b2deb3f3323dba7314c3d1deeff47492"
+}

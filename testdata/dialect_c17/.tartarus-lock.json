@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "d17",
+  "locked_at": "2026-12-06T14:36:03Z",
+  "manifest_hash": "4928699bd286531dfdb08c80a4758d6ad8fed2f0da08d559943c29d96dc2359b",
+  "header_file": "d17.h",
+  "header_hash": "ec25651358823aac246cf14c1346bedf4838f5da76659945b92ad45cf2783859",
+  "test_hashes": {
+    "test_d17.c": "9963455412f4b34f00217fbd16327bc2024e398836e9e03c2b0311b09453b58f"
+  },
+  "compliance": "c17_strict",
+  "lock_digest": "88997640264eb3160d88479d8fca691455f8d9ac9c22411de9500b86b16cf87d"
+}

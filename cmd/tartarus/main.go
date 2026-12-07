@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/audit"
+	"github.com/itsAndrewHolder/Tartarus/internal/cleanroom"
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -26,6 +27,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/upgrade"
@@ -39,10 +41,17 @@ func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
+const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
+
+const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
+	"       tartarus gen check <slice> [--json]"
+
 func printUsage(sub string) {
 	switch sub {
 	case "doctor":
 		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
+	case "image-size":
+		fmt.Println("usage: tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--json]")
 	case "fix":
 		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
 	case "mcp":
@@ -55,6 +64,10 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
 		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
+	case "adopt":
+		fmt.Println("usage: tartarus adopt <dir> [--fuzz <harness>] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]")
+		fmt.Println("       (note: --format sarif emits findings only; use --json for full units/fuzz/baseline output)")
 	case "ratchet":
 		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
 	case "setup-msvc":
@@ -62,17 +75,23 @@ func printUsage(sub string) {
 	case "cleanup":
 		fmt.Println("usage: tartarus cleanup [--json]")
 	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
-		fmt.Println("usage: tartarus guide [--json]")
+		fmt.Println(guideUsage)
 	case "audit":
-		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit --ub [--json]")
+		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit <dir> --clean-room [--upstream <path>] [--json] | tartarus audit --ub [--json]")
 	case "review":
 		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
 	case "upgrade":
 		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
+	case "migrate":
+		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
+	case "build":
+		fmt.Println("usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
+	case "gen":
+		fmt.Println(genUsage)
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -85,12 +104,16 @@ Commands:
   check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
+  adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
   ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
   export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
   explain     Show rationale, C89 example, and fix for any Tartarus rule ID
-  audit       Guideline Compliance Summary (audit <dir> --gcs) or UB ledger (audit --ub)
+  audit       Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)
   review      Record a review attestation for a non-mechanical directive
   upgrade     Migrate a slice to a newer release (dry run unless --apply)
+  migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
+  build       Compile a slice for a target lane (native|dos|sparc) with BUILD.json provenance
+  gen         Generate plain C89 files from registered templates and verify with gen check
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -349,6 +372,29 @@ func cmdDoctor(args []string) int {
 	}
 	// CP 2.6: host-side, never inside the image; always passes.
 	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
+	if wsRoot := cleanroom.DefaultWorkspaceRoot(); wsRoot != "" {
+		if violations := cleanroom.CheckVisibility(wsRoot, nil); len(violations) > 0 {
+			rep.Gates = append(rep.Gates, diag.GateResult{
+				Name:    "doc-cleanroom-visibility",
+				Status:  "fail",
+				Summary: strings.Join(violations, "; "),
+			})
+			rep.Status = "fail"
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				RuleID:   "T-L0-CLEANROOM-EVIDENCE",
+				Gate:     "doc-cleanroom-visibility",
+				Tool:     "tartarus",
+				Severity: "error",
+				Message:  strings.Join(violations, "; "),
+			})
+		} else {
+			rep.Gates = append(rep.Gates, diag.GateResult{
+				Name:    "doc-cleanroom-visibility",
+				Status:  "pass",
+				Summary: "0 upstream reference clones inside " + wsRoot,
+			})
+		}
+	}
 	return outputReport(rep, *asJSON)
 }
 
@@ -415,6 +461,29 @@ func runImplProfile(ctx context.Context, image string, asJSON bool, docsDir stri
 		return 1
 	}
 	return 0
+}
+
+// cmdImageSize implements `tartarus image-size` (alias for `doctor --image-report`, CP 0.5 / 4.7).
+func cmdImageSize(args []string) int {
+	fs := flag.NewFlagSet("image-size", flag.ContinueOnError)
+	addBudgetFlag(fs)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON report")
+	budgetFile := fs.String("budget-file", gates.DefaultBudgetFile, "Image budget JSON")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	return runImageReport(ctx, *image, *budgetFile, format)
 }
 
 // runImageReport implements `tartarus doctor --image-report` (CP 0.5).
@@ -916,6 +985,19 @@ func cmdCheck(args []string) int {
 			}},
 		}, *asJSON)
 	}
+	if m.IsAdopted() {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail,
+			Phase:  *phase,
+			Slice:  m.Name,
+			Gates:  []diag.GateResult{{Name: "L0-manifest", Status: diag.StatusFail, Summary: "mode 'adopted' uses tartarus adopt, not tartarus check"}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename,
+				Message: "manifest declares mode='adopted'; adopted projects carry no Tier 0-5 compliance claim — run 'tartarus adopt <dir>' instead of 'tartarus check'",
+			}},
+		}, *asJSON)
+	}
 
 	if d := versionSkew(m); d != nil {
 		return outputCheckReport(dir, m, diag.Report{
@@ -1328,19 +1410,74 @@ func cmdAmend(args []string) int {
 }
 
 func cmdTriage(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"image":           true,
+		"max-diagnostics": true,
+		"format":          true,
+		"compdb":          true,
+	})
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
+	compdbPath := fs.String("compdb", "", "Path to compile_commands.json to import into proposed slices")
+	writeDrafts := fs.Bool("write", false, "Write draft tartarus.json files for proposed slices (requires --compdb)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintln(os.Stderr, ferr)
+		return 2
+	}
+	if *writeDrafts && *compdbPath == "" {
+		fmt.Fprintln(os.Stderr, "triage: --write requires --compdb <compile_commands.json>")
+		return 2
+	}
+	if *compdbPath != "" {
+		if len(pos) > 1 {
+			fmt.Fprintln(os.Stderr, "usage: tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
+			return 2
+		}
+		rootDir := ""
+		if len(pos) == 1 {
+			rootDir = pos[0]
+			if info, err := os.Stat(rootDir); err != nil || !info.IsDir() {
+				fmt.Fprintf(os.Stderr, "triage: root dir %q is not an existing directory\n", rootDir)
+				return 2
+			}
+		}
+		tr, code := gates.RunTriageCompdb(gates.CompdbOptions{
+			CompdbPath: *compdbPath,
+			RootDir:    rootDir,
+			Write:      *writeDrafts,
+		})
+		if len(tr.Diagnostics) > 0 && maxDiagnostics > 0 {
+			tmp := &diag.Report{
+				Status:      tr.Status,
+				Phase:       tr.Phase,
+				Diagnostics: tr.Diagnostics,
+			}
+			tmp.ApplyBudget(maxDiagnostics)
+			tr.Diagnostics = tmp.Diagnostics
+		}
+		if format == "sarif" {
+			printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase, Diagnostics: tr.Diagnostics})
+		} else if format == "json" {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(tr)
+		} else {
+			fmt.Print(tr.FormatHuman())
+		}
+		return code
+	}
 	if len(pos) < 1 {
 		fmt.Fprintln(os.Stderr, "usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
 		return 2
 	}
 	dir := pos[0]
@@ -1373,11 +1510,6 @@ func cmdTriage(args []string) int {
 	// The runner may predate schema 2 (an older image): stamp on the host.
 	tr.ReportSchema = diag.ReportSchemaVersion
 
-	format, ferr := resolveFormat(*asJSON)
-	if ferr != nil {
-		fmt.Fprintln(os.Stderr, ferr)
-		return 2
-	}
 	if format == "sarif" {
 		// Triage classifies files and has no findings: a valid, empty run.
 		printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase})
@@ -1394,6 +1526,729 @@ func cmdTriage(args []string) int {
 	return 1
 }
 
+// adoptedHardFloorGates maps adopt gates whose failure can never be ratcheted
+// away to their canonical rule ID. T-ADOPT-LSAN, T-L4-GCC-ANALYZER
+// (adopt-gcc-analyzer) and C++ slice findings are ratchetable debt (CP 4.10).
+var adoptedHardFloorGates = map[string]string{
+	"adopt-manifest":  "T-ADOPT-MANIFEST",
+	"adopt-setup":     "T-ADOPT-BUILD",
+	"adopt-build-cmd": "T-ADOPT-BUILD",
+	"adopt-compdb":    "T-L0-COMPDB",
+	"adopt-build":     "T-ADOPT-BUILD",
+	"adopt-oracle":    "T-ADOPT-ORACLE",
+	"adopt-fuzz":      "T-ADOPT-FUZZ",
+	"adopt-sandbox":   "T-L0-SANDBOX",
+}
+
+// adoptedHardFloorRules are the diagnostic rules that always block the ratchet,
+// independent of which gate reported them.
+var adoptedHardFloorRules = map[string]bool{
+	"T-ADOPT-MANIFEST":  true,
+	"T-ADOPT-BUILD":     true,
+	"T-ADOPT-ORACLE":    true,
+	"T-ADOPT-ASAN":      true,
+	"T-ADOPT-UBSAN":     true,
+	"T-ADOPT-PASSENGER": true,
+	"T-ADOPT-FUZZ":      true,
+	"T-L0-COMPDB":       true,
+}
+
+// adoptedHardFloorFailure reports whether an adopt run tripped the hard safety
+// floor, returning the offending gates/diagnostics for ratchet init reporting.
+func adoptedHardFloorFailure(ar gates.AdoptReport) (bool, []diag.Diagnostic) {
+	var off []diag.Diagnostic
+	hasOracleDiag := false
+	for _, d := range ar.Diagnostics {
+		if d.Severity != "" && d.Severity != "error" {
+			continue
+		}
+		if adoptedHardFloorRules[d.RuleID] {
+			if d.RuleID == "T-ADOPT-ORACLE" {
+				hasOracleDiag = true
+			}
+			off = append(off, d)
+		}
+	}
+	if ar.OracleExit != 0 && !hasOracleDiag {
+		off = append(off, diag.Diagnostic{
+			Gate:     "adopt-oracle",
+			Tool:     "tartarus",
+			RuleID:   "T-ADOPT-ORACLE",
+			Severity: "error",
+			Message:  fmt.Sprintf("oracle exited %d; the adopted project's own tests failed", ar.OracleExit),
+			Hint:     "Fix the failing adopted test before ratcheting; the safety floor is never suppressed.",
+		})
+	}
+	for _, g := range ar.Gates {
+		ruleID, ok := adoptedHardFloorGates[g.Name]
+		if g.Status != diag.StatusFail || !ok {
+			continue
+		}
+		if ruleID == "T-ADOPT-ORACLE" && hasOracleDiag {
+			continue
+		}
+		off = append(off, diag.Diagnostic{
+			Gate:     g.Name,
+			Tool:     "tartarus",
+			RuleID:   ruleID,
+			Severity: "error",
+			Message:  fmt.Sprintf("hard-floor adopt gate %s failed: %s", g.Name, g.Summary),
+			Hint:     "Only per-rule findings, LSan leaks and gcc-analyzer/C++ slice findings may be ratcheted.",
+		})
+	}
+	return len(off) > 0, off
+}
+
+// adoptedSanitizerGateFailed reports the failing adopt-sanitizers gate index, if any.
+func adoptedSanitizerGateFailed(ar gates.AdoptReport) (int, bool) {
+	for i, g := range ar.Gates {
+		if g.Name == "adopt-sanitizers" && g.Status == diag.StatusFail {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+// adoptedSanitizerOnlyLeaks reports whether every error diagnostic emitted by
+// adopt-sanitizers is a T-ADOPT-LSAN finding (and at least one exists).
+func adoptedSanitizerOnlyLeaks(diags []diag.Diagnostic) bool {
+	seenLSan := false
+	for _, d := range diags {
+		if d.Gate != "adopt-sanitizers" {
+			continue
+		}
+		if d.Severity != "" && d.Severity != "error" {
+			continue
+		}
+		if d.RuleID != "T-ADOPT-LSAN" {
+			return false
+		}
+		seenLSan = true
+	}
+	return seenLSan
+}
+
+// adoptedHasFailingGate reports whether any gate in gatesList has StatusFail.
+func adoptedHasFailingGate(gatesList []diag.GateResult) bool {
+	for _, g := range gatesList {
+		if g.Status == diag.StatusFail {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdAdopt(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"image":           true,
+		"max-diagnostics": true,
+		"format":          true,
+		"fuzz":            true,
+	})
+	fs := flag.NewFlagSet("adopt", flag.ContinueOnError)
+	addBudgetFlag(fs)
+	image := fs.String("image", envDefaultImage(), "Docker image")
+	asJSON := fs.Bool("json", false, "output JSON report")
+	fuzzPath := fs.String("fuzz", "", "opt-in fuzz harness path inside the adopted project (off by default)")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("adopt")
+			return 0
+		}
+		return 2
+	}
+	format, ferr := resolveFormat(*asJSON)
+	if ferr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", ferr)
+		return 2
+	}
+	if len(pos) != 1 {
+		printUsage("adopt")
+		return 2
+	}
+	dir := pos[0]
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve project dir %q: %v\n", dir, err)
+		return 2
+	}
+	info, err := os.Stat(absDir)
+	if err != nil || !info.IsDir() {
+		fmt.Fprintf(os.Stderr, "project directory %q does not exist\n", dir)
+		return 2
+	}
+
+	emitAdopt := func(ar gates.AdoptReport) int {
+		ar.ReportSchema = diag.ReportSchemaVersion
+		ar.Dir = dir
+		if ar.Units == nil {
+			ar.Units = []gates.AdoptUnit{}
+		}
+		if ar.Gates == nil {
+			ar.Gates = []diag.GateResult{}
+		}
+		if ar.Diagnostics == nil {
+			ar.Diagnostics = []diag.Diagnostic{}
+		}
+		if ar.RuleCounts == nil {
+			ar.RuleCounts = map[string]int{}
+		}
+		if ar.Fuzz == nil {
+			ar.Fuzz = &gates.AdoptFuzzReport{Enabled: false}
+		}
+		if len(ar.Diagnostics) > 0 {
+			tmp := diag.Report{Status: ar.Status, Phase: ar.Phase, Gates: ar.Gates, Diagnostics: ar.Diagnostics}
+			tmp.EnrichHints()
+			tmp.Stamp()
+			tmp.ApplyBudget(maxDiagnostics)
+			ar.Diagnostics = tmp.Diagnostics
+			ar.Summary = tmp.Summary
+		}
+		if format == "sarif" {
+			printSARIF(&diag.Report{Status: ar.Status, Phase: ar.Phase, Slice: ar.Project, Gates: ar.Gates, Diagnostics: ar.Diagnostics})
+		} else if format == "json" {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(ar)
+		} else {
+			fmt.Print(ar.FormatHuman())
+		}
+		if ar.Status == diag.StatusPass {
+			return 0
+		}
+		return 1
+	}
+
+	m, err := contract.LoadManifest(absDir)
+	if err != nil {
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       err.Error(),
+			Gates:       []diag.GateResult{{Name: "adopt-manifest", Status: diag.StatusFail, Summary: err.Error()}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename, Message: err.Error(),
+			}},
+		})
+	}
+	if !m.IsAdopted() {
+		msg := fmt.Sprintf("manifest mode is %q; tartarus adopt requires mode='adopted'", m.Mode)
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Project:     m.Name,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       msg,
+			Gates:       []diag.GateResult{{Name: "adopt-manifest", Status: diag.StatusFail, Summary: msg}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-manifest", Tool: "tartarus", RuleID: "T-ADOPT-MANIFEST",
+				Severity: "error", File: contract.ManifestFilename, Message: msg,
+			}},
+		})
+	}
+
+	// Resolve optional --fuzz harness relative to project dir without escaping it
+	// (check project-relative first, then CWD-relative for callers passing
+	// `<project>/harness`, and resolve symlinks before containment check).
+	relFuzz := ""
+	if strings.TrimSpace(*fuzzPath) != "" {
+		rawFuzz := strings.TrimSpace(*fuzzPath)
+		realProjectDir, rerr := filepath.EvalSymlinks(absDir)
+		if rerr != nil {
+			realProjectDir = absDir
+		}
+		var candAbs string
+		if filepath.IsAbs(rawFuzz) {
+			candAbs = filepath.Clean(rawFuzz)
+		} else {
+			projCand := filepath.Clean(filepath.Join(absDir, rawFuzz))
+			if _, serr := os.Stat(projCand); serr == nil {
+				candAbs = projCand
+			} else if _, serr := os.Stat(rawFuzz); serr == nil {
+				candAbs, _ = filepath.Abs(rawFuzz)
+			} else {
+				candAbs = projCand
+			}
+		}
+		realCand := candAbs
+		if resolved, serr := filepath.EvalSymlinks(candAbs); serr == nil {
+			realCand = resolved
+		} else if parentReal, perr := filepath.EvalSymlinks(filepath.Dir(candAbs)); perr == nil {
+			realCand = filepath.Join(parentReal, filepath.Base(candAbs))
+		}
+		rel, rerr := filepath.Rel(realProjectDir, realCand)
+		if rerr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			fmt.Fprintf(os.Stderr, "--fuzz path %q must lie inside project directory %q\n", rawFuzz, dir)
+			return 2
+		}
+		relFuzz = filepath.ToSlash(rel)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseAdopt, m.Name, err, *asJSON)
+	}
+
+	runnerArgs := []string{"adopt", "--project-dir=/workspace/src", "--host-dir=" + absDir}
+	if relFuzz != "" {
+		runnerArgs = append(runnerArgs, "--fuzz="+relFuzz)
+	}
+
+	raw, runErr := docker.RunInSandboxRaw(ctx, *image, absDir, runnerArgs...)
+	var ar gates.AdoptReport
+	if uerr := json.Unmarshal(raw, &ar); uerr != nil {
+		errMsg := fmt.Sprintf("invalid adopt JSON from runner: %v", uerr)
+		if runErr != nil {
+			errMsg = runErr.Error()
+		}
+		return emitAdopt(gates.AdoptReport{
+			Status:      diag.StatusFail,
+			Phase:       diag.PhaseAdopt,
+			Project:     m.Name,
+			Claim:       "none",
+			ClaimReason: "adopted projects carry no compliance tier or MISRA claim",
+			OracleExit:  -1,
+			Error:       errMsg,
+			Gates:       []diag.GateResult{{Name: "adopt-sandbox", Status: diag.StatusFail, Summary: errMsg}},
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "adopt-sandbox", Tool: "tartarus", RuleID: "T-ADOPT-BUILD",
+				Severity: "error", Message: errMsg,
+			}},
+		})
+	}
+
+	// CP 4.10: the adopted baseline is shrink-only. A corrupt or unknown-schema
+	// baseline is a hard error and is never silently overwritten.
+	baselinePath := filepath.Join(absDir, contract.AdoptedBaselineFilename)
+	existingBaseline, lerr := contract.LoadAdoptedBaseline(absDir)
+	if lerr != nil {
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: "cannot evaluate adopted ratchet: baseline is unreadable",
+		})
+		ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+			Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+			Severity: "error", File: contract.AdoptedBaselineFilename,
+			Message: lerr.Error(),
+			Hint:    "Repair or delete " + contract.AdoptedBaselineFilename + " and rerun tartarus adopt; Tartarus never resets a baseline for you.",
+		})
+		return emitAdopt(ar)
+	}
+
+	// First adopt run (CP 4.9 behavior): write baseline only when the adopt run
+	// passed and does not exceed any recorded monotonic ratchet floor (anti-gaming).
+	if existingBaseline == nil {
+		if ar.Status == diag.StatusPass {
+			b := ar.Baseline()
+			total := contract.AdoptedTotalDebt(&b)
+			st, serr := contract.LoadState(absDir)
+			if serr != nil {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("load state: %v", serr),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+					Severity: "error", Message: serr.Error(),
+				})
+				return emitAdopt(ar)
+			}
+			if st.RatchetFloor != nil && total > *st.RatchetFloor {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("adopted debt (%d) exceeds recorded monotonic ratchet floor (%d)", total, *st.RatchetFloor),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+					Severity: "error", File: contract.AdoptedBaselineFilename,
+					Message: fmt.Sprintf("computed adopted debt (%d) exceeds recorded monotonic ratchet floor (%d); delete-and-reinit inflation blocked.", total, *st.RatchetFloor),
+					Hint:    "Fix adopted debt below the historical floor before creating a new baseline.",
+				})
+				return emitAdopt(ar)
+			}
+			if bPath, werr := contract.WriteAdoptedBaseline(absDir, b); werr != nil {
+				ar.Status = diag.StatusFail
+				ar.Error = fmt.Sprintf("write %s: %v", contract.AdoptedBaselineFilename, werr)
+			} else {
+				ar.BaselinePath = bPath
+				if st.RatchetFloor == nil || total < *st.RatchetFloor {
+					floor := total
+					st.RatchetFloor = &floor
+					if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+						ar.Status = diag.StatusFail
+						ar.Gates = append(ar.Gates, diag.GateResult{
+							Name: "adopt-ratchet", Status: diag.StatusFail,
+							Summary: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+						})
+						ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+							Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+							Severity: "error", Message: saveErr.Error(),
+						})
+						return emitAdopt(ar)
+					}
+				}
+			}
+		}
+		return emitAdopt(ar)
+	}
+
+	// Baseline exists: evaluate the per-rule, per-leak shrink-only ratchet.
+	cur := ar.Baseline()
+	if ar.Fuzz == nil || !ar.Fuzz.Enabled {
+		cur.FuzzHarness = existingBaseline.FuzzHarness
+		cur.FuzzCrashes = existingBaseline.FuzzCrashes
+	}
+
+	if hardFloor, _ := adoptedHardFloorFailure(ar); hardFloor {
+		// Hard safety floor tripped: never pass, never shrink or rewrite the baseline.
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		if ar.OracleExit == 0 {
+			// Sanitizers ran (e.g. ASan failure alongside a new leak): surface
+			// any regression findings without shrinking the stored baseline.
+			eval := contract.EvaluateAdoptedRatchet(existingBaseline, cur, ar.Diagnostics)
+			ar.RatchetDeltas = eval.Deltas
+			if len(eval.Regressions) > 0 {
+				ar.Diagnostics = append(ar.Diagnostics, eval.Regressions...)
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("adopted ratchet: %d regression(s) recorded; baseline NOT shrunk (hard safety floor tripped)", len(eval.Regressions)),
+				})
+			}
+		}
+		return emitAdopt(ar)
+	}
+
+	eval := contract.EvaluateAdoptedRatchet(existingBaseline, cur, ar.Diagnostics)
+	ar.Ratchet = &diag.RatchetSummary{
+		BaselineBefore: eval.BaselineBefore,
+		BaselineAfter:  eval.BaselineAfter,
+		ShrunkBy:       eval.ShrunkBy,
+		DebtCleared:    eval.DebtCleared,
+	}
+	ar.RatchetDeltas = eval.Deltas
+
+	if !eval.Passed {
+		ar.Status = diag.StatusFail
+		ar.Diagnostics = append(ar.Diagnostics, eval.Regressions...)
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: fmt.Sprintf("adopted ratchet regression(s): %d regression(s) above shrink-only baseline (before=%d after=%d); baseline NOT written",
+				len(eval.Regressions), eval.BaselineBefore, eval.BaselineAfter),
+		})
+		return emitAdopt(ar)
+	}
+
+	// Ratchet passed. Baselined LSan leaks are ratcheted debt, so if adopt-sanitizers
+	// failed solely on T-ADOPT-LSAN within the recorded count, mark it pass and
+	// downgrade the baselined leak diagnostics to warnings.
+	if i, failed := adoptedSanitizerGateFailed(ar); failed && ar.LeakCount > 0 && ar.LeakCount <= existingBaseline.LeakCount && adoptedSanitizerOnlyLeaks(ar.Diagnostics) {
+		ar.Gates[i].Status = diag.StatusPass
+		ar.Gates[i].Summary = fmt.Sprintf("ASan/UBSan passed; LSan leaks baselined via shrink-only ratchet (%d -> %d)", existingBaseline.LeakCount, ar.LeakCount)
+		for j := range ar.Diagnostics {
+			if ar.Diagnostics[j].Gate == "adopt-sanitizers" && ar.Diagnostics[j].RuleID == "T-ADOPT-LSAN" {
+				ar.Diagnostics[j].Severity = "warning"
+			}
+		}
+	}
+
+	// Derive pass/fail from the remaining gates: never convert an unexplained
+	// failing gate into a pass or shrink the baseline on an incomplete run.
+	if adoptedHasFailingGate(ar.Gates) {
+		ar.Status = diag.StatusFail
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusFail,
+			Summary: "adopted ratchet skipped shrink because another gate failed",
+		})
+		return emitAdopt(ar)
+	}
+	ar.Status = diag.StatusPass
+
+	if eval.Improved {
+		bPath, werr := contract.WriteAdoptedBaseline(absDir, eval.NextBaseline)
+		if werr != nil {
+			ar.Status = diag.StatusFail
+			ar.Gates = append(ar.Gates, diag.GateResult{
+				Name: "adopt-ratchet", Status: diag.StatusFail,
+				Summary: fmt.Sprintf("write %s: %v", contract.AdoptedBaselineFilename, werr),
+			})
+			ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+				Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-WRITE",
+				Severity: "error", File: contract.AdoptedBaselineFilename, Message: werr.Error(),
+				Hint: "Check that the project directory is writable by the current user.",
+			})
+			return emitAdopt(ar)
+		}
+		ar.BaselinePath = bPath
+		st, serr := contract.LoadState(absDir)
+		if serr != nil {
+			ar.Status = diag.StatusFail
+			ar.Gates = append(ar.Gates, diag.GateResult{
+				Name: "adopt-ratchet", Status: diag.StatusFail,
+				Summary: fmt.Sprintf("load ratchet floor state: %v", serr),
+			})
+			ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+				Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+				Severity: "error", Message: serr.Error(),
+			})
+			return emitAdopt(ar)
+		}
+		total := contract.AdoptedTotalDebt(&eval.NextBaseline)
+		if st.RatchetFloor == nil || total < *st.RatchetFloor {
+			floor := total
+			st.RatchetFloor = &floor
+			if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+				ar.Status = diag.StatusFail
+				ar.Gates = append(ar.Gates, diag.GateResult{
+					Name: "adopt-ratchet", Status: diag.StatusFail,
+					Summary: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+				})
+				ar.Diagnostics = append(ar.Diagnostics, diag.Diagnostic{
+					Gate: "adopt-ratchet", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+					Severity: "error", Message: saveErr.Error(),
+				})
+				return emitAdopt(ar)
+			}
+		}
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted ratchet shrunk %d -> %d finding(s) (shrunk_by=%d); baseline updated",
+				eval.BaselineBefore, eval.BaselineAfter, eval.ShrunkBy),
+		})
+	} else {
+		ar.BaselinePath = baselinePath
+		ar.Gates = append(ar.Gates, diag.GateResult{
+			Name: "adopt-ratchet", Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted ratchet unchanged (leak_count=%d, total_rules=%d)",
+				eval.LeakAfter, eval.TotalRulesAfter),
+		})
+	}
+
+	return emitAdopt(ar)
+}
+
+// ratchetAdoptedStatus reports the recorded .tartarus-adopted.json baseline
+// (CP 4.10). It never mutates the file.
+func ratchetAdoptedStatus(slice, dir string, st *contract.State, asJSON bool) int {
+	b, err := contract.LoadAdoptedBaseline(dir)
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: err.Error(),
+				Hint:    "Repair or delete " + contract.AdoptedBaselineFilename + "; Tartarus never resets an adopted baseline.",
+			}},
+		}, asJSON)
+	}
+	if b == nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-MISSING",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: "no adopted baseline recorded; run tartarus adopt or tartarus ratchet init first.",
+				Hint:    "tartarus ratchet init " + dir + " records the first shrink-only adopted baseline.",
+			}},
+		}, asJSON)
+	}
+	total := contract.AdoptedTotalDebt(b)
+	if st != nil && st.RatchetFloor != nil && total > *st.RatchetFloor {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: fmt.Sprintf("stored adopted baseline debt (%d) exceeds recorded monotonic ratchet floor (%d).", total, *st.RatchetFloor),
+				Hint:    "Restore the un-inflated .tartarus-adopted.json or reduce debt below the historical floor.",
+			}},
+		}, asJSON)
+	}
+	return outputReport(diag.Report{
+		Status: diag.StatusPass,
+		Phase:  diag.PhaseRatchet,
+		Slice:  slice,
+		Ratchet: &diag.RatchetSummary{
+			BaselineBefore: total,
+			BaselineAfter:  total,
+			DebtCleared:    total == 0,
+		},
+		Gates: []diag.GateResult{{
+			Name:   "L1-ratchet",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("adopted baseline: leak_count=%d rules=%d total_debt=%d",
+				b.LeakCount, len(b.RuleCounts), total),
+		}},
+	}, asJSON)
+}
+
+// ratchetAdoptedInit records the first .tartarus-adopted.json baseline for an
+// adopted-mode project by running one in-sandbox adopt pass (CP 4.10).
+func ratchetAdoptedInit(slice, dir, image string, st *contract.State, asJSON bool) int {
+	if contract.AdoptedBaselineExists(dir) {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-ALREADY-EXISTS",
+				Severity: "error", File: contract.AdoptedBaselineFilename,
+				Message: contract.AdoptedBaselineFilename + " already exists; re-initializing to inflate adopted debt is forbidden.",
+				Hint:    "Adopted baselines only shrink: rerun tartarus adopt " + dir + " after fixing findings.",
+			}},
+		}, asJSON)
+	}
+	absDir, aerr := filepath.Abs(dir)
+	if aerr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INVALID",
+				Severity: "error", Message: aerr.Error(),
+			}},
+		}, asJSON)
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, image, os.Stderr); err != nil {
+		return imagePullFailure(diag.PhaseRatchet, slice, err, asJSON)
+	}
+
+	raw, runErr := docker.RunInSandboxRaw(ctx, image, absDir,
+		"adopt", "--project-dir=/workspace/src", "--host-dir="+absDir)
+	var ar gates.AdoptReport
+	if uerr := json.Unmarshal(raw, &ar); uerr != nil {
+		msg := fmt.Sprintf("invalid adopt JSON from runner: %v", uerr)
+		if runErr != nil {
+			msg = runErr.Error()
+		}
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
+				Severity: "error", Message: msg,
+			}},
+		}, asJSON)
+	}
+
+	if hard, hd := adoptedHardFloorFailure(ar); hard {
+		rep := diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Gates: []diag.GateResult{{
+				Name: "L1-ratchet-init", Status: diag.StatusFail,
+				Summary: "adopted baseline rejected by the hard safety floor",
+			}},
+		}
+		for _, d := range hd {
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet",
+				RuleID: "T-RATCHET-UNSAFE-BASELINE", Severity: "error",
+				File: d.File, Line: d.Line, Column: d.Column,
+				Message: fmt.Sprintf("non-ratchetable adopt failure (%s/%s): %s", d.Gate, d.RuleID, d.Message),
+				Hint:    "Fix build, oracle, ASan/UBSan, and passenger failures before initializing an adopted ratchet.",
+			})
+		}
+		rep.SortAndDedupe()
+		return outputReport(rep, asJSON)
+	}
+
+	// Only LSan leak failures are ratchetable when the runner returned StatusFail;
+	// reject any other failing gate rather than blessing an incomplete run.
+	if ar.Status != diag.StatusPass {
+		otherFail := false
+		for _, g := range ar.Gates {
+			if g.Status != diag.StatusFail {
+				continue
+			}
+			if g.Name == "adopt-sanitizers" && ar.LeakCount > 0 && adoptedSanitizerOnlyLeaks(ar.Diagnostics) {
+				continue
+			}
+			otherFail = true
+			break
+		}
+		if otherFail || (ar.LeakCount == 0 && adoptedHasFailingGate(ar.Gates)) {
+			return outputReport(diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+				Gates: []diag.GateResult{{
+					Name: "L1-ratchet-init", Status: diag.StatusFail,
+					Summary: "adopted baseline rejected: non-ratchetable failure prevented clean baseline capture",
+				}},
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-UNSAFE-BASELINE",
+					Severity: "error",
+					Message:  "adopt run failed outside ratchetable LSan/rule debt; fix the failing gate before initializing a baseline.",
+				}},
+			}, asJSON)
+		}
+	}
+
+	b := ar.Baseline()
+	total := contract.AdoptedTotalDebt(&b)
+	if st.RatchetFloor != nil && total > *st.RatchetFloor {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-INFLATE-FORBIDDEN",
+				Severity: "error",
+				Message:  fmt.Sprintf("computed adopted debt (%d) exceeds recorded monotonic ratchet floor (%d); delete-and-reinit inflation blocked.", total, *st.RatchetFloor),
+				Hint:     "Fix adopted debt below the historical floor before initializing a baseline.",
+			}},
+		}, asJSON)
+	}
+
+	bPath, werr := contract.WriteAdoptedBaseline(absDir, b)
+	if werr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-RATCHET-WRITE",
+				Severity: "error", File: contract.AdoptedBaselineFilename, Message: werr.Error(),
+			}},
+		}, asJSON)
+	}
+	floor := total
+	st.RatchetFloor = &floor
+	if saveErr := contract.SaveState(absDir, st); saveErr != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: slice,
+			Diagnostics: []diag.Diagnostic{{
+				Gate: "L1-ratchet-init", Tool: "tartarus-ratchet", RuleID: "T-L0-STATE",
+				Severity: "error", Message: fmt.Sprintf("save ratchet floor state: %v", saveErr),
+			}},
+		}, asJSON)
+	}
+
+	return outputReport(diag.Report{
+		Status: diag.StatusPass,
+		Phase:  diag.PhaseRatchet,
+		Slice:  slice,
+		Ratchet: &diag.RatchetSummary{
+			BaselineBefore: total,
+			BaselineAfter:  total,
+			DebtCleared:    total == 0,
+		},
+		Gates: []diag.GateResult{{
+			Name:   "L1-ratchet-init",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("initialized adopted shrink-only baseline (leak_count=%d rules=%d total_debt=%d) -> %s",
+				b.LeakCount, len(b.RuleCounts), total, filepath.Base(bPath)),
+		}},
+	}, asJSON)
+}
+
 func cmdRatchet(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "max-diagnostics": true, "format": true})
 	fs := flag.NewFlagSet("ratchet", flag.ContinueOnError)
@@ -1407,7 +2262,7 @@ func cmdRatchet(args []string) int {
 		return 2
 	}
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json] [--format text|json|sarif]")
 		return 2
 	}
 	action := pos[0]
@@ -1436,6 +2291,9 @@ func cmdRatchet(args []string) int {
 
 	switch action {
 	case "status":
+		if m.IsAdopted() {
+			return ratchetAdoptedStatus(m.Name, dir, st, *asJSON)
+		}
 		if m.Mode != "brownfield" {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
@@ -1472,6 +2330,9 @@ func cmdRatchet(args []string) int {
 		}, *asJSON)
 
 	case "init":
+		if m.IsAdopted() {
+			return ratchetAdoptedInit(m.Name, dir, *image, st, *asJSON)
+		}
 		if m.Mode != "brownfield" {
 			return outputReport(diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseRatchet, Slice: m.Name,
@@ -1625,6 +2486,7 @@ func cmdExport(args []string) int {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
+	emitCppHeader := fs.Bool("emit-cpp-header", false, "Also emit <slice>.hpp C++ consumer wrapper header with extern \"C\" guards")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1634,15 +2496,16 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
 		return 2
 	}
 	res, err := export.Export(export.Options{
-		SliceDir: pos[0],
-		OutDir:   *outDir,
-		Version:  Version,
-		Modular:  *modular,
-		Verify:   !*noVerify,
+		SliceDir:      pos[0],
+		OutDir:        *outDir,
+		Version:       Version,
+		Modular:       *modular,
+		Verify:        !*noVerify,
+		EmitCppHeader: *emitCppHeader,
 	})
 	if err != nil {
 		ruleID := "T-EXPORT-IO"
@@ -1828,19 +2691,74 @@ func formatGuidelineHuman(g misra.Guideline) string {
 }
 
 func cmdGuide(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"persona": true})
 	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "Emit JSON output")
-	if err := fs.Parse(args); err != nil {
+	persona := fs.String("persona", "", "Print a persona playbook (<name> or list)")
+	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			printUsage("guide")
 			return 0
 		}
+		fmt.Fprintf(os.Stderr, "guide: %v\n", err)
 		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) > 0 {
+		fmt.Fprintf(os.Stderr, "unexpected arguments %q\n%s\n", pos, guideUsage)
+		return 2
+	}
+	personaSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "persona" {
+			personaSet = true
+		}
+	})
+	if personaSet {
+		p := strings.ToLower(strings.TrimSpace(*persona))
+		if p == "" {
+			fmt.Fprintf(os.Stderr, "empty --persona value (valid: %s, list)\n", strings.Join(diag.PersonaIDs(), ", "))
+			return 2
+		}
+		if p == "list" {
+			if *asJSON {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				if err := enc.Encode(diag.ListPersonas()); err != nil {
+					fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+					return 1
+				}
+				return 0
+			}
+			fmt.Print(diag.FormatPersonaList())
+			return 0
+		}
+		doc, ok := diag.LookupPersona(p)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown persona %q (valid: %s, list)\n", *persona, strings.Join(diag.PersonaIDs(), ", "))
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(doc); err != nil {
+				fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		fmt.Print(doc.FormatHuman())
+		return 0
 	}
 	g := diag.BuildGuide(Version)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(g)
+		if err := enc.Encode(g); err != nil {
+			fmt.Fprintf(os.Stderr, "guide: %v\n", err)
+			return 1
+		}
 		return 0
 	}
 	fmt.Print(g.FormatHuman())
@@ -1869,6 +2787,8 @@ func runCLI(args []string) int {
 		return 0
 	case "doctor":
 		return cmdDoctor(args[1:])
+	case "image-size":
+		return cmdImageSize(args[1:])
 	case "init":
 		return cmdInit(args[1:])
 	case "check":
@@ -1881,6 +2801,8 @@ func runCLI(args []string) int {
 		return cmdMCP(args[1:])
 	case "triage":
 		return cmdTriage(args[1:])
+	case "adopt":
+		return cmdAdopt(args[1:])
 	case "ratchet":
 		return cmdRatchet(args[1:])
 	case "export":
@@ -1895,6 +2817,12 @@ func runCLI(args []string) int {
 		return cmdReview(args[1:])
 	case "upgrade":
 		return cmdUpgrade(args[1:])
+	case "migrate":
+		return cmdMigrate(args[1:])
+	case "build":
+		return cmdBuild(args[1:])
+	case "gen":
+		return cmdGen(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -2054,6 +2982,590 @@ func cmdFix(args []string) int {
 		fmt.Printf("fix: applied %d fix(es); re-verify (check --fast): %s\n", len(plan.Edits), res.Reverify.Status)
 	}
 	return code
+}
+
+func runFullCheck(dir, image string) (int, diag.Report, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return 2, diag.Report{}, err
+	}
+	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--image", image, "--max-diagnostics", "0", "--json")
+	cmd.Stderr = os.Stderr
+	out, runErr := cmd.Output()
+	code := 0
+	if runErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(runErr, &ee) {
+			return 2, diag.Report{}, runErr
+		}
+		code = ee.ExitCode()
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return 2, diag.Report{}, fmt.Errorf("verify check output is not a report: %v", err)
+	}
+	return code, rep, nil
+}
+
+func emitMigrateReport(rep gates.MigrateReport, asJSON bool) {
+	if rep.ReportSchema == 0 {
+		rep.ReportSchema = diag.ReportSchemaVersion
+	}
+	if rep.Phase == "" {
+		rep.Phase = "migrate"
+	}
+	if rep.Edits == nil {
+		rep.Edits = []gates.MigrateEdit{}
+	}
+	if rep.Diagnostics == nil {
+		rep.Diagnostics = []diag.Diagnostic{}
+	}
+	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
+	tmpRep.EnrichHints()
+	rep.Diagnostics = tmpRep.Diagnostics
+	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return
+	}
+	fmt.Print(gates.FormatMigrateHuman(rep))
+}
+
+// cmdMigrate (CP 4.12, D13, U12): plan and apply mechanical remediations to
+// migrate a slice toward a stricter compliance tier, auto-promote when zero
+// blockers remain and full verification passes, record the shrink-only
+// TierRatchet (.tartarus-tier.json), or emit a non-mutating C++->portable
+// extraction blueprint with --extract.
+func cmdMigrate(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"to":     true,
+		"image":  true,
+		"format": true,
+	})
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	toTier := fs.String("to", "", "Target compliance tier (e.g. portable, c89_lp64, c99_strict)")
+	dryRun := fs.Bool("dry-run", false, "Emit migration blueprint without modifying files")
+	extract := fs.Bool("extract", false, "Emit C++->portable extraction blueprint without modifying files")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	format := fs.String("format", "", "Output format: text or json")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("migrate")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		return 2
+	}
+	wantJSON := *asJSON
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "":
+	case "text":
+		if *asJSON {
+			fmt.Fprintln(os.Stderr, "migrate: cannot combine --json with --format text")
+			return 2
+		}
+	case "json":
+		wantJSON = true
+	default:
+		fmt.Fprintf(os.Stderr, "migrate: invalid --format %q (expected text or json)\n", *format)
+		return 2
+	}
+	if len(pos) < 1 || strings.TrimSpace(*toTier) == "" {
+		if wantJSON {
+			fmt.Fprintln(os.Stderr, "usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
+		} else {
+			printUsage("migrate")
+		}
+		return 2
+	}
+	if !contract.ValidCompliance(*toTier) {
+		fmt.Fprintf(os.Stderr, "migrate: invalid --to tier %q (expected one of %s)\n",
+			*toTier, strings.Join(contract.ComplianceNames, ", "))
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		rep := gates.MigrateReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        "migrate",
+			ToTier:       *toTier,
+			DryRun:       *dryRun || *extract,
+			Extract:      *extract,
+			Edits:        []gates.MigrateEdit{},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus",
+				RuleID:   contract.ManifestRuleID(err),
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  err.Error(),
+			}},
+		}
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	if *extract {
+		if *toTier != contract.CompliancePortable {
+			fmt.Fprintf(os.Stderr, "migrate: --extract requires --to %s\n", contract.CompliancePortable)
+			return 2
+		}
+		if !contract.IsCxxTier(m.EffectiveCompliance()) {
+			fmt.Fprintf(os.Stderr, "migrate: --extract requires a C++ or GNU++ slice (got %s)\n", m.EffectiveCompliance())
+			return 2
+		}
+		ctx, cancel := signalContext()
+		defer cancel()
+		if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+			return imagePullFailure("migrate", m.Name, err, wantJSON)
+		}
+		raw, rerr := docker.RunInSandboxRaw(ctx, *image, dir, "migrate-extract", "--slice-dir=/workspace/src", "--to="+*toTier)
+		var rep gates.MigrateReport
+		if uerr := json.Unmarshal(raw, &rep); uerr != nil {
+			if rerr != nil {
+				fmt.Fprintf(os.Stderr, "migrate: extract failed: %v\n", rerr)
+			} else {
+				fmt.Fprintf(os.Stderr, "migrate: parse extract report: %v\n", uerr)
+			}
+			return 2
+		}
+		emitMigrateReport(rep, wantJSON)
+		if rep.Status != diag.StatusPass {
+			return 1
+		}
+		return 0
+	}
+
+	opts := gates.MigrateOptions{
+		ToTier:  *toTier,
+		DryRun:  *dryRun,
+		Version: strings.TrimPrefix(Version, "v"),
+	}
+	rep, plan, err := gates.PlanMigrate(dir, m, opts)
+	if err != nil {
+		if wantJSON {
+			emitMigrateReport(rep, true)
+		} else {
+			fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		}
+		return 2
+	}
+	if rep.Status != diag.StatusPass {
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+	if *dryRun {
+		emitMigrateReport(rep, wantJSON)
+		return 0
+	}
+
+	fullRollback, snapErr := gates.SnapshotSliceFiles(dir, m)
+	if snapErr != nil {
+		fmt.Fprintf(os.Stderr, "migrate: snapshot: %v\n", snapErr)
+		return 2
+	}
+
+	if len(plan.Edits) > 0 {
+		if err := gates.ApplyMigrateEdits(dir, plan); err != nil {
+			fullRollback()
+			fmt.Fprintf(os.Stderr, "migrate: apply: %v\n", err)
+			return 2
+		}
+		rep.Applied = true
+		for i := range rep.Edits {
+			if rep.Edits[i].AutoFixable {
+				rep.Edits[i].Applied = true
+			}
+		}
+	}
+	if rep.Blockers > 0 {
+		rep.Status = diag.StatusFail
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	ctx, cancel := signalContext()
+	defer cancel()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		fullRollback()
+		return imagePullFailure("migrate", m.Name, err, wantJSON)
+	}
+
+	_, err = gates.PromoteSliceMetadata(dir, m, *toTier, opts.Version)
+	if err != nil {
+		fullRollback()
+		fmt.Fprintf(os.Stderr, "migrate: promote: %v\n", err)
+		return 2
+	}
+	vcode, vrep, verr := runFullCheck(dir, *image)
+	if verr != nil {
+		fullRollback()
+		fmt.Fprintf(os.Stderr, "migrate: re-verify: %v\n", verr)
+		return 2
+	}
+	rep.Reverify = &vrep
+	if vcode != 0 || vrep.Status != diag.StatusPass {
+		fullRollback()
+		rep.Applied = false
+		rep.Status = diag.StatusFail
+		rep.Promoted = false
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	tr, _, rerr := contract.RecordTierRatchet(dir, m.Name, *toTier, time.Now().UTC())
+	if rerr != nil {
+		fullRollback()
+		rep.Applied = false
+		rep.Status = diag.StatusFail
+		rep.Promoted = false
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "L0-manifest",
+			Tool:     "tartarus",
+			RuleID:   contract.ManifestRuleID(rerr),
+			Severity: "error",
+			File:     contract.TierRatchetFilename,
+			Message:  rerr.Error(),
+		})
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+	rep.Promoted = true
+	rep.Status = diag.StatusPass
+	rep.TierRatchetFile = contract.TierRatchetFilename
+	rep.TierRatchetBest = tr.BestTier
+	if *toTier == contract.CompliancePortable {
+		rep.PortableRatio = 1
+		rep.PortableRatioDelta = rep.PortableRatio - rep.PortableRatioBefore
+	}
+	emitMigrateReport(rep, wantJSON)
+	return 0
+}
+
+func emitBuildReport(rep gates.BuildReport, asJSON bool) {
+	if rep.ReportSchema == 0 {
+		rep.ReportSchema = diag.ReportSchemaVersion
+	}
+	if rep.Phase == "" {
+		rep.Phase = gates.BuildPhase
+	}
+	if rep.Artifacts == nil {
+		rep.Artifacts = []string{}
+	}
+	if rep.Diagnostics == nil {
+		rep.Diagnostics = []diag.Diagnostic{}
+	}
+	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
+	tmpRep.EnrichHints()
+	rep.Diagnostics = tmpRep.Diagnostics
+	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return
+	}
+	fmt.Print(gates.FormatBuildHuman(rep))
+}
+
+// cmdBuild (CP 4.13, Q11): compile-only slice build for a target lane from the
+// lane registry inside the Docker sandbox, writing reproducible artifacts and
+// BUILD.json to build/<slice>/<target>/ (or --out).
+func cmdBuild(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"target": true,
+		"out":    true,
+		"image":  true,
+		"format": true,
+	})
+	fs := flag.NewFlagSet("build", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	target := fs.String("target", gates.BuildTargetNative, "Target lane: native, dos, or sparc")
+	outOverride := fs.String("out", "", "Override output directory (default: build/<slice>/<target>)")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	format := fs.String("format", "", "Output format: text or json")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("build")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "build: %v\n", err)
+		return 2
+	}
+	wantJSON := *asJSON
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "":
+	case "text":
+		if *asJSON {
+			fmt.Fprintln(os.Stderr, "build: cannot combine --json with --format text")
+			return 2
+		}
+	case "json":
+		wantJSON = true
+	default:
+		fmt.Fprintf(os.Stderr, "build: invalid --format %q (expected text or json)\n", *format)
+		return 2
+	}
+	if len(pos) != 1 {
+		if wantJSON {
+			fmt.Fprintln(os.Stderr, "usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
+		} else {
+			printUsage("build")
+		}
+		return 2
+	}
+	tgt := strings.ToLower(strings.TrimSpace(*target))
+	if !gates.ValidBuildTarget(tgt) {
+		fmt.Fprintf(os.Stderr, "build: invalid --target %q (expected one of: %s)\n",
+			*target, strings.Join(gates.BuildTargets, ", "))
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "build: %v\n", err)
+		return 2
+	}
+
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Target:       tgt,
+			Summary:      err.Error(),
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-MANIFEST",
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  err.Error(),
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	outDir := strings.TrimSpace(*outOverride)
+	if outDir == "" {
+		outDir, err = gates.DefaultBuildOutDir(m.Name, tgt)
+		if err != nil {
+			rep := gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Summary:      err.Error(),
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "build-" + tgt,
+					Tool:     "tartarus",
+					RuleID:   "T-BUILD-MANIFEST",
+					Severity: "error",
+					File:     contract.ManifestFilename,
+					Message:  err.Error(),
+				}},
+			}
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	}
+
+	ln, skipReason, ok := gates.CheckBuildCompatibility(m, tgt)
+	if !ok {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      skipReason,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-UNSUPPORTED-TARGET",
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  skipReason,
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      depsSummary(depDiags),
+			Diagnostics:  depDiags,
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      err.Error(),
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-IMAGE-PULL",
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	runnerArgs := []string{"build", "--target", tgt, "--version", Version}
+	runnerArgs = append(runnerArgs, depFlags...)
+	raw, runErr := docker.RunInSandboxRawWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+
+	var payload gates.BuildSandboxPayload
+	if len(strings.TrimSpace(string(raw))) > 0 {
+		if jerr := json.Unmarshal(raw, &payload); jerr != nil {
+			msg := fmt.Sprintf("decode sandbox build output: %v", jerr)
+			rep := gates.BuildReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        gates.BuildPhase,
+				Slice:        m.Name,
+				Tier:         m.EffectiveCompliance(),
+				Target:       tgt,
+				Lane:         ln.Name,
+				Summary:      msg,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "build-" + tgt,
+					Tool:     "tartarus",
+					RuleID:   "T-BUILD-IO",
+					Severity: "error",
+					Message:  msg,
+				}},
+			}
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	} else {
+		msg := "empty output from sandbox build runner"
+		if runErr != nil {
+			msg = runErr.Error()
+		}
+		rep := gates.BuildReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        gates.BuildPhase,
+			Slice:        m.Name,
+			Tier:         m.EffectiveCompliance(),
+			Target:       tgt,
+			Lane:         ln.Name,
+			Summary:      msg,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-IO",
+				Severity: "error",
+				Message:  msg,
+			}},
+		}
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	rep := payload.Report
+	rep.OutDir = ""
+	rep.Breadcrumb = ""
+	if rep.Status != diag.StatusPass {
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	if len(payload.Artifacts) == 0 || len(payload.Artifacts) != len(rep.Artifacts) {
+		rep.Status = diag.StatusFail
+		rep.Summary = fmt.Sprintf("sandbox artifact mismatch: expected %d artifact(s), received %d", len(rep.Artifacts), len(payload.Artifacts))
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "build-" + tgt,
+			Tool:     "tartarus",
+			RuleID:   "T-BUILD-IO",
+			Severity: "error",
+			Message:  rep.Summary,
+		})
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+	wantNames := make(map[string]bool, len(rep.Artifacts))
+	for _, n := range rep.Artifacts {
+		wantNames[n] = true
+	}
+	for _, b := range payload.Artifacts {
+		if !wantNames[b.Name] {
+			rep.Status = diag.StatusFail
+			rep.Summary = fmt.Sprintf("sandbox returned unexpected artifact %q", b.Name)
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate:     "build-" + tgt,
+				Tool:     "tartarus",
+				RuleID:   "T-BUILD-IO",
+				Severity: "error",
+				Message:  rep.Summary,
+			})
+			emitBuildReport(rep, wantJSON)
+			return 1
+		}
+	}
+
+	if err := gates.WriteBuildArtifacts(outDir, payload.Artifacts, payload.Breadcrumb); err != nil {
+		rep.Status = diag.StatusFail
+		rep.OutDir = outDir
+		rep.Breadcrumb = ""
+		rep.Summary = fmt.Sprintf("write build artifacts to %s: %v", outDir, err)
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "build-" + tgt,
+			Tool:     "tartarus",
+			RuleID:   "T-BUILD-IO",
+			Severity: "error",
+			Message:  rep.Summary,
+		})
+		emitBuildReport(rep, wantJSON)
+		return 1
+	}
+
+	rep.OutDir = outDir
+	rep.Breadcrumb = filepath.Join(outDir, gates.BuildBreadcrumbFile)
+	emitBuildReport(rep, wantJSON)
+	return 0
 }
 
 // cmdMCP serves the Tartarus tools over MCP (stdio, JSON-RPC 2.0), or with
@@ -2264,10 +3776,12 @@ func cmdMisraFindings(args []string) int {
 // Tier 0 deviation or an unrecorded suppression; with --strict, also when
 // any guideline is not compliant or Disapplied.
 func cmdAudit(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true, "upstream": true})
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
 	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
+	cleanRoomMode := fs.Bool("clean-room", false, "Run the clean-room spec, evidence log, visibility, and similarity audit (CP 4.0a)")
+	upstreamPath := fs.String("upstream", "", "Path to upstream reference source (outside ~/Work) for --clean-room similarity/spec checks")
 	strict := fs.Bool("strict", false, "Also fail on any finding, unenforced or evidence-missing guideline")
 	reportPath := fs.String("report", "", "Use this `check --json` report instead of running a fast verify")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -2277,6 +3791,29 @@ func cmdAudit(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if *cleanRoomMode {
+		if len(pos) < 1 {
+			printUsage("audit")
+			return 2
+		}
+		rep := audit.BuildCleanRoom(audit.CleanRoomInputs{
+			SliceDir:     pos[0],
+			UpstreamPath: *upstreamPath,
+		})
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(rep); err != nil {
+				return 2
+			}
+		} else {
+			fmt.Print(rep.FormatHuman())
+		}
+		if rep.Status == "pass" {
+			return 0
+		}
+		return 1
 	}
 	if *ubMode && !*gcs {
 		l, err := misra.LoadUBLedger()
@@ -2359,6 +3896,7 @@ func cmdAudit(args []string) int {
 		in.Report, in.ReportFrom = &rep, from
 	}
 	if m != nil {
+		in.Compliance = m.EffectiveCompliance()
 		// The review is read from the slice itself: the fast verify may run
 		// on a locked copy, but the attestation always belongs to dir.
 		rev, rerr := contract.LoadReview(dir)
@@ -2514,6 +4052,10 @@ func cmdReview(args []string) int {
 		fmt.Fprintln(os.Stderr, "review:", err)
 		return 2
 	}
+	if m.EffectiveCompliance() == contract.ComplianceC23Strict {
+		fmt.Fprintf(os.Stderr, "review: not applicable: %s declares compliance c23_strict (outside MISRA C:2025 scope; claim: none)\n", dir)
+		return 2
+	}
 	who := strings.TrimSpace(*reviewer)
 	if who == "" {
 		who = os.Getenv("USER")
@@ -2554,4 +4096,180 @@ func cmdReview(args []string) int {
 		fmt.Printf("warning: stale review evidence for Dir %s; re-record it and re-lock the contract\n", strings.Join(stale, ", "))
 	}
 	return 0
+}
+
+func cmdGen(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, genUsage)
+		return 2
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		printUsage("gen")
+		return 0
+	case "container":
+		return cmdGenContainer(args[1:])
+	case "check":
+		return cmdGenCheck(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "gen: unknown subcommand %q\n%s\n", args[0], genUsage)
+		return 2
+	}
+}
+
+func cmdGenContainer(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"kind":         true,
+		"type":         true,
+		"name":         true,
+		"resident-cap": true,
+		"codec":        true,
+		"out":          true,
+		"slice":        true,
+	})
+	fs := flag.NewFlagSet("gen container", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	kind := fs.String("kind", "", "registered template kind")
+	elemType := fs.String("type", "", "C89 element type")
+	name := fs.String("name", "", "C89 identifier prefix and base filename")
+	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
+	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
+	outDir := fs.String("out", ".", "output directory")
+	sliceDir := fs.String("slice", "", "slice directory containing tartarus.json (defaults to --out)")
+	force := fs.Bool("force", false, "overwrite hand-edited generated files")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("gen")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "gen container: %v\n%s\n", err, genUsage)
+		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) > 0 {
+		fmt.Fprintf(os.Stderr, "gen container: unexpected arguments %q\n%s\n", pos, genUsage)
+		return 2
+	}
+
+	targetSlice := strings.TrimSpace(*sliceDir)
+	if targetSlice == "" {
+		targetSlice = *outDir
+	}
+	req := gen.ContainerRequest{
+		Kind:        *kind,
+		ElemType:    *elemType,
+		Name:        *name,
+		ResidentCap: *residentCap,
+		Codec:       *codec,
+		OutDir:      *outDir,
+		Force:       *force,
+	}
+	res, err := gen.GenerateContainer(gen.DefaultRegistry, req, targetSlice)
+	if err != nil {
+		if errors.Is(err, gen.ErrUsage) {
+			fmt.Fprintf(os.Stderr, "gen container: %v\n%s\n", err, genUsage)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if encErr := enc.Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()}); encErr != nil {
+				fmt.Fprintf(os.Stderr, "gen container: %v\n", encErr)
+				return 2
+			}
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "gen container: %v\n", err)
+		return 1
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen container: %v\n", err)
+			return 2
+		}
+		return 0
+	}
+	fmt.Printf("generated %s (%s)\n", strings.Join(res.Outputs, ", "), res.Command)
+	if res.ManifestUpdated {
+		if res.LockUpdated {
+			fmt.Println("updated tartarus.json and .tartarus-lock.json")
+		} else {
+			fmt.Println("updated tartarus.json (no lockfile present; run 'tartarus check <slice> --phase contract' to lock)")
+		}
+	} else {
+		fmt.Fprintf(os.Stderr, "warning: no tartarus.json in %s; generator command was not recorded in a slice manifest\n", targetSlice)
+	}
+	return 0
+}
+
+func cmdGenCheck(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
+	fs := flag.NewFlagSet("gen check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "emit JSON output")
+
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("gen")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "gen check: %v\n%s\n", err, genUsage)
+		return 2
+	}
+	pos = append(pos, fs.Args()...)
+	if len(pos) != 1 {
+		fmt.Fprintf(os.Stderr, "gen check: expected exactly 1 slice directory (got %d)\n%s\n", len(pos), genUsage)
+		return 2
+	}
+
+	res, err := gen.CheckSlice(gen.DefaultRegistry, pos[0])
+	if err != nil {
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if encErr := enc.Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()}); encErr != nil {
+				fmt.Fprintf(os.Stderr, "gen check: %v\n", encErr)
+				return 2
+			}
+			return 1
+		}
+		fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+		return 1
+	}
+
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+			return 2
+		}
+		if res.Pass() {
+			return 0
+		}
+		return 1
+	}
+
+	if res.Pass() {
+		fmt.Printf("gen check OK: %s (%d files match across %d entries)\n", res.Slice, res.CheckedFiles, res.CheckedEntries)
+		return 0
+	}
+	for _, d := range res.Diffs {
+		fmt.Printf("gen check FAIL: %s:%d: %s\n", d.File, d.Line, d.Reason)
+		if d.Committed != "" || d.Regenerated != "" {
+			fmt.Printf("  committed:   %s\n  regenerated: %s\n", d.Committed, d.Regenerated)
+		}
+	}
+	return 1
 }

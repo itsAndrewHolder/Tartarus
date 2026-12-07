@@ -84,7 +84,7 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 			return nil, fmt.Errorf("renames table: %w", err)
 		}
 	}
-	files := append(append([]string{m.Header}, m.Sources...), m.Tests...)
+	files := append(append([]string{m.Header}, m.AllSources()...), m.Tests...)
 	seen := map[string]bool{}
 	for _, f := range files {
 		f = filepath.Clean(f)

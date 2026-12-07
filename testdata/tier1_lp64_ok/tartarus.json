@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "u64add",
+  "purpose": "Tier 1 c89_lp64 saturating 64-bit unsigned addition fixture",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c89_lp64",
+  "compliance_reason": "Native LP64 64-bit unsigned operator fixture (CP 4.1)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "u64add.h",
+  "sources": ["u64add.c"],
+  "tests": ["test_u64add.c"],
+  "formal_harnesses": []
+}

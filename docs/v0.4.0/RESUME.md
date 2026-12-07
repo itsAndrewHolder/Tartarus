@@ -23,12 +23,14 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 - **Undecided details:** if the card leaves a name, path or field to you, choose one, record it in the card's **Files** evidence and in `STATE.md` → *Notes for later*, and keep it consistent. If a choice would change a locked decision or the card's scope, stop and ask Andrew.
 - **Scope guard:** if a step turns out much larger than the card suggests (for example "fix every slice below 80%" finds more than 3 slices), finish what fits, record the remainder as a proposed new checkpoint in *Notes for later*, and stop with a report. Never silently grow a checkpoint.
 - Large reading (≥ 3 files or > 300 lines) can be delegated to a read-only subagent if your harness has one; you still verify its claims before acting.
+- Split a DeepSeek review of a large change into two jobs: a parser/slice job and a callers job. One whole-diff job timed out after 23 min (CP 4.0c).
 
 ## 3. Verify
 
 - Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep … || false` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
 - Run every command in the card's **Verify** block. All must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
 - If a check fails twice for the same reason, stop and report the failure with its output. Do not weaken a test, a gate or a rule to make it pass.
+- Keep a `--json` output file valid: timing wrappers inside a Verify script print their timings to stderr, never to a stdout that is redirected into the JSON file.
 
 ## 4. Record and stop
 
@@ -43,12 +45,17 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 | Rule | What it means |
 | :- | :- |
 | **Git go-ahead** | Ask Andrew for an explicit "go-ahead" before `git add/commit/tag/push` or any GitHub write on the Tartarus repo. One go-ahead per milestone covers that milestone's checkpoint commits (D1); milestone tags and pushes are confirmed separately. Without a go-ahead, stop after the work is verified and uncommitted. |
-| **Milestone CI gate** | (Andrew, 2026-12-04) Remote CI never blocks a checkpoint. Work each milestone on one local branch (`m<N>`); a checkpoint closes on its local Verify. Any Done-when/Verify item that needs a pushed workflow or a remote run (`gh run list`, "after Andrew's push", `workflow_dispatch`) is recorded in `STATE.md` under *Deferred to the milestone CI gate* and checked off there. At the milestone's last checkpoint, the final report ends with Andrew's single push command (`! git -C ~/Work/Tartarus push -u origin m<N>`); the next session opens the PR, runs the deferred checks against it, fixes failures and merges. No push commands for Andrew between milestones. |
+| **Milestone CI gate** | (Andrew, 2026-12-04; branch naming updated 2026-12-06) Remote CI never blocks a checkpoint. Work each milestone on one local version-prefixed branch (`<version>-m<N>`, e.g. `0.4.0-m4`); a checkpoint closes on its local Verify. Any Done-when/Verify item that needs a pushed workflow or a remote run (`gh run list`, "after Andrew's push", `workflow_dispatch`) is recorded in `STATE.md` under *Deferred to the milestone CI gate* and checked off there. At the milestone's last checkpoint, the final report ends with Andrew's single push command (`! git -C ~/Work/Tartarus push -u origin <version>-m<N>`); the next session opens the PR, runs the deferred checks against it, fixes failures and merges. No push commands for Andrew between milestones. |
 | **Host safety** | Every Docker run or build is bounded: timeouts, `--init`, CPU/RAM/PID caps and a cleanup trap. After any Docker use, `./bin/tartarus cleanup --json` must report 0 orphans. An orphaned container is a critical failure. |
 | **MISRA licence** | Andrew owns a licensed MISRA C:2025 PDF. Never copy its text into code, docs, commits, memory, prompts or subagent tasks. Use guideline numbers, categories and Tartarus's own paraphrase only. The facts table `c2025-table.json` (from CP 2.5) is the only source of rule facts in the repo. |
 | **No secrets** | Never write API keys, tokens, private keys, `.env` files or hostnames into the repo or into a subagent task. |
 | **Zero deviations** | Tier 0 is MISRA C:2025 compliant with **zero deviations and no permits**. Capability comes from compliant mechanisms (see `plan.md` §3, Axiom 11), never from suppressing a finding. |
 | **Tier 0 is the source of truth** | Every new C core is born Tier 0 (D20): all gates, CBMC, bench and fuzz harness. |
+| **Clean-room is for Tartarus and Andrew's Tier 0 repos** | (Andrew, 2026-12-06; scope restated 2026-12-06, CP 4.0c) Tier 0 code does not have to be clean-room in itself. The Tartarus project and Andrew's Tier 0 repos (`tartarus-json`, `tartarus-sha256`, ...) take only clean-room code, whatever the upstream licence, so the licence Andrew chooses covers every line; foreign code is never ported or ratcheted into them. A user's Tier 0 slice may be ported or ratcheted, and the clean-room tooling is offered to users, never required. A redo of an existing fork is specified from the original upstream, never from our derived code, and the implementer sees neither. A clean-room slice must beat upstream on capability and performance (1.0x or better). Never claim clean-room without evidence (session log; from Rev 8.2 a locked `clean_room` entry and the similarity gate). See `skills/tartarus/SKILL.md` §6 and STATE.md "Notes for later". |
+| **Rebuild before verify** | After changing `cmd/tartarus-runner`, `internal/contract` or anything else the image embeds, run `make image` before trusting a verify: a stale `tartarus:dev` passed CP 4.0b's slice while the runner bug was still there. |
+| **Loud verify steps** | Each Verify step prints `<step> FAILED` before exiting; `set -e` alone stopped a CP 4.0b verify script silently at the failing step. |
+| **E2E needs its flag** | Plain `go test ./...` skips the E2E suite (it needs `TARTARUS_E2E`); a card that changes C fixtures in `internal/e2e` must also run `make test-e2e`. |
+| **Loud recipe steps** | Makefile recipe steps chained with `;` need `|| exit 1`; a recipe fails silently otherwise (`make dogfood` hid a broken copy that way). |
 
 ## Where things are
 

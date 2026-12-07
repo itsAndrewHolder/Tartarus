@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d99",
+  "purpose": "C99 strict dialect fixture using mixed declarations (CP 4.2)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "compliance_reason": "C99 strict dialect fixture using mixed declarations (CP 4.2)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d99.h",
+  "sources": ["d99.c"],
+  "tests": ["test_d99.c"],
+  "formal_harnesses": []
+}

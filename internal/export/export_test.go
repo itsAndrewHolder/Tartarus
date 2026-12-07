@@ -21,6 +21,14 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 		t.Fatalf("TartarusTypesH in runtime_assets.go drifted from include/tartarus_types.h")
 	}
 
+	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(u64optRaw) != TartarusU64OptH {
+		t.Fatalf("TartarusU64OptH in runtime_assets.go drifted from include/tartarus_u64opt.h")
+	}
+
 	rtmathRaw, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath.c"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,11 +107,13 @@ int main(void)
         "e3b0c44298fc1c149afbf4c8996fb924"
         "27ae41e4649b934ca495991b7852b855";
 
-    t_json_init(&p);
-    if (t_sha256_hash((const t_u8 *)"", (t_u32)0U, digest) != (t_i32)T_SHA256_OK) {
+    if (t_json_init(&p) != T_JSON_OK) {
+        return 4;
+    }
+    if (t_sha256_hash((const t_u8 *)"", (t_u32)0U, digest) != T_SHA256_OK) {
         return 1;
     }
-    if (t_sha256_to_hex(digest, hex, (t_u32)T_SHA256_HEX_SIZE) != (t_i32)T_SHA256_OK) {
+    if (t_sha256_to_hex(digest, hex, (t_u32)T_SHA256_HEX_SIZE, NULL) != T_SHA256_OK) {
         return 2;
     }
     if (t_lock_is_hex64(ok_hex, (t_u32)64U) != T_TRUE) {

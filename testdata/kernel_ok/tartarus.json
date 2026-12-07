@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "kok",
+  "purpose": "Kernel profile gnu11_kernel integer-only fixture (CP 4.6)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "gnu11_kernel",
+  "compliance_reason": "Kernel profile gnu11_kernel fixture: freestanding, no float, strict stack cap (CP 4.6)",
+  "concurrency": "pure",
+  "env": "kernel",
+  "memory": "no_alloc",
+  "header": "kok.h",
+  "sources": ["kok.c"],
+  "tests": ["test_kok.c"],
+  "formal_harnesses": []
+}

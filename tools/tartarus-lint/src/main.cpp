@@ -100,6 +100,11 @@ llvm::cl::opt<std::string> OptCompliance(
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::list<std::string> OptGeneratedFiles(
+    "generated-file",
+    llvm::cl::desc("Relative path of a manifest generated[] output (quarantine mode only, CP 4.7)"),
+    llvm::cl::cat(TartarusLintCat));
+
 class TartarusASTConsumer : public clang::ASTConsumer {
 public:
     TartarusASTConsumer(clang::ASTContext &Ctx,
@@ -184,6 +189,9 @@ int main(int argc, const char **argv) {
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);
     }
+    for (const std::string &gf : OptGeneratedFiles) {
+        cfg.generated_files.push_back(gf);
+    }
 
     std::vector<tartarus::LintDiagnostic> diags;
     if (cfg.quarantine) {
@@ -191,12 +199,12 @@ int main(int argc, const char **argv) {
             return s.size() >= sfx.size() &&
                    s.compare(s.size() - sfx.size(), sfx.size(), sfx) == 0;
         };
-        bool anyForeignDep = false;
+        bool anyForeignDep = !cfg.generated_files.empty();
         t_u32 totalLOC = 0;
         std::string firstNonTestFile;
 
         for (const std::string &srcPath : OptionsParser.getSourcePathList()) {
-            if (tartarus::isTestFile(srcPath, cfg)) {
+            if (tartarus::isTestFile(srcPath, cfg) || tartarus::isGeneratedFile(srcPath, cfg)) {
                 continue;
             }
             if (firstNonTestFile.empty()) {

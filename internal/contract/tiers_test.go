@@ -194,3 +194,117 @@ func TestStampOnlyChange(t *testing.T) {
 		}
 	}
 }
+
+// TestAdoptedNotTier0Dependency enforces Q10 for CP 4.9: adopted-mode projects
+// carry no compliance tier and are never Tier 0, so no Tier 0-5 slice may
+// depend on an adopted project (only another adopted project or a
+// foreign_quarantine shell may).
+func TestAdoptedNotTier0Dependency(t *testing.T) {
+	adopted := &Manifest{Name: "legacy_proj", Mode: ModeAdopted, Triage: "adopted"}
+	if got := adopted.EffectiveCompliance(); got != "" {
+		t.Fatalf("adopted EffectiveCompliance() = %q, want empty (never Tier 0)", got)
+	}
+
+	// Direct edge checks: Tier 0 through Tier 5 must all reject depending on adopted.
+	for _, tier := range []string{
+		CompliancePortable,
+		ComplianceC89LP64,
+		ComplianceC99Strict,
+		ComplianceC17Strict,
+		ComplianceC23Strict,
+		ComplianceGNU11Linux,
+		ComplianceCxx17Strict,
+		ComplianceGnuxx17Linux,
+	} {
+		from := &Manifest{Name: "slice_" + tier, Mode: ModeGreenfield, Triage: "tartarus_core", Compliance: tier}
+		edges := CheckDepEdge(from, adopted)
+		if len(edges) != 1 || !edges[0].Adopted {
+			t.Fatalf("%s -> adopted: got %+v, want 1 edge with Adopted=true", tier, edges)
+		}
+		if !strings.Contains(edges[0].Message(), "adopted") {
+			t.Errorf("%s -> adopted message should mention adopted: %s", tier, edges[0].Message())
+		}
+		if !strings.Contains(edges[0].Hint(), "adopted") {
+			t.Errorf("%s -> adopted hint should mention adopted: %s", tier, edges[0].Hint())
+		}
+	}
+
+	// Allowed edges: adopted -> adopted, quarantine -> adopted, adopted -> Tier 0, adopted -> quarantine.
+	qShell := &Manifest{Name: "qshell", Mode: ModeBrownfield, Triage: triageQuarantine}
+	tier0 := &Manifest{Name: "core_t0", Mode: ModeGreenfield, Triage: "tartarus_core", Compliance: CompliancePortable}
+	adopted2 := &Manifest{Name: "legacy_app", Mode: ModeAdopted, Triage: "adopted"}
+	for _, pair := range [][2]*Manifest{
+		{adopted2, adopted},
+		{qShell, adopted},
+		{adopted2, tier0},
+		{adopted2, qShell},
+	} {
+		if edges := CheckDepEdge(pair[0], pair[1]); len(edges) != 0 {
+			t.Errorf("%s -> %s should be allowed, got %+v", pair[0].Name, pair[1].Name, edges)
+		}
+	}
+
+	// End-to-end ResolveDeps on disk: a Tier 0 slice declaring an adopted project
+	// in deps must be rejected with TierContagionError (Adopted=true).
+	root := t.TempDir()
+	adDir := filepath.Join(root, "ad_proj")
+	if err := os.MkdirAll(adDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(adDir, "compile_commands.json"), []byte(`[{"directory":".","file":"a.c","arguments":["gcc","-c","a.c"]}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	adManifest := `{
+  "schema_version": 2,
+  "name": "ad_proj",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Adopted legacy library",
+  "env": "hosted",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_ad"
+  },
+  "unverified_boundary": "Whole adopted project; not Tier 0"
+}`
+	if err := os.WriteFile(filepath.Join(adDir, ManifestFilename), []byte(adManifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Verify LoadManifest accepts valid adopted manifest and rejects compliance on adopted.
+	loadedAd, err := LoadManifest(adDir)
+	if err != nil {
+		t.Fatalf("LoadManifest(adopted) failed: %v", err)
+	}
+	if !loadedAd.IsAdopted() {
+		t.Fatal("loadedAd.IsAdopted() = false, want true")
+	}
+	badAdDir := filepath.Join(root, "bad_ad")
+	if err := os.MkdirAll(badAdDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(badAdDir, "compile_commands.json"), []byte(`[{"directory":".","file":"a.c","arguments":["gcc","-c","a.c"]}]`), 0o644)
+	_ = os.WriteFile(filepath.Join(badAdDir, ManifestFilename), []byte(`{
+  "schema_version": 2,
+  "name": "bad_ad",
+  "mode": "adopted",
+  "compliance": "portable",
+  "purpose": "Invalid adopted with tier",
+  "adopted": {"compdb": "compile_commands.json", "test_cmd": "./t"},
+  "unverified_boundary": "none"
+}`), 0o644)
+	if _, err := LoadManifest(badAdDir); err == nil || !strings.Contains(err.Error(), "compliance") {
+		t.Fatalf("expected adopted manifest with compliance to be rejected, got %v", err)
+	}
+
+	t0Dir := makeTestSlice(t, root, "t0_slice", []string{"../ad_proj"}, false)
+	setTier(t, t0Dir, CompliancePortable)
+	m, err := LoadManifest(t0Dir)
+	if err != nil {
+		t.Fatalf("LoadManifest(t0_slice) failed: %v", err)
+	}
+	_, err = ResolveDeps(t0Dir, m)
+	var tc *TierContagionError
+	if !errors.As(err, &tc) || len(tc.Edges) != 1 || !tc.Edges[0].Adopted || tc.Edges[0].From != "t0_slice" || tc.Edges[0].To != "ad_proj" {
+		t.Fatalf("expected TierContagionError(Adopted=true) for t0_slice -> ad_proj, got %v", err)
+	}
+}

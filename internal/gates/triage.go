@@ -93,13 +93,16 @@ type TriageSummary struct {
 
 // TriageReport is the structured brownfield triage plan emitted by `tartarus triage`.
 type TriageReport struct {
-	ReportSchema int               `json:"report_schema"`
-	Status       string            `json:"status"`
-	Phase        string            `json:"phase"`
-	Root         string            `json:"root"`
-	Summary      TriageSummary     `json:"summary"`
-	Files        []TriageFileEntry `json:"files"`
-	Error        string            `json:"error,omitempty"`
+	ReportSchema   int               `json:"report_schema"`
+	Status         string            `json:"status"`
+	Phase          string            `json:"phase"`
+	Root           string            `json:"root"`
+	Summary        TriageSummary     `json:"summary"`
+	Files          []TriageFileEntry `json:"files"`
+	ProposedSlices []ProposedSlice   `json:"proposed_slices,omitempty"`
+	WrittenDrafts  []string          `json:"written_drafts,omitempty"`
+	Diagnostics    []diag.Diagnostic `json:"diagnostics,omitempty"`
+	Error          string            `json:"error,omitempty"`
 }
 
 // FormatHuman renders a concise migration table and C99-C23 rewrite checklist.
@@ -110,6 +113,13 @@ func (r *TriageReport) FormatHuman() string {
 		r.Summary.Tier0Core, r.Summary.Tier1AMod, r.Summary.Tier1BGNU, r.Summary.Tier1CMix, r.Summary.Tier2Quar)
 	if r.Error != "" {
 		fmt.Fprintf(&b, "  error: %s\n", r.Error)
+		for _, d := range r.Diagnostics {
+			loc := d.File
+			if loc == "" {
+				loc = r.Root
+			}
+			fmt.Fprintf(&b, "  [%s] %s: %s\n", d.RuleID, loc, d.Message)
+		}
 		return b.String()
 	}
 	for _, f := range r.Files {
@@ -122,6 +132,46 @@ func (r *TriageReport) FormatHuman() string {
 			fmt.Fprintf(&b, "       - %s\n", item)
 		}
 	}
+	if len(r.ProposedSlices) > 0 {
+		fmt.Fprintf(&b, "Proposed slices (%d):\n", len(r.ProposedSlices))
+		for _, ps := range r.ProposedSlices {
+			fmt.Fprintf(&b, "  [%s] dir=%s lang=%s compliance=%s dialect=%s triage=%s sources=%d\n",
+				ps.Name, ps.Directory, ps.Language, ps.Compliance, ps.Dialect, ps.Triage, len(ps.Sources))
+			if len(ps.IncludeDirs) > 0 {
+				fmt.Fprintf(&b, "    include_dirs: %s\n", strings.Join(ps.IncludeDirs, ", "))
+			}
+			if len(ps.Defines) > 0 {
+				fmt.Fprintf(&b, "    defines: %s\n", strings.Join(ps.Defines, ", "))
+			}
+			if len(ps.Undefines) > 0 {
+				fmt.Fprintf(&b, "    undefines: %s\n", strings.Join(ps.Undefines, ", "))
+			}
+			if len(ps.ForcedIncludes) > 0 {
+				fmt.Fprintf(&b, "    forced_includes: %s\n", strings.Join(ps.ForcedIncludes, ", "))
+			}
+			for _, note := range ps.Notes {
+				fmt.Fprintf(&b, "    note: %s\n", note)
+			}
+		}
+	}
+	if len(r.WrittenDrafts) > 0 {
+		fmt.Fprintf(&b, "Written drafts (%d):\n", len(r.WrittenDrafts))
+		for _, p := range r.WrittenDrafts {
+			fmt.Fprintf(&b, "  - %s\n", p)
+		}
+	}
+	if len(r.Diagnostics) > 0 {
+		fmt.Fprintf(&b, "Findings (%d):\n", len(r.Diagnostics))
+		for _, d := range r.Diagnostics {
+			loc := d.File
+			if loc == "" {
+				loc = r.Root
+			}
+			fmt.Fprintf(&b, "  [%s] (%s) %s: %s\n", d.RuleID, d.Severity, loc, d.Message)
+		}
+	}
+	b.WriteString("Note: C++ slices get full Tartarus QC (cxx17_strict, cxx20_strict, cxx23_strict). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement.\n")
+	b.WriteString("Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated .hpp (measured 2026-12-05) — see tartarus migrate --extract.\n")
 	return b.String()
 }
 
@@ -205,7 +255,7 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 		items = append(items, "Remove <signal.h> or isolate OS signal setup in foreign_quarantine.")
 	}
 	if flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 {
-		items = append(items, "Isolate C++ STL/classes behind extern \"C\" polyglot boundary (foreign_quarantine).")
+		items = append(items, "Propose cxx17_strict slice: C++ slices get full Tartarus QC; C++20/C++23 are available as cxx20_strict/cxx23_strict (foreign_quarantine stays available as a deliberate, named exception, not the default).")
 	}
 
 	var boundary string
@@ -214,8 +264,10 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 		boundary = "OS locale/iconv tables and host charset conversion outside verified C89 core"
 	case flags&featPOSIXHdr != 0 || flags&featWin32Hdr != 0 || flags&featSignalHdr != 0 || flags&featPthreadHdr != 0:
 		boundary = "Host OS system calls, handles, and errno translations at process boundary"
-	case flags&(featCppHdr|featCppKW|featCppScopeOp) != 0 || tier == 4:
-		boundary = "C++/foreign runtime objects across extern \"C\" thin-shell adapter"
+	case flags&(featCppHdr|featCppKW|featCppScopeOp) != 0:
+		boundary = "C++ slice verified as cxx17_strict (moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement; foreign_quarantine is opt-in)"
+	case tier == 4:
+		boundary = "Foreign runtime objects across extern \"C\" thin-shell adapter"
 	case tier == 0:
 		boundary = "Caller-supplied validated input buffers"
 	default:

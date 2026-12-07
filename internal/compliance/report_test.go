@@ -49,6 +49,17 @@ func stampedSlice(t *testing.T, name, tier, body string) (string, *contract.Mani
 // and scores portable_ratio below 1. Extra shapes: c23_strict (expected
 // constructs, no construct warnings, ratio from stamps alone), C++ (claim
 // none), GNU C (claim from the extension inventory, fail closed without it).
+func TestGnuClaimFollowsInventory(t *testing.T) {
+	zero := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: nil})
+	if zero != "MISRA C:2025" {
+		t.Fatalf("gnu11_linux with 0 extensions: Claim = %q, want \"MISRA C:2025\"", zero)
+	}
+	one := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: []string{"__attribute__"}})
+	if !strings.HasPrefix(one, "none (uses GNU extensions:") || !strings.Contains(one, "__attribute__") {
+		t.Fatalf("gnu11_linux with __attribute__: Claim = %q, want none naming __attribute__", one)
+	}
+}
+
 func TestBannerForNonPortable(t *testing.T) {
 	dir := filepath.Join("..", "..", "testdata", "nonportable_c99")
 	m, err := contract.LoadManifest(dir)
@@ -62,7 +73,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	out := human(cr)
 	if !strings.HasPrefix(out, "⚠ NON-PORTABLE COMPLIANT: npc99 is tier c99_strict (") ||
 		!strings.Contains(out, "portable_ratio=0%") || !strings.Contains(out, "npc99.c (c99_strict)") ||
-		!strings.Contains(out, "L1-gcc:") || strings.Contains(out, "test_npc99.c") {
+		!strings.Contains(out, "L2-dos:") || strings.Contains(out, "test_npc99.c") {
 		t.Fatalf("banner:\n%s", out)
 	}
 
@@ -72,7 +83,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	cr = Compute(d23, m23, cliOptions())
 	out = human(cr)
 	if !strings.Contains(out, "is tier c23_strict (slice declared c23_strict)") || !strings.Contains(out, "expected for this tier: nullptr, constexpr") ||
-		strings.Contains(out, "claim:") || strings.Contains(out, "(MODERN_C)") || strings.Contains(out, "(GNU_EXT)") ||
+		!strings.Contains(out, "claim: none (C23 is outside MISRA C:2025 scope)") || strings.Contains(out, "(MODERN_C)") || strings.Contains(out, "(GNU_EXT)") ||
 		cr.PortableRatio != 0 || len(cr.NonPortableFiles) != 2 {
 		t.Fatalf("c23_strict banner:\n%s\n%+v", out, cr)
 	}

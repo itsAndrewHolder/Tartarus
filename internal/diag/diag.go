@@ -26,6 +26,7 @@ const (
 	PhaseDoctor   = "doctor"
 	PhaseTriage   = "triage"
 	PhaseRatchet  = "ratchet"
+	PhaseAdopt    = "adopt"
 )
 
 // ReportSchemaVersion is the wire schema version stamped into every Report
@@ -230,6 +231,21 @@ type Report struct {
 	// ComplianceReport (CP 3.11, D2): always set by check for the contract
 	// and verify phases once the manifest loads.
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
+	// Claim (CP 4.4, Q6): top-level MISRA claim status (e.g. "none" for c23_strict and C++ tiers).
+	Claim string `json:"claim,omitempty"`
+	// ClaimReason (CP 4.6d): human-readable reason when Claim is "none".
+	ClaimReason string `json:"claim_reason,omitempty"`
+	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.
+	Coverage *FloorCoverage `json:"coverage,omitempty"`
+	// GNUInventory (CP 4.5, U7): GNU extension counts and locations for Tier 3.
+	GNUInventory []GNUInventoryEntry `json:"gnu_inventory,omitempty"`
+}
+
+// GNUInventoryEntry records one GNU extension kind counted by L1-gnu-inventory.
+type GNUInventoryEntry struct {
+	Kind      string   `json:"kind"`
+	Count     int      `json:"count"`
+	Locations []string `json:"locations,omitempty"`
 }
 
 // ComplianceReport makes non-portability loud: the slice's tier, its claim
@@ -325,7 +341,7 @@ func (r *Report) EnrichHints() {
 		if r.Diagnostics[i].RuleID != "" {
 			r.Diagnostics[i].Hint = fmt.Sprintf("Run 'tartarus explain %s' or 'tartarus guide' for remediation guidance.", r.Diagnostics[i].RuleID)
 		} else {
-			r.Diagnostics[i].Hint = "Run 'tartarus guide' for C89 verification rules and remediation guidance."
+			r.Diagnostics[i].Hint = "Run 'tartarus guide' for verification rules and remediation guidance for the slice's C standard."
 		}
 	}
 }

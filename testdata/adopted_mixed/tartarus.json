@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "name": "adopted_mixed",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Mixed C, C++17, and pre-C++17 adopted project (CP 4.9 fixture)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "explicit_allocator",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_mixed"
+  },
+  "unverified_boundary": "Mixed C/C++ adopted project; C++17 TU becomes a sibling cxx17_strict slice, C++98 TU remains an unlinted passenger"
+}

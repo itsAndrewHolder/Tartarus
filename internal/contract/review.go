@@ -131,9 +131,10 @@ func ComputeCovers(dir string, m *Manifest) (ReviewCovers, error) {
 	if err != nil {
 		return ReviewCovers{}, err
 	}
+	allSrcs := m.AllSources()
 	cov := ReviewCovers{
 		ManifestHash: mHash,
-		SourceHashes: make(map[string]string, len(m.Sources)+1),
+		SourceHashes: make(map[string]string, len(allSrcs)+1),
 	}
 	if strings.TrimSpace(m.Header) != "" {
 		hHash, err := FileSHA256(dir, m.Header)
@@ -142,7 +143,7 @@ func ComputeCovers(dir string, m *Manifest) (ReviewCovers, error) {
 		}
 		cov.SourceHashes[m.Header] = hHash
 	}
-	for _, src := range m.Sources {
+	for _, src := range allSrcs {
 		sHash, err := FileSHA256(dir, src)
 		if err != nil {
 			return ReviewCovers{}, fmt.Errorf("hash source %s: %w", src, err)

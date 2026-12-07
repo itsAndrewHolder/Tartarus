@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -48,15 +49,15 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 	defer os.RemoveAll(tmpDir)
 
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
-	cInputs := make([]string, 0, len(m.Sources)+len(m.Tests)+len(m.ResolvedDeps)+2)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
+	cInputs := make([]string, 0, len(m.AllSources())+len(m.Tests)+len(m.ResolvedDeps)+2)
 	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m)...)
 	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
 	cInputs = append(cInputs, depSourcePaths(m)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 
-	profiles := layer4Profiles()
+	profiles := layer4ProfilesFor(m)
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
 	if hasAsm(m) && len(asmX86) == 0 {
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
@@ -90,16 +91,16 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	}
 
 	if m.Concurrency == "concurrent" {
-		tsanArgs := []string{
-			"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+		tsanArgs := append(cStdArgs(m),
+			"-O1", "-g", "-fno-omit-frame-pointer",
 			"-fsanitize=thread",
-		}
+		)
 		if m.Env == "freestanding" {
 			tsanArgs = append(tsanArgs, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
 		}
 		profiles = append(profiles, buildProfile{
 			Gate:        "L4-tsan",
-			Compiler:    "clang-20",
+			Compiler:    driverForCompliance("clang", m.EffectiveCompliance()),
 			RuleID:      "T-L4-TSAN",
 			CompileArgs: tsanArgs,
 			RunEnv: []string{
@@ -114,11 +115,23 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	if len(m.NegativeProbes) > 0 {
 		extra = 3
 	}
+	hasAnalyzer := isGNUTier(m.EffectiveCompliance())
+	analyzerIdx := -1
+	if hasAnalyzer {
+		analyzerIdx = len(profiles) + extra
+		extra++
+	}
 	outputs := make([]gateOutput, len(profiles)+extra)
 	traces := make([]TraceResult, len(profiles))
 	var wg sync.WaitGroup
 	wg.Add(len(profiles) + extra)
-	if extra == 3 {
+	if hasAnalyzer {
+		go func() {
+			defer wg.Done()
+			outputs[analyzerIdx] = runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
+		}()
+	}
+	if len(m.NegativeProbes) > 0 {
 		// CP 3.7: probes build with the slice sources but never its tests.
 		probeInputs := make([]string, 0, len(cInputs))
 		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m)...)
@@ -170,35 +183,113 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	return gates, diags, collectedTraces
 }
 
+func stripStdFlags(args []string) []string {
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if strings.HasPrefix(a, "-std=") || a == "-pedantic-errors" {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+func isCxxCompiler(bin string) bool {
+	return bin == "g++" || bin == "clang++-20"
+}
+
+func cCompanionCompiler(cxxBin string) string {
+	if strings.HasPrefix(cxxBin, "clang") {
+		return "clang-20"
+	}
+	return "gcc"
+}
+
 func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile) (gateOutput, TraceResult) {
+	if p.Compiler == "musl-gcc" {
+		for _, a := range p.CompileArgs {
+			if strings.HasPrefix(a, "-std=c++") || strings.HasPrefix(a, "-std=gnu++") {
+				return gateOutput{
+					Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusSkipped, Summary: reasonMuslNoCxxDriver},
+				}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+			}
+		}
+	}
 	binPath := filepath.Join(tmpDir, p.Gate)
-	args := make([]string, 0, len(p.CompileArgs)+len(incArgs)+len(cInputs)+2)
-	args = append(args, p.CompileArgs...)
-	args = append(args, incArgs...)
-	args = append(args, cInputs...)
 
 	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
 	// CP 3.5: the runtime's own `.S` (t_rt_write, t_rt_trap) comes first.
 	var asmMs int64
+	var asmObjs []string
+	asmCompiler := p.Compiler
+	if isCxxCompiler(asmCompiler) {
+		asmCompiler = cCompanionCompiler(asmCompiler)
+	}
 	for i, src := range append([]string{runtimeAsmPath("linux", "x86_64")}, p.AsmInputs...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
-		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, "-c", src, "-o", obj)
+		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
 		if ares.ExitCode != 0 {
 			return gateOutput{
 				Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "assemble failed"},
 				Diags: []diag.Diagnostic{{
-					Gate: p.Gate, Tool: p.Compiler, RuleID: p.RuleID + "-COMPILE",
+					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
 					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(ares.Stderr),
 				}},
 				RunClass: diag.FaultCompile,
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
-		args = append(args, obj)
+		asmObjs = append(asmObjs, obj)
 	}
-	args = append(args, "-o", binPath)
 
-	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
+	var compRes cmdResult
+	if isCxxCompiler(p.Compiler) {
+		cBin := cCompanionCompiler(p.Compiler)
+		nonStd := stripStdFlags(p.CompileArgs)
+		var objs []string
+		objs = append(objs, asmObjs...)
+		var totalDur time.Duration
+		for i, src := range cInputs {
+			obj := filepath.Join(tmpDir, fmt.Sprintf("%s-obj%d.o", p.Gate, i))
+			var args []string
+			bin := p.Compiler
+			if isCppPath(src) {
+				args = append(append([]string{}, p.CompileArgs...), incArgs...)
+			} else {
+				bin = cBin
+				args = append(cStdArgs(nil), nonStd...)
+				args = append(args, incArgs...)
+			}
+			args = append(args, "-c", src, "-o", obj)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, bin, args...)
+			totalDur += res.Duration
+			if res.ExitCode != 0 {
+				res.Duration = totalDur
+				compRes = res
+				break
+			}
+			objs = append(objs, obj)
+		}
+		if compRes.ExitCode == 0 {
+			linkArgs := append(append([]string{}, nonStd...), objs...)
+			for _, fl := range incArgs {
+				if fl == "-pthread" || strings.HasPrefix(fl, "-l") {
+					linkArgs = append(linkArgs, fl)
+				}
+			}
+			linkArgs = append(linkArgs, "-o", binPath)
+			compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, linkArgs...)
+			compRes.Duration += totalDur
+		}
+	} else {
+		args := make([]string, 0, len(p.CompileArgs)+len(incArgs)+len(cInputs)+len(asmObjs)+2)
+		args = append(args, p.CompileArgs...)
+		args = append(args, incArgs...)
+		args = append(args, cInputs...)
+		args = append(args, asmObjs...)
+		args = append(args, "-o", binPath)
+		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
+	}
 	if compRes.ExitCode != 0 {
 		ds := diag.ParseCompilerDiagnostics(p.Gate, p.Compiler, compRes.Stderr)
 		if len(ds) == 0 {
@@ -298,6 +389,15 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 
 func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
 	const gateName = "L4-win-llp64"
+	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    gateName,
+				Status:  diag.StatusSkipped,
+				Summary: "x86_64-w64-mingw32-g++ not installed in image",
+			},
+		}
+	}
 	winTmp := filepath.Join(tmpDir, "win")
 	_ = os.MkdirAll(winTmp, 0755)
 
@@ -310,16 +410,20 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		mingwFiles = append(mingwFiles, sliceTestPaths(sliceDir, m)...)
 	}
 	depIncs := depIncludeArgs(m)
+	mingwBin := "x86_64-w64-mingw32-gcc"
+	if contract.IsCxxTier(m.EffectiveCompliance()) {
+		mingwBin = "x86_64-w64-mingw32-g++"
+	}
 	for i, src := range mingwFiles {
 		obj := filepath.Join(winTmp, fmt.Sprintf("mgw_%d.o", i))
-		mgwArgs := []string{
-			"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		mgwArgs := append(cStdArgs(m),
+			"-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-			"-I" + includeDir(), "-I" + sliceDir,
-		}
+			"-I"+includeDir(), "-I"+sliceDir,
+		)
 		mgwArgs = append(mgwArgs, depIncs...)
 		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
-		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "x86_64-w64-mingw32-gcc", mgwArgs...)
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, mingwBin, mgwArgs...)
 		totalMs += res.Duration.Milliseconds()
 		if res.ExitCode != 0 {
 			ds := diag.ParseCompilerDiagnostics(gateName, "mingw-w64", res.Stderr)
@@ -350,10 +454,10 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		summary = "mingw-w64 + clang-cl UCRT"
 		for i, src := range sliceSourcePaths(sliceDir, m) {
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
-			clArgs := []string{
+			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 				"-D_CRT_SECURE_NO_WARNINGS",
-			}
+			}, clangClStdArgs(m)...)
 			if m.Name == "t_rtmath" {
 				clArgs = append(clArgs, "-DTARTARUS_NO_INLINE_RTMATH")
 			}
@@ -395,12 +499,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		for _, src := range sliceSourcePaths(sliceDir, m) {
-			clMsvcArgs := []string{
-				"--target=x86_64-pc-windows-msvc",
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+			clMsvcArgs := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
+			clMsvcArgs = append(clMsvcArgs,
+				"-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I" + includeDir(), "-I" + sliceDir,
-			}
+				"-I"+includeDir(), "-I"+sliceDir,
+			)
 			clMsvcArgs = append(clMsvcArgs, depIncs...)
 			clMsvcArgs = append(clMsvcArgs,
 				"-isystem", "/usr/x86_64-w64-mingw32/include",
@@ -519,7 +623,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			objDir := filepath.Join(tmpDir, "obj_"+p.Gate)
 			compRes, compTool := compileAndLinkDialect(
 				ctx, sliceDir, objDir, binPath,
-				p.Family, dialect, p.Flags, incArgs, srcs, tests, extraC89,
+				p.Family, dialect, "c89", p.Flags, incArgs, srcs, tests, extraC89,
 			)
 			if compRes.ExitCode != 0 {
 				ds := diag.ParseCompilerDiagnostics(p.Gate, compTool, compRes.Stderr)
@@ -723,18 +827,63 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	profrawPath := filepath.Join(covTmp, "default.profraw")
 	profdataPath := filepath.Join(covTmp, "default.profdata")
 
-	compArgs := []string{"-std=c89", "-pedantic-errors", "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping"}
-	compArgs = append(compArgs, incArgs...)
-	compArgs = append(compArgs, cInputs...)
-	compArgs = append(compArgs, "-o", binPath)
-
-	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", compArgs...)
+	var compRes cmdResult
+	covCompiler := "clang-20"
+	if contract.IsCxxTier(m.EffectiveCompliance()) {
+		covCompiler = "clang++-20"
+		var objs []string
+		var totalDur time.Duration
+		for i, src := range cInputs {
+			obj := filepath.Join(covTmp, fmt.Sprintf("cov_%d.o", i))
+			var args []string
+			bin := "clang-20"
+			if isCppPath(src) {
+				bin = "clang++-20"
+				args = append(cStdArgs(m), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(args, incArgs...)
+			} else if strings.HasSuffix(src, ".S") {
+				args = []string{"-c"}
+			} else {
+				args = append(cStdArgs(nil), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(args, incArgs...)
+			}
+			if !strings.HasSuffix(src, ".S") {
+				args = append(args, "-c")
+			}
+			args = append(args, src, "-o", obj)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, bin, args...)
+			totalDur += res.Duration
+			if res.ExitCode != 0 {
+				res.Duration = totalDur
+				compRes = res
+				break
+			}
+			objs = append(objs, obj)
+		}
+		if compRes.ExitCode == 0 {
+			linkArgs := append([]string{"-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping"}, objs...)
+			for _, fl := range incArgs {
+				if fl == "-pthread" || strings.HasPrefix(fl, "-l") {
+					linkArgs = append(linkArgs, fl)
+				}
+			}
+			linkArgs = append(linkArgs, "-o", binPath)
+			compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", linkArgs...)
+			compRes.Duration += totalDur
+		}
+	} else {
+		compArgs := append(cStdArgs(m), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+		compArgs = append(compArgs, incArgs...)
+		compArgs = append(compArgs, cInputs...)
+		compArgs = append(compArgs, "-o", binPath)
+		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", compArgs...)
+	}
 	totalMs := compRes.Duration.Milliseconds()
 	if compRes.ExitCode != 0 {
-		ds := diag.ParseCompilerDiagnostics(gateName, "clang-20", compRes.Stderr)
+		ds := diag.ParseCompilerDiagnostics(gateName, covCompiler, compRes.Stderr)
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{
-				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-COMPILE",
+				Gate: gateName, Tool: covCompiler, RuleID: "T-L4-COVERAGE-COMPILE",
 				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
 			}}
 		}
@@ -848,55 +997,111 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 // layer4Profiles is the fixed L4 lane table (sanitizer and libc lanes); the
 // concurrent-only L4-tsan lane is added by RunLayer4. CP 2.10's
 // implementation-defined profile probe reuses these exact flags.
+// runL4GCCAnalyzer runs GCC -fanalyzer with -Werror=analyzer-* for Tier 3 GNU slices (CP 4.5).
+func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string) gateOutput {
+	files := append(sliceSourcePaths(sliceDir, m), sliceTestPaths(sliceDir, m)...)
+	baseArgs := append(cStdArgs(m),
+		"-fanalyzer",
+		"-Werror=analyzer-double-free",
+		"-Werror=analyzer-use-after-free",
+		"-Werror=analyzer-null-dereference",
+		"-Werror=analyzer-malloc-leak",
+		"-S", "-o", "/dev/null",
+	)
+	baseArgs = append(baseArgs, incArgs...)
+
+	driver := driverForCompliance("gcc", m.EffectiveCompliance())
+	var totalMs int64
+	var allDiags []diag.Diagnostic
+	failed := false
+	for _, f := range files {
+		args := append(append([]string{}, baseArgs...), f)
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
+		totalMs += res.Duration.Milliseconds()
+		if res.ExitCode != 0 {
+			failed = true
+			ds := diag.ParseCompilerDiagnostics("L4-gcc-analyzer", driver, res.Stderr)
+			for i := range ds {
+				ds[i].RuleID = "T-L4-GCC-ANALYZER"
+			}
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: "L4-gcc-analyzer", Tool: driver, RuleID: "T-L4-GCC-ANALYZER",
+					Severity: "error", Message: strings.TrimSpace(res.Stderr),
+				}}
+			}
+			allDiags = append(allDiags, ds...)
+		}
+	}
+	g := diag.GateResult{
+		Name:       "L4-gcc-analyzer",
+		Status:     diag.StatusPass,
+		DurationMs: totalMs,
+		Summary:    stdFlagLabel(m) + " -fanalyzer",
+	}
+	if failed {
+		g.Status = diag.StatusFail
+	}
+	return gateOutput{Gate: g, Diags: allDiags}
+}
+
 func layer4Profiles() []buildProfile {
+	return layer4ProfilesFor(nil)
+}
+
+func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
+	std := cStdArgs(m)
+	comp := ""
+	if m != nil {
+		comp = m.EffectiveCompliance()
+	}
+	gccBin := driverForCompliance("gcc", comp)
+	clangBin := driverForCompliance("clang", comp)
+	withStd := func(rest ...string) []string {
+		out := make([]string, 0, len(std)+len(rest))
+		out = append(out, std...)
+		return append(out, rest...)
+	}
 	return []buildProfile{
 		{
-			Gate:     "L4-gcc-O0",
-			Arch:     "linux-x86_64-gcc-O0",
-			Compiler: "gcc",
-			RuleID:   "T-L4-GCC-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
+			Gate:        "L4-gcc-O0",
+			Arch:        "linux-x86_64-gcc-O0",
+			Compiler:    gccBin,
+			RuleID:      "T-L4-GCC-O0",
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{
 			Gate:        "L4-gcc-O2",
 			Arch:        "linux-x86_64-gcc",
-			Compiler:    "gcc",
+			Compiler:    gccBin,
 			RuleID:      "T-L4-GCC-O2",
 			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2",
-			},
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing", "-Wstrict-aliasing=2"),
 		},
 		{
-			Gate:     "L4-clang-O0",
-			Arch:     "linux-x86_64-clang-O0",
-			Compiler: "clang-20",
-			RuleID:   "T-L4-CLANG-O0",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O0", "-g",
-			},
+			Gate:        "L4-clang-O0",
+			Arch:        "linux-x86_64-clang-O0",
+			Compiler:    clangBin,
+			RuleID:      "T-L4-CLANG-O0",
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{
 			Gate:        "L4-clang-O2",
 			Arch:        "linux-x86_64-clang",
-			Compiler:    "clang-20",
+			Compiler:    clangBin,
 			RuleID:      "T-L4-CLANG-O2",
 			RecordTrace: true,
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing",
-			},
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2", "-fstrict-aliasing"),
 		},
 		{
 			Gate:     "L4-asan-ubsan",
-			Compiler: "clang-20",
+			Compiler: clangBin,
 			RuleID:   "T-L4-ASAN-UBSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=address,undefined,unsigned-integer-overflow",
 				"-fno-sanitize-recover=all",
-			},
+			),
 			RunEnv: []string{
 				"ASAN_OPTIONS=detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
 				"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
@@ -905,12 +1110,12 @@ func layer4Profiles() []buildProfile {
 		},
 		{
 			Gate:     "L4-msan",
-			Compiler: "clang-20",
+			Compiler: clangBin,
 			RuleID:   "T-L4-MSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=memory", "-fsanitize-memory-track-origins=2",
-			},
+			),
 			RunEnv: []string{
 				"MSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
 			},
@@ -918,24 +1123,22 @@ func layer4Profiles() []buildProfile {
 		},
 		{
 			Gate:     "L4-tysan",
-			Compiler: "clang-20",
+			Compiler: clangBin,
 			RuleID:   "T-L4-TYSAN",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-O1", "-g", "-fno-omit-frame-pointer",
+			CompileArgs: withStd(
+				"-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=type",
-			},
+			),
 			RunEnv: []string{
 				"TYSAN_OPTIONS=halt_on_error=1:print_stacktrace=1",
 			},
 			Sanitizer: "tysan",
 		},
 		{
-			Gate:     "L4-musl",
-			Compiler: "musl-gcc",
-			RuleID:   "T-L4-MUSL",
-			CompileArgs: []string{
-				"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
-			},
+			Gate:        "L4-musl",
+			Compiler:    "musl-gcc",
+			RuleID:      "T-L4-MUSL",
+			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O2"),
 		},
 	}
 }
