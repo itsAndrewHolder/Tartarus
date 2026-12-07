@@ -231,10 +231,14 @@ func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incA
 		return gateOutput{Gate: g}
 	}
 	g.Status = diag.StatusFail
-	ds := diag.ParseCompilerDiagnostics("L1-clang", driver, res.Stderr)
+	toolName := "clang"
+	if isCxx {
+		toolName = "clang++"
+	}
+	ds := diag.ParseCompilerDiagnostics("L1-clang", toolName, res.Stderr)
 	if len(ds) == 0 {
 		ds = []diag.Diagnostic{{
-			Gate: "L1-clang", Tool: driver, RuleID: "T-CLANG-ERROR",
+			Gate: "L1-clang", Tool: toolName, RuleID: "T-CLANG-ERROR",
 			Severity: "error", Message: strings.TrimSpace(res.Stderr),
 		}}
 	}

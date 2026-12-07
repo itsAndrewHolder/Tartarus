@@ -501,7 +501,7 @@
   {
    "guideline": "Rule 17.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 38,
+   "line": 43,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -509,7 +509,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 92,
+   "line": 101,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -517,7 +517,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 96,
+   "line": 105,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -525,7 +525,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 103,
+   "line": 112,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -541,7 +541,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 107,
+   "line": 116,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -549,7 +549,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 110,
+   "line": 119,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -557,23 +557,23 @@
   {
    "guideline": "Rule 18.4",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 115,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.16",
-   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 21.3",
-   "file": "core/t_cscan/cli/cscan_main.c",
    "line": 124,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
+   "guideline": "Rule 21.3",
+   "file": "core/t_cscan/cli/cscan_main.c",
+   "line": 133,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.16",
+   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
+  },
+  {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 125,
+   "line": 139,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -581,7 +581,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 128,
+   "line": 137,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -589,7 +589,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 130,
+   "line": 141,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -597,7 +597,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 132,
+   "line": 143,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -773,7 +773,7 @@
   {
    "guideline": "Rule 17.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 96,
+   "line": 101,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -781,7 +781,7 @@
   {
    "guideline": "Rule 10.8",
    "file": "tools/tartarus-core/main.c",
-   "line": 131,
+   "line": 139,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -797,7 +797,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 152,
+   "line": 160,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -805,7 +805,7 @@
   {
    "guideline": "Rule 18.4",
    "file": "tools/tartarus-core/main.c",
-   "line": 158,
+   "line": 166,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -813,7 +813,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 187,
+   "line": 195,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -821,7 +821,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 192,
+   "line": 200,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -829,45 +829,13 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 197,
+   "line": 205,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
   },
   {
    "guideline": "Rule 21.3",
-   "file": "tools/tartarus-core/main.c",
-   "line": 202,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 203,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 21.3",
-   "file": "tools/tartarus-core/main.c",
-   "line": 206,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 208,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
    "line": 210,
    "tool_or_manual": "cppcheck",
@@ -877,37 +845,53 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 212,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 258,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 263,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 267,
+   "line": 211,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
   },
   {
    "guideline": "Rule 21.3",
+   "file": "tools/tartarus-core/main.c",
+   "line": 214,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 216,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 218,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 220,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 266,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
    "line": 271,
    "tool_or_manual": "cppcheck",
@@ -917,55 +901,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 272,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 285,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 289,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 18.4",
-   "file": "tools/tartarus-core/main.c",
-   "line": 299,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 303,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 18.4",
-   "file": "tools/tartarus-core/main.c",
-   "line": 306,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 310,
+   "line": 275,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -973,7 +909,63 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 312,
+   "line": 279,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 280,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 293,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 297,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 18.4",
+   "file": "tools/tartarus-core/main.c",
+   "line": 307,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 311,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 18.4",
+   "file": "tools/tartarus-core/main.c",
+   "line": 314,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 318,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -981,7 +973,15 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 313,
+   "line": 320,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 21.3",
+   "file": "tools/tartarus-core/main.c",
+   "line": 321,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -989,7 +989,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 349,
+   "line": 357,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -997,7 +997,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 353,
+   "line": 361,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1013,7 +1013,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 356,
+   "line": 364,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1021,7 +1021,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 358,
+   "line": 366,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1029,7 +1029,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 359,
+   "line": 367,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1037,7 +1037,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 365,
+   "line": 373,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1045,7 +1045,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 369,
+   "line": 377,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1053,7 +1053,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 378,
+   "line": 386,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1061,7 +1061,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 380,
+   "line": 388,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1069,29 +1069,13 @@
   {
    "guideline": "Rule 21.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 381,
+   "line": 389,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
   },
   {
    "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 395,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "tools/tartarus-core/main.c",
-   "line": 400,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Rule 17.3",
    "file": "tools/tartarus-core/main.c",
    "line": 403,
    "tool_or_manual": "cppcheck",
@@ -1099,17 +1083,9 @@
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
   },
   {
-   "guideline": "Rule 17.3",
-   "file": "tools/tartarus-core/main.c",
-   "line": 410,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.21",
-   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 412,
+   "line": 408,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1117,7 +1093,7 @@
   {
    "guideline": "Rule 17.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 421,
+   "line": 411,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1125,7 +1101,7 @@
   {
    "guideline": "Rule 17.3",
    "file": "tools/tartarus-core/main.c",
-   "line": 424,
+   "line": 418,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1133,7 +1109,23 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 427,
+   "line": 420,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.3",
+   "file": "tools/tartarus-core/main.c",
+   "line": 429,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.3",
+   "file": "tools/tartarus-core/main.c",
+   "line": 432,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1141,7 +1133,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 433,
+   "line": 435,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
@@ -1149,7 +1141,15 @@
   {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
-   "line": 460,
+   "line": 441,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.21",
+   "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "tools/tartarus-core/main.c",
+   "line": 468,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
