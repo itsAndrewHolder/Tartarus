@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "mc99",
+  "purpose": "C99 strict slice migrating mechanically to Tier 0 portable (CP 4.12)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "compliance_reason": "C99 line comments and mixed declarations awaiting Tier 0 migration",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "mc99.h",
+  "sources": ["mc99.c"],
+  "tests": ["test_mc99.c"],
+  "formal_harnesses": []
+}

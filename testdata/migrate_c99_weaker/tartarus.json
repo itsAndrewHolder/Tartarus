@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "mc99_weaker",
+  "purpose": "Negative TierRatchet fixture declaring a weaker tier than recorded in .tartarus-tier.json (CP 4.12)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "compliance_reason": "Attempting to downgrade a previously portable slice back to c99_strict",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "mc99w.h",
+  "sources": ["mc99w.c"],
+  "tests": ["test_mc99w.c"],
+  "formal_harnesses": []
+}

@@ -27,6 +27,10 @@ func ManifestRuleID(err error) string {
 	if errors.As(err, &de) {
 		return "T-L0-DEVIATION-FORBIDDEN"
 	}
+	var tr *TierRegressionError
+	if errors.As(err, &tr) {
+		return TierRegressionRuleID
+	}
 	return "T-L0-MANIFEST"
 }
 

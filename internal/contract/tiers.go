@@ -20,22 +20,22 @@ const (
 )
 
 var tierRanks = map[string]int{
-	CompliancePortable:    RankPortable,
-	ComplianceC89LP64:     RankC89LP64,
-	ComplianceC99Strict:   RankStrictC,
-	ComplianceC11Strict:   RankStrictC,
-	ComplianceC17Strict:   RankStrictC,
-	ComplianceC23Strict:   RankStrictC, // C23 is a Tier 2 peer, never more portable
-	ComplianceGNU99Linux:  RankGNUC,
-	ComplianceGNU11Linux:  RankGNUC,
-	ComplianceGNU17Linux:  RankGNUC,
-	ComplianceGNU11Kernel: RankGNUC,
-	"cxx17_strict":        RankStrictCX,
-	"cxx20_strict":        RankStrictCX,
-	"cxx23_strict":        RankStrictCX,
-	"gnu++17_linux":       RankGNUCX,
-	"gnu++20_linux":       RankGNUCX,
-	"gnu++23_linux":       RankGNUCX,
+	CompliancePortable:     RankPortable,
+	ComplianceC89LP64:      RankC89LP64,
+	ComplianceC99Strict:    RankStrictC,
+	ComplianceC11Strict:    RankStrictC,
+	ComplianceC17Strict:    RankStrictC,
+	ComplianceC23Strict:    RankStrictC, // C23 is a Tier 2 peer, never more portable
+	ComplianceGNU99Linux:   RankGNUC,
+	ComplianceGNU11Linux:   RankGNUC,
+	ComplianceGNU17Linux:   RankGNUC,
+	ComplianceGNU11Kernel:  RankGNUC,
+	ComplianceCxx17Strict:  RankStrictCX,
+	ComplianceCxx20Strict:  RankStrictCX,
+	ComplianceCxx23Strict:  RankStrictCX,
+	ComplianceGnuxx17Linux: RankGNUCX,
+	ComplianceGnuxx20Linux: RankGNUCX,
+	ComplianceGnuxx23Linux: RankGNUCX,
 }
 
 // TierRank returns a compliance tier's rung on the portability ladder.

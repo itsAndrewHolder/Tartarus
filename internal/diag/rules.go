@@ -1931,6 +1931,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the newly introduced diagnostic must be understood and fixed by the author",
 	},
+	"T-TIER-REGRESSION": {
+		ID:         "T-TIER-REGRESSION",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier.",
+		Rationale:         "The shrink-only TierRatchet (.tartarus-tier.json) prevents a slice from silently weakening its portability or compliance tier once a stricter tier has been reached.",
+		Hint:              "Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'.",
+		Example:           "slice \"mc99\" declared weaker compliance tier \"c99_strict\" (rank 2) than recorded TierRatchet best tier \"portable\" (rank 0)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "preventing a tier downgrade requires keeping or strengthening the slice's compliance tier rather than weakening .tartarus-tier.json",
+	},
 	"T-EXPORT-MANIFEST": {
 		ID:         "T-EXPORT-MANIFEST",
 		FaultClass: FaultContract, Layer: "Export",

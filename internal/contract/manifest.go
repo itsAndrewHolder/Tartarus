@@ -723,6 +723,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			seenDeps[cleanDep] = struct{}{}
 		}
 	}
+	if sliceDir != "" {
+		if err := CheckTierRatchet(sliceDir, m); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -907,6 +912,11 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 				return fmt.Errorf("duplicate dep path %q", dep)
 			}
 			seenDeps[cleanDep] = struct{}{}
+		}
+	}
+	if sliceDir != "" {
+		if err := CheckTierRatchet(sliceDir, m); err != nil {
+			return err
 		}
 	}
 	return nil

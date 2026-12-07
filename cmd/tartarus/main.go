@@ -80,6 +80,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
 	case "upgrade":
 		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
+	case "migrate":
+		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
 	default:
 		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
 
@@ -99,6 +101,7 @@ Commands:
   audit       Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)
   review      Record a review attestation for a non-mechanical directive
   upgrade     Migrate a slice to a newer release (dry run unless --apply)
+  migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
   guide       Print the compact built-in Tartarus C89 & workflow playbook
   cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
   setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
@@ -2747,6 +2750,8 @@ func runCLI(args []string) int {
 		return cmdReview(args[1:])
 	case "upgrade":
 		return cmdUpgrade(args[1:])
+	case "migrate":
+		return cmdMigrate(args[1:])
 	case "guide":
 		return cmdGuide(args[1:])
 	case "cleanup":
@@ -2906,6 +2911,275 @@ func cmdFix(args []string) int {
 		fmt.Printf("fix: applied %d fix(es); re-verify (check --fast): %s\n", len(plan.Edits), res.Reverify.Status)
 	}
 	return code
+}
+
+func runFullCheck(dir, image string) (int, diag.Report, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return 2, diag.Report{}, err
+	}
+	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--image", image, "--max-diagnostics", "0", "--json")
+	cmd.Stderr = os.Stderr
+	out, runErr := cmd.Output()
+	code := 0
+	if runErr != nil {
+		var ee *exec.ExitError
+		if !errors.As(runErr, &ee) {
+			return 2, diag.Report{}, runErr
+		}
+		code = ee.ExitCode()
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(out, &rep); err != nil {
+		return 2, diag.Report{}, fmt.Errorf("verify check output is not a report: %v", err)
+	}
+	return code, rep, nil
+}
+
+func emitMigrateReport(rep gates.MigrateReport, asJSON bool) {
+	if rep.ReportSchema == 0 {
+		rep.ReportSchema = diag.ReportSchemaVersion
+	}
+	if rep.Phase == "" {
+		rep.Phase = "migrate"
+	}
+	if rep.Edits == nil {
+		rep.Edits = []gates.MigrateEdit{}
+	}
+	if rep.Diagnostics == nil {
+		rep.Diagnostics = []diag.Diagnostic{}
+	}
+	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
+	tmpRep.EnrichHints()
+	rep.Diagnostics = tmpRep.Diagnostics
+	diag.FingerprintAll(rep.Diagnostics)
+	diag.FillFaultClasses(rep.Diagnostics)
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		return
+	}
+	fmt.Print(gates.FormatMigrateHuman(rep))
+}
+
+// cmdMigrate (CP 4.12, D13, U12): plan and apply mechanical remediations to
+// migrate a slice toward a stricter compliance tier, auto-promote when zero
+// blockers remain and full verification passes, record the shrink-only
+// TierRatchet (.tartarus-tier.json), or emit a non-mutating C++->portable
+// extraction blueprint with --extract.
+func cmdMigrate(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
+		"to":     true,
+		"image":  true,
+		"format": true,
+	})
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	toTier := fs.String("to", "", "Target compliance tier (e.g. portable, c89_lp64, c99_strict)")
+	dryRun := fs.Bool("dry-run", false, "Emit migration blueprint without modifying files")
+	extract := fs.Bool("extract", false, "Emit C++->portable extraction blueprint without modifying files")
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	format := fs.String("format", "", "Output format: text or json")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage("migrate")
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		return 2
+	}
+	wantJSON := *asJSON
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "":
+	case "text":
+		if *asJSON {
+			fmt.Fprintln(os.Stderr, "migrate: cannot combine --json with --format text")
+			return 2
+		}
+	case "json":
+		wantJSON = true
+	default:
+		fmt.Fprintf(os.Stderr, "migrate: invalid --format %q (expected text or json)\n", *format)
+		return 2
+	}
+	if len(pos) < 1 || strings.TrimSpace(*toTier) == "" {
+		if wantJSON {
+			fmt.Fprintln(os.Stderr, "usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
+		} else {
+			printUsage("migrate")
+		}
+		return 2
+	}
+	if !contract.ValidCompliance(*toTier) {
+		fmt.Fprintf(os.Stderr, "migrate: invalid --to tier %q (expected one of %s)\n",
+			*toTier, strings.Join(contract.ComplianceNames, ", "))
+		return 2
+	}
+	dir, err := filepath.Abs(pos[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		return 2
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		rep := gates.MigrateReport{
+			ReportSchema: diag.ReportSchemaVersion,
+			Status:       diag.StatusFail,
+			Phase:        "migrate",
+			ToTier:       *toTier,
+			DryRun:       *dryRun || *extract,
+			Extract:      *extract,
+			Edits:        []gates.MigrateEdit{},
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus",
+				RuleID:   contract.ManifestRuleID(err),
+				Severity: "error",
+				File:     contract.ManifestFilename,
+				Message:  err.Error(),
+			}},
+		}
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	if *extract {
+		if *toTier != contract.CompliancePortable {
+			fmt.Fprintf(os.Stderr, "migrate: --extract requires --to %s\n", contract.CompliancePortable)
+			return 2
+		}
+		if !contract.IsCxxTier(m.EffectiveCompliance()) {
+			fmt.Fprintf(os.Stderr, "migrate: --extract requires a C++ or GNU++ slice (got %s)\n", m.EffectiveCompliance())
+			return 2
+		}
+		ctx, cancel := signalContext()
+		defer cancel()
+		if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+			return imagePullFailure("migrate", m.Name, err, wantJSON)
+		}
+		raw, rerr := docker.RunInSandboxRaw(ctx, *image, dir, "migrate-extract", "--slice-dir=/workspace/src", "--to="+*toTier)
+		var rep gates.MigrateReport
+		if uerr := json.Unmarshal(raw, &rep); uerr != nil {
+			if rerr != nil {
+				fmt.Fprintf(os.Stderr, "migrate: extract failed: %v\n", rerr)
+			} else {
+				fmt.Fprintf(os.Stderr, "migrate: parse extract report: %v\n", uerr)
+			}
+			return 2
+		}
+		emitMigrateReport(rep, wantJSON)
+		if rep.Status != diag.StatusPass {
+			return 1
+		}
+		return 0
+	}
+
+	opts := gates.MigrateOptions{
+		ToTier:  *toTier,
+		DryRun:  *dryRun,
+		Version: strings.TrimPrefix(Version, "v"),
+	}
+	rep, plan, err := gates.PlanMigrate(dir, m, opts)
+	if err != nil {
+		if wantJSON {
+			emitMigrateReport(rep, true)
+		} else {
+			fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		}
+		return 2
+	}
+	if rep.Status != diag.StatusPass {
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+	if *dryRun {
+		emitMigrateReport(rep, wantJSON)
+		return 0
+	}
+
+	fullRollback, snapErr := gates.SnapshotSliceFiles(dir, m)
+	if snapErr != nil {
+		fmt.Fprintf(os.Stderr, "migrate: snapshot: %v\n", snapErr)
+		return 2
+	}
+
+	if len(plan.Edits) > 0 {
+		if err := gates.ApplyMigrateEdits(dir, plan); err != nil {
+			fullRollback()
+			fmt.Fprintf(os.Stderr, "migrate: apply: %v\n", err)
+			return 2
+		}
+		rep.Applied = true
+		for i := range rep.Edits {
+			if rep.Edits[i].AutoFixable {
+				rep.Edits[i].Applied = true
+			}
+		}
+	}
+	if rep.Blockers > 0 {
+		rep.Status = diag.StatusFail
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	ctx, cancel := signalContext()
+	defer cancel()
+	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+		fullRollback()
+		return imagePullFailure("migrate", m.Name, err, wantJSON)
+	}
+
+	_, err = gates.PromoteSliceMetadata(dir, m, *toTier, opts.Version)
+	if err != nil {
+		fullRollback()
+		fmt.Fprintf(os.Stderr, "migrate: promote: %v\n", err)
+		return 2
+	}
+	vcode, vrep, verr := runFullCheck(dir, *image)
+	if verr != nil {
+		fullRollback()
+		fmt.Fprintf(os.Stderr, "migrate: re-verify: %v\n", verr)
+		return 2
+	}
+	rep.Reverify = &vrep
+	if vcode != 0 || vrep.Status != diag.StatusPass {
+		fullRollback()
+		rep.Applied = false
+		rep.Status = diag.StatusFail
+		rep.Promoted = false
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+
+	tr, _, rerr := contract.RecordTierRatchet(dir, m.Name, *toTier, time.Now().UTC())
+	if rerr != nil {
+		fullRollback()
+		rep.Applied = false
+		rep.Status = diag.StatusFail
+		rep.Promoted = false
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate:     "L0-manifest",
+			Tool:     "tartarus",
+			RuleID:   contract.ManifestRuleID(rerr),
+			Severity: "error",
+			File:     contract.TierRatchetFilename,
+			Message:  rerr.Error(),
+		})
+		emitMigrateReport(rep, wantJSON)
+		return 1
+	}
+	rep.Promoted = true
+	rep.Status = diag.StatusPass
+	rep.TierRatchetFile = contract.TierRatchetFilename
+	rep.TierRatchetBest = tr.BestTier
+	if *toTier == contract.CompliancePortable {
+		rep.PortableRatio = 1
+		rep.PortableRatioDelta = rep.PortableRatio - rep.PortableRatioBefore
+	}
+	emitMigrateReport(rep, wantJSON)
+	return 0
 }
 
 // cmdMCP serves the Tartarus tools over MCP (stdio, JSON-RPC 2.0), or with

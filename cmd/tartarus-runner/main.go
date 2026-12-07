@@ -121,6 +121,51 @@ func main() {
 		}
 		os.Exit(emitReport(rep))
 
+	case "migrate-extract":
+		fs := flag.NewFlagSet("migrate-extract", flag.ExitOnError)
+		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
+		toTier := fs.String("to", contract.CompliancePortable, "target compliance tier")
+		_ = fs.Parse(os.Args[2:])
+		if !contract.ValidCompliance(*toTier) {
+			fmt.Fprintf(os.Stderr, "migrate-extract: invalid --to tier %q\n", *toTier)
+			os.Exit(2)
+		}
+		m, err := contract.LoadManifest(*sliceDir)
+		if err != nil {
+			rep := gates.MigrateReport{
+				ReportSchema: diag.ReportSchemaVersion,
+				Status:       diag.StatusFail,
+				Phase:        "migrate",
+				ToTier:       *toTier,
+				Extract:      true,
+				DryRun:       true,
+				Edits:        []gates.MigrateEdit{},
+				Diagnostics: []diag.Diagnostic{{
+					Gate: "L0-manifest", Tool: "tartarus-runner", RuleID: contract.ManifestRuleID(err),
+					Severity: "error", Message: err.Error(),
+				}},
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(rep)
+			os.Exit(1)
+		}
+		rep := gates.RunMigrateExtract(ctx, *sliceDir, m, gates.MigrateOptions{
+			ToTier:  *toTier,
+			DryRun:  true,
+			Extract: true,
+		})
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(rep); err != nil {
+			fmt.Fprintf(os.Stderr, "encode migrate report: %v\n", err)
+			os.Exit(2)
+		}
+		if rep.Status != diag.StatusPass {
+			os.Exit(1)
+		}
+		os.Exit(0)
+
 	case "contract", "amend", "verify", "verify-fast", "verify-only":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")

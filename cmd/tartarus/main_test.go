@@ -102,6 +102,7 @@ func TestRunCLIHelpAndVersion(t *testing.T) {
 		{"help"},
 		{"help", "check"},
 		{"help", "export"},
+		{"help", "migrate"},
 		{"guide"},
 		{"guide", "--json"},
 		{"explain", "--list"},

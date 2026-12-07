@@ -140,6 +140,7 @@ func LockedFiles(dir string, m *contract.Manifest) map[string]bool {
 	add(contract.ManifestFilename)
 	add(contract.LockFilename)
 	add(contract.StateFilename)
+	add(contract.TierRatchetFilename)
 	if m == nil {
 		return locked
 	}

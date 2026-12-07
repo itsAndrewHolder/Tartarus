@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "mcxx",
+  "purpose": "C++17 slice with one pure C89-compatible arithmetic function and one template user (CP 4.12)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "cxx17_strict",
+  "compliance_reason": "C++17 slice mixing a pure arithmetic helper with a C++ template function (CP 4.12)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "mcxx.hpp",
+  "sources": ["mcxx.cpp"],
+  "tests": ["test_mcxx.cpp"],
+  "formal_harnesses": []
+}
