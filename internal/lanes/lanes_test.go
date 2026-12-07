@@ -15,6 +15,7 @@ import (
 // laneNamesInOrder is the registry order CP 3.3 fixes.
 var laneNamesInOrder = []string{
 	"analysis",
+	"i386-gcc",
 	"x86_64-gcc",
 	"x86_64-clang",
 	"x86_64-musl",

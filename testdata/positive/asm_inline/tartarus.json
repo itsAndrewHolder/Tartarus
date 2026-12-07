@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_hot",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Check a hot inline minimum across portable lanes",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_hot.h",
+  "sources": [
+    "t_hot.c"
+  ],
+  "tests": [
+    "test_t_hot.c"
+  ],
+  "unverified_boundary": "none"
+}

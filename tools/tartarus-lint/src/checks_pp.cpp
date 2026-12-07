@@ -2,11 +2,51 @@
 #include "t_pcheck.h"
 
 #include "clang/Lex/MacroInfo.h"
+#include "clang/Lex/Lexer.h"
 
 #include <fstream>
 #include <sstream>
 
 namespace tartarus {
+
+std::map<unsigned, unsigned> findHotMarkers(const clang::SourceManager &SM,
+                                           const clang::LangOptions &Lang) {
+    const auto File = SM.getMainFileID();
+    const auto Buffer = SM.getBufferOrFake(File);
+    const llvm::StringRef Text = Buffer.getBuffer();
+    clang::Lexer Lex(File, Buffer, SM, Lang);
+    Lex.SetCommentRetentionState(true);
+    std::map<unsigned, unsigned> Markers;
+    unsigned MarkerLine = 0;
+    clang::Token Tok;
+    do {
+        Lex.LexFromRawLexer(Tok);
+        const unsigned Offset = SM.getFileOffset(Tok.getLocation());
+        if (MarkerLine != 0) {
+            Markers.emplace(Offset, MarkerLine);
+            MarkerLine = 0;
+        }
+        if (Tok.isNot(clang::tok::comment)) {
+            continue;
+        }
+        auto Comment = Text.substr(Offset, Tok.getLength());
+        if (Comment.consume_front("/*")) {
+            if (!Comment.consume_back("*/")) {
+                continue;
+            }
+        } else if (!Comment.consume_front("//")) {
+            continue;
+        }
+        if (Comment.trim() != "@tartarus-hot") {
+            continue;
+        }
+        const size_t Newline = Text.take_front(Offset).rfind('\n');
+        if (Text.slice(Newline == llvm::StringRef::npos ? 0 : Newline + 1, Offset).trim().empty()) {
+            MarkerLine = SM.getSpellingLineNumber(Tok.getLocation());
+        }
+    } while (Tok.isNot(clang::tok::eof));
+    return Markers;
+}
 
 TartarusPPCallbacks::TartarusPPCallbacks(clang::Preprocessor &PP,
                                          const LintConfig &Cfg,

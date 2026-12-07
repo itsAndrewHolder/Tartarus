@@ -7,11 +7,16 @@
 
 #include "json_out.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace tartarus {
+
+// Maps the token immediately after each standalone hot comment to the marker line.
+std::map<unsigned, unsigned> findHotMarkers(const clang::SourceManager &SM,
+                                           const clang::LangOptions &Lang);
 
 class TartarusPPCallbacks : public clang::PPCallbacks {
 public:

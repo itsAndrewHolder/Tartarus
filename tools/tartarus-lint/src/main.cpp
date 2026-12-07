@@ -4,6 +4,9 @@
 #include "t_cscan.h"
 
 #include "clang/AST/ASTConsumer.h"
+#include "clang/AST/Mangle.h"
+#include "clang/AST/RecursiveASTVisitor.h"
+#include "llvm/Support/JSON.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Tooling/CommonOptionsParser.h"
@@ -162,6 +165,70 @@ private:
     tartarus::CrossTUState &CrossTU_;
 };
 
+llvm::cl::opt<bool> OptHotSymbols(
+    "hot-symbols", llvm::cl::desc("Emit marked definitions and their object symbols"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
+class HotSymbolConsumer : public clang::ASTConsumer,
+                          public clang::RecursiveASTVisitor<HotSymbolConsumer> {
+public:
+    HotSymbolConsumer(llvm::json::Array &Symbols, bool &Unbound)
+        : Symbols_(Symbols), Unbound_(Unbound) {}
+
+    void HandleTranslationUnit(clang::ASTContext &Ctx) override {
+        Context_ = &Ctx;
+        Markers_ = tartarus::findHotMarkers(Ctx.getSourceManager(), Ctx.getLangOpts());
+        TraverseDecl(Ctx.getTranslationUnitDecl());
+        for (const auto &[Offset, Line] : Markers_) {
+            (void)Offset;
+            llvm::errs() << "line " << Line
+                         << ": @tartarus-hot must immediately precede an active function definition\n";
+            Unbound_ = true;
+        }
+    }
+
+    bool VisitFunctionDecl(clang::FunctionDecl *Decl) {
+        auto &SM = Context_->getSourceManager();
+        const auto Loc = SM.getExpansionLoc(Decl->getBeginLoc());
+        if (Decl->isImplicit() || !Decl->isThisDeclarationADefinition() ||
+            !SM.isWrittenInMainFile(Loc)) {
+            return true;
+        }
+        const auto Marker = Markers_.find(SM.getFileOffset(Loc));
+        if (Marker == Markers_.end()) {
+            return true;
+        }
+        Markers_.erase(Marker);
+        clang::ASTNameGenerator Names(*Context_);
+        Symbols_.push_back(llvm::json::Object{
+            {"name", Decl->getNameAsString()},
+            {"symbol", Names.getName(Decl)},
+            {"line", SM.getExpansionLineNumber(Loc)},
+        });
+        return true;
+    }
+
+private:
+    llvm::json::Array &Symbols_;
+    bool &Unbound_;
+    std::map<unsigned, unsigned> Markers_;
+    clang::ASTContext *Context_ = nullptr;
+};
+
+class HotSymbolAction : public clang::ASTFrontendAction {
+public:
+    HotSymbolAction(llvm::json::Array &Symbols, bool &Unbound)
+        : Symbols_(Symbols), Unbound_(Unbound) {}
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
+        clang::CompilerInstance &, llvm::StringRef) override {
+        return std::make_unique<HotSymbolConsumer>(Symbols_, Unbound_);
+    }
+
+private:
+    llvm::json::Array &Symbols_;
+    bool &Unbound_;
+};
+
 } // namespace
 
 int main(int argc, const char **argv) {
@@ -172,6 +239,29 @@ int main(int argc, const char **argv) {
         return 2;
     }
     clang::tooling::CommonOptionsParser &OptionsParser = ExpectedParser.get();
+
+    if (OptHotSymbols) {
+        llvm::json::Array Symbols;
+        bool Unbound = false;
+        class Factory : public clang::tooling::FrontendActionFactory {
+        public:
+            Factory(llvm::json::Array &Symbols, bool &Unbound)
+                : Symbols_(Symbols), Unbound_(Unbound) {}
+            std::unique_ptr<clang::FrontendAction> create() override {
+                return std::make_unique<HotSymbolAction>(Symbols_, Unbound_);
+            }
+        private:
+            llvm::json::Array &Symbols_;
+            bool &Unbound_;
+        } Actions(Symbols, Unbound);
+        clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
+                                      OptionsParser.getSourcePathList());
+        if (Tool.run(&Actions) != 0 || Unbound) {
+            return 2;
+        }
+        llvm::outs() << llvm::json::Value(std::move(Symbols)) << '\n';
+        return 0;
+    }
 
     tartarus::LintConfig cfg;
     cfg.mode = OptMode;

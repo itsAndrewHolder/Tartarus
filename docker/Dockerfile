@@ -166,6 +166,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-sparc64-linux-gnu \
     gnupg \
     libc6-dev \
+    libc6-dev-i386 \
     libc6-dev-sparc-sparc64-cross \
     libc6-sparc-sparc64-cross \
     mtools \

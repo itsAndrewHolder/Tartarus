@@ -311,7 +311,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 25 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -328,6 +328,7 @@ var negativeFixtures = []struct {
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
+	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
 	{"33_size_budget", "L4-size", "T-L4-SIZE-BUDGET"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
@@ -565,6 +566,18 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "34_asm_call_cliff" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.File == "t_hot.c" && d.Line == 5 &&
+						d.Fingerprint != "" && strings.Contains(d.Message, "t_hot_div calls __udivdi3 on lane i386-gcc") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
+				}
+			}
 			if tc.dir == "33_size_budget" {
 				var count int
 				for _, d := range rep.Diagnostics {
@@ -615,6 +628,38 @@ func TestNegativeFixturesE2E(t *testing.T) {
 // TestNegProbeBlindE2E (CP 3.7): a negative probe that L4-asan-ubsan does
 // not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
 // reports the probe as blind, and the report still matches the v2 schema.
+func TestAsmCheckPositiveE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "positive", "asm_inline"), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lock); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L4-asm-check", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("hot inline fixture failed:\n%s", raw)
+	}
+	for _, gate := range rep.Gates {
+		if gate.Name == "L4-asm-check" && gate.Status == diag.StatusPass &&
+			gate.Summary == "hot functions checked: x86_64-gcc=1, i386-gcc=1, dos16=1, dos32=1, leon3-bare=1" {
+			t.Logf("%s (%d ms)", gate.Summary, gate.DurationMs)
+			if gate.DurationMs >= 1000 {
+				t.Fatalf("hot assembly check took %d ms", gate.DurationMs)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing passing assembly check on every required lane:\n%s", raw)
+}
+
 func TestNegProbeBlindE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "71_negprobe_blind")
@@ -1034,8 +1079,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 25 {
-			t.Fatalf("expected full 25-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("expected full 26-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1155,8 +1200,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 25 {
-			t.Fatalf("wraptest full 25-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("wraptest full 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1178,8 +1223,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 25 {
-			t.Fatalf("t_lock multi-dep 25-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("t_lock multi-dep 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false

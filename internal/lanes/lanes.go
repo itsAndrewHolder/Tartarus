@@ -51,6 +51,7 @@ const (
 // Lane names. These are also the only allowed values of manifest.targets.
 const (
 	LaneAnalysis        = "analysis"
+	LaneI386            = "i386-gcc"
 	LaneX8664GCC        = "x86_64-gcc"
 	LaneX8664Clang      = "x86_64-clang"
 	LaneX8664Musl       = "x86_64-musl"
@@ -82,6 +83,7 @@ type Lane struct {
 	ToolchainSource string `json:"toolchain_source"`
 	Arch            string `json:"arch"`
 	Toolchain       string `json:"toolchain"`
+	Disassembler    string `json:"disassembler,omitempty"`
 	Emulator        string `json:"emulator,omitempty"`
 	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
 }
@@ -102,7 +104,13 @@ var registry = []Lane{
 		Toolchain:       ToolchainTartarus,
 	},
 	{
+		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
+		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
+		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+	},
+	{
 		Name:            LaneX8664GCC,
+		Disassembler:    "objdump",
 		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
@@ -151,6 +159,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneDOS16,
+		Disassembler:    "wdis",
 		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
@@ -162,6 +171,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneDOS32,
+		Disassembler:    "wdis",
 		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
@@ -173,6 +183,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneLeon3Bare,
+		Disassembler:    "sparc64-linux-gnu-objdump",
 		CycleSource:     "leon3/cycles.sparc.S",
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
@@ -184,6 +195,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneSPARCUser,
+		Disassembler:    "sparc64-linux-gnu-objdump",
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,
@@ -299,6 +311,7 @@ var gateLanes = map[string][]string{
 	"L4-msan":         {LaneX8664Clang},
 	"L4-musl":         {LaneX8664Musl},
 	"L4-setup":        {LaneAnalysis},
+	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
 	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
 	"L4-tsan":         {LaneX8664Clang},
 	"L4-tysan":        {LaneX8664Clang},

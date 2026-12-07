@@ -67,6 +67,7 @@ var gateCatalogue = []string{
 	"L4-clang-O2",
 	"L4-coverage",
 	"L4-diff-exec",
+	asmCheckGate,
 	"L4-gcc-O0",
 	"L4-gcc-O2",
 	"L4-msan",

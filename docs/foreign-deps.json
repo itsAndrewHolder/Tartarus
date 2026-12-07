@@ -112,7 +112,8 @@
       "covers": [
         "apt:g++",
         "apt:gcc",
-        "apt:libc6-dev"
+        "apt:libc6-dev",
+        "apt:libc6-dev-i386"
       ]
     },
     {

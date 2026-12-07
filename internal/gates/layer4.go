@@ -62,9 +62,10 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	profiles := layer4ProfilesFor(m)
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
 	if hasAsm(m) && len(asmX86) == 0 {
+		asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
 		// failing to link.
-		var gates []diag.GateResult
+		gates := []diag.GateResult{asm.Gate}
 		names := []string{}
 		for _, p := range profiles {
 			names = append(names, p.Gate)
@@ -84,9 +85,9 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			// No native profile is built, so every probe fails as unable to run.
 			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
 			gates = append(gates, o.Gate)
-			return gates, o.Diags, nil
+			return gates, append(asm.Diags, o.Diags...), nil
 		}
-		return gates, nil, nil
+		return gates, asm.Diags, nil
 	}
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
@@ -116,7 +117,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 
 	extra := 2
 	if len(m.NegativeProbes) > 0 {
-		extra = 3
+		extra++
 	}
 	hasAnalyzer := isGNUTier(m.EffectiveCompliance())
 	analyzerIdx := -1
@@ -171,8 +172,12 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}()
 	wg.Wait()
 
-	gates := make([]diag.GateResult, 0, len(outputs))
-	var diags []diag.Diagnostic
+	// Run the short object-only check after the compiler profiles so its
+	// tool invocations do not queue behind them on the sandbox CPU quota.
+	asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
+	gates := make([]diag.GateResult, 0, len(outputs)+1)
+	gates = append(gates, asm.Gate)
+	diags := asm.Diags
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)

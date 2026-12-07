@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_hot",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Exercise an optimized 64-bit divide on i386",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "t_hot.h",
+  "sources": [
+    "t_hot.c"
+  ],
+  "tests": [
+    "test_t_hot.c"
+  ],
+  "unverified_boundary": "none",
+  "compliance": "c99_strict",
+  "compliance_reason": "Use C99 64-bit division to exercise the i386 runtime helper"
+}

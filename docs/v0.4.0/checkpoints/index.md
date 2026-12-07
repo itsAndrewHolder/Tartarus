@@ -142,7 +142,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.1 | Read a cycle counter from isolated `.S` per lane | 3.5, 3.3, 3.4 | Q39 | 5.1 (split, part 1/2) | done |
 | 5.2 | Add the C89 bench harness and `tartarus bench` | 5.1 | Q39 | 5.1 (split, part 2/2) | done |
 | 5.3 | Add `L4-size` budgets | 3.3 | — | 5.2 (renumbered) | done |
-| 5.4 | Add `L4-asm-check` | 3.3 | D7 | 5.3 (renumbered) | todo |
+| 5.4 | Add `L4-asm-check` | 3.3 | D7 | 5.3 (renumbered) | done |
 | 5.5 | Add `L4-bench` against `bench_oracle` | 5.2 | Q16, D7 | 5.4 (renumbered) | todo |
 | 5.6 | Add the content-addressed gate-result cache | 0.4, 3.3 | Q28 | 5.5 (renumbered) | todo |
 | 5.7 | Record the macro baseline, add hidden-site-ID `t_assert` with production open-coding, and pass the zero-penalty gate | 5.3, 5.4, 5.5, 3.5 | Q43 (baseline recorded first; ≥ 1.00×, no assert call in any production image, size ≤ baseline; a regression stops the work, never a macro) | new in Rev 8.1 | todo |

@@ -349,6 +349,7 @@ void t_mutex_destroy(t_mutex_t *m);
 const TRtMathC = `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 #include "t_rtmath.h"
 
+/* @tartarus-hot */
 t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
 {
     t_u32 rem = (t_u32)0xFFFFFFFFUL - a;
