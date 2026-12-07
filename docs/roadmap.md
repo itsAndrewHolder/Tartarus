@@ -35,6 +35,7 @@ This is the single place that records Andrew's direction for releases after v0.4
 ## v0.5.1 — Go host retirement preparation
 
 - Dedicated prep release between v0.5.0 (xr0) and v0.6.0 (Ascension) making final preparations to eliminate all Go host code (`cmd/`, `internal/`), so Tartarus collapses cleanly into pure Tier 0 C89 in v0.6.0 (Andrew, 2026-12-06).
+- **High-value iteration speed & latency improvements (Andrew, 2026-12-06):** because v0.6.0 converts a large volume of Go host code into verified Tier 0 C89, v0.5.1 must invest aggressively in making the build/verify/rewrite loop dramatically faster — whatever it takes (cutting end-to-end latency, container/image rebuild overhead, gate parallelism, incremental/cached runs, and fast inner-loop feedback) so turning Go code into Tier 0 C89 runs at high velocity.
 
 ## v0.6.0 — "Ascension": proof by building, and Tartarus becomes Tier 0
 

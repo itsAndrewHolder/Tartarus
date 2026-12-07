@@ -265,29 +265,31 @@ type Manifest struct {
 	Memory          string `json:"memory"`
 	// CP 3.1 (schema_version 2) fields. All omitempty: a v1 manifest, or a v2
 	// manifest that leaves them out, marshals exactly as it did before.
-	Compliance         string           `json:"compliance,omitempty"`
-	ComplianceReason   string           `json:"compliance_reason,omitempty"`
-	Kind               string           `json:"kind,omitempty"`
-	Targets            []string         `json:"targets,omitempty"`
-	IncludeDirs        []string         `json:"include_dirs,omitempty"`
-	Defines            []string         `json:"defines,omitempty"`
-	ForeignDialect     string           `json:"foreign_dialect,omitempty"`
-	QuarantineCaps     *QuarantineCaps  `json:"quarantine_caps,omitempty"`
-	LegacyOracle       *LegacyOracle    `json:"legacy_oracle,omitempty"`
-	Header             string           `json:"header"`
-	Sources            []string         `json:"sources"`
-	Generated          []GeneratedEntry `json:"generated,omitempty"`
-	Tests              []string         `json:"tests"`
-	Deps               []string         `json:"deps,omitempty"`
-	FormalHarnesses    []string         `json:"formal_harnesses,omitempty"`
-	NegativeProbes     []NegativeProbe  `json:"negative_probes,omitempty"`
-	CleanRoom          *CleanRoomConfig `json:"clean_room,omitempty"`
-	Adopted            *AdoptedConfig   `json:"adopted,omitempty"`
-	CBMCUnwind         int              `json:"cbmc_unwind,omitempty"`
-	UnverifiedBoundary string           `json:"unverified_boundary"`
-	MaxRetries         int              `json:"max_retries"`
-	MaxAmendments      int              `json:"max_amendments"`
-	ResolvedDeps       []ResolvedDep    `json:"-"`
+	Compliance       string           `json:"compliance,omitempty"`
+	ComplianceReason string           `json:"compliance_reason,omitempty"`
+	Kind             string           `json:"kind,omitempty"`
+	Targets          []string         `json:"targets,omitempty"`
+	IncludeDirs      []string         `json:"include_dirs,omitempty"`
+	Defines          []string         `json:"defines,omitempty"`
+	ForeignDialect   string           `json:"foreign_dialect,omitempty"`
+	QuarantineCaps   *QuarantineCaps  `json:"quarantine_caps,omitempty"`
+	LegacyOracle     *LegacyOracle    `json:"legacy_oracle,omitempty"`
+	Header           string           `json:"header"`
+	Sources          []string         `json:"sources"`
+	Generated        []GeneratedEntry `json:"generated,omitempty"`
+	Tests            []string         `json:"tests"`
+	Deps             []string         `json:"deps,omitempty"`
+	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
+	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
+	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
+	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
+	// CP 4.11: executable-level differential oracle (schema v2 only).
+	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
+	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
+	UnverifiedBoundary string        `json:"unverified_boundary"`
+	MaxRetries         int           `json:"max_retries"`
+	MaxAmendments      int           `json:"max_amendments"`
+	ResolvedDeps       []ResolvedDep `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
@@ -427,6 +429,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"clean_room", m.CleanRoom != nil},
 			{"generated", len(m.Generated) > 0},
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
+			{"exec_oracle", m.ExecOracle != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -564,6 +567,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			if !isAllowedOracleCFlag(cf) {
 				return fmt.Errorf("legacy_oracle cflag %q is not allowlisted", cf)
 			}
+		}
+	}
+	if m.ExecOracle != nil {
+		if err := validateExecOracle(sliceDir, m.ExecOracle); err != nil {
+			return err
 		}
 	}
 	if m.CleanRoom != nil {
@@ -803,6 +811,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 	}
 	if m.LegacyOracle != nil {
 		return fmt.Errorf("legacy_oracle is only allowed when mode is 'brownfield'")
+	}
+	if m.ExecOracle != nil {
+		return fmt.Errorf("exec_oracle is not allowed when mode is 'adopted'")
 	}
 	if m.CleanRoom != nil {
 		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {

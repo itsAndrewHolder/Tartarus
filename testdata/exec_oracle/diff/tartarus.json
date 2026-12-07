@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "eo",
+  "purpose": "Executable-level differential oracle fixture where candidate differs from reference (CP 4.11)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "compliance_reason": "C99 strict fixture exercising exec_oracle differing corpus (CP 4.11)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "eo.h",
+  "sources": ["eo.c"],
+  "tests": ["test_eo.c"],
+  "formal_harnesses": [],
+  "exec_oracle": {
+    "reference_cmd": "if [ ! -x \"$TARTARUS_BUILD_DIR/ref\" ]; then cc -O0 -Wall -o \"$TARTARUS_BUILD_DIR/ref\" \"$TARTARUS_SLICE_DIR/ref_prog.c\"; fi && \"$TARTARUS_BUILD_DIR/ref\" \"$@\"",
+    "candidate_cmd": "if [ ! -x \"$TARTARUS_BUILD_DIR/cand\" ]; then cc -O0 -Wall -o \"$TARTARUS_BUILD_DIR/cand\" \"$TARTARUS_SLICE_DIR/cand_prog.c\"; fi && \"$TARTARUS_BUILD_DIR/cand\" \"$@\"",
+    "corpus_dir": "corpus",
+    "normalize": ["strip_ansi", "mask_paths"]
+  }
+}

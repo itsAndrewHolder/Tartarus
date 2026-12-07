@@ -23,16 +23,20 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 
 	var l1Gates, l4Gates, l5Gates []diag.GateResult
 	var l1Diags, l4Diags, l5Diags []diag.Diagnostic
-	var l2Out, l3Out, coreLockOut gateOutput
-	var coreLockRan bool
+	var l2Out, l3Out, coreLockOut, execOracleOut gateOutput
+	var coreLockRan, execOracleRan bool
 	var l2Trace, l3Trace TraceResult
 	var l4Traces []TraceResult
 
 	var wg sync.WaitGroup
-	wg.Add(6)
+	wg.Add(7)
 	go func() {
 		defer wg.Done()
 		coreLockOut, coreLockRan = VerifyLockIntegrityWithCore(ctx, sliceDir)
+	}()
+	go func() {
+		defer wg.Done()
+		execOracleOut, execOracleRan = RunExecOracle(ctx, sliceDir, m)
 	}()
 	go func() {
 		defer wg.Done()
@@ -97,6 +101,10 @@ func RunVerify(ctx context.Context, sliceDir string, m *contract.Manifest) diag.
 	if coreLockRan {
 		rep.Gates = append(rep.Gates, coreLockOut.Gate)
 		rep.Diagnostics = append(rep.Diagnostics, coreLockOut.Diags...)
+	}
+	if execOracleRan {
+		rep.Gates = append(rep.Gates, execOracleOut.Gate)
+		rep.Diagnostics = append(rep.Diagnostics, execOracleOut.Diags...)
 	}
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, l2Out.Gate, l3Out.Gate)
@@ -209,7 +217,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 // rerun (CP 1.7). L4-gcc-* and L4-clang-* compile gates are also accepted by
 // prefix (see IsVerifyGate).
 var VerifyGateNames = []string{
-	"L0-core-lock-verify",
+	"L0-core-lock-verify", "L0-exec-oracle",
 	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
 	"L3-sparc-leon3", "L3-sparc-user",
@@ -237,6 +245,10 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	switch {
 	case gate == "L0-core-lock-verify":
 		if out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir); ran {
+			gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		}
+	case gate == "L0-exec-oracle":
+		if out, ran := RunExecOracle(ctx, sliceDir, m); ran {
 			gs, ds = []diag.GateResult{out.Gate}, out.Diags
 		}
 	case gate == "L4-diff-exec":

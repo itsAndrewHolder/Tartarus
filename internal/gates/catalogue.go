@@ -27,6 +27,7 @@ var gateCatalogue = []string{
 	"L0-contract-lock",
 	"L0-core-lock-verify",
 	"L0-deps",
+	"L0-exec-oracle",
 	"L0-fast-mode",
 	"L0-lock",
 	"L0-manifest",

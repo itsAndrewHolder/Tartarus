@@ -50,6 +50,10 @@ type Lockfile struct {
 	// and core/t_lock keeps its digest recipe.
 	GeneratedInputHashes  map[string]string `json:"generated_input_hashes,omitempty"`
 	GeneratedOutputHashes map[string]string `json:"generated_output_hashes,omitempty"`
+	// CP 4.11: SHA-256 of every exec_oracle corpus file, keyed by slice-relative
+	// path. Sits beside the digest like generated_*_hashes so slices without
+	// exec_oracle keep byte-identical locks and core/t_lock keeps its digest recipe.
+	ExecOracleCorpusHashes map[string]string `json:"exec_oracle_corpus_hashes,omitempty"`
 	// Compliance pins the declared compliance tier (CP 3.1). Empty for v1
 	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
 	// digest they already have; it sits beside the digest, never inside it.
@@ -308,6 +312,12 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 	}
 
+	// CP 4.11: pin every exec_oracle corpus file beside the digest (never inside it).
+	execCorpusHashes, err := execOracleCorpusHashes(sliceDir, m)
+	if err != nil {
+		return nil, err
+	}
+
 	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
 	compliance := ""
 	if m.SchemaVersion >= ManifestSchemaV2 {
@@ -319,26 +329,27 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 	}
 
 	return &Lockfile{
-		SchemaVersion:         1,
-		TartarusVersion:       m.TartarusVersion,
-		RulebookRev:           CurrentRulebookRev,
-		Slice:                 m.Name,
-		LockedAt:              time.Now().UTC().Format(time.RFC3339),
-		ManifestHash:          mHash,
-		HeaderFile:            m.Header,
-		HeaderHash:            hHash,
-		TestHashes:            testHashes,
-		FormalHashes:          formalHashes,
-		NegativeProbeHashes:   probeHashes,
-		OracleSourceHashes:    oracleSourceHashes,
-		OracleDiffLines:       normDiff,
-		DepLocks:              depLocks,
-		AttestationHash:       attestHash,
-		CleanRoomSpecHash:     cleanRoomSpecHash,
-		GeneratedInputHashes:  genInHashes,
-		GeneratedOutputHashes: genOutHashes,
-		Compliance:            compliance,
-		LockDigest:            hex.EncodeToString(h.Sum(nil)),
+		SchemaVersion:          1,
+		TartarusVersion:        m.TartarusVersion,
+		RulebookRev:            CurrentRulebookRev,
+		Slice:                  m.Name,
+		LockedAt:               time.Now().UTC().Format(time.RFC3339),
+		ManifestHash:           mHash,
+		HeaderFile:             m.Header,
+		HeaderHash:             hHash,
+		TestHashes:             testHashes,
+		FormalHashes:           formalHashes,
+		NegativeProbeHashes:    probeHashes,
+		OracleSourceHashes:     oracleSourceHashes,
+		OracleDiffLines:        normDiff,
+		DepLocks:               depLocks,
+		AttestationHash:        attestHash,
+		CleanRoomSpecHash:      cleanRoomSpecHash,
+		GeneratedInputHashes:   genInHashes,
+		GeneratedOutputHashes:  genOutHashes,
+		ExecOracleCorpusHashes: execCorpusHashes,
+		Compliance:             compliance,
+		LockDigest:             hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
 
@@ -405,6 +416,13 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 		return err
 	}
 	if err := generatedHashDrift("generated output", lf.GeneratedOutputHashes, cur.GeneratedOutputHashes); err != nil {
+		return err
+	}
+	// CP 4.11: check exec_oracle removal and corpus files before manifest hash so drift names the cause.
+	if m.ExecOracle == nil && len(lf.ExecOracleCorpusHashes) > 0 {
+		return fmt.Errorf("locked exec_oracle removed after contract lock")
+	}
+	if err := generatedHashDrift("exec_oracle corpus file", lf.ExecOracleCorpusHashes, cur.ExecOracleCorpusHashes); err != nil {
 		return err
 	}
 	if lf.ManifestHash != cur.ManifestHash {

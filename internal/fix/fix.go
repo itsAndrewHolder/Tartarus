@@ -156,7 +156,33 @@ func LockedFiles(dir string, m *contract.Manifest) map[string]bool {
 			add(src)
 		}
 	}
+	// CP 4.11: the lock hashes every exec_oracle corpus file, so fix may not touch
+	// any existing or newly added path under exec_oracle.corpus_dir.
+	if m.ExecOracle != nil {
+		if corpusRel := RelPath(dir, m.ExecOracle.CorpusDir); corpusRel != "" && corpusRel != "." {
+			locked[strings.TrimSuffix(corpusRel, "/")+"/"] = true
+		}
+		if files, err := contract.ExecOracleCorpusFiles(dir, m); err == nil {
+			for _, f := range files {
+				add(f)
+			}
+		}
+	}
 	return locked
+}
+
+// isLockedPath reports whether rel matches a locked file or falls inside a
+// locked directory prefix (marked by a trailing "/").
+func isLockedPath(rel string, locked map[string]bool) bool {
+	if locked[rel] {
+		return true
+	}
+	for k := range locked {
+		if strings.HasSuffix(k, "/") && strings.HasPrefix(rel, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // Edit is one accepted machine fix, addressed by slice-relative file.
@@ -192,7 +218,7 @@ func Build(rep diag.Report, dir string, locked map[string]bool) Plan {
 					"fix %s for %s: diagnostic has no resolvable file", f.ID, d.RuleID))
 				continue
 			}
-			if locked[rel] {
+			if isLockedPath(rel, locked) {
 				plan.Locked = append(plan.Locked, diag.Diagnostic{
 					Gate:     "fix",
 					Tool:     "tartarus",

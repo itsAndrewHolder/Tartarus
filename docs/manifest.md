@@ -41,6 +41,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `defines` | `NAME` or `NAME=VALUE`, NAME a C identifier. |
 | `negative_probes` | Deliberately faulty programs a gate must reject (CP 3.7, see below): `[{"id", "file", "gate", "expect_fault_class"}]`. |
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
+| `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
@@ -180,6 +181,29 @@ versioned JSON evidence log (`T-L0-CLEANROOM-EVIDENCE`), workspace visibility
 dual-metric source similarity (`L0-cleanroom-similarity` /
 `T-L0-CLEANROOM-SIMILARITY`). `testdata/cleanroom_ok/` is a complete example.
 
+### Executable oracle (`exec_oracle`)
+
+`exec_oracle` compares a candidate executable with a reference executable
+inside the Docker sandbox over a locked corpus of case directories (CP 4.11).
+Each direct subdirectory of `corpus_dir` is one case holding a regular `args`
+file plus optional `stdin` and input files. Both commands run in isolated
+per-case work directories; normalized `stdout`, `stderr`, and exit status must
+match (timing is never compared). Supported normalizers are `strip_ansi`,
+`sort_lines`, and `mask_paths`. Mismatches fail `L0-exec-oracle` with
+`T-L0-EXEC-ORACLE-DIFF` naming the case and first differing line.
+
+```json
+"exec_oracle": {
+  "reference_cmd": "sh \"$TARTARUS_SLICE_DIR/run_ref.sh\"",
+  "candidate_cmd": "sh \"$TARTARUS_SLICE_DIR/run_cand.sh\"",
+  "corpus_dir": "corpus",
+  "normalize": ["strip_ansi", "mask_paths"]
+}
+```
+
+`testdata/exec_oracle/pass/` and `testdata/exec_oracle/diff/` are complete
+examples.
+
 ## Locking
 
 The contract lock (`.tartarus-lock.json`) pins the manifest hash, which covers
@@ -197,3 +221,9 @@ When `clean_room` is declared, `clean_room_spec_hash` pins the SHA-256 of
 `clean_room.spec` beside the digest (never inside it, so v1 and non-clean-room
 locks stay byte-identical). Editing the spec after contract lock fails
 `T-L0-CONTRACT-DRIFT` (`locked clean_room spec <path> modified after contract lock`).
+
+When `exec_oracle` is declared, `exec_oracle_corpus_hashes` pins the SHA-256 of
+every file under `exec_oracle.corpus_dir` beside the digest (never inside it).
+Editing, adding, or removing a corpus file after contract lock fails
+`T-L0-CONTRACT-DRIFT` (`locked exec_oracle corpus file <path> modified|added|removed after contract lock`);
+updating the corpus requires `tartarus amend`.
