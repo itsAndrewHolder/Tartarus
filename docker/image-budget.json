@@ -38,6 +38,11 @@
       "checkpoint": "4.8-4.15",
       "bytes": 618113,
       "reason": "Measured 2026-12-06 on tartarus:dev at M4 close (d4aa487; total 3524745848 minus previous allowance 3524127735): Go runner growth for compdb import (4.8), adopted mode & ratchet (4.9-4.10), exec_oracle (4.11), migrate/TierRatchet (4.12), build (4.13), persona guides (4.14), and gen contract/verify updates (4.15). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "M4-nightly-fix",
+      "bytes": 4528,
+      "reason": "Measured 2026-12-06 on tartarus:dev (total 3524750376 minus 3524745848): Go runner AnalyzerTimeout (90s) and TimedOut handling for L1-clang-tidy and L1-cppcheck-misra. Code growth only; no new component."
     }
   ],
   "wine_allowance_bytes": 0

@@ -25,6 +25,7 @@ const (
 	DefaultMSVCSDKDir     = "/opt/tartarus/msvc-sdk"
 	DefaultCoreBin        = "/usr/local/bin/tartarus-core"
 	CompileTimeout        = 30 * time.Second
+	AnalyzerTimeout       = 90 * time.Second
 	TestRunTimeout        = 10 * time.Second
 	ArchTimeout           = 15 * time.Second
 	// FormalTimeout lives in a var below: it honours TARTARUS_FORMAL_TIMEOUT.
