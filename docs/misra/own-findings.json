@@ -547,30 +547,6 @@
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_rt_assert.c",
-   "line": 75,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "T-L1-ASSERT-DENSITY",
-   "file": "include/tartarus_rt_assert.c",
-   "line": 75,
-   "tool_or_manual": "tartarus-lint",
-   "owner_checkpoint": "13.20",
-   "note": "t_rt_report_site ends on t_rt_trap after a failed site assert; no honest invariant (13.20)"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_rt_assert.c",
-   "line": 90,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
    "guideline": "Rule 8.9",
    "file": "include/tartarus_runtime.c",
    "line": 5,
@@ -595,38 +571,6 @@
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_sync_single.c",
-   "line": 8,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_sync_single.c",
-   "line": 16,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_sync_single.c",
-   "line": 24,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "include/tartarus_sync_single.c",
-   "line": 32,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
    "guideline": "Rule 2.5",
    "file": "include/tartarus_types.h",
    "line": 28,
@@ -638,14 +582,6 @@
    "guideline": "Rule 2.5",
    "file": "include/tartarus_types.h",
    "line": 29,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.22",
-   "note": "shared header; owner unclear, final self-audit (13.22)"
-  },
-  {
-   "guideline": "Rule 2.3",
-   "file": "include/tartarus_types.h",
-   "line": 44,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.22",
    "note": "shared header; owner unclear, final self-audit (13.22)"

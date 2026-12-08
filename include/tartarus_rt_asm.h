@@ -19,16 +19,7 @@ long t_rt_write(int fd, const char *buf, unsigned long n);
  * (SIGILL); DOS: QEMU exit port 0xF4 with code 0x13; LEON3: _leon3_halt. */
 void t_rt_trap(void);
 
-/* Writes one line "<head><name><sep><value>[: <tail>]\n" to fd through
- * t_rt_write: formatted in a bounded stack buffer (512 bytes; head and name
- * stop at byte 448 so value and ": " always fit, the rest is truncated, the
- * '\n' is kept), partial writes continued, at most 64 write
- * calls. A negative value is printed as its magnitude after a sep ending in
- * '-'; a null tail prints no ": <tail>" part. Used for the T_DIFF lines. */
-void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
-                     unsigned long value, const char *tail);
-
-/* Encode the site as eight hexadecimal digits, emit it, then trap. */
-void t_rt_report_site(const char *marker, t_u32 site);
+/* The printers built on these two, t_rt_print_line and t_rt_report_site,
+ * are declared in tartarus.h. */
 
 #endif

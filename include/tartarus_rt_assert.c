@@ -72,16 +72,24 @@ static void t_rt_write_all(int fd, const char *text, unsigned long len)
     }
 }
 
-void t_rt_report_site(const char *marker, t_u32 site)
+/* Appends site as eight lowercase hexadecimal digits into buf from pos on;
+ * the caller leaves room for them and the final '\n'. */
+static unsigned long t_rt_put_hex8(char *buf, unsigned long pos, t_u32 site)
 {
-    char text[32];
-    unsigned long len = t_rt_put_str(text, 0UL, marker, 23UL);
+    unsigned long len = pos;
     unsigned int n;
     for (n = 8U; n > 0U; --n) {
         unsigned int shift = (n - 1U) * 4U;
-        text[len] = "0123456789abcdef"[(site >> shift) & (t_u32)15U];
+        buf[len] = "0123456789abcdef"[(site >> shift) & (t_u32)15U];
         ++len;
     }
+    return len;
+}
+
+void t_rt_report_site(const char *marker, t_u32 site)
+{
+    char text[32];
+    unsigned long len = t_rt_put_hex8(text, t_rt_put_str(text, 0UL, marker, 23UL), site);
     text[len] = '\n';
     t_rt_write_all(2, text, len + 1UL);
     t_rt_trap();
