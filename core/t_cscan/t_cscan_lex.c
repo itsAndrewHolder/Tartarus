@@ -1,8 +1,19 @@
 /* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_cscan.h"
 
-#define CSCAN_TOK_CAP 64U
-#define CSCAN_CAP_COUNT 0x7FFFFFFFUL
+enum { CSCAN_TOK_CAP = 64 };
+
+const t_u32 T_CSCAN_FEAT_POSIX_HDR = 0x00010000U;
+const t_u32 T_CSCAN_FEAT_WIN32_HDR = 0x00020000U;
+const t_u32 T_CSCAN_FEAT_ICONV_LOCALE = 0x00040000U;
+const t_u32 T_CSCAN_FEAT_PTHREAD_HDR = 0x00080000U;
+const t_u32 T_CSCAN_FEAT_SIGNAL_HDR = 0x00100000U;
+const t_u32 T_CSCAN_FEAT_CPP_HDR = 0x01000000U;
+const t_u32 T_CSCAN_FEAT_CPP_KW = 0x02000000U;
+const t_u32 T_CSCAN_FEAT_CPP_SCOPE_OP = 0x04000000U;
+const t_u32 T_CSCAN_FEAT_MASK_GNU = 0x0000FF00U;
+const t_u32 T_CSCAN_FEAT_MASK_FOREIGN_OS = 0x00FF0000U;
+const t_u32 T_CSCAN_FEAT_MASK_CPP = 0x0F000000U;
 
 typedef struct cscan_state_s {
     t_bool at_line_start;
@@ -43,7 +54,8 @@ static t_bool cscan_is_ident_char(t_u8 ch)
 
 static void cscan_inc_counter(t_u32 *val)
 {
-    if ((val != NULL) && (*val < (t_u32)CSCAN_CAP_COUNT)) {
+    static const t_u32 CSCAN_CAP_COUNT = 0x7FFFFFFFU;
+    if ((val != NULL) && (*val < CSCAN_CAP_COUNT)) {
         *val = *val + (t_u32)1U;
     }
 }
@@ -102,22 +114,22 @@ static t_u32 cscan_kw_underscore_a(const char *tok, size_t tok_len)
 {
     t_assert(tok_len <= CSCAN_TOK_CAP);
     if (cscan_tok_starts_with(tok, tok_len, "__builtin_", 10U) == T_TRUE) {
-        return T_FEAT_GNU_BUILTIN;
+        return T_CSCAN_FEAT_GNU_BUILTIN;
     }
     if ((cscan_tok_eq(tok, tok_len, "__attribute__") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__attribute") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__extension__") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__inline__") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__restrict__") == T_TRUE)) {
-        return T_FEAT_GNU_ATTR;
+        return T_CSCAN_FEAT_GNU_ATTR;
     }
     if ((cscan_tok_eq(tok, tok_len, "__typeof__") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__typeof") == T_TRUE)) {
-        return T_FEAT_GNU_TYPEOF;
+        return T_CSCAN_FEAT_GNU_TYPEOF;
     }
     if ((cscan_tok_eq(tok, tok_len, "__asm__") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "__asm") == T_TRUE)) {
-        return T_FEAT_GNU_ASM;
+        return T_CSCAN_FEAT_GNU_ASM;
     }
     return 0UL;
 }
@@ -126,23 +138,23 @@ static t_u32 cscan_kw_underscore_b(const char *tok, size_t tok_len)
 {
     t_assert(tok_len <= CSCAN_TOK_CAP);
     if (cscan_tok_eq(tok, tok_len, "_Bool") == T_TRUE) {
-        return T_FEAT_STDINT_STDBOOL;
+        return T_CSCAN_FEAT_STDINT_STDBOOL;
     }
     if (cscan_tok_eq(tok, tok_len, "_Complex") == T_TRUE) {
-        return T_FEAT_INLINE_RESTRICT;
+        return T_CSCAN_FEAT_INLINE_RESTRICT;
     }
     if (cscan_tok_eq(tok, tok_len, "_Static_assert") == T_TRUE) {
-        return T_FEAT_STATIC_ASSERT_KW;
+        return T_CSCAN_FEAT_STATIC_ASSERT_KW;
     }
     if ((cscan_tok_eq(tok, tok_len, "_Thread_local") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "_Atomic") == T_TRUE)) {
-        return T_FEAT_C11_THREADS_ATOMICS;
+        return T_CSCAN_FEAT_C11_THR_ATOMIC;
     }
     if ((cscan_tok_eq(tok, tok_len, "_Generic") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "_Alignas") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "_Alignof") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "_Noreturn") == T_TRUE)) {
-        return T_FEAT_C23_KW;
+        return T_CSCAN_FEAT_C23_KW;
     }
     return 0UL;
 }
@@ -152,20 +164,20 @@ static t_u32 cscan_kw_plain(const char *tok, size_t tok_len)
     t_assert(tok_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(tok, tok_len, "inline") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "restrict") == T_TRUE)) {
-        return T_FEAT_INLINE_RESTRICT;
+        return T_CSCAN_FEAT_INLINE_RESTRICT;
     }
     if (cscan_tok_eq(tok, tok_len, "static_assert") == T_TRUE) {
-        return T_FEAT_STATIC_ASSERT_KW;
+        return T_CSCAN_FEAT_STATIC_ASSERT_KW;
     }
     if (cscan_tok_eq(tok, tok_len, "thread_local") == T_TRUE) {
-        return T_FEAT_C11_THREADS_ATOMICS;
+        return T_CSCAN_FEAT_C11_THR_ATOMIC;
     }
     if (cscan_tok_eq(tok, tok_len, "typeof") == T_TRUE) {
-        return T_FEAT_GNU_TYPEOF;
+        return T_CSCAN_FEAT_GNU_TYPEOF;
     }
     if ((cscan_tok_eq(tok, tok_len, "constexpr") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "nullptr") == T_TRUE)) {
-        return T_FEAT_C23_KW;
+        return T_CSCAN_FEAT_C23_KW;
     }
     return 0UL;
 }
@@ -181,7 +193,7 @@ static t_u32 cscan_kw_cpp_a(const char *tok, size_t tok_len)
         (cscan_tok_eq(tok, tok_len, "private") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "protected") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "virtual") == T_TRUE)) {
-        return T_FEAT_CPP_KW;
+        return T_CSCAN_FEAT_CPP_KW;
     }
     return 0UL;
 }
@@ -197,7 +209,7 @@ static t_u32 cscan_kw_cpp_b(const char *tok, size_t tok_len)
         (cscan_tok_eq(tok, tok_len, "catch") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "throw") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "noexcept") == T_TRUE)) {
-        return T_FEAT_CPP_KW;
+        return T_CSCAN_FEAT_CPP_KW;
     }
     return 0UL;
 }
@@ -236,7 +248,7 @@ static t_u32 cscan_hdr_os_a(const char *hdr, size_t hdr_len)
         (cscan_tok_eq(hdr, hdr_len, "dlfcn.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "poll.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "termios.h") == T_TRUE)) {
-        return T_FEAT_POSIX_HDR;
+        return T_CSCAN_FEAT_POSIX_HDR;
     }
     return 0UL;
 }
@@ -246,17 +258,17 @@ static t_u32 cscan_hdr_os_b(const char *hdr, size_t hdr_len)
     t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "windows.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "winsock2.h") == T_TRUE)) {
-        return T_FEAT_WIN32_HDR;
+        return T_CSCAN_FEAT_WIN32_HDR;
     }
     if ((cscan_tok_eq(hdr, hdr_len, "iconv.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "locale.h") == T_TRUE)) {
-        return T_FEAT_ICONV_LOCALE;
+        return T_CSCAN_FEAT_ICONV_LOCALE;
     }
     if (cscan_tok_eq(hdr, hdr_len, "pthread.h") == T_TRUE) {
-        return T_FEAT_PTHREAD_HDR;
+        return T_CSCAN_FEAT_PTHREAD_HDR;
     }
     if (cscan_tok_eq(hdr, hdr_len, "signal.h") == T_TRUE) {
-        return T_FEAT_SIGNAL_HDR;
+        return T_CSCAN_FEAT_SIGNAL_HDR;
     }
     return 0UL;
 }
@@ -272,7 +284,7 @@ static t_u32 cscan_hdr_cpp_a(const char *hdr, size_t hdr_len)
         (cscan_tok_eq(hdr, hdr_len, "unordered_map") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "set") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "algorithm") == T_TRUE)) {
-        return T_FEAT_CPP_HDR;
+        return T_CSCAN_FEAT_CPP_HDR;
     }
     return 0UL;
 }
@@ -288,7 +300,7 @@ static t_u32 cscan_hdr_cpp_b(const char *hdr, size_t hdr_len)
         (cscan_tok_eq(hdr, hdr_len, "mutex") == T_TRUE) ||
         (cscan_tok_ends_with(hdr, hdr_len, ".hpp", 4U) == T_TRUE) ||
         (cscan_tok_ends_with(hdr, hdr_len, ".hh", 3U) == T_TRUE)) {
-        return T_FEAT_CPP_HDR;
+        return T_CSCAN_FEAT_CPP_HDR;
     }
     return 0UL;
 }
@@ -299,20 +311,20 @@ static t_u32 cscan_hdr_modern(const char *hdr, size_t hdr_len)
     if ((cscan_tok_eq(hdr, hdr_len, "stdint.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "stdbool.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "inttypes.h") == T_TRUE)) {
-        return T_FEAT_STDINT_STDBOOL;
+        return T_CSCAN_FEAT_STDINT_STDBOOL;
     }
     if ((cscan_tok_eq(hdr, hdr_len, "threads.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "stdatomic.h") == T_TRUE)) {
-        return T_FEAT_C11_THREADS_ATOMICS;
+        return T_CSCAN_FEAT_C11_THR_ATOMIC;
     }
     if ((cscan_tok_eq(hdr, hdr_len, "stdnoreturn.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "complex.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "tgmath.h") == T_TRUE)) {
-        return T_FEAT_INLINE_RESTRICT;
+        return T_CSCAN_FEAT_INLINE_RESTRICT;
     }
     if ((cscan_tok_eq(hdr, hdr_len, "stdalign.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "uchar.h") == T_TRUE)) {
-        return T_FEAT_C23_KW;
+        return T_CSCAN_FEAT_C23_KW;
     }
     return 0UL;
 }
@@ -380,7 +392,7 @@ static void cscan_classify_header(const char *hdr,
         return;
     }
     if (is_angle == T_TRUE) {
-        out->feature_flags |= T_FEAT_POSIX_HDR;
+        out->feature_flags |= T_CSCAN_FEAT_POSIX_HDR;
         cscan_inc_counter(&out->foreign_includes);
     }
 }
@@ -451,7 +463,7 @@ static size_t cscan_skip_line_comment(const t_u8 *buf,
 
     t_assert((cur + 1U) < len);
 
-    out->feature_flags |= T_FEAT_LINE_COMMENT;
+    out->feature_flags |= T_CSCAN_FEAT_LINE_COMMENT;
     cscan_inc_counter(&out->comment_lines);
     cur = cur + 2U;
     while ((cur < len) && (buf[cur] != (t_u8)'\n')) {
@@ -566,7 +578,7 @@ static size_t cscan_handle_preproc(const t_u8 *buf,
         cur = cscan_skip_ws(buf, len, cur);
         cur = cscan_read_ident(buf, len, cur, arg_tok, &alen);
         if (cscan_tok_eq(arg_tok, alen, "once") == T_TRUE) {
-            out->feature_flags |= T_FEAT_GNU_PRAGMA_ONCE;
+            out->feature_flags |= T_CSCAN_FEAT_GNU_PRAGMA_ONCE;
         }
     } else if (cscan_tok_eq(dir_tok, dlen, "include") == T_TRUE) {
         cur = cscan_handle_include(buf, len, cur, out);
@@ -607,7 +619,7 @@ static size_t cscan_handle_ident(const t_u8 *buf,
         size_t peek = cscan_skip_ws(buf, len, cur);
         if ((peek < len) && (buf[peek] == (t_u8)'=')) {
             if (((peek + 1U) >= len) || (buf[peek + 1U] != (t_u8)'=')) {
-                out->feature_flags |= T_FEAT_DESIGNATED_INIT;
+                out->feature_flags |= T_CSCAN_FEAT_DESIGNATED_INIT;
             }
         }
     }
@@ -648,7 +660,7 @@ static size_t cscan_step_punct(const t_u8 *buf,
     st->saw_extern_kw = T_FALSE;
 
     if ((ch == (t_u8)':') && ((pos + 1U) < len) && (buf[pos + 1U] == (t_u8)':')) {
-        out->feature_flags |= T_FEAT_CPP_SCOPE_OP;
+        out->feature_flags |= T_CSCAN_FEAT_CPP_SCOPE_OP;
         st->prev_was_dot = T_FALSE;
         return pos + 2U;
     }
@@ -706,7 +718,7 @@ void t_cscan_result_init(t_cscan_result_t *out)
         return;
     }
     out->feature_flags = 0UL;
-    out->triage_class = T_TRIAGE_CLASS_CORE;
+    out->triage_class = T_CSCAN_TRIAGE_CORE;
     out->logical_lines = 0UL;
     out->comment_lines = 0UL;
     out->max_brace_depth = 0UL;
@@ -714,7 +726,7 @@ void t_cscan_result_init(t_cscan_result_t *out)
     out->foreign_includes = 0UL;
     out->has_extern_c = T_FALSE;
     out->has_foreign_dep = T_FALSE;
-    t_assert(out->triage_class == T_TRIAGE_CLASS_CORE);
+    t_assert(out->triage_class == T_CSCAN_TRIAGE_CORE);
 }
 
 t_bool t_cscan_buffer(const t_u8 *buf,
@@ -752,8 +764,8 @@ t_bool t_cscan_buffer(const t_u8 *buf,
         out->foreign_includes,
         is_cpp_ext);
 
-    dep_mask = (t_u32)(T_FEAT_MASK_MODERN_C | T_FEAT_MASK_GNU |
-                       T_FEAT_MASK_FOREIGN_OS | T_FEAT_MASK_CPP);
+    dep_mask = (t_u32)(T_CSCAN_FEAT_MASK_MODERN_C | T_CSCAN_FEAT_MASK_GNU |
+                       T_CSCAN_FEAT_MASK_FOREIGN_OS | T_CSCAN_FEAT_MASK_CPP);
     out->has_foreign_dep = ((is_cpp_ext == T_TRUE) ||
                             (out->foreign_includes > 0UL) ||
                             ((out->feature_flags & dep_mask) != 0UL))

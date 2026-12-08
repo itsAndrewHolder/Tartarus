@@ -5,45 +5,57 @@
 #include "tartarus.h"
 
 /* Brownfield triage classes (not compliance tiers) */
-#define T_TRIAGE_CLASS_CORE        0UL
-#define T_TRIAGE_CLASS_MODERN_C   1UL
-#define T_TRIAGE_CLASS_GNU_EXT    2UL
-#define T_TRIAGE_CLASS_MIXED_IO   3UL
-#define T_TRIAGE_CLASS_QUARANTINE  4UL
+enum {
+    T_CSCAN_TRIAGE_CORE = 0,
+    T_CSCAN_TRIAGE_MODERN_C = 1,
+    T_CSCAN_TRIAGE_GNU_EXT = 2,
+    T_CSCAN_TRIAGE_MIXED_IO = 3,
+    T_CSCAN_TRIAGE_QUARANTINE = 4
+};
 
 /* Modern C99-C23 feature flags (bits 0..6) */
-#define T_FEAT_LINE_COMMENT         0x00000001UL
-#define T_FEAT_STDINT_STDBOOL       0x00000002UL
-#define T_FEAT_INLINE_RESTRICT      0x00000004UL
-#define T_FEAT_STATIC_ASSERT_KW     0x00000008UL
-#define T_FEAT_C11_THREADS_ATOMICS  0x00000010UL
-#define T_FEAT_DESIGNATED_INIT      0x00000020UL
-#define T_FEAT_C23_KW               0x00000040UL
+enum {
+    T_CSCAN_FEAT_LINE_COMMENT = 0x0001,
+    T_CSCAN_FEAT_STDINT_STDBOOL = 0x0002,
+    T_CSCAN_FEAT_INLINE_RESTRICT = 0x0004,
+    T_CSCAN_FEAT_STATIC_ASSERT_KW = 0x0008,
+    T_CSCAN_FEAT_C11_THR_ATOMIC = 0x0010,
+    T_CSCAN_FEAT_DESIGNATED_INIT = 0x0020,
+    T_CSCAN_FEAT_C23_KW = 0x0040
+};
 
 /* GNU extension feature flags (bits 8..12) */
-#define T_FEAT_GNU_ATTR             0x00000100UL
-#define T_FEAT_GNU_BUILTIN          0x00000200UL
-#define T_FEAT_GNU_TYPEOF           0x00000400UL
-#define T_FEAT_GNU_PRAGMA_ONCE      0x00000800UL
-#define T_FEAT_GNU_ASM              0x00001000UL
+enum {
+    T_CSCAN_FEAT_GNU_ATTR = 0x0100,
+    T_CSCAN_FEAT_GNU_BUILTIN = 0x0200,
+    T_CSCAN_FEAT_GNU_TYPEOF = 0x0400,
+    T_CSCAN_FEAT_GNU_PRAGMA_ONCE = 0x0800,
+    T_CSCAN_FEAT_GNU_ASM = 0x1000
+};
+
+/*
+ * Flags and masks above the 16-bit int range (bits 16..27) are typed t_u32
+ * objects defined in t_cscan_lex.c (CP 5.12a); each lane's build copy
+ * substitutes the literal, so no lane loads them from memory.
+ */
 
 /* OS / foreign glue header flags (bits 16..20) */
-#define T_FEAT_POSIX_HDR            0x00010000UL
-#define T_FEAT_WIN32_HDR            0x00020000UL
-#define T_FEAT_ICONV_LOCALE         0x00040000UL
-#define T_FEAT_PTHREAD_HDR          0x00080000UL
-#define T_FEAT_SIGNAL_HDR           0x00100000UL
+extern const t_u32 T_CSCAN_FEAT_POSIX_HDR;
+extern const t_u32 T_CSCAN_FEAT_WIN32_HDR;
+extern const t_u32 T_CSCAN_FEAT_ICONV_LOCALE;
+extern const t_u32 T_CSCAN_FEAT_PTHREAD_HDR;
+extern const t_u32 T_CSCAN_FEAT_SIGNAL_HDR;
 
 /* C++ surface flags (bits 24..26) */
-#define T_FEAT_CPP_HDR              0x01000000UL
-#define T_FEAT_CPP_KW               0x02000000UL
-#define T_FEAT_CPP_SCOPE_OP         0x04000000UL
+extern const t_u32 T_CSCAN_FEAT_CPP_HDR;
+extern const t_u32 T_CSCAN_FEAT_CPP_KW;
+extern const t_u32 T_CSCAN_FEAT_CPP_SCOPE_OP;
 
 /* Feature band masks */
-#define T_FEAT_MASK_MODERN_C        0x000000FFUL
-#define T_FEAT_MASK_GNU             0x0000FF00UL
-#define T_FEAT_MASK_FOREIGN_OS      0x00FF0000UL
-#define T_FEAT_MASK_CPP             0x0F000000UL
+enum { T_CSCAN_FEAT_MASK_MODERN_C = 0x00FF };
+extern const t_u32 T_CSCAN_FEAT_MASK_GNU;
+extern const t_u32 T_CSCAN_FEAT_MASK_FOREIGN_OS;
+extern const t_u32 T_CSCAN_FEAT_MASK_CPP;
 
 /* Lexical feature flags, triage classification, and structural counts for a C/C++ buffer. */
 typedef struct t_cscan_result_s {

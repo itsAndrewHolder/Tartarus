@@ -437,7 +437,7 @@
   {
    "guideline": "Rule 17.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 43,
+   "line": 41,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -445,7 +445,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 101,
+   "line": 100,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -453,7 +453,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 105,
+   "line": 104,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -461,7 +461,7 @@
   {
    "guideline": "Dir 4.12",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 107,
+   "line": 115,
    "tool_or_manual": "manual",
    "owner_checkpoint": "13.16",
    "note": "malloc of the input buffer (dynamic memory)"
@@ -469,7 +469,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 112,
+   "line": 111,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -477,7 +477,7 @@
   {
    "guideline": "Rule 21.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 116,
+   "line": 115,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -485,7 +485,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 119,
+   "line": 118,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -493,13 +493,21 @@
   {
    "guideline": "Rule 18.4",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 124,
+   "line": 123,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
    "guideline": "Rule 21.3",
+   "file": "core/t_cscan/cli/cscan_main.c",
+   "line": 132,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.16",
+   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
    "line": 133,
    "tool_or_manual": "cppcheck",
@@ -507,17 +515,9 @@
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
-   "guideline": "Rule 17.7",
-   "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 134,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.16",
-   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
-  },
-  {
    "guideline": "Rule 21.3",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 137,
+   "line": 136,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -525,7 +525,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 139,
+   "line": 138,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -533,7 +533,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 141,
+   "line": 140,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -541,7 +541,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 143,
+   "line": 142,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
