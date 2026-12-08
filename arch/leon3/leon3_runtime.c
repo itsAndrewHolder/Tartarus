@@ -11,8 +11,8 @@
 #define APBUART_STATUS  (*(volatile t_u32 *)(APBUART0_BASE + 0x04UL))
 #define APBUART_CTRL    (*(volatile t_u32 *)(APBUART0_BASE + 0x08UL))
 
-#define UART_SR_THE     0x00000004UL /* Transmitter hold register empty */
-#define UART_CTRL_TE    0x00000002UL /* Transmitter enable */
+enum { UART_SR_THE = 0x0004 };  /* Transmitter hold register empty */
+enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
 
 static t_u8 g_leon3_scratch[64];
 
@@ -26,7 +26,7 @@ size_t strlen(const char *s);
 
 static void uart_init(void)
 {
-    APBUART_CTRL |= UART_CTRL_TE;
+    APBUART_CTRL |= (t_u32)UART_CTRL_TE;
 }
 
 /* Write one byte to APBUART0 after a bounded wait for the transmit holding register. */
@@ -34,7 +34,7 @@ static void uart_raw(char c)
 {
     unsigned long spin;
     for (spin = 0UL; spin < 100000UL; ++spin) {
-        if ((APBUART_STATUS & UART_SR_THE) != 0UL) {
+        if ((APBUART_STATUS & (t_u32)UART_SR_THE) != 0UL) {
             break;
         }
     }
