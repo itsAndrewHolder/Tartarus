@@ -48,7 +48,10 @@ const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
 const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
 	"       tartarus gen check <slice> [--json]\n" +
 	"       tartarus gen check --all [--json]\n" +
-	"       tartarus gen lanetypes [--force] [--json]"
+	"       tartarus gen lanetypes [--force] [--json]\n" +
+	"       tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
+	"       tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]\n" +
+	"       tartarus gen const --rows <file.json> [--std c89|c99] [--u64] [--json]"
 
 func printUsage(sub string) {
 	switch sub {
@@ -4364,6 +4367,10 @@ func cmdGen(args []string) int {
 		return cmdGenCheck(args[1:])
 	case gen.LaneTypesKind:
 		return cmdGenLaneTypes(args[1:])
+	case gen.TableKind:
+		return cmdGenTable(args[1:])
+	case "const":
+		return cmdGenConst(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "gen: unknown subcommand %q\n%s\n", args[0], genUsage)
 		return 2
@@ -4511,6 +4518,95 @@ func cmdGenCheckAll(asJSON bool) int {
 
 // cmdGenLaneTypes is `tartarus gen lanetypes` (CP 5.12): it writes one
 // tartarus_types.h per registry lane, the host copy and include/generated.json.
+// cmdGenTable renders a table data file into a dense enum, a name array and
+// slice-local views, or with --from-xmacro imports an X-macro file into a
+// table data file plus a note of every line it dropped (CP 5.12a, Q4).
+func cmdGenTable(args []string) int {
+	fs := flag.NewFlagSet("gen table", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	spec := fs.String("spec", "", "table data file (JSON), relative to --slice")
+	outDir := fs.String("out", ".", "output directory for <name>.h and <name>.c, relative to --slice")
+	sliceDir := fs.String("slice", ".", "slice directory")
+	xmacro := fs.String("from-xmacro", "", "import this X-macro file into --spec instead of rendering")
+	force := fs.Bool("force", false, "overwrite hand-written files")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*spec) == "" {
+		fmt.Fprintf(os.Stderr, "gen table: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	if *xmacro != "" {
+		note, err := gen.ImportXMacro(*xmacro, *spec, *force)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gen table: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "pass", "spec": *spec, "note": note})
+			return 0
+		}
+		fmt.Printf("gen table: wrote %s\n%s", *spec, note)
+		return 0
+	}
+	res, err := gen.GenerateTable(*sliceDir, *spec, *outDir, *force)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen table: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Printf("gen table: wrote %s\nnext: %s\n", strings.Join(res.Files, ", "), res.Next)
+	return 0
+}
+
+// cmdGenConst applies the Tier 0 constant typing rule to a symbol table and
+// prints the header and source text plus the static_checks entries that prove
+// every initializer (CP 5.12a, Q1/Q3).
+func cmdGenConst(args []string) int {
+	fs := flag.NewFlagSet("gen const", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	rowsPath := fs.String("rows", "", "constant symbol table (JSON array of {name, kind, value, scope, funcs, doc})")
+	std := fs.String("std", "c89", "export target: c89 or c99 (c99 adds the inline float accessors)")
+	haveU64 := fs.Bool("u64", false, "the lane provides t_u64 (CP 6.4)")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*rowsPath) == "" {
+		fmt.Fprintf(os.Stderr, "gen const: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	raw, err := os.ReadFile(*rowsPath)
+	var rows []gen.ConstRow
+	if err == nil {
+		err = json.Unmarshal(raw, &rows)
+	}
+	var hdr, src string
+	var checks []gen.StaticCheck
+	if err == nil {
+		hdr, src, checks, err = gen.EmitConsts(rows, gen.PortableIntMax, *haveU64, *std)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen const: %v\n", err)
+		return 1
+	}
+	manifest := make([]contract.StaticCheck, 0, len(checks))
+	for _, c := range checks {
+		manifest = append(manifest, c.ManifestCheck())
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"status": "pass", "header": hdr, "source": src, "checks": checks, "static_checks": manifest})
+		return 0
+	}
+	fmt.Printf("/* header */\n%s\n/* source */\n%s", hdr, src)
+	for _, c := range manifest {
+		fmt.Printf("static_check: %s  (%s)\n", c.Expr, c.Why)
+	}
+	return 0
+}
+
 func cmdGenLaneTypes(args []string) int {
 	fs := flag.NewFlagSet("gen lanetypes", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

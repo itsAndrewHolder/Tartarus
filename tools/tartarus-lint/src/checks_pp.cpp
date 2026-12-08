@@ -83,6 +83,14 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
     Diags_.push_back(d);
 }
 
+// isKeptObjectMacro (CP 5.12a) is the whole allow-list of T-L1-OBJ-MACRO-ENUM:
+// the feature-test macro the lane adapter owns and the four LEON3 MMIO macros
+// (an MMIO lvalue can never be an enum), which retire at CP 12.15.
+static bool isKeptObjectMacro(const std::string &name) {
+    return name == "_POSIX_C_SOURCE" || name == "APBUART0_BASE" || name == "APBUART_DATA" ||
+           name == "APBUART_STATUS" || name == "APBUART_CTRL";
+}
+
 void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
                                        const clang::MacroDirective *MD) {
     if (!MD) {
@@ -115,6 +123,22 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
                     "Use plain C89 functions or simple constant literals instead.");
             return;
         }
+    }
+    // CP 5.12a (GM obj-constants Q6): Tier 0 keeps no object-like constant.
+    // A valued macro on a Tartarus-owned root or in a tartarus_core slice is
+    // an error unless it is one of the five kept names; the include guard is
+    // valueless and never reaches here with a body.
+    if (!MI->tokens().empty() && objMacroRuleApplies(file) && !isKeptObjectMacro(name)) {
+        addDiag("T-L1-OBJ-MACRO-ENUM", Loc,
+                "Object-like macro constant '" + name +
+                    "' is forbidden in Tier 0 C; make it an anonymous enum (fits the lane's int) "
+                    "or a typed const object (wider or unsigned values).",
+                "Counts, sizes, discriminants and values in [-32768, 32767]: enum { " + name +
+                    " = <literal> }; (no cast in the initializer; cast to t_u32 at an unsigned use "
+                    "site). Wider/unsigned: header 'extern const t_u32 " + name +
+                    ";' plus a .c definition, or block/file 'static const t_u32'. Floats and 64-bit "
+                    "values: t_const; X-macro tables: tartarus gen table. See 'tartarus explain "
+                    "T-L1-OBJ-MACRO-ENUM'.");
     }
     if (!ppAllowlistApplies(file)) {
         return;
@@ -183,6 +207,19 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
                 "const object (CP 5.12a).");
         return;
     }
+}
+
+// objMacroRuleApplies (CP 5.12a) scopes T-L1-OBJ-MACRO-ENUM: every file under a
+// Tartarus-owned root (include/, core/, arch/, examples/, tools/, the export
+// templates) and, inside the slice, only a tartarus_core slice. Exemption is
+// by triage class (extract_core, foreign_quarantine, adopted), never by path.
+bool TartarusPPCallbacks::objMacroRuleApplies(const std::string &file) const {
+    const bool CoreTriage = Cfg_.triage.empty() || Cfg_.triage == "tartarus_core";
+    if (isPathInSlice(file, Cfg_)) {
+        return !Cfg_.quarantine && CoreTriage;
+    }
+    // Shared roots an exempt slice includes stay Tartarus-owned and checked.
+    return isTartarusOwnedPath(file, Cfg_);
 }
 
 // ppAllowlistApplies (CP 5.12) scopes T-L1-PP-ALLOWLIST: a Tier 0 slice's own

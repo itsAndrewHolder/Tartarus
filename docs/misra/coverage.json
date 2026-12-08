@@ -323,7 +323,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Cppcheck addon only; no negative fixture yet. CP 5.12a: the Tier 0 constants are anonymous enums with no tag, so the conversion adds no tag declaration."
   },
   {
    "id": "Rule 2.5",
@@ -336,7 +336,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Cppcheck addon only. Near-vacuous since CP 5.12a: T-L1-OBJ-MACRO-ENUM leaves Tier 0 with no object-like constant macros (only include guards and the five kept names), so the macro population this rule watched is gone; the last two findings (the boolean macros) retired with it."
   },
   {
    "id": "Rule 2.6",
@@ -466,7 +466,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Cppcheck addon only; no negative fixture yet. CP 5.12a removed the object-like constant macros, so macro-name distinctness now concerns only include guards and the five kept names."
   },
   {
    "id": "Rule 5.5",
@@ -904,7 +904,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "8.18",
-   "note": "gcc -Wconversion."
+   "note": "gcc -Wconversion. CP 5.12a: typed t_u32 constants take a U suffix, never UL (an unsigned long initializer narrows into t_u32 on LP64), and an enum constant used as an unsigned operand takes a (t_u32) cast at the use site, never in the enumerator."
   },
   {
    "id": "Rule 10.4",
@@ -919,7 +919,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "gcc -Wsign-conversion."
+   "note": "gcc -Wsign-conversion. CP 5.12a: related constants share one anonymous enum so both arms of ?: have one essential type, and an enum constant meeting an unsigned operand takes a (t_u32) cast at the use site (guide: Object-like constants)."
   },
   {
    "id": "Rule 10.5",
@@ -1731,7 +1731,8 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-20.4"
+    "T-MISRA-20.4",
+    "T-L1-OBJ-MACRO-ENUM"
    ],
    "fixture": "",
    "owner_checkpoint": "",

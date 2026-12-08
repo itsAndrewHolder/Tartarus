@@ -1131,7 +1131,7 @@ func checkOverwriteSafe(reg *Registry, sliceDir string, m *contract.Manifest, lf
 	// any) or newly rendered bytes so hand edits are always caught.
 	if m != nil {
 		if prevEntry, ok := m.GeneratedForFile(sliceDir, rf.RelPath); ok && strings.TrimSpace(prevEntry.Tool) == ToolName {
-			prevFiles, err := renderEntry(reg, m, prevEntry)
+			prevFiles, err := renderEntry(reg, sliceDir, m, prevEntry)
 			if err != nil {
 				return fmt.Errorf("%w: cannot verify prior generated %s (%v) (use --force to overwrite)", ErrHandEdited, rf.RelPath, err)
 			}
@@ -1152,7 +1152,7 @@ func checkOverwriteSafe(reg *Registry, sliceDir string, m *contract.Manifest, lf
 	return nil
 }
 
-func renderEntry(reg *Registry, m *contract.Manifest, g contract.GeneratedEntry) ([]RenderedFile, error) {
+func renderEntry(reg *Registry, sliceDir string, m *contract.Manifest, g contract.GeneratedEntry) ([]RenderedFile, error) {
 	tokens, err := SplitCommand(g.Command)
 	if err != nil {
 		return nil, fmt.Errorf("parse generated command %q: %w", g.Command, err)
@@ -1179,6 +1179,13 @@ func renderEntry(reg *Registry, m *contract.Manifest, g contract.GeneratedEntry)
 		req.ComplianceReason = m.ComplianceReason
 		req.TartarusVersion = m.TartarusVersion
 		files, _, err := RenderFiles(reg, req, outRel)
+		return files, err
+	case TableKind:
+		specRel, outRel, err := ParseTableArgs(tokens[3:])
+		if err != nil {
+			return nil, fmt.Errorf("parse generated command %q: %w", g.Command, err)
+		}
+		files, _, err := RenderTableFiles(sliceDir, specRel, outRel, m)
 		return files, err
 	default:
 		return nil, fmt.Errorf("unsupported tartarus gen subcommand %q in %q", tokens[2], g.Command)
@@ -1229,7 +1236,7 @@ func CheckSlice(reg *Registry, sliceDir string) (*CheckResult, error) {
 			continue
 		}
 		res.CheckedEntries++
-		files, err := renderEntry(reg, m, g)
+		files, err := renderEntry(reg, sliceDir, m, g)
 		if err != nil {
 			return nil, err
 		}

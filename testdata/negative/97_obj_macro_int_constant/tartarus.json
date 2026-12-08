@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "objmac",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 97_obj_macro_int_constant",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "objmac.h",
+  "sources": [
+    "objmac.c"
+  ],
+  "tests": [
+    "test_objmac.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

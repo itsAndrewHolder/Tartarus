@@ -45,6 +45,7 @@ private:
     std::set<std::string> PPAllowFiles_;
 
     bool ppAllowlistApplies(const std::string &file) const;
+    bool objMacroRuleApplies(const std::string &file) const;
     void checkDirectiveAllowlist(const std::string &AbsPath);
     void addPPDiag(const std::string &file, unsigned line, const std::string &Msg);
 

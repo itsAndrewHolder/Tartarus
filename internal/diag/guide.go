@@ -64,7 +64,7 @@ func BuildGuide(version string) GuideDoc {
 			{
 				Title: "Why Tier 0 has no preprocessor variants",
 				Lines: []string{
-					"Tier 0 C uses only #include, one whole-file include guard per header and object-like constants (T-L1-PP-ALLOWLIST). A conditional directive makes one file mean different programs on different lanes, so each variant has a real mechanism instead:",
+					"Tier 0 C uses only #include and one whole-file include guard per header (T-L1-PP-ALLOWLIST); constants are enums or typed const objects (T-L1-OBJ-MACRO-ENUM). A conditional directive makes one file mean different programs on different lanes, so each variant has a real mechanism instead:",
 					"- extern \"C\" blocks -> the export-generated <slice>.hpp.",
 					"- inline on/off switch -> tartarus export --std c89|c99.",
 					"- T_RESTRICT -> @tartarus-restrict plus the opt-in, non-Tier-0 tartarus export --std c99 --restrict (CP 6.7).",
@@ -76,6 +76,20 @@ func BuildGuide(version string) GuideDoc {
 					"- T_STATIC_ASSERT -> manifest static_checks.",
 					"- function-like macros -> plain C89 functions and t_assert(cond) / t_hot_assert(cond).",
 					"- #pragma, _Pragma, #undef, #line, #ident, #error, #warning -> nothing: Tier 0 never needs them.",
+				},
+			},
+			{
+				Title: "Object-like constants: why an enum or a typed const",
+				Lines: []string{
+					"Tier 0 has no object-like #define constants (T-L1-OBJ-MACRO-ENUM, CP 5.12a). A macro value has no type, no scope and no symbol; an enum constant or a typed const object has all three and compiles to the same immediate.",
+					"1. Enum or typed const by kind of value: counts, sizes, discriminants and values in [-32768, 32767] -> enum { K = <literal> }; unsigned patterns and masks wider than that -> a typed t_u32 object.",
+					"2. A value above the lane's int (32767 on 16-bit DOS): header export -> 'extern const t_u32 K;' + 'const t_u32 K = ...U;' (U, not UL: an unsigned long initializer narrows into t_u32 on LP64) in the .c; file-private -> block-scope 'static const' (one function) or file-scope 'static const' (two or more). Each lane's generated copy substitutes the literal, so DOS keeps immediate operands.",
+					"3. Floats and 64-bit values -> t_const (tartarus gen const): 'static const double t_const_pi = <literal>;' plus a static check that the lane's double is the 8-byte IEEE form (the generator refuses a literal that does not round-trip); 64-bit values use t_u64 once CP 6.4 provides it.",
+					"4. X-macro tables -> tartarus gen table: one data file emits the enum tags, the name array and the count checks; slice-local view templates derive printers and parsers; --from-xmacro imports an existing X-macro.",
+					"5. Constant-expression contexts (case label, array bound, bit-field width, static initializer) need an enum constant; above 32767 compose 16-bit-safe operands, e.g. ((t_u32)K_HI << 16UL) | (t_u32)K_LO, or write the literal with a static check.",
+					"6. MMIO registers are lvalues, never enums: they become linker-placed extern volatile objects (CP 12.15). Until then APBUART0_BASE and the three APBUART_* registers are the only kept macros besides _POSIX_C_SOURCE.",
+					"7. Anonymous enum constants are essentially signed: write (t_u32)K at an unsigned use site (Rules 10.3/10.4), never a cast inside the enumerator initializer; a t_i32 compare needs no cast.",
+					"8. ARRAY_LEN-style macros -> the inline expression sizeof(a) / sizeof((a)[0]).",
 				},
 			},
 			{
