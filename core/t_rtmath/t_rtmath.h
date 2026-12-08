@@ -4,11 +4,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-#ifndef TARTARUS_RTMATH_INLINE
 /* Compute (a + b) mod 2^32 without unsigned integer wraparound UB. */
 t_u32 t_wrap_add_u32(t_u32 a, t_u32 b);
 
@@ -23,10 +18,5 @@ t_u32 t_rotl_u32(t_u32 x, t_u32 n);
 
 /* Rotate 32-bit unsigned word x right by (n & 31) bits. */
 t_u32 t_rotr_u32(t_u32 x, t_u32 n);
-#endif
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_RTMATH_H */

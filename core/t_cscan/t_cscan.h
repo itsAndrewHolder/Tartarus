@@ -4,10 +4,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Brownfield triage classes (not compliance tiers) */
 #define T_TRIAGE_CLASS_CORE        0UL
 #define T_TRIAGE_CLASS_MODERN_C   1UL
@@ -83,9 +79,5 @@ const char *t_cscan_triage_class_name(t_u32 triage_class);
 
 /* Return the Tartarus triage action string (e.g. "tartarus_core") for triage_class. */
 const char *t_cscan_triage_name(t_u32 triage_class);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_CSCAN_H */

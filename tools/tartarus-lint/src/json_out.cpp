@@ -1,5 +1,9 @@
 #include "json_out.h"
+// Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
+// the C core its C linkage at the include site.
+extern "C" {
 #include "t_json.h"
+}
 
 #include <algorithm>
 #include <filesystem>

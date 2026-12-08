@@ -3,15 +3,15 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_diff",
-  "locked_at": "2026-12-08T12:47:41Z",
+  "locked_at": "2026-12-08T16:39:18Z",
   "manifest_hash": "ed06f3cefb6f24990b0c1d840b4e6452d472efa6f5c4a08ec8200cd2f69c1ffb",
   "header_file": "t_diff.h",
-  "header_hash": "83e086784f759d88e96c3b3ada26da365b8fe1a49f0a41deca71a11f9d459ee9",
+  "header_hash": "637a9d8530c35586aad7cdd2f16ecd5a7fabfaabc160e90412421d78a44cdccf",
   "test_hashes": {
     "test_t_diff.c": "d9e4a330b4da6ec619521be1609e1095e15ea383a9152db7646c805c6fb185c0"
   },
   "formal_hashes": {
     "formal_t_diff.c": "f1a0277f853eaaebe6c2f5c01eb1c83e7a76ab55098dc457d5251e46b32058e6"
   },
-  "lock_digest": "95a9ffda6601ff6612e4410f1ca33ef9821939a1487a4631f23ae049c30ab8ab"
+  "lock_digest": "e8eb2c4a3a278104f4d80c591097383eaa5e1d8ab953de3f75bd1e132d4515a6"
 }

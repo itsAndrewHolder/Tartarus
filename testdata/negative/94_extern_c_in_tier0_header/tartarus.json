@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "xc",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 94_extern_c_in_tier0_header",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "xc.h",
+  "sources": [
+    "xc.c"
+  ],
+  "tests": [
+    "test_xc.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -6,10 +6,6 @@
 #include "t_json.h"
 #include "t_sha256.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Expected lowercase/hex character count for a SHA-256 contract digest. */
 #define T_LOCK_HEX_LEN 64U
 /* Maximum entries supported per lock map (test_hashes, formal_hashes, etc.). */
@@ -105,9 +101,5 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
                          t_json_tok_t *tok_buf,
                          t_u32 tok_cap,
                          t_lock_report_t *out_report);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_LOCK_H */

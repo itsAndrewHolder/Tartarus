@@ -182,7 +182,7 @@ func main() {
 	case "build":
 		os.Exit(runBuildCommand(ctx, os.Args[2:]))
 
-	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only", "opencode":
+	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only", "opencode", "inline-scan":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
@@ -266,6 +266,19 @@ func main() {
 				os.Exit(1)
 			}
 			if err := json.NewEncoder(os.Stdout).Encode(overlay); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
+
+		if sub == "inline-scan" {
+			funcs, err := gates.InlineScan(ctx, *sliceDir, m)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(funcs); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
 			}

@@ -72,6 +72,34 @@ func exportTestOverlay(t *testing.T, slice string) func() (opencode.Overlay, err
 	}
 }
 
+// exportTestInline runs the same sandbox @tartarus-inline AST scan as the CLI.
+func exportTestInline(t *testing.T, slice string) func() ([]InlineFunc, error) {
+	t.Helper()
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		t.Skip("set TARTARUS_IMAGE to run the export integration test")
+	}
+	return func() ([]InlineFunc, error) {
+		m, err := contract.LoadManifest(slice)
+		if err != nil {
+			return nil, err
+		}
+		deps, err := contract.ResolveDeps(slice, m)
+		if err != nil {
+			return nil, err
+		}
+		mounts := make([]docker.DepMount, 0, len(deps))
+		var depFlags []string
+		for _, dep := range deps {
+			mounts = append(mounts, docker.DepMount{Name: dep.Name, HostDir: dep.Dir})
+			depFlags = append(depFlags, "--dep", dep.Name)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+		defer cancel()
+		return SandboxInlineScan(ctx, image, slice, mounts, depFlags)
+	}
+}
+
 func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 	slices := []string{"t_rtmath", "t_json", "t_sha256", "t_lock", "t_pcheck"}
 	for _, s := range slices {
@@ -79,17 +107,18 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 
 		amalgOut := filepath.Join(t.TempDir(), s+"-amalg")
 		resA, err := Export(Options{
-			SliceDir: sliceDir,
-			OutDir:   amalgOut,
-			Version:  version.Number,
-			Modular:  false,
-			Verify:   true,
-			OpenCode: exportTestOverlay(t, sliceDir),
+			SliceDir:   sliceDir,
+			OutDir:     amalgOut,
+			Version:    version.Number,
+			Modular:    false,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		})
 		if err != nil {
 			t.Fatalf("amalgamated export %s failed: %v", s, err)
 		}
-		if !resA.Verified || len(resA.Files) != 2 {
+		if !resA.Verified || len(resA.Files) != 3 {
 			t.Fatalf("unexpected amalgamated result for %s: %+v", s, resA)
 		}
 		hBytes, _ := os.ReadFile(filepath.Join(amalgOut, s+".h"))
@@ -99,12 +128,13 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 
 		modOut := filepath.Join(t.TempDir(), s+"-mod")
 		resM, err := Export(Options{
-			SliceDir: sliceDir,
-			OutDir:   modOut,
-			Version:  version.Number,
-			Modular:  true,
-			Verify:   true,
-			OpenCode: exportTestOverlay(t, sliceDir),
+			SliceDir:   sliceDir,
+			OutDir:     modOut,
+			Version:    version.Number,
+			Modular:    true,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		})
 		if err != nil {
 			t.Fatalf("modular export %s failed: %v", s, err)
@@ -120,12 +150,13 @@ func TestExportMultiLibraryZeroSymbolCollisions(t *testing.T) {
 	for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
 		sliceDir := filepath.Join("..", "..", "core", s)
 		if _, err := Export(Options{
-			SliceDir: sliceDir,
-			OutDir:   outDir,
-			Version:  version.Number,
-			Modular:  false,
-			Verify:   true,
-			OpenCode: exportTestOverlay(t, sliceDir),
+			SliceDir:   sliceDir,
+			OutDir:     outDir,
+			Version:    version.Number,
+			Modular:    false,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		}); err != nil {
 			t.Fatalf("export %s: %v", s, err)
 		}

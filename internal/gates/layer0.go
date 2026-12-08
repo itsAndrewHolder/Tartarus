@@ -12,7 +12,41 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/export"
 )
+
+// tier0ExternCMessage is the exact L0 and L1 diagnostic for a Tier 0 header
+// that still carries extern "C" (CP 5.11, Q44).
+const tier0ExternCMessage = `Tier 0 headers carry no extern "C"; use the generated .hpp`
+
+var externCRe = regexp.MustCompile(`extern\s*"C"`)
+
+// tier0HeaderExternC reports a Tier 0 slice header that contains extern "C"
+// outside comments. Brownfield slices and foreign quarantine shells are
+// exempt from Q44.
+func tier0HeaderExternC(sliceDir string, m *contract.Manifest) *diag.Diagnostic {
+	if m.EffectiveCompliance() != contract.CompliancePortable ||
+		m.Mode == contract.ModeBrownfield || m.Triage == "foreign_quarantine" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(m.Header)))
+	if err != nil {
+		return nil // the C89 probe reports a missing header
+	}
+	code := lineCommentRe.ReplaceAllString(blockCommentRe.ReplaceAllStringFunc(string(raw), func(c string) string {
+		return strings.Repeat("\n", strings.Count(c, "\n"))
+	}), "")
+	loc := externCRe.FindStringIndex(code)
+	if loc == nil {
+		return nil
+	}
+	return &diag.Diagnostic{
+		Gate: "L0-polyglot-header", Tool: "tartarus", RuleID: "T-L0-HEADER-POLYGLOT",
+		Severity: "error", File: m.Header, Line: strings.Count(code[:loc[0]], "\n") + 1, Column: 1,
+		Message: tier0ExternCMessage,
+		Hint:    "Delete the #ifdef __cplusplus extern \"C\" block; C++ consumers include the <slice>.hpp that tartarus export generates.",
+	}
+}
 
 var (
 	blockCommentRe  = regexp.MustCompile(`(?s)/\*.*?\*/`)
@@ -41,6 +75,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	var cRes, cppRes cmdResult
 	var polySummary string
+	var polyExternC *diag.Diagnostic
 	if isCxx {
 		// CP 4.6b (U5): a C++ slice's public header is a C++ API; skip the C89 probe
 		// and compile the header in the slice's own C++ standard.
@@ -61,14 +96,27 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		if rank, ok := contract.TierRank(m.EffectiveCompliance()); ok && rank >= contract.RankStrictC {
 			skipCppProbe = true
 		}
+		if tier0ExternC := tier0HeaderExternC(sliceDir, m); tier0ExternC != nil {
+			cppRes = cmdResult{ExitCode: 1}
+			skipCppProbe = true
+			polyExternC = tier0ExternC
+		}
 		if !skipCppProbe {
+			// CP 5.11: a C slice's C++ consumers include the export-generated
+			// <slice>.hpp, which owns extern "C"; the probe uses the same emitter.
+			hppName := m.Name + ".hpp"
+			_ = os.WriteFile(filepath.Join(tmpDir, hppName), []byte(export.CppConsumerHeader("", m.Name,
+				filepath.ToSlash(filepath.Clean(m.Header)), "", []string{"stddef.h", "limits.h"}, "")), 0644)
+			_ = os.WriteFile(probeCpp, []byte(fmt.Sprintf("#include %q\nint t_probe_dummy(void) { return 0; }\n", hppName)), 0644)
 			cppArgs := append([]string{"-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...)
 			cppArgs = append(cppArgs, probeCpp)
 			cppRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "clang++-20", cppArgs...)
 		}
 
 		polySummary = stdFlagLabel(m)
-		if skipCppProbe {
+		if polyExternC != nil {
+			polySummary += " (Tier 0 header carries extern \"C\")"
+		} else if skipCppProbe {
 			polySummary += " (C++ probe skipped: C++ consumption is a Tier 0 promise)"
 		}
 	}
@@ -91,7 +139,9 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			}
 			rep.Diagnostics = append(rep.Diagnostics, ds...)
 		}
-		if cppRes.ExitCode != 0 {
+		if polyExternC != nil {
+			rep.Diagnostics = append(rep.Diagnostics, *polyExternC)
+		} else if cppRes.ExitCode != 0 {
 			ds := diag.ParseCompilerDiagnostics("L0-polyglot-header", "clang++", cppRes.Stderr)
 			if len(ds) == 0 {
 				ds = []diag.Diagnostic{{
@@ -181,7 +231,7 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		oComp, oTool := compileAndLinkDialect(
 			ctx, sliceDir, oracleObjDir, oracleBin,
 			"gcc", m.EffectiveOracleDialect(), "c89",
-			[]string{"-Wall", "-Wextra", "-DTARTARUS_NO_INLINE_RTMATH"},
+			[]string{"-Wall", "-Wextra"},
 			oracleIncArgs,
 			sliceOracleSourcePaths(sliceDir, m),
 			sliceTestPaths(sliceDir, m),

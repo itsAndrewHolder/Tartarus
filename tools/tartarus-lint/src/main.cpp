@@ -1,7 +1,11 @@
 #include "checks_ast.h"
 #include "checks_pp.h"
 #include "json_out.h"
+// Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
+// the C core its C linkage at the include site.
+extern "C" {
 #include "t_cscan.h"
+}
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/Mangle.h"

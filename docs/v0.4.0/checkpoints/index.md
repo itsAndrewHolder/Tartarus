@@ -149,7 +149,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.8 | Add deterministic site ids, the per-build site table, per-site CBMC properties over every input, guest decoding and `T-L1-ASSERT-FORM` | 5.7, 1.5, 4.15 | Q43, Q13 (no ids in source, no checked-in table) | new in Rev 8.1 | done |
 | 5.9 | Replace `T_STATIC_ASSERT` with manifest `static_checks` probed per selected lane and delete it | 5.8, 2.10, 3.3 | Q43, Q44 (no negative-array typedef in source, Rule 2.3) | new in Rev 8.1 | done |
 | 5.10 | Migrate every `T_ASSERT` to `t_assert`, delete the macro and enforce `T-L1-NO-FN-MACRO` on all Tartarus-owned C with an empty allow-list | 5.9 | Q43, Q13, D17 | new in Rev 8.1 | done |
-| 5.11 | Replace the `extern "C"` blocks and the dual-mode inline switch with export-generated `.hpp` wrappers and per-target headers | 5.10, 4.15 | Q44, Q3 (C++ consumer-only), Q14 (`T_RESTRICT` becomes export-generated) | new in Rev 8.1 | todo |
+| 5.11 | Replace the `extern "C"` blocks and the dual-mode inline switch with export-generated `.hpp` wrappers and per-target headers | 5.10, 4.15 | Q44, Q3 (C++ consumer-only), Q14 (`T_RESTRICT` becomes export-generated) | new in Rev 8.1 | done |
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | todo |
 | 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | todo |
 

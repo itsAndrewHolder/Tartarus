@@ -2,91 +2,54 @@ package contract
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-func extractCFuncBody(t *testing.T, src, sigPrefix string) string {
-	t.Helper()
-	idx := strings.Index(src, sigPrefix)
-	if idx < 0 {
-		t.Fatalf("signature %q not found", sigPrefix)
+// CP 5.11: the five runtime math helpers have one definition, in
+// core/t_rtmath/t_rtmath.c, each marked @tartarus-inline; tartarus.h carries
+// only their prototypes (no static inline copy, no dual-mode switch). The
+// zero-call guarantee for C99/C++ consumers moved to the export tests
+// (internal/export TestInlineParity/no_extra_calls, TestHppConsumer).
+func TestRTMathSingleDefinition(t *testing.T) {
+	core, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath.c"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	braceStart := strings.IndexByte(src[idx:], '{')
-	if braceStart < 0 {
-		t.Fatalf("opening brace for %q not found", sigPrefix)
+	hdr, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus.h"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	pos := idx + braceStart
-	depth := 0
-	for i := pos; i < len(src); i++ {
-		switch src[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				body := src[pos+1 : i]
-				return strings.Join(strings.Fields(body), " ")
-			}
+	// Code only: the header comment may say what the export does.
+	var code strings.Builder
+	for _, line := range strings.Split(string(hdr), "\n") {
+		if l := strings.TrimSpace(line); !strings.HasPrefix(l, "/*") && !strings.HasPrefix(l, "*") {
+			code.WriteString(line + "\n")
 		}
 	}
-	t.Fatalf("closing brace for %q not found", sigPrefix)
-	return ""
-}
-
-func TestRTMathHeaderAndCoreBodyParity(t *testing.T) {
-	coreBytes, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath.c"))
-	if err != nil {
-		t.Fatalf("read core/t_rtmath/t_rtmath.c: %v", err)
+	for _, banned := range []string{"static inline", "__STDC_VERSION__", "TARTARUS_NO_INLINE_RTMATH", "TARTARUS_RTMATH_INLINE"} {
+		if strings.Contains(code.String(), banned) {
+			t.Errorf("tartarus.h still carries %q", banned)
+		}
 	}
-	hdrBytes, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus.h"))
-	if err != nil {
-		t.Fatalf("read include/tartarus.h: %v", err)
-	}
-	coreSrc := string(coreBytes)
-	hdrSrc := string(hdrBytes)
-
-	funcs := []string{
+	for _, sig := range []string{
 		"t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)",
 		"t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)",
 		"t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)",
 		"t_u32 t_rotl_u32(t_u32 x, t_u32 n)",
 		"t_u32 t_rotr_u32(t_u32 x, t_u32 n)",
-	}
-	for _, fn := range funcs {
-		coreBody := extractCFuncBody(t, coreSrc, fn)
-		hdrBody := extractCFuncBody(t, hdrSrc, "static inline "+fn)
-		if coreBody != hdrBody {
-			t.Fatalf("body mismatch for %s:\ncore: %s\nhdr:  %s", fn, coreBody, hdrBody)
+	} {
+		if !strings.Contains(string(hdr), sig+";") {
+			t.Errorf("tartarus.h lacks the prototype %s;", sig)
 		}
-	}
-}
-
-func TestRTMathC99InlinesZeroCallOverhead(t *testing.T) {
-	if _, err := exec.LookPath("gcc"); err != nil {
-		t.Skip("gcc not found in PATH")
-	}
-	tmpDir := t.TempDir()
-	cPath := filepath.Join(tmpDir, "rt_probe.c")
-	code := `#include "tartarus.h"
-t_u32 probe_add(t_u32 a, t_u32 b) { return t_wrap_add_u32(a, b); }
-t_u32 probe_rotr7(t_u32 x) { return t_rotr_u32(x, (t_u32)7U); }
-`
-	if err := os.WriteFile(cPath, []byte(code), 0644); err != nil {
-		t.Fatal(err)
-	}
-	incDir := filepath.Join("..", "..", "include")
-	cmd := exec.Command("gcc", "-std=c99", "-O2", "-I"+incDir, "-S", "-o-", cPath)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("gcc -std=c99 -O2 -S failed: %v\n%s", err, string(out))
-	}
-	asm := string(out)
-	callRe := regexp.MustCompile(`(?m)^\s*call\b`)
-	if callRe.MatchString(asm) {
-		t.Fatalf("expected zero call instructions in C99 -O2 codegen, got:\n%s", asm)
+		i := strings.Index(string(core), "\n"+sig+"\n{")
+		if i < 0 {
+			t.Fatalf("t_rtmath.c lacks the definition %s", sig)
+		}
+		before := string(core[:i])
+		if j := strings.LastIndex(before, "/* @tartarus-inline */"); j < 0 || strings.Contains(before[j:], "}") {
+			t.Errorf("%s is not marked @tartarus-inline", sig)
+		}
 	}
 }

@@ -4,10 +4,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Bytes per SHA-256 message block. */
 #define T_SHA256_BLOCK_SIZE 64U
 /* Bytes per SHA-256 digest. */
@@ -79,9 +75,5 @@ t_sha256_status_t t_sha256_update_sched(t_sha256_ctx_t *ctx, const t_u8 *data, t
 /* Observation hook for t_sha256_hash; see t_sha256_update_sched. */
 t_sha256_status_t t_sha256_hash_sched(const t_u8 *data, t_u32 len, t_u8 *digest_out,
                                       t_u32 *sched_words);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_SHA256_H */

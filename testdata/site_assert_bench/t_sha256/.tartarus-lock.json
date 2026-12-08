@@ -3,10 +3,10 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_sha256",
-  "locked_at": "2026-12-08T00:10:49Z",
+  "locked_at": "2026-12-08T16:35:57Z",
   "manifest_hash": "3562fea137dfe4118e2d051c4f62b49b62e6637c3c7d5d4ce6bc913d3c597ae2",
   "header_file": "t_sha256.h",
-  "header_hash": "4a5b8e222a8eb746f84a7b1220c2e59f4f5b9173b311503e9152b8dc745359ce",
+  "header_hash": "8af536c5ca62559ef561f228d04065e887eda9152657a589b4626612d806d98b",
   "test_hashes": {
     "test_t_sha256.c": "c59ba892805595933ec54a7d4ea8093033729279880d4fa64f62a2f59beeea92"
   },
@@ -17,5 +17,5 @@
     "bench_sha256.c": "2d280fa1cb0941b158e9579590a9ffd25d9a88e9b6a62a79ae190950b6d7c4e1"
   },
   "compliance": "portable",
-  "lock_digest": "b25478fda916be35271ca00a2b401bc04d5bde5ea3d57b40bb3b7d43f45986eb"
+  "lock_digest": "b0af48605ab8fbc972506ca2c117ce54cf37c395869a73f2f3407eaa9401fd0c"
 }

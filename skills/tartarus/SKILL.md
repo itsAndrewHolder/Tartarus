@@ -32,7 +32,7 @@ Require `"status": "pass"` before trusting verification runs.
    ```bash
    tartarus init ./my_slice --name my_slice --env freestanding --concurrency pure --memory no_alloc
    ```
-2. Write the **polyglot C89 header** (`/* @tartarus-file ... */` provenance header on line 1, `#ifndef` include guard, `#ifdef __cplusplus extern "C" { #endif`, using `tartarus.h` and `tartarus_types.h`).
+2. Write the **C89 header** (`/* @tartarus-file ... */` provenance header on line 1, one whole-file `#ifndef` include guard, using `tartarus.h` and `tartarus_types.h`). A Tier 0 header carries **no** `#ifdef __cplusplus` / `extern "C"` block (CP 5.11, `T-L0-HEADER-POLYGLOT` / `T-L1-HEADER-POLYGLOT`: "Tier 0 headers carry no extern "C"; use the generated .hpp"): C++ consumers include the `<slice>.hpp` that `tartarus export` generates, which owns the C linkage. Include the `.hpp` before anything that includes the corresponding `.h`. `L0-polyglot-header` compiles the header as C89 and, through that generated `.hpp`, as C++17. Brownfield (legacy/quarantine) headers and tiers above Tier 0 may keep their guards.
 3. Write **real failing tests** covering normal, boundary, and invalid-input cases against a **trivial stub** `.c` implementation.
 4. Lock the contract and verify the red phase:
    ```bash
@@ -55,13 +55,13 @@ Require `"status": "pass"` before trusting verification runs.
    - **Tier 1B (`extract_core`)**: GNU extensions (`__attribute__`, `__builtin_*`, `typeof`, `#pragma once`, `__asm__`).
    - **Tier 1C (`extract_core`)**: Mixed algorithmic code + OS/POSIX/Win32/`<iconv.h>` glue (>150 LOC or GNU+OS). Split pure logic into `extract_core` and leave thin OS shims in Tier 2.
    - **Tier 2 (`foreign_quarantine`)**: Minimal OS/locale/iconv adapters behind a strict polyglot C89 `.h` boundary (`unverified_boundary` explicitly named). Available for C++ as an explicit opt-in, not the default.
-   - **C++ Tiers (`cxx17_strict` / `cxx20_strict` / `cxx23_strict`, `gnu++17_linux` / `gnu++20_linux` / `gnu++23_linux`)**: `triage` proposes `cxx17_strict` for C++ input. C++ slices get full Tartarus QC (with `claim: none (MISRA C:2025 does not cover C++)`; `explain --tiers` shows all six C++ columns and skip reasons). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind `extern "C"` is a recommendation for mixed projects, not a requirement. Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05) — see `tartarus migrate --extract`.
+   - **C++ Tiers (`cxx17_strict` / `cxx20_strict` / `cxx23_strict`, `gnu++17_linux` / `gnu++20_linux` / `gnu++23_linux`)**: `triage` proposes `cxx17_strict` for C++ input. C++ slices get full Tartarus QC (with `claim: none (MISRA C:2025 does not cover C++)`; `explain --tiers` shows all six C++ columns and skip reasons). Tier 0 portable C89 is the gold path offered, never forced; moving C++ behind a C API (consumed through the generated `.hpp`) is a recommendation for mixed projects, not a requirement. Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05) — see `tartarus migrate --extract`.
 2. **Legacy Characterization Oracle (`mode: "brownfield"`):**
    - For rewrite/extract slices, specify `"legacy_oracle": { "dialect": "gnu11", "sources": ["legacy/old.c"], "cflags": [...] }` in `tartarus.json`.
    - Write locked C89 characterization tests using `t_emit_u32` / `t_emit_i32`, then run `tartarus check ./slice --phase contract --json`. Tartarus compiles & runs the legacy oracle (`L0-brownfield-oracle`), requires exit `0`, and freezes its `T_DIFF:` trace inside `.tartarus-lock.json`. During `verify`, `L4-diff-exec` rejects any divergence (`T-L4-DIFF-DIVERGENCE`) across legacy oracle, Linux, DOS, and SPARC.
    - For in-place brownfield hardening without `legacy_oracle`, `L0-brownfield-baseline-tests` verifies existing tests pass before locking.
 3. **Mechanically Verified `foreign_quarantine` Thin Shells:**
-   - Must still expose a strict polyglot C89 header (`L0-polyglot-header`).
+   - Expose a strict C89 header. Quarantine headers may retain their own C++ linkage guards.
    - Verified by `L1-quarantine-shell`: `t_cscan_buffer` MUST detect a genuine non-C89/OS/GNU/C++ dependency (`T-L1-QUARANTINE-UNJUSTIFIED` if pure C89!) and enforces thin-shell AST/size caps (default `150` logical LOC, `40` lines/fn, complexity `8`; hard ceilings `200 / 60 / 10`).
    - Skips DOS/SPARC/CBMC/Windows/Diff-Exec while strictly verifying 64-bit Linux GCC & Clang (`-Wall -Wextra -Werror`) + `ASan+UBSan+LSan` (+ `TSan` if `concurrent`).
 4. **Shrink-Only Ratchet Baseline (`tartarus ratchet`):**
@@ -149,7 +149,8 @@ Require `"status": "pass"` before trusting verification runs.
    ```bash
    tartarus export ./my_slice --out ./dist/my_slice
    ```
-   Generates a self-contained SQLite-style 2-file amalgamation (`<slice>.h` + `<slice>.c` with `static` internal runtime and deps for zero symbol collisions across multiple exported slices) and auto-verifies standalone C89 + C++17 compilation. Pass `--modular` to keep separate headers/sources.
+   Generates a self-contained SQLite-style amalgamation (`<slice>.h` + `<slice>.c` with `static` internal runtime and deps for zero symbol collisions across multiple exported slices; only the statics the slice references are emitted, no unused-attribute switch) plus `<slice>.hpp`, the C++ consumer header that owns `extern "C"`, and auto-verifies standalone C + C++17 compilation. `--std c89` (default) writes prototypes in the `.h` and definitions in the `.c`; `--std c99` writes every function marked `/* @tartarus-inline */` in source as a `static inline` definition in the `.h` (callees first) and drops it from the `.c`. The `.hpp` always carries those inline bodies, so C++ consumers get the inlined code either way. Never hand-edit an emitted header or hand-write a `.hpp`. A C++ slice exports its own `.hpp` unchanged. Pass `--modular` to keep separate headers/sources (C89 only).
+   - **Inline without a macro (CP 5.11):** to give C99/C++ consumers an inlined helper, keep the Tier 0 source a plain C89 external function and put `/* @tartarus-inline */` directly above its definition (other marker comments such as `@tartarus-hot` may sit between). Never write `static inline`, an `#if __STDC_VERSION__` switch or a `NO_INLINE` knob in Tier 0 source; the export does it from the clang AST.
 
 ## 4b. Agent Interface (v0.4.0 M1)
 

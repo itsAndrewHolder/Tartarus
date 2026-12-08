@@ -3,10 +3,6 @@
 
 #include "tartarus_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /*
  * Lane-local timing on native Linux x86, bare-metal LEON3, and DOS.
  * Values cannot be compared across lanes. QEMU readings are relative proxies.
@@ -25,9 +21,5 @@ t_u32 t_cycles_lo(void);
 
 /* Read the high word, or return zero on the 32-bit counter lanes. */
 t_u32 t_cycles_hi(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* TARTARUS_CYCLES_H */

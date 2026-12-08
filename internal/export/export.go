@@ -19,13 +19,18 @@ import (
 
 // Options configures standalone export of a verified Tartarus C89 slice.
 type Options struct {
-	SliceDir      string
-	OutDir        string
-	Version       string
-	Modular       bool
-	Verify        bool
-	EmitCppHeader bool // also write <slice>.hpp carrying its own extern "C" guards (CP 4.9)
+	SliceDir string
+	OutDir   string
+	Version  string
+	Modular  bool
+	Verify   bool
+	// Std picks the C consumer header: "c89" (default) keeps prototypes in
+	// <slice>.h and definitions in <slice>.c; "c99" emits @tartarus-inline
+	// functions as static inline definitions in <slice>.h instead (CP 5.11).
+	// Every C export also writes <slice>.hpp, the C++ consumer header.
+	Std           string
 	OpenCode      func() (opencode.Overlay, error)
+	InlineScan    func() ([]InlineFunc, error)
 	assertOverlay opencode.Overlay
 }
 
@@ -33,6 +38,7 @@ type Options struct {
 type Result struct {
 	Slice      string   `json:"slice"`
 	Mode       string   `json:"mode"`
+	Std        string   `json:"std"`
 	OutDir     string   `json:"out_dir"`
 	LockDigest string   `json:"lock_digest"`
 	Deps       []string `json:"deps,omitempty"`
@@ -257,13 +263,13 @@ func makeDepSourceStatic(src string, exportedFuncs []string) string {
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {
 		if strings.HasPrefix(line, "static ") {
-			out = append(out, "static T_EXPORT_UNUSED "+strings.TrimPrefix(line, "static "))
+			out = append(out, line)
 			continue
 		}
 		matched := false
 		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' && line[0] != '/' && line[0] != '#' && line[0] != '{' && line[0] != '}' {
 			if m := reFuncProtoName.FindStringSubmatch(line); m != nil && expSet[m[1]] {
-				out = append(out, "static T_EXPORT_UNUSED "+line)
+				out = append(out, "static "+line)
 				matched = true
 			}
 		}
@@ -305,7 +311,7 @@ func makeStaticProtos(protoSection string) string {
 		}
 		if !inProto {
 			inProto = true
-			out = append(out, "static T_EXPORT_UNUSED "+line)
+			out = append(out, "static "+line)
 		} else {
 			out = append(out, line)
 		}
@@ -330,11 +336,11 @@ func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSec
 	var b strings.Builder
 	fmt.Fprintf(&b, "/* === [%d/%d] Tartarus Runtime === */\n", secIdx, totalSecs)
 	if usesAssert {
-		b.WriteString(strings.ReplaceAll(ExportSiteRuntime, "\nvoid t_", "\nstatic T_EXPORT_UNUSED void t_"))
+		b.WriteString(strings.ReplaceAll(ExportSiteRuntime, "\nvoid t_", "\nstatic void t_"))
 	}
 	if usesSecureZero {
 		b.WriteString(`
-static T_EXPORT_UNUSED void t_secure_zero(void *ptr, size_t len)
+static void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;
     size_t i;
@@ -354,7 +360,7 @@ static T_EXPORT_UNUSED void t_secure_zero(void *ptr, size_t len)
 	if sliceName != "t_rtmath" {
 		if usesWrapAdd {
 			b.WriteString(`
-static T_EXPORT_UNUSED t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
+static t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
 {
     t_u32 rem = (t_u32)0xFFFFFFFFUL - a;
     if (b > rem) {
@@ -366,7 +372,7 @@ static T_EXPORT_UNUSED t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
 		}
 		if usesWrapSub {
 			b.WriteString(`
-static T_EXPORT_UNUSED t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
+static t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
 {
     if (a >= b) {
         return a - b;
@@ -377,7 +383,7 @@ static T_EXPORT_UNUSED t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
 		}
 		if usesWrapMul {
 			b.WriteString(`
-static T_EXPORT_UNUSED t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
+static t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
 {
     t_u32 a_lo = a & (t_u32)0xFFFFU;
     t_u32 a_hi = (a >> (t_u32)16U) & (t_u32)0xFFFFU;
@@ -392,7 +398,7 @@ static T_EXPORT_UNUSED t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
 		}
 		if usesRotL {
 			b.WriteString(`
-static T_EXPORT_UNUSED t_u32 t_rotl_u32(t_u32 x, t_u32 n)
+static t_u32 t_rotl_u32(t_u32 x, t_u32 n)
 {
     t_u32 s = n & (t_u32)31U;
     t_u32 shift_r;
@@ -406,7 +412,7 @@ static T_EXPORT_UNUSED t_u32 t_rotl_u32(t_u32 x, t_u32 n)
 		}
 		if usesRotR {
 			b.WriteString(`
-static T_EXPORT_UNUSED t_u32 t_rotr_u32(t_u32 x, t_u32 n)
+static t_u32 t_rotr_u32(t_u32 x, t_u32 n)
 {
     t_u32 s = n & (t_u32)31U;
     if (s == (t_u32)0U) {
@@ -427,6 +433,15 @@ func Export(opts Options) (Result, error) {
 		opts.Version = version.Number
 	}
 	ver := strings.TrimPrefix(opts.Version, "v")
+	if opts.Std == "" {
+		opts.Std = "c89"
+	}
+	if opts.Std != "c89" && opts.Std != "c99" {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: fmt.Errorf("--std must be c89 or c99, got %q", opts.Std)}
+	}
+	if opts.Std == "c99" && opts.Modular {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std c99 applies to the amalgamated export; drop --modular")}
+	}
 
 	m, err := contract.LoadManifest(opts.SliceDir)
 	if err != nil {
@@ -463,6 +478,19 @@ func Export(opts Options) (Result, error) {
 	if err := opts.openCodeAssertions(m, deps); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
+	// CP 5.11 (U5): a C++ slice's .hpp already is its public API; it is
+	// copied with its provenance stamp, never wrapped or turned into a .h.
+	cxx := contract.IsCxxTier(m.EffectiveCompliance())
+	if cxx {
+		if opts.Std != "c89" {
+			return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std applies to C slices; a C++ slice exports its own .hpp")}
+		}
+		opts.Modular = true
+	}
+	inline, err := opts.scanInline(m, deps)
+	if err != nil {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-INLINE", Err: err}
+	}
 
 	if err := os.MkdirAll(opts.OutDir, 0755); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: fmt.Errorf("create out dir: %w", err)}
@@ -478,7 +506,7 @@ func Export(opts Options) (Result, error) {
 	headerFile := m.Name + ".h"
 
 	if opts.Modular {
-		files, cFiles, eerr := exportModular(opts, m, lf, deps)
+		files, cFiles, eerr := exportModular(opts, ver, m, lf, deps, cxx)
 		if eerr != nil {
 			return Result{}, eerr
 		}
@@ -486,7 +514,7 @@ func Export(opts Options) (Result, error) {
 		cFilesToCompile = cFiles
 		headerFile = filepath.Base(m.Header)
 	} else {
-		files, cFiles, eerr := exportAmalgamated(opts, ver, m, lf, deps)
+		files, cFiles, eerr := exportAmalgamated(opts, ver, m, lf, deps, inline)
 		if eerr != nil {
 			return Result{}, eerr
 		}
@@ -510,6 +538,7 @@ func Export(opts Options) (Result, error) {
 	res := Result{
 		Slice:      m.Name,
 		Mode:       map[bool]string{true: "modular", false: "amalgamated"}[opts.Modular],
+		Std:        opts.Std,
 		OutDir:     opts.OutDir,
 		LockDigest: lf.LockDigest,
 		Deps:       depNames,
@@ -518,7 +547,15 @@ func Export(opts Options) (Result, error) {
 	}
 
 	if opts.Verify {
-		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, cFilesToCompile, m.Concurrency == "concurrent")
+		cxxStd := ""
+		if cxx {
+			cxxStd, _ = contract.StdFlag(m)
+		}
+		hppFile := ""
+		if !cxx {
+			hppFile = m.Name + ".hpp"
+		}
+		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile, m.Concurrency == "concurrent", opts.Std, cxxStd)
 		res.VerifyLog = logOut
 		if verr != nil {
 			return res, verr
@@ -529,7 +566,7 @@ func Export(opts Options) (Result, error) {
 	return res, nil
 }
 
-func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep) ([]string, []string, error) {
+func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep, inline []InlineFunc) ([]string, []string, error) {
 	sliceHdrRaw, err := opts.readSource(opts.SliceDir, m.Name, m.Header)
 	if err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
@@ -581,15 +618,34 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	banner := fmt.Sprintf("/* @tartarus-export version=%s slice=%s lock=%s */\n", ver, m.Name, lf.LockDigest)
 	guard := "TARTARUS_EXPORT_" + strings.ToUpper(m.Name) + "_H"
 
-	var hb strings.Builder
-	hb.WriteString(banner)
-	fmt.Fprintf(&hb, "#ifndef %s\n#define %s\n\n", guard, guard)
-	hb.WriteString("#include <stddef.h>\n#include <limits.h>\n\n")
-	hb.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
-	hb.WriteString("#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n")
-	hb.WriteString(TartarusTypesBody)
-	hb.WriteString("\n#endif /* TARTARUS_TYPES_H */\n\n")
+	// The slice's own @tartarus-inline functions, callees first (CP 5.11).
+	var own []InlineFunc
+	for _, f := range inline {
+		if f.Slice == m.Name {
+			own = append(own, f)
+		}
+	}
+	own, err = OrderInline(own)
+	if err != nil {
+		return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: err}
+	}
+	declared := make(map[string]bool, len(sliceHdr.ExportedFuncs))
+	for _, fn := range sliceHdr.ExportedFuncs {
+		declared[fn] = true
+	}
+	var undeclared []InlineFunc
+	inlineNames := make(map[string]bool, len(own))
+	for _, f := range own {
+		inlineNames[f.Name] = true
+		if !declared[f.Name] {
+			undeclared = append(undeclared, f)
+		}
+	}
 
+	var tb strings.Builder
+	tb.WriteString("#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n")
+	tb.WriteString(TartarusTypesBody)
+	tb.WriteString("\n#endif /* TARTARUS_TYPES_H */\n\n")
 	for _, d := range deps {
 		if !embeddedDepInHeader[d.Name] {
 			continue
@@ -599,18 +655,42 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 			continue
 		}
 		dg := "TARTARUS_TYPES_" + strings.ToUpper(d.Name) + "_H"
-		fmt.Fprintf(&hb, "#ifndef %s\n#define %s\n%s\n#endif /* %s */\n\n", dg, dg, ph.TypeSection, dg)
+		fmt.Fprintf(&tb, "#ifndef %s\n#define %s\n%s\n#endif /* %s */\n\n", dg, dg, ph.TypeSection, dg)
 	}
 	if sliceHdr.TypeSection != "" {
 		sg := "TARTARUS_TYPES_" + strings.ToUpper(m.Name) + "_H"
-		fmt.Fprintf(&hb, "#ifndef %s\n#define %s\n%s\n#endif /* %s */\n\n", sg, sg, sliceHdr.TypeSection, sg)
+		fmt.Fprintf(&tb, "#ifndef %s\n#define %s\n%s\n#endif /* %s */\n\n", sg, sg, sliceHdr.TypeSection, sg)
 	}
-	if sliceHdr.ProtoSection != "" {
-		hb.WriteString(sliceHdr.ProtoSection)
+	typesText := tb.String()
+
+	protoSection := sliceHdr.ProtoSection
+	if opts.Std == "c99" {
+		protoSection = removeProtoBlocks(protoSection, inlineNames)
+	}
+
+	var hb strings.Builder
+	hb.WriteString(banner)
+	fmt.Fprintf(&hb, "#ifndef %s\n#define %s\n\n", guard, guard)
+	hb.WriteString("#include <stddef.h>\n#include <limits.h>\n\n")
+	hb.WriteString(typesText)
+	if protoSection != "" {
+		hb.WriteString(protoSection)
 		hb.WriteString("\n\n")
 	}
-	hb.WriteString("#ifdef __cplusplus\n}\n#endif\n\n")
+	if opts.Std == "c99" {
+		hb.WriteString(inlineDefinitions(own))
+	} else {
+		hb.WriteString(inlinePrototypes(undeclared))
+	}
 	fmt.Fprintf(&hb, "#endif /* %s */\n", guard)
+
+	// The .hpp carries the static inline definitions itself when the C89
+	// header has only prototypes, so C++ consumers keep the inlined code.
+	hppPrelude := ""
+	if opts.Std == "c89" && len(own) > 0 {
+		hppPrelude = typesText + inlineDefinitions(own)
+	}
+	hpp := CppConsumerHeader(banner, m.Name, m.Name+".h", guard, []string{"stddef.h", "limits.h"}, hppPrelude)
 
 	// Read all dep and slice .c sources to detect required runtime primitives.
 	var depCodeBlocks []string
@@ -657,7 +737,6 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	var cb strings.Builder
 	cb.WriteString(banner)
 	fmt.Fprintf(&cb, "#include \"%s.h\"\n\n", m.Name)
-	cb.WriteString("#if defined(__GNUC__) || defined(__clang__)\n#define T_EXPORT_UNUSED __attribute__((unused))\n#else\n#define T_EXPORT_UNUSED\n#endif\n\n")
 	cb.WriteString(buildRuntimeSection(combinedRaw.String(), m.Name, 1, totalSecs))
 	cb.WriteByte('\n')
 
@@ -671,8 +750,18 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		cb.WriteString("\n\n")
 	}
 
+	sliceCode := strings.TrimSpace(sliceCodeBuf.String())
+	if opts.Std == "c99" {
+		// The C99 header defines them static inline: no TU may also see an
+		// external definition of the same name.
+		sliceCode, err = removeInlineDefinitions(sliceCode, own)
+		if err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: err}
+		}
+		sliceCode = strings.TrimSpace(sliceCode)
+	}
 	fmt.Fprintf(&cb, "/* === [%d/%d] Verified Slice: %s (lock=%s) === */\n\n", totalSecs, totalSecs, m.Name, lf.LockDigest)
-	cb.WriteString(strings.TrimSpace(sliceCodeBuf.String()))
+	cb.WriteString(sliceCode)
 	cb.WriteByte('\n')
 
 	outH := filepath.Join(opts.OutDir, m.Name+".h")
@@ -680,47 +769,13 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	if err := os.WriteFile(outH, []byte(hb.String()), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
-	if err := os.WriteFile(outC, []byte(cb.String()), 0644); err != nil {
+	if err := os.WriteFile(outC, []byte(pruneUnusedStatics(cb.String())), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
-	files := []string{m.Name + ".h", m.Name + ".c"}
-	if opts.EmitCppHeader {
-		hppName, herr := WriteCppWrapperHeader(opts.OutDir, m.Name, m.Name+".h")
-		if herr != nil {
-			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: herr}
-		}
-		files = append(files, hppName)
+	if err := os.WriteFile(filepath.Join(opts.OutDir, m.Name+".hpp"), []byte(hpp), 0644); err != nil {
+		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
-	return files, []string{m.Name + ".c"}, nil
-}
-
-// GenerateCppWrapperHeader renders a C++ consumer wrapper header (<slice>.hpp)
-// for a C slice header. The wrapper carries its own include guard and
-// extern "C" linkage guards so C++17+ consumers include <slice>.hpp directly
-// without wrapping the #include in extern "C" (CP 4.9, U3).
-func GenerateCppWrapperHeader(sliceName, headerFile string) string {
-	guard := "TARTARUS_EXPORT_" + strings.ToUpper(sanitizeGuardIdent(sliceName)) + "_HPP"
-	var b strings.Builder
-	fmt.Fprintf(&b, "/* Generated by Tartarus export: C++ consumer header for C slice %s.\n", sliceName)
-	b.WriteString(" * Include directly from C++17+ translation units; do not wrap in extern \"C\".\n")
-	b.WriteString(" */\n")
-	fmt.Fprintf(&b, "#ifndef %s\n#define %s\n\n", guard, guard)
-	b.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
-	safeHdr := strings.NewReplacer(`"`, "", `\`, "/", "\r", "", "\n", "").Replace(headerFile)
-	fmt.Fprintf(&b, "#include \"%s\"\n\n", safeHdr)
-	b.WriteString("#ifdef __cplusplus\n}\n#endif\n\n")
-	fmt.Fprintf(&b, "#endif /* %s */\n", guard)
-	return b.String()
-}
-
-// WriteCppWrapperHeader writes <sliceName>.hpp into outDir and returns its filename.
-func WriteCppWrapperHeader(outDir, sliceName, headerFile string) (string, error) {
-	hppName := sliceName + ".hpp"
-	content := GenerateCppWrapperHeader(sliceName, headerFile)
-	if err := os.WriteFile(filepath.Join(outDir, hppName), []byte(content), 0644); err != nil {
-		return "", err
-	}
-	return hppName, nil
+	return []string{m.Name + ".h", m.Name + ".c", m.Name + ".hpp"}, []string{m.Name + ".c"}, nil
 }
 
 func sanitizeGuardIdent(name string) string {
@@ -794,7 +849,7 @@ func writeNonPortableBanner(outDir string, files []string, sliceDir string, m *c
 	}
 	for _, f := range files {
 		ext := strings.ToLower(filepath.Ext(f))
-		if ext != ".c" && ext != ".h" && ext != ".s" && ext != ".asm" {
+		if ext != ".c" && ext != ".h" && ext != ".hpp" && ext != ".s" && ext != ".asm" {
 			continue
 		}
 		p := filepath.Join(outDir, f)
@@ -830,7 +885,7 @@ func writeNonPortableBanner(outDir string, files []string, sliceDir string, m *c
 	return []string{"README.md"}, nil
 }
 
-func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep) ([]string, []string, error) {
+func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep, cxx bool) ([]string, []string, error) {
 	var files []string
 	var cFiles []string
 
@@ -914,14 +969,18 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 	if err := copySliceFiles(opts.SliceDir, m); err != nil {
 		return nil, nil, err
 	}
-	if opts.EmitCppHeader {
-		hppName, herr := WriteCppWrapperHeader(opts.OutDir, m.Name, filepath.Base(m.Header))
-		if herr != nil {
-			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: herr}
+	if !cxx {
+		banner := fmt.Sprintf("/* @tartarus-export version=%s slice=%s lock=%s */\n", ver, m.Name, lf.LockDigest)
+		raw, err := opts.readSource(opts.SliceDir, m.Name, m.Header)
+		if err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 		}
-		files = append(files, hppName)
+		guard := parseSliceHeader(blankCode(string(raw))).GuardName
+		hpp := CppConsumerHeader(banner, m.Name, filepath.Base(m.Header), guard, []string{"stddef.h", "limits.h"}, "")
+		if err := writeFile(m.Name+".hpp", hpp); err != nil {
+			return nil, nil, err
+		}
 	}
-	_ = lf
 	return files, cFiles, nil
 }
 
@@ -934,7 +993,7 @@ func findCompiler(candidates ...string) string {
 	return ""
 }
 
-func verifyExportedBuild(outDir, headerFile string, cFiles []string, concurrent bool) (string, error) {
+func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, concurrent bool, std, cxxStd string) (string, error) {
 	cc := findCompiler("gcc", "clang", "clang-20")
 	if cc == "" {
 		return "", &ExportError{
@@ -948,32 +1007,45 @@ func verifyExportedBuild(outDir, headerFile string, cFiles []string, concurrent 
 	}
 	defer os.RemoveAll(tmpDir)
 
+	cxx := findCompiler("g++", "clang++", "clang++-20")
 	var logBuf bytes.Buffer
 	for i, cf := range cFiles {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("obj_%d.o", i))
-		args := []string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+		compiler := cc
+		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+		if strings.HasSuffix(cf, ".cpp") {
+			if cxx == "" {
+				return "", &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: fmt.Errorf("no C++ compiler (g++/clang++) found in PATH to verify %s", cf)}
+			}
+			compiler = cxx
+			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+		}
 		if concurrent {
 			args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-pthread")
 		}
 		args = append(args, "-c", filepath.Join(outDir, cf), "-o", obj)
-		cmd := exec.Command(cc, args...)
+		cmd := exec.Command(compiler, args...)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out
 		if err := cmd.Run(); err != nil {
 			return out.String(), &ExportError{
 				RuleID: "T-EXPORT-VERIFY",
-				Err:    fmt.Errorf("C89 standalone compile failed for %s (%v): %s", cf, err, strings.TrimSpace(out.String())),
+				Err:    fmt.Errorf("%s standalone compile failed for %s (%v): %s", strings.ToUpper(std), cf, err, strings.TrimSpace(out.String())),
 			}
 		}
-		fmt.Fprintf(&logBuf, "C89 OK: %s\n", cf)
+		fmt.Fprintf(&logBuf, "%s OK: %s\n", strings.ToUpper(std), cf)
 	}
 
-	cxx := findCompiler("g++", "clang++", "clang++-20")
 	if cxx != "" {
+		probeHdr, probeStd := hppFile, "-std=c++17"
+		if hppFile == "" {
+			probeHdr, probeStd = headerFile, cxxStd
+		}
+		headerFile = probeHdr
 		probeCpp := filepath.Join(tmpDir, "probe.cpp")
-		_ = os.WriteFile(probeCpp, []byte(fmt.Sprintf("#include %q\nint main(void) { return 0; }\n", headerFile)), 0644)
-		cmd := exec.Command(cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I"+outDir, "-fsyntax-only", probeCpp)
+		_ = os.WriteFile(probeCpp, []byte(fmt.Sprintf("#include %q\nint main(void) { return 0; }\n", probeHdr)), 0644)
+		cmd := exec.Command(cxx, probeStd, "-Wall", "-Wextra", "-Werror", "-I"+outDir, "-fsyntax-only", probeCpp)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out

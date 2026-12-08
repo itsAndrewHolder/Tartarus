@@ -476,9 +476,6 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 				"-D_CRT_SECURE_NO_WARNINGS",
 			}, clangClStdArgs(m)...)
-			if m.Name == "t_rtmath" {
-				clArgs = append(clArgs, "-DTARTARUS_NO_INLINE_RTMATH")
-			}
 			clArgs = append(clArgs,
 				"/I"+includeDir(),
 				"/I"+sliceDir,

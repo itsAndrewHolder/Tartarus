@@ -49,20 +49,22 @@ func TestAdoptCpp17Consumer(t *testing.T) {
 		outDir := t.TempDir()
 
 		// Export with Verify: false so host compilers are never invoked;
-		// EmitCppHeader: true emits <slice>.hpp alongside <slice>.h and <slice>.c.
+		// every C export writes <slice>.hpp alongside <slice>.h and <slice>.c (CP 5.11).
 		res, err := export.Export(export.Options{
-			SliceDir:      sliceDir,
-			OutDir:        outDir,
-			Version:       "0.4.0-test",
-			Modular:       false,
-			Verify:        false,
-			EmitCppHeader: true,
+			SliceDir: sliceDir,
+			OutDir:   outDir,
+			Version:  "0.4.0-test",
+			Modular:  false,
+			Verify:   false,
+			InlineScan: func() ([]export.InlineFunc, error) {
+				return export.SandboxInlineScan(ctx, img, sliceDir, nil, nil)
+			},
 			OpenCode: func() (opencode.Overlay, error) {
 				return export.SandboxAssertionOverlay(ctx, img, sliceDir, nil, nil)
 			},
 		})
 		if err != nil {
-			t.Fatalf("export.Export(EmitCppHeader=true) failed: %v", err)
+			t.Fatalf("export.Export failed: %v", err)
 		}
 		hppName := "t_rtmath.hpp"
 		foundHpp := false
@@ -80,7 +82,7 @@ func TestAdoptCpp17Consumer(t *testing.T) {
 			t.Fatalf("read %s: %v", hppName, err)
 		}
 		hppText := string(hppBytes)
-		for _, want := range []string{"#ifndef ", "#ifdef __cplusplus", `extern "C" {`, `#include "t_rtmath.h"`} {
+		for _, want := range []string{"#ifndef ", `extern "C" {`, `#include "t_rtmath.h"`, "static inline t_u32 t_rotl_u32("} {
 			if !strings.Contains(hppText, want) {
 				t.Errorf("%s missing %q:\n%s", hppName, want, hppText)
 			}

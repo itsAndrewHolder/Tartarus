@@ -4,10 +4,6 @@
 
 #include "tartarus_types.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Process n iterations of the benchmark workload using caller-owned context. */
 typedef void (*t_bench_work)(void *ctx, t_u32 n);
 
@@ -40,9 +36,5 @@ t_bool t_bench_run(const t_bench_config *config, void *ctx,
  * 1 to 48 letters, digits, dots, underscores or hyphens. Pass a result
  * from a successful run. Return T_TRUE when the line was written completely. */
 t_bool t_bench_emit(const char *name, const t_bench_result *result);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif

@@ -4,10 +4,6 @@
 
 #include "tartarus_sync.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define COUNTER_OK       0
 #define COUNTER_ERR_ARG  (-1)
 #define COUNTER_ERR_OVF  (-2)
@@ -24,9 +20,5 @@ int counter_get(t_u32 *out_value);
 
 /* Destroy counter synchronization state after all worker threads have joined. */
 void counter_destroy(void);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* COUNTER_H */

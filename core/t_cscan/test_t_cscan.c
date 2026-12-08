@@ -118,7 +118,7 @@ int main(void)
         t_emit_u32("mixed_class", t_cscan_classify_flags(T_FEAT_POSIX_HDR, 220UL, 1UL, T_FALSE));
     }
 
-    /* 6. C++ surface and polyglot extern "C" detection -> QUARANTINE */
+    /* 6. C++ surface and C-linkage block detection -> QUARANTINE */
     {
         const char *cpp_src =
             "#include <vector>\n"

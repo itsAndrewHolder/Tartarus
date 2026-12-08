@@ -8,10 +8,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 enum {
     GEN_STUB_CAP = 4
 };
@@ -33,9 +29,5 @@ t_bool gen_stub_push(gen_stub *box, t_u32 value);
 
 /* Read element at index into out_value; returns T_FALSE on NULL or out of range. */
 t_bool gen_stub_get(const gen_stub *box, t_u32 index, t_u32 *out_value);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* TGEN_GEN_STUB_H */

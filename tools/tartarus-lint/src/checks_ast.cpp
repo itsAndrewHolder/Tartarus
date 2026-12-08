@@ -1,5 +1,9 @@
 #include "checks_ast.h"
+// Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
+// the C core its C linkage at the include site.
+extern "C" {
 #include "t_pcheck.h"
+}
 
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"

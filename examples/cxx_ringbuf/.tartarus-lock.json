@@ -3,10 +3,10 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "cxx_ringbuf",
-  "locked_at": "2026-12-08T12:47:43Z",
+  "locked_at": "2026-12-08T17:12:17Z",
   "manifest_hash": "4c92202148629df6290978bafd2290a97f65655a233ea106ebb37418a8839280",
   "header_file": "ringbuf.hpp",
-  "header_hash": "86ab957a2b4b3892ea5f901dfc903a4fae50bd3eb85789c73eac5dc41199acd1",
+  "header_hash": "6377274947eaa6decda45cd8c2e5011822c8156da2a1d1f317b92413d7062a59",
   "test_hashes": {
     "test_ringbuf.cpp": "e15d599807138290e19df023f7ca55243b788b3bd759cdb0b3be4d02101033f4"
   },
@@ -14,5 +14,5 @@
     "formal/ringbuf_harness.cpp": "9738471b075310ea1ca6653fd71185f6b3339b32215c9dd4c1fe8b7947934a35"
   },
   "compliance": "cxx17_strict",
-  "lock_digest": "a37bf2d991ed24a6ba3ef9c7c8fe7f0025a17bd2fc92cb6c3286586c839dbe4f"
+  "lock_digest": "9f3f5e4113bc26b43fa0307c201d61db1d303e47a5c565cd9f7d8f162f01fb2b"
 }

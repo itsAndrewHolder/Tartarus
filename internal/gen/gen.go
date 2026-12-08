@@ -1401,7 +1401,6 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	fmt.Fprintf(&hdr, "#ifndef %s\n", guard)
 	fmt.Fprintf(&hdr, "#define %s\n\n", guard)
 	hdr.WriteString("#include \"tartarus.h\"\n\n")
-	hdr.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
 	fmt.Fprintf(&hdr, "enum {\n    %s = %d\n};\n\n", capConst, req.ResidentCap)
 	fmt.Fprintf(&hdr, "/* Fixed-capacity generated container stub holding up to %s elements. */\n", capConst)
 	fmt.Fprintf(&hdr, "typedef struct %s {\n", req.Name)
@@ -1416,7 +1415,6 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	fmt.Fprintf(&hdr, "t_bool %s_push(%s *box, %s value);\n\n", req.Name, req.Name, req.ElemType)
 	fmt.Fprintf(&hdr, "/* Read element at index into out_value; returns T_FALSE on NULL or out of range. */\n")
 	fmt.Fprintf(&hdr, "t_bool %s_get(const %s *box, t_u32 index, %s *out_value);\n\n", req.Name, req.Name, req.ElemType)
-	hdr.WriteString("#ifdef __cplusplus\n}\n#endif\n\n")
 	fmt.Fprintf(&hdr, "#endif /* %s */\n", guard)
 
 	var src strings.Builder

@@ -4,15 +4,7 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Returns the smaller of a and b. */
 t_u16 t_size_min(t_u16 a, t_u16 b);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_SIZE_H */

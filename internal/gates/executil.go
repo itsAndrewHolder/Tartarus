@@ -209,16 +209,11 @@ func cIncludeRuntimeArgsForLane(sliceDir string, m *contract.Manifest, lane stri
 
 // cStdArgs returns the compiler -std=... flag (plus -pedantic-errors when the
 // tier requires strict ISO conformance) from contract.StdFlag.
-// For C99+ dialects, also passes -DTARTARUS_NO_INLINE_RTMATH so t_rtmath.h's
-// C99 static-inline definitions do not collide with t_rtmath.c (until CP 5.11).
 func cStdArgs(m *contract.Manifest) []string {
 	flag, pedantic := contract.StdFlag(m)
 	args := []string{flag}
 	if pedantic {
 		args = append(args, "-pedantic-errors")
-	}
-	if flag != "-std=c89" {
-		args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
 	}
 	return args
 }
@@ -251,19 +246,19 @@ func cbmcStdArgs(m *contract.Manifest) []string {
 	flag, _ := contract.StdFlag(m)
 	switch flag {
 	case "-std=c99":
-		return []string{"--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c99"}
 	case "-std=c11", "-std=c17":
-		return []string{"--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c11"}
 	case "-std=c23":
-		return []string{"--c23", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c23"}
 	case "-std=gnu99":
-		return []string{"--gcc", "--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--c99"}
 	case "-std=gnu11", "-std=gnu17":
-		return []string{"--gcc", "--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--c11"}
 	case "-std=c++17", "-std=c++20", "-std=c++23":
-		return []string{"--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--cpp11"}
 	case "-std=gnu++17", "-std=gnu++20", "-std=gnu++23":
-		return []string{"--gcc", "--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--cpp11"}
 	default:
 		return []string{"--c89"}
 	}
@@ -489,9 +484,6 @@ func compileAndLinkDialect(
 	// Fast single-command path when all files and dialects are C.
 	if len(cppSources) == 0 && len(cppTests) == 0 && !isCxxDialect(sourceDialect) && !isCxxDialect(testDialect) {
 		args := []string{"-std=" + sourceDialect}
-		if sourceDialect != "c89" && sourceDialect != "" {
-			args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
-		}
 		args = append(args, commonFlags...)
 		args = append(args, incArgs...)
 		args = append(args, cSources...)

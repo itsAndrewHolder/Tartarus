@@ -2,7 +2,9 @@
 #ifndef CXX_RINGBUF_HPP
 #define CXX_RINGBUF_HPP
 
+extern "C" {
 #include "tartarus.h"
+}
 
 namespace cxx_ringbuf {
 

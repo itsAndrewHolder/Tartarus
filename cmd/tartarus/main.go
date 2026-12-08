@@ -79,7 +79,7 @@ func printUsage(sub string) {
 	case "cleanup":
 		fmt.Println("usage: tartarus cleanup [--json]")
 	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--no-verify] [--json]")
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
@@ -618,16 +618,8 @@ func cmdInit(args []string) int {
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Return T_TRUE when value satisfies slice readiness contract. */
 t_bool %s_ready(t_u32 value);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* %s */
 `, stamp, guard, guard, ident, guard)
@@ -2672,12 +2664,12 @@ func cmdCleanup(args []string) int {
 }
 
 func cmdExport(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
-	emitCppHeader := fs.Bool("emit-cpp-header", false, "Also emit <slice>.hpp C++ consumer wrapper header with extern \"C\" guards")
+	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -2687,7 +2679,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--no-verify] [--json]")
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -2719,7 +2711,19 @@ func cmdExport(args []string) int {
 		Version:       Version,
 		Modular:       *modular,
 		Verify:        !*noVerify,
-		EmitCppHeader: *emitCppHeader,
+		Std:           *std,
+		InlineScan: func() ([]export.InlineFunc, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return nil, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return nil, err
+			}
+			return export.SandboxInlineScan(ctx, *image, pos[0], mounts, flags)
+		},
 		OpenCode: func() (opencode.Overlay, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
 			if len(diagnostics) > 0 {
@@ -2781,7 +2785,7 @@ func cmdExport(args []string) int {
 	}
 	fmt.Printf("  files:       %s\n", strings.Join(res.Files, ", "))
 	if res.Verified {
-		fmt.Println("  verified:    strict C89 (-std=c89 -pedantic-errors -Werror) & C++17")
+		fmt.Printf("  verified:    strict %s (-std=%s -pedantic-errors -Werror) & C++17 (%s.hpp)\n", strings.ToUpper(res.Std), res.Std, res.Slice)
 	}
 	return 0
 }

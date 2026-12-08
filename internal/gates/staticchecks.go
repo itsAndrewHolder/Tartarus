@@ -105,9 +105,6 @@ func staticCheckCommand(sliceDir, src string, lane lanes.Lane, m *contract.Manif
 	case lanes.LaneWinLLP64ClangCL:
 		args := append([]string{"-m64", "/WX", "/nologo", "/Zs", "-D_CRT_SECURE_NO_WARNINGS"}, clangClStdArgs(m)...)
 		std, _ := contract.StdFlag(m)
-		if std != "-std=c89" {
-			args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
-		}
 		if contract.IsCxxTier(m.EffectiveCompliance()) {
 			args = append(args, "/clang:"+std)
 		}

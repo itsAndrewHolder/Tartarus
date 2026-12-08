@@ -1,5 +1,9 @@
 #include "checks_pp.h"
+// Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
+// the C core its C linkage at the include site.
+extern "C" {
 #include "t_pcheck.h"
+}
 
 #include "clang/Lex/MacroInfo.h"
 #include "clang/Lex/Lexer.h"
@@ -280,7 +284,6 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
         }
         if (Cfg_.quarantine) {
             if (f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_GUARD) &&
-                f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_EXTERN_C) &&
                 f.kind != static_cast<t_u32>(T_PCHECK_KIND_PRAGMA_ONCE)) {
                 continue;
             }
@@ -325,9 +328,16 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
             d.hint = "Wrap header contents in #ifndef HEADER_H / #define HEADER_H ... #endif.";
             break;
         case T_PCHECK_KIND_HEADER_EXTERN_C:
+            // CP 5.11 (Q44): only a Tier 0 header must be free of extern "C";
+            // brownfield legacy headers and higher tiers keep their guards.
+            if (Cfg_.quarantine || Cfg_.slice_mode == "brownfield" ||
+                !(Cfg_.compliance.empty() || Cfg_.compliance == "portable")) {
+                continue;
+            }
             d.rule_id = "T-L1-HEADER-POLYGLOT";
-            d.message = "Header is missing #ifdef __cplusplus extern \"C\" polyglot guards.";
-            d.hint = "Add #ifdef __cplusplus extern \"C\" { #endif around C declarations.";
+            d.message = "Tier 0 headers carry no extern \"C\"; use the generated .hpp";
+            d.hint = "Delete the #ifdef __cplusplus extern \"C\" block; C++ consumers include the "
+                     "<slice>.hpp that tartarus export generates.";
             break;
         default:
             continue;

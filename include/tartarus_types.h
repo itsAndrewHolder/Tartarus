@@ -11,10 +11,6 @@
 
 #include <limits.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Exact 8-bit unsigned and signed integer types. */
 typedef unsigned char t_u8;
 typedef signed char t_i8;
@@ -55,9 +51,5 @@ extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
 extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
 extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
 extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* TARTARUS_TYPES_H */

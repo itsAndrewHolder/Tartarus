@@ -214,12 +214,15 @@ static void test_scan_file_and_caps(void)
         "/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n"
         "#ifndef DEMO_H\n"
         "#define DEMO_H\n"
+        "/* Commented out: #undef X #pragma pack(1) #pragma once */\n"
+        "int demo(void); /* Mentions extern \"C\" in a trailing comment. */\n"
+        "#endif\n";
+    const char *extern_c_hdr =
+        "/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n"
+        "#ifndef DEMO_H\n"
+        "#define DEMO_H\n"
         "#ifdef __cplusplus\n"
         "extern \"C\" {\n"
-        "#endif\n"
-        "/* Commented out: #undef X #pragma pack(1) #pragma once */\n"
-        "#ifdef __cplusplus\n"
-        "}\n"
         "#endif\n"
         "#endif\n";
     const char *bad_hdr =
@@ -245,8 +248,19 @@ static void test_scan_file_and_caps(void)
     t_assert(rc == (t_i32)T_PCHECK_OK);
     t_assert(summary.has_provenance_stamp == T_FALSE);
     t_assert(summary.finding_count == (t_u32)3U);
-    t_assert(summary.dropped_findings == (t_u32)3U);
+    t_assert(summary.dropped_findings == (t_u32)2U);
     t_emit_u32("pcheck_bad_total", summary.finding_count + summary.dropped_findings);
+
+    rc = t_pcheck_scan_file((const t_u8 *)extern_c_hdr, cstr_len_u32(extern_c_hdr),
+        T_TRUE, findings, (t_u32)8U, &summary);
+    t_assert(rc == (t_i32)T_PCHECK_OK);
+    t_assert(summary.finding_count == (t_u32)1U);
+    t_assert(findings[0].kind == (t_u32)T_PCHECK_KIND_HEADER_EXTERN_C);
+    t_assert(findings[0].line == (t_u32)5U);
+    rc = t_pcheck_scan_file((const t_u8 *)extern_c_hdr, cstr_len_u32(extern_c_hdr),
+        T_FALSE, findings, (t_u32)8U, &summary);
+    t_assert(rc == (t_i32)T_PCHECK_OK);
+    t_assert(summary.finding_count == (t_u32)0U);
 
     for (i = (t_u32)0U; i < (t_u32)101U; ++i) {
         long_buf[i] = 'a';

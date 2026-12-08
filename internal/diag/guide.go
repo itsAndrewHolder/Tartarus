@@ -76,7 +76,7 @@ func BuildGuide(version string) GuideDoc {
 				Lines: []string{
 					"- Deps: add \"deps\": [\"../dep\"] in tartarus.json (lock deps first).",
 					"- Export: tartarus export <dir> --out <dist> [--modular] (zero-collision 2-file C89).",
-					"- Brownfield & C++: tartarus triage <dir> proposes cxx17_strict (or cxx20_strict/cxx23_strict) for C++ input — C++ slices get full Tartarus QC, and Tier 0 portable C89 is the gold path offered, never forced (moving C++ behind extern \"C\" is a recommendation for mixed projects, not a requirement).",
+					"- Brownfield & C++: tartarus triage <dir> proposes cxx17_strict (or cxx20_strict/cxx23_strict) for C++ input — C++ slices get full Tartarus QC, and Tier 0 portable C89 is the gold path offered, never forced. For mixed projects, expose portable C kernels to C++ through the export-generated .hpp.",
 					"- Collapse the pieces, not the codebase: keep your C++ where it is; move hot or critical kernels into Tier 0 C89 slices, which link into every C++ standard from C++98 to C++26 through the generated .hpp (measured 2026-12-05) — see tartarus migrate --extract.",
 				},
 			},

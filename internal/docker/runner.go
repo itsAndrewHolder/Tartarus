@@ -344,3 +344,42 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 	_ = os.RemoveAll(filepath.Join(absOut, ".xwin-cache"))
 	return out.String(), nil
 }
+
+// RunToolInSandbox runs one image tool (argv[0], e.g. clang++-20) in the same
+// locked-down ephemeral container as the runner, with hostDir mounted
+// read-only as the working directory /workspace/src and a tmpfs /tmp for
+// outputs. It returns stdout and stderr; err is non-nil on a non-zero exit.
+// Tests use it to reach the image toolchain without a host install (CP 5.11).
+func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string) (string, string, error) {
+	if len(argv) == 0 {
+		return "", "", errors.New("RunToolInSandbox: empty command")
+	}
+	if image == "" {
+		image = DefaultImage()
+	}
+	cname := makeContainerName("tartarus-tool")
+	args, err := buildSandboxArgs(cname, image, hostDir, nil)
+	if err != nil {
+		return "", "", err
+	}
+	// buildSandboxArgs ends with image, "tartarus-runner": swap in the tool.
+	args = append(args[:len(args)-1], argv...)
+	args = append(args[:2], append([]string{"-w", "/workspace/src"}, args[2:]...)...)
+
+	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, dockerBin, args...)
+	cmd.WaitDelay = 2 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if runCtx.Err() != nil {
+		_ = removeContainerFn(cname)
+		return stdout.String(), stderr.String(), fmt.Errorf("sandbox tool %s: %w", argv[0], runCtx.Err())
+	}
+	if runErr != nil {
+		return stdout.String(), stderr.String(), fmt.Errorf("sandbox tool %s: %w", argv[0], runErr)
+	}
+	return stdout.String(), stderr.String(), nil
+}

@@ -15,5 +15,5 @@
   "benches": ["bench_ringbuf.c"],
   "unverified_boundary": "Caller supplies valid backing byte array matching declared capacity",
   "max_retries": 10,
-  "max_amendments": 4
+  "max_amendments": 5
 }

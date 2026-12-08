@@ -166,13 +166,11 @@ func c23Std(ctx context.Context) string {
 // runL1C23Forward (CP 2.15a) checks that Tier 0 C89 source also compiles as
 // C23, so it never uses a name C23 made a keyword or a construct C23 removed.
 // Every failure is T-C23-FORWARD, so the GCS credits this gate, not L1-gcc.
-// TARTARUS_NO_INLINE_RTMATH keeps the C89 prototypes path until CP 5.11
-// deletes the dual-mode switch (and this define with it).
 func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
 	std := c23Std(ctx)
 	args := []string{
 		std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-DTARTARUS_NO_INLINE_RTMATH", "-fsyntax-only",
+		"-fsyntax-only",
 	}
 	args = append(args, incArgs...)
 	args = append(args, files...)

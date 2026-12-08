@@ -4,10 +4,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #define RB_OK       0
 #define RB_ERR_ARG  (-1)
 #define RB_ERR_FULL (-2)
@@ -45,9 +41,5 @@ t_bool ringbuf_is_empty(const t_ringbuf_t *rb);
 
 /* Return T_TRUE if rb is at capacity, T_FALSE otherwise. */
 t_bool ringbuf_is_full(const t_ringbuf_t *rb);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* RINGBUF_H */
