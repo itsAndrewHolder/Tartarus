@@ -2,20 +2,34 @@
 #include "t_json.h"
 
 /* Bytes of the mixed document: every token kind, a key chain, escapes and UTF-8. */
-#define FORMAL_DOC_LEN 44U
+enum {
+    FORMAL_DOC_LEN = 44
+};
 /* Tokens of the mixed document. */
-#define FORMAL_DOC_TOKS 10U
+enum {
+    FORMAL_DOC_TOKS = 10
+};
 /* Opening brackets of the depth proof: one more than the limit. */
-#define FORMAL_DEEP_LEN 65U
+enum {
+    FORMAL_DEEP_LEN = 65
+};
 /* Token storage of the depth proof. */
-#define FORMAL_DEEP_TOKS 70U
+enum {
+    FORMAL_DEEP_TOKS = 70
+};
 /* Bytes of the escaper source and the largest escaped length it can have. */
-#define FORMAL_SRC_LEN 12U
-#define FORMAL_DST_CAP 32U
+enum {
+    FORMAL_SRC_LEN = 12,
+    FORMAL_DST_CAP = 32
+};
 /* Escaped length of the escaper source. */
-#define FORMAL_SRC_R 20U
+enum {
+    FORMAL_SRC_R = 20
+};
 /* Marker byte pre-filled in output space that must stay untouched. */
-#define FORMAL_FILL 0xA5U
+enum {
+    FORMAL_FILL = 0xA5
+};
 
 /* Every token kind, escapes, raw UTF-8, a nested key chain (octal escapes are bytes). */
 static const char formal_doc[FORMAL_DOC_LEN + 1U] =
@@ -36,7 +50,9 @@ static const t_u8 formal_deep[FORMAL_DEEP_LEN] = {
 
 /* Split points of the resumption proof: inside a key, an escape pair, a number,
  * UTF-8, a literal, between tokens, and the whole document. */
-#define FORMAL_CUTS 8U
+enum {
+    FORMAL_CUTS = 8
+};
 
 /* Mixed document: every token capacity from 0 up, then resumption at each cut. */
 static void formal_parse_doc(void)

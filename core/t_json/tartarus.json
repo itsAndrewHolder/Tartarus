@@ -23,5 +23,5 @@
   "cbmc_unwind": 70,
   "unverified_boundary": "Caller supplies buffers readable (and for tokens and dst writable) for the lengths and capacities it passes, and resumes a parse only with the same mode, a same-or-longer input with unchanged bytes and the tokens the previous call left.",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 4
 }

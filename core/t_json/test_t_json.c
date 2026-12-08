@@ -2,38 +2,58 @@
 #include "t_json.h"
 
 /* Token storage of the table tests. */
-#define TEST_TOKS 64U
+enum {
+    TEST_TOKS = 64
+};
 /* Tokens of A46, the tile-map document. */
-#define TEST_A46_TOKS 61U
+enum {
+    TEST_A46_TOKS = 61
+};
 /* Sentinel words pre-filled into tokens and counts that must stay untouched. */
-#define TEST_FILL_WORD ((t_u32)0xA5A5A5A5UL)
-#define TEST_FILL_INT ((t_i32)0x5A5A5A5AL)
+static const t_u32 TEST_FILL_WORD = 0xA5A5A5A5U;
+static const t_i32 TEST_FILL_INT = 0x5A5A5A5A;
 /* Sentinel byte pre-filled into output that must stay untouched. */
-#define TEST_FILL 0xA5U
+enum {
+    TEST_FILL = 0xA5
+};
 /* Opening brackets of R102 (R103 is one fewer). */
-#define TEST_DEEP_LEN 65U
+enum {
+    TEST_DEEP_LEN = 65
+};
 /* Escaper output space: the longest row (172 bytes) plus two quotes, rounded up. */
-#define TEST_ESC_CAP 200U
+enum {
+    TEST_ESC_CAP = 200
+};
 /* Bytes the tests write. */
-#define TEST_LBRACK 0x5BU
-#define TEST_QUOTE 0x22U
-#define TEST_RBRACK 0x5DU
-#define TEST_LBRACE 0x7BU
-#define TEST_RBRACE 0x7DU
+enum {
+    TEST_LBRACK = 0x5B,
+    TEST_QUOTE = 0x22,
+    TEST_RBRACK = 0x5D,
+    TEST_LBRACE = 0x7B,
+    TEST_RBRACE = 0x7D
+};
 /* Token storage of the NOMEM retry and of the prefix-resumption test. */
-#define TEST_RETRY_TOKS 10U
+enum {
+    TEST_RETRY_TOKS = 10
+};
 /* Bytes of the NOMEM retry input: two spaces and A25. */
-#define TEST_RETRY_LEN 28U
-#define TEST_RESUME_TOKS 32U
+enum {
+    TEST_RETRY_LEN = 28,
+    TEST_RESUME_TOKS = 32
+};
 /* Room for the largest nesting text built at run time (386 bytes). */
-#define TEST_DEPTH_BUF 400U
+enum {
+    TEST_DEPTH_BUF = 400
+};
 /* Rows of the generated vector tables. */
-#define TV_ACC_ROWS 52U
-#define TV_TOKS 135U
-#define TV_REJ_ROWS 105U
-#define TV_CNT_ROWS 9U
-#define TV_ESC_ROWS 19U
-#define TV_A46_LEN 457U
+enum {
+    TV_ACC_ROWS = 52,
+    TV_TOKS = 135,
+    TV_REJ_ROWS = 105,
+    TV_CNT_ROWS = 9,
+    TV_ESC_ROWS = 19,
+    TV_A46_LEN = 457
+};
 
 /* One expected token. */
 typedef struct exp_tok_s {
