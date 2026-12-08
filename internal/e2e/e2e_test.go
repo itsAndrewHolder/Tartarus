@@ -237,6 +237,19 @@ void counter_destroy(void) {}
 	}
 }
 
+// stubConstDefs returns the external typed constant definitions of a real
+// source ("const t_u32 X = ...;" at column 0, CP 5.12a), which a red-phase
+// stub must keep: the header declares them extern and the tests use them.
+func stubConstDefs(src string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(src, "\n") {
+		if strings.HasPrefix(line, "const ") && strings.Contains(line, "=") {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
+}
+
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
@@ -259,6 +272,7 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
     return T_FALSE;
 }
 `
+		stub += stubConstDefs(string(realLex))
 		if err := os.WriteFile(lexPath, []byte(stub), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -301,6 +315,7 @@ t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u
 }
 t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; return 0U; }
 `
+		stub += stubConstDefs(string(realSrc))
 		if err := os.WriteFile(srcPath, []byte(stub), 0644); err != nil {
 			t.Fatal(err)
 		}
