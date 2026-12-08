@@ -2,9 +2,13 @@
 #include "t_sha256.h"
 
 /* Message length of the split proof: two blocks, so every streaming path runs. */
-#define FORMAL_LEN 128U
+enum {
+    FORMAL_LEN = 128
+};
 /* Number of split points checked. */
-#define FORMAL_CUTS 9U
+enum {
+    FORMAL_CUTS = 9
+};
 
 /*
  * Bounds and error-path proof for t_sha256 under CBMC. The message and its

@@ -5,15 +5,25 @@
 #include "tartarus.h"
 
 /* Bytes per SHA-256 message block. */
-#define T_SHA256_BLOCK_SIZE 64U
+enum {
+    T_SHA256_BLOCK_SIZE = 64
+};
 /* Bytes per SHA-256 digest. */
-#define T_SHA256_DIGEST_SIZE 32U
+enum {
+    T_SHA256_DIGEST_SIZE = 32
+};
 /* Bytes of a formatted digest: 64 lowercase hex characters plus a zero byte. */
-#define T_SHA256_HEX_SIZE 65U
+enum {
+    T_SHA256_HEX_SIZE = 65
+};
 /* 32-bit chaining words carried between blocks. */
-#define T_SHA256_CHAIN_WORDS 8U
+enum {
+    T_SHA256_CHAIN_WORDS = 8
+};
 /* Message schedule words held at once (a rolling window over the 64 rounds). */
-#define T_SHA256_SCHED_WORDS 16U
+enum {
+    T_SHA256_SCHED_WORDS = 16
+};
 
 /* Result of every fallible t_sha256 call; each non-OK value is distinct. */
 typedef enum t_sha256_status_e {

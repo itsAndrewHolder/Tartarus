@@ -3,19 +3,19 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_sha256",
-  "locked_at": "2026-12-08T16:39:19Z",
-  "manifest_hash": "3562fea137dfe4118e2d051c4f62b49b62e6637c3c7d5d4ce6bc913d3c597ae2",
+  "locked_at": "2026-12-08T20:44:52Z",
+  "manifest_hash": "fcfc1ee133bc6d8d80090de820e6f1897198002b62f05838dc9794238f2ac332",
   "header_file": "t_sha256.h",
-  "header_hash": "8af536c5ca62559ef561f228d04065e887eda9152657a589b4626612d806d98b",
+  "header_hash": "58769fe3763080cec96223795d6c45e497065b40ff036d730b1642e1725ff827",
   "test_hashes": {
-    "test_t_sha256.c": "c59ba892805595933ec54a7d4ea8093033729279880d4fa64f62a2f59beeea92"
+    "test_t_sha256.c": "3dec04072925bc317be94db641c7be77306cdc37e7603c9451ddaa5c92590f12"
   },
   "formal_hashes": {
-    "formal_t_sha256.c": "4fab1736ec6a3e15cd51baa750ca1f220f6e7274a162e70e94b475e6a058fd8e"
+    "formal_t_sha256.c": "5af8e9696bed473995328b3c4d87a7a3304fbd53a99caa0ad6fcf78a0e822102"
   },
   "bench_hashes": {
     "bench_sha256.c": "2d280fa1cb0941b158e9579590a9ffd25d9a88e9b6a62a79ae190950b6d7c4e1"
   },
   "compliance": "portable",
-  "lock_digest": "b0af48605ab8fbc972506ca2c117ce54cf37c395869a73f2f3407eaa9401fd0c"
+  "lock_digest": "ac8542cb0e4f7a79559cb0665e33ff2848beb53a775f54061e889be9aed77916"
 }

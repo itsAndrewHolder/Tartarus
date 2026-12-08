@@ -2,32 +2,47 @@
 #include "t_sha256.h"
 
 /* Rounds per block (FIPS 180-4 section 6.2.2). */
-#define SHA_ROUNDS 64U
+enum {
+    SHA_ROUNDS = 64
+};
 /* Rounds per half of the schedule window. */
-#define SHA_ROUND_GROUP 8U
+enum {
+    SHA_ROUND_GROUP = 8
+};
 /* Bytes per 32-bit word. */
-#define SHA_WORD_BYTES 4U
+enum {
+    SHA_WORD_BYTES = 4
+};
 /* Low bits of the byte total that give the buffered byte count. */
-#define SHA_BLOCK_MASK 63U
+enum {
+    SHA_BLOCK_MASK = 63
+};
 /* Offset of the 64-bit message length field inside the final block. */
-#define SHA_LEN_FIELD_AT 56U
+enum {
+    SHA_LEN_FIELD_AT = 56
+};
 /* Window words that hold the high and low halves of the bit length. */
-#define SHA_LEN_WORD_HI 14U
-#define SHA_LEN_WORD_LO 15U
+enum {
+    SHA_LEN_WORD_HI = 14,
+    SHA_LEN_WORD_LO = 15
+};
 /* Mask of a byte's position inside its 32-bit word. */
-#define SHA_BYTE_IN_WORD 3U
+enum {
+    SHA_BYTE_IN_WORD = 3
+};
 /* Hex characters of a digest, before the terminating zero byte. */
-#define SHA_HEX_CHARS 64U
+enum {
+    SHA_HEX_CHARS = 64
+};
 /* Largest 32-bit word. */
-#define SHA_WORD_MAX ((t_u32)0xFFFFFFFFUL)
+static const t_u32 SHA_WORD_MAX = 0xFFFFFFFFU;
 /* Largest high word of the byte total: 2^61 - 1 bytes is hi 0x1FFFFFFF, lo all ones. */
-#define SHA_TOTAL_HI_MAX ((t_u32)0x1FFFFFFFUL)
+static const t_u32 SHA_TOTAL_HI_MAX = 0x1FFFFFFFU;
 /* Bits of the low byte total that survive the multiply by 8. */
-#define SHA_LO_BITS_KEEP ((t_u32)0x1FFFFFFFUL)
 /* Phase record: initialised and accepting input. */
-#define SHA_PHASE_ACTIVE ((t_u32)0x5A3CC3A5UL)
+static const t_u32 SHA_PHASE_ACTIVE = 0x5A3CC3A5U;
 /* Phase record: finalised; only init is accepted. */
-#define SHA_PHASE_DONE ((t_u32)0xD00EF1A7UL)
+static const t_u32 SHA_PHASE_DONE = 0xD00EF1A7U;
 
 /* Round constants K0..K63 (FIPS 180-4 section 4.2.2). */
 static const t_u32 sha_round_k[SHA_ROUNDS] = {
@@ -394,6 +409,7 @@ static t_bool sha_absorb(t_sha256_ctx_t *ctx, const t_u8 *input, t_u32 len, t_u3
  * the digest, then wipe the whole context (pending is the window used). */
 static void sha_finish(t_sha256_ctx_t *ctx, t_u8 *digest_out)
 {
+    static const t_u32 SHA_LO_BITS_KEEP = 0x1FFFFFFFU;
     /* The single 1 bit that starts the padding (FIPS 180-4 section 5.1.1). */
     static const t_u8 sha_pad_marker[1] = { 0x80U };
     t_u32 fill = ctx->total_lo & SHA_BLOCK_MASK;

@@ -7,9 +7,13 @@
 #include "t_sha256.h"
 
 /* Expected lowercase/hex character count for a SHA-256 contract digest. */
-#define T_LOCK_HEX_LEN 64U
+enum {
+    T_LOCK_HEX_LEN = 64
+};
 /* Maximum entries supported per lock map (test_hashes, formal_hashes, etc.). */
-#define T_LOCK_MAX_MAP_ENTRIES 32U
+enum {
+    T_LOCK_MAX_MAP_ENTRIES = 32
+};
 
 /* Canonical digest entry kind tags passed to t_lock_hash_add_entry. */
 typedef enum t_lock_entry_kind_e {

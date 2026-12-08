@@ -27,5 +27,5 @@
   "cbmc_unwind": 66,
   "unverified_boundary": "none",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 4
 }

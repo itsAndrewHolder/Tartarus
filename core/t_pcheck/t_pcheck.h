@@ -5,7 +5,9 @@
 #include "tartarus.h"
 
 /* Maximum permitted source line length in columns (excluding line endings). */
-#define T_PCHECK_MAX_LINE_LEN 100U
+enum {
+    T_PCHECK_MAX_LINE_LEN = 100
+};
 
 /* Hygiene and preprocessor finding kind codes emitted by t_pcheck. */
 typedef enum t_pcheck_kind_e {

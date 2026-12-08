@@ -2,22 +2,32 @@
 #include "t_sha256.h"
 
 /* Bytes of a test chunk generated on the fly. */
-#define TEST_CHUNK 256U
+enum {
+    TEST_CHUNK = 256
+};
 /* Largest pattern message held whole (P(0) .. P(200)). */
-#define TEST_FAMILY_MAX 200U
+enum {
+    TEST_FAMILY_MAX = 200
+};
 /* Length of the split-offset message P(130). */
-#define TEST_SPLIT_LEN 130U
+enum {
+    TEST_SPLIT_LEN = 130
+};
 /*
  * Length of the 9-byte streaming check. The spec's three ~1 MiB vectors
  * (million "a" one-shot and in 9-byte updates, P(1048576)) do not fit the
  * 16-bit DOS lane's fixed 15 s budget (~10 KiB/s there); they are checked on
  * the host against Python hashlib by the host benchmark and parity harness.
  */
-#define TEST_STEP_LEN 1000U
+enum {
+    TEST_STEP_LEN = 1000
+};
 /* Value used to pre-fill buffers that must stay untouched. */
-#define TEST_FILL 0xA5U
+enum {
+    TEST_FILL = 0xA5
+};
 /* Word pattern pre-filled into schedule windows before an observed call. */
-#define TEST_FILL_WORD ((t_u32)0xA5A5A5A5UL)
+static const t_u32 TEST_FILL_WORD = 0xA5A5A5A5U;
 
 static const char hex_empty[] =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
