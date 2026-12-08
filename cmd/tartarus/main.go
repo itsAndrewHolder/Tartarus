@@ -31,6 +31,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/upgrade"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -1040,6 +1041,7 @@ func cmdCheck(args []string) int {
 	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	noCache := fs.Bool("no-cache", false, "Run gates without reading or writing the gate cache")
+	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -1252,6 +1254,9 @@ func cmdCheck(args []string) int {
 		runnerMode = "verify-fast"
 	}
 	runnerArgs := append([]string{runnerMode}, depFlags...)
+	if *fast && *assertFixes {
+		runnerArgs = append(runnerArgs, "--assert-fixes")
+	}
 	if *only != "" {
 		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
 	}
@@ -1270,6 +1275,19 @@ func cmdCheck(args []string) int {
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
+	}
+
+	// The fix planner needs every source range before diagnostic grouping.
+	if *fast && *assertFixes {
+		rep.Stamp()
+		if err := json.NewEncoder(os.Stdout).Encode(rep); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if rep.Status == diag.StatusPass {
+			return 0
+		}
+		return 1
 	}
 
 	// --only reruns one gate: the ratchet compares whole reports, so it is
@@ -1365,7 +1383,13 @@ func cmdCheck(args []string) int {
 
 // runCheckGates keeps the persistent cache on the host. The sandbox never
 // gets a writable mount to cached verification evidence.
-func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (diag.Report, error) {
+func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
+	defer func() {
+		if runErr == nil && report.AssertSites != nil && args[0] == "verify" {
+			runErr = report.AssertSites.Write(dir)
+		}
+	}()
+
 	run := func() (diag.Report, error) {
 		return docker.RunInSandboxWithDeps(ctx, image, dir, deps, args...)
 	}
@@ -2696,21 +2720,21 @@ func cmdExport(args []string) int {
 		Modular:       *modular,
 		Verify:        !*noVerify,
 		EmitCppHeader: *emitCppHeader,
-		OpenCode: func() (map[string][]byte, error) {
+		OpenCode: func() (opencode.Overlay, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
 			if len(diagnostics) > 0 {
-				return nil, errors.New(diagnostics[0].Message)
+				return opencode.Overlay{}, errors.New(diagnostics[0].Message)
 			}
 			ctx, stop := signalContext()
 			defer stop()
 			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
-				return nil, err
+				return opencode.Overlay{}, err
 			}
 			raw, err := docker.RunInSandboxRawWithDeps(ctx, *image, pos[0], mounts, append([]string{"opencode"}, flags...)...)
 			if err != nil {
-				return nil, err
+				return opencode.Overlay{}, err
 			}
-			var overlay map[string][]byte
+			var overlay opencode.Overlay
 			err = json.Unmarshal(raw, &overlay)
 			return overlay, err
 		},
@@ -3083,12 +3107,13 @@ type fixEditSummary struct {
 // runFastCheck runs `check <dir> --phase verify --fast --json` in this
 // binary and returns its exit code and report. --fast never counts as an
 // attempt, so neither planning nor re-verifying consumes retries (D14).
-func runFastCheck(dir, image string) (int, diag.Report, error) {
+func runFastCheck(dir, image string, extra ...string) (int, diag.Report, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return 2, diag.Report{}, err
 	}
-	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json")
+	args := []string{"check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json"}
+	cmd := exec.Command(self, append(args, extra...)...)
 	cmd.Stderr = os.Stderr
 	out, runErr := cmd.Output()
 	code := 0
@@ -3132,13 +3157,14 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	_, rep, err := runFastCheck(dir, *image)
+	_, rep, err := runFastCheck(dir, *image, "--assert-fixes")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
 	fix.AttachStampFixes(&rep, dir, fix.StampFor(strings.TrimPrefix(Version, "v"), m.SchemaVersion, m.Env, m.Memory,
 		m.EffectiveCompliance(), m.ComplianceReason))
+	fix.AttachAssertFormFixes(&rep, dir, m)
 	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
 	diff, err := plan.Diff(dir)
 	if err != nil {
@@ -3162,7 +3188,7 @@ func cmdFix(args []string) int {
 		res.Status = diag.StatusFail
 		code = 1
 	}
-	if *apply && len(plan.Edits) > 0 {
+	if *apply && len(plan.Locked) == 0 && len(plan.Edits) > 0 {
 		if err := plan.Apply(dir); err != nil {
 			fmt.Fprintf(os.Stderr, "fix: apply: %v\n", err)
 			return 2
@@ -3197,6 +3223,8 @@ func cmdFix(args []string) int {
 	switch {
 	case len(plan.Edits) == 0:
 		fmt.Println("fix: no machine fixes to apply")
+	case len(plan.Locked) > 0:
+		fmt.Println("fix: apply refused because the plan includes locked files")
 	case !*apply:
 		fmt.Printf("fix: %d fix(es) planned (dry run; use --apply to write)\n", len(plan.Edits))
 	default:

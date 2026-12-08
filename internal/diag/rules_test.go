@@ -153,11 +153,13 @@ func TestEveryRuleIsAgentNative(t *testing.T) {
 		}
 	}
 	// Only rules with a working producer and a test may claim a machine fix.
-	if doc, _ := LookupRule("T-L1-PROVENANCE-STAMP"); doc.FixKind != FixKindMachine {
-		t.Errorf("T-L1-PROVENANCE-STAMP must be machine (CP 1.5 producer)")
+	for _, rule := range []string{"T-L1-PROVENANCE-STAMP", "T-L1-ASSERT-FORM"} {
+		if doc, _ := LookupRule(rule); doc.FixKind != FixKindMachine {
+			t.Errorf("%s must have a machine fix producer", rule)
+		}
 	}
-	if machine != 1 {
-		t.Errorf("%d machine-fix rules; only T-L1-PROVENANCE-STAMP has a producer", machine)
+	if machine != 2 {
+		t.Errorf("%d machine-fix rules, want 2 with producers", machine)
 	}
 }
 

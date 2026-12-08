@@ -204,14 +204,8 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
-		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
-		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
-		var aFile string
-		var aLine int
-		if f, l, expr, ok := ParseAssertMarker(serial); ok {
-			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
-		}
+	if f, l, expr, ok := ParseAssertMarker(serial, m.AssertSites); ok {
+		aFile, aLine, line := diag.CleanSlicePath(f), l, assertMessage(expr)
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "assertion failed"},
 			Diags: []diag.Diagnostic{{
@@ -351,7 +345,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 			FaultClass: runFaultClass(rRes, false),
 		}
 		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
-		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {
+		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr+"\n"+rRes.Stdout, m.AssertSites); ok {
 			d.File, d.Line, d.Message = diag.CleanSlicePath(f), l, assertMessage(expr)
 		}
 		return gateOutput{

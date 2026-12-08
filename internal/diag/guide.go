@@ -54,6 +54,14 @@ func BuildGuide(version string) GuideDoc {
 				},
 			},
 			{
+				Title: "Assertion site IDs",
+				Lines: []string{
+					"Use t_assert(condition) for always-on assertions and t_hot_assert(condition) for side-effect-free conditions eligible for proof-based removal.",
+					"Generated site IDs are stable across line moves. The build table maps them to source locations and conditions.",
+					"Raw builds report site 0. Forks keep assert() until they ratchet to Tier 0.",
+				},
+			},
+			{
 				Title: "3. Top 5 Layer 1 Gotchas (Zero-Retry Checklist)",
 				Lines: []string{
 					"1) variableScope: declare locals in the tightest inner { } block.",

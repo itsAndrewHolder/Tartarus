@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -24,6 +25,10 @@ type gateOutput struct {
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
+	return runLayer1(ctx, sliceDir, m, false)
+}
+
+func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
 		return runLayer1Quarantine(ctx, sliceDir, m)
 	}
@@ -48,7 +53,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			}
 			return runL1Cppcheck(ctx, sliceDir, m, srcs)
 		},
-		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
+		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC, assertFixes) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 		func() gateOutput {
 			if isCxx {
@@ -378,7 +383,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	return gateOutput{Gate: g}
 }
 
-func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string) gateOutput {
+func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
 		"--env=" + m.Env,
@@ -391,6 +396,16 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())
+	}
+	if assertFixes {
+		args = append(args, "--assert-fixes")
+		allFiles = slices.Clone(allFiles)
+		for _, file := range m.FormalHarnesses {
+			allFiles = append(allFiles, filepath.Join(sliceDir, file))
+		}
+		for _, file := range m.Benches {
+			allFiles = append(allFiles, filepath.Join(sliceDir, file))
+		}
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
@@ -456,7 +471,8 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}
 		}
 	}
-	if len(ds) > 0 || res.ExitCode != 0 {
+	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
+	if hasErrors || res.ExitCode != 0 {
 		g.Status = diag.StatusFail
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{
@@ -466,7 +482,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		}
 		return gateOutput{Gate: g, Diags: ds}
 	}
-	return gateOutput{Gate: g}
+	return gateOutput{Gate: g, Diags: ds}
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {

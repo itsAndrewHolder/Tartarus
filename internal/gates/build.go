@@ -19,6 +19,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -372,6 +373,19 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 		return rep
 	}
 
+	tableJSON, err := json.MarshalIndent(stagedManifest.AssertSites, "", "  ")
+	if err == nil {
+		err = writeRegularNoSymlink(filepath.Join(stageDir, sites.Filename), append(tableJSON, '\n'))
+	}
+	if err != nil {
+		rep.Summary = fmt.Sprintf("write assertion site table: %v", err)
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "build-" + opts.Target, Tool: "tartarus-runner", RuleID: "T-BUILD-IO",
+			Severity: "error", Message: rep.Summary,
+		})
+		return rep
+	}
+	artifacts = append(artifacts, sites.Filename)
 	sort.Strings(artifacts)
 	artifactHashes := make(map[string]string, len(artifacts))
 	blobs := make([]BuildArtifactBlob, 0, len(artifacts))

@@ -40,6 +40,7 @@ struct LintConfig {
     std::vector<std::string> test_files;
     std::vector<std::string> generated_files;
     bool quarantine = false;
+    bool assert_fixes = false;
     unsigned max_shell_loc = 150;
     unsigned max_func_lines = 40;
     unsigned max_complexity = 8;

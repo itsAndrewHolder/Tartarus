@@ -15,6 +15,8 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 const gateCacheVersion = 2
@@ -89,7 +91,7 @@ func cacheTreeDigest(dir string, sdk bool) (string, error) {
 		if err != nil {
 			return err
 		}
-		if !sdk && rel == contract.StateFilename {
+		if !sdk && (rel == contract.StateFilename || rel == sites.Filename) {
 			return nil
 		}
 		info, err := entry.Info()
@@ -111,7 +113,7 @@ func cacheTreeDigest(dir string, sdk bool) (string, error) {
 			// digest. The walk also hashes their target files.
 			dest, err := filepath.Rel(root, filepath.Join(filepath.Dir(path), link))
 			if err != nil || filepath.IsAbs(link) || strings.Contains(filepath.ToSlash(link), "../") || dest == ".." || strings.HasPrefix(dest, ".."+string(filepath.Separator)) ||
-				(!sdk && dest == contract.StateFilename) {
+				(!sdk && (dest == contract.StateFilename || dest == sites.Filename)) {
 				return fmt.Errorf("unsupported cache alias: %s", rel)
 			}
 			return enc.Encode(link)

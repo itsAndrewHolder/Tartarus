@@ -204,14 +204,8 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
-		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
-		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
-		var aFile string
-		var aLine int
-		if f, l, expr, ok := ParseAssertMarker(serial); ok {
-			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
-		}
+	if f, l, expr, ok := ParseAssertMarker(serial, m.AssertSites); ok {
+		aFile, aLine, line := diag.CleanSlicePath(f), l, assertMessage(expr)
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " assertion failed"},
 			Diags: []diag.Diagnostic{{

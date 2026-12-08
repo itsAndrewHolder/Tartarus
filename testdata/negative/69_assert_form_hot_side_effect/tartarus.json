@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "asserthot",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 69_assert_form_hot_side_effect",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "check.h",
+  "sources": [
+    "check.c"
+  ],
+  "tests": [
+    "test_check.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

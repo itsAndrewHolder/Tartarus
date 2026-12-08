@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 // AssertMarkerPrefix is the guest assertion marker every Tartarus runtime
@@ -15,14 +17,24 @@ const AssertMarkerPrefix = "TARTARUS_ASSERT_FAIL:"
 // that itself contains ':' (C:\src\x.c) or '/' still parses.
 var assertTailRe = regexp.MustCompile(`:(\d+):(?: |$)`)
 
-// ParseAssertMarker reads the first TARTARUS_ASSERT_FAIL line of serial
-// output: "TARTARUS_ASSERT_FAIL: <file>:<line>: <expr>". It tolerates CRLF,
-// text before the marker on the same line, and a missing expression.
-func ParseAssertMarker(serial string) (file string, line int, expr string, ok bool) {
+var assertSiteRe = regexp.MustCompile(`TARTARUS_ASSERT site=([0-9a-fA-F]{8})(?:[[:space:]]|$)`)
+
+// ParseAssertMarker also resolves a numeric marker when the build table is
+// available. Unknown IDs still identify an assertion failure.
+func ParseAssertMarker(serial string, table ...*sites.Table) (file string, line int, expr string, ok bool) {
 	for _, ln := range strings.Split(serial, "\n") {
 		i := strings.Index(ln, AssertMarkerPrefix)
 		if i < 0 {
-			continue
+			match := assertSiteRe.FindStringSubmatch(ln)
+			if match == nil {
+				continue
+			}
+			if len(table) != 0 && table[0] != nil {
+				if site, found := table[0].Sites[strings.ToLower(match[1])]; found {
+					return site.File, site.Line, site.CondText, true
+				}
+			}
+			return "", 0, "", true
 		}
 		rest := strings.TrimSpace(strings.TrimRight(ln[i+len(AssertMarkerPrefix):], "\r"))
 		locs := assertTailRe.FindAllStringSubmatchIndex(rest, -1)

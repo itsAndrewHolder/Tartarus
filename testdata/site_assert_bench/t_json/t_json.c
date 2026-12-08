@@ -1000,7 +1000,7 @@ t_json_status_t t_json_init(t_json_parser_t *p)
     p->kinds_hi = 0U;
     p->state = JS_VALUE;
     p->phase = JP_ACTIVE;
-    t_hot_assert(jp_state_ok(p) == T_TRUE);
+    t_assert(jp_state_ok(p) == T_TRUE);
     return T_JSON_OK;
 }
 

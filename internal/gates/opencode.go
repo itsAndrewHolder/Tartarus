@@ -12,14 +12,21 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 // stageAssertions keeps the locked input tree read-only. It only makes a
 // private tree when the parser finds actual assertion statements to lower.
 func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (string, *contract.Manifest, func(), error) {
+	return stageAssertionMode(ctx, dir, m, false)
+}
+
+func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, formal bool) (string, *contract.Manifest, func(), error) {
 	noop := func() {}
+	staged := *m
+	staged.AssertSites = sites.NewTable(m.Name)
 	if m.EffectiveCompliance() != contract.CompliancePortable || m.Mode == contract.ModeAdopted {
-		return dir, m, noop, nil
+		return dir, &staged, noop, nil
 	}
 	type sourceTree struct {
 		dir, name string
@@ -35,8 +42,17 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 		body []byte
 	}
 	var edits []edit
-	ids := make(map[uint32]opencode.AssertSite)
 	flags := append(cStdArgs(m), cIncludeRuntimeArgsForLane(dir, m, lanes.LaneX8664GCC)...)
+	rewrite := opencode.OpenCodeAssertFile
+	if formal {
+		rewrite = opencode.FormalAssertFile
+		flags = append(flags, "-D__CPROVER__")
+		for _, arg := range cbmcStdArgs(m) {
+			if len(arg) >= 2 && arg[:2] == "-D" {
+				flags = append(flags, arg)
+			}
+		}
+	}
 	for i, tree := range trees {
 		manifest := tree.manifest
 		files := append(slices.Clone(manifest.AllSources()), manifest.Header)
@@ -60,36 +76,35 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 			}
 			clangFlags := append(slices.Clone(flags), "-x", "c", "-I"+tree.dir)
 			rel := filepath.ToSlash(filepath.Join(tree.name, file))
-			output, sites, err := opencode.OpenCodeAssertFile(ctx, path, rel, body, clangFlags)
+			output, sites, err := rewrite(ctx, path, rel, body, clangFlags, manifest.SiteSalts)
 			if err != nil {
 				return "", nil, noop, err
 			}
 			if len(sites) == 0 {
 				continue
 			}
-			repeated, _, err := opencode.OpenCodeAssertFile(ctx, path, rel, body, clangFlags)
-			if err != nil || !bytes.Equal(repeated, output) {
-				return "", nil, noop, fmt.Errorf("assertion rewrite could not be reproduced for %s: %v", rel, err)
+			if !formal {
+				repeated, _, err := rewrite(ctx, path, rel, body, clangFlags, manifest.SiteSalts)
+				if err != nil || !bytes.Equal(repeated, output) {
+					return "", nil, noop, fmt.Errorf("assertion rewrite could not be reproduced for %s: %v", rel, err)
+				}
 			}
 			for _, site := range sites {
-				if previous, exists := ids[site.ID]; exists {
-					return "", nil, noop, fmt.Errorf("assertion site collision: %s:%d and %s:%d",
-						previous.File, previous.Line, site.File, site.Line)
+				if err := staged.AssertSites.Add(site); err != nil {
+					return "", nil, noop, err
 				}
-				ids[site.ID] = site
 			}
 			edits = append(edits, edit{i, file, output})
 		}
 	}
 	if len(edits) == 0 {
-		return dir, m, noop, nil
+		return dir, &staged, noop, nil
 	}
 	stage, err := os.MkdirTemp("", "tartarus-assert-")
 	if err != nil {
 		return "", nil, noop, err
 	}
 	cleanup := func() { _ = os.RemoveAll(stage) }
-	staged := *m
 	staged.ResolvedDeps = slices.Clone(m.ResolvedDeps)
 	paths := make([]string, len(trees))
 	for i, tree := range trees {
@@ -117,14 +132,14 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 
 // AssertionOverlay exposes edited exported sources without moving any
 // temporary tree, locked metadata, or host paths out of the sandbox.
-func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (map[string][]byte, error) {
+func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (opencode.Overlay, error) {
 	stage, manifest, cleanup, err := stageAssertions(ctx, dir, m)
 	if err != nil {
-		return nil, err
+		return opencode.Overlay{}, err
 	}
 	defer cleanup()
 	if stage == dir {
-		return nil, nil
+		return opencode.Overlay{Table: manifest.AssertSites}, nil
 	}
 	out := make(map[string][]byte)
 	addFiles := func(original, lowered string, slice *contract.Manifest) error {
@@ -144,14 +159,14 @@ func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (ma
 		return nil
 	}
 	if err := addFiles(dir, stage, m); err != nil {
-		return nil, err
+		return opencode.Overlay{}, err
 	}
 	for i, dep := range m.ResolvedDeps {
 		if err := addFiles(dep.Dir, manifest.ResolvedDeps[i].Dir, dep.Manifest); err != nil {
-			return nil, err
+			return opencode.Overlay{}, err
 		}
 	}
-	return out, nil
+	return opencode.Overlay{Sources: out, Table: manifest.AssertSites}, nil
 }
 
 func openCodeFailure(phase, slice string, err error) diag.Report {

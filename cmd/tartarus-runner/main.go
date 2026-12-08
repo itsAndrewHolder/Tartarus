@@ -190,6 +190,7 @@ func main() {
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
 		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
 		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
+		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		var cacheInput bool
 		if sub == "verify" {
@@ -312,7 +313,7 @@ func main() {
 		case "amend":
 			rep = gates.RunAmend(ctx, *sliceDir, m)
 		case "verify-fast":
-			rep = gates.RunVerifyFast(ctx, *sliceDir, m)
+			rep = gates.RunVerifyFast(ctx, *sliceDir, m, *assertFixes)
 		case "verify-only":
 			if !gates.IsVerifyGate(*onlyGate) {
 				fmt.Fprintf(os.Stderr, "unknown gate %q; valid: %s\n", *onlyGate, strings.Join(gates.VerifyGateNames, ", "))

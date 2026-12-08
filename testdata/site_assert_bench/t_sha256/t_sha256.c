@@ -495,7 +495,7 @@ t_sha256_status_t t_sha256_hash_sched(const t_u8 *data, t_u32 len, t_u8 *digest_
     if ((digest_out == NULL) || (sched_words == NULL) || ((data == NULL) && (len != 0U))) {
         return T_SHA256_ERR_ARG;
     }
-    t_hot_assert(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     if (len != 0U) {
         if (sha_absorb(&ctx, data, len, sched_words) == T_TRUE) {
             sha_wipe_words(sched_words);

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 func TestAssertMarkerPaths(t *testing.T) {
@@ -83,4 +85,22 @@ func TestRuntimesKeepMarker(t *testing.T) {
 			t.Errorf("%s no longer prints %q", rel, marker)
 		}
 	}
+}
+
+func TestParseAssertMarker(t *testing.T) {
+	t.Run("site_marker_decoded", func(t *testing.T) {
+		table := sites.NewTable("example")
+		site := sites.Site{ID: 0xa01234ff, File: "example/check.c", Line: 42, CondText: "len != 0"}
+		if err := table.Add(site); err != nil {
+			t.Fatal(err)
+		}
+		file, line, cond, ok := ParseAssertMarker("boot\r\nTARTARUS_ASSERT site=A01234FF\r\n", table)
+		if !ok || file != site.File || line != site.Line || cond != site.CondText {
+			t.Fatalf("decoded (%q, %d, %q, %t)", file, line, cond, ok)
+		}
+		file, line, cond, ok = ParseAssertMarker("TARTARUS_ASSERT site=00000000\n", table)
+		if !ok || file != "" || line != 0 || cond != "" {
+			t.Fatalf("unknown site decoded (%q, %d, %q, %t)", file, line, cond, ok)
+		}
+	})
 }

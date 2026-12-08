@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"os"
 	"path"
 	"path/filepath"
@@ -320,6 +321,7 @@ type Manifest struct {
 	Benches          []string         `json:"benches,omitempty"`
 	Deps             []string         `json:"deps,omitempty"`
 	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
+	SiteSalts        map[string]int   `json:"site_salts,omitempty"`
 	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
 	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
 	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
@@ -331,6 +333,7 @@ type Manifest struct {
 	MaxRetries         int           `json:"max_retries"`
 	MaxAmendments      int           `json:"max_amendments"`
 	ResolvedDeps       []ResolvedDep `json:"-"`
+	AssertSites        *sites.Table  `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.

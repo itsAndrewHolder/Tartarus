@@ -3,31 +3,23 @@ package opencode
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
-// AssertSite describes a statement in the original source. The generated
-// site number and source offsets are build-local.
-type AssertSite struct {
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Column   int    `json:"column"`
-	Function string `json:"function"`
-	Ordinal  int    `json:"ordinal"`
-	CondText string `json:"cond_text"`
-	Kind     string `json:"kind"`
-	ID       uint32 `json:"id"`
+// Overlay carries the lowered export inputs and their original site metadata.
+type Overlay struct {
+	Sources map[string][]byte `json:"sources"`
+	Table   *sites.Table      `json:"table"`
 }
 
 type assertRange struct {
-	AssertSite
+	sites.Site
 	Begin int  `json:"begin"`
 	End   int  `json:"end"`
 	Block bool `json:"block"`
@@ -39,7 +31,16 @@ func MayContainAssertions(source []byte) bool {
 
 // OpenCodeAssertFile lowers AST-identified assertion statements and returns
 // their original locations. rel is the stable slash-separated source path.
-func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string) ([]byte, []AssertSite, error) {
+func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false)
+}
+
+// FormalAssertFile rewrites the same AST statements as the native lowering.
+func FormalAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true)
+}
+
+func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool) ([]byte, []sites.Site, error) {
 	args := append([]string{"--opencode-asserts", path, "--"}, flags...)
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "tartarus-lint", args...)
@@ -54,53 +55,30 @@ func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, fl
 	}
 	slices.SortFunc(ranges, func(a, b assertRange) int { return a.Begin - b.Begin })
 	ordinals := make(map[string]int)
-	var sites []AssertSite
+	var found []sites.Site
 	var rewritten bytes.Buffer
 	offset := 0
 	for _, span := range ranges {
 		if span.Begin < offset || span.End <= span.Begin || span.End > len(source) {
 			return nil, nil, fmt.Errorf("invalid or overlapping assertion range in %s", rel)
 		}
-		site := span.AssertSite
+		site := span.Site
 		site.File = rel
+		if site.Kind == "t_hot_assert" {
+			site.Kind = "hot"
+		} else {
+			site.Kind = "assert"
+		}
 		ordinals[site.Function]++
 		site.Ordinal = ordinals[site.Function]
-		key := strings.Join([]string{
-			rel, site.Function, strconv.Itoa(site.Ordinal), strings.Join(strings.Fields(site.CondText), " "),
-		}, "\x00")
-		sum := sha256.Sum256([]byte(key))
-		site.ID = binary.BigEndian.Uint32(sum[:4])
-		if site.ID == 0 {
-			return nil, nil, fmt.Errorf("reserved assertion site zero in %s:%d", rel, site.Line)
-		}
+		site.ID = sites.SaltedID(rel, site.Function, site.Ordinal, []byte(site.CondText), salts)
 
 		rewritten.Write(source[offset:span.Begin])
 		start := rewritten.Len()
-		if span.Block {
-			rewritten.WriteString("{ ")
-		}
-		head := fmt.Sprintf("if (!(%s)) {", site.CondText)
-		tail := fmt.Sprintf("t_assert_fail_at(0x%08xUL);", site.ID)
-		linePrefix := source[bytes.LastIndexByte(source[:span.Begin], '\n')+1 : span.Begin]
-		lastHeadLine := head[strings.LastIndexByte(head, '\n')+1:]
-		width := len(lastHeadLine) + len(tail) + len("  }")
-		if lastHeadLine == head {
-			width += len(linePrefix)
-			if span.Block {
-				width += 2
-			}
-		}
-		if span.Block {
-			width += 2
-		}
-		if width > 100 {
-			indent := linePrefix[:len(linePrefix)-len(bytes.TrimLeft(linePrefix, " \t"))]
-			fmt.Fprintf(&rewritten, "%s\n%s    %s\n%s}", head, indent, tail, indent)
+		if formal {
+			fmt.Fprintf(&rewritten, "__CPROVER_assert((%s), \"tartarus-site-%08x\");", site.CondText, site.ID)
 		} else {
-			fmt.Fprintf(&rewritten, "%s %s }", head, tail)
-		}
-		if span.Block {
-			rewritten.WriteString(" }")
+			writeNativeAssertion(&rewritten, span, site, source)
 		}
 		// Preserve following line numbers when the generated statement fits in
 		// the original line span.
@@ -108,8 +86,37 @@ func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, fl
 			rewritten.WriteByte('\n')
 		}
 		offset = span.End
-		sites = append(sites, site)
+		found = append(found, site)
 	}
 	rewritten.Write(source[offset:])
-	return rewritten.Bytes(), sites, nil
+	return rewritten.Bytes(), found, nil
+}
+
+func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.Site, source []byte) {
+	if span.Block {
+		rewritten.WriteString("{ ")
+	}
+	head := fmt.Sprintf("if (!(%s)) {", site.CondText)
+	tail := fmt.Sprintf("t_assert_fail_at(0x%08xUL);", site.ID)
+	linePrefix := source[bytes.LastIndexByte(source[:span.Begin], '\n')+1 : span.Begin]
+	lastHeadLine := head[strings.LastIndexByte(head, '\n')+1:]
+	width := len(lastHeadLine) + len(tail) + len("  }")
+	if lastHeadLine == head {
+		width += len(linePrefix)
+		if span.Block {
+			width += 2
+		}
+	}
+	if span.Block {
+		width += 2
+	}
+	if width > 100 {
+		indent := linePrefix[:len(linePrefix)-len(bytes.TrimLeft(linePrefix, " \t"))]
+		fmt.Fprintf(rewritten, "%s\n%s    %s\n%s}", head, indent, tail, indent)
+	} else {
+		fmt.Fprintf(rewritten, "%s %s }", head, tail)
+	}
+	if span.Block {
+		rewritten.WriteString(" }")
+	}
 }

@@ -75,5 +75,5 @@ The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; 
 ## Forward compatibility
 
 - CP 3.5 replaced the per-runtime C printers with the shared trap-based assert above; the printed format did not change (`TestRtAssertGoldenBytes` checks the bytes through a fake `t_rt_write`).
-- CP 5.7/5.8 add `TARTARUS_ASSERT site=<hex>` with hidden site IDs, decoded on the host through the per-build `assert_sites.json`; the diagnostic's `file`, `line` and message stay as described here.
+- Builds emit `TARTARUS_ASSERT site=<hex>` with eight hexadecimal digits. The host looks up that ID in the build's `assert_sites.json` and reports the original file, line and condition. The zero ID identifies an assertion in a raw build and gives no source location. Legacy `TARTARUS_ASSERT_FAIL: <file>:<line>: <expr>` carries its location directly.
 - `TestRuntimesKeepMarker` (`internal/gates/markers_test.go`) fails if the shared printer or an exported copy drops the `TARTARUS_ASSERT_FAIL: ` prefix, if a guest runtime defines its own `t_assert_fail` again, or the LEON3/DOS runtimes drop `T_LEON3_TRAP:` / `T_DOS_CANARY_CORRUPT` / `T_DOS_FAULT:`.

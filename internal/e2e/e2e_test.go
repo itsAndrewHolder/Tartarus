@@ -405,6 +405,29 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
+	t.Run("69_assert_form_hot_side_effect", func(t *testing.T) {
+		dir := lockFixture(t, root, "69_assert_form_hot_side_effect")
+		code, report, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("invalid hot assert passed:\n%s", raw)
+		}
+		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-ASSERT-FORM")
+	})
+
+	t.Run("70_assert_site_collision", func(t *testing.T) {
+		dir := lockFixture(t, root, "70_assert_site_collision")
+		out := filepath.Join(t.TempDir(), "build")
+		raw, err := exec.Command(bin, "build", dir, "--target", "native", "--out", out, "--image", image, "--json").CombinedOutput()
+		if err == nil {
+			t.Fatalf("colliding build passed:\n%s", raw)
+		}
+		for _, want := range []string{"assertcollision/check.c:6", "assertcollision/check.c:7", "site_salts", "assertcollision_check:2"} {
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("collision output lacks %q:\n%s", want, raw)
+			}
+		}
+	})
+
 	// 59_fix_never_touches_lock (CP 1.5, D14): the stamp is missing only in
 	// locked files, so fix --apply must refuse with T-FIX-LOCKED, change no
 	// byte, and leave the lock valid.
@@ -2277,6 +2300,42 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
 		}
 	}
+
+	t.Run("site_marker", func(t *testing.T) {
+		dir := lockFixture(t, root, "67_guest_assert_located")
+		path := filepath.Join(dir, "gassert.c")
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revised := strings.Replace(string(source), "T_ASSERT(v < 8U)", "t_assert(v < 8U)", 1)
+		if revised == string(source) {
+			t.Fatal("legacy assertion missing from fixture")
+		}
+		if err := os.WriteFile(path, []byte(revised), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []struct{ gate, rule string }{
+			{"L2-dos", "T-L2-DOS-ASSERT"},
+			{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
+		} {
+			code, report, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", target.gate, "--image", image, "--json")
+			if code == 0 {
+				t.Fatalf("expected %s assertion failure:\n%s", target.gate, raw)
+			}
+			assertHasDiag(t, report, target.gate, target.rule)
+			located := false
+			for _, d := range report.Diagnostics {
+				if d.RuleID == target.rule && filepath.Base(d.File) == "gassert.c" && d.Line == 5 &&
+					d.Message == "assertion failed: v < 8U" {
+					located = true
+				}
+			}
+			if !located {
+				t.Errorf("%s did not decode the numeric assertion:\n%s", target.gate, raw)
+			}
+		}
+	})
 
 	// L3-sparc-user runs only for hosted slices: the same fixture, made
 	// hosted, must locate the assert there too.

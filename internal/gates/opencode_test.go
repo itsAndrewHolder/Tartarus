@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
 func TestAssertOpenCodeParity(t *testing.T) {
@@ -31,16 +32,16 @@ func TestAssertOpenCodeParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var overlay map[string][]byte
+		var overlay opencode.Overlay
 		if err := json.Unmarshal(raw, &overlay); err != nil {
 			t.Fatal(err)
 		}
-		if len(overlay) == 0 {
+		if len(overlay.Sources) == 0 {
 			t.Fatal("open-coding produced no rewritten files")
 		}
 		tmp := t.TempDir()
 		const subject = "t_sha256.c"
-		result := overlay["t_sha256/"+subject]
+		result := overlay.Sources["t_sha256/"+subject]
 		if got := bytes.Count(result, []byte("t_assert_fail_at(0x")); got != 13 {
 			t.Fatalf("open-coded %d of 13 assertion sites in %s", got, subject)
 		}

@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -29,7 +30,7 @@ func skippedInvocation(name, reason string) VerifyInvocation {
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
 func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
-	lockedDir := sliceDir
+	lockedDir, original := sliceDir, m
 	name := m.Name
 	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
@@ -40,6 +41,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
 		Slice:       m.Name,
+		AssertSites: m.AssertSites,
 		Gates:       make([]diag.GateResult, 0, 20),
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
@@ -55,7 +57,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 			return optionalInvocation(out, ran)
 		},
 		cacheLayer1: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			gs, ds := RunLayer1(ctx, sliceDir, m)
+			gs, ds := RunLayer1(ctx, lockedDir, original)
 			return VerifyInvocation{Gates: gs, Diags: ds}
 		},
 		cacheLayer2: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
@@ -85,7 +87,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 			return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
 		},
 		cacheLayer5: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			gs, ds := RunLayer5(ctx, sliceDir, m)
+			gs, ds := RunLayer5(ctx, lockedDir, original)
 			return VerifyInvocation{Gates: gs, Diags: ds}
 		},
 	}
@@ -222,22 +224,17 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
 // before running the full 22-gate hardware/sanitizer/CBMC verification suite.
-func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
-	name := m.Name
-	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
-	if err != nil {
-		return openCodeFailure(diag.PhaseVerify, name, err)
-	}
-	defer cleanup()
+func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) diag.Report {
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
 		Slice:       m.Name,
+		AssertSites: m.AssertSites,
 		Gates:       make([]diag.GateResult, 0, 6),
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	l1Gates, l1Diags := RunLayer1(ctx, sliceDir, m)
+	l1Gates, l1Diags := runLayer1(ctx, sliceDir, m, assertFixes)
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, diag.GateResult{
 		Name:    "L0-fast-mode",
@@ -252,7 +249,7 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) d
 			break
 		}
 	}
-	if len(rep.Diagnostics) > 0 {
+	if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return d.Severity != "note" }) {
 		rep.Status = diag.StatusFail
 	}
 
@@ -291,7 +288,8 @@ func IsVerifyGate(gate string) bool {
 // diagnostics. L4-diff-exec and L4-size consume artifacts from L2, L3 and
 // L4, so they rerun full verify and filter. It never touches the lock, state or ratchet.
 func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
-	if !strings.HasPrefix(gate, "L0-") && gate != "L4-diff-exec" && gate != sizeGate {
+	if strings.HasPrefix(gate, "L2-") || strings.HasPrefix(gate, "L3-") ||
+		(strings.HasPrefix(gate, "L4-") && gate != "L4-diff-exec" && gate != sizeGate) {
 		dir, staged, cleanup, err := stageAssertions(ctx, sliceDir, m)
 		if err != nil {
 			return openCodeFailure(diag.PhaseVerify, m.Name, err)
@@ -337,6 +335,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
 		Slice:       m.Name,
+		AssertSites: m.AssertSites,
 		Gates:       make([]diag.GateResult, 0, 2),
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}

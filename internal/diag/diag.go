@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 const (
@@ -158,9 +160,16 @@ type GateResult struct {
 	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
 	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
 	// ran, with the class it expected and the class the run decoded.
-	NegativeProbes []NegativeProbeRun  `json:"negative_probes,omitempty"`
-	Sizes          []LaneSize          `json:"sizes,omitempty"`
-	AsmCalls       map[string][]string `json:"asm_calls,omitempty"`
+	NegativeProbes   []NegativeProbeRun        `json:"negative_probes,omitempty"`
+	Sizes            []LaneSize                `json:"sizes,omitempty"`
+	AsmCalls         map[string][]string       `json:"asm_calls,omitempty"`
+	AssertProperties map[string]AssertProperty `json:"assert_properties,omitempty"`
+}
+
+type AssertProperty struct {
+	CondText  string `json:"cond_text"`
+	Status    string `json:"status"`
+	Instances int    `json:"instances"`
 }
 
 // LaneSize records section and linker-region byte counts for one artifact.
@@ -240,6 +249,7 @@ type Report struct {
 	Summary         *Summary        `json:"summary,omitempty"`
 	Gates           []GateResult    `json:"gates"`
 	Diagnostics     []Diagnostic    `json:"diagnostics"`
+	AssertSites     *sites.Table    `json:"assert_sites,omitempty"`
 	// ComplianceReport (CP 3.11, D2): always set by check for the contract
 	// and verify phases once the manifest loads.
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
@@ -901,16 +911,17 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	if e.ID == "oppositeInnerCondition" {
 		return false
 	}
-	if !strings.HasPrefix(stmt, "T_ASSERT(") && checkIdx > 0 {
+	prefix := assertCallPrefix.FindString(stmt)
+	if prefix == "" && checkIdx > 0 {
 		prev := strings.TrimSpace(lines[checkIdx-1])
-		if strings.HasPrefix(prev, "T_ASSERT(") && !strings.HasSuffix(prev, ";") {
-			stmt = prev + " " + stmt
+		if prior := assertCallPrefix.FindString(prev); prior != "" && !strings.HasSuffix(prev, ";") {
+			stmt, prefix = prev+" "+stmt, prior
 		}
 	}
-	if !strings.HasPrefix(stmt, "T_ASSERT(") {
+	if prefix == "" {
 		return false
 	}
-	inner := strings.TrimPrefix(stmt, "T_ASSERT(")
+	inner := strings.TrimPrefix(stmt, prefix)
 	if endIdx := strings.LastIndex(inner, ");"); endIdx >= 0 {
 		inner = inner[:endIdx]
 	} else if endIdx := strings.LastIndex(inner, ")"); endIdx >= 0 {
@@ -918,6 +929,8 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	}
 	return !isTautologicalAssertArg(inner)
 }
+
+var assertCallPrefix = regexp.MustCompile(`^(?:T_ASSERT|t_assert|t_hot_assert)\s*\(`)
 
 var openCodedTrap = regexp.MustCompile(`^t_assert_fail_at\(0x[0-9a-f]{8}UL\);(?: \}(?: \})?)?$`)
 

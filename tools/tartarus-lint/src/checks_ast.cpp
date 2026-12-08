@@ -4,8 +4,10 @@
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
 #include "clang/AST/PrettyPrinter.h"
+#include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
 #include "clang/Basic/SourceManager.h"
+#include "clang/Lex/Lexer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -15,6 +17,87 @@
 namespace tartarus {
 
 namespace {
+
+bool assertionStatement(clang::ASTContext &ctx, const clang::CallExpr *call) {
+    const auto parents = ctx.getParents(*call);
+    if (parents.size() != 1) {
+        return false;
+    }
+    if (const auto *p = parents[0].get<clang::IfStmt>()) {
+        return p->getThen() == call || p->getElse() == call;
+    }
+    if (const auto *p = parents[0].get<clang::ForStmt>()) {
+        return p->getBody() == call;
+    }
+    if (const auto *p = parents[0].get<clang::WhileStmt>()) {
+        return p->getBody() == call;
+    }
+    if (const auto *p = parents[0].get<clang::DoStmt>()) {
+        return p->getBody() == call;
+    }
+    return parents[0].get<clang::CompoundStmt>() || parents[0].get<clang::LabelStmt>() ||
+           parents[0].get<clang::SwitchCase>();
+}
+
+bool assertionHasEffects(const clang::Stmt *stmt) {
+    if (const auto *bin = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
+        if (bin->isAssignmentOp()) {
+            return true;
+        }
+    }
+    if (const auto *un = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+        if (un->isIncrementDecrementOp()) {
+            return true;
+        }
+    }
+    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
+        const auto *fn = call->getDirectCallee();
+        if (!fn || (!fn->hasAttr<clang::PureAttr>() && !fn->hasAttr<clang::ConstAttr>())) {
+            return true;
+        }
+    }
+    if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(stmt)) {
+        if (cast->getCastKind() == clang::CK_LValueToRValue &&
+            cast->getSubExpr()->getType().isVolatileQualified()) {
+            return true;
+        }
+    }
+    for (const auto *child : stmt->children()) {
+        if (child && assertionHasEffects(child)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool essentiallyBoolean(clang::ASTContext &ctx, const clang::Expr *expr) {
+    expr = expr->IgnoreParenImpCasts();
+    if (const auto *type = expr->getType()->getAs<clang::TypedefType>()) {
+        if (type->getDecl()->getName() == "t_bool") {
+            return true;
+        }
+    }
+    if (const auto *bin = llvm::dyn_cast<clang::BinaryOperator>(expr)) {
+        return bin->isComparisonOp() || bin->isLogicalOp();
+    }
+    if (const auto *un = llvm::dyn_cast<clang::UnaryOperator>(expr)) {
+        return un->getOpcode() == clang::UO_LNot;
+    }
+    if (const auto *choice = llvm::dyn_cast<clang::ConditionalOperator>(expr)) {
+        return essentiallyBoolean(ctx, choice->getTrueExpr()) && essentiallyBoolean(ctx, choice->getFalseExpr());
+    }
+    if (expr->getExprLoc().isMacroID()) {
+        const auto name = clang::Lexer::getImmediateMacroName(
+            expr->getExprLoc(), ctx.getSourceManager(), ctx.getLangOpts());
+        if (name == "T_TRUE" || name == "T_FALSE") {
+            return true;
+        }
+    }
+    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(expr)) {
+        return ref->getDecl()->getName() == "T_TRUE" || ref->getDecl()->getName() == "T_FALSE";
+    }
+    return expr->getType()->isBooleanType();
+}
 
 bool endsWith(const std::string &s, const std::string &suffix) {
     return s.size() >= suffix.size() &&
@@ -293,7 +376,8 @@ bool TartarusASTVisitor::containsAssertCall(const clang::Stmt *S) const {
     if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
         if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
             const auto Name = Callee->getNameAsString();
-            if (Name == "t_assert_fail" || Name == "t_assert_fail_at") {
+            if (Name == "t_assert_fail" || Name == "t_assert_fail_at" ||
+                Name == "t_assert" || Name == "t_hot_assert") {
                 return true;
             }
         }
@@ -780,6 +864,37 @@ bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
     return true;
 }
 
+void TartarusASTVisitor::noteBooleanAssertArgument(clang::SourceLocation loc,
+                                                    const clang::Expr *arg,
+                                                    llvm::StringRef macro) {
+    if (!Cfg_.assert_fixes || !loc.isMacroID() ||
+        clang::Lexer::getImmediateMacroName(loc, Ctx_.getSourceManager(),
+                                            Ctx_.getLangOpts()) != macro ||
+        !essentiallyBoolean(Ctx_, arg)) {
+        return;
+    }
+    const auto before = Diags_.size();
+    addDiag("T-L1-ASSERT-FORM", loc, "Legacy assertion argument is essentially Boolean.", "");
+    if (Diags_.size() != before) {
+        Diags_.back().severity = "note";
+    }
+}
+
+bool TartarusASTVisitor::VisitIfStmt(clang::IfStmt *IS) {
+    if (Cfg_.assert_fixes) {
+        const auto *notExpr = llvm::dyn_cast<clang::UnaryOperator>(stripExpr(IS->getCond()));
+        if (notExpr && notExpr->getOpcode() == clang::UO_LNot) {
+            noteBooleanAssertArgument(IS->getIfLoc(), notExpr->getSubExpr(), "T_ASSERT");
+        }
+    }
+    return true;
+}
+
+bool TartarusASTVisitor::VisitConditionalOperator(clang::ConditionalOperator *CO) {
+    noteBooleanAssertArgument(CO->getQuestionLoc(), CO->getCond(), "assert");
+    return true;
+}
+
 bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
     if (!CE || !locInSlice(CE->getBeginLoc(), false)) {
         return true;
@@ -789,6 +904,19 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         return true;
     }
     std::string cname = Callee->getNameAsString();
+    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+        (cname == "t_assert" || cname == "t_hot_assert")) {
+        if (CE->getNumArgs() != 1 || !assertionStatement(Ctx_, CE) ||
+            !essentiallyBoolean(Ctx_, CE->getArg(0))) {
+            addDiag("T-L1-ASSERT-FORM", CE->getBeginLoc(),
+                    "Assertion requires a standalone call with one t_bool argument.",
+                    "Use t_assert((condition) != 0) for an integer condition.");
+        } else if (cname == "t_hot_assert" && assertionHasEffects(CE->getArg(0))) {
+            addDiag("T-L1-ASSERT-FORM", CE->getBeginLoc(),
+                    "t_hot_assert condition has side effects.",
+                    "Use a side-effect-free condition or move the effects to t_assert.");
+        }
+    }
     if (!Cfg_.quarantine && isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
         CrossTU_.test_referenced_funcs.insert(cname);
     }

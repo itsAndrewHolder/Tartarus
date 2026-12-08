@@ -255,6 +255,8 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 	rep.Gates = append(rep.Gates, baseGate)
 }
 
+var nonVacuousAssertRe = regexp.MustCompile(`\b(?:T_ASSERT|t_assert|t_hot_assert)\s*\(`)
+
 func testFileLooksNonVacuous(path string) (bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -262,7 +264,7 @@ func testFileLooksNonVacuous(path string) (bool, error) {
 	}
 	stripped := blockCommentRe.ReplaceAllString(string(data), " ")
 	stripped = lineCommentRe.ReplaceAllString(stripped, "")
-	if strings.Contains(stripped, "T_ASSERT(") {
+	if nonVacuousAssertRe.MatchString(stripped) {
 		return true, nil
 	}
 	return nonZeroReturnRe.MatchString(stripped), nil
@@ -336,7 +338,7 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 // RunAmend verifies a contract amendment without clobbering existing implementation files:
 //   - Always enforces L0-polyglot-header and L0-contract-compile.
 //   - For greenfield slices, validates that every amended test file has non-vacuous
-//     T_ASSERT or non-zero failure return paths and terminates cleanly.
+//     assertions or non-zero failure return paths and terminates cleanly.
 //   - For brownfield slices, re-runs L0-brownfield-oracle or baseline tests.
 func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
 	tmpDir, err := os.MkdirTemp("", "tartarus-l0-amend-*")
@@ -385,8 +387,8 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 					RuleID:   "T-L0-AMEND-VACUOUS",
 					Severity: "error",
 					File:     tf,
-					Message:  fmt.Sprintf("Amended test file %s appears vacuous (no T_ASSERT or non-zero failure return detected).", tf),
-					Hint:     "Add explicit T_ASSERT checks or non-zero failure return branches to the test file.",
+					Message:  fmt.Sprintf("Amended test file %s appears vacuous (no assertions or non-zero failure return detected).", tf),
+					Hint:     "Add explicit t_assert checks or non-zero failure return branches to the test file.",
 				})
 			}
 		}

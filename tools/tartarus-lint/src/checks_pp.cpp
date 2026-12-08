@@ -142,6 +142,13 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
         }
     }
 
+    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+        llvm::StringRef(file).ends_with("/assert.h")) {
+        addDiag("T-L1-ASSERT-FORM", SM.getIncludeLoc(SM.getFileID(SpellLoc)),
+                "Tier 0 source includes <assert.h>.",
+                "Include tartarus.h and use t_assert(condition).");
+    }
+
     if (isPathInSlice(file, Cfg_)) {
         if (file.size() >= 2 &&
             (file.substr(file.size() - 2) == ".c" || file.substr(file.size() - 2) == ".h")) {

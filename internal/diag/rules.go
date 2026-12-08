@@ -773,6 +773,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "choosing cohesive helper boundaries is a refactoring judgement, not a mechanical rewrite",
 	},
+	"T-L1-ASSERT-FORM": {
+		ID:         "T-L1-ASSERT-FORM",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Tier 0 assertions are t_assert or t_hot_assert expression statements taking one t_bool.",
+		Rationale:         "Each statement has a hidden site id. A proven hot assertion can be removed, so its condition must be side-effect free.",
+		Hint:              "Use t_assert for a condition with side effects. Convert integer conditions using (condition) != 0.",
+		Example:           "t_assert(count != 0);",
+		FingerprintInputs: fpStd, FixKind: FixKindMachine,
+	},
 	"T-L1-ASSERT-DENSITY": {
 		ID:         "T-L1-ASSERT-DENSITY",
 		FaultClass: FaultStatic, Layer: "L1",

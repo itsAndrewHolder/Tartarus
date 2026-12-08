@@ -14,6 +14,7 @@
 #include "clang/Tooling/Tooling.h"
 #include "llvm/Support/CommandLine.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -25,6 +26,10 @@
 namespace {
 
 llvm::cl::OptionCategory TartarusLintCat("tartarus-lint options");
+
+llvm::cl::opt<bool> OptAssertFixes(
+    "assert-fixes", llvm::cl::desc("Identify Boolean arguments in legacy assertions"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::opt<std::string> OptMode(
     "mode",
@@ -487,6 +492,7 @@ int main(int argc, const char **argv) {
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;
     cfg.compliance = OptCompliance;
+    cfg.assert_fixes = OptAssertFixes;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);
     }
@@ -587,5 +593,6 @@ int main(int argc, const char **argv) {
 
     tartarus::dedupeAndSortDiagnostics(diags);
     std::cout << tartarus::serializeDiagnosticsJSON(diags);
-    return diags.empty() ? 0 : 1;
+    return std::any_of(diags.begin(), diags.end(),
+                       [](const auto &d) { return d.severity == "error"; }) ? 1 : 0;
 }

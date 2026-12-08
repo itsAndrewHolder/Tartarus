@@ -14,6 +14,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
 // Options configures standalone export of a verified Tartarus C89 slice.
@@ -24,8 +25,8 @@ type Options struct {
 	Modular       bool
 	Verify        bool
 	EmitCppHeader bool // also write <slice>.hpp carrying its own extern "C" guards (CP 4.9)
-	OpenCode      func() (map[string][]byte, error)
-	assertSources map[string][]byte
+	OpenCode      func() (opencode.Overlay, error)
+	assertOverlay opencode.Overlay
 }
 
 // Result reports the exported files, pinned lock digest, and standalone compile check status.
@@ -36,6 +37,7 @@ type Result struct {
 	LockDigest string   `json:"lock_digest"`
 	Deps       []string `json:"deps,omitempty"`
 	Files      []string `json:"files"`
+	Evidence   []string `json:"evidence,omitempty"`
 	Verified   bool     `json:"verified"`
 	VerifyLog  string   `json:"verify_log,omitempty"`
 }
@@ -530,6 +532,11 @@ func Export(opts Options) (Result, error) {
 		emittedFiles = append(emittedFiles, extra...)
 	}
 
+	tableFile, err := opts.writeAssertionTable()
+	if err != nil {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+	}
+
 	res := Result{
 		Slice:      m.Name,
 		Mode:       map[bool]string{true: "modular", false: "amalgamated"}[opts.Modular],
@@ -537,6 +544,7 @@ func Export(opts Options) (Result, error) {
 		LockDigest: lf.LockDigest,
 		Deps:       depNames,
 		Files:      emittedFiles,
+		Evidence:   []string{tableFile},
 	}
 
 	if opts.Verify {
