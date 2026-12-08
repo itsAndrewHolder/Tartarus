@@ -61,12 +61,14 @@ dogfood: build
 		cp -a core/t_cscan/. "$$TMPD/red_cscan/"; \
 		rm -f "$$TMPD/red_cscan/.tartarus-lock.json" "$$TMPD/red_cscan/.tartarus-state.json"; \
 		printf '/* @tartarus-file version=$(VERSION_NUM) schema=1 env=freestanding mem=no_alloc */\n#include "t_cscan.h"\nvoid t_cscan_result_init(t_cscan_result_t *out) { (void)out; }\nt_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_result_t *out) { (void)buf; (void)len; (void)is_cpp_ext; (void)out; return T_FALSE; }\n' > "$$TMPD/red_cscan/t_cscan_lex.c"; \
+		grep -E '^const .*=' core/t_cscan/t_cscan_lex.c >> "$$TMPD/red_cscan/t_cscan_lex.c"; \
 		./bin/tartarus check "$$TMPD/red_cscan" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_cscan/t_cscan_lex.c "$$TMPD/red_cscan/t_cscan_lex.c"; \
 		./bin/tartarus check "$$TMPD/red_cscan" --phase verify --image $(IMAGE) || exit 1; \
 		cp -a core/t_json/. "$$TMPD/core/red_tjson/"; \
 		rm -f "$$TMPD/core/red_tjson/.tartarus-lock.json" "$$TMPD/core/red_tjson/.tartarus-state.json"; \
 		printf '/* @tartarus-file version=$(VERSION_NUM) schema=2 env=freestanding mem=no_alloc compliance=portable */\n#include "t_json.h"\nt_json_status_t t_json_init(t_json_parser_t *p) { (void)p; return T_JSON_ERR_ARG; }\nt_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens, t_u32 *out_count) { (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens; (void)out_count; return T_JSON_ERR_ARG; }\nt_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) { (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len; return T_JSON_ERR_ARG; }\nt_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; return 0U; }\n' > "$$TMPD/core/red_tjson/t_json.c"; \
+		grep -E '^const .*=' core/t_json/t_json.c >> "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --image $(IMAGE) || exit 1; \
