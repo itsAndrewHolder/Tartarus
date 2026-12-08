@@ -25,8 +25,7 @@ typedef signed long t_i32;
 /* Portable C89 boolean type (use T_FALSE and T_TRUE). */
 typedef int t_bool;
 
-#define T_FALSE 0
-#define T_TRUE  1
+enum { T_FALSE = 0, T_TRUE = 1 };
 
 /* Compile-time width verification using pure C89 constant array bounds. */
 extern int t_sa_char_bit_8[(CHAR_BIT == 8) ? 1 : -1];

@@ -6,14 +6,14 @@
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
 
-#define T_RT_LINE_MAX 512UL
+enum { T_RT_LINE_MAX = 512 };
 /* A name (file or tag) stops 64 bytes short of the end, so ":<line>: "
  * always fits and the host parser can still locate a truncated marker. */
-#define T_RT_NAME_END (T_RT_LINE_MAX - 64UL)
+enum { T_RT_NAME_END = T_RT_LINE_MAX - 64 };
 /* The last index text may use: the final '\n' goes in the slot after it. */
-#define T_RT_TEXT_END (T_RT_LINE_MAX - 1UL)
-#define T_RT_ULONG_DIGITS 20UL
-#define T_RT_WRITE_TRIES 64U
+enum { T_RT_TEXT_END = T_RT_LINE_MAX - 1 };
+enum { T_RT_ULONG_DIGITS = 20 };
+enum { T_RT_WRITE_TRIES = 64 };
 
 /* Copies s into buf from pos on, stopping before index end (at most
  * T_RT_LINE_MAX - 1, which leaves room for the final '\n'). */
