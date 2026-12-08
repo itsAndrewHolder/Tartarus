@@ -147,17 +147,20 @@ func TestManifestV2(t *testing.T) {
 	}
 }
 
-func TestPortableRejectsPosixSource(t *testing.T) {
+// TestPortableRejectsDefines (CP 5.12a, U2): a portable slice takes no
+// defines at all, not only the feature-test and reserved names Q39b listed; a
+// non-portable slice keeps accepting every well-formed define.
+func TestPortableRejectsDefines(t *testing.T) {
 	macros := []string{
 		"_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE",
 		"_BSD_SOURCE", "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_LARGEFILE64_SOURCE",
-		"_FILE_OFFSET_BITS",
+		"_FILE_OFFSET_BITS", "FEATURE_X", "NDEBUG", "K_SENT", "BUF_CAP",
 	}
 	defines := make([]string, 0, len(macros)*2+4)
 	for _, macro := range macros {
 		defines = append(defines, macro, macro+"=200809L")
 	}
-	defines = append(defines, "_Foo", "__bar", "_Foo=1", "__bar=2")
+	defines = append(defines, "_Foo", "__bar", "_Foo=1", "__bar=2", "K_SENT=0x1234U")
 
 	for _, def := range defines {
 		body := manifestJSON(2, "greenfield", "tartarus_core", fmt.Sprintf(`,

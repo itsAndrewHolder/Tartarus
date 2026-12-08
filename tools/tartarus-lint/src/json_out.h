@@ -41,6 +41,9 @@ struct LintConfig {
     std::vector<std::string> test_files;
     std::vector<std::string> generated_files;
     bool quarantine = false;
+    // CP 5.12a: the manifest triage class; empty means tartarus_core (schema 1
+    // fixtures and direct runs). T-L1-OBJ-MACRO-ENUM exempts the other classes.
+    std::string triage;
     bool assert_fixes = false;
     unsigned max_shell_loc = 150;
     unsigned max_func_lines = 40;

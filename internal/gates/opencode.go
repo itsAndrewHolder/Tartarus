@@ -53,19 +53,59 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 			}
 		}
 	}
-	for i, tree := range trees {
-		manifest := tree.manifest
+	treeFiles := func(manifest *contract.Manifest) []string {
 		files := append(slices.Clone(manifest.AllSources()), manifest.Header)
 		files = append(files, manifest.Tests...)
 		files = append(files, manifest.FormalHarnesses...)
 		files = append(files, manifest.Benches...)
 		files = append(files, manifest.GeneratedHeaders()...)
 		slices.Sort(files)
+		var out []string
 		for _, file := range slices.Compact(files) {
-			ext := filepath.Ext(file)
-			if ext != ".c" && ext != ".h" {
-				continue
+			if ext := filepath.Ext(file); ext == ".c" || ext == ".h" {
+				out = append(out, file)
 			}
+		}
+		return out
+	}
+
+	// The private tree, made on first need: typed-constant folding (CP 5.12a)
+	// or an assertion to lower.
+	var paths []string
+	cleanup := noop
+	makeStage := func() error {
+		if paths != nil {
+			return nil
+		}
+		stage, err := os.MkdirTemp("", "tartarus-assert-")
+		if err != nil {
+			return err
+		}
+		cleanup = func() { _ = os.RemoveAll(stage) }
+		staged.ResolvedDeps = slices.Clone(m.ResolvedDeps)
+		paths = make([]string, len(trees))
+		for i, tree := range trees {
+			paths[i] = filepath.Join(stage, fmt.Sprintf("tree-%d", i), filepath.Base(tree.dir))
+			if err := os.MkdirAll(paths[i], 0700); err != nil {
+				return err
+			}
+			if err := copyDirTree(tree.dir, paths[i]); err != nil {
+				return err
+			}
+			if i > 0 {
+				staged.ResolvedDeps[i-1].Dir = paths[i]
+			}
+		}
+		return nil
+	}
+	fail := func(err error) (string, *contract.Manifest, func(), error) {
+		cleanup()
+		return "", nil, noop, err
+	}
+
+	for i, tree := range trees {
+		manifest := tree.manifest
+		for _, file := range treeFiles(manifest) {
 			path := filepath.Join(tree.dir, file)
 			body, err := os.ReadFile(path)
 			if err != nil {
@@ -97,34 +137,109 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 			edits = append(edits, edit{i, file, output})
 		}
 	}
-	if len(edits) == 0 {
+
+	// Per-lane literal substitution of typed constants (CP 5.12a, Q2/Q5): it
+	// runs on the lowered copy, after the site IDs are fixed from the original
+	// text, so every lane (Open Watcom included) sees immediates where the
+	// source names a const object.
+	mayFold := false
+	for _, tree := range trees {
+		for _, file := range treeFiles(tree.manifest) {
+			body, err := os.ReadFile(filepath.Join(tree.dir, file))
+			if err != nil {
+				return "", nil, noop, err
+			}
+			if opencode.MayContainConstObjects(body) {
+				mayFold = true
+			}
+		}
+	}
+	if len(edits) == 0 && !mayFold {
 		return dir, &staged, noop, nil
 	}
-	stage, err := os.MkdirTemp("", "tartarus-assert-")
-	if err != nil {
-		return "", nil, noop, err
-	}
-	cleanup := func() { _ = os.RemoveAll(stage) }
-	staged.ResolvedDeps = slices.Clone(m.ResolvedDeps)
-	paths := make([]string, len(trees))
-	for i, tree := range trees {
-		paths[i] = filepath.Join(stage, fmt.Sprintf("tree-%d", i), filepath.Base(tree.dir))
-		if err := os.MkdirAll(paths[i], 0700); err != nil {
-			cleanup()
-			return "", nil, noop, err
-		}
-		if err := copyDirTree(tree.dir, paths[i]); err != nil {
-			cleanup()
-			return "", nil, noop, err
-		}
-		if i > 0 {
-			staged.ResolvedDeps[i-1].Dir = paths[i]
-		}
+	if err := makeStage(); err != nil {
+		return fail(err)
 	}
 	for _, change := range edits {
 		if err := os.WriteFile(filepath.Join(paths[change.tree], change.file), change.body, 0600); err != nil {
+			return fail(err)
+		}
+	}
+	if mayFold {
+		var constFiles []opencode.ConstFile
+		keyPath := make(map[string]string)
+		scanned := make(map[string]bool)
+		scanTree := func(i int, pick func(body []byte) bool) error {
+			var scan []string
+			bodies := make(map[string][]byte)
+			for _, file := range treeFiles(trees[i].manifest) {
+				path := filepath.Join(paths[i], file)
+				if filepath.Ext(file) != ".c" || scanned[path] {
+					continue
+				}
+				body, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				if pick(body) {
+					scan = append(scan, path)
+					bodies[path] = body
+				}
+			}
+			if len(scan) == 0 {
+				return nil
+			}
+			clangFlags := append(slices.Clone(flags), "-x", "c", "-I"+paths[i])
+			report, err := opencode.ScanConstFiles(ctx, scan, clangFlags)
+			if err != nil {
+				return err
+			}
+			for _, path := range scan {
+				key := fmt.Sprintf("%d:%s", i, path)
+				keyPath[key] = path
+				scanned[path] = true
+				constFiles = append(constFiles, opencode.ConstFile{Key: key, Body: bodies[path], Report: report.Split(path)})
+			}
+			return nil
+		}
+		// Pass 1: files that may define a typed constant.
+		for i := range trees {
+			if err := scanTree(i, opencode.MayContainConstObjects); err != nil {
+				return fail(err)
+			}
+		}
+		// Pass 2: files that only use an exported one (extern const in a header).
+		var exported [][]byte
+		for _, f := range constFiles {
+			for _, d := range f.Report.Defs {
+				if !d.Internal {
+					exported = append(exported, []byte(d.Name))
+				}
+			}
+		}
+		if len(exported) > 0 {
+			for i := range trees {
+				err := scanTree(i, func(body []byte) bool {
+					return slices.ContainsFunc(exported, func(name []byte) bool { return bytes.Contains(body, name) })
+				})
+				if err != nil {
+					return fail(err)
+				}
+			}
+		}
+		folded, err := opencode.FoldConstants(constFiles)
+		if err != nil {
+			return fail(err)
+		}
+		for key, body := range folded {
+			if err := os.WriteFile(keyPath[key], body, 0600); err != nil {
+				return fail(err)
+			}
+		}
+		if len(edits) == 0 && len(folded) == 0 {
 			cleanup()
-			return "", nil, noop, err
+			staged.ResolvedDeps = m.ResolvedDeps
+			return dir, &staged, noop, nil
 		}
 	}
 	return paths[0], &staged, cleanup, nil

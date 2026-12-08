@@ -89,6 +89,12 @@ llvm::cl::list<std::string> OptTestFiles(
     llvm::cl::ZeroOrMore,
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<std::string> OptTriage(
+    "triage",
+    llvm::cl::desc("Manifest triage class (CP 5.12a): T-L1-OBJ-MACRO-ENUM checks tartarus_core slices"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::opt<bool> OptQuarantine(
     "quarantine",
     llvm::cl::desc("Run mechanically verified foreign_quarantine thin-shell checks"),
@@ -188,6 +194,11 @@ llvm::cl::opt<bool> OptHotSymbols(
 
 llvm::cl::opt<bool> OptOpenCodeAsserts(
     "opencode-asserts", llvm::cl::desc("Emit source ranges of direct Tartarus assertions"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<bool> OptOpenCodeConsts(
+    "opencode-consts",
+    llvm::cl::desc("Emit typed-constant definitions and uses for per-lane literal substitution (CP 5.12a)"),
     llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::opt<bool> OptFormalAsserts(
@@ -396,6 +407,151 @@ private:
     std::vector<clang::SourceRange> Skipped_;
 };
 
+// ConstFoldSites (CP 5.12a, Q2/Q5) reports what the per-lane copy needs to
+// substitute literals for typed constants: every definition of a non-volatile
+// const integer scalar with static storage and a literal initializer
+// ("defs"), and every reference to such an object in the main file ("uses").
+// The Go side (internal/opencode/consts.go) does the substitution, so DOS
+// Watcom code keeps immediate operands where a macro used to expand.
+class ConstFoldSites : public clang::ASTConsumer,
+                       public clang::RecursiveASTVisitor<ConstFoldSites> {
+public:
+    ConstFoldSites(llvm::json::Array &Defs, llvm::json::Array &Uses,
+                   llvm::json::Array &AddrNames, bool &Parsed)
+        : Defs_(Defs), Uses_(Uses), AddrNames_(AddrNames), Parsed_(Parsed) {}
+
+    void HandleTranslationUnit(clang::ASTContext &Context) override {
+        Context_ = &Context;
+        Parsed_ = true;
+        TraverseDecl(Context.getTranslationUnitDecl());
+        // An object whose address is taken keeps its storage and every use.
+        for (const auto *VD : AddressTaken_) {
+            AddrNames_.push_back(VD->getNameAsString());
+        }
+    }
+
+    static bool foldable(const clang::VarDecl *VD) {
+        if (VD == nullptr || llvm::isa<clang::ParmVarDecl>(VD) || !VD->hasGlobalStorage()) {
+            return false;
+        }
+        const clang::QualType T = VD->getType();
+        return T.isConstQualified() && !T.isVolatileQualified() && T->isIntegerType() &&
+               !T->isEnumeralType() && !T->isBooleanType();
+    }
+
+    bool VisitVarDecl(clang::VarDecl *VD) {
+        const auto &SM = Context_->getSourceManager();
+        if (!foldable(VD) || !VD->hasInit() || !VD->isThisDeclarationADefinition()) {
+            return true;
+        }
+        const auto Begin = VD->getBeginLoc();
+        if (Begin.isMacroID() || !SM.isWrittenInMainFile(Begin)) {
+            return true;
+        }
+        const clang::Expr *Init = VD->getInit()->IgnoreParenImpCasts();
+        const auto *Neg = llvm::dyn_cast<clang::UnaryOperator>(Init);
+        if (Neg && Neg->getOpcode() == clang::UO_Minus) {
+            Init = Neg->getSubExpr()->IgnoreParenImpCasts();
+        }
+        if (!llvm::isa<clang::IntegerLiteral>(Init) || VD->getInit()->getBeginLoc().isMacroID()) {
+            return true;
+        }
+        const auto &Language = Context_->getLangOpts();
+        const auto Literal = clang::Lexer::getSourceText(
+            clang::CharSourceRange::getTokenRange(VD->getInit()->getSourceRange()), SM, Language);
+        const auto Semi = clang::Lexer::findNextToken(VD->getEndLoc(), SM, Language);
+        if (Literal.empty() || !Semi || !Semi->is(clang::tok::semi)) {
+            return true;
+        }
+        clang::PrintingPolicy Policy(Language);
+        Policy.SuppressTagKeyword = true;
+        Defs_.push_back(llvm::json::Object{
+            {"file", mainFile()},
+            {"name", VD->getNameAsString()},
+            {"type", VD->getType().getUnqualifiedType().getAsString(Policy)},
+            {"literal", Literal.str()},
+            {"internal", VD->getFormalLinkage() != clang::Linkage::External},
+            {"begin", SM.getFileOffset(Begin)},
+            {"end", SM.getFileOffset(Semi->getLocation()) + 1},
+        });
+        return true;
+    }
+
+    bool VisitUnaryOperator(clang::UnaryOperator *Op) {
+        if (Op->getOpcode() != clang::UO_AddrOf) {
+            return true;
+        }
+        if (const auto *Ref = llvm::dyn_cast<clang::DeclRefExpr>(Op->getSubExpr()->IgnoreParens())) {
+            if (const auto *VD = llvm::dyn_cast<clang::VarDecl>(Ref->getDecl()); foldable(VD)) {
+                AddressTaken_.insert(VD->getCanonicalDecl());
+            }
+        }
+        return true;
+    }
+
+    bool VisitDeclRefExpr(clang::DeclRefExpr *Ref) {
+        const auto *VD = llvm::dyn_cast<clang::VarDecl>(Ref->getDecl());
+        if (!foldable(VD)) {
+            return true;
+        }
+        const auto &SM = Context_->getSourceManager();
+        const auto Loc = Ref->getLocation();
+        const bool External = VD->getFormalLinkage() == clang::Linkage::External;
+        if (Loc.isMacroID()) {
+            // A use the substitution cannot edit keeps its definition alive.
+            if (SM.isWrittenInMainFile(SM.getExpansionLoc(Loc))) {
+                Uses_.push_back(llvm::json::Object{
+                    {"file", mainFile()},
+                    {"name", VD->getNameAsString()}, {"internal", !External}, {"macro", true},
+                    {"begin", 0}, {"end", 0}});
+            }
+            return true;
+        }
+        if (!SM.isWrittenInMainFile(Loc)) {
+            return true;
+        }
+        Uses_.push_back(llvm::json::Object{
+            {"file", mainFile()},
+            {"name", VD->getNameAsString()},
+            {"internal", !External},
+            {"begin", SM.getFileOffset(Loc)},
+            {"end", SM.getFileOffset(Loc) + VD->getName().size()},
+        });
+        return true;
+    }
+
+private:
+    std::string mainFile() const {
+        const auto &SM = Context_->getSourceManager();
+        const auto Entry = SM.getFileEntryRefForID(SM.getMainFileID());
+        return Entry ? Entry->getName().str() : std::string();
+    }
+
+    llvm::json::Array &Defs_;
+    llvm::json::Array &Uses_;
+    llvm::json::Array &AddrNames_;
+    bool &Parsed_;
+    clang::ASTContext *Context_ = nullptr;
+    std::set<const clang::VarDecl *> AddressTaken_;
+};
+
+class ConstFoldAction : public clang::ASTFrontendAction {
+public:
+    ConstFoldAction(llvm::json::Array &Defs, llvm::json::Array &Uses,
+                    llvm::json::Array &AddrNames, bool &Parsed)
+        : Defs_(Defs), Uses_(Uses), AddrNames_(AddrNames), Parsed_(Parsed) {}
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
+        clang::CompilerInstance &, llvm::StringRef) override {
+        return std::make_unique<ConstFoldSites>(Defs_, Uses_, AddrNames_, Parsed_);
+    }
+
+private:
+    llvm::json::Array &Defs_;
+    llvm::json::Array &Uses_;
+    llvm::json::Array &AddrNames_;
+    bool &Parsed_;
+};
+
 class HotSymbolConsumer : public clang::ASTConsumer,
                           public clang::RecursiveASTVisitor<HotSymbolConsumer> {
 public:
@@ -492,6 +648,38 @@ int main(int argc, const char **argv) {
         return 0;
     }
 
+    if (OptOpenCodeConsts) {
+        llvm::json::Array Defs;
+        llvm::json::Array Uses;
+        llvm::json::Array AddrNames;
+        bool Parsed = false;
+        class Factory : public clang::tooling::FrontendActionFactory {
+        public:
+            Factory(llvm::json::Array &Defs, llvm::json::Array &Uses,
+                    llvm::json::Array &AddrNames, bool &Parsed)
+                : Defs_(Defs), Uses_(Uses), AddrNames_(AddrNames), Parsed_(Parsed) {}
+            std::unique_ptr<clang::FrontendAction> create() override {
+                return std::make_unique<ConstFoldAction>(Defs_, Uses_, AddrNames_, Parsed_);
+            }
+        private:
+            llvm::json::Array &Defs_;
+            llvm::json::Array &Uses_;
+            llvm::json::Array &AddrNames_;
+            bool &Parsed_;
+        } Actions(Defs, Uses, AddrNames, Parsed);
+        clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
+                                       OptionsParser.getSourcePathList());
+        if (Tool.run(&Actions) != 0 || !Parsed) {
+            return 1;
+        }
+        llvm::outs() << llvm::json::Value(llvm::json::Object{
+                            {"defs", std::move(Defs)},
+                            {"uses", std::move(Uses)},
+                            {"addr_taken", std::move(AddrNames)}})
+                     << '\n';
+        return 0;
+    }
+
     if (OptHotSymbols) {
         llvm::json::Array Symbols;
         bool Unbound = false;
@@ -525,6 +713,7 @@ int main(int argc, const char **argv) {
     cfg.slice_mode = OptSliceMode;
     cfg.header_file = OptHeaderFile;
     cfg.quarantine = OptQuarantine;
+    cfg.triage = OptTriage;
     cfg.max_shell_loc = OptMaxShellLOC;
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;

@@ -381,7 +381,7 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 func lintOwnedRootArgs() []string {
 	args := []string{"--owned-root=" + includeDir(), "--owned-root=" + archDir()}
 	for _, root := range []string{filepath.Dir(includeDir()), "/workspace/src"} {
-		for _, dir := range []string{"include", "arch", "core", "examples", "internal/export"} {
+		for _, dir := range []string{"include", "arch", "core", "examples", "tools", "internal/export"} {
 			args = append(args, "--owned-root="+filepath.Join(root, dir))
 		}
 	}
@@ -397,6 +397,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--slice-name=" + m.Name,
 		"--slice-mode=" + m.Mode,
 		"--header=" + filepath.Clean(m.Header),
+		"--triage=" + m.Triage,
 	}
 	args = append(args, lintOwnedRootArgs()...)
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.

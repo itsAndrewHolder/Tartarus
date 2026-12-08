@@ -150,14 +150,6 @@ var ManifestKinds = []string{"library", "executable", "kernel_image"}
 // legacy_oracle.dialect. Every dialect a v1 manifest could name stays valid.
 var DialectNames = []string{"c89", "c99", "c11", "c17", "c23", "gnu99", "gnu11", "gnu17", "c++17"}
 
-// tier0ForbiddenMacros are the feature-test macros Q39b keeps out of Tier 0: a
-// -D switch would let portable code reach interfaces the guidelines ban.
-var tier0ForbiddenMacros = []string{
-	"_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE",
-	"_BSD_SOURCE", "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_LARGEFILE64_SOURCE",
-	"_FILE_OFFSET_BITS",
-}
-
 var targetNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // LegacyOracle describes legacy C99/C11/GNU/C++ sources used during Layer 0B
@@ -1060,17 +1052,11 @@ func isCIdentifier(s string) bool {
 	return true
 }
 
-// isReservedMacroName reports a reserved identifier: leading '__', or '_' plus
-// an uppercase letter.
-func isReservedMacroName(name string) bool {
-	if strings.HasPrefix(name, "__") {
-		return true
-	}
-	return len(name) >= 2 && name[0] == '_' && name[1] >= 'A' && name[1] <= 'Z'
-}
-
-// validateDefine accepts NAME or NAME=VALUE with NAME a C identifier. Portable
-// (Tier 0) slices additionally reject feature-test and reserved macros (Q39b).
+// validateDefine accepts NAME or NAME=VALUE with NAME a C identifier.
+// Portable (Tier 0) slices take no defines at all (U2, CP 5.12a): a -D switch
+// is a macro constant T-L1-OBJ-MACRO-ENUM never sees, and Tier 0 constants are
+// typed C (an enum or a typed const object). This replaces the narrower
+// feature-test/reserved-name list of Q39b.
 func validateDefine(def string, portable bool) error {
 	parts := strings.SplitN(def, "=", 2)
 	name := parts[0]
@@ -1086,14 +1072,8 @@ func validateDefine(def string, portable bool) error {
 			return fmt.Errorf("define %q value must not contain whitespace", def)
 		}
 	}
-	if !portable {
-		return nil
-	}
-	if containsString(tier0ForbiddenMacros, name) {
-		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the feature-test macro %s", def, name)
-	}
-	if isReservedMacroName(name) {
-		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the reserved macro name %s", def, name)
+	if portable {
+		return fmt.Errorf("define %q: portable (Tier 0) slices take no defines; write the constant as an enum or a typed const (T-L1-OBJ-MACRO-ENUM)", def)
 	}
 	return nil
 }
