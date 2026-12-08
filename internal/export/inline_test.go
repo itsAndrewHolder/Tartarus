@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +63,72 @@ func loadInlineBaseline(t *testing.T) inlineBaseline {
 // containers, which dockerd starts outside the host's taskset, so its ratio
 // measures contention, not the code. The gate itself (ratio >= 1.00 and
 // inside the A/A band) is unchanged.
+// inlineSwitchCommit is the tree inline-baseline.json was recorded on: the
+// parent of CP 5.11 (27ae99d), still on the dual-mode inline switch.
+const inlineSwitchCommit = "e8a8f84"
+
+// inlinePairRounds is the number of alternating old/new bench pairs per core.
+const inlinePairRounds = 5
+
+// archiveTree extracts commit from the repository into a fresh directory.
+func archiveTree(t *testing.T, commit string) string {
+	t.Helper()
+	dir := t.TempDir()
+	archive := exec.Command("git", "-C", filepath.Join("..", ".."), "archive", commit)
+	untar := exec.Command("tar", "-x", "-C", dir)
+	pipe, err := archive.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	untar.Stdin = pipe
+	if err := untar.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Run(); err != nil {
+		t.Fatalf("git archive %s: %v", commit, err)
+	}
+	if err := untar.Wait(); err != nil {
+		t.Fatalf("untar %s: %v", commit, err)
+	}
+	return dir
+}
+
+// benchMedianInSandbox runs the slice's bench in the image with its
+// dependencies mounted and returns the first workload's median in ticks.
+func benchMedianInSandbox(t *testing.T, image, dir string) float64 {
+	t.Helper()
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps, err := contract.ResolveDeps(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mounts []docker.DepMount
+	var flags []string
+	for _, d := range deps {
+		mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
+		flags = append(flags, "--dep", d.Name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, mounts, append([]string{"bench"}, flags...)...)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bench struct {
+		Status  string `json:"status"`
+		Benches []struct {
+			Median uint64 `json:"median"`
+		} `json:"benches"`
+	}
+	if err := json.Unmarshal(raw, &bench); err != nil || bench.Status != "pass" || len(bench.Benches) != 1 || bench.Benches[0].Median == 0 {
+		t.Fatalf("invalid bench report for %s: %s (%v)", dir, raw, err)
+	}
+	return float64(bench.Benches[0].Median)
+}
+
 func timingSelected() bool {
 	f := flag.Lookup("test.run")
 	return f != nil && strings.Contains(f.Value.String(), "c99_matches_baseline")
@@ -175,9 +243,18 @@ func TestInlineParity(t *testing.T) {
 	// The C99 export is the code the in-repo bench measures: for every benched
 	// core, the --std c99 export equals the --std c89 export (no core calls an
 	// @tartarus-inline function), and the bench of that code is >= 1.00x the
-	// median recorded on the inline switch, inside its A/A band.
+	// inline-switch tree. The inline-switch tree (inlineSwitchCommit, where
+	// inline-baseline.json was recorded) is benched beside the current tree in
+	// one session, rounds alternating old,new then new,old (Andrew, 2026-12-08:
+	// the fixed recorded medians drifted ~2% on the host with no code change).
+	// Pass (the CP 5.10 noise-aware rule): old/new median ratio >= 1.00x, or
+	// below by no more than the larger A/A spread of the two sides.
 	t.Run("c99_matches_baseline", func(t *testing.T) {
 		image := requireImage(t)
+		var old string
+		if timingSelected() {
+			old = archiveTree(t, inlineSwitchCommit)
+		}
 		for _, name := range []string{"t_sha256", "t_json", "t_lock"} {
 			t.Run(name, func(t *testing.T) {
 				b, ok := base.Cores[name]
@@ -197,41 +274,27 @@ func TestInlineParity(t *testing.T) {
 					t.Logf("%s: timing skipped; run -run '^TestInlineParity/c99_matches_baseline$' alone to measure", name)
 					return
 				}
-				dir, _ := filepath.Abs(filepath.Join("..", "..", "core", name))
-				m, err := contract.LoadManifest(dir)
-				if err != nil {
-					t.Fatal(err)
+				cur, _ := filepath.Abs(filepath.Join("..", "..", "core", name))
+				dirs := [2]string{filepath.Join(old, "core", name), cur}
+				var samples [2][]float64
+				for round := 0; round < inlinePairRounds; round++ {
+					for offset := 0; offset < 2; offset++ {
+						side := (round + offset) % 2
+						samples[side] = append(samples[side], benchMedianInSandbox(t, image, dirs[side]))
+					}
 				}
-				deps, err := contract.ResolveDeps(dir, m)
-				if err != nil {
-					t.Fatal(err)
+				mid := func(s []float64) float64 {
+					s = slices.Clone(s)
+					slices.Sort(s)
+					return s[len(s)/2]
 				}
-				var mounts []docker.DepMount
-				var flags []string
-				for _, d := range deps {
-					mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
-					flags = append(flags, "--dep", d.Name)
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
-				raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, mounts, append([]string{"bench"}, flags...)...)
-				cancel()
-				if err != nil {
-					t.Fatal(err)
-				}
-				var bench struct {
-					Status  string `json:"status"`
-					Benches []struct {
-						Median uint64 `json:"median"`
-					} `json:"benches"`
-				}
-				if err := json.Unmarshal(raw, &bench); err != nil || bench.Status != "pass" || len(bench.Benches) != 1 || bench.Benches[0].Median == 0 {
-					t.Fatalf("invalid %s bench report: %s (%v)", name, raw, err)
-				}
-				ratio := float64(b.Bench.Median) / float64(bench.Benches[0].Median)
-				t.Logf("%s median: inline switch %d ticks, C99 export %d ticks, ratio %.6f (A/A [%.6f, %.6f])",
-					name, b.Bench.Median, bench.Benches[0].Median, ratio, b.AABand.RatioMin, b.AABand.RatioMax)
-				if ratio < 1 || ratio < b.AABand.RatioMin {
-					t.Fatalf("%s failed the zero-penalty timing gate", name)
+				spread := func(s []float64) float64 { return (slices.Max(s) - slices.Min(s)) / slices.Min(s) }
+				ratio := mid(samples[0]) / mid(samples[1])
+				noise := max(spread(samples[0]), spread(samples[1]))
+				t.Logf("%s: inline switch %.0f ticks, C99 export %.0f ticks (medians of %d paired rounds), ratio %.4f, A/A spread %.2f%% (recorded 5.11 median %d)",
+					name, mid(samples[0]), mid(samples[1]), inlinePairRounds, ratio, 100*noise, b.Bench.Median)
+				if ratio < 1.0-noise {
+					t.Fatalf("%s failed the zero-penalty timing gate: %.4fx is below 1.00x by more than the A/A spread %.2f%%", name, ratio, 100*noise)
 				}
 			})
 		}
