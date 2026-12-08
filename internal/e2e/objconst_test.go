@@ -34,6 +34,13 @@ type objConstBaseline struct {
 	AsmCheckCalls map[string]map[string][]string `json:"asm_check_calls"`
 }
 
+// objConstPreConversion is the last commit before CP 5.12a converted the
+// constants (step 0 only retired findings); the paired bench times it.
+const objConstPreConversion = "4d27dde"
+
+// objConstRounds is the number of alternating old/new bench pairs per core.
+const objConstRounds = 5
+
 // objConstGates is the part of a check report this test reads.
 type objConstGates struct {
 	Status string `json:"status"`
@@ -87,8 +94,8 @@ func objConstDocker(t *testing.T, image, dir, script string) string {
 // to enums and typed const objects costs nothing: per-lane literal folding
 // leaves Open Watcom an immediate operand, every core keeps its L4-size and
 // L4-asm-check shape against the recorded baseline, no Rule 8.9 or
-// unused-object finding appears, the benches stay at >= 1.00x within their
-// A/A band, and the export ships the same tartarus_types.h as include/.
+// unused-object finding appears, the benches stay at >= 1.00x within noise
+// against the pre-conversion tree benched in the same session, and the export ships the same tartarus_types.h as include/.
 // Timing subtests belong on a quiet host (keep other work off the bench CPU).
 func TestObjConstZeroCostE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
@@ -202,29 +209,72 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		}
 	})
 
-	// Speed: baseline median / current median stays at or above the low edge
-	// of the baseline's own A/A band (1.00x within noise).
+	// Speed, paired in one session (Andrew, 2026-12-08): a single run against
+	// the recorded 20-run medians swung several percent with no code change,
+	// so the pre-conversion tree is benched beside the current one. Rounds
+	// alternate old,new then new,old so drift lands on both sides equally.
+	// Pass (the CP 5.10 noise-aware rule): old/new median ratio >= 1.00x, or
+	// below 1.00x by no more than the larger A/A spread of the two sides.
+	// Both sides use the image runtime, so this times the cores' own sources;
+	// TestSiteAssertGate times the runtime. The recorded baseline still serves
+	// L4-size and L4-asm-check above.
 	t.Run("bench", func(t *testing.T) {
-		for _, n := range names {
-			c := base.Cores[n]
-			if c.Bench == nil || c.AABand == nil {
-				continue
-			}
+		old := t.TempDir()
+		archive := exec.Command("git", "-C", root, "archive", objConstPreConversion)
+		untar := exec.Command("tar", "-x", "-C", old)
+		pipe, err := archive.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		untar.Stdin = pipe
+		if err := untar.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := archive.Run(); err != nil {
+			t.Fatalf("git archive %s: %v", objConstPreConversion, err)
+		}
+		if err := untar.Wait(); err != nil {
+			t.Fatalf("untar %s: %v", objConstPreConversion, err)
+		}
+		median := func(dir string) float64 {
 			var rep struct {
 				Benches []struct {
 					Median float64 `json:"median"`
 				} `json:"benches"`
 			}
-			runObjConstJSON(t, bin, image, &rep, "bench", filepath.Join(root, c.Dir), "--json", "--image", image)
+			runObjConstJSON(t, bin, image, &rep, "bench", dir, "--json", "--image", image)
 			if len(rep.Benches) == 0 || rep.Benches[0].Median <= 0 {
-				t.Errorf("%s: no bench median", n)
+				t.Fatalf("%s: no bench median", dir)
+			}
+			return rep.Benches[0].Median
+		}
+		for _, n := range names {
+			c := base.Cores[n]
+			if c.Bench == nil {
 				continue
 			}
-			ratio := c.Bench.Median / rep.Benches[0].Median
-			t.Logf("%s: %.0f -> %.0f cycles, %.3fx (A/A band %.3f..%.3f)", n, c.Bench.Median,
-				rep.Benches[0].Median, ratio, c.AABand.RatioMin, c.AABand.RatioMax)
-			if ratio < c.AABand.RatioMin {
-				t.Errorf("%s: %.3fx is below the A/A band floor %.3f", n, ratio, c.AABand.RatioMin)
+			dirs := [2]string{filepath.Join(old, c.Dir), filepath.Join(root, c.Dir)}
+			var samples [2][]float64
+			for round := 0; round < objConstRounds; round++ {
+				for offset := 0; offset < 2; offset++ {
+					side := (round + offset) % 2
+					samples[side] = append(samples[side], median(dirs[side]))
+				}
+			}
+			mid := func(s []float64) float64 {
+				s = slices.Clone(s)
+				slices.Sort(s)
+				return s[len(s)/2]
+			}
+			spread := func(s []float64) float64 {
+				return (slices.Max(s) - slices.Min(s)) / slices.Min(s)
+			}
+			ratio := mid(samples[0]) / mid(samples[1])
+			noise := max(spread(samples[0]), spread(samples[1]))
+			t.Logf("%s: old %.0f, new %.0f cycles (medians of %d paired rounds), %.4fx, A/A spread %.2f%%",
+				n, mid(samples[0]), mid(samples[1]), objConstRounds, ratio, 100*noise)
+			if ratio < 1.0-noise {
+				t.Errorf("%s: %.4fx is below 1.00x by more than the A/A spread %.2f%%", n, ratio, 100*noise)
 			}
 		}
 	})
