@@ -17,12 +17,16 @@ func TestNoFnMacroRoots(t *testing.T) {
 	if image == "" {
 		t.Skip("requires TARTARUS_IMAGE")
 	}
+	// A system header is outside T-L1-NO-FN-MACRO, but the #pragma that makes
+	// an owned-root header a system header is itself banned by
+	// T-L1-PP-ALLOWLIST (CP 5.12), which must then be the only lint finding.
 	for _, tc := range []struct {
 		name, headerPrefix string
 		wantMacro          bool
+		wantPragma         bool
 	}{
-		{"owned_roots_reported", "", true},
-		{"system_headers_excluded", "#pragma GCC system_header\n", false},
+		{"owned_roots_reported", "", true, false},
+		{"system_headers_excluded", "#pragma GCC system_header\n", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -50,6 +54,9 @@ func TestNoFnMacroRoots(t *testing.T) {
 			}
 			wantStatus := diag.StatusPass
 			wantCount := 0
+			if tc.wantMacro || tc.wantPragma {
+				wantStatus = diag.StatusFail
+			}
 			if tc.wantMacro {
 				wantStatus = diag.StatusFail
 				wantCount = 1
@@ -60,9 +67,17 @@ func TestNoFnMacroRoots(t *testing.T) {
 					lintStatus = gate.Status
 				}
 			}
-			count := 0
+			count, pragmas, otherLint := 0, 0, 0
 			for _, d := range report.Diagnostics {
+				if d.RuleID == "T-L1-PP-ALLOWLIST" && filepath.Base(d.File) == "generated.h" &&
+					d.Line == 1 && strings.Contains(d.Message, "#pragma") {
+					pragmas++
+					continue
+				}
 				if d.RuleID != "T-L1-NO-FN-MACRO" {
+					if d.Gate == "L1-tartarus-lint" {
+						otherLint++
+					}
 					continue
 				}
 				count++
@@ -70,6 +85,14 @@ func TestNoFnMacroRoots(t *testing.T) {
 					!strings.Contains(d.Message, "ADD_IT") {
 					t.Errorf("unexpected macro diagnostic: %+v", d)
 				}
+			}
+			wantPragmas := 0
+			if tc.wantPragma {
+				wantPragmas = 1
+			}
+			if pragmas != wantPragmas || otherLint != 0 {
+				t.Fatalf("%d #pragma findings (want %d), %d other lint findings: %+v",
+					pragmas, wantPragmas, otherLint, report.Diagnostics)
 			}
 			if lintStatus != wantStatus || count != wantCount {
 				t.Fatalf("lint status %q, %d macro diagnostics, want %q and %d: %+v",

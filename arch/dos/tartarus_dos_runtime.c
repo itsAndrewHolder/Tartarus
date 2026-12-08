@@ -8,7 +8,6 @@
 #include <stdlib.h>
 
 #include "tartarus.h"
-#include "tartarus_sync.h"
 #include "tartarus_rt_asm.h"
 
 #define COM1_DATA 0x3F8
@@ -214,38 +213,6 @@ t_u32 t_nondet_u32(void)
 t_u8 t_nondet_u8(void)
 {
     return 0U;
-}
-
-int t_mutex_init(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    m->initialized = 1;
-    m->locked = 0;
-    return 0;
-}
-
-void t_mutex_lock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 0);
-    m->locked = 1;
-}
-
-void t_mutex_unlock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 1);
-    m->locked = 0;
-}
-
-void t_mutex_destroy(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 0);
-    m->initialized = 0;
 }
 
 int main(void)

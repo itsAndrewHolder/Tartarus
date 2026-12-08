@@ -11,6 +11,6 @@
   "header": "t_size.h",
   "sources": ["t_size.c"],
   "tests": ["test_t_size.c"],
-  "size_budget": {"text": 12695, "regions": {"RAM": 16384}},
+  "size_budget": {"text": 12175, "regions": {"RAM": 16384}},
   "unverified_boundary": "none"
 }

@@ -2,7 +2,7 @@
 #ifndef TARTARUS_BENCH_H
 #define TARTARUS_BENCH_H
 
-#include "tartarus_types.h"
+#include <tartarus_types.h>
 
 /* Process n iterations of the benchmark workload using caller-owned context. */
 typedef void (*t_bench_work)(void *ctx, t_u32 n);

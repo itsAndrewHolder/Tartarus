@@ -10,7 +10,7 @@
  */
 
 #include <stddef.h>
-#include "tartarus_types.h"
+#include <tartarus_types.h>
 
 void t_assert(t_bool ok);
 void t_hot_assert(t_bool ok);
@@ -26,10 +26,10 @@ void t_emit_u32(const char *tag, t_u32 val);
 /* Emit a deterministic 32-bit signed trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_i32(const char *tag, t_i32 val);
 
-/* Return a symbolic 32-bit unsigned value under CBMC (__CPROVER__), or 0U natively. */
+/* Return a symbolic 32-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u32 t_nondet_u32(void);
 
-/* Return a symbolic 8-bit unsigned value under CBMC (__CPROVER__), or 0U natively. */
+/* Return a symbolic 8-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u8 t_nondet_u8(void);
 
 /* Return the JPL Rule 10 guarded 64-byte scratch buffer checked for canary integrity on DOS. */

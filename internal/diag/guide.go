@@ -62,6 +62,23 @@ func BuildGuide(version string) GuideDoc {
 				},
 			},
 			{
+				Title: "Why Tier 0 has no preprocessor variants",
+				Lines: []string{
+					"Tier 0 C uses only #include, one whole-file include guard per header and object-like constants (T-L1-PP-ALLOWLIST). A conditional directive makes one file mean different programs on different lanes, so each variant has a real mechanism instead:",
+					"- extern \"C\" blocks -> the export-generated <slice>.hpp.",
+					"- inline on/off switch -> tartarus export --std c89|c99.",
+					"- T_RESTRICT -> @tartarus-restrict plus the opt-in, non-Tier-0 tartarus export --std c99 --restrict (CP 6.7).",
+					"- #ifdef __CPROVER__ -> L5-cbmc injects tartarus_cprover.h and tartarus_runtime_verify.c into its private copy.",
+					"- USHRT_MAX/UINT_MAX/ULONG_MAX chain + #error -> tartarus gen lanetypes (one generated tartarus_types.h per lane; tartarus gen check --all).",
+					"- TARTARUS_SYNC_PTHREADS/_POSIX_C_SOURCE -> the lane registry's sync backend (tartarus_sync_pthreads.c or tartarus_sync_single.c).",
+					"- register-cast macros -> linker-placed extern volatile structs.",
+					"- KT_* / __OPENCL_VERSION__ -> tartarus gen kernel.",
+					"- T_STATIC_ASSERT -> manifest static_checks.",
+					"- function-like macros -> plain C89 functions and t_assert(cond) / t_hot_assert(cond).",
+					"- #pragma, _Pragma, #undef, #line, #ident, #error, #warning -> nothing: Tier 0 never needs them.",
+				},
+			},
+			{
 				Title: "3. Top 5 Layer 1 Gotchas (Zero-Retry Checklist)",
 				Lines: []string{
 					"1) variableScope: declare locals in the tightest inner { } block.",

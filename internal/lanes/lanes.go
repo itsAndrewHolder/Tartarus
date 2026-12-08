@@ -63,6 +63,16 @@ const (
 	LaneSPARCUser       = "sparc-user"
 )
 
+// Sync backends a lane may declare (CP 5.12).
+const (
+	SyncPthreads = "pthreads"
+	SyncSingle   = "single"
+)
+
+// HostLane is the lane whose generated tartarus_types.h is committed as
+// include/tartarus_types.h and that export targets by default (CP 5.12).
+const HostLane = LaneX8664GCC
+
 // ToolchainTartarus names the Tartarus binary itself as a toolchain: the
 // analysis lane's gates (contract, lock, state, no-suppress) are Go code in
 // the CLI or runner, so their version is the build version, not a probe.
@@ -86,6 +96,15 @@ type Lane struct {
 	Disassembler    string `json:"disassembler,omitempty"`
 	Emulator        string `json:"emulator,omitempty"`
 	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
+	// SyncBackend is the lane's sync adapter record (CP 5.12): "pthreads"
+	// links include/tartarus_sync_pthreads.c, "single" links
+	// include/tartarus_sync_single.c. For pthreads, MutexSize and MutexAlign
+	// are the size and alignment of the native pthread_mutex_t, measured with
+	// the lane's own compiler (TestSyncBackend/abi_and_threads re-proves them);
+	// tartarus gen lanetypes gives t_mutex_t exactly that storage.
+	SyncBackend string `json:"sync_backend"`
+	MutexSize   int    `json:"mutex_size,omitempty"`
+	MutexAlign  int    `json:"mutex_align,omitempty"`
 }
 
 // Field resolves a manifest lane predicate by its JSON record key.
@@ -111,6 +130,8 @@ func (l Lane) Field(key string) (string, bool) {
 		return l.Emulator, true
 	case "cycle_source":
 		return l.CycleSource, true
+	case "sync_backend":
+		return l.SyncBackend, true
 	case "u64_backend":
 		if l.DataModel == DataModelLP64 {
 			return "native", true
@@ -135,11 +156,13 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       ToolchainTartarus,
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
 		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
 	},
 	{
 		Name:            LaneX8664GCC,
@@ -151,6 +174,7 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "gcc",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneX8664Clang,
@@ -161,6 +185,7 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "clang-20",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneX8664Musl,
@@ -171,6 +196,7 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "musl-gcc",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -180,6 +206,7 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "x86_64-w64-mingw32-gcc",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneWinLLP64ClangCL,
@@ -189,6 +216,7 @@ var registry = []Lane{
 		ToolchainSource: SourceUserSupplied,
 		Arch:            "x86_64",
 		Toolchain:       "clang-cl-20",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneDOS16,
@@ -201,6 +229,7 @@ var registry = []Lane{
 		Arch:            "i8086",
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneDOS32,
@@ -213,6 +242,7 @@ var registry = []Lane{
 		Arch:            "i386",
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneLeon3Bare,
@@ -225,6 +255,7 @@ var registry = []Lane{
 		Arch:            "sparc-v8",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneSPARCUser,
@@ -236,6 +267,7 @@ var registry = []Lane{
 		Arch:            "sparc-v8",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
 	},
 }
 

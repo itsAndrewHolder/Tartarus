@@ -83,106 +83,6 @@ t_u32 t_cycles_hi(void);
 #endif /* TARTARUS_CYCLES_H */
 `
 
-// TartarusTypesH matches include/tartarus_types.h verbatim.
-const TartarusTypesH = `#ifndef TARTARUS_TYPES_H
-#define TARTARUS_TYPES_H
-
-/*
- * Tartarus Portable Exact-Width C89 Types
- *
- * ISO C89 lacks <stdint.h> and <stdbool.h>. This header resolves exact 8/16/32-bit
- * signed and unsigned integer types purely from <limits.h> so slices compile
- * identically across 16-bit DOS, 32-bit SPARC, 64-bit Linux LP64, and Windows LLP64.
- */
-
-#include <limits.h>
-
-/* Exact 8-bit unsigned and signed integer types. */
-typedef unsigned char t_u8;
-typedef signed char t_i8;
-
-/* Exact 16-bit unsigned and signed integer types. */
-#if defined(USHRT_MAX) && (USHRT_MAX == 0xFFFFU)
-typedef unsigned short t_u16;
-typedef signed short t_i16;
-#elif defined(UINT_MAX) && (UINT_MAX == 0xFFFFU)
-typedef unsigned int t_u16;
-typedef signed int t_i16;
-#else
-#error "No 16-bit integer type found in <limits.h>"
-#endif
-
-/* Exact 32-bit unsigned and signed integer types (int on 32/64-bit, long on 16-bit DOS). */
-#if defined(UINT_MAX) && (UINT_MAX == 0xFFFFFFFFUL)
-typedef unsigned int t_u32;
-typedef signed int t_i32;
-#elif defined(ULONG_MAX) && (ULONG_MAX == 0xFFFFFFFFUL)
-typedef unsigned long t_u32;
-typedef signed long t_i32;
-#else
-#error "No 32-bit integer type found in <limits.h>"
-#endif
-
-/* Portable C89 boolean type (use T_FALSE and T_TRUE). */
-typedef int t_bool;
-
-#define T_FALSE 0
-#define T_TRUE  1
-
-/* Compile-time width verification using pure C89 constant array bounds. */
-extern int t_sa_char_bit_8[(CHAR_BIT == 8) ? 1 : -1];
-extern int t_sa_u8_size_1[(sizeof(t_u8) == 1U) ? 1 : -1];
-extern int t_sa_i8_size_1[(sizeof(t_i8) == 1U) ? 1 : -1];
-extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
-extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
-extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
-extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];
-
-#endif /* TARTARUS_TYPES_H */
-`
-
-// TartarusTypesBody is the inner body of tartarus_types.h (guarded by TARTARUS_TYPES_H).
-const TartarusTypesBody = `/* Exact 8-bit unsigned and signed integer types. */
-typedef unsigned char t_u8;
-typedef signed char t_i8;
-
-/* Exact 16-bit unsigned and signed integer types. */
-#if defined(USHRT_MAX) && (USHRT_MAX == 0xFFFFU)
-typedef unsigned short t_u16;
-typedef signed short t_i16;
-#elif defined(UINT_MAX) && (UINT_MAX == 0xFFFFU)
-typedef unsigned int t_u16;
-typedef signed int t_i16;
-#else
-#error "No 16-bit integer type found in <limits.h>"
-#endif
-
-/* Exact 32-bit unsigned and signed integer types (int on 32/64-bit, long on 16-bit DOS). */
-#if defined(UINT_MAX) && (UINT_MAX == 0xFFFFFFFFUL)
-typedef unsigned int t_u32;
-typedef signed int t_i32;
-#elif defined(ULONG_MAX) && (ULONG_MAX == 0xFFFFFFFFUL)
-typedef unsigned long t_u32;
-typedef signed long t_i32;
-#else
-#error "No 32-bit integer type found in <limits.h>"
-#endif
-
-/* Portable C89 boolean type (use T_FALSE and T_TRUE). */
-typedef int t_bool;
-
-#define T_FALSE 0
-#define T_TRUE  1
-
-/* Compile-time width verification using pure C89 constant array bounds. */
-extern int t_sa_char_bit_8[(CHAR_BIT == 8) ? 1 : -1];
-extern int t_sa_u8_size_1[(sizeof(t_u8) == 1U) ? 1 : -1];
-extern int t_sa_i8_size_1[(sizeof(t_i8) == 1U) ? 1 : -1];
-extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
-extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
-extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
-extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];`
-
 // TartarusH matches include/tartarus.h for standalone modular exports.
 const TartarusH = `#ifndef TARTARUS_H
 #define TARTARUS_H
@@ -212,10 +112,10 @@ void t_emit_u32(const char *tag, t_u32 val);
 /* Emit a deterministic 32-bit signed trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_i32(const char *tag, t_i32 val);
 
-/* Return a symbolic 32-bit unsigned value under CBMC (__CPROVER__), or 0U natively. */
+/* Return a symbolic 32-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u32 t_nondet_u32(void);
 
-/* Return a symbolic 8-bit unsigned value under CBMC (__CPROVER__), or 0U natively. */
+/* Return a symbolic 8-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u8 t_nondet_u8(void);
 
 /* Return the JPL Rule 10 guarded 64-byte scratch buffer checked for canary integrity on DOS. */
@@ -248,27 +148,13 @@ t_u32 t_rotr_u32(t_u32 x, t_u32 n);
 const TartarusSyncH = `#ifndef TARTARUS_SYNC_H
 #define TARTARUS_SYNC_H
 
-#if defined(TARTARUS_SYNC_PTHREADS) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200112L
-#endif
+/*
+ * Tartarus mutex API. t_mutex_t comes from the lane's generated
+ * tartarus_types.h (tartarus gen lanetypes); the registry links the lane's
+ * sync backend (tartarus_sync_pthreads.c or tartarus_sync_single.c).
+ */
 
 #include "tartarus.h"
-
-#ifdef TARTARUS_SYNC_PTHREADS
-#include <pthread.h>
-#endif
-
-struct t_mutex_s {
-#ifdef TARTARUS_SYNC_PTHREADS
-    pthread_mutex_t native_mtx;
-    int initialized;
-#else
-    int initialized;
-    int locked;
-#endif
-};
-
-typedef struct t_mutex_s t_mutex_t;
 
 int t_mutex_init(t_mutex_t *m);
 void t_mutex_lock(t_mutex_t *m);
@@ -276,6 +162,107 @@ void t_mutex_unlock(t_mutex_t *m);
 void t_mutex_destroy(t_mutex_t *m);
 
 #endif /* TARTARUS_SYNC_H */
+`
+
+// TartarusSyncPthreadsC matches include/tartarus_sync_pthreads.c verbatim (CP 5.12).
+const TartarusSyncPthreadsC = `/* @tartarus-file version=0.4.0 schema=1 env=hosted mem=no_alloc */
+/*
+ * POSIX threads sync backend (CP 5.12): an OS adapter outside Tier 0 (until
+ * CP 13.20), linked on every lane whose sync_backend is "pthreads". It is the
+ * only code that views t_mutex_t storage as the native pthread_mutex_t; the
+ * lane's generated tartarus_types.h gives that storage the native size and
+ * alignment, measured with the lane's own compiler.
+ */
+#include <pthread.h>
+
+#include "tartarus_sync.h"
+
+static pthread_mutex_t *t_mutex_native(t_mutex_t *m)
+{
+    /* SAFETY: storage has the size and alignment of pthread_mutex_t on this
+     * lane (gen lanetypes, re-proved by TestSyncBackend/abi_and_threads).
+     * Neither this file nor Tier 0 reads or writes storage: only the pthread
+     * functions access it, as pthread_mutex_t, through this pointer. */
+    void *raw = m->storage;
+    return (pthread_mutex_t *)raw;
+}
+
+int t_mutex_init(t_mutex_t *m)
+{
+    int rc;
+
+    t_assert(m != NULL);
+    rc = pthread_mutex_init(t_mutex_native(m), NULL);
+    return (rc == 0) ? 0 : -1;
+}
+
+void t_mutex_lock(t_mutex_t *m)
+{
+    int rc;
+
+    t_assert(m != NULL);
+    rc = pthread_mutex_lock(t_mutex_native(m));
+    t_assert(rc == 0);
+}
+
+void t_mutex_unlock(t_mutex_t *m)
+{
+    int rc;
+
+    t_assert(m != NULL);
+    rc = pthread_mutex_unlock(t_mutex_native(m));
+    t_assert(rc == 0);
+}
+
+void t_mutex_destroy(t_mutex_t *m)
+{
+    int rc;
+
+    t_assert(m != NULL);
+    rc = pthread_mutex_destroy(t_mutex_native(m));
+    t_assert(rc == 0);
+}
+`
+
+// TartarusSyncSingleC matches include/tartarus_sync_single.c verbatim (CP 5.12).
+const TartarusSyncSingleC = `/* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
+/*
+ * Single-thread sync backend (CP 5.12): the registry links it on every lane
+ * whose sync_backend is "single". A lock is a checked flag.
+ */
+#include "tartarus_sync.h"
+
+int t_mutex_init(t_mutex_t *m)
+{
+    t_assert(m != NULL);
+    m->initialized = 1;
+    m->locked = 0;
+    return 0;
+}
+
+void t_mutex_lock(t_mutex_t *m)
+{
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
+    m->locked = 1;
+}
+
+void t_mutex_unlock(t_mutex_t *m)
+{
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 1);
+    m->locked = 0;
+}
+
+void t_mutex_destroy(t_mutex_t *m)
+{
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
+    m->initialized = 0;
+}
 `
 
 // TRtMathC matches core/t_rtmath/t_rtmath.c verbatim.
@@ -448,64 +435,5 @@ t_u8 t_nondet_u8(void)
 t_u8 *t_canary_scratch(void)
 {
     return g_linux_scratch;
-}
-`
-
-// TartarusRuntimeCSync adds mutex primitives when concurrency == "concurrent".
-const TartarusRuntimeCSync = `
-#include "tartarus_sync.h"
-
-int t_mutex_init(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-#ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_init(&m->native_mtx, NULL) != 0) {
-        m->initialized = 0;
-        return -1;
-    }
-    m->initialized = 1;
-    return 0;
-#else
-    m->initialized = 1;
-    m->locked = 0;
-    return 0;
-#endif
-}
-
-void t_mutex_lock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-#ifdef TARTARUS_SYNC_PTHREADS
-    t_assert(pthread_mutex_lock(&m->native_mtx) == 0);
-#else
-    t_assert(m->locked == 0);
-    m->locked = 1;
-#endif
-}
-
-void t_mutex_unlock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-#ifdef TARTARUS_SYNC_PTHREADS
-    t_assert(pthread_mutex_unlock(&m->native_mtx) == 0);
-#else
-    t_assert(m->locked == 1);
-    m->locked = 0;
-#endif
-}
-
-void t_mutex_destroy(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-#ifdef TARTARUS_SYNC_PTHREADS
-    t_assert(pthread_mutex_destroy(&m->native_mtx) == 0);
-    m->initialized = 0;
-#else
-    t_assert(m->locked == 0);
-    m->initialized = 0;
-#endif
 }
 `

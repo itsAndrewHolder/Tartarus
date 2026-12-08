@@ -13,6 +13,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
@@ -80,6 +81,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	stdLabel := cbmcStdLabel(stdArgs)
 	args := append(append([]string{}, stdArgs...),
 		"-D__CPROVER__",
+		"-I"+laneIncludeDir(lanes.LaneAnalysis),
 		"-I"+includeDir(),
 		"-I"+sliceDir,
 	)
@@ -98,7 +100,13 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
-	runtimeInputs := append(rtMathSourcePath(m), runtimeSourcePath())
+	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err)
+	}
+	runtimeInputs := append(rtMathSourcePath(m), verifyInputs...)
+	// CP 5.12: a concurrent slice links the analysis lane's sync backend.
+	runtimeInputs = append(runtimeInputs, syncBackendInputs(m, lanes.LaneAnalysis)...)
 	for _, input := range runtimeInputs {
 		if m.EffectiveCompliance() == contract.CompliancePortable {
 			input, err = rewriteCBMCRuntime(ctx, tmpDir, input, m)
@@ -272,7 +280,7 @@ func rewriteCBMCRuntime(ctx context.Context, tmpDir, input string, m *contract.M
 	}
 	base := filepath.Base(input)
 	rel := filepath.ToSlash(filepath.Join("include", base))
-	flags := append(cStdArgs(m), "-D__CPROVER__", "-I"+includeDir())
+	flags := append(cStdArgs(m), "-D__CPROVER__", "-I"+laneIncludeDir(lanes.LaneAnalysis), "-I"+includeDir())
 	output, found, err := opencode.FormalAssertFile(ctx, input, rel, body, flags, m.SiteSalts)
 	if err != nil || len(found) == 0 {
 		return input, err
@@ -547,4 +555,88 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 		return r, setupFail("goto-instrument", r)
 	}
 	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(checks, gbHavoc)...), nil
+}
+
+// cbmcVerifyHooks are the runtime hooks whose CBMC bodies live in
+// include/tartarus_runtime_verify.c (CP 5.12).
+var cbmcVerifyHooks = []string{"t_assert_fail", "t_emit_u32", "t_emit_i32", "t_nondet_u32", "t_nondet_u8"}
+
+// cbmcRuntimeInputs stages L5's private runtime copy (CP 5.12):
+// tartarus_runtime.c without the native bodies of cbmcVerifyHooks, and
+// tartarus_runtime_verify.c with tartarus_cprover.h injected as its first
+// line. The injection lives only in this staged copy, never in the committed
+// file, so Tier 0 source never sees either. (CBMC 6.6 lists --include but
+// parses its operand as an input file, so the header is injected in the copy.)
+func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
+	body, err := os.ReadFile(runtimeSourcePath())
+	if err != nil {
+		return nil, err
+	}
+	stripped, err := stripCFunctionDefs(body, cbmcVerifyHooks)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", runtimeSourcePath(), err)
+	}
+	verify, err := os.ReadFile(filepath.Join(includeDir(), "tartarus_runtime_verify.c"))
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(tmpDir, "cbmc-runtime")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	staged := filepath.Join(dir, filepath.Base(runtimeSourcePath()))
+	if err := os.WriteFile(staged, stripped, 0o600); err != nil {
+		return nil, err
+	}
+	stagedVerify := filepath.Join(dir, "tartarus_runtime_verify.c")
+	injected := "#include \"" + filepath.ToSlash(filepath.Join(includeDir(), "tartarus_cprover.h")) + "\"\n" + string(verify)
+	if err := os.WriteFile(stagedVerify, []byte(injected), 0o600); err != nil {
+		return nil, err
+	}
+	return []string{staged, stagedVerify}, nil
+}
+
+// stripCFunctionDefs removes each named function definition from src. A
+// definition starts at a column-0 line naming the function before its
+// parameter list, followed by a column-0 "{" line, and ends at the next
+// column-0 "}" line; every name must be found exactly once.
+func stripCFunctionDefs(src []byte, names []string) ([]byte, error) {
+	lines := strings.SplitAfter(string(src), "\n")
+	drop := make([]bool, len(lines))
+	for _, name := range names {
+		found := 0
+		for i, line := range lines {
+			if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '/' || line[0] == '#' ||
+				strings.Contains(line, ";") || !strings.Contains(line, " "+name+"(") && !strings.Contains(line, "*"+name+"(") {
+				continue
+			}
+			if i+1 >= len(lines) || strings.TrimRight(lines[i+1], "\r\n") != "{" {
+				return nil, fmt.Errorf("%s at line %d is not a one-line signature followed by a column-0 \"{\"", name, i+1)
+			}
+			end := -1
+			for j := i + 1; j < len(lines); j++ {
+				if strings.TrimRight(lines[j], "\r\n") == "}" {
+					end = j
+					break
+				}
+			}
+			if end < 0 {
+				return nil, fmt.Errorf("definition of %s has no closing brace", name)
+			}
+			for k := i; k <= end; k++ {
+				drop[k] = true
+			}
+			found++
+		}
+		if found != 1 {
+			return nil, fmt.Errorf("expected one definition of %s, found %d", name, found)
+		}
+	}
+	var out strings.Builder
+	for i, line := range lines {
+		if !drop[i] {
+			out.WriteString(line)
+		}
+	}
+	return []byte(out.String()), nil
 }

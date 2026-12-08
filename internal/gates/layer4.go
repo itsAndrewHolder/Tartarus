@@ -59,6 +59,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	cInputs = append(cInputs, depSourcePaths(m)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 
 	profiles := layer4ProfilesFor(m)
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
@@ -100,9 +101,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			"-O1", "-g", "-fno-omit-frame-pointer",
 			"-fsanitize=thread",
 		)
-		if m.Env == "freestanding" {
-			tsanArgs = append(tsanArgs, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
-		}
+		tsanArgs = append(tsanArgs, "-pthread")
 		profiles = append(profiles, buildProfile{
 			Gate:        "L4-tsan",
 			Compiler:    driverForCompliance("clang", m.EffectiveCompliance()),
@@ -143,6 +142,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		probeInputs = append(probeInputs, depSourcePaths(m)...)
 		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
 		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 		go func() {
 			defer wg.Done()
 			outputs[len(profiles)+2] = runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
@@ -431,7 +431,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		mgwArgs := append(cStdArgs(m),
 			"-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-			"-I"+includeDir(), "-I"+sliceDir,
+			"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 		)
 		mgwArgs = append(mgwArgs, depIncs...)
 		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
@@ -477,6 +477,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				"-D_CRT_SECURE_NO_WARNINGS",
 			}, clangClStdArgs(m)...)
 			clArgs = append(clArgs,
+				"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
 				"/I"+includeDir(),
 				"/I"+sliceDir,
 			)
@@ -523,7 +524,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			clMsvcArgs = append(clMsvcArgs,
 				"-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I"+includeDir(), "-I"+sliceDir,
+				"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 			)
 			clMsvcArgs = append(clMsvcArgs, depIncs...)
 			clMsvcArgs = append(clMsvcArgs,
@@ -587,10 +588,11 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	}
 	defer os.RemoveAll(tmpDir)
 
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneX8664GCC)
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
 	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+	extraC89 = append(extraC89, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 	dialect := m.EffectiveForeignDialect()
 
 	type qProfile struct {

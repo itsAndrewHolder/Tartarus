@@ -763,6 +763,7 @@ func compileDOSTarget(
 
 	incFlags := []string{
 		"-i=/opt/watcom/h",
+		"-i=" + laneIncludeDir(ln.Name),
 		"-i=" + includeDir(),
 		"-i=" + sliceDir,
 	}
@@ -864,7 +865,7 @@ func buildSPARCTarget(
 		flags = append(flags, "-ffreestanding")
 	}
 	flags = append(flags, reproFlags...)
-	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m)...)
+	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m, ln.Name)...)
 
 	units := collectBuildUnits(sliceDir, m, "sparc")
 	if len(units) == 0 {

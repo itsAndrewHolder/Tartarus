@@ -13,17 +13,32 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
 func TestExportRuntimeAssetsParity(t *testing.T) {
+	for name, want := range map[string]string{
+		"tartarus_sync.h":          TartarusSyncH,
+		"tartarus_sync_pthreads.c": TartarusSyncPthreadsC,
+		"tartarus_sync_single.c":   TartarusSyncSingleC,
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "include", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != want {
+			t.Fatalf("the %s asset in runtime_assets.go drifted from include/%s", name, name)
+		}
+	}
+	// The host export ships the generated host-lane types header (CP 5.12).
 	typesRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_types.h"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(typesRaw) != TartarusTypesH {
-		t.Fatalf("TartarusTypesH in runtime_assets.go drifted from include/tartarus_types.h")
+	if typesH, err := laneTypesHeader(lanes.HostLane); err != nil || string(typesRaw) != typesH {
+		t.Fatalf("include/tartarus_types.h is not the host lane's generated header (%v)", err)
 	}
 
 	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))

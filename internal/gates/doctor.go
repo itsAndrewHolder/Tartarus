@@ -275,23 +275,23 @@ int main(void) {
 
 	r1 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
 		"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-dmain=t_dos_user_main",
-		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objUser, probeC)
+		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objUser, probeC)
 	r2 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
 		"-ml", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objRT,
+		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objRT,
 		filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
 	// CP 2.4: the runtime installs a divide-fault handler from its own file.
 	objFault := filepath.Join(dosDir, "flt.obj")
 	r2f := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
 		"-ml", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objFault,
+		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objFault,
 		filepath.Join(archDir(), "dos", "t_dos_fault16.c"))
 	// CP 3.5: the runtime asserts through the shared printer and the
 	// isolated t_rt_write/t_rt_trap assembly, as the L2-dos lane links them.
 	objAssert := filepath.Join(dosDir, "rtassert.obj")
 	r2a := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
 		"-ml", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+includeDir(), "-fo="+objAssert, runtimeAssertSourcePath())
+		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objAssert, runtimeAssertSourcePath())
 	objAsm := filepath.Join(dosDir, "rtasm.obj")
 	r2s := runCmd(ctx, CompileTimeout, nil, dosDir, "wasm",
 		"-ml", "-zq", "-we", "-bt=dos", "-fo="+objAsm, runtimeAsmPath("dos", ""))
@@ -399,7 +399,7 @@ int main(void) {
 	elfPath := filepath.Join(ldir, "trap_probe.elf")
 	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
 		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
-		"-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
+		"-I"+laneIncludeDir(lanes.LaneLeon3Bare), "-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
 		crt0Obj, rtAsmObj, cycleSourcePath(lanes.LaneLeon3Bare), filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
@@ -442,7 +442,7 @@ int main(void) {
 `), 0644)
 
 	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-I"+includeDir(),
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
 		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
@@ -477,8 +477,13 @@ int main(void) {
     return 0;
 }
 `), 0644)
-	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc",
-		cbmcStdArgs(nil)[0], "-D__CPROVER__", "-I"+includeDir(), cPath, runtimeSourcePath())
+	// CP 5.12: the probe sees the same private runtime copy as L5-cbmc.
+	rtInputs, rtErr := cbmcRuntimeInputs(tmpDir)
+	if rtErr != nil {
+		rtInputs = []string{runtimeSourcePath()}
+	}
+	cbmcArgs := append([]string{}, cbmcStdArgs(nil)[0], "-I"+laneIncludeDir(lanes.LaneAnalysis), "-I"+includeDir(), cPath)
+	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(cbmcArgs, rtInputs...)...)
 	combined := res.Stdout + "\n" + res.Stderr
 	if res.ExitCode != 0 && strings.Contains(combined, "VERIFICATION FAILED") {
 		return diag.GateResult{
@@ -535,6 +540,7 @@ int msvc_probe(t_u32 x) { return x > 0U ? 1 : 0; }
 	res := runCmd(ctx, CompileTimeout, nil, tmpDir, "clang-cl-20",
 		"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 		"-D_CRT_SECURE_NO_WARNINGS",
+		"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
 		"/I"+includeDir(),
 		"/imsvc", crtInc,
 		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "ucrt"),

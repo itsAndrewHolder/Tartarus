@@ -4,7 +4,6 @@
  */
 #include <stddef.h>
 #include "tartarus.h"
-#include "tartarus_sync.h"
 #include "tartarus_rt_asm.h"
 
 #define APBUART0_BASE   0x80000100UL
@@ -202,38 +201,6 @@ t_u8 t_nondet_u8(void)
 t_u8 *t_canary_scratch(void)
 {
     return g_leon3_scratch;
-}
-
-int t_mutex_init(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    m->initialized = 1;
-    m->locked = 0;
-    return 0;
-}
-
-void t_mutex_lock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 0);
-    m->locked = 1;
-}
-
-void t_mutex_unlock(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 1);
-    m->locked = 0;
-}
-
-void t_mutex_destroy(t_mutex_t *m)
-{
-    t_assert(m != NULL);
-    t_assert(m->initialized == 1);
-    t_assert(m->locked == 0);
-    m->initialized = 0;
 }
 
 void *memcpy(void *dst, const void *src, size_t n)

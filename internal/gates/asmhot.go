@@ -271,7 +271,7 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 		if lane.Name == lanes.LaneDOS16 {
 			args = append(args, "-ml")
 		}
-		args = append(args, "-i="+includeDir(), "-i="+sliceDir)
+		args = append(args, "-i="+laneIncludeDir(lane.Name), "-i="+includeDir(), "-i="+sliceDir)
 		for _, dep := range m.ResolvedDeps {
 			args = append(args, "-i="+dep.Dir)
 		}

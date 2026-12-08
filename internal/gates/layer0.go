@@ -160,6 +160,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	var compRes cmdResult
 	compTool := "gcc"
 	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+	extraC89 = append(extraC89, syncBackendInputs(m, "x86_64-gcc")...)
 	if m.Triage == "foreign_quarantine" {
 		objDir := filepath.Join(tmpDir, "q_objs")
 		compRes, compTool = compileAndLinkDialect(
@@ -191,7 +192,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		compArgs = append(compArgs, extraC89...)
 		// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
 		compArgs = append(compArgs, sliceAsmPaths(sliceDir, m, "x86_64")...)
-		compArgs = append(compArgs, hostedRuntimeInputs("x86_64")...)
+		compArgs = append(compArgs, hostedRuntimeInputs(nil, "x86_64")...)
 		compArgs = append(compArgs, "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", compArgs...)
 	}
@@ -228,6 +229,7 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		oracleObjDir := filepath.Join(tmpDir, "oracle_objs")
 		oracleIncArgs := append(append([]string{}, incArgs...), sliceOracleIncludeArgs(sliceDir, m)...)
 		extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+		extraC89 = append(extraC89, syncBackendInputs(m, "x86_64-gcc")...)
 		oComp, oTool := compileAndLinkDialect(
 			ctx, sliceDir, oracleObjDir, oracleBin,
 			"gcc", m.EffectiveOracleDialect(), "c89",

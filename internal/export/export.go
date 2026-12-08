@@ -14,6 +14,8 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
@@ -28,7 +30,11 @@ type Options struct {
 	// <slice>.h and definitions in <slice>.c; "c99" emits @tartarus-inline
 	// functions as static inline definitions in <slice>.h instead (CP 5.11).
 	// Every C export also writes <slice>.hpp, the C++ consumer header.
-	Std           string
+	Std string
+	// Lane is the registry lane the export targets (CP 5.12): it picks the
+	// generated tartarus_types.h and the sync backend. Empty means the host
+	// lane.
+	Lane          string
 	OpenCode      func() (opencode.Overlay, error)
 	InlineScan    func() ([]InlineFunc, error)
 	assertOverlay opencode.Overlay
@@ -39,6 +45,7 @@ type Result struct {
 	Slice      string   `json:"slice"`
 	Mode       string   `json:"mode"`
 	Std        string   `json:"std"`
+	Lane       string   `json:"lane"`
 	OutDir     string   `json:"out_dir"`
 	LockDigest string   `json:"lock_digest"`
 	Deps       []string `json:"deps,omitempty"`
@@ -439,6 +446,12 @@ func Export(opts Options) (Result, error) {
 	if opts.Std != "c89" && opts.Std != "c99" {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: fmt.Errorf("--std must be c89 or c99, got %q", opts.Std)}
 	}
+	if opts.Lane == "" {
+		opts.Lane = lanes.HostLane
+	}
+	if _, ok := lanes.Get(opts.Lane); !ok {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-LANE", Err: fmt.Errorf("--lane %q is not a registry lane (valid lanes: %s)", opts.Lane, strings.Join(lanes.Names(), ", "))}
+	}
 	if opts.Std == "c99" && opts.Modular {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std c99 applies to the amalgamated export; drop --modular")}
 	}
@@ -539,6 +552,7 @@ func Export(opts Options) (Result, error) {
 		Slice:      m.Name,
 		Mode:       map[bool]string{true: "modular", false: "amalgamated"}[opts.Modular],
 		Std:        opts.Std,
+		Lane:       opts.Lane,
 		OutDir:     opts.OutDir,
 		LockDigest: lf.LockDigest,
 		Deps:       depNames,
@@ -546,7 +560,11 @@ func Export(opts Options) (Result, error) {
 		Evidence:   []string{tableFile},
 	}
 
-	if opts.Verify {
+	if opts.Verify && !laneBuildsOnHost(opts.Lane) {
+		// The standalone check compiles with the host's compiler, which cannot
+		// build another data model's types or sync backend.
+		res.VerifyLog = "skipped: lane " + opts.Lane + " is not built by the host compiler"
+	} else if opts.Verify {
 		cxxStd := ""
 		if cxx {
 			cxxStd, _ = contract.StdFlag(m)
@@ -555,7 +573,8 @@ func Export(opts Options) (Result, error) {
 		if !cxx {
 			hppFile = m.Name + ".hpp"
 		}
-		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile, m.Concurrency == "concurrent", opts.Std, cxxStd)
+		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile,
+			m.Concurrency == "concurrent" && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
 		res.VerifyLog = logOut
 		if verr != nil {
 			return res, verr
@@ -643,8 +662,12 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	}
 
 	var tb strings.Builder
+	typesBody, err := laneTypesBody(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
 	tb.WriteString("#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n")
-	tb.WriteString(TartarusTypesBody)
+	tb.WriteString(typesBody)
 	tb.WriteString("\n#endif /* TARTARUS_TYPES_H */\n\n")
 	for _, d := range deps {
 		if !embeddedDepInHeader[d.Name] {
@@ -901,7 +924,11 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		return nil
 	}
 
-	if err := writeFile("tartarus_types.h", TartarusTypesH); err != nil {
+	typesH, err := laneTypesHeader(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := writeFile("tartarus_types.h", typesH); err != nil {
 		return nil, nil, err
 	}
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
@@ -923,7 +950,12 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		if err := writeFile("tartarus_sync.h", TartarusSyncH); err != nil {
 			return nil, nil, err
 		}
-		rtSrc += TartarusRuntimeCSync
+		// CP 5.12: the export ships the sync backend its lane selects.
+		name, body := syncBackendAsset(opts.Lane)
+		if err := writeFile(name, body); err != nil {
+			return nil, nil, err
+		}
+		cFiles = append(cFiles, name)
 	}
 	if err := writeFile("tartarus_rt.c", rtSrc); err != nil {
 		return nil, nil, err
@@ -1021,7 +1053,7 @@ func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, co
 			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
 		}
 		if concurrent {
-			args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-pthread")
+			args = append(args, "-pthread")
 		}
 		args = append(args, "-c", filepath.Join(outDir, cf), "-o", obj)
 		cmd := exec.Command(compiler, args...)
@@ -1058,4 +1090,48 @@ func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, co
 		fmt.Fprintf(&logBuf, "C++17 OK: %s\n", headerFile)
 	}
 	return strings.TrimSpace(logBuf.String()), nil
+}
+
+// laneTypesHeader is the generated tartarus_types.h of the export's lane.
+func laneTypesHeader(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneTypesHeader(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+// laneTypesBody is the guarded body of the lane's tartarus_types.h, for the
+// amalgamated header.
+func laneTypesBody(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneTypesBody(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+func laneSync(lane string) string {
+	l, _ := lanes.Get(lane)
+	return l.SyncBackend
+}
+
+// syncBackendAsset names and returns the sync backend source the lane selects.
+func syncBackendAsset(lane string) (string, string) {
+	if laneSync(lane) == lanes.SyncPthreads {
+		return "tartarus_sync_pthreads.c", TartarusSyncPthreadsC
+	}
+	return "tartarus_sync_single.c", TartarusSyncSingleC
+}
+
+// laneBuildsOnHost reports whether the host compiler builds the lane's
+// types exactly: its generated header is the host lane's.
+func laneBuildsOnHost(lane string) bool {
+	host, _ := lanes.Get(lanes.HostLane)
+	l, _ := lanes.Get(lane)
+	a, errA := gen.LaneTypesBody(host)
+	b, errB := gen.LaneTypesBody(l)
+	return errA == nil && errB == nil && strings.ReplaceAll(a, "lane "+host.Name, "") == strings.ReplaceAll(b, "lane "+l.Name, "")
 }

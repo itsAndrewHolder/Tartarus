@@ -15,5 +15,17 @@
   "cbmc_unwind": 8,
   "unverified_boundary": "Caller initializes counter_init before spawning worker threads and destroys after join",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 3,
+  "static_checks": [
+    {
+      "expr": "sizeof(t_mutex_t) == 40U",
+      "why": "on an LP64 pthreads lane t_mutex_t stores exactly the native pthread_mutex_t (40 bytes; CP 5.12 sync adapter record)",
+      "when": {"sync_backend": "pthreads", "data_model": "LP64"}
+    },
+    {
+      "expr": "sizeof(t_mutex_t) == 24U",
+      "why": "on an ILP32 pthreads lane t_mutex_t stores exactly the native pthread_mutex_t (24 bytes; CP 5.12 sync adapter record)",
+      "when": {"sync_backend": "pthreads", "data_model": "ILP32"}
+    }
+  ]
 }

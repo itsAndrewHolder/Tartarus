@@ -1,7 +1,7 @@
 #ifndef TARTARUS_CYCLES_H
 #define TARTARUS_CYCLES_H
 
-#include "tartarus_types.h"
+#include <tartarus_types.h>
 
 /*
  * Lane-local timing on native Linux x86, bare-metal LEON3, and DOS.

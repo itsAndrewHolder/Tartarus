@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +22,11 @@ func TestCycleSourcesInAttestationList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(header) != TartarusCyclesH {
+	// The export ships one lane's tartarus_types.h beside it, so the exported
+	// copy includes it by quotes; the repo copy uses <> so the lane include
+	// directory selects it (CP 5.12).
+	exported := strings.Replace(string(header), "#include <tartarus_types.h>", "#include \"tartarus_types.h\"", 1)
+	if exported != TartarusCyclesH {
 		t.Fatal("export asset drifted from include/tartarus_cycles.h")
 	}
 	table, err := misra.Load()

@@ -7,7 +7,7 @@
 #ifndef TARTARUS_RT_ASM_H
 #define TARTARUS_RT_ASM_H
 
-#include "tartarus_types.h"
+#include <tartarus_types.h>
 
 /* Writes up to n bytes of buf to the lane's console (Linux: file descriptor
  * fd; DOS COM1 and the LEON3 APBUART ignore fd and send '\n' as "\r\n").

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "rulebook_rev": 3,
+  "slice": "ppcond",
+  "locked_at": "2026-12-08T18:51:08Z",
+  "manifest_hash": "cc2f195664866f16acd7c153e63958a0b4141837b89d965c95655c89bfbd94f1",
+  "header_file": "ppcond.h",
+  "header_hash": "0a8d501cd9109b0efebe9b981c19120dc78026c47a5fbe505d432ee254da61b2",
+  "test_hashes": {
+    "test_ppcond.c": "6efa958c0abb76b9f2bf9e1c436624c0e7e0b4cf062cebabbb61f5d85c2c8bc3"
+  },
+  "lock_digest": "b40f0c8d8000881ad8e1f325339849cfaa2dabdd88c8bfa8bc6ec199a2ab87a7"
+}

@@ -24,7 +24,7 @@
    "line": 28,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
-   "note": "g_canary_arena guard words; linker-placed state (13.20)"
+   "note": "g_com_ready COM1 init flag; linker-placed state (13.20)"
   },
   {
    "guideline": "T-L1-PURE-GLOBALS",
@@ -32,7 +32,7 @@
    "line": 29,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
-   "note": "g_com_ready COM1 init flag; linker-placed state (13.20)"
+   "note": "g_canary_arena guard words; linker-placed state (13.20)"
   },
   {
    "guideline": "Rule 20.1",
@@ -157,7 +157,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 169,
+   "line": 184,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -165,7 +165,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 178,
+   "line": 193,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -173,39 +173,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 187,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 203,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 211,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 219,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 227,
+   "line": 202,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -213,7 +181,7 @@
   {
    "guideline": "T-L1-ASSERT-DENSITY",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 235,
+   "line": 218,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "DOS runtime main wraps t_dos_user_main; no honest invariant"
@@ -221,7 +189,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 258,
+   "line": 241,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -229,7 +197,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 272,
+   "line": 255,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -325,7 +293,7 @@
   {
    "guideline": "Rule 10.8",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 73,
+   "line": 69,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -333,7 +301,7 @@
   {
    "guideline": "Rule 17.8",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 74,
+   "line": 70,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -341,7 +309,7 @@
   {
    "guideline": "Rule 10.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 104,
+   "line": 100,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -349,7 +317,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 108,
+   "line": 104,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -357,7 +325,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 156,
+   "line": 167,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -365,7 +333,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 165,
+   "line": 176,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -373,7 +341,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 174,
+   "line": 185,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -381,21 +349,21 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 195,
+   "line": 206,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 8.7",
+   "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 203,
+   "line": 209,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 8.7",
+   "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 211,
    "tool_or_manual": "cppcheck",
@@ -411,15 +379,15 @@
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 8.7",
+   "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 227,
+   "line": 222,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 11.5",
+   "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 230,
    "tool_or_manual": "cppcheck",
@@ -429,7 +397,15 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 232,
+   "line": 233,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 11.5",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 235,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -437,55 +413,15 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 240,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 243,
+   "line": 247,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 251,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 254,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 256,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 268,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 277,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -523,20 +459,20 @@
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
-   "guideline": "Rule 17.7",
-   "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 112,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.16",
-   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
-  },
-  {
    "guideline": "Dir 4.12",
    "file": "core/t_cscan/cli/cscan_main.c",
    "line": 107,
    "tool_or_manual": "manual",
    "owner_checkpoint": "13.16",
    "note": "malloc of the input buffer (dynamic memory)"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "core/t_cscan/cli/cscan_main.c",
+   "line": 112,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.16",
+   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
    "guideline": "Rule 21.3",
@@ -573,7 +509,7 @@
   {
    "guideline": "Rule 17.7",
    "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 139,
+   "line": 134,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -582,6 +518,14 @@
    "guideline": "Rule 21.3",
    "file": "core/t_cscan/cli/cscan_main.c",
    "line": 137,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.16",
+   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
+  },
+  {
+   "guideline": "Rule 17.7",
+   "file": "core/t_cscan/cli/cscan_main.c",
+   "line": 139,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.16",
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
@@ -603,25 +547,33 @@
    "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
   },
   {
-   "guideline": "Rule 17.7",
-   "file": "core/t_cscan/cli/cscan_main.c",
-   "line": 134,
+   "guideline": "Rule 8.7",
+   "file": "include/tartarus_rt_assert.c",
+   "line": 75,
    "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.16",
-   "note": "t_cscan CLI wrapper; 13.16 brings it to Tier 0"
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 2.5",
-   "file": "include/tartarus.h",
-   "line": 52,
+   "guideline": "T-L1-ASSERT-DENSITY",
+   "file": "include/tartarus_rt_assert.c",
+   "line": 75,
+   "tool_or_manual": "tartarus-lint",
+   "owner_checkpoint": "13.20",
+   "note": "t_rt_report_site ends on t_rt_trap after a failed site assert; no honest invariant (13.20)"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "include/tartarus_rt_assert.c",
+   "line": 90,
    "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.22",
-   "note": "shared header; owner unclear, final self-audit (13.22)"
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.9",
    "file": "include/tartarus_runtime.c",
-   "line": 6,
+   "line": 5,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -629,7 +581,7 @@
   {
    "guideline": "T-L1-PURE-GLOBALS",
    "file": "include/tartarus_runtime.c",
-   "line": 6,
+   "line": 5,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "g_linux_scratch canary scratch buffer; linker-placed state (13.20)"
@@ -637,47 +589,55 @@
   {
    "guideline": "Rule 11.5",
    "file": "include/tartarus_runtime.c",
-   "line": 34,
+   "line": 37,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "include/tartarus_runtime.c",
-   "line": 99,
+   "file": "include/tartarus_sync_single.c",
+   "line": 8,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "include/tartarus_runtime.c",
-   "line": 116,
+   "file": "include/tartarus_sync_single.c",
+   "line": 16,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "include/tartarus_runtime.c",
-   "line": 131,
+   "file": "include/tartarus_sync_single.c",
+   "line": 24,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "include/tartarus_runtime.c",
-   "line": 146,
+   "file": "include/tartarus_sync_single.c",
+   "line": 32,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 20.15",
-   "file": "include/tartarus_sync.h",
-   "line": 5,
+   "guideline": "Rule 2.5",
+   "file": "include/tartarus_types.h",
+   "line": 28,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.22",
+   "note": "shared header; owner unclear, final self-audit (13.22)"
+  },
+  {
+   "guideline": "Rule 2.5",
+   "file": "include/tartarus_types.h",
+   "line": 29,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.22",
    "note": "shared header; owner unclear, final self-audit (13.22)"
@@ -685,23 +645,7 @@
   {
    "guideline": "Rule 2.3",
    "file": "include/tartarus_types.h",
-   "line": 45,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.22",
-   "note": "shared header; owner unclear, final self-audit (13.22)"
-  },
-  {
-   "guideline": "Rule 2.5",
-   "file": "include/tartarus_types.h",
-   "line": 47,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.22",
-   "note": "shared header; owner unclear, final self-audit (13.22)"
-  },
-  {
-   "guideline": "Rule 2.5",
-   "file": "include/tartarus_types.h",
-   "line": 48,
+   "line": 44,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.22",
    "note": "shared header; owner unclear, final self-audit (13.22)"
@@ -963,6 +907,14 @@
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
   },
   {
+   "guideline": "Dir 4.12",
+   "file": "tools/tartarus-core/main.c",
+   "line": 356,
+   "tool_or_manual": "manual",
+   "owner_checkpoint": "13.21",
+   "note": "malloc of the JSON token array (dynamic memory)"
+  },
+  {
    "guideline": "Rule 17.7",
    "file": "tools/tartarus-core/main.c",
    "line": 357,
@@ -977,14 +929,6 @@
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.21",
    "note": "tartarus-core CLI; 13.21 brings it to Tier 0"
-  },
-  {
-   "guideline": "Dir 4.12",
-   "file": "tools/tartarus-core/main.c",
-   "line": 356,
-   "tool_or_manual": "manual",
-   "owner_checkpoint": "13.21",
-   "note": "malloc of the JSON token array (dynamic memory)"
   },
   {
    "guideline": "Rule 21.3",

@@ -187,14 +187,45 @@ func rtMathSourcePath(m *contract.Manifest) []string {
 	return nil
 }
 
-func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
+// laneIncludeDir is the lane's generated include directory (CP 5.12): its
+// tartarus_types.h comes from tartarus gen lanetypes. It precedes the shared
+// include directory so <tartarus_types.h> resolves to the lane's copy.
+func laneIncludeDir(lane string) string {
+	return filepath.Join(includeDir(), "lanes", lane)
+}
+
+// laneSyncBackend is the lane's registry sync backend (single when the lane
+// is unknown).
+func laneSyncBackend(lane string) string {
+	if l, ok := lanes.Get(lane); ok && l.SyncBackend != "" {
+		return l.SyncBackend
+	}
+	return lanes.SyncSingle
+}
+
+// syncBackendSourcePath is the backend source the registry selects for lane.
+func syncBackendSourcePath(lane string) string {
+	return filepath.Join(includeDir(), "tartarus_sync_"+laneSyncBackend(lane)+".c")
+}
+
+// syncBackendInputs links the lane's sync backend into a concurrent slice's
+// build; other slices never call t_mutex_* and link no backend.
+func syncBackendInputs(m *contract.Manifest, lane string) []string {
+	if m == nil || m.Concurrency != "concurrent" {
+		return nil
+	}
+	return []string{syncBackendSourcePath(lane)}
+}
+
+func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest, lane string) []string {
 	args := []string{
+		"-I" + laneIncludeDir(lane),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
-	if m.Concurrency == "concurrent" && m.Env == "hosted" {
-		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
+	if m.Concurrency == "concurrent" && laneSyncBackend(lane) == lanes.SyncPthreads {
+		args = append(args, "-pthread")
 	}
 	return args
 }
@@ -202,7 +233,7 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 // cIncludeRuntimeArgsForLane returns cIncludeRuntimeArgs plus the LP64-only
 // tartarus_u64opt.h include directory when both the lane and slice tier permit it.
 func cIncludeRuntimeArgsForLane(sliceDir string, m *contract.Manifest, lane string) []string {
-	args := cIncludeRuntimeArgs(sliceDir, m)
+	args := cIncludeRuntimeArgs(sliceDir, m, lane)
 	args = append(args, u64OptIncludeArgs(lane, m.EffectiveCompliance())...)
 	return args
 }
@@ -377,12 +408,14 @@ func runtimeAsmPath(lane, arch string) string {
 // hostedRuntimeInputs are the hosted runtime's sources for one Linux arch:
 // they replace runtimeSourcePath() in every build that links and runs a
 // binary (CP 3.5). CBMC keeps runtimeSourcePath() alone.
-func hostedRuntimeInputs(arch string) []string {
+func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+	lane := lanes.LaneSPARCUser
 	if arch == "x86_64" {
+		lane = lanes.LaneX8664GCC
 		inputs = append(inputs, cycleSourcePath(lanes.LaneX8664GCC))
 	}
-	return inputs
+	return append(inputs, syncBackendInputs(m, lane)...)
 }
 
 func cycleSourcePath(lane string) string {
@@ -489,7 +522,7 @@ func compileAndLinkDialect(
 		args = append(args, cSources...)
 		args = append(args, cTests...)
 		args = append(args, extraC89...)
-		args = append(args, hostedRuntimeInputs("x86_64")...)
+		args = append(args, hostedRuntimeInputs(nil, "x86_64")...)
 		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
@@ -502,7 +535,7 @@ func compileAndLinkDialect(
 
 	cRuntime := make([]string, 0, len(extraC89)+3)
 	cRuntime = append(cRuntime, extraC89...)
-	cRuntime = append(cRuntime, hostedRuntimeInputs("x86_64")...)
+	cRuntime = append(cRuntime, hostedRuntimeInputs(nil, "x86_64")...)
 	for i, cf := range cRuntime {
 		obj := filepath.Join(objDir, fmt.Sprintf("rt_%d.o", i))
 		cArgs := cStdArgs(nil)

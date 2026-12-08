@@ -40,6 +40,13 @@ private:
     std::vector<LintDiagnostic> &Diags_;
     std::set<std::string> SeenHeaders_;
     std::set<std::string> SeenSliceFiles_;
+    // CP 5.12: files under T-L1-PP-ALLOWLIST (Tier 0 slice files and
+    // Tartarus-owned files outside the slice), and their valueless #defines.
+    std::set<std::string> PPAllowFiles_;
+
+    bool ppAllowlistApplies(const std::string &file) const;
+    void checkDirectiveAllowlist(const std::string &AbsPath);
+    void addPPDiag(const std::string &file, unsigned line, const std::string &Msg);
 
     void addDiag(const std::string &RuleID,
                  clang::SourceLocation Loc,

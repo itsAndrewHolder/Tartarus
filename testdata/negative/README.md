@@ -50,6 +50,8 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `64_version_skew` | `verify` | `L0-version` | `T-L0-VERSION-SKEW` (manifest `tartarus_version` 0.2.0 against a newer CLI; judged on the host before the sandbox; CP 3.12) |
 | `85_lazy_stamp` | `verify` | `L1-stamp-justified` | `T-STAMP-UNJUSTIFIED` (run by `TestStampLazyE2E`: every file is stamped `non_portable profile=c99_strict` but contains only C89, scanner class CORE; CP 3.9) |
 | `94_extern_c_in_tier0_header` | `contract` (unlocked `check`) | `L0-polyglot-header` | `T-L0-HEADER-POLYGLOT`, message `Tier 0 headers carry no extern "C"; use the generated .hpp` (CP 5.11) |
+| `95_pp_conditional_in_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST` at the `#endif` closing the guard early (`ppcond.h:10`) and the `#ifdef` after it (`ppcond.h:11`) (CP 5.12) |
+| `96_pp_fn_like_constant_body` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST`: object-like macro `T_BUF` whose body calls `t_alloc_buffer()`, `ppbody.c:7` (CP 5.12) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |

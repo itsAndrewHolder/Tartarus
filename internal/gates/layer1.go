@@ -330,9 +330,6 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	}
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
-	if m.Concurrency == "concurrent" && m.Env == "hosted" {
-		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
-	}
 	args = append(args, files...)
 
 	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "cppcheck", args...)

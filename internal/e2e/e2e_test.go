@@ -337,6 +337,8 @@ var negativeFixtures = []struct {
 	{"53_cbmc_cxx_assert_fail", "L5-cbmc", "T-L5-CBMC"},
 	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+	{"95_pp_conditional_in_tier0", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
+	{"96_pp_fn_like_constant_body", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
 	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
 	{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},

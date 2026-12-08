@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 //go:embed implprobe/probe.c implprobe/probe_ext.c implprobe/probe_ext.h implprobe/probe_float.c implprobe/probe_nofloat.c
@@ -136,7 +137,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
 		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
-		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m), inputs, *prof)
+		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m, lanes.ForGate(gate, false)[0]), inputs, *prof)
 	}
 }
 

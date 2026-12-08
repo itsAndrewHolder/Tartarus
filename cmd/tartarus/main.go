@@ -46,7 +46,9 @@ func signalContext() (context.Context, context.CancelFunc) {
 const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
 
 const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen check <slice> [--json]"
+	"       tartarus gen check <slice> [--json]\n" +
+	"       tartarus gen check --all [--json]\n" +
+	"       tartarus gen lanetypes [--force] [--json]"
 
 func printUsage(sub string) {
 	switch sub {
@@ -79,7 +81,7 @@ func printUsage(sub string) {
 	case "cleanup":
 		fmt.Println("usage: tartarus cleanup [--json]")
 	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--no-verify] [--json]")
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
@@ -2664,12 +2666,13 @@ func cmdCleanup(args []string) int {
 }
 
 func cmdExport(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true, "lane": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
 	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
+	lane := fs.String("lane", "", "Registry lane the export targets: its generated tartarus_types.h and sync backend (default: host lane)")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -2679,7 +2682,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -2706,12 +2709,13 @@ func cmdExport(args []string) int {
 		bench = &report
 	}
 	res, err := export.Export(export.Options{
-		SliceDir:      pos[0],
-		OutDir:        *outDir,
-		Version:       Version,
-		Modular:       *modular,
-		Verify:        !*noVerify,
-		Std:           *std,
+		SliceDir: pos[0],
+		OutDir:   *outDir,
+		Version:  Version,
+		Modular:  *modular,
+		Verify:   !*noVerify,
+		Std:      *std,
+		Lane:     *lane,
 		InlineScan: func() ([]export.InlineFunc, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
 			if len(diagnostics) > 0 {
@@ -4358,6 +4362,8 @@ func cmdGen(args []string) int {
 		return cmdGenContainer(args[1:])
 	case "check":
 		return cmdGenCheck(args[1:])
+	case gen.LaneTypesKind:
+		return cmdGenLaneTypes(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "gen: unknown subcommand %q\n%s\n", args[0], genUsage)
 		return 2
@@ -4457,11 +4463,89 @@ func cmdGenContainer(args []string) int {
 	return 0
 }
 
+// cmdGenCheckAll is `tartarus gen check --all` (CP 5.12): the repo-level lane
+// headers in include/generated.json plus every slice manifest.
+func cmdGenCheckAll(asJSON bool) int {
+	cwd, _ := os.Getwd()
+	root, err := gen.FindRepoRoot(cwd)
+	var res *gen.AllCheckResult
+	if err == nil {
+		res, err = gen.CheckAll(gen.DefaultRegistry, root)
+	}
+	if err != nil {
+		if asJSON {
+			_ = json.NewEncoder(os.Stdout).Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()})
+		} else {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+		}
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+			return 2
+		}
+	} else {
+		for _, c := range res.Checks {
+			for _, d := range c.Diffs {
+				fmt.Printf("gen check FAIL: %s:%d: %s\n", d.File, d.Line, d.Reason)
+			}
+		}
+		for _, e := range res.Errors {
+			fmt.Printf("gen check FAIL: %s\n", e)
+		}
+		if res.Status == "pass" {
+			fmt.Printf("gen check OK: %d checks\n", len(res.Checks))
+		}
+	}
+	if res.Status != "pass" {
+		return 1
+	}
+	return 0
+}
+
+// cmdGenLaneTypes is `tartarus gen lanetypes` (CP 5.12): it writes one
+// tartarus_types.h per registry lane, the host copy and include/generated.json.
+func cmdGenLaneTypes(args []string) int {
+	fs := flag.NewFlagSet("gen lanetypes", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	force := fs.Bool("force", false, "replace a hand-written tartarus_types.h")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "gen lanetypes: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	cwd, _ := os.Getwd()
+	root, err := gen.FindRepoRoot(cwd)
+	var res *gen.LaneTypesResult
+	if err == nil {
+		res, err = gen.GenerateLaneTypes(root, *force)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen lanetypes: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Printf("gen lanetypes: wrote %d files\n", len(res.Files))
+	return 0
+}
+
 func cmdGenCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
 	fs := flag.NewFlagSet("gen check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "emit JSON output")
+	all := fs.Bool("all", false, "check include/generated.json and every slice under core/ and examples/")
 
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -4472,6 +4556,13 @@ func cmdGenCheck(args []string) int {
 		return 2
 	}
 	pos = append(pos, fs.Args()...)
+	if *all {
+		if len(pos) != 0 {
+			fmt.Fprintf(os.Stderr, "gen check: --all takes no slice directory\n%s\n", genUsage)
+			return 2
+		}
+		return cmdGenCheckAll(*asJSON)
+	}
 	if len(pos) != 1 {
 		fmt.Fprintf(os.Stderr, "gen check: expected exactly 1 slice directory (got %d)\n%s\n", len(pos), genUsage)
 		return 2

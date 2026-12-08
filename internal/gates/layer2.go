@@ -286,7 +286,11 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		faultRT = "t_dos_fault32.c"
 	}
 
-	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
+	dosLane := lanes.LaneDOS16
+	if use32 {
+		dosLane = lanes.LaneDOS32
+	}
+	incArgs := []string{"-i=/opt/watcom/h", "-i=" + laneIncludeDir(dosLane), "-i=" + includeDir(), "-i=" + sliceDir}
 	for _, d := range m.ResolvedDeps {
 		incArgs = append(incArgs, "-i="+d.Dir)
 	}
@@ -341,6 +345,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	dosRT := filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c")
 	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
 		return err
+	}
+	// CP 5.12: the registry's sync backend, for a slice that uses t_mutex_t.
+	for i, src := range syncBackendInputs(m, dosLane) {
+		if err := compileOne(src, fmt.Sprintf("sync%d.obj", i), nil, rtFlags); err != nil {
+			return err
+		}
 	}
 	// CP 3.5: the shared assert printer, compiled like the runtime.
 	if err := compileOne(runtimeAssertSourcePath(), "rtassert.obj", nil, rtFlags); err != nil {

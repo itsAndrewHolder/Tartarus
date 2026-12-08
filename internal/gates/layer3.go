@@ -92,6 +92,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 
 	args := []string{
 		"-m32", "-mcpu=v8", "-O2", "-ffreestanding", "-nostdlib",
+		"-I" + laneIncludeDir(lanes.LaneLeon3Bare),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 		"-T", ldScript,
@@ -115,6 +116,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 		"-O2", "-g", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-I" + laneIncludeDir(lanes.LaneLeon3Bare),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
@@ -142,6 +144,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		rtC,
 		runtimeAssertSourcePath(),
 	)
+	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
@@ -279,7 +282,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, "sparc32_test")
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneSPARCUser)
 	args := []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
 	}
@@ -293,7 +296,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 		return *asmFail, asmTr
 	}
 	args = append(args, asmObjs...)
-	args = append(args, hostedRuntimeInputs("sparc")...)
+	args = append(args, hostedRuntimeInputs(m, "sparc")...)
 	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
