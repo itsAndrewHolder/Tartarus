@@ -109,7 +109,7 @@ func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.D
 		}
 	}
 	for _, d := range rep.Diagnostics {
-		if !IsRatchetableGate(d.Gate) {
+		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
 			unsafe = append(unsafe, diag.Diagnostic{
 				Gate:     d.Gate,
 				Tool:     "tartarus-ratchet",
@@ -172,7 +172,7 @@ func EvaluateRatchet(base *RatchetFile, rep diag.Report) RatchetEval {
 	curCounts := make(map[string]int)
 	curFirstDiag := make(map[string]diag.Diagnostic)
 	for _, d := range rep.Diagnostics {
-		if !IsRatchetableGate(d.Gate) {
+		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
 			eval.Passed = false
 			eval.KeptDiags = append(eval.KeptDiags, d)
 			continue

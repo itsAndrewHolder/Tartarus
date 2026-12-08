@@ -708,9 +708,6 @@ bool TartarusASTVisitor::VisitVarDecl(clang::VarDecl *VD) {
     }
 
     std::string vname = VD->getNameAsString();
-    if (startsWith(vname, "t_static_assert_") || startsWith(vname, "t_sa_")) {
-        return true;
-    }
 
     unsigned depth = pointerDepth(VD->getType());
     if (depth > 2) {

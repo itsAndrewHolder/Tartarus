@@ -88,6 +88,39 @@ type Lane struct {
 	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
 }
 
+// Field resolves a manifest lane predicate by its JSON record key.
+func (l Lane) Field(key string) (string, bool) {
+	switch key {
+	case "name":
+		return l.Name, true
+	case "data_model":
+		return l.DataModel, true
+	case "endian":
+		return l.Endian, true
+	case "align_faults":
+		return l.AlignFaults, true
+	case "toolchain_source":
+		return l.ToolchainSource, true
+	case "arch":
+		return l.Arch, true
+	case "toolchain":
+		return l.Toolchain, true
+	case "disassembler":
+		return l.Disassembler, true
+	case "emulator":
+		return l.Emulator, true
+	case "cycle_source":
+		return l.CycleSource, true
+	case "u64_backend":
+		if l.DataModel == DataModelLP64 {
+			return "native", true
+		}
+		return "pair", true
+	default:
+		return "", false
+	}
+}
+
 // registry is the closed set of lanes, in All()/Names() order. The order is
 // stable on purpose: reports, tests and the tier matrix rely on it.
 var registry = []Lane{

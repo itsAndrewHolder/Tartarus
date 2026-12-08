@@ -292,6 +292,49 @@ func (o BenchOracle) Minimum() float64 {
 	return 1.0
 }
 
+// Strip complete literals and block comments before checking the boundary of
+// the generated declaration. The selected C compiler checks the expression.
+var staticCheckLiterals = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|/\*.*?\*/`)
+
+func validStaticCheckExpression(expr string) bool {
+	if strings.ContainsAny(expr, "\r\n\x00") || strings.Contains(expr, "??") {
+		return false
+	}
+	expr = staticCheckLiterals.ReplaceAllStringFunc(expr, func(token string) string {
+		if token[0] == '/' {
+			return " "
+		}
+		return "0"
+	})
+	if strings.TrimSpace(expr) == "" || strings.ContainsAny(expr, `#;\"`) ||
+		strings.Contains(expr, "/*") || strings.Contains(expr, "//") {
+		return false
+	}
+	var closing []rune
+	for _, ch := range expr {
+		switch ch {
+		case '(':
+			closing = append(closing, ')')
+		case '[':
+			closing = append(closing, ']')
+		case '{':
+			closing = append(closing, '}')
+		case ')', ']', '}':
+			if len(closing) == 0 || closing[len(closing)-1] != ch {
+				return false
+			}
+			closing = closing[:len(closing)-1]
+		}
+	}
+	return len(closing) == 0
+}
+
+type StaticCheck struct {
+	Expr string            `json:"expr"`
+	Why  string            `json:"why"`
+	When map[string]string `json:"when,omitempty"`
+}
+
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
 	TartarusVersion string `json:"tartarus_version,omitempty"`
@@ -321,6 +364,7 @@ type Manifest struct {
 	Benches          []string         `json:"benches,omitempty"`
 	Deps             []string         `json:"deps,omitempty"`
 	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
+	StaticChecks     []StaticCheck    `json:"static_checks,omitempty"`
 	SiteSalts        map[string]int   `json:"site_salts,omitempty"`
 	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
 	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
@@ -453,6 +497,19 @@ func (m *Manifest) Validate(sliceDir string) error {
 }
 
 func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
+	for i, check := range m.StaticChecks {
+		if !validStaticCheckExpression(check.Expr) {
+			return fmt.Errorf("static_checks[%d].expr must be a nonempty single-line expression with balanced delimiters", i)
+		}
+		if strings.TrimSpace(check.Why) == "" {
+			return fmt.Errorf("static_checks[%d].why must explain the check", i)
+		}
+		for key := range check.When {
+			if _, ok := (lanes.Lane{}).Field(key); !ok {
+				return fmt.Errorf("static_checks[%d].when: unknown lane field %q", i, key)
+			}
+		}
+	}
 	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
 		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
 	}

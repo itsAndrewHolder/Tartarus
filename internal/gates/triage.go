@@ -213,7 +213,7 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 		items = append(items, "Remove C99 inline/restrict/complex keywords; split into clean static C89 helpers.")
 	}
 	if flags&featStaticAssertKW != 0 {
-		items = append(items, "Replace _Static_assert/static_assert with T_STATIC_ASSERT(cond, tag) from tartarus.h.")
+		items = append(items, "Move compile-time assertions to manifest static_checks.")
 	}
 	if flags&featC11ThreadsAtomics != 0 {
 		items = append(items, "Migrate C11 <threads.h>/<stdatomic.h>/thread_local to tartarus_sync.h t_mutex_t with JPL Rules 6-9.")

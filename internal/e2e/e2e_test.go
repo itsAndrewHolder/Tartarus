@@ -362,6 +362,7 @@ var negativeFixtures = []struct {
 	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"93_static_check_false", "L1-tartarus-lint", "T-L1-STATIC-CHECK"},
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},

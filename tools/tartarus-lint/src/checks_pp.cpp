@@ -99,7 +99,7 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
     if (MI->isFunctionLike()) {
         addDiag("T-L1-NO-FN-MACRO", Loc,
                 "Function-like macro '" + name + "' is forbidden in Tartarus C89 slices.",
-                "Replace with a typed static/public C89 function or use T_ASSERT / T_STATIC_ASSERT.");
+                "Use a C89 function (asserts: t_assert).");
         return;
     }
     for (const clang::Token &Tok : MI->tokens()) {

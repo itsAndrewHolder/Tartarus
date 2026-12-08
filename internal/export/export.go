@@ -331,10 +331,7 @@ func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSec
 	if usesAssert {
 		b.WriteString("#include <stdio.h>\n#include <stdlib.h>\n\n")
 	}
-	b.WriteString(`#define T_STATIC_ASSERT(cond, tag) \
-    extern int t_static_assert_##tag[(cond) ? 1 : -1]
-
-#ifdef __CPROVER__
+	b.WriteString(`#ifdef __CPROVER__
 void __CPROVER_assert(int assertion, const char *description);
 #define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
 #else

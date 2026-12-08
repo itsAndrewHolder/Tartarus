@@ -471,6 +471,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}
 		}
 	}
+	probeDiags, probeDuration := runStaticChecks(ctx, sliceDir, m)
+	ds = append(ds, probeDiags...)
+	g.DurationMs += probeDuration.Milliseconds()
 	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
 	if hasErrors || res.ExitCode != 0 {
 		g.Status = diag.StatusFail

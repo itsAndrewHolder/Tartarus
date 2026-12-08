@@ -128,12 +128,9 @@ t_u32 t_rotr_u32(t_u32 x, t_u32 n);
 #endif
 
 /*
- * Audited Tartarus Assertion Primitives (the only 2 function-like macros
- * permitted under Layer 1 rules). T_ASSERT remains active in all builds.
+ * T_ASSERT is the last transitional function-like macro (removed in CP 5.10).
+ * Use t_assert(cond) for new assertions.
  */
-#define T_STATIC_ASSERT(cond, tag) \
-    extern int t_static_assert_##tag[(cond) ? 1 : -1]
-
 #ifdef __CPROVER__
 void __CPROVER_assert(int assertion, const char *description);
 #define T_ASSERT(cond) __CPROVER_assert((cond), #cond)

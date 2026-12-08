@@ -284,9 +284,6 @@ t_u32 t_rotr_u32(t_u32 x, t_u32 n);
 
 #endif
 
-#define T_STATIC_ASSERT(cond, tag) \
-    extern int t_static_assert_##tag[(cond) ? 1 : -1]
-
 #ifdef __CPROVER__
 void __CPROVER_assert(int assertion, const char *description);
 #define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
