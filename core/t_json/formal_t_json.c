@@ -51,24 +51,24 @@ static void formal_parse_doc(void)
     t_u32 i;
 
     for (cap = 0U; cap <= FORMAL_DOC_TOKS; ++cap) {
-        T_ASSERT(t_json_init(&p) == T_JSON_OK);
+        t_assert(t_json_init(&p) == T_JSON_OK);
         if (t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, cap, &count) == T_JSON_ERR_NOMEM) {
-            T_ASSERT((cap < FORMAL_DOC_TOKS) && (p.depth <= (t_u32)T_JSON_MAX_DEPTH));
-            T_ASSERT(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) ==
+            t_assert((cap < FORMAL_DOC_TOKS) && (p.depth <= (t_u32)T_JSON_MAX_DEPTH));
+            t_assert(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) ==
                      T_JSON_OK);
         }
-        T_ASSERT((count == FORMAL_DOC_TOKS) && (toks[FORMAL_DOC_TOKS - 1U].parent == 8));
+        t_assert((count == FORMAL_DOC_TOKS) && (toks[FORMAL_DOC_TOKS - 1U].parent == 8));
     }
     for (i = 0U; i < FORMAL_CUTS; ++i) {
-        T_ASSERT(t_json_init(&p) == T_JSON_OK);
-        T_ASSERT((t_json_parse(&p, doc, cuts[i], NULL, 0U, &count) == T_JSON_ERR_PART) ||
+        t_assert(t_json_init(&p) == T_JSON_OK);
+        t_assert((t_json_parse(&p, doc, cuts[i], NULL, 0U, &count) == T_JSON_ERR_PART) ||
                  (cuts[i] == FORMAL_DOC_LEN));
-        T_ASSERT(p.depth <= (t_u32)T_JSON_MAX_DEPTH);
+        t_assert(p.depth <= (t_u32)T_JSON_MAX_DEPTH);
     }
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, doc, cuts[1], toks, FORMAL_DOC_TOKS, &count) == T_JSON_ERR_PART);
-    T_ASSERT(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) == T_JSON_OK);
-    T_ASSERT(count == FORMAL_DOC_TOKS);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, doc, cuts[1], toks, FORMAL_DOC_TOKS, &count) == T_JSON_ERR_PART);
+    t_assert(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) == T_JSON_OK);
+    t_assert(count == FORMAL_DOC_TOKS);
 }
 
 /* 65 opening brackets: the depth never passes the limit, whatever the storage. */
@@ -82,15 +82,15 @@ static void formal_depth(void)
     t_u32 i;
 
     for (i = 0U; i < 3U; ++i) {
-        T_ASSERT(t_json_init(&p) == T_JSON_OK);
+        t_assert(t_json_init(&p) == T_JSON_OK);
         st = t_json_parse(&p, formal_deep, FORMAL_DEEP_LEN, toks, caps[i], &count);
-        T_ASSERT(p.depth <= (t_u32)T_JSON_MAX_DEPTH);
-        T_ASSERT((st == T_JSON_ERR_DEPTH) == (caps[i] >= (t_u32)T_JSON_MAX_DEPTH));
-        T_ASSERT((st == T_JSON_ERR_NOMEM) == (caps[i] < (t_u32)T_JSON_MAX_DEPTH));
+        t_assert(p.depth <= (t_u32)T_JSON_MAX_DEPTH);
+        t_assert((st == T_JSON_ERR_DEPTH) == (caps[i] >= (t_u32)T_JSON_MAX_DEPTH));
+        t_assert((st == T_JSON_ERR_NOMEM) == (caps[i] < (t_u32)T_JSON_MAX_DEPTH));
     }
-    T_ASSERT(t_json_parse(&p, formal_deep, FORMAL_DEEP_LEN, toks, FORMAL_DEEP_TOKS, &count) ==
+    t_assert(t_json_parse(&p, formal_deep, FORMAL_DEEP_LEN, toks, FORMAL_DEEP_TOKS, &count) ==
              T_JSON_ERR_ARG);
-    T_ASSERT(count == 7U);
+    t_assert(count == 7U);
 }
 
 /* Escaper: symbolic capacity; nothing written unless OK, never past dst_cap. */
@@ -106,23 +106,23 @@ static void formal_escape(void)
         dst[i] = FORMAL_FILL;
     }
     st = t_json_escape_str(formal_src, FORMAL_SRC_LEN, dst, cap, &r);
-    T_ASSERT(r == FORMAL_SRC_R);
+    t_assert(r == FORMAL_SRC_R);
     if (cap < FORMAL_SRC_R) {
-        T_ASSERT(st == T_JSON_ERR_CAPACITY);
+        t_assert(st == T_JSON_ERR_CAPACITY);
         for (i = 0U; i < FORMAL_DST_CAP; ++i) {
-            T_ASSERT(dst[i] == FORMAL_FILL);
+            t_assert(dst[i] == FORMAL_FILL);
         }
     } else {
-        T_ASSERT((st == T_JSON_OK) && (r <= cap));
+        t_assert((st == T_JSON_OK) && (r <= cap));
         for (i = FORMAL_SRC_R; i < FORMAL_DST_CAP; ++i) {
-            T_ASSERT(dst[i] == FORMAL_FILL);
+            t_assert(dst[i] == FORMAL_FILL);
         }
     }
     r = 0U;
-    T_ASSERT(t_json_escape_str(formal_bad, 3U, dst, cap, &r) == T_JSON_ERR_INVAL);
-    T_ASSERT(r == 0U);
-    T_ASSERT(t_json_escape_str(formal_src, FORMAL_SRC_LEN, NULL, 0U, &r) == T_JSON_ERR_CAPACITY);
-    T_ASSERT(r == FORMAL_SRC_R);
+    t_assert(t_json_escape_str(formal_bad, 3U, dst, cap, &r) == T_JSON_ERR_INVAL);
+    t_assert(r == 0U);
+    t_assert(t_json_escape_str(formal_src, FORMAL_SRC_LEN, NULL, 0U, &r) == T_JSON_ERR_CAPACITY);
+    t_assert(r == FORMAL_SRC_R);
 }
 
 int main(void)

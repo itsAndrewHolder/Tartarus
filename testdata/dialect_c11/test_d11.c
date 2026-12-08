@@ -3,7 +3,7 @@
 
 // C11 test
 int main(void) {
-    T_ASSERT(d11_add(3U, 4U) == 7U);
-    T_ASSERT(d11_add(0U, 0U) == 0U);
+    t_assert(d11_add(3U, 4U) == 7U);
+    t_assert(d11_add(0U, 0U) == 0U);
     return 0;
 }

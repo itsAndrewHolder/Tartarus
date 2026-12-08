@@ -34,7 +34,7 @@ static t_bool pcheck_match_at(const t_u8 *buf,
                               t_u32 pat_len)
 {
     t_u32 i;
-    T_ASSERT(buf != NULL);
+    t_assert(buf != NULL);
     if ((start > limit) || ((limit - start) < pat_len)) {
         return T_FALSE;
     }
@@ -54,7 +54,7 @@ static t_bool pcheck_contains(const t_u8 *buf,
 {
     t_u32 i;
     t_u32 last;
-    T_ASSERT(start <= end);
+    t_assert(start <= end);
     if ((pat_len == (t_u32)0U) || ((end - start) < pat_len)) {
         return T_FALSE;
     }
@@ -79,7 +79,7 @@ static t_u32 pcheck_skip_ws(const t_u8 *buf, t_u32 pos, t_u32 end)
 static t_u32 pcheck_trim_end(const t_u8 *buf, t_u32 start, t_u32 end)
 {
     t_u32 cur = end;
-    T_ASSERT(start <= end);
+    t_assert(start <= end);
     while (cur > start) {
         t_u8 ch = buf[cur - (t_u32)1U];
         if ((pcheck_is_ws(ch) == T_TRUE) || (ch == (t_u8)'\r')) {
@@ -103,7 +103,7 @@ static void pcheck_record(pcheck_out_t *out,
                           t_u32 column,
                           t_u32 value)
 {
-    T_ASSERT(line >= (t_u32)1U);
+    t_assert(line >= (t_u32)1U);
     if (out->summary->finding_count < out->max_findings) {
         t_u32 idx = out->summary->finding_count;
         out->findings[idx].kind = (t_u32)kind;
@@ -122,7 +122,7 @@ t_bool t_pcheck_has_provenance_stamp(const t_u8 *buf, t_u32 len)
     if ((buf == NULL) || (len == (t_u32)0U)) {
         return T_FALSE;
     }
-    T_ASSERT(len > (t_u32)0U);
+    t_assert(len > (t_u32)0U);
     while ((line_end < len) && (buf[line_end] != (t_u8)'\n')) {
         ++line_end;
     }
@@ -155,7 +155,7 @@ static void pcheck_span_clear(t_pcheck_span_t *sp)
 {
     sp->offset = (t_u32)0U;
     sp->length = (t_u32)0U;
-    T_ASSERT(sp->length == (t_u32)0U);
+    t_assert(sp->length == (t_u32)0U);
 }
 
 static void pcheck_stamp_clear(t_pcheck_stamp_t *out)
@@ -169,7 +169,7 @@ static void pcheck_stamp_clear(t_pcheck_stamp_t *out)
     pcheck_span_clear(&out->compliance);
     pcheck_span_clear(&out->profile);
     pcheck_span_clear(&out->reason);
-    T_ASSERT(out->schema == (t_u32)0U);
+    t_assert(out->schema == (t_u32)0U);
 }
 
 /*
@@ -184,7 +184,7 @@ static t_i32 pcheck_stamp_frame(const t_u8 *buf, t_u32 len,
     while ((line_end < len) && (buf[line_end] != (t_u8)'\n')) {
         ++line_end;
     }
-    T_ASSERT(line_end <= len);
+    t_assert(line_end <= len);
     if (pcheck_match_at(buf, (t_u32)0U, line_end,
             "/* @tartarus-file ", (t_u32)PCHECK_STAMP_PREFIX_LEN) == T_FALSE) {
         return (t_i32)T_PCHECK_STAMP_MISSING;
@@ -213,7 +213,7 @@ static t_bool pcheck_stamp_field(const t_u8 *buf, t_u32 *pos, t_u32 end,
                                  t_pcheck_span_t *val)
 {
     t_u32 cur;
-    T_ASSERT(key_len > (t_u32)0U);
+    t_assert(key_len > (t_u32)0U);
     if (pcheck_match_at(buf, *pos, end, key, key_len) == T_FALSE) {
         return T_FALSE;
     }
@@ -236,7 +236,7 @@ static t_bool pcheck_stamp_field(const t_u8 *buf, t_u32 *pos, t_u32 end,
 static t_bool pcheck_span_is(const t_u8 *buf, const t_pcheck_span_t *sp,
                              const char *lit, t_u32 lit_len)
 {
-    T_ASSERT(lit_len > (t_u32)0U);
+    t_assert(lit_len > (t_u32)0U);
     if (sp->length != lit_len) {
         return T_FALSE;
     }
@@ -248,7 +248,7 @@ static t_i32 pcheck_stamp_tail(const t_u8 *buf, t_u32 pos, t_u32 end,
                                t_pcheck_stamp_t *out)
 {
     t_u32 cur = pos;
-    T_ASSERT(pos <= end);
+    t_assert(pos <= end);
     if (pcheck_stamp_field(buf, &cur, end, "compliance=", (t_u32)11U,
             &out->compliance) == T_FALSE) {
         return (t_i32)T_PCHECK_STAMP_MALFORMED;
@@ -278,7 +278,7 @@ static t_i32 pcheck_stamp_head(const t_u8 *buf, t_u32 *pos, t_u32 end,
 {
     t_pcheck_span_t schema;
     pcheck_span_clear(&schema);
-    T_ASSERT(schema.length == (t_u32)0U);
+    t_assert(schema.length == (t_u32)0U);
     if ((pcheck_stamp_field(buf, pos, end, "version=", (t_u32)8U, &out->version) == T_FALSE) ||
         (pcheck_stamp_field(buf, pos, end, "schema=", (t_u32)7U, &schema) == T_FALSE) ||
         (pcheck_stamp_field(buf, pos, end, "env=", (t_u32)4U, &out->env) == T_FALSE) ||
@@ -319,7 +319,7 @@ t_i32 t_pcheck_parse_stamp(const t_u8 *buf, t_u32 len, t_pcheck_stamp_t *out)
     if (rc != (t_i32)T_PCHECK_STAMP_OK) {
         pcheck_stamp_clear(out);
     }
-    T_ASSERT((rc != (t_i32)T_PCHECK_STAMP_OK) || (out->version.length > (t_u32)0U));
+    t_assert((rc != (t_i32)T_PCHECK_STAMP_OK) || (out->version.length > (t_u32)0U));
     return rc;
 }
 
@@ -333,7 +333,7 @@ t_bool t_pcheck_has_safety_comment(const t_u8 *buf, t_u32 len, t_u32 target_line
     if ((buf == NULL) || (len == (t_u32)0U) || (target_line == (t_u32)0U)) {
         return T_FALSE;
     }
-    T_ASSERT(target_line >= (t_u32)1U);
+    t_assert(target_line >= (t_u32)1U);
     start_line = (target_line > (t_u32)2U) ? (target_line - (t_u32)2U) : (t_u32)1U;
 
     while (i <= len) {
@@ -366,8 +366,8 @@ static t_bool pcheck_find_line_bounds(const t_u8 *buf,
     t_u32 line_start = (t_u32)0U;
     t_u32 i = (t_u32)0U;
 
-    T_ASSERT(out_start != NULL);
-    T_ASSERT(out_end != NULL);
+    t_assert(out_start != NULL);
+    t_assert(out_end != NULL);
     while (i <= len) {
         t_bool at_end = (i == len) ? T_TRUE : T_FALSE;
         t_bool is_nl = ((at_end == T_FALSE) && (buf[i] == (t_u8)'\n')) ? T_TRUE : T_FALSE;
@@ -390,7 +390,7 @@ static t_bool pcheck_find_comment_open(const t_u8 *buf,
                                        t_u32 *out_open)
 {
     t_u32 i = close_idx;
-    T_ASSERT(out_open != NULL);
+    t_assert(out_open != NULL);
     while (i > (t_u32)0U) {
         --i;
         if ((buf[i] == (t_u8)'/') && (buf[i + (t_u32)1U] == (t_u8)'*')) {
@@ -404,7 +404,7 @@ static t_bool pcheck_find_comment_open(const t_u8 *buf,
 static t_bool pcheck_only_ws_before_on_line(const t_u8 *buf, t_u32 idx)
 {
     t_u32 i = idx;
-    T_ASSERT(buf != NULL);
+    t_assert(buf != NULL);
     while (i > (t_u32)0U) {
         t_u8 ch = buf[i - (t_u32)1U];
         if (ch == (t_u8)'\n') {
@@ -421,7 +421,7 @@ static t_bool pcheck_only_ws_before_on_line(const t_u8 *buf, t_u32 idx)
 static t_bool pcheck_has_alnum_in_range(const t_u8 *buf, t_u32 start, t_u32 end)
 {
     t_u32 i;
-    T_ASSERT(start <= end);
+    t_assert(start <= end);
     for (i = start; i < end; ++i) {
         if (pcheck_is_alnum(buf[i]) == T_TRUE) {
             return T_TRUE;
@@ -441,7 +441,7 @@ t_bool t_pcheck_has_doc_comment_above(const t_u8 *buf, t_u32 len, t_u32 decl_lin
     if ((buf == NULL) || (len == (t_u32)0U) || (decl_line < (t_u32)2U)) {
         return T_FALSE;
     }
-    T_ASSERT(decl_line >= (t_u32)2U);
+    t_assert(decl_line >= (t_u32)2U);
     if (pcheck_find_line_bounds(buf, len, decl_line - (t_u32)1U,
             &prev_start, &prev_end) == T_FALSE) {
         return T_FALSE;
@@ -474,7 +474,7 @@ t_u32 t_pcheck_check_pp_line(const t_u8 *line, t_u32 line_len)
     if ((line == NULL) || (line_len == (t_u32)0U)) {
         return (t_u32)T_PCHECK_KIND_NONE;
     }
-    T_ASSERT(line_len > (t_u32)0U);
+    t_assert(line_len > (t_u32)0U);
     pos = pcheck_skip_ws(line, (t_u32)0U, line_len);
     if ((pos >= line_len) || (line[pos] != (t_u8)'#')) {
         return (t_u32)T_PCHECK_KIND_NONE;
@@ -509,7 +509,7 @@ static t_bool pcheck_scan_block_comments(const t_u8 *buf,
 {
     t_bool state = in_comment;
     t_u32 i = start;
-    T_ASSERT(start <= end);
+    t_assert(start <= end);
     while (i < end) {
         if (state == T_TRUE) {
             if ((buf[i] == (t_u8)'*') && ((i + (t_u32)1U) < end) &&
@@ -543,7 +543,7 @@ static void pcheck_scan_header_line(const t_u8 *buf,
                                     t_u32 line_end,
                                     pcheck_hdr_seen_t *hdr)
 {
-    T_ASSERT(hdr != NULL);
+    t_assert(hdr != NULL);
     if (pcheck_contains(buf, line_start, line_end, "#ifndef", (t_u32)7U) == T_TRUE) {
         hdr->has_ifndef = T_TRUE;
     }
@@ -570,7 +570,7 @@ static t_bool pcheck_scan_single_line(const t_u8 *buf,
 {
     t_u32 line_end = raw_end;
     t_u32 line_len;
-    T_ASSERT(line_start <= raw_end);
+    t_assert(line_start <= raw_end);
     if ((line_end > line_start) && (buf[line_end - (t_u32)1U] == (t_u8)'\r')) {
         line_end = line_end - (t_u32)1U;
     }
@@ -620,7 +620,7 @@ t_i32 t_pcheck_scan_file(const t_u8 *buf,
         ((findings == NULL) && (max_findings > (t_u32)0U))) {
         return (t_i32)T_PCHECK_ERR_ARG;
     }
-    T_ASSERT(out_summary != NULL);
+    t_assert(out_summary != NULL);
 
     hdr.has_ifndef = T_FALSE;
     hdr.has_define = T_FALSE;

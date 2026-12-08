@@ -591,3 +591,42 @@ func TestBuildRingbufSandboxReproducible(t *testing.T) {
 		})
 	}
 }
+
+func TestRemapWatcomObjectPaths(t *testing.T) {
+	record := func(typ byte, payload []byte) []byte {
+		r := []byte{typ, 0, 0}
+		binary.LittleEndian.PutUint16(r[1:3], uint16(len(payload)+1))
+		r = append(r, payload...)
+		var sum byte
+		for _, b := range r {
+			sum += b
+		}
+		return append(r, 0-sum)
+	}
+	name := "/tmp/build.x1/src/a.c"
+	theadr := record(0x80, append([]byte{byte(len(name))}, name...))
+	modend := record(0x8a, []byte{0x00})
+	obj := append(append(append([]byte{}, theadr...), modend...), 0, 0, 0, 0)
+	path := filepath.Join(t.TempDir(), "a.obj")
+	if err := os.WriteFile(path, obj, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := remapWatcomObjectPaths(path, strings.NewReplacer("/tmp/build.x1/src/", "/workspace/src/")); err != nil {
+		t.Fatalf("padding after MODEND must be kept, got %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newName := "/workspace/src/a.c"
+	want := append(append(record(0x80, append([]byte{byte(len(newName))}, newName...)), modend...), 0, 0, 0, 0)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("remapped object\n got %x\nwant %x", got, want)
+	}
+	if err := os.WriteFile(path, append(append([]byte{}, theadr...), 0x80), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := remapWatcomObjectPaths(path, strings.NewReplacer()); err == nil {
+		t.Fatal("trailing bytes without MODEND must fail")
+	}
+}

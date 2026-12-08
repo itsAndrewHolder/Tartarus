@@ -19,7 +19,7 @@ func TestAssertForm(t *testing.T) {
 	t.Run("boolean_and_int_fix", func(t *testing.T) {
 		dir := t.TempDir()
 		const file = "check.c"
-		source := "#include <assert.h>\nvoid check(int n) {\n    assert(n > 0);\n    T_ASSERT(n++);\n}\n"
+		source := "#include <assert.h>\nvoid check(int n) {\n    assert(n > 0);\n    assert(n++);\n}\n"
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -67,14 +67,14 @@ func TestAssertForm(t *testing.T) {
 		}
 		t.Fatalf("missing assertion form diagnostic: %+v", report.Diagnostics)
 	})
-	t.Run("old_names_still_accepted", func(t *testing.T) {
+	t.Run("migrated_core_accepted", func(t *testing.T) {
 		report := run(t, "core/t_sha256")
 		for _, g := range report.Gates {
 			if g.Name == "L1-tartarus-lint" && g.Status == diag.StatusPass {
 				return
 			}
 		}
-		t.Fatalf("legacy macro lint failed: %+v", report.Diagnostics)
+		t.Fatalf("migrated core lint failed: %+v", report.Diagnostics)
 	})
 }
 
@@ -95,7 +95,6 @@ func checkTypedAssertFix(t *testing.T, image, dir string) {
 t_u32 asserthot_check(t_u32 n)
 {
     t_bool ready = n != 0;
-    T_ASSERT(ready);
     assert(ready);
     return n + 1U;
 }
@@ -122,7 +121,7 @@ t_u32 asserthot_check(t_u32 n)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(diff, "t_assert(ready);") != 2 || strings.Contains(diff, "t_assert((ready)") {
+	if strings.Count(diff, "t_assert(ready);") != 1 || strings.Contains(diff, "t_assert((ready)") {
 		t.Fatalf("Boolean typedef was not preserved:\n%s\nfindings: %+v", diff, report.Diagnostics)
 	}
 }

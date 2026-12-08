@@ -179,3 +179,32 @@ func openCodeFailure(phase, slice string, err error) diag.Report {
 		}},
 	}
 }
+
+// openCodeVerifyFailure keeps verify failed when the assertion lowering cannot
+// parse an input, and adds Layer 1's findings on the locked inputs: a file
+// the lowering cannot parse usually fails a Layer 1 gate that names the cause.
+func openCodeVerifyFailure(ctx context.Context, lockedDir string, m *contract.Manifest, err error) diag.Report {
+	rep := openCodeFailure(diag.PhaseVerify, m.Name, err)
+	gs, ds := RunLayer1(ctx, lockedDir, m)
+	lowering := rep.Gates[0]
+	gates := make([]diag.GateResult, 0, len(gs)+1)
+	merged := false
+	for _, g := range gs {
+		if g.Name == lowering.Name {
+			g.Status = diag.StatusFail
+			if g.Summary == "" {
+				g.Summary = lowering.Summary
+			} else {
+				g.Summary += "; " + lowering.Summary
+			}
+			merged = true
+		}
+		gates = append(gates, g)
+	}
+	if !merged {
+		gates = append(gates, lowering)
+	}
+	rep.Gates = gates
+	rep.Diagnostics = append(ds, rep.Diagnostics...)
+	return rep
+}

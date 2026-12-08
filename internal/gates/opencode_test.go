@@ -42,7 +42,7 @@ func TestAssertOpenCodeParity(t *testing.T) {
 		tmp := t.TempDir()
 		const subject = "t_sha256.c"
 		result := overlay.Sources["t_sha256/"+subject]
-		if got := bytes.Count(result, []byte("t_assert_fail_at(0x")); got != 13 {
+		if got := bytes.Count(result, []byte("t_assert_fail(0x")); got != 13 {
 			t.Fatalf("open-coded %d of 13 assertion sites in %s", got, subject)
 		}
 		if err := os.WriteFile(filepath.Join(tmp, subject), result, 0600); err != nil {

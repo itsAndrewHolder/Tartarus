@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,8 +36,10 @@ func TestSiteAssertGate(t *testing.T) {
 	if err := json.Unmarshal(raw, &baseline); err != nil {
 		t.Fatal(err)
 	}
-	if baseline.Schema != "assert-baseline/2" || baseline.Form != "T_ASSERT macro" {
-		t.Fatal("expected the recorded T_ASSERT macro baseline")
+	// The baseline was recorded on the retired macro form (CP 5.7); its
+	// assert_form names that form, which no tool recognizes any more.
+	if baseline.Schema != "assert-baseline/2" || !strings.HasSuffix(baseline.Form, " macro") {
+		t.Fatalf("expected the recorded macro-form baseline, got %q", baseline.Form)
 	}
 	t.Run("prototype_cores", func(t *testing.T) {
 		for _, name := range []string{"t_sha256", "t_json", "t_lock"} {
@@ -164,6 +167,9 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 		t.Fatalf("invalid %s benchmark report: %s (%v)", name, raw, err)
 	}
 	median := bench.Benches[0].Median
+	if median == 0 {
+		t.Fatalf("%s measured a zero benchmark median", name)
+	}
 	ratio := float64(base.Bench.Median) / float64(median)
 	t.Logf("%s median: macro %d ticks, open-code %d ticks, ratio %.6f (A/A [%.6f, %.6f])",
 		name, base.Bench.Median, median, ratio, base.AABand.RatioMin, base.AABand.RatioMax)

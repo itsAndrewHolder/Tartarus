@@ -44,7 +44,7 @@ func BuildGuide(version string) GuideDoc {
 					"- Keep lines <= 100 columns; freestanding local stack frames <= 2048 bytes.",
 					"- Language standard: Tier 0/1 uses strict C89 (/* */ comments, top-of-block decls, (void) empty params, no VLAs); Tier 2 uses C99/C11/C17/C23; Tier 3 allows GNU C extensions; Tier 4/5 (cxx17/20/23_strict, gnu++17/20/23_linux) give C++ slices full Tartarus QC with claim: none (MISRA C:2025 does not cover C++).",
 					"- Portable widths: t_u8..t_u32, t_i8..t_i32, t_bool (T_TRUE/T_FALSE) from tartarus.h.",
-					"- Preprocessor & constants (Tier 0): T_ASSERT(cond) is the last transitional function-like macro (M5 CP 5.10-5.12a retires it and eliminates all conditional directives and user object-like #define constants, leaving ONLY #include and one whole-file include guard per header).",
+					"- No function-like macros: asserts are t_assert(cond) / t_hot_assert(cond); compile-time checks are manifest static_checks.",
 					"- Typed constants lattice (Tier 0): counts/sizes/discriminants and signed sentinels fitting 16-bit int (-32768..32767) use anonymous enum; ICEs > 32767 compose 16-bit-safe anonymous enum operands (e.g. (unsigned long)K_PAGES * (unsigned long)K_KIB or (((t_u32)K_HI << 16UL) | (t_u32)K_LO)); header-exported wide/unsigned values use extern const + .c definition + per-lane literal folding (never header static const, which trips MISRA Rule 8.9); file-private wide values use block/file static const.",
 					"- Document every exported .h function & typedef struct/enum directly above it.",
 					"- Greenfield APIs: prefix functions <slice>_ and enums <SLICE>_; test every export.",

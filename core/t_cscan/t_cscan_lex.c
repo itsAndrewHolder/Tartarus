@@ -52,7 +52,7 @@ static t_bool cscan_tok_eq(const char *a, size_t a_len, const char *b)
 {
     size_t i;
 
-    T_ASSERT(a_len <= CSCAN_TOK_CAP);
+    t_assert(a_len <= CSCAN_TOK_CAP);
     for (i = 0U; (i < a_len) && (b[i] != '\0'); ++i) {
         if (a[i] != b[i]) {
             return T_FALSE;
@@ -68,7 +68,7 @@ static t_bool cscan_tok_starts_with(const char *a, size_t a_len, const char *pfx
 {
     size_t i;
 
-    T_ASSERT(a_len <= CSCAN_TOK_CAP);
+    t_assert(a_len <= CSCAN_TOK_CAP);
     if (a_len < pfx_len) {
         return T_FALSE;
     }
@@ -85,7 +85,7 @@ static t_bool cscan_tok_ends_with(const char *a, size_t a_len, const char *sfx, 
     size_t start;
     size_t i;
 
-    T_ASSERT(a_len <= CSCAN_TOK_CAP);
+    t_assert(a_len <= CSCAN_TOK_CAP);
     if (a_len < sfx_len) {
         return T_FALSE;
     }
@@ -100,7 +100,7 @@ static t_bool cscan_tok_ends_with(const char *a, size_t a_len, const char *sfx, 
 
 static t_u32 cscan_kw_underscore_a(const char *tok, size_t tok_len)
 {
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if (cscan_tok_starts_with(tok, tok_len, "__builtin_", 10U) == T_TRUE) {
         return T_FEAT_GNU_BUILTIN;
     }
@@ -124,7 +124,7 @@ static t_u32 cscan_kw_underscore_a(const char *tok, size_t tok_len)
 
 static t_u32 cscan_kw_underscore_b(const char *tok, size_t tok_len)
 {
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if (cscan_tok_eq(tok, tok_len, "_Bool") == T_TRUE) {
         return T_FEAT_STDINT_STDBOOL;
     }
@@ -149,7 +149,7 @@ static t_u32 cscan_kw_underscore_b(const char *tok, size_t tok_len)
 
 static t_u32 cscan_kw_plain(const char *tok, size_t tok_len)
 {
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(tok, tok_len, "inline") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "restrict") == T_TRUE)) {
         return T_FEAT_INLINE_RESTRICT;
@@ -172,7 +172,7 @@ static t_u32 cscan_kw_plain(const char *tok, size_t tok_len)
 
 static t_u32 cscan_kw_cpp_a(const char *tok, size_t tok_len)
 {
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(tok, tok_len, "class") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "namespace") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "template") == T_TRUE) ||
@@ -188,7 +188,7 @@ static t_u32 cscan_kw_cpp_a(const char *tok, size_t tok_len)
 
 static t_u32 cscan_kw_cpp_b(const char *tok, size_t tok_len)
 {
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(tok, tok_len, "override") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "using") == T_TRUE) ||
         (cscan_tok_eq(tok, tok_len, "new") == T_TRUE) ||
@@ -206,7 +206,7 @@ static void cscan_match_keyword(const char *tok, size_t tok_len, t_cscan_result_
 {
     t_u32 f = (t_u32)0U;
 
-    T_ASSERT(tok_len <= CSCAN_TOK_CAP);
+    t_assert(tok_len <= CSCAN_TOK_CAP);
     if (tok_len < 3U) {
         return;
     }
@@ -223,7 +223,7 @@ static void cscan_match_keyword(const char *tok, size_t tok_len, t_cscan_result_
 
 static t_u32 cscan_hdr_os_a(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "unistd.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "fcntl.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "sys/types.h") == T_TRUE) ||
@@ -243,7 +243,7 @@ static t_u32 cscan_hdr_os_a(const char *hdr, size_t hdr_len)
 
 static t_u32 cscan_hdr_os_b(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "windows.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "winsock2.h") == T_TRUE)) {
         return T_FEAT_WIN32_HDR;
@@ -263,7 +263,7 @@ static t_u32 cscan_hdr_os_b(const char *hdr, size_t hdr_len)
 
 static t_u32 cscan_hdr_cpp_a(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "iostream") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "vector") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "string") == T_TRUE) ||
@@ -279,7 +279,7 @@ static t_u32 cscan_hdr_cpp_a(const char *hdr, size_t hdr_len)
 
 static t_u32 cscan_hdr_cpp_b(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "cstdio") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "cstdlib") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "cstring") == T_TRUE) ||
@@ -295,7 +295,7 @@ static t_u32 cscan_hdr_cpp_b(const char *hdr, size_t hdr_len)
 
 static t_u32 cscan_hdr_modern(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "stdint.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "stdbool.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "inttypes.h") == T_TRUE)) {
@@ -319,7 +319,7 @@ static t_u32 cscan_hdr_modern(const char *hdr, size_t hdr_len)
 
 static t_bool cscan_hdr_c89_a(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "assert.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "ctype.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "errno.h") == T_TRUE) ||
@@ -335,7 +335,7 @@ static t_bool cscan_hdr_c89_a(const char *hdr, size_t hdr_len)
 
 static t_bool cscan_hdr_c89_b(const char *hdr, size_t hdr_len)
 {
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
     if ((cscan_tok_eq(hdr, hdr_len, "stddef.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "stdio.h") == T_TRUE) ||
         (cscan_tok_eq(hdr, hdr_len, "stdlib.h") == T_TRUE) ||
@@ -356,7 +356,7 @@ static void cscan_classify_header(const char *hdr,
 {
     t_u32 f;
 
-    T_ASSERT(hdr_len <= CSCAN_TOK_CAP);
+    t_assert(hdr_len <= CSCAN_TOK_CAP);
 
     f = cscan_hdr_os_a(hdr, hdr_len) | cscan_hdr_os_b(hdr, hdr_len);
     if (f != 0UL) {
@@ -389,7 +389,7 @@ static size_t cscan_skip_ws(const t_u8 *buf, size_t len, size_t pos)
 {
     size_t cur = pos;
 
-    T_ASSERT(cur <= len);
+    t_assert(cur <= len);
     while ((cur < len) && (cscan_is_space(buf[cur]) == T_TRUE)) {
         cur = cur + 1U;
     }
@@ -405,7 +405,7 @@ static size_t cscan_read_ident(const t_u8 *buf,
     size_t cur = pos;
     size_t tlen = 0U;
 
-    T_ASSERT(cur <= len);
+    t_assert(cur <= len);
     while ((cur < len) && (cscan_is_ident_char(buf[cur]) == T_TRUE)) {
         if ((tlen + 1U) < CSCAN_TOK_CAP) {
             tok[tlen] = (char)buf[cur];
@@ -425,7 +425,7 @@ static size_t cscan_skip_block_comment(const t_u8 *buf,
 {
     size_t cur = pos;
 
-    T_ASSERT((cur + 1U) < len);
+    t_assert((cur + 1U) < len);
 
     cscan_inc_counter(&out->comment_lines);
     cur = cur + 2U;
@@ -449,7 +449,7 @@ static size_t cscan_skip_line_comment(const t_u8 *buf,
 {
     size_t cur = pos;
 
-    T_ASSERT((cur + 1U) < len);
+    t_assert((cur + 1U) < len);
 
     out->feature_flags |= T_FEAT_LINE_COMMENT;
     cscan_inc_counter(&out->comment_lines);
@@ -478,7 +478,7 @@ static size_t cscan_skip_quoted(const t_u8 *buf,
 {
     size_t cur = pos + 1U;
 
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     if ((quote_ch == (t_u8)'"') && (st->saw_extern_kw == T_TRUE) &&
         ((cur + 1U) < len) && (buf[cur] == (t_u8)'C') && (buf[cur + 1U] == (t_u8)'"')) {
@@ -517,7 +517,7 @@ static size_t cscan_handle_include(const t_u8 *buf,
     t_bool is_angle;
     t_u8 end_ch;
 
-    T_ASSERT(pos <= len);
+    t_assert(pos <= len);
 
     cur = cscan_skip_ws(buf, len, pos);
     if ((cur >= len) || ((buf[cur] != (t_u8)'<') && (buf[cur] != (t_u8)'"'))) {
@@ -553,7 +553,7 @@ static size_t cscan_handle_preproc(const t_u8 *buf,
     size_t dlen = 0U;
     size_t cur = pos + 1U;
 
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     st->line_has_code = T_TRUE;
     st->at_line_start = T_FALSE;
@@ -595,7 +595,7 @@ static size_t cscan_handle_ident(const t_u8 *buf,
     size_t tlen = 0U;
     size_t cur;
 
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     cur = cscan_read_ident(buf, len, pos, tok, &tlen);
     st->line_has_code = T_TRUE;
@@ -623,7 +623,7 @@ static size_t cscan_step_punct(const t_u8 *buf,
 {
     t_u8 ch;
 
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     ch = buf[pos];
     if (ch == (t_u8)'\n') {
@@ -677,7 +677,7 @@ static size_t cscan_step_token(const t_u8 *buf,
     t_u8 ch;
     t_bool has_next;
 
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     ch = buf[pos];
     has_next = ((pos + 1U) < len) ? T_TRUE : T_FALSE;
@@ -714,7 +714,7 @@ void t_cscan_result_init(t_cscan_result_t *out)
     out->foreign_includes = 0UL;
     out->has_extern_c = T_FALSE;
     out->has_foreign_dep = T_FALSE;
-    T_ASSERT(out->triage_class == T_TRIAGE_CLASS_CORE);
+    t_assert(out->triage_class == T_TRIAGE_CLASS_CORE);
 }
 
 t_bool t_cscan_buffer(const t_u8 *buf,
@@ -729,7 +729,7 @@ t_bool t_cscan_buffer(const t_u8 *buf,
     if ((out == NULL) || ((buf == NULL) && (len > 0U))) {
         return T_FALSE;
     }
-    T_ASSERT((is_cpp_ext == T_FALSE) || (is_cpp_ext == T_TRUE));
+    t_assert((is_cpp_ext == T_FALSE) || (is_cpp_ext == T_TRUE));
 
     t_cscan_result_init(out);
     st.at_line_start = T_TRUE;

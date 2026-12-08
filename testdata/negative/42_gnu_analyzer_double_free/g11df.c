@@ -4,7 +4,7 @@
 
 t_u32 g11df_bug(t_u32 n) {
     t_u32 *p = (t_u32 *)malloc(sizeof(t_u32));
-    T_ASSERT(n < 100U);
+    t_assert(n < 100U);
     if (p == NULL) {
         return 0U;
     }

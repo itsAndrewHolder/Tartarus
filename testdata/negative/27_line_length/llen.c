@@ -4,6 +4,6 @@
 /* Intentional 108-column comment line exceeding the 100-column Tartarus v0.2.0 formatting rule limit..... */
 t_u32 llen_inc(t_u32 x)
 {
-    T_ASSERT(x < (t_u32)1000U);
+    t_assert(x < (t_u32)1000U);
     return x + (t_u32)1U;
 }

@@ -15,27 +15,32 @@ Throughput and conformance benchmark for `t_json` (Tartarus Tier 0 C89 JSON toke
   goes first; 16 parses (about 16 MiB) per timing; the median per
   implementation is compared. Ratio = reference time / `t_json` time (above 1
   means `t_json` is faster).
-- Host: AMD Ryzen 7 7840U, GCC 16.2.1, 2026-12-06.
+- Host: AMD Ryzen 7 7840U, GCC 16.2.1, 2026-12-08; AC power, performance
+  profile, process pinned to one core (`taskset -c 15`). Two full runs; each
+  cell shows the run with the lower ratio.
+- Release rule: every cell at or above `1.00×` in both runs, and no cell below
+  the previous release's kernel, measured in the same session, by more than the
+  spread between the two runs (A/A noise).
 - `t_json` keeps every safety and RFC 8259 check on the measured path: full
   RFC 8259 grammar, UTF-8 validation of strings, surrogate-pair checks on `\u`
-  escapes, the 64-level depth limit, and `T_ASSERT` (active in every build).
+  escapes, the 64-level depth limit, and `t_assert` (active in every build).
 
 ## Results
 
 | Profile | Opt | Tokens | `t_json` MiB/s | `jsmn` MiB/s | Ratio |
 | :- | :- | -: | -: | -: | -: |
-| small objects | -O2 | 162,020 | 999.5 | 957.3 | 1.044× |
-| small objects | -O3 | 162,020 | 1081.9 | 986.6 | 1.097× |
-| long strings | -O2 | 383 | 2310.8 | 1586.6 | 1.456× |
-| long strings | -O3 | 383 | 2424.1 | 1485.6 | 1.632× |
-| numbers | -O2 | 111,096 | 652.7 | 644.6 | 1.013× |
-| numbers | -O3 | 111,096 | 663.4 | 635.9 | 1.043× |
-| deep nesting | -O2 | 374,648 | 423.0 | 52.0 | 8.136× |
-| deep nesting | -O3 | 374,648 | 434.5 | 52.9 | 8.209× |
-| mixed | -O2 | 80,802 | 1444.3 | 1357.1 | 1.064× |
-| mixed | -O3 | 80,802 | 1567.9 | 1383.2 | 1.134× |
+| small objects | -O2 | 162,020 | 1060.5 | 1031.2 | 1.028× |
+| small objects | -O3 | 162,020 | 1171.2 | 1072.4 | 1.092× |
+| long strings | -O2 | 383 | 2492.0 | 1711.4 | 1.456× |
+| long strings | -O3 | 383 | 2692.1 | 1642.7 | 1.639× |
+| numbers | -O2 | 111,096 | 728.5 | 699.8 | 1.041× |
+| numbers | -O3 | 111,096 | 714.1 | 703.4 | 1.015× |
+| deep nesting | -O2 | 374,648 | 455.1 | 58.0 | 7.848× |
+| deep nesting | -O3 | 374,648 | 473.5 | 59.5 | 7.952× |
+| mixed | -O2 | 80,802 | 1565.5 | 1464.2 | 1.069× |
+| mixed | -O3 | 80,802 | 1697.8 | 1498.1 | 1.133× |
 
-Minimum ratio `1.013×` (numbers, `-O2`); every cell at or above `1.00×`. The
+Minimum ratio `1.015×` (numbers, `-O3`); every cell at or above `1.00×`. The
 numbers cell is the thinnest: both sides are bound by branch mispredictions on
 random digit counts.
 

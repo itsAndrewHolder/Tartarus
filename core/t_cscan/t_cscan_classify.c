@@ -11,7 +11,7 @@ t_u32 t_cscan_classify_flags(t_u32 flags,
     t_bool has_gnu;
     t_bool has_modern;
 
-    T_ASSERT((is_cpp_ext == T_FALSE) || (is_cpp_ext == T_TRUE));
+    t_assert((is_cpp_ext == T_FALSE) || (is_cpp_ext == T_TRUE));
 
     has_cpp = ((is_cpp_ext == T_TRUE) || ((flags & T_FEAT_MASK_CPP) != 0UL))
                   ? T_TRUE

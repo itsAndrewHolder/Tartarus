@@ -23,12 +23,12 @@ static std::string normalizePathStr(const std::string &p) {
     return abs_p.string();
 }
 
-bool isPathInSlice(const std::string &path, const LintConfig &cfg) {
-    if (path.empty() || cfg.slice_dir.empty()) {
+static bool isPathUnder(const std::string &path, const std::string &root) {
+    if (path.empty() || root.empty()) {
         return false;
     }
     std::string normPath = normalizePathStr(path);
-    std::string normSlice = normalizePathStr(cfg.slice_dir);
+    std::string normSlice = normalizePathStr(root);
     if (normSlice.empty()) {
         return false;
     }
@@ -36,6 +36,22 @@ bool isPathInSlice(const std::string &path, const LintConfig &cfg) {
         normSlice.push_back('/');
     }
     return normPath.rfind(normSlice, 0) == 0;
+}
+
+bool isPathInSlice(const std::string &path, const LintConfig &cfg) {
+    return isPathUnder(path, cfg.slice_dir);
+}
+
+bool isTartarusOwnedPath(const std::string &path, const LintConfig &cfg) {
+    if (!cfg.quarantine && isPathInSlice(path, cfg)) {
+        return true;
+    }
+    for (const auto &root : cfg.owned_roots) {
+        if (isPathUnder(path, root)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isTestFile(const std::string &path, const LintConfig &cfg) {

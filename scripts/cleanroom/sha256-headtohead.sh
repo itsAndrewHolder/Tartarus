@@ -35,13 +35,17 @@ work="$(mktemp -d)"
 trap 'rm -r -- "$work"' EXIT
 cc="${CC:-gcc}"
 inc=(-I"$repo/include" -I"$repo/core/t_sha256")
+# Compile the same open-coded kernel as a production export at each optimization level.
+"${TARTARUS_BIN:-$repo/bin/tartarus}" export "$repo/core/t_sha256" --modular \
+    --no-verify --out "$work/lowered" || { echo "t_sha256 export FAILED" >&2; exit 1; }
+
 # Compiler diagnostics could quote oracle source lines: keep them out of the
 # terminal and report only pass/fail for the oracle's own translation unit.
 build() { # $1 opt, $2 out-prefix
     local o="$1" p="$2"
-    "$cc" -std=c99 "$o" -c "${inc[@]}" "$repo/core/t_sha256/t_sha256.c" -o "$p-tsha.o"
+    "$cc" -std=c99 "$o" -c "${inc[@]}" "$work/lowered/t_sha256.c" -o "$p-tsha.o"
     "$cc" -std=c99 "$o" -c "${inc[@]}" "$repo/include/tartarus_runtime.c" -o "$p-rt.o"
-    "$cc" -std=c99 "$o" -c "$here/tsha_stub.c" -o "$p-stub.o"
+    "$cc" -std=c99 "$o" -I"$here/../../include" -c "$here/tsha_stub.c" -o "$p-stub.o"
     "$cc" -std=c99 "$o" -c -I"$here" "${inc[@]}" "$here/sha256_h2h_tartarus.c" -o "$p-ad-a.o" \
         -Dh2h_name=a_name -Dh2h_digest=a_digest -Dh2h_digest_steps=a_digest_steps \
         -Dh2h_refuses_double_final=a_refuses_double_final

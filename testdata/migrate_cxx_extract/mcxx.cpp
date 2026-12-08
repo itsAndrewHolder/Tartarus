@@ -4,8 +4,8 @@
 /* Pure arithmetic function that compiles cleanly as strict C89. */
 t_u32 mcxx_add_clamped(t_u32 a, t_u32 b, t_u32 cap) {
     t_u32 sum;
-    T_ASSERT(a <= 1000U);
-    T_ASSERT(b <= 1000U);
+    t_assert(a <= 1000U);
+    t_assert(b <= 1000U);
     sum = a + b;
     if (sum > cap) {
         return cap;

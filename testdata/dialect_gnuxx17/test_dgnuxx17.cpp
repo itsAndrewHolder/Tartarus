@@ -3,9 +3,9 @@
 
 int main(void) {
     dgnuxx17::Counter c(8U);
-    T_ASSERT(c.get() == 0U);
-    T_ASSERT(c.step(3U) == 3U);
-    T_ASSERT(c.step(10U) == 8U);
-    T_ASSERT(c.get() == 8U);
+    t_assert(c.get() == 0U);
+    t_assert(c.step(3U) == 3U);
+    t_assert(c.step(10U) == 8U);
+    t_assert(c.get() == 8U);
     return 0;
 }

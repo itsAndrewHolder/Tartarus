@@ -16,11 +16,10 @@
 extern "C" {
 #endif
 
-/* Report an assertion failure and abort execution deterministically on the target. */
-void t_assert_fail(const char *file, unsigned long line, const char *expr);
 void t_assert(t_bool ok);
 void t_hot_assert(t_bool ok);
-void t_assert_fail_at(t_u32 site);
+/* Report an assertion failure at site and trap on the target. */
+void t_assert_fail(t_u32 site);
 
 /* Zero len bytes at ptr via volatile byte stores so the compiler cannot elide wiping. */
 void t_secure_zero(void *ptr, size_t len);
@@ -125,22 +124,6 @@ t_u32 t_rotl_u32(t_u32 x, t_u32 n);
 /* Rotate 32-bit unsigned word x right by (n & 31) bits. */
 t_u32 t_rotr_u32(t_u32 x, t_u32 n);
 
-#endif
-
-/*
- * T_ASSERT is the last transitional function-like macro (removed in CP 5.10).
- * Use t_assert(cond) for new assertions.
- */
-#ifdef __CPROVER__
-void __CPROVER_assert(int assertion, const char *description);
-#define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
-#else
-#define T_ASSERT(cond) \
-    do { \
-        if (!(cond)) { \
-            t_assert_fail(__FILE__, (unsigned long)__LINE__, #cond); \
-        } \
-    } while (0)
 #endif
 
 #ifdef __cplusplus

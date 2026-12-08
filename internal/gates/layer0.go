@@ -255,7 +255,7 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 	rep.Gates = append(rep.Gates, baseGate)
 }
 
-var nonVacuousAssertRe = regexp.MustCompile(`\b(?:T_ASSERT|t_assert|t_hot_assert)\s*\(`)
+var nonVacuousAssertRe = regexp.MustCompile(`\b(?:t_assert|t_hot_assert)\s*\(`)
 
 func testFileLooksNonVacuous(path string) (bool, error) {
 	data, err := os.ReadFile(path)

@@ -11,7 +11,7 @@ static void bench_work(void *ctx, t_u32 count)
     (void)ctx;
     for (i = 0U; i < count; ++i) {
         t_sha256_status_t status = t_sha256_hash(input, (t_u32)sizeof(input), digest);
-        T_ASSERT(status == T_SHA256_OK);
+        t_assert(status == T_SHA256_OK);
     }
 }
 

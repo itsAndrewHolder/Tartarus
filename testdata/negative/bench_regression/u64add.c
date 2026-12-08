@@ -12,12 +12,12 @@ t_u64n u64add_sat(t_u64n a, t_u64n b) {
         step = step ^ b;
     }
     a = step;
-    T_ASSERT(max_val > (t_u64n)0xFFFFFFFFUL);
+    t_assert(max_val > (t_u64n)0xFFFFFFFFUL);
     if (a > (max_val - b)) {
         res = max_val;
     } else {
         res = a + b;
     }
-    T_ASSERT(res >= a);
+    t_assert(res >= a);
     return res;
 }

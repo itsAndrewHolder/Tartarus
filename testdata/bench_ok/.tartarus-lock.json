@@ -3,19 +3,19 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "u64add",
-  "locked_at": "2026-12-07T23:25:05Z",
+  "locked_at": "2026-12-08T12:48:42Z",
   "manifest_hash": "e6d80beb1a7c033bfa5c93fbe705cd7c6a25af10865c85a71ed4d980416e0e60",
   "header_file": "u64add.h",
   "header_hash": "8a14c9d8b0f54234f8a2d7ce4b741e5e0a9c6d0fd6e1f52d103aa0a1ae416a28",
   "test_hashes": {
-    "test_u64add.c": "4d9bbd5466d982d530b4449d7650e87c39b68acfdc200cace4dc9337a9a8141c"
+    "test_u64add.c": "596fa9da5385d5ef747bbe75378f1e3cc35f676760f17656b86878681fd368ea"
   },
   "bench_oracle_hashes": {
-    "oracle.c": "4e23ba64110c6f882329f20897458f6390f52ed868dd1b5845fe2f9dae91622f"
+    "oracle.c": "70d87e96faaa90a8cd29ad29e3a7a072e455379141f48afb1fd7de61460d6351"
   },
   "bench_hashes": {
     "bench.c": "8aac15b300cbbb3d6ca451ce7ca110afcb3f627e844c3f6fc5d0bde9b3d4bccd"
   },
   "compliance": "c89_lp64",
-  "lock_digest": "d1b684c269ea0565667be81bbbd0ce394b0c1c5e4b91d953d1f6afbad00b7154"
+  "lock_digest": "23655de64c71e3d0e35a29def311454994c3784dd42bf2b55f90c01fb951903d"
 }

@@ -6,8 +6,8 @@ int main(void) {
     t_u64n sum = u64add_sat(big, big);
     t_u64n sat = u64add_sat(~((t_u64n)0UL), (t_u64n)1UL);
     t_u64n zero = u64add_sat((t_u64n)0UL, (t_u64n)0UL);
-    T_ASSERT(sum == ((t_u64n)1UL << 41U));
-    T_ASSERT(sat == ~((t_u64n)0UL));
-    T_ASSERT(zero == (t_u64n)0UL);
+    t_assert(sum == ((t_u64n)1UL << 41U));
+    t_assert(sat == ~((t_u64n)0UL));
+    t_assert(zero == (t_u64n)0UL);
     return 0;
 }

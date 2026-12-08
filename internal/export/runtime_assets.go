@@ -210,10 +210,9 @@ const TartarusH = `#ifndef TARTARUS_H
 extern "C" {
 #endif
 
-void t_assert_fail(const char *file, unsigned long line, const char *expr);
 void t_assert(t_bool ok);
 void t_hot_assert(t_bool ok);
-void t_assert_fail_at(t_u32 site);
+void t_assert_fail(t_u32 site);
 void t_secure_zero(void *ptr, size_t len);
 void t_emit_u32(const char *tag, t_u32 val);
 void t_emit_i32(const char *tag, t_i32 val);
@@ -282,18 +281,6 @@ t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b);
 t_u32 t_rotl_u32(t_u32 x, t_u32 n);
 t_u32 t_rotr_u32(t_u32 x, t_u32 n);
 
-#endif
-
-#ifdef __CPROVER__
-void __CPROVER_assert(int assertion, const char *description);
-#define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
-#else
-#define T_ASSERT(cond) \
-    do { \
-        if (!(cond)) { \
-            t_assert_fail(__FILE__, (unsigned long)__LINE__, #cond); \
-        } \
-    } while (0)
 #endif
 
 #ifdef __cplusplus
@@ -424,7 +411,7 @@ static void t_rt_trap(void)
     exit(EXIT_FAILURE);
 }
 
-void t_assert_fail_at(t_u32 site)
+void t_assert_fail(t_u32 site)
 {
     char text[] = "TARTARUS_ASSERT site=00000000\n";
     unsigned long off = 0UL;
@@ -446,14 +433,14 @@ void t_assert_fail_at(t_u32 site)
 void t_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 
 void t_hot_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 `
@@ -466,23 +453,13 @@ const TartarusRuntimeCBase = `#include <stdio.h>
 
 static t_u8 g_linux_scratch[64];
 
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    const char *safe_file = (file != NULL) ? file : "<unknown>";
-    const char *safe_expr = (expr != NULL) ? expr : "<unknown>";
-    (void)fprintf(stderr, "TARTARUS_ASSERT_FAIL: %s:%lu: %s\n",
-                  safe_file, line, safe_expr);
-    (void)fflush(stderr);
-    abort();
-}
-
 void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;
     size_t i;
 
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -529,7 +506,7 @@ const TartarusRuntimeCSync = `
 
 int t_mutex_init(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
+    t_assert(m != NULL);
 #ifdef TARTARUS_SYNC_PTHREADS
     if (pthread_mutex_init(&m->native_mtx, NULL) != 0) {
         m->initialized = 0;
@@ -546,46 +523,37 @@ int t_mutex_init(t_mutex_t *m)
 
 void t_mutex_lock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_lock(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_lock failed");
-    }
+    t_assert(pthread_mutex_lock(&m->native_mtx) == 0);
 #else
-    T_ASSERT(m->locked == 0);
+    t_assert(m->locked == 0);
     m->locked = 1;
 #endif
 }
 
 void t_mutex_unlock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_unlock(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_unlock failed");
-    }
+    t_assert(pthread_mutex_unlock(&m->native_mtx) == 0);
 #else
-    T_ASSERT(m->locked == 1);
+    t_assert(m->locked == 1);
     m->locked = 0;
 #endif
 }
 
 void t_mutex_destroy(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_destroy(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_destroy failed");
-    }
+    t_assert(pthread_mutex_destroy(&m->native_mtx) == 0);
     m->initialized = 0;
 #else
-    T_ASSERT(m->locked == 0);
+    t_assert(m->locked == 0);
     m->initialized = 0;
 #endif
 }

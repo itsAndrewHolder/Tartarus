@@ -5,7 +5,7 @@ static size_t test_str_len(const char *s)
 {
     size_t n = 0U;
 
-    T_ASSERT(s != NULL);
+    t_assert(s != NULL);
     while ((n < 4096U) && (s[n] != '\0')) {
         n = n + 1U;
     }
@@ -14,8 +14,8 @@ static size_t test_str_len(const char *s)
 
 static int run_scan(const char *src, t_bool is_cpp, t_cscan_result_t *out)
 {
-    T_ASSERT(src != NULL);
-    T_ASSERT(out != NULL);
+    t_assert(src != NULL);
+    t_assert(out != NULL);
     if (t_cscan_buffer((const t_u8 *)src, test_str_len(src), is_cpp, out) != T_TRUE) {
         return 1;
     }

@@ -4,8 +4,8 @@
 static t_u32 rb_advance(t_u32 idx, t_u32 cap)
 {
     t_u32 next;
-    T_ASSERT(cap > 0U);
-    T_ASSERT(idx < cap);
+    t_assert(cap > 0U);
+    t_assert(idx < cap);
     next = idx + 1U;
     if (next >= cap) {
         next = 0U;
@@ -20,7 +20,7 @@ int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
     if ((rb == NULL) || (backing == NULL) || (capacity == 0U)) {
         return RB_ERR_ARG;
     }
-    T_ASSERT(capacity <= 65536UL);
+    t_assert(capacity <= 65536UL);
 
     rb->storage = backing;
     rb->capacity = capacity;
@@ -39,8 +39,8 @@ int ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
     if ((rb == NULL) || (rb->storage == NULL) || (rb->capacity == 0U)) {
         return RB_ERR_ARG;
     }
-    T_ASSERT(rb->count <= rb->capacity);
-    T_ASSERT(rb->head < rb->capacity);
+    t_assert(rb->count <= rb->capacity);
+    t_assert(rb->head < rb->capacity);
 
     if (rb->count >= rb->capacity) {
         return RB_ERR_FULL;
@@ -57,8 +57,8 @@ int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
         return RB_ERR_ARG;
     }
-    T_ASSERT(rb->count <= rb->capacity);
-    T_ASSERT(rb->tail < rb->capacity);
+    t_assert(rb->count <= rb->capacity);
+    t_assert(rb->tail < rb->capacity);
 
     if (rb->count == 0U) {
         return RB_ERR_EMPTY;
@@ -76,8 +76,8 @@ int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte)
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
         return RB_ERR_ARG;
     }
-    T_ASSERT(rb->count <= rb->capacity);
-    T_ASSERT(rb->tail < rb->capacity);
+    t_assert(rb->count <= rb->capacity);
+    t_assert(rb->tail < rb->capacity);
 
     if (rb->count == 0U) {
         return RB_ERR_EMPTY;

@@ -19,7 +19,7 @@ int counter_init(t_u32 limit)
     g_counter_value = 0U;
     g_counter_limit = limit;
     g_counter_initialized = T_TRUE;
-    T_ASSERT(g_counter_limit > 0U);
+    t_assert(g_counter_limit > 0U);
     t_mutex_unlock(&g_counter_lock);
 
     return COUNTER_OK;
@@ -35,7 +35,7 @@ int counter_add(t_u32 delta, t_u32 *out_value)
     }
 
     t_mutex_lock(&g_counter_lock);
-    T_ASSERT(g_counter_initialized == T_TRUE);
+    t_assert(g_counter_initialized == T_TRUE);
     cur = g_counter_value;
     lim = g_counter_limit;
     if (delta > (lim - cur)) {
@@ -56,7 +56,7 @@ int counter_get(t_u32 *out_value)
     }
 
     t_mutex_lock(&g_counter_lock);
-    T_ASSERT(g_counter_initialized == T_TRUE);
+    t_assert(g_counter_initialized == T_TRUE);
     *out_value = g_counter_value;
     t_mutex_unlock(&g_counter_lock);
 

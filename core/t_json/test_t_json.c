@@ -500,14 +500,14 @@ static void td_count(const char *in, t_u32 len, t_json_status_t want, t_u32 coun
     t_u32 n = TEST_FILL_WORD;
     t_json_status_t st;
 
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: test input literal viewed as bytes; len is its exact length. */
     st = t_json_parse(&p, (const t_u8 *)in, len, NULL, 0U, &n);
-    T_ASSERT(st == want);
+    t_assert(st == want);
     if (want == T_JSON_OK) {
-        T_ASSERT(n == count);
+        t_assert(n == count);
     } else {
-        T_ASSERT(n == TEST_FILL_WORD);
+        t_assert(n == TEST_FILL_WORD);
     }
 }
 
@@ -520,16 +520,16 @@ static void td_accept_row(const tv_acc_t *row)
     t_u32 i;
 
     td_fill(toks, TEST_TOKS);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: test input literal viewed as bytes; row->len is its exact length. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)row->in, row->len, toks, TEST_TOKS, &n) ==
+    t_assert(t_json_parse(&p, (const t_u8 *)row->in, row->len, toks, TEST_TOKS, &n) ==
              T_JSON_OK);
-    T_ASSERT(n == row->count);
+    t_assert(n == row->count);
     for (i = 0U; i < TEST_TOKS; ++i) {
         if (i < n) {
-            T_ASSERT(td_tok_eq(&toks[i], &tv_toks[row->first + i]) == T_TRUE);
+            t_assert(td_tok_eq(&toks[i], &tv_toks[row->first + i]) == T_TRUE);
         } else {
-            T_ASSERT(td_is_fill(&toks[i]) == T_TRUE);
+            t_assert(td_is_fill(&toks[i]) == T_TRUE);
         }
     }
     td_count(row->in, row->len, T_JSON_OK, row->count);
@@ -547,20 +547,20 @@ static void td_accept_a46(void)
     t_u32 kids = 0U;
     t_u32 i;
 
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: the A46 literal viewed as bytes; TV_A46_LEN is its exact length. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)tv_a46, TV_A46_LEN, toks, TEST_A46_TOKS, &n) ==
+    t_assert(t_json_parse(&p, (const t_u8 *)tv_a46, TV_A46_LEN, toks, TEST_A46_TOKS, &n) ==
              T_JSON_OK);
-    T_ASSERT(n == TEST_A46_TOKS);
-    T_ASSERT(td_tok_eq(&toks[0], &a46_root) == T_TRUE);
-    T_ASSERT(td_tok_eq(&toks[3], &a46_tok3) == T_TRUE);
-    T_ASSERT(td_tok_eq(&toks[TEST_A46_TOKS - 1U], &a46_last) == T_TRUE);
+    t_assert(n == TEST_A46_TOKS);
+    t_assert(td_tok_eq(&toks[0], &a46_root) == T_TRUE);
+    t_assert(td_tok_eq(&toks[3], &a46_tok3) == T_TRUE);
+    t_assert(td_tok_eq(&toks[TEST_A46_TOKS - 1U], &a46_last) == T_TRUE);
     for (i = 0U; i < n; ++i) {
         if (toks[i].parent == 0) {
             kids += 1U;
         }
     }
-    T_ASSERT(kids == 9U);
+    t_assert(kids == 9U);
     td_count(tv_a46, TV_A46_LEN, T_JSON_OK, TEST_A46_TOKS);
 }
 
@@ -571,7 +571,7 @@ static void test_accept_table(void)
     for (i = 0U; i < TV_ACC_ROWS; ++i) {
         td_accept_row(&tv_acc[i]);
     }
-    T_ASSERT(i == TV_ACC_ROWS);
+    t_assert(i == TV_ACC_ROWS);
     td_accept_a46();
 }
 
@@ -582,12 +582,12 @@ static void td_reject(const t_u8 *in, t_u32 len, t_json_status_t want)
     t_json_parser_t p;
     t_u32 n = TEST_FILL_WORD;
 
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, in, len, toks, TEST_TOKS, &n) == want);
-    T_ASSERT(n == TEST_FILL_WORD);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, in, len, NULL, 0U, &n) == want);
-    T_ASSERT(n == TEST_FILL_WORD);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, in, len, toks, TEST_TOKS, &n) == want);
+    t_assert(n == TEST_FILL_WORD);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, in, len, NULL, 0U, &n) == want);
+    t_assert(n == TEST_FILL_WORD);
 }
 
 static void test_reject_table(void)
@@ -614,7 +614,7 @@ static void test_count_mode(void)
     for (i = 0U; i < TV_CNT_ROWS; ++i) {
         td_count(tv_cnt[i].in, tv_cnt[i].len, T_JSON_OK, tv_cnt[i].count);
     }
-    T_ASSERT(i == TV_CNT_ROWS);
+    t_assert(i == TV_CNT_ROWS);
 }
 
 /* T_TRUE iff the first n bytes of a and b match. */
@@ -653,30 +653,30 @@ static void td_escape_row(const tv_esc_t *e, t_u32 cap)
     t_json_status_t st;
     t_u32 i;
 
-    T_ASSERT(cap <= TEST_ESC_CAP);
+    t_assert(cap <= TEST_ESC_CAP);
     for (i = 0U; i < TEST_ESC_CAP; ++i) {
         dst[i] = TEST_FILL;
     }
     /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
     st = t_json_escape_str((const t_u8 *)e->in, e->len, dst, cap, &r);
     if (e->status != T_JSON_OK) {
-        T_ASSERT((st == e->status) && (r == TEST_FILL_WORD));
-        T_ASSERT(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
+        t_assert((st == e->status) && (r == TEST_FILL_WORD));
+        t_assert(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
     } else if (cap < e->out_len) {
-        T_ASSERT((st == T_JSON_ERR_CAPACITY) && (r == e->out_len));
-        T_ASSERT(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
+        t_assert((st == T_JSON_ERR_CAPACITY) && (r == e->out_len));
+        t_assert(td_untouched(dst, 0U, TEST_ESC_CAP) == T_TRUE);
     } else {
-        T_ASSERT((st == T_JSON_OK) && (r == e->out_len));
+        t_assert((st == T_JSON_OK) && (r == e->out_len));
         /* SAFETY: expected output literal viewed as bytes; out_len is its exact length. */
-        T_ASSERT(td_bytes_eq(dst, (const t_u8 *)e->out, r) == T_TRUE);
-        T_ASSERT(td_untouched(dst, r, TEST_ESC_CAP) == T_TRUE);
+        t_assert(td_bytes_eq(dst, (const t_u8 *)e->out, r) == T_TRUE);
+        t_assert(td_untouched(dst, r, TEST_ESC_CAP) == T_TRUE);
     }
 }
 
 /* The escaper row with spec id E<num> (rows are stored in id order from E01). */
 static const tv_esc_t *td_esc(t_u32 num)
 {
-    T_ASSERT((num >= 1U) && (num <= TV_ESC_ROWS));
+    t_assert((num >= 1U) && (num <= TV_ESC_ROWS));
     return &tv_esc[num - 1U];
 }
 
@@ -697,8 +697,8 @@ static void td_size_query(const tv_esc_t *e, t_json_status_t want)
     t_u32 r = TEST_FILL_WORD;
 
     /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
-    T_ASSERT(t_json_escape_str((const t_u8 *)e->in, e->len, NULL, 0U, &r) == want);
-    T_ASSERT(r == e->out_len);
+    t_assert(t_json_escape_str((const t_u8 *)e->in, e->len, NULL, 0U, &r) == want);
+    t_assert(r == e->out_len);
 }
 
 static void test_escape_size_query(void)
@@ -715,7 +715,7 @@ static void test_escape_control_chars(void)
     td_escape_row(td_esc(7U), TEST_ESC_CAP);
     td_escape_row(td_esc(8U), TEST_ESC_CAP);
     td_escape_row(td_esc(10U), TEST_ESC_CAP);
-    T_ASSERT(td_esc(10U)->out_len == 172U);
+    t_assert(td_esc(10U)->out_len == 172U);
 }
 
 static void test_escape_over_limit(void)
@@ -726,8 +726,8 @@ static void test_escape_over_limit(void)
 
     one[0] = 0x61U;
     dst[0] = TEST_FILL;
-    T_ASSERT(t_json_escape_str(one, T_JSON_MAX_LIMIT + 1UL, dst, 4U, &r) == T_JSON_ERR_ARG);
-    T_ASSERT((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
+    t_assert(t_json_escape_str(one, T_JSON_MAX_LIMIT + 1UL, dst, 4U, &r) == T_JSON_ERR_ARG);
+    t_assert((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
 }
 
 /* The argument rows of the escaper's edge-case table. */
@@ -738,15 +738,15 @@ static void td_escape_args(void)
 
     dst[0] = TEST_FILL;
     /* SAFETY: ASCII literal viewed as bytes. */
-    T_ASSERT(t_json_escape_str((const t_u8 *)"ab", 2U, dst, 4U, NULL) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_escape_str(NULL, 1U, dst, 4U, &r) == T_JSON_ERR_ARG);
+    t_assert(t_json_escape_str((const t_u8 *)"ab", 2U, dst, 4U, NULL) == T_JSON_ERR_ARG);
+    t_assert(t_json_escape_str(NULL, 1U, dst, 4U, &r) == T_JSON_ERR_ARG);
     /* SAFETY: ASCII literal viewed as bytes. */
-    T_ASSERT(t_json_escape_str((const t_u8 *)"ab", 2U, NULL, 4U, &r) == T_JSON_ERR_ARG);
-    T_ASSERT((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
-    T_ASSERT(t_json_escape_str(NULL, 0U, NULL, 0U, &r) == T_JSON_OK);
-    T_ASSERT(r == 0U);
-    T_ASSERT(t_json_escape_str(NULL, 0U, dst, 4U, &r) == T_JSON_OK);
-    T_ASSERT((r == 0U) && (dst[0] == TEST_FILL));
+    t_assert(t_json_escape_str((const t_u8 *)"ab", 2U, NULL, 4U, &r) == T_JSON_ERR_ARG);
+    t_assert((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
+    t_assert(t_json_escape_str(NULL, 0U, NULL, 0U, &r) == T_JSON_OK);
+    t_assert(r == 0U);
+    t_assert(t_json_escape_str(NULL, 0U, dst, 4U, &r) == T_JSON_OK);
+    t_assert((r == 0U) && (dst[0] == TEST_FILL));
 }
 
 static void test_escape_rows(void)
@@ -775,17 +775,17 @@ static void td_roundtrip(const tv_esc_t *e)
     t_u32 n = 0U;
     t_u32 close;
 
-    T_ASSERT((e->out_len + 2U) <= TEST_ESC_CAP);
+    t_assert((e->out_len + 2U) <= TEST_ESC_CAP);
     /* SAFETY: test input literal viewed as bytes; e->len is its exact length. */
-    T_ASSERT(t_json_escape_str((const t_u8 *)e->in, e->len, &lit[1], TEST_ESC_CAP - 2U, &r) ==
+    t_assert(t_json_escape_str((const t_u8 *)e->in, e->len, &lit[1], TEST_ESC_CAP - 2U, &r) ==
              T_JSON_OK);
     lit[0] = TEST_QUOTE;
     close = r + 1U;
     lit[close] = TEST_QUOTE;
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, lit, r + 2U, tok, 2U, &n) == T_JSON_OK);
-    T_ASSERT((n == 1U) && (tok[0].type == T_JSON_STRING) && (tok[0].start == 1));
-    T_ASSERT((tok[0].end == (t_i32)close) && (tok[0].parent == T_JSON_NONE));
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, lit, r + 2U, tok, 2U, &n) == T_JSON_OK);
+    t_assert((n == 1U) && (tok[0].type == T_JSON_STRING) && (tok[0].start == 1));
+    t_assert((tok[0].end == (t_i32)close) && (tok[0].parent == T_JSON_NONE));
 }
 
 static void test_escape_roundtrip(void)
@@ -797,7 +797,7 @@ static void test_escape_roundtrip(void)
             td_roundtrip(&tv_esc[i]);
         }
     }
-    T_ASSERT(i == TV_ESC_ROWS);
+    t_assert(i == TV_ESC_ROWS);
 }
 
 /* Parse in with a fresh parser and storage for cap tokens; expect status want. */
@@ -807,11 +807,11 @@ static void tc_expect(const t_u8 *in, t_u32 len, t_u32 cap, t_json_status_t want
     t_json_parser_t p;
     t_u32 n = TEST_FILL_WORD;
 
-    T_ASSERT(cap <= TEST_TOKS);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, in, len, toks, cap, &n) == want);
+    t_assert(cap <= TEST_TOKS);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, in, len, toks, cap, &n) == want);
     if (want != T_JSON_OK) {
-        T_ASSERT(n == TEST_FILL_WORD);
+        t_assert(n == TEST_FILL_WORD);
     }
 }
 
@@ -826,9 +826,9 @@ static void tc_statuses_distinct(void)
     t_u32 j;
 
     for (i = 0U; i < 7U; ++i) {
-        T_ASSERT(((t_i32)all[i] >= 0) && ((t_i32)all[i] != T_JSON_NONE));
+        t_assert(((t_i32)all[i] >= 0) && ((t_i32)all[i] != T_JSON_NONE));
         for (j = 0U; j < i; ++j) {
-            T_ASSERT(all[i] != all[j]);
+            t_assert(all[i] != all[j]);
         }
     }
 }
@@ -842,16 +842,16 @@ static void test_nomem_vs_no_parent(void)
     t_json_parser_t p;
     t_u32 n = TEST_FILL_WORD;
 
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: ASCII literal viewed as input bytes. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 1U, &n) == T_JSON_ERR_NOMEM);
-    T_ASSERT(n == TEST_FILL_WORD);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 1U, &n) == T_JSON_ERR_NOMEM);
+    t_assert(n == TEST_FILL_WORD);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: ASCII literal viewed as input bytes. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 2U, &n) == T_JSON_OK);
-    T_ASSERT((n == 2U) && (td_tok_eq(&toks[0], &want[0]) == T_TRUE));
-    T_ASSERT(td_tok_eq(&toks[1], &want[1]) == T_TRUE);
-    T_ASSERT(toks[0].parent == T_JSON_NONE);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 2U, &n) == T_JSON_OK);
+    t_assert((n == 2U) && (td_tok_eq(&toks[0], &want[0]) == T_TRUE));
+    t_assert(td_tok_eq(&toks[1], &want[1]) == T_TRUE);
+    t_assert(toks[0].parent == T_JSON_NONE);
     tc_statuses_distinct();
 }
 
@@ -873,19 +873,19 @@ static void test_nomem_retry(void)
     for (k = 0U; k <= 5U; ++k) {
         td_fill(first, TEST_RETRY_TOKS);
         td_fill(big, TEST_RETRY_TOKS);
-        T_ASSERT(t_json_init(&p) == T_JSON_OK);
+        t_assert(t_json_init(&p) == T_JSON_OK);
         /* SAFETY: ASCII literal viewed as input bytes; TEST_RETRY_LEN is its length. */
-        T_ASSERT(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, first, k, &n) ==
+        t_assert(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, first, k, &n) ==
                  T_JSON_ERR_NOMEM);
         for (i = 0U; i < k; ++i) {
             big[i] = first[i];
         }
         /* SAFETY: as above. */
-        T_ASSERT(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, big, TEST_RETRY_TOKS, &n) ==
+        t_assert(t_json_parse(&p, (const t_u8 *)doc, TEST_RETRY_LEN, big, TEST_RETRY_TOKS, &n) ==
                  T_JSON_OK);
-        T_ASSERT(n == 6U);
+        t_assert(n == 6U);
         for (i = 0U; i < 6U; ++i) {
-            T_ASSERT(td_tok_eq(&big[i], &want[i]) == T_TRUE);
+            t_assert(td_tok_eq(&big[i], &want[i]) == T_TRUE);
         }
     }
 }
@@ -899,28 +899,28 @@ static void tc_resume_row(const tv_acc_t *r)
     t_u32 k;
     t_u32 i;
 
-    T_ASSERT(r->count <= TEST_RESUME_TOKS);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(r->count <= TEST_RESUME_TOKS);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     for (k = 1U; k < r->len; ++k) {
         /* SAFETY: test input literal viewed as bytes; k is below its length. */
-        T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, k, toks, TEST_RESUME_TOKS, &n) ==
+        t_assert(t_json_parse(&p, (const t_u8 *)r->in, k, toks, TEST_RESUME_TOKS, &n) ==
                  T_JSON_ERR_PART);
     }
     /* SAFETY: as above, full length. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, r->len, toks, TEST_RESUME_TOKS, &n) ==
+    t_assert(t_json_parse(&p, (const t_u8 *)r->in, r->len, toks, TEST_RESUME_TOKS, &n) ==
              T_JSON_OK);
-    T_ASSERT(n == r->count);
+    t_assert(n == r->count);
     for (i = 0U; i < n; ++i) {
-        T_ASSERT(td_tok_eq(&toks[i], &tv_toks[r->first + i]) == T_TRUE);
+        t_assert(td_tok_eq(&toks[i], &tv_toks[r->first + i]) == T_TRUE);
     }
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     for (k = 1U; k < r->len; ++k) {
         /* SAFETY: as above. */
-        T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, k, NULL, 0U, &n) == T_JSON_ERR_PART);
+        t_assert(t_json_parse(&p, (const t_u8 *)r->in, k, NULL, 0U, &n) == T_JSON_ERR_PART);
     }
     /* SAFETY: as above. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)r->in, r->len, NULL, 0U, &n) == T_JSON_OK);
-    T_ASSERT(n == r->count);
+    t_assert(t_json_parse(&p, (const t_u8 *)r->in, r->len, NULL, 0U, &n) == T_JSON_OK);
+    t_assert(n == r->count);
 }
 
 static void test_resume_prefixes(void)
@@ -932,7 +932,7 @@ static void test_resume_prefixes(void)
     for (i = 0U; i < 4U; ++i) {
         tc_resume_row(&tv_acc[rows[i]]);
     }
-    T_ASSERT(i == 4U);
+    t_assert(i == 4U);
 }
 
 /* levels opening brackets then as many closing ones; returns the length. */
@@ -1011,18 +1011,18 @@ static void tc_depth64_tokens(void)
     t_u32 end;
     t_u32 k;
 
-    T_ASSERT(len == 128U);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, buf, len, toks, TEST_TOKS, &n) == T_JSON_OK);
-    T_ASSERT(n == 64U);
+    t_assert(len == 128U);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, buf, len, toks, TEST_TOKS, &n) == T_JSON_OK);
+    t_assert(n == 64U);
     for (k = 0U; k < 63U; ++k) {
-        T_ASSERT((toks[k].type == T_JSON_ARRAY) && (toks[k].start == (t_i32)k));
+        t_assert((toks[k].type == T_JSON_ARRAY) && (toks[k].start == (t_i32)k));
         end = 128U - k;
-        T_ASSERT((toks[k].end == (t_i32)end) && (toks[k].size == 1U));
-        T_ASSERT(toks[k].parent == ((t_i32)k - 1));
+        t_assert((toks[k].end == (t_i32)end) && (toks[k].size == 1U));
+        t_assert(toks[k].parent == ((t_i32)k - 1));
     }
-    T_ASSERT((toks[63].start == 63) && (toks[63].end == 65) && (toks[63].size == 0U));
-    T_ASSERT(toks[63].parent == 62);
+    t_assert((toks[63].start == 63) && (toks[63].end == 65) && (toks[63].size == 0U));
+    t_assert(toks[63].parent == 62);
 }
 
 static void test_depth_64_ok(void)
@@ -1032,11 +1032,11 @@ static void test_depth_64_ok(void)
 
     tc_depth64_tokens();
     len = tc_objects(buf, 64U);
-    T_ASSERT(len == 380U);
+    t_assert(len == 380U);
     /* SAFETY: the built bytes viewed as the char input td_count takes. */
     td_count((const char *)buf, len, T_JSON_OK, 127U);
     len = tc_alternating(buf, 64U);
-    T_ASSERT(len == 252U);
+    t_assert(len == 252U);
     /* SAFETY: the built bytes viewed as the char input td_count takes. */
     td_count((const char *)buf, len, T_JSON_OK, 95U);
 }
@@ -1061,23 +1061,23 @@ static void test_depth_65_fails(void)
     t_u32 n = TEST_FILL_WORD;
     t_u32 len = tc_brackets(buf, 65U);
 
-    T_ASSERT(len == 130U);
+    t_assert(len == 130U);
     tc_expect(buf, len, TEST_TOKS, T_JSON_ERR_DEPTH);
     tc_expect(buf, len, 10U, T_JSON_ERR_NOMEM);
     /* SAFETY: the built bytes viewed as the char input td_count takes. */
     td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
     len = tc_objects(buf, 65U);
-    T_ASSERT(len == 386U);
+    t_assert(len == 386U);
     /* SAFETY: the built bytes viewed as the char input td_count takes. */
     td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
     len = tc_wrap(buf, tc_alternating(buf, 64U));
-    T_ASSERT(len == 254U);
+    t_assert(len == 254U);
     /* SAFETY: the built bytes viewed as the char input td_count takes. */
     td_count((const char *)buf, len, T_JSON_ERR_DEPTH, 0U);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_DEPTH);
-    T_ASSERT(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT(n == TEST_FILL_WORD);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_DEPTH);
+    t_assert(t_json_parse(&p, buf, len, NULL, 0U, &n) == T_JSON_ERR_ARG);
+    t_assert(n == TEST_FILL_WORD);
 }
 
 /* Argument errors: nothing read, parser, token and count unchanged. */
@@ -1090,20 +1090,20 @@ static void tc_args_refused(void)
 
     one[0] = 0x31U;
     td_fill(tok, 1U);
-    T_ASSERT(t_json_init(NULL) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(NULL, one, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_parse(&p, one, 1U, tok, 1U, NULL) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_parse(&p, NULL, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_parse(&p, one, 1U, NULL, 1U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT(t_json_parse(&p, one, T_JSON_MAX_LIMIT + 1UL, tok, 1U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT((n == TEST_FILL_WORD) && (td_is_fill(&tok[0]) == T_TRUE));
-    T_ASSERT(t_json_parse(&p, one, 1U, tok, 1U, &n) == T_JSON_OK);
-    T_ASSERT((n == 1U) && (tok[0].type == T_JSON_PRIMITIVE));
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, NULL, 0U, tok, 1U, &n) == T_JSON_ERR_PART);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
-    T_ASSERT(t_json_parse(&p, one, 1U, tok, 0U, &n) == T_JSON_ERR_NOMEM);
+    t_assert(t_json_init(NULL) == T_JSON_ERR_ARG);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(NULL, one, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
+    t_assert(t_json_parse(&p, one, 1U, tok, 1U, NULL) == T_JSON_ERR_ARG);
+    t_assert(t_json_parse(&p, NULL, 1U, tok, 1U, &n) == T_JSON_ERR_ARG);
+    t_assert(t_json_parse(&p, one, 1U, NULL, 1U, &n) == T_JSON_ERR_ARG);
+    t_assert(t_json_parse(&p, one, T_JSON_MAX_LIMIT + 1UL, tok, 1U, &n) == T_JSON_ERR_ARG);
+    t_assert((n == TEST_FILL_WORD) && (td_is_fill(&tok[0]) == T_TRUE));
+    t_assert(t_json_parse(&p, one, 1U, tok, 1U, &n) == T_JSON_OK);
+    t_assert((n == 1U) && (tok[0].type == T_JSON_PRIMITIVE));
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, NULL, 0U, tok, 1U, &n) == T_JSON_ERR_PART);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, one, 1U, tok, 0U, &n) == T_JSON_ERR_NOMEM);
 }
 
 /* A finished parser (after OK or INVAL) refuses until init. */
@@ -1115,18 +1115,18 @@ static void tc_args_finished(const char *in, t_json_status_t first)
     t_u32 kept;
 
     td_fill(toks, 4U);
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: ASCII literal of three bytes viewed as input. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == first);
+    t_assert(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == first);
     kept = n;
     toks[3].size = 77U;
     /* SAFETY: as above. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == T_JSON_ERR_ARG);
-    T_ASSERT((n == kept) && (toks[3].size == 77U));
-    T_ASSERT(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, (const t_u8 *)in, 3U, toks, 4U, &n) == T_JSON_ERR_ARG);
+    t_assert((n == kept) && (toks[3].size == 77U));
+    t_assert(t_json_init(&p) == T_JSON_OK);
     /* SAFETY: ASCII literal viewed as input bytes. */
-    T_ASSERT(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 4U, &n) == T_JSON_OK);
-    T_ASSERT(n == 2U);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1]", 3U, toks, 4U, &n) == T_JSON_OK);
+    t_assert(n == 2U);
 }
 
 static void test_parse_args(void)
@@ -1317,15 +1317,15 @@ static void test_class_tables_match_predicates(void)
 
     for (b = 0U; b < 256U; ++b) {
         c = (t_u8)b;
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_STRUCT, c) == tc_struct(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_STRING, c) == tc_string(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_NUMBER, c) == tc_number(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCAPE, c) == tc_escape(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_HEX, c) == tc_hex(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCLEN, c) == tc_esclen(b));
-        T_ASSERT(t_json_table_entry(T_JSON_TBL_ESCCHAR, c) == tc_escchar(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_STRUCT, c) == tc_struct(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_STRING, c) == tc_string(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_NUMBER, c) == tc_number(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_ESCAPE, c) == tc_escape(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_HEX, c) == tc_hex(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_ESCLEN, c) == tc_esclen(b));
+        t_assert(t_json_table_entry(T_JSON_TBL_ESCCHAR, c) == tc_escchar(b));
     }
-    T_ASSERT(t_json_table_entry((t_json_table_t)T_JSON_TBL_COUNT, 0U) == 0xFFFFFFFFUL);
+    t_assert(t_json_table_entry((t_json_table_t)T_JSON_TBL_COUNT, 0U) == 0xFFFFFFFFUL);
 }
 
 int main(void)

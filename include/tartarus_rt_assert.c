@@ -1,11 +1,6 @@
 /* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
-/* t_assert_fail and the runtime line printer, shared by every lane (CP 3.5,
- * Q39): no stdio, no string.h, no heap, no globals. Output goes through
- * t_rt_write and the program ends on t_rt_trap (isolated assembly per lane).
- * The marker format is a contract (CP 2.2, docs/runtime-markers.md); CP 5.7
- * extends this printer with the site marker. Everything here is on the
- * assert path, so nothing here may use T_ASSERT (it would recurse): each
- * function stays within the 10-line assert-density budget instead. */
+/* Shared site marker and line printer. Output goes through t_rt_write,
+ * and a failed assertion ends on the lane's t_rt_trap. */
 #include <stddef.h>
 
 #include "tartarus.h"
@@ -103,11 +98,4 @@ void t_rt_print_line(int fd, const char *head, const char *name, const char *sep
     }
     text[len] = '\n';
     t_rt_write_all(fd, text, len + 1UL);
-}
-
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    t_rt_print_line(2, "TARTARUS_ASSERT_FAIL: ", (file != NULL) ? file : "<unknown>",
-                    ":", line, (expr != NULL) ? expr : "<unknown>");
-    t_rt_trap();
 }

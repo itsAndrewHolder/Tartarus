@@ -383,6 +383,16 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	return gateOutput{Gate: g}
 }
 
+func lintOwnedRootArgs() []string {
+	args := []string{"--owned-root=" + includeDir(), "--owned-root=" + archDir()}
+	for _, root := range []string{filepath.Dir(includeDir()), "/workspace/src"} {
+		for _, dir := range []string{"include", "arch", "core", "examples", "internal/export"} {
+			args = append(args, "--owned-root="+filepath.Join(root, dir))
+		}
+	}
+	return args
+}
+
 func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
@@ -393,6 +403,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--slice-mode=" + m.Mode,
 		"--header=" + filepath.Clean(m.Header),
 	}
+	args = append(args, lintOwnedRootArgs()...)
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())
@@ -589,6 +600,7 @@ func runL1QuarantineShell(
 		"--memory=" + m.Memory,
 		"--slice-dir=" + sliceDir,
 	}
+	args = append(args, lintOwnedRootArgs()...)
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
 	}

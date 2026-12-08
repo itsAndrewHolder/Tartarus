@@ -18,12 +18,12 @@ int main(void)
     buf[2] = t_nondet_u8();
     is_cpp = ((t_nondet_u8() & 1U) != 0U) ? T_TRUE : T_FALSE;
     ok = t_cscan_buffer(buf, 3U, is_cpp, &res);
-    T_ASSERT(ok == T_TRUE);
-    T_ASSERT(res.triage_class <= T_TRIAGE_CLASS_QUARANTINE);
-    T_ASSERT(res.logical_lines <= 3UL);
+    t_assert(ok == T_TRUE);
+    t_assert(res.triage_class <= T_TRIAGE_CLASS_QUARANTINE);
+    t_assert(res.logical_lines <= 3UL);
     if (is_cpp == T_TRUE) {
-        T_ASSERT(res.triage_class == T_TRIAGE_CLASS_QUARANTINE);
-        T_ASSERT(res.has_foreign_dep == T_TRUE);
+        t_assert(res.triage_class == T_TRIAGE_CLASS_QUARANTINE);
+        t_assert(res.has_foreign_dep == T_TRUE);
     }
 
     /* Proof 2: symbolic lattice invariants for t_cscan_classify_flags. */
@@ -31,12 +31,12 @@ int main(void)
     lines = t_nondet_u32();
     finc = t_nondet_u32();
     triage_class = t_cscan_classify_flags(flags, lines, finc, is_cpp);
-    T_ASSERT(triage_class <= T_TRIAGE_CLASS_QUARANTINE);
+    t_assert(triage_class <= T_TRIAGE_CLASS_QUARANTINE);
     if ((flags == 0UL) && (finc == 0UL) && (is_cpp == T_FALSE)) {
-        T_ASSERT(triage_class == T_TRIAGE_CLASS_CORE);
+        t_assert(triage_class == T_TRIAGE_CLASS_CORE);
     }
     if ((flags & T_FEAT_MASK_CPP) != 0UL) {
-        T_ASSERT(triage_class == T_TRIAGE_CLASS_QUARANTINE);
+        t_assert(triage_class == T_TRIAGE_CLASS_QUARANTINE);
     }
     return 0;
 }

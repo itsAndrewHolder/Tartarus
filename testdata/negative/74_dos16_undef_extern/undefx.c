@@ -5,7 +5,7 @@ t_i32 undefx_compute(t_i32 seed)
 {
     t_i32 base = 0;
 
-    T_ASSERT((seed >= 0L) && (seed < 1000L));
+    t_assert((seed >= 0L) && (seed < 1000L));
     base = t_missing_symbol(seed); /* undefined at link time: E2028 */
     return base + 1L;
 }

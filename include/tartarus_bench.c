@@ -9,7 +9,7 @@ enum { T_BENCH_MAX_SAMPLES = 1024, T_BENCH_NAME_MAX = 48, T_BENCH_LINE_MAX = 144
 static void t_bench_sort(t_u32 samples[], t_u32 count)
 {
     t_u32 i;
-    T_ASSERT(count <= (t_u32)T_BENCH_MAX_SAMPLES);
+    t_assert(count <= (t_u32)T_BENCH_MAX_SAMPLES);
     for (i = 1U; i < count; ++i) {
         t_u32 key = samples[i];
         t_u32 j = i;
@@ -56,7 +56,7 @@ static t_bool t_bench_sample(const t_bench_config *config, void *ctx, t_u32 *tic
 {
     t_bench_stamp start;
     t_bench_stamp end;
-    T_ASSERT(ticks != NULL);
+    t_assert(ticks != NULL);
     if (!t_bench_read(&start)) {
         return T_FALSE;
     }
@@ -96,14 +96,14 @@ t_bool t_bench_run(const t_bench_config *config, void *ctx,
     }
     result->p95 = samples[count - (count / 20U) - 1U];
     result->bytes = config->bytes;
-    T_ASSERT(result->median <= result->p95);
+    t_assert(result->median <= result->p95);
     return (result->median != 0U) ? T_TRUE : T_FALSE;
 }
 
 static t_bool t_bench_name_ok(const char *name)
 {
     unsigned int i;
-    T_ASSERT(name[0] != '\0');
+    t_assert(name[0] != '\0');
     for (i = 0U; i <= (unsigned int)T_BENCH_NAME_MAX; ++i) {
         char c = name[i];
         if (c == '\0') {
@@ -134,7 +134,7 @@ static unsigned int t_bench_put_u32(char text[], unsigned int pos, t_u32 value)
     char digits[11];
     unsigned int first = 10U;
     t_u32 n = value;
-    T_ASSERT(pos < (unsigned int)T_BENCH_LINE_MAX);
+    t_assert(pos < (unsigned int)T_BENCH_LINE_MAX);
     digits[first] = '\0';
     do {
         --first;
@@ -149,7 +149,7 @@ static unsigned int t_bench_put_cpb(char text[], unsigned int pos, t_u32 ticks, 
     unsigned int digit;
     unsigned int i = t_bench_put_u32(text, pos, ticks / bytes);
     t_u32 remainder = ticks % bytes;
-    T_ASSERT(i < (unsigned int)T_BENCH_LINE_MAX - 6U);
+    t_assert(i < (unsigned int)T_BENCH_LINE_MAX - 6U);
     text[i] = '.';
     ++i;
     for (digit = 0U; digit < 6U; ++digit) {
@@ -182,7 +182,7 @@ t_bool t_bench_emit(const char *name, const t_bench_result *result)
     n = t_bench_put_cpb(text, n, result->median, result->bytes);
     n = t_bench_put_str(text, n, " bytes=");
     n = t_bench_put_u32(text, n, result->bytes);
-    T_ASSERT(n < (unsigned int)T_BENCH_LINE_MAX);
+    t_assert(n < (unsigned int)T_BENCH_LINE_MAX);
     n = t_bench_put_str(text, n, "\n");
     return (t_rt_write(1, text, (unsigned long)n) == (long)n) ? T_TRUE : T_FALSE;
 }

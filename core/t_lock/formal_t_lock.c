@@ -23,20 +23,20 @@ int main(void)
     /* SAFETY: byte array passed as char* to t_lock_is_hex64 for symbolic check. */
     (void)t_lock_is_hex64((const char *)sym_hex, (t_u32)T_LOCK_HEX_LEN);
     if (bad_len != (t_u32)T_LOCK_HEX_LEN) {
-        T_ASSERT(t_lock_is_hex64(hex_a, bad_len) == T_FALSE);
+        t_assert(t_lock_is_hex64(hex_a, bad_len) == T_FALSE);
     }
 
-    T_ASSERT(t_lock_digest_equal(hex_a, (t_u32)T_LOCK_HEX_LEN,
+    t_assert(t_lock_digest_equal(hex_a, (t_u32)T_LOCK_HEX_LEN,
                                  hex_b, (t_u32)T_LOCK_HEX_LEN) == T_TRUE);
     hex_b[idx] = 'b';
-    T_ASSERT(t_lock_digest_equal(hex_a, (t_u32)T_LOCK_HEX_LEN,
+    t_assert(t_lock_digest_equal(hex_a, (t_u32)T_LOCK_HEX_LEN,
                                  hex_b, (t_u32)T_LOCK_HEX_LEN) == T_FALSE);
 
-    T_ASSERT(t_lock_hash_begin(NULL, hex_a, (t_u32)T_LOCK_HEX_LEN,
+    t_assert(t_lock_hash_begin(NULL, hex_a, (t_u32)T_LOCK_HEX_LEN,
                                hex_b, (t_u32)T_LOCK_HEX_LEN) == (t_i32)T_LOCK_ERR_ARG);
-    T_ASSERT(t_lock_hash_begin(&hasher, hex_a, (t_u32)63U,
+    t_assert(t_lock_hash_begin(&hasher, hex_a, (t_u32)63U,
                                hex_b, (t_u32)T_LOCK_HEX_LEN) == (t_i32)T_LOCK_ERR_HEX);
-    T_ASSERT(t_lock_verify_json(NULL, (t_u32)0U, NULL, (t_u32)0U, &rep) ==
+    t_assert(t_lock_verify_json(NULL, (t_u32)0U, NULL, (t_u32)0U, &rep) ==
              (t_i32)T_LOCK_ERR_ARG);
     return 0;
 }

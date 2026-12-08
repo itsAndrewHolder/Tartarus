@@ -41,7 +41,12 @@ func FormalAssertFile(ctx context.Context, path, rel string, source []byte, flag
 }
 
 func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool) ([]byte, []sites.Site, error) {
-	args := append([]string{"--opencode-asserts", path, "--"}, flags...)
+	args := []string{"--opencode-asserts"}
+	if formal {
+		args = append(args, "--formal-asserts")
+	}
+	args = append(args, path, "--")
+	args = append(args, flags...)
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "tartarus-lint", args...)
 	cmd.Stderr = &stderr
@@ -97,7 +102,7 @@ func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.
 		rewritten.WriteString("{ ")
 	}
 	head := fmt.Sprintf("if (!(%s)) {", site.CondText)
-	tail := fmt.Sprintf("t_assert_fail_at(0x%08xUL);", site.ID)
+	tail := fmt.Sprintf("t_assert_fail(0x%08xUL);", site.ID)
 	linePrefix := source[bytes.LastIndexByte(source[:span.Begin], '\n')+1 : span.Begin]
 	lastHeadLine := head[strings.LastIndexByte(head, '\n')+1:]
 	width := len(lastHeadLine) + len(tail) + len("  }")

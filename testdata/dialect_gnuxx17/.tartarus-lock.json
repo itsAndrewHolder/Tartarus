@@ -3,13 +3,13 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "dgnuxx17",
-  "locked_at": "2026-12-06T16:22:43Z",
+  "locked_at": "2026-12-08T12:48:46Z",
   "manifest_hash": "539d0243c25548eefac107d91459cd9fc98813e4b2fa62ef16c0aa1b62f69181",
   "header_file": "dgnuxx17.hpp",
   "header_hash": "6105bf059468c2f19d762d293988b779331a44496df703daecf8d4fcacae074a",
   "test_hashes": {
-    "test_dgnuxx17.cpp": "0fda90d4f4ef7c27a1cf52eae359f5c70aaf3cc230d3ec92ac0be40b67d2a184"
+    "test_dgnuxx17.cpp": "31e240ab9b66ae8f2807a68f9f8263c4e4380dbf0298ccc61f39a59df02c2321"
   },
   "compliance": "gnu++17_linux",
-  "lock_digest": "51466b3dbece7c0bba3fc33813c8f27d9e3ec3d50ca27807af62d8a44cca152d"
+  "lock_digest": "ada2360da51eafecdb061821d2eab0b5d5a120c12b16f27e90e51d2cef774cb0"
 }

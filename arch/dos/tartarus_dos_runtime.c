@@ -44,7 +44,7 @@ static void com1_init(void)
     outp(COM1_MCR, 0x03); /* DTR + RTS */
     g_com_ready = 1;
     /* The divisor latch is closed again (8N1 written last). */
-    T_ASSERT((inp(COM1_LCR) & 0x80U) == 0U);
+    t_assert((inp(COM1_LCR) & 0x80U) == 0U);
 }
 
 /* Write one byte to COM1 after a bounded wait for the transmit holding register. */
@@ -97,7 +97,7 @@ static void com1_put_u32(unsigned long v)
     }
     /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
      * printer is off the assert path, so the check cannot re-enter it). */
-    T_ASSERT(v == 0UL);
+    t_assert(v == 0UL);
     while (idx > 0) {
         --idx;
         com1_putc(buf[idx]);
@@ -153,11 +153,7 @@ t_u8 *t_canary_scratch(void)
     return g_canary_arena.scratch;
 }
 
-/* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
- * arch/dos/t_rt_asm.asm writes it to COM1 (set up by main before any user
- * code) and exits through QEMU with code 0x13, as before. */
-
-void t_assert_fail_at(t_u32 site)
+void t_assert_fail(t_u32 site)
 {
     t_rt_report_site("TARTARUS_ASSERT site=", site);
 }
@@ -165,14 +161,14 @@ void t_assert_fail_at(t_u32 site)
 void t_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 
 void t_hot_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 
@@ -181,7 +177,7 @@ void t_secure_zero(void *ptr, size_t len)
     volatile unsigned char *p;
     size_t i;
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -222,7 +218,7 @@ t_u8 t_nondet_u8(void)
 
 int t_mutex_init(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
+    t_assert(m != NULL);
     m->initialized = 1;
     m->locked = 0;
     return 0;
@@ -230,25 +226,25 @@ int t_mutex_init(t_mutex_t *m)
 
 void t_mutex_lock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
     m->locked = 1;
 }
 
 void t_mutex_unlock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 1);
     m->locked = 0;
 }
 
 void t_mutex_destroy(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
     m->initialized = 0;
 }
 

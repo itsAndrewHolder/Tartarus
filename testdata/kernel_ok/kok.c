@@ -3,9 +3,9 @@
 
 t_u32 kok_align_up(t_u32 addr, t_u32 align) {
     typeof(addr) mask = 0U;
-    T_ASSERT(align > 0U);
-    T_ASSERT((align & (align - 1U)) == 0U);
-    T_ASSERT(addr <= (0xFFFFFFFFU - align));
+    t_assert(align > 0U);
+    t_assert((align & (align - 1U)) == 0U);
+    t_assert(addr <= (0xFFFFFFFFU - align));
     mask = align - 1U;
     return (addr + mask) & (~mask);
 }

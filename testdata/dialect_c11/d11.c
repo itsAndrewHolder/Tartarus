@@ -4,7 +4,7 @@
 _Static_assert(sizeof(t_u32) == 4U, "t_u32 must be 4 bytes");
 
 t_u32 d11_add(t_u32 a, t_u32 b) {
-    T_ASSERT(a <= 1000U);
-    T_ASSERT(b <= 1000U);
+    t_assert(a <= 1000U);
+    t_assert(b <= 1000U);
     return a + b;
 }

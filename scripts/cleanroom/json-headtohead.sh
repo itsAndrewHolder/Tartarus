@@ -33,15 +33,19 @@ work="$(mktemp -d)"
 trap 'rm -r -- "$work"' EXIT
 cc="${CC:-gcc}"
 inc=(-I"$repo/include" -I"$repo/core/t_json")
+# Compile the same open-coded kernel as a production export at each optimization level.
+"${TARTARUS_BIN:-$repo/bin/tartarus}" export "$repo/core/t_json" --modular \
+    --no-verify --out "$work/lowered" || { echo "t_json export FAILED" >&2; exit 1; }
+
 # Compiler diagnostics could quote oracle source lines: keep them out of the
 # terminal and report only pass/fail for the upstream adapter's translation unit.
 build() { # $1 opt, $2 out-prefix
     local o="$1" p="$2"
-    "$cc" -std=c99 "$o" -c "${inc[@]}" "$repo/core/t_json/t_json.c" -o "$p-tjson.o" ||
+    "$cc" -std=c99 "$o" -c "${inc[@]}" "$work/lowered/t_json.c" -o "$p-tjson.o" ||
         { echo "t_json build FAILED at $o" >&2; exit 1; }
     "$cc" -std=c99 "$o" -c "${inc[@]}" "$repo/include/tartarus_runtime.c" -o "$p-rt.o" ||
         { echo "runtime build FAILED at $o" >&2; exit 1; }
-    "$cc" -std=c99 "$o" -c "$here/tsha_stub.c" -o "$p-stub.o" ||
+    "$cc" -std=c99 "$o" -I"$here/../../include" -c "$here/tsha_stub.c" -o "$p-stub.o" ||
         { echo "stub build FAILED at $o" >&2; exit 1; }
     "$cc" -std=c99 "$o" -c -I"$here" "${inc[@]}" "$here/json_h2h_tartarus.c" -o "$p-ad-a.o" \
         -Dh2h_name=a_name -Dh2h_parse=a_parse -Dh2h_store=a_store \

@@ -7,6 +7,7 @@
 #include "clang/AST/Mangle.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/Lex/Lexer.h"
+#include "clang/Lex/Preprocessor.h"
 #include "llvm/Support/JSON.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/FrontendAction.h"
@@ -53,6 +54,11 @@ llvm::cl::opt<std::string> OptSliceDir(
     "slice-dir",
     llvm::cl::desc("Root directory of the slice being verified"),
     llvm::cl::init("."),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptOwnedRoots(
+    "owned-root",
+    llvm::cl::desc("Root of Tartarus-owned C and headers"),
     llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::opt<std::string> OptSliceName(
@@ -180,11 +186,28 @@ llvm::cl::opt<bool> OptOpenCodeAsserts(
     "opencode-asserts", llvm::cl::desc("Emit source ranges of direct Tartarus assertions"),
     llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<bool> OptFormalAsserts(
+    "formal-asserts", llvm::cl::desc("Lower only assertion sites active in the formal translation unit"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
+class FormalSkippedRanges : public clang::PPCallbacks {
+public:
+    explicit FormalSkippedRanges(std::vector<clang::SourceRange> &Ranges) : Ranges_(Ranges) {}
+
+    void SourceRangeSkipped(clang::SourceRange Range, clang::SourceLocation) override {
+        Ranges_.push_back(Range);
+    }
+
+private:
+    std::vector<clang::SourceRange> &Ranges_;
+};
+
 class AssertSites : public clang::ASTConsumer,
                     public clang::RecursiveASTVisitor<AssertSites> {
 public:
-    AssertSites(llvm::json::Array &Sites, bool &Failed, bool &Parsed)
-        : Sites_(Sites), Failed_(Failed), Parsed_(Parsed) {}
+    AssertSites(llvm::json::Array &Sites, bool &Failed, bool &Parsed,
+                const std::vector<clang::SourceRange> &Skipped)
+        : Sites_(Sites), Failed_(Failed), Parsed_(Parsed), Skipped_(Skipped) {}
 
     void HandleTranslationUnit(clang::ASTContext &Context) override {
         Context_ = &Context;
@@ -320,7 +343,11 @@ private:
                 continue;
             }
             const auto Loc = Token.getLocation();
-            if (Accounted_.count(SM.getFileOffset(Loc)) != 0) {
+            if (Accounted_.count(SM.getFileOffset(Loc)) != 0 ||
+                std::any_of(Skipped_.begin(), Skipped_.end(), [&](clang::SourceRange Range) {
+                    return SM.isWrittenInMainFile(Range.getBegin()) &&
+                           SM.isPointWithin(Loc, Range.getBegin(), Range.getEnd());
+                })) {
                 continue;
             }
             const auto Next = clang::Lexer::findNextToken(Loc, SM, Language);
@@ -339,6 +366,7 @@ private:
     llvm::json::Array &Sites_;
     bool &Failed_;
     bool &Parsed_;
+    const std::vector<clang::SourceRange> &Skipped_;
     clang::ASTContext *Context_ = nullptr;
     const clang::FunctionDecl *Function_ = nullptr;
     std::vector<const clang::Stmt *> Statements_;
@@ -350,14 +378,18 @@ public:
     AssertSiteAction(llvm::json::Array &Sites, bool &Failed, bool &Parsed)
         : Sites_(Sites), Failed_(Failed), Parsed_(Parsed) {}
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
-        clang::CompilerInstance &, llvm::StringRef) override {
-        return std::make_unique<AssertSites>(Sites_, Failed_, Parsed_);
+        clang::CompilerInstance &CI, llvm::StringRef) override {
+        if (OptFormalAsserts) {
+            CI.getPreprocessor().addPPCallbacks(std::make_unique<FormalSkippedRanges>(Skipped_));
+        }
+        return std::make_unique<AssertSites>(Sites_, Failed_, Parsed_, Skipped_);
     }
 
 private:
     llvm::json::Array &Sites_;
     bool &Failed_;
     bool &Parsed_;
+    std::vector<clang::SourceRange> Skipped_;
 };
 
 class HotSymbolConsumer : public clang::ASTConsumer,
@@ -484,6 +516,7 @@ int main(int argc, const char **argv) {
     cfg.env = OptEnv;
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
+    cfg.owned_roots.assign(OptOwnedRoots.begin(), OptOwnedRoots.end());
     cfg.slice_name = OptSliceName;
     cfg.slice_mode = OptSliceMode;
     cfg.header_file = OptHeaderFile;

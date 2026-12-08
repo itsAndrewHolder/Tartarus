@@ -30,7 +30,6 @@ public:
     bool VisitEnumConstantDecl(clang::EnumConstantDecl *ECD);
     bool VisitDeclRefExpr(clang::DeclRefExpr *DRE);
     bool VisitCallExpr(clang::CallExpr *CE);
-    bool VisitIfStmt(clang::IfStmt *IS);
     bool VisitConditionalOperator(clang::ConditionalOperator *CO);
     bool VisitCStyleCastExpr(clang::CStyleCastExpr *CE);
     bool VisitBinaryOperator(clang::BinaryOperator *BO);

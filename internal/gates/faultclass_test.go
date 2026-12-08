@@ -71,7 +71,7 @@ func TestAssertTrapIsAssertClass(t *testing.T) {
 	root, _ := filepath.Abs(filepath.Join("..", ".."))
 	dir := t.TempDir()
 	src := filepath.Join(dir, "fires.c")
-	if err := os.WriteFile(src, []byte("#include \"tartarus.h\"\nint main(void)\n{\n    T_ASSERT(1 == 2);\n    return 0;\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(src, []byte("#include \"tartarus.h\"\nint main(void)\n{\n    t_assert(1 == 2);\n    return 0;\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "fires")
@@ -87,12 +87,12 @@ func TestAssertTrapIsAssertClass(t *testing.T) {
 		t.Fatalf("want the ud2 trap (SIGILL), got signaled=%v signal=%d exit=%d", res.Signaled, res.Signal, res.ExitCode)
 	}
 	if !hasAssertMarker(res) {
-		t.Fatalf("no TARTARUS_ASSERT_FAIL marker in %q / %q", res.Stdout, res.Stderr)
+		t.Fatalf("no TARTARUS_ASSERT site= marker in %q / %q", res.Stdout, res.Stderr)
 	}
 	d := withFaultClass(sanitizerDiagnostic("L4-gcc-O2", "gcc", "T-L4-GCC-O2", res.Stdout, res.Stderr, res.ExitCode, dir),
 		runFaultClass(res, false))
-	if d.FaultClass != diag.FaultAssert || d.Line != 4 {
-		t.Fatalf("class %q line %d, want %q at line 4", d.FaultClass, d.Line, diag.FaultAssert)
+	if d.FaultClass != diag.FaultAssert || d.Line != 0 || d.File != "" {
+		t.Fatalf("class %q at %s:%d, want %q with the raw-build site zero", d.FaultClass, d.File, d.Line, diag.FaultAssert)
 	}
 }
 

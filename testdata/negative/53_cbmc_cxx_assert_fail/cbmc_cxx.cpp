@@ -4,17 +4,17 @@
 namespace cbmc_cxx {
 
 Counter::Counter(t_u32 limit) noexcept : limit_(limit), total_(0U) {
-    T_ASSERT(limit_ > 0U);
+    t_assert(limit_ > 0U);
 }
 
 t_u32 Counter::add(t_u32 delta) noexcept {
-    T_ASSERT(total_ <= limit_);
+    t_assert(total_ <= limit_);
     if (delta > (limit_ - total_)) {
         total_ = limit_;
     } else {
         total_ += delta;
     }
-    T_ASSERT(total_ <= limit_);
+    t_assert(total_ <= limit_);
     return total_;
 }
 
@@ -23,7 +23,7 @@ t_u32 Counter::value() const noexcept {
 }
 
 Counter *create_counter(t_u32 limit) {
-    T_ASSERT(limit > 0U);
+    t_assert(limit > 0U);
     return new Counter(limit);
 }
 

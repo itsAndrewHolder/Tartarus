@@ -3,6 +3,6 @@
 
 t_u32 fixlock_inc(t_u32 x)
 {
-    T_ASSERT(x < (t_u32)1000U);
+    t_assert(x < (t_u32)1000U);
     return x + (t_u32)1U;
 }

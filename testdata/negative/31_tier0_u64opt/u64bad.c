@@ -3,7 +3,7 @@
 #include "tartarus_u64opt.h"
 
 t_u32 u64bad_one(t_u32 x) {
-    T_ASSERT(x < 100U);
-    T_ASSERT(x != 100U);
+    t_assert(x < 100U);
+    t_assert(x != 100U);
     return x + 1U;
 }

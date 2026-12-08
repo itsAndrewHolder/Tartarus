@@ -3,13 +3,13 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "g11",
-  "locked_at": "2026-12-06T15:21:45Z",
+  "locked_at": "2026-12-08T12:48:45Z",
   "manifest_hash": "603e6741fd3163698706fdeabb79eea70667be28df0426e588f20a5375237047",
   "header_file": "g11.h",
   "header_hash": "ad1bcdbb914869580f3a42c64c1b0a625ba0e84b09efa09042c73e7c45ffa9a6",
   "test_hashes": {
-    "test_g11.c": "9dc5ea9df57683cea9f4ae0421dbbba18ccd53ef514b3a168537da2ae8d2da12"
+    "test_g11.c": "621379decb25688f47f03a8313eb5806f5f80a19f8b435798bbeae43f92b3af1"
   },
   "compliance": "gnu11_linux",
-  "lock_digest": "654e1d2c2a1e1d9dc4a787c550c04d2ea25e775d94722b09d31c1f726ded08f4"
+  "lock_digest": "14ac88b79ea54de1e87c5a1637130df035e63c66b2076039ca7ebb5b65cdc127"
 }

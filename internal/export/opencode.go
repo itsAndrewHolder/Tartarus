@@ -1,14 +1,33 @@
 package export
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
+
+// SandboxAssertionOverlay prepares the lowered sources and site map for export.
+func SandboxAssertionOverlay(ctx context.Context, image, dir string, mounts []docker.DepMount, depFlags []string) (opencode.Overlay, error) {
+	var overlay opencode.Overlay
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, mounts, append([]string{"opencode"}, depFlags...)...)
+	if err != nil {
+		return overlay, err
+	}
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return overlay, err
+	}
+	if overlay.Table == nil {
+		return overlay, errors.New("sandbox returned no assertion site table")
+	}
+	return overlay, nil
+}
 
 func (opts Options) readSource(dir, name, file string) ([]byte, error) {
 	if lowered, ok := opts.assertOverlay.Sources[filepath.ToSlash(filepath.Join(name, file))]; ok {
@@ -49,6 +68,9 @@ func (opts *Options) openCodeAssertions(m *contract.Manifest, deps []contract.Re
 }
 
 func (opts Options) writeAssertionTable() (string, error) {
+	if opts.assertOverlay.Table == nil {
+		return "", errors.New("assertion site table missing")
+	}
 	file := filepath.Join("evidence", sites.Filename)
 	dir := filepath.Join(opts.OutDir, filepath.Dir(file))
 	if err := os.MkdirAll(dir, 0755); err != nil {

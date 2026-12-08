@@ -2,6 +2,6 @@
 #include "mc99w.h"
 
 int main(void) {
-    T_ASSERT(mc99w_add(1U, 2U) == 3U);
+    t_assert(mc99w_add(1U, 2U) == 3U);
     return 0;
 }

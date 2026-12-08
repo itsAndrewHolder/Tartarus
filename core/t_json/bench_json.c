@@ -15,10 +15,10 @@ static void bench_work(void *ctx, t_u32 count)
     (void)ctx;
     for (i = 0U; i < count; ++i) {
         t_json_status_t status = t_json_init(&parser);
-        T_ASSERT(status == T_JSON_OK);
+        t_assert(status == T_JSON_OK);
         status = t_json_parse(&parser, input, (t_u32)sizeof(input) - 1U,
                               tokens, (t_u32)16U, &token_count);
-        T_ASSERT(status == T_JSON_OK && token_count > 0U);
+        t_assert(status == T_JSON_OK && token_count > 0U);
     }
 }
 

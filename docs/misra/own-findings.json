@@ -619,30 +619,6 @@
    "note": "shared header; owner unclear, final self-audit (13.22)"
   },
   {
-   "guideline": "Rule 20.10",
-   "file": "include/tartarus.h",
-   "line": 131,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "5.9",
-   "note": "T_STATIC_ASSERT macro; 5.9 deletes it"
-  },
-  {
-   "guideline": "Rule 20.10",
-   "file": "include/tartarus.h",
-   "line": 136,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "5.10",
-   "note": "T_ASSERT macro; 5.10 deletes it"
-  },
-  {
-   "guideline": "Rule 20.10",
-   "file": "include/tartarus.h",
-   "line": 138,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "5.10",
-   "note": "T_ASSERT macro; 5.10 deletes it"
-  },
-  {
    "guideline": "Rule 8.9",
    "file": "include/tartarus_runtime.c",
    "line": 6,

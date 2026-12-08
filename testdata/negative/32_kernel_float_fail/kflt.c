@@ -3,7 +3,7 @@
 
 t_u32 kflt_scale(t_u32 x) {
     float f = 1.5f;
-    T_ASSERT(x < 1000U);
-    T_ASSERT(x != 1000U);
+    t_assert(x < 1000U);
+    t_assert(x != 1000U);
     return (t_u32)(f * (float)x);
 }

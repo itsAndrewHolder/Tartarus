@@ -376,7 +376,7 @@ bool TartarusASTVisitor::containsAssertCall(const clang::Stmt *S) const {
     if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
         if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
             const auto Name = Callee->getNameAsString();
-            if (Name == "t_assert_fail" || Name == "t_assert_fail_at" ||
+            if (Name == "t_assert_fail" ||
                 Name == "t_assert" || Name == "t_hot_assert") {
                 return true;
             }
@@ -676,8 +676,8 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     if (lines > 10 && !containsAssertCall(FD->getBody())) {
         addDiag("T-L1-ASSERT-DENSITY", FD->getLocation(),
                 "Function '" + fname + "' (" + std::to_string(lines) +
-                    " logical lines) lacks a T_ASSERT(...) invariant check.",
-                "Add at least one T_ASSERT(...) precondition or invariant check (required for functions > 10 logical lines).");
+                    " logical lines) lacks a t_assert(...) invariant check.",
+                "Add at least one t_assert(...) precondition or invariant check (required for functions > 10 logical lines).");
     }
 
     if (complexity > 20) {
@@ -875,16 +875,6 @@ void TartarusASTVisitor::noteBooleanAssertArgument(clang::SourceLocation loc,
     if (Diags_.size() != before) {
         Diags_.back().severity = "note";
     }
-}
-
-bool TartarusASTVisitor::VisitIfStmt(clang::IfStmt *IS) {
-    if (Cfg_.assert_fixes) {
-        const auto *notExpr = llvm::dyn_cast<clang::UnaryOperator>(stripExpr(IS->getCond()));
-        if (notExpr && notExpr->getOpcode() == clang::UO_LNot) {
-            noteBooleanAssertArgument(IS->getIfLoc(), notExpr->getSubExpr(), "T_ASSERT");
-        }
-    }
-    return true;
 }
 
 bool TartarusASTVisitor::VisitConditionalOperator(clang::ConditionalOperator *CO) {

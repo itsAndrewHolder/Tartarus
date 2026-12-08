@@ -2,7 +2,7 @@
 int tys_read(void *ptr)
 {
     int *ip;
-    T_ASSERT(ptr != NULL);
+    t_assert(ptr != NULL);
     ip = (int *)ptr;
     return *ip;
 }

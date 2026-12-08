@@ -97,7 +97,7 @@ func assertFormEdits(file string, body []byte, boolean map[[2]int]bool) []diag.D
 	}
 	for i := 1; i+2 < len(tokens); i++ {
 		name := tokens[i].text
-		if name != "T_ASSERT" && (name != "assert" || len(includes) == 0) {
+		if name != "assert" || len(includes) == 0 {
 			continue
 		}
 		if tokens[i+1].text != "(" || !assertionStatementStart(tokens[:i]) {

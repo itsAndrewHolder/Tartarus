@@ -33,7 +33,7 @@ public:
     }
 
     bool pop(T *out) noexcept {
-        T_ASSERT(out != nullptr);
+        t_assert(out != nullptr);
         if (count_ == 0U) {
             return false;
         }

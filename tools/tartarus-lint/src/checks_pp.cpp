@@ -58,12 +58,14 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
                                   const std::string &Msg,
                                   const std::string &Hint) {
     clang::SourceManager &SM = PP_.getSourceManager();
-    clang::PresumedLoc PL = SM.getPresumedLoc(SM.getSpellingLoc(Loc));
+    const auto SpellLoc = SM.getSpellingLoc(Loc);
+    const bool OwnedMacro = RuleID == "T-L1-NO-FN-MACRO";
+    const auto PL = SM.getPresumedLoc(SpellLoc, !OwnedMacro);
     if (PL.isInvalid()) {
         return;
     }
-    std::string file = PL.getFilename();
-    if (!isPathInSlice(file, Cfg_)) {
+    const std::string file = PL.getFilename();
+    if (OwnedMacro ? !isTartarusOwnedPath(file, Cfg_) : !isPathInSlice(file, Cfg_)) {
         return;
     }
     LintDiagnostic d;
@@ -79,7 +81,7 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
 
 void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
                                        const clang::MacroDirective *MD) {
-    if (Cfg_.quarantine || !MD) {
+    if (!MD) {
         return;
     }
     const clang::MacroInfo *MI = MD->getMacroInfo();
@@ -89,7 +91,7 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
     clang::SourceManager &SM = PP_.getSourceManager();
     clang::SourceLocation Loc = MD->getLocation();
     std::string file = SM.getFilename(SM.getSpellingLoc(Loc)).str();
-    if (!isPathInSlice(file, Cfg_)) {
+    if (SM.isInSystemHeader(Loc) || !isTartarusOwnedPath(file, Cfg_)) {
         return;
     }
 

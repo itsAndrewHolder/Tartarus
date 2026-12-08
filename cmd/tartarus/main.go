@@ -637,7 +637,7 @@ t_bool %s_ready(t_u32 value);
 
 t_bool %s_ready(t_u32 value)
 {
-    T_ASSERT(value <= (t_u32)1000U);
+    t_assert(value <= (t_u32)1000U);
     return T_FALSE;
 }
 `, stamp, headerName, ident)
@@ -2730,13 +2730,7 @@ func cmdExport(args []string) int {
 			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
 				return opencode.Overlay{}, err
 			}
-			raw, err := docker.RunInSandboxRawWithDeps(ctx, *image, pos[0], mounts, append([]string{"opencode"}, flags...)...)
-			if err != nil {
-				return opencode.Overlay{}, err
-			}
-			var overlay opencode.Overlay
-			err = json.Unmarshal(raw, &overlay)
-			return overlay, err
+			return export.SandboxAssertionOverlay(ctx, *image, pos[0], mounts, flags)
 		},
 	})
 	if err != nil {

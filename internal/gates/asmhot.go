@@ -31,6 +31,7 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	out := gateOutput{Gate: diag.GateResult{Name: asmCheckGate, Status: diag.StatusPass}}
 	checked := make(map[string]int)
 	attempted := make(map[string]string)
+	var fallback []string
 	selected := asmCheckLanes(m)
 	if m.EffectiveCompliance() == contract.CompliancePortable {
 		out.Gate.AsmCalls = make(map[string][]string)
@@ -81,6 +82,10 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			compiler, flags := asmCompileArgs(sliceDir, input, obj, lane, m)
 			attempted[name] = compiler
 			res := runCmd(ctx, CompileTimeout, nil, tmpDir, compiler, flags...)
+			if res.ExitCode != 0 && dos16FallbackSkip(name, selected, asmToolError(res)) {
+				fallback = append(fallback, file)
+				continue
+			}
 			if res.ExitCode != 0 {
 				add(file, compiler, "T-L4-ASM-INSPECT", 0,
 					fmt.Sprintf("%s compile failed: %s", name, asmToolError(res)))
@@ -133,6 +138,10 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	if len(evidence) > 0 {
 		out.Gate.Summary = "hot functions checked: " + strings.Join(evidence, ", ")
 	}
+	if len(fallback) > 0 {
+		out.Gate.Summary += "; dos16 skipped for " + strings.Join(fallback, ", ") +
+			" (needs the 32-bit DOS fallback; inspected on dos32)"
+	}
 	if len(out.Diags) != 0 {
 		out.Gate.Status = diag.StatusFail
 	}
@@ -154,6 +163,15 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	}
 	out.Gate.DurationMs = time.Since(start).Milliseconds()
 	return out
+}
+
+// dos16FallbackSkip reports whether a failed dos16 compile is the CP 2.10a
+// case: L2-dos falls back to 32-bit extended DOS on exactly this error, so no
+// 16-bit image exists to inspect and the dos32 lane inspects the code that
+// actually runs. Any other dos16 error, or a run without dos32, still fails.
+func dos16FallbackSkip(lane string, selected []string, msg string) bool {
+	return lane == lanes.LaneDOS16 && slices.Contains(selected, lanes.LaneDOS32) &&
+		is16BitOverflowOr64BitErr(msg)
 }
 
 func asmToolError(res cmdResult) string {

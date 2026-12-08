@@ -13,6 +13,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 const MinLineCoveragePercent = 85.0
@@ -151,7 +152,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
 			defer wg.Done()
-			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p)
+			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p, m.AssertSites)
 			outputs[idx] = out
 			traces[idx] = tr
 		}(i, prof)
@@ -213,7 +214,7 @@ func cCompanionCompiler(cxxBin string) string {
 	return "gcc"
 }
 
-func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile) (gateOutput, TraceResult) {
+func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile, table ...*sites.Table) (gateOutput, TraceResult) {
 	if p.Compiler == "musl-gcc" {
 		for _, a := range p.CompileArgs {
 			if strings.HasPrefix(a, "-std=c++") || strings.HasPrefix(a, "-std=gnu++") {
@@ -378,7 +379,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
-				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
+				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(runRes, sanHit))},
 			RunClass: runClass,
 		}, tr
 	}
@@ -696,7 +697,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 						DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 					},
 					Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
-						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
+						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, m.AssertSites), runFaultClass(runRes, sanHit))},
 				}
 				return
 			}
@@ -934,7 +935,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d%s.", runRes.ExitCode, signalSuffix(runRes)),
 			FaultClass: runFaultClass(runRes, false),
 		}
-		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout + "\n" + runRes.Stderr); ok {
+		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout+"\n"+runRes.Stderr, m.AssertSites); ok {
 			d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, covTmp+"/")), l, assertMessage(expr)
 		}
 		return gateOutput{

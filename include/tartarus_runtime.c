@@ -5,26 +5,12 @@
 
 static t_u8 g_linux_scratch[64];
 
-/* CP 3.5 (Q39): t_assert_fail lives in include/tartarus_rt_assert.c, shared
- * by every lane: the marker goes out through a raw write and the program ends
- * on a trap instruction (arch/linux/t_rt_asm.<arch>.S). CBMC builds compile
- * this file alone, where T_ASSERT is __CPROVER_assert; a direct call still
- * fails the proof. */
-#ifdef __CPROVER__
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    (void)file;
-    (void)line;
-    (void)expr;
-    __CPROVER_assert(0, "t_assert_fail reached");
-}
-#endif
-
-void t_assert_fail_at(t_u32 site)
+void t_assert_fail(t_u32 site)
 {
 #ifdef __CPROVER__
+    void __CPROVER_assert(int assertion, const char *description);
     (void)site;
-    __CPROVER_assert(0, "t_assert_fail_at reached");
+    __CPROVER_assert(0, "t_assert_fail reached");
 #else
     t_rt_report_site("TARTARUS_ASSERT site=", site);
 #endif
@@ -33,14 +19,14 @@ void t_assert_fail_at(t_u32 site)
 void t_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 
 void t_hot_assert(t_bool ok)
 {
     if (!ok) {
-        t_assert_fail_at(0U);
+        t_assert_fail(0U);
     }
 }
 
@@ -50,7 +36,7 @@ void t_secure_zero(void *ptr, size_t len)
     size_t i;
 
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -87,7 +73,7 @@ void t_emit_i32(const char *tag, t_i32 val)
         sep = "=-";
         magnitude = (unsigned long)below + 1UL;
     }
-    T_ASSERT((val >= 0) || (magnitude != 0UL));
+    t_assert((val >= 0) || (magnitude != 0UL));
     t_rt_print_line(1, "T_DIFF:", (tag != NULL) ? tag : "anon", sep, magnitude, NULL);
 #endif
 }
@@ -122,7 +108,7 @@ t_u8 *t_canary_scratch(void)
 
 int t_mutex_init(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
+    t_assert(m != NULL);
 #ifdef TARTARUS_SYNC_PTHREADS
     if (pthread_mutex_init(&m->native_mtx, NULL) != 0) {
         m->initialized = 0;
@@ -139,46 +125,37 @@ int t_mutex_init(t_mutex_t *m)
 
 void t_mutex_lock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_lock(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_lock failed");
-    }
+    t_assert(pthread_mutex_lock(&m->native_mtx) == 0);
 #else
-    T_ASSERT(m->locked == 0);
+    t_assert(m->locked == 0);
     m->locked = 1;
 #endif
 }
 
 void t_mutex_unlock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_unlock(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_unlock failed");
-    }
+    t_assert(pthread_mutex_unlock(&m->native_mtx) == 0);
 #else
-    T_ASSERT(m->locked == 1);
+    t_assert(m->locked == 1);
     m->locked = 0;
 #endif
 }
 
 void t_mutex_destroy(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
 #ifdef TARTARUS_SYNC_PTHREADS
-    if (pthread_mutex_destroy(&m->native_mtx) != 0) {
-        t_assert_fail(__FILE__, (unsigned long)__LINE__,
-                      "pthread_mutex_destroy failed");
-    }
+    t_assert(pthread_mutex_destroy(&m->native_mtx) == 0);
     m->initialized = 0;
 #else
-    T_ASSERT(m->locked == 0);
+    t_assert(m->locked == 0);
     m->initialized = 0;
 #endif
 }

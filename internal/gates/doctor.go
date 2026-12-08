@@ -237,7 +237,7 @@ int main(void) {
 	// 6. Live qemu-sparc user-mode probe
 	rep.Gates = append(rep.Gates, runDoctorSPARCUser(ctx, tmpDir, &rep))
 
-	// 7. Live CBMC probe (must detect T_ASSERT failure)
+	// 7. Live CBMC probe (must detect t_assert failure)
 	rep.Gates = append(rep.Gates, runDoctorCBMC(ctx, tmpDir, &rep))
 
 	// 8. Live dogfooded tartarus-cscan + unified tartarus-core checks
@@ -473,7 +473,7 @@ func runDoctorCBMC(ctx context.Context, tmpDir string, rep *diag.Report) diag.Ga
 	_ = os.WriteFile(cPath, []byte(`#include "tartarus.h"
 int main(void) {
     t_u32 x = t_nondet_u32();
-    T_ASSERT(x < 10U);
+    t_assert(x < 10U);
     return 0;
 }
 `), 0644)
@@ -483,7 +483,7 @@ int main(void) {
 	if res.ExitCode != 0 && strings.Contains(combined, "VERIFICATION FAILED") {
 		return diag.GateResult{
 			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "CBMC caught symbolic T_ASSERT violation",
+			Summary: "CBMC caught symbolic t_assert violation",
 		}
 	}
 	rep.Status = diag.StatusFail

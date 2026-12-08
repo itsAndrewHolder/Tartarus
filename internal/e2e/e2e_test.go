@@ -19,6 +19,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
 
@@ -405,6 +406,25 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
+
+	t.Run("68_fn_macro_in_include", func(t *testing.T) {
+		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		report, err := docker.RunInSandbox(ctx, image, dir, "verify-fast",
+			"--slice-dir=/workspace/src/slice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-NO-FN-MACRO")
+		for _, d := range report.Diagnostics {
+			if d.RuleID == "T-L1-NO-FN-MACRO" && filepath.Base(d.File) == "owned_macro.h" &&
+				d.Line == 4 && strings.Contains(d.Message, "ADD_IT") {
+				return
+			}
+		}
+		t.Fatalf("missing diagnostic on the owned header outside the slice: %+v", report.Diagnostics)
+	})
 
 	t.Run("69_assert_form_hot_side_effect", func(t *testing.T) {
 		dir := lockFixture(t, root, "69_assert_form_hot_side_effect")
@@ -976,8 +996,8 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 	}
 	assertHasDiag(t, rep, "L1-tartarus-lint", "T-RATCHET-REGRESSION")
 
-	// Fix one function (add T_ASSERT in ratch_step_a) -> PASS & auto-shrink 2 -> 1
-	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    T_ASSERT(x <= 1000UL);\n    acc = x;\n", 1)
+	// Fix one function (add t_assert in ratch_step_a) -> PASS & auto-shrink 2 -> 1
+	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    t_assert(x <= 1000UL);\n    acc = x;\n", 1)
 	if err := os.WriteFile(ratchPath, []byte(fixedOne), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -1018,7 +1038,7 @@ func TestV020FeaturesE2E(t *testing.T) {
 
 t_bool fdemo_ready(t_u32 value)
 {
-    T_ASSERT(value <= (t_u32)1000U);
+    t_assert(value <= (t_u32)1000U);
     return (value > (t_u32)0U) ? T_TRUE : T_FALSE;
 }
 `
@@ -1194,9 +1214,9 @@ int main(void)
     t_u32 n = t_nondet_u32();
     t_u32 sum = t_wrap_add_u32(a, b);
 
-    T_ASSERT(t_wrap_sub_u32(sum, b) == a);
-    T_ASSERT(t_rotr_u32(t_rotl_u32(a, n), n) == a);
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)1U) == a);
+    t_assert(t_wrap_sub_u32(sum, b) == a);
+    t_assert(t_rotr_u32(t_rotl_u32(a, n), n) == a);
+    t_assert(t_wrap_mul_u32(a, (t_u32)1U) == a);
     return 0;
 }
 `,
@@ -2263,7 +2283,7 @@ func TestMCPBinaryE2E(t *testing.T) {
 	}
 }
 
-// TestGuestAssertLocatedE2E (CP 2.2, D4): a T_ASSERT that fails on a known
+// TestGuestAssertLocatedE2E (CP 2.2, D4): a t_assert that fails on a known
 // line is reported with that file and line by the DOS and LEON3 gates, which
 // read the guest marker through the shared ParseAssertMarker.
 func TestGuestAssertLocatedE2E(t *testing.T) {
@@ -2301,42 +2321,6 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 			t.Errorf("no %s/%s diagnostic:\n%s", want.gate, want.rule, raw)
 		}
 	}
-
-	t.Run("site_marker", func(t *testing.T) {
-		dir := lockFixture(t, root, "67_guest_assert_located")
-		path := filepath.Join(dir, "gassert.c")
-		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		revised := strings.Replace(string(source), "T_ASSERT(v < 8U)", "t_assert(v < 8U)", 1)
-		if revised == string(source) {
-			t.Fatal("legacy assertion missing from fixture")
-		}
-		if err := os.WriteFile(path, []byte(revised), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		for _, target := range []struct{ gate, rule string }{
-			{"L2-dos", "T-L2-DOS-ASSERT"},
-			{"L3-sparc-leon3", "T-L3-SPARC-ASSERT"},
-		} {
-			code, report, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", target.gate, "--image", image, "--json")
-			if code == 0 {
-				t.Fatalf("expected %s assertion failure:\n%s", target.gate, raw)
-			}
-			assertHasDiag(t, report, target.gate, target.rule)
-			located := false
-			for _, d := range report.Diagnostics {
-				if d.RuleID == target.rule && filepath.Base(d.File) == "gassert.c" && d.Line == 5 &&
-					d.Message == "assertion failed: v < 8U" {
-					located = true
-				}
-			}
-			if !located {
-				t.Errorf("%s did not decode the numeric assertion:\n%s", target.gate, raw)
-			}
-		}
-	})
 
 	// L3-sparc-user runs only for hosted slices: the same fixture, made
 	// hosted, must locate the assert there too.

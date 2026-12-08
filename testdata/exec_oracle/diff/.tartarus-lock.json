@@ -3,12 +3,12 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "eo",
-  "locked_at": "2026-12-07T00:28:50Z",
+  "locked_at": "2026-12-08T12:48:46Z",
   "manifest_hash": "cca18f75c2e9a4704a14f5846616e97607d12ecd071b423ae82fd76ccaf8bd40",
   "header_file": "eo.h",
   "header_hash": "6e6afde58f8f8060cb52825f978d9177f3a601e8523c16e0cc8689eb9d00748a",
   "test_hashes": {
-    "test_eo.c": "08075a4988a6380c38fdc352981c1ab1c9f3014db4ae57d18dacfc74da14fcbc"
+    "test_eo.c": "21035a6b39032d5e941730430d8fd0f82a0d9fe388efbd81249d5345a89458a5"
   },
   "exec_oracle_corpus_hashes": {
     "corpus/case_file/args": "a95078d7d6fe30ef9d90668a110614ecec81212e7bc2fac793b6083241ca6396",
@@ -17,5 +17,5 @@
     "corpus/case_stdin/stdin": "4a1e67f2fe1d1cc7b31d0ca2ec441da4778203a036a77da10344c85e24ff0f92"
   },
   "compliance": "c99_strict",
-  "lock_digest": "fcdbf21bfa240ec5f1c49de8e946222d78150096fdaee34234ba0c47efbc83a4"
+  "lock_digest": "571b6221ef398a3db5c6c01a9269f29543a1642d22fd3734111e2cfe0726b21b"
 }

@@ -102,7 +102,7 @@ var cppcheckLegacyInputs = map[string]ruleTranslation{
 	"21.5":  {"T-MISRA-21.5", "<signal.h> signal handling used.", "Avoid asynchronous signal handlers."},
 	"21.6":  {"T-MISRA-21.6", "Standard I/O (<stdio.h>) stream call inside production slice.", "Separate pure computation from hosted I/O boundaries."},
 	"21.7":  {"T-MISRA-21.7", "Unsafe string-to-number conversion (atoi/atol/atof) used.", "Use strtol/strtoul with explicit errno and endptr validation."},
-	"21.8":  {"T-MISRA-21.8", "Unchecked process control call (abort/exit/system) used.", "Route fatal invariants through T_ASSERT or return explicit error codes."},
+	"21.8":  {"T-MISRA-21.8", "Unchecked process control call (abort/exit/system) used.", "Route fatal invariants through t_assert or return explicit error codes."},
 }
 
 // cppcheckLegacyPrefix is how the Cppcheck MISRA addon spells its IDs. It is

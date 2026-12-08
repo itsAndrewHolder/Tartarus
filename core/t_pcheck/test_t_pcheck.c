@@ -4,7 +4,7 @@
 static t_u32 cstr_len_u32(const char *s)
 {
     t_u32 n = (t_u32)0U;
-    T_ASSERT(s != NULL);
+    t_assert(s != NULL);
     while (s[n] != '\0') {
         ++n;
     }
@@ -25,25 +25,25 @@ static void test_provenance_stamp(void)
     const char *second_line =
         "\n/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n";
 
-    T_ASSERT(t_pcheck_has_provenance_stamp(
+    t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)good, cstr_len_u32(good)) == T_TRUE);
-    T_ASSERT(t_pcheck_has_provenance_stamp(
+    t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)good_crlf, cstr_len_u32(good_crlf)) == T_TRUE);
-    T_ASSERT(t_pcheck_has_provenance_stamp(
+    t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)missing_env, cstr_len_u32(missing_env)) == T_FALSE);
-    T_ASSERT(t_pcheck_has_provenance_stamp(
+    t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)wrong_schema, cstr_len_u32(wrong_schema)) == T_FALSE);
-    T_ASSERT(t_pcheck_has_provenance_stamp(
+    t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)second_line, cstr_len_u32(second_line)) == T_FALSE);
-    T_ASSERT(t_pcheck_has_provenance_stamp(NULL, (t_u32)10U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_provenance_stamp((const t_u8 *)"", (t_u32)0U) == T_FALSE);
+    t_assert(t_pcheck_has_provenance_stamp(NULL, (t_u32)10U) == T_FALSE);
+    t_assert(t_pcheck_has_provenance_stamp((const t_u8 *)"", (t_u32)0U) == T_FALSE);
 }
 
 static t_bool span_eq(const char *buf, const t_pcheck_span_t *sp, const char *want)
 {
     t_u32 n = cstr_len_u32(want);
     t_u32 i;
-    T_ASSERT(sp != NULL);
+    t_assert(sp != NULL);
     if (sp->length != n) {
         return T_FALSE;
     }
@@ -57,7 +57,7 @@ static t_bool span_eq(const char *buf, const t_pcheck_span_t *sp, const char *wa
 
 static t_i32 parse_cstr(const char *s, t_pcheck_stamp_t *st)
 {
-    T_ASSERT(s != NULL);
+    t_assert(s != NULL);
     return t_pcheck_parse_stamp((const t_u8 *)s, cstr_len_u32(s), st);
 }
 
@@ -76,26 +76,26 @@ static void test_parse_stamp_valid(void)
         "/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=no_alloc"
         " compliance=non_portable profile=gnu11_linux reason= */";
 
-    T_ASSERT(parse_cstr(v1, &st) == (t_i32)T_PCHECK_STAMP_OK);
-    T_ASSERT((st.schema == (t_u32)1U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_NONE));
-    T_ASSERT(span_eq(v1, &st.version, "0.3.0") == T_TRUE);
-    T_ASSERT(span_eq(v1, &st.env, "freestanding") == T_TRUE);
-    T_ASSERT(span_eq(v1, &st.mem, "no_alloc") == T_TRUE);
-    T_ASSERT(st.reason.length == (t_u32)0U);
+    t_assert(parse_cstr(v1, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    t_assert((st.schema == (t_u32)1U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_NONE));
+    t_assert(span_eq(v1, &st.version, "0.3.0") == T_TRUE);
+    t_assert(span_eq(v1, &st.env, "freestanding") == T_TRUE);
+    t_assert(span_eq(v1, &st.mem, "no_alloc") == T_TRUE);
+    t_assert(st.reason.length == (t_u32)0U);
 
-    T_ASSERT(parse_cstr(v2p, &st) == (t_i32)T_PCHECK_STAMP_OK);
-    T_ASSERT((st.schema == (t_u32)2U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_PORTABLE));
-    T_ASSERT(span_eq(v2p, &st.compliance, "portable") == T_TRUE);
-    T_ASSERT(st.profile.length == (t_u32)0U);
+    t_assert(parse_cstr(v2p, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    t_assert((st.schema == (t_u32)2U) && (st.kind == (t_u32)T_PCHECK_STAMP_KIND_PORTABLE));
+    t_assert(span_eq(v2p, &st.compliance, "portable") == T_TRUE);
+    t_assert(st.profile.length == (t_u32)0U);
 
-    T_ASSERT(parse_cstr(v2n, &st) == (t_i32)T_PCHECK_STAMP_OK);
-    T_ASSERT(st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE);
-    T_ASSERT(span_eq(v2n, &st.profile, "gnu11_linux") == T_TRUE);
-    T_ASSERT(span_eq(v2n, &st.reason, "uses epoll") == T_TRUE);
+    t_assert(parse_cstr(v2n, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    t_assert(st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE);
+    t_assert(span_eq(v2n, &st.profile, "gnu11_linux") == T_TRUE);
+    t_assert(span_eq(v2n, &st.reason, "uses epoll") == T_TRUE);
 
     /* An empty reason parses; the lint rejects it (T-STAMP-TIER-MISMATCH). */
-    T_ASSERT(parse_cstr(v2e, &st) == (t_i32)T_PCHECK_STAMP_OK);
-    T_ASSERT((st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE) &&
+    t_assert(parse_cstr(v2e, &st) == (t_i32)T_PCHECK_STAMP_OK);
+    t_assert((st.kind == (t_u32)T_PCHECK_STAMP_KIND_NON_PORTABLE) &&
              (st.reason.length == (t_u32)0U));
 }
 
@@ -120,25 +120,25 @@ static void test_parse_stamp_invalid(void)
         "/* @tartarus-file version=1 schema=2 env=a mem=b compliance=portable reason=x */";
     const char *dbl = "/* @tartarus-file version=1  schema=1 env=a mem=b */";
 
-    T_ASSERT(parse_cstr(missing, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
-    T_ASSERT(parse_cstr(late, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
-    T_ASSERT(parse_cstr(bad_schema, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(order, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(extra, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(no_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(early_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(no_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(bad_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(no_prof, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(no_reason, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(port_tail, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
-    T_ASSERT(parse_cstr(dbl, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(missing, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
+    t_assert(parse_cstr(late, &st) == (t_i32)T_PCHECK_STAMP_MISSING);
+    t_assert(parse_cstr(bad_schema, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(order, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(extra, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(no_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(early_close, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(no_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(bad_comp, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(no_prof, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(no_reason, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(port_tail, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
+    t_assert(parse_cstr(dbl, &st) == (t_i32)T_PCHECK_STAMP_MALFORMED);
     /* A failed parse leaves every field zeroed. */
-    T_ASSERT((st.schema == (t_u32)0U) && (st.version.length == (t_u32)0U));
-    T_ASSERT(t_pcheck_parse_stamp(NULL, (t_u32)4U, &st) == (t_i32)T_PCHECK_STAMP_ERR_ARG);
-    T_ASSERT(t_pcheck_parse_stamp((const t_u8 *)missing, (t_u32)4U, NULL) ==
+    t_assert((st.schema == (t_u32)0U) && (st.version.length == (t_u32)0U));
+    t_assert(t_pcheck_parse_stamp(NULL, (t_u32)4U, &st) == (t_i32)T_PCHECK_STAMP_ERR_ARG);
+    t_assert(t_pcheck_parse_stamp((const t_u8 *)missing, (t_u32)4U, NULL) ==
              (t_i32)T_PCHECK_STAMP_ERR_ARG);
-    T_ASSERT(t_pcheck_parse_stamp((const t_u8 *)"", (t_u32)0U, &st) ==
+    t_assert(t_pcheck_parse_stamp((const t_u8 *)"", (t_u32)0U, &st) ==
              (t_i32)T_PCHECK_STAMP_MISSING);
 }
 
@@ -153,24 +153,24 @@ static void test_pp_line(void)
     const char *p4 = "#pragma warning(disable: 4996)";
     const char *ok = "#define X 1";
 
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)u1, cstr_len_u32(u1)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)u1, cstr_len_u32(u1)) ==
         (t_u32)T_PCHECK_KIND_UNDEF);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)u2, cstr_len_u32(u2)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)u2, cstr_len_u32(u2)) ==
         (t_u32)T_PCHECK_KIND_UNDEF);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)u3, cstr_len_u32(u3)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)u3, cstr_len_u32(u3)) ==
         (t_u32)T_PCHECK_KIND_NONE);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)p1, cstr_len_u32(p1)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)p1, cstr_len_u32(p1)) ==
         (t_u32)T_PCHECK_KIND_PRAGMA_ONCE);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)p2, cstr_len_u32(p2)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)p2, cstr_len_u32(p2)) ==
         (t_u32)T_PCHECK_KIND_PRAGMA_PACK);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)p3, cstr_len_u32(p3)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)p3, cstr_len_u32(p3)) ==
         (t_u32)T_PCHECK_KIND_PRAGMA_PACK);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)p4, cstr_len_u32(p4)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)p4, cstr_len_u32(p4)) ==
         (t_u32)T_PCHECK_KIND_NONE);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)ok, cstr_len_u32(ok)) ==
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)ok, cstr_len_u32(ok)) ==
         (t_u32)T_PCHECK_KIND_NONE);
-    T_ASSERT(t_pcheck_check_pp_line(NULL, (t_u32)4U) == (t_u32)T_PCHECK_KIND_NONE);
-    T_ASSERT(t_pcheck_check_pp_line((const t_u8 *)ok, (t_u32)0U) == (t_u32)T_PCHECK_KIND_NONE);
+    t_assert(t_pcheck_check_pp_line(NULL, (t_u32)4U) == (t_u32)T_PCHECK_KIND_NONE);
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)ok, (t_u32)0U) == (t_u32)T_PCHECK_KIND_NONE);
 }
 
 static void test_safety_and_doc_comments(void)
@@ -192,19 +192,19 @@ static void test_safety_and_doc_comments(void)
 
     t_u32 len = cstr_len_u32(src);
 
-    T_ASSERT(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)2U) == T_TRUE);
-    T_ASSERT(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)3U) == T_TRUE);
-    T_ASSERT(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)4U) == T_TRUE);
-    T_ASSERT(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)5U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_safety_comment(NULL, len, (t_u32)2U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)0U) == T_FALSE);
+    t_assert(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)2U) == T_TRUE);
+    t_assert(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)3U) == T_TRUE);
+    t_assert(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)4U) == T_TRUE);
+    t_assert(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)5U) == T_FALSE);
+    t_assert(t_pcheck_has_safety_comment(NULL, len, (t_u32)2U) == T_FALSE);
+    t_assert(t_pcheck_has_safety_comment((const t_u8 *)src, len, (t_u32)0U) == T_FALSE);
 
-    T_ASSERT(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)9U) == T_TRUE);
-    T_ASSERT(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)11U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)13U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)2U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)1U) == T_FALSE);
-    T_ASSERT(t_pcheck_has_doc_comment_above(NULL, len, (t_u32)9U) == T_FALSE);
+    t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)9U) == T_TRUE);
+    t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)11U) == T_FALSE);
+    t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)13U) == T_FALSE);
+    t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)2U) == T_FALSE);
+    t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)src, len, (t_u32)1U) == T_FALSE);
+    t_assert(t_pcheck_has_doc_comment_above(NULL, len, (t_u32)9U) == T_FALSE);
 }
 
 static void test_scan_file_and_caps(void)
@@ -234,18 +234,18 @@ static void test_scan_file_and_caps(void)
 
     rc = t_pcheck_scan_file((const t_u8 *)good_hdr, cstr_len_u32(good_hdr),
         T_TRUE, findings, (t_u32)8U, &summary);
-    T_ASSERT(rc == (t_i32)T_PCHECK_OK);
-    T_ASSERT(summary.has_provenance_stamp == T_TRUE);
-    T_ASSERT(summary.finding_count == (t_u32)0U);
-    T_ASSERT(summary.dropped_findings == (t_u32)0U);
+    t_assert(rc == (t_i32)T_PCHECK_OK);
+    t_assert(summary.has_provenance_stamp == T_TRUE);
+    t_assert(summary.finding_count == (t_u32)0U);
+    t_assert(summary.dropped_findings == (t_u32)0U);
     t_emit_u32("pcheck_good_findings", summary.finding_count);
 
     rc = t_pcheck_scan_file((const t_u8 *)bad_hdr, cstr_len_u32(bad_hdr),
         T_TRUE, findings, (t_u32)3U, &summary);
-    T_ASSERT(rc == (t_i32)T_PCHECK_OK);
-    T_ASSERT(summary.has_provenance_stamp == T_FALSE);
-    T_ASSERT(summary.finding_count == (t_u32)3U);
-    T_ASSERT(summary.dropped_findings == (t_u32)3U);
+    t_assert(rc == (t_i32)T_PCHECK_OK);
+    t_assert(summary.has_provenance_stamp == T_FALSE);
+    t_assert(summary.finding_count == (t_u32)3U);
+    t_assert(summary.dropped_findings == (t_u32)3U);
     t_emit_u32("pcheck_bad_total", summary.finding_count + summary.dropped_findings);
 
     for (i = (t_u32)0U; i < (t_u32)101U; ++i) {
@@ -254,17 +254,17 @@ static void test_scan_file_and_caps(void)
     long_buf[101] = '\0';
     rc = t_pcheck_scan_file((const t_u8 *)long_buf, (t_u32)101U,
         T_FALSE, findings, (t_u32)8U, &summary);
-    T_ASSERT(rc == (t_i32)T_PCHECK_OK);
-    T_ASSERT(summary.finding_count == (t_u32)2U);
-    T_ASSERT(findings[0].kind == (t_u32)T_PCHECK_KIND_PROVENANCE_STAMP);
-    T_ASSERT(findings[1].kind == (t_u32)T_PCHECK_KIND_LINE_LEN);
-    T_ASSERT(findings[1].value == (t_u32)101U);
+    t_assert(rc == (t_i32)T_PCHECK_OK);
+    t_assert(summary.finding_count == (t_u32)2U);
+    t_assert(findings[0].kind == (t_u32)T_PCHECK_KIND_PROVENANCE_STAMP);
+    t_assert(findings[1].kind == (t_u32)T_PCHECK_KIND_LINE_LEN);
+    t_assert(findings[1].value == (t_u32)101U);
 
-    T_ASSERT(t_pcheck_scan_file(NULL, (t_u32)5U, T_FALSE, findings, (t_u32)8U,
+    t_assert(t_pcheck_scan_file(NULL, (t_u32)5U, T_FALSE, findings, (t_u32)8U,
         &summary) == (t_i32)T_PCHECK_ERR_ARG);
-    T_ASSERT(t_pcheck_scan_file((const t_u8 *)good_hdr, (t_u32)10U, T_FALSE,
+    t_assert(t_pcheck_scan_file((const t_u8 *)good_hdr, (t_u32)10U, T_FALSE,
         NULL, (t_u32)1U, &summary) == (t_i32)T_PCHECK_ERR_ARG);
-    T_ASSERT(t_pcheck_scan_file((const t_u8 *)good_hdr, (t_u32)10U, T_FALSE,
+    t_assert(t_pcheck_scan_file((const t_u8 *)good_hdr, (t_u32)10U, T_FALSE,
         findings, (t_u32)8U, NULL) == (t_i32)T_PCHECK_ERR_ARG);
 }
 

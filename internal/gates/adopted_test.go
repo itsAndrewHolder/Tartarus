@@ -14,6 +14,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
 func sandboxImageForAdoptTest(t *testing.T) (string, bool) {
@@ -38,6 +39,12 @@ func sandboxImageForAdoptTest(t *testing.T) (string, bool) {
 // g++ -std=c++17 -fsyntax-only inside the sandbox (never on the host).
 func TestAdoptCpp17Consumer(t *testing.T) {
 	t.Run("hpp", func(t *testing.T) {
+		img, hasSandbox := sandboxImageForAdoptTest(t)
+		if !hasSandbox {
+			t.Skip("requires a Tartarus image to open-code the exported assertions")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
 		sliceDir := filepath.Join("..", "..", "core", "t_rtmath")
 		outDir := t.TempDir()
 
@@ -50,6 +57,9 @@ func TestAdoptCpp17Consumer(t *testing.T) {
 			Modular:       false,
 			Verify:        false,
 			EmitCppHeader: true,
+			OpenCode: func() (opencode.Overlay, error) {
+				return export.SandboxAssertionOverlay(ctx, img, sliceDir, nil, nil)
+			},
 		})
 		if err != nil {
 			t.Fatalf("export.Export(EmitCppHeader=true) failed: %v", err)
@@ -76,15 +86,6 @@ func TestAdoptCpp17Consumer(t *testing.T) {
 			}
 		}
 
-		img, hasSandbox := sandboxImageForAdoptTest(t)
-		if !hasSandbox {
-			// Unit-only CI (no Docker image): verify wrapper contract without calling host g++.
-			t.Log("no local Docker image available; verified generated .hpp wrapper structure without invoking host g++")
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-		defer cancel()
 		rep, err := docker.RunInSandbox(ctx, img, outDir, "adopt-cpp17-hpp", "--dir=/workspace/src", "--hpp="+hppName)
 		if err != nil {
 			t.Fatalf("sandbox adopt-cpp17-hpp failed: %v", err)

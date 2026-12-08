@@ -318,7 +318,8 @@ func makeStaticProtos(protoSection string) string {
 
 func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSecs int) string {
 	usesSecureZero := strings.Contains(combinedCode, "t_secure_zero")
-	usesAssert := usesSecureZero || strings.Contains(combinedCode, "T_ASSERT") ||
+	usesAssert := usesSecureZero || strings.Contains(combinedCode, "t_assert(") ||
+		strings.Contains(combinedCode, "t_hot_assert(") ||
 		strings.Contains(combinedCode, "t_assert_fail(")
 	usesWrapMul := strings.Contains(combinedCode, "t_wrap_mul_u32")
 	usesWrapAdd := strings.Contains(combinedCode, "t_wrap_add_u32") || usesWrapMul
@@ -329,34 +330,6 @@ func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSec
 	var b strings.Builder
 	fmt.Fprintf(&b, "/* === [%d/%d] Tartarus Runtime === */\n", secIdx, totalSecs)
 	if usesAssert {
-		b.WriteString("#include <stdio.h>\n#include <stdlib.h>\n\n")
-	}
-	b.WriteString(`#ifdef __CPROVER__
-void __CPROVER_assert(int assertion, const char *description);
-#define T_ASSERT(cond) __CPROVER_assert((cond), #cond)
-#else
-#define T_ASSERT(cond) \
-    do { \
-        if (!(cond)) { \
-            t_assert_fail(__FILE__, (unsigned long)__LINE__, #cond); \
-        } \
-    } while (0)
-#endif
-`)
-	if usesAssert {
-		b.WriteString(`
-static T_EXPORT_UNUSED void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    const char *safe_file = (file != NULL) ? file : "<unknown>";
-    const char *safe_expr = (expr != NULL) ? expr : "<unknown>";
-    (void)fprintf(stderr, "TARTARUS_ASSERT_FAIL: %s:%lu: %s\n",
-                  safe_file, line, safe_expr);
-    (void)fflush(stderr);
-    abort();
-}
-`)
-	}
-	if strings.Contains(combinedCode, "t_assert_fail_at") {
 		b.WriteString(strings.ReplaceAll(ExportSiteRuntime, "\nvoid t_", "\nstatic T_EXPORT_UNUSED void t_"))
 	}
 	if usesSecureZero {
@@ -367,7 +340,7 @@ static T_EXPORT_UNUSED void t_secure_zero(void *ptr, size_t len)
     size_t i;
 
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }

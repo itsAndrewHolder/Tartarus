@@ -14,9 +14,9 @@ static void bench_work(void *ctx, t_u32 count)
     for (i = 0U; i < count; ++i) {
         t_i32 status = t_lock_hash_begin(&hasher, digest, (t_u32)T_LOCK_HEX_LEN,
                                         digest, (t_u32)T_LOCK_HEX_LEN);
-        T_ASSERT(status == T_LOCK_OK);
+        t_assert(status == T_LOCK_OK);
         status = t_lock_hash_final(&hasher, result);
-        T_ASSERT(status == T_LOCK_OK);
+        t_assert(status == T_LOCK_OK);
     }
 }
 

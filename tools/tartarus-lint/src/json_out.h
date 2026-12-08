@@ -34,6 +34,7 @@ struct LintConfig {
     std::string env;        // "freestanding" or "hosted"
     std::string memory;     // "no_alloc" or "explicit_allocator"
     std::string slice_dir;  // canonical directory prefix for slice files
+    std::vector<std::string> owned_roots;
     std::string slice_name;
     std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
     std::string header_file;
@@ -50,6 +51,7 @@ struct LintConfig {
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);
+bool isTartarusOwnedPath(const std::string &path, const LintConfig &cfg);
 bool isTestFile(const std::string &path, const LintConfig &cfg);
 bool isGeneratedFile(const std::string &path, const LintConfig &cfg);
 std::string makeRelativeFile(const std::string &path, const LintConfig &cfg);

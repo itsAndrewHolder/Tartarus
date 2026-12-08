@@ -81,12 +81,12 @@ func TestParseCppcheckXMLSmartTAssertExemption(t *testing.T) {
 	dir := t.TempDir()
 	src := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
 void f(const char *ptr, int x) {
-    T_ASSERT(ptr != NULL);
-    T_ASSERT(x > 0);
+    t_assert(ptr != NULL);
+    t_assert(x > 0);
     if (ptr != NULL) {
         (void)x;
     }
-    T_ASSERT(1);
+    t_assert(1);
     x = 1UL;
 }
 `
@@ -129,7 +129,7 @@ void f(const char *ptr, int x) {
 		t.Fatalf("ParseCppcheckXMLInDir failed: %v", err)
 	}
 	if len(diags) != 5 {
-		t.Fatalf("expected 5 non-exempt diagnostics (3 benign T_ASSERT skipped), got %d: %+v", len(diags), diags)
+		t.Fatalf("expected 5 non-exempt diagnostics (3 benign t_assert skipped), got %d: %+v", len(diags), diags)
 	}
 	wantRules := []string{
 		"T-CPPCHECK-nullPointerRedundantCheck",
@@ -143,6 +143,20 @@ void f(const char *ptr, int x) {
 		if diags[i].RuleID != wantRules[i] || diags[i].Line != wantLines[i] {
 			t.Fatalf("diag[%d]: got (%s, line %d), want (%s, line %d)",
 				i, diags[i].RuleID, diags[i].Line, wantRules[i], wantLines[i])
+		}
+	}
+}
+
+func TestCleanSlicePathStagedTree(t *testing.T) {
+	for in, want := range map[string]string{
+		"/tmp/tartarus-assert-397741695/tree-0/src/uninit.c": "uninit.c",
+		"/var/tmp/x/tartarus-assert-1/tree-0/slice/sub/a.c":  "sub/a.c",
+		"/tmp/tartarus-assert-1/tree-1/dep/a.c":              "/tmp/tartarus-assert-1/tree-1/dep/a.c",
+		"/workspace/src/a.c":                                 "a.c",
+		"/usr/include/stdio.h":                               "/usr/include/stdio.h",
+	} {
+		if got := CleanSlicePath(in); got != want {
+			t.Errorf("CleanSlicePath(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

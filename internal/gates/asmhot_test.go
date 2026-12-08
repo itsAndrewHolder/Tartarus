@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"reflect"
 	"testing"
 )
@@ -55,5 +56,28 @@ Routine Size: 12 bytes,    Routine Base: probe_TEXT + 0000
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDOS16FallbackSkip(t *testing.T) {
+	both := []string{lanes.LaneX8664GCC, lanes.LaneDOS16, lanes.LaneDOS32}
+	overflow := "test.c(3): Error! E1098: Maximum struct size is 64K"
+	cases := []struct {
+		name     string
+		lane     string
+		selected []string
+		msg      string
+		want     bool
+	}{
+		{"fallback error with dos32", lanes.LaneDOS16, both, overflow, true},
+		{"64-bit helper only", lanes.LaneDOS16, both, "Error! E2028: __U8M is an undefined reference", true},
+		{"real compile error", lanes.LaneDOS16, both, "test.c(3): Error! E1011: Symbol 'x' has not been declared", false},
+		{"no dos32 lane", lanes.LaneDOS16, []string{lanes.LaneDOS16}, overflow, false},
+		{"other lane", lanes.LaneDOS32, both, overflow, false},
+	}
+	for _, tc := range cases {
+		if got := dos16FallbackSkip(tc.lane, tc.selected, tc.msg); got != tc.want {
+			t.Errorf("%s: dos16FallbackSkip = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -743,8 +743,14 @@ var compilerDiagRe = regexp.MustCompile(`^(.+?):(\d+):(?:(\d+):)?\s*(fatal error
 var tidyCheckRe = regexp.MustCompile(`\[([a-zA-Z0-9_.,-]+)\]\s*$`)
 
 // CleanSlicePath strips container prefixes so paths remain slice-relative.
+// stagedSliceRoot matches the private tree the assertion lowering compiles
+// from (gates.stageAssertionMode: <tmp>/tartarus-assert-N/tree-0/<slice>/).
+// Tree 0 is the slice under test, so its files map back to slice paths.
+var stagedSliceRoot = regexp.MustCompile(`^/(?:[^/\s]+/)*tartarus-assert-[0-9]+/tree-0/[^/\s]+/`)
+
 func CleanSlicePath(raw string) string {
 	p := strings.TrimSpace(raw)
+	p = stagedSliceRoot.ReplaceAllLiteralString(p, "")
 	p = strings.TrimPrefix(p, "/workspace/src/")
 	p = strings.TrimPrefix(p, "./")
 	return p
@@ -930,9 +936,9 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	return !isTautologicalAssertArg(inner)
 }
 
-var assertCallPrefix = regexp.MustCompile(`^(?:T_ASSERT|t_assert|t_hot_assert)\s*\(`)
+var assertCallPrefix = regexp.MustCompile(`^(?:t_assert|t_hot_assert)\s*\(`)
 
-var openCodedTrap = regexp.MustCompile(`^t_assert_fail_at\(0x[0-9a-f]{8}UL\);(?: \}(?: \})?)?$`)
+var openCodedTrap = regexp.MustCompile(`^t_assert_fail\(0x[0-9a-f]{8}UL\);(?: \}(?: \})?)?$`)
 
 func openCodedInvariant(lines []string, index int) (string, bool) {
 	const head = "if (!("
@@ -954,7 +960,7 @@ func openCodedInvariant(lines []string, index int) (string, bool) {
 }
 
 // ParseCppcheckXMLInDir parses Cppcheck XML v2 output with slice-local
-// T_ASSERT precondition context. Without the slice header it cannot apply a
+// t_assert precondition context. Without the slice header it cannot apply a
 // scoped disapplication (8.7), so those findings are kept.
 func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error) {
 	return ParseCppcheckXMLForSlice(gate, sliceDir, "", xmlData)

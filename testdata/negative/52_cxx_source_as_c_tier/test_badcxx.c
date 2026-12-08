@@ -2,6 +2,6 @@
 #include "badcxx.h"
 
 int main(void) {
-    T_ASSERT(badcxx_inc(1U) == 2U);
+    t_assert(badcxx_inc(1U) == 2U);
     return 0;
 }

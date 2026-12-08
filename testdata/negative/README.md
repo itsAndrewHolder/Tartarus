@@ -27,6 +27,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
 | `62_leon3_trap_located` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` (asserts `file` = `trapload.c`, `line` = 8, ≥ 9 excerpt lines in `related[]`; CP 2.3) |
 | `68_dos_div_located` | `verify` | `L2-dos` | `T-L2-DOS-FAULT` (asserts `divz.c:6` and `divz_ratio` in the message; `TestDosFaultLocatedE2E`, CP 2.4) |
+| `68_fn_macro_in_include` | `verify-fast` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` in an owned header outside the slice (CP 5.10) |
 | `69_dos32_div_unlocated` | `verify --only L2-dos` | `L2-dos` | 32-bit fallback: `T-L2-DOS-CRASH`/`TIMEOUT` with the "unlocated (no fault handler in 32-bit mode)" prefix and no `file`/`line` (`TestDos32Unlocated`, CP 2.4) |
 | `70_cppcheck_misra_rekey` | `verify --only L1-cppcheck-misra` | `L1-cppcheck-misra` | `T-MISRA-7.1` at `octal.c`, report never names the addon's legacy edition (`TestCppcheckMisraRekeyE2E`, CP 2.8) |
 | `74_dos16_undef_extern` | `verify --only L2-dos` | `L2-dos` | `T-L2-DOS16-LINK` naming `t_missing_symbol` from wlink; 16-bit only, no 32-bit fallback (`TestDOS16LinkFailFixture`, CP 2.10a) |

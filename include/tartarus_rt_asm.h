@@ -2,7 +2,7 @@
 /* Runtime output primitives (CP 3.5, Q39). t_rt_write and t_rt_trap are in
  * isolated assembly; each lane links one
  * annotated file: arch/linux/t_rt_asm.x86_64.S, arch/linux/t_rt_asm.sparc.S,
- * arch/leon3/t_rt_asm.sparc.S or arch/dos/t_rt_asm.asm. The printer and t_assert_fail in
+ * arch/leon3/t_rt_asm.sparc.S or arch/dos/t_rt_asm.asm. The printers in
  * include/tartarus_rt_assert.c are their only callers. */
 #ifndef TARTARUS_RT_ASM_H
 #define TARTARUS_RT_ASM_H
@@ -24,15 +24,9 @@ void t_rt_trap(void);
  * stop at byte 448 so value and ": " always fit, the rest is truncated, the
  * '\n' is kept), partial writes continued, at most 64 write
  * calls. A negative value is printed as its magnitude after a sep ending in
- * '-'; a null tail prints no ": <tail>" part. Used for the assert marker and
- * the T_DIFF lines. */
+ * '-'; a null tail prints no ": <tail>" part. Used for the T_DIFF lines. */
 void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
                      unsigned long value, const char *tail);
-
-/* t_assert_fail (declared in tartarus.h) is defined next to t_rt_print_line
- * in include/tartarus_rt_assert.c: it writes "TARTARUS_ASSERT_FAIL:
- * <file>:<line>: <expr>\n" to fd 2 (a null file or expr prints "<unknown>")
- * and ends on t_rt_trap. */
 
 /* Encode the site as eight hexadecimal digits, emit it, then trap. */
 void t_rt_report_site(const char *marker, t_u32 site);

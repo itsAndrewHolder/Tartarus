@@ -31,10 +31,9 @@ func skippedInvocation(name, reason string) VerifyInvocation {
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
 func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
 	lockedDir, original := sliceDir, m
-	name := m.Name
 	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
-		return VerifyCacheResponse{Report: openCodeFailure(diag.PhaseVerify, name, err), Uncacheable: true}
+		return VerifyCacheResponse{Report: openCodeVerifyFailure(ctx, lockedDir, original, err), Uncacheable: true}
 	}
 	defer cleanup()
 	rep := diag.Report{
