@@ -10,14 +10,14 @@
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
 
-#define COM1_DATA 0x3F8
-#define COM1_IER  0x3F9
-#define COM1_LCR  0x3FB
-#define COM1_MCR  0x3FC
-#define COM1_LSR  0x3FD
-#define QEMU_EXIT_PORT 0xF4
-
-#define CANARY_SENTINEL 0xA55AU
+enum { COM1_DATA = 0x3F8 };
+enum { COM1_IER = 0x3F9 };
+enum { COM1_LCR = 0x3FB };
+enum { COM1_MCR = 0x3FC };
+enum { COM1_LSR = 0x3FD };
+enum { QEMU_EXIT_PORT = 0xF4 };
+/* The guard word 0xA55A is above the 16-bit int range: two enum bytes. */
+enum { CANARY_HI = 0xA5, CANARY_LO = 0x5A };
 
 struct t_dos_canary_arena_s {
     t_u16 pre_guard[8];
@@ -125,8 +125,8 @@ static void init_canaries(void)
 {
     int i;
     for (i = 0; i < 8; ++i) {
-        g_canary_arena.pre_guard[i] = CANARY_SENTINEL;
-        g_canary_arena.post_guard[i] = CANARY_SENTINEL;
+        g_canary_arena.pre_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
+        g_canary_arena.post_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
     }
     for (i = 0; i < 64; ++i) {
         g_canary_arena.scratch[i] = 0U;
@@ -137,10 +137,10 @@ static int verify_canaries(void)
 {
     int i;
     for (i = 0; i < 8; ++i) {
-        if (g_canary_arena.pre_guard[i] != CANARY_SENTINEL) {
+        if (g_canary_arena.pre_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
             return 0;
         }
-        if (g_canary_arena.post_guard[i] != CANARY_SENTINEL) {
+        if (g_canary_arena.post_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
             return 0;
         }
     }
@@ -217,9 +217,9 @@ t_u8 t_nondet_u8(void)
 
 int main(void)
 {
-    volatile t_u16 stack_head_canary = CANARY_SENTINEL;
+    volatile t_u16 stack_head_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
     int rc;
-    volatile t_u16 stack_tail_canary = CANARY_SENTINEL;
+    volatile t_u16 stack_tail_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
 
     com1_init();
     init_canaries();
@@ -228,8 +228,8 @@ int main(void)
     rc = t_dos_user_main();
 
     if ((verify_canaries() == 0) ||
-        (stack_head_canary != CANARY_SENTINEL) ||
-        (stack_tail_canary != CANARY_SENTINEL)) {
+        (stack_head_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) ||
+        (stack_tail_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO))) {
         com1_puts("T_DOS_CANARY_CORRUPT\n");
         qemu_halt_code(0x20);
         return 2;
