@@ -9,6 +9,7 @@
 
 #include "tartarus.h"
 #include "tartarus_sync.h"
+#include "tartarus_rt_asm.h"
 
 #define COM1_DATA 0x3F8
 #define COM1_IER  0x3F9
@@ -155,6 +156,25 @@ t_u8 *t_canary_scratch(void)
 /* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
  * arch/dos/t_rt_asm.asm writes it to COM1 (set up by main before any user
  * code) and exits through QEMU with code 0x13, as before. */
+
+void t_assert_fail_at(t_u32 site)
+{
+    t_rt_report_site("TARTARUS_ASSERT site=", site);
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
 
 void t_secure_zero(void *ptr, size_t len)
 {

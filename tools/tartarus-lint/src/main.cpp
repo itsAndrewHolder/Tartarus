@@ -6,6 +6,7 @@
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/Mangle.h"
 #include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/Lex/Lexer.h"
 #include "llvm/Support/JSON.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Frontend/FrontendAction.h"
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -169,6 +171,190 @@ llvm::cl::opt<bool> OptHotSymbols(
     "hot-symbols", llvm::cl::desc("Emit marked definitions and their object symbols"),
     llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<bool> OptOpenCodeAsserts(
+    "opencode-asserts", llvm::cl::desc("Emit source ranges of direct Tartarus assertions"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
+class AssertSites : public clang::ASTConsumer,
+                    public clang::RecursiveASTVisitor<AssertSites> {
+public:
+    AssertSites(llvm::json::Array &Sites, bool &Failed, bool &Parsed)
+        : Sites_(Sites), Failed_(Failed), Parsed_(Parsed) {}
+
+    void HandleTranslationUnit(clang::ASTContext &Context) override {
+        Context_ = &Context;
+        Parsed_ = true;
+        TraverseDecl(Context.getTranslationUnitDecl());
+        checkUnloweredTokens();
+    }
+
+    bool TraverseFunctionDecl(clang::FunctionDecl *Function) {
+        const auto &SM = Context_->getSourceManager();
+        const auto Loc = Function->getLocation();
+        if (Function->getIdentifier() && assertionName(Function->getName()) &&
+            Loc.isFileID() && SM.isWrittenInMainFile(Loc)) {
+            Accounted_.insert(SM.getFileOffset(Loc));
+        }
+        const auto *Previous = Function_;
+        Function_ = Function;
+        const bool OK = clang::RecursiveASTVisitor<AssertSites>::TraverseFunctionDecl(Function);
+        Function_ = Previous;
+        return OK;
+    }
+
+    bool dataTraverseStmtPre(clang::Stmt *Stmt) {
+        Statements_.push_back(Stmt);
+        return true;
+    }
+
+    bool dataTraverseStmtPost(clang::Stmt *) {
+        Statements_.pop_back();
+        return true;
+    }
+
+    bool VisitDeclRefExpr(clang::DeclRefExpr *Ref) {
+        const auto *Function = llvm::dyn_cast<clang::FunctionDecl>(Ref->getDecl());
+        if (!Function || !Function->getIdentifier() || !assertionName(Function->getName())) {
+            return true;
+        }
+        const auto &SM = Context_->getSourceManager();
+        if (!SM.isWrittenInMainFile(SM.getExpansionLoc(Ref->getLocation()))) {
+            return true;
+        }
+        for (auto It = Statements_.rbegin(); It != Statements_.rend(); ++It) {
+            if (auto *Call = llvm::dyn_cast<clang::CallExpr>(*It)) {
+                if (Call->getDirectCallee() && Call->getCallee()->IgnoreParenImpCasts() == Ref) {
+                    return true;
+                }
+                break;
+            }
+        }
+        llvm::errs() << Ref->getLocation().printToString(SM)
+                     << ": assertion function must be called directly\n";
+        Failed_ = true;
+        return true;
+    }
+
+    bool VisitCallExpr(clang::CallExpr *Call) {
+        const auto *Callee = Call->getDirectCallee();
+        if (!Callee || !Callee->getIdentifier()) {
+            return true;
+        }
+        const auto Kind = Callee->getName();
+        if (!assertionName(Kind)) {
+            return true;
+        }
+        const auto &SM = Context_->getSourceManager();
+        const auto &Language = Context_->getLangOpts();
+        const auto Begin = Call->getBeginLoc();
+        if (!SM.isWrittenInMainFile(SM.getExpansionLoc(Begin))) {
+            return true;
+        }
+        const auto Fail = [&]() {
+            llvm::errs() << Begin.printToString(SM)
+                         << ": assertion must be a direct statement with an editable source range\n";
+            Failed_ = true;
+            return true;
+        };
+        if (Begin.isMacroID() || Call->getEndLoc().isMacroID() || Call->getNumArgs() != 1) {
+            return Fail();
+        }
+        const auto Open = clang::Lexer::findNextToken(Begin, SM, Language);
+        const auto Semi = clang::Lexer::findNextToken(Call->getEndLoc(), SM, Language);
+        if (!Open || !Open->is(clang::tok::l_paren) ||
+            !Semi || !Semi->is(clang::tok::semi)) {
+            return Fail();
+        }
+        if (!Function_ || Statements_.size() < 2 || Statements_.back() != Call) {
+            return Fail();
+        }
+        const auto *Stmt = Statements_[Statements_.size() - 2];
+        const auto *If = llvm::dyn_cast<clang::IfStmt>(Stmt);
+        const auto *For = llvm::dyn_cast<clang::ForStmt>(Stmt);
+        const auto *While = llvm::dyn_cast<clang::WhileStmt>(Stmt);
+        const auto *Do = llvm::dyn_cast<clang::DoStmt>(Stmt);
+        const bool Bare = llvm::isa<clang::CompoundStmt>(Stmt);
+        if (!Bare && !(If && (If->getThen() == Call || If->getElse() == Call)) &&
+            !(For && For->getBody() == Call) && !(While && While->getBody() == Call) &&
+            !(Do && Do->getBody() == Call) && !llvm::isa<clang::LabelStmt>(Stmt) &&
+            !llvm::isa<clang::SwitchCase>(Stmt)) {
+            return Fail();
+        }
+        const auto Condition = clang::Lexer::getSourceText(
+            clang::CharSourceRange::getCharRange(
+                Open->getLocation().getLocWithOffset(1), Call->getEndLoc()),
+            SM, Language);
+        if (Condition.empty()) {
+            return Fail();
+        }
+        Accounted_.insert(SM.getFileOffset(Begin));
+        Sites_.push_back(llvm::json::Object{
+            {"file", SM.getFilename(Begin).str()},
+            {"line", SM.getSpellingLineNumber(Begin)},
+            {"column", SM.getSpellingColumnNumber(Begin)},
+            {"function", Function_->getNameAsString()},
+            {"cond_text", Condition.str()},
+            {"kind", Kind.str()},
+            {"begin", SM.getFileOffset(Begin)},
+            {"end", SM.getFileOffset(Semi->getLocation()) + 1},
+            {"block", !Bare},
+        });
+        return true;
+    }
+
+private:
+    void checkUnloweredTokens() {
+        const auto &SM = Context_->getSourceManager();
+        const auto &Language = Context_->getLangOpts();
+        const auto File = SM.getMainFileID();
+        clang::Lexer Raw(File, SM.getBufferOrFake(File), SM, Language);
+        clang::Token Token;
+        do {
+            Raw.LexFromRawLexer(Token);
+            if (!Token.is(clang::tok::raw_identifier) || !assertionName(Token.getRawIdentifier())) {
+                continue;
+            }
+            const auto Loc = Token.getLocation();
+            if (Accounted_.count(SM.getFileOffset(Loc)) != 0) {
+                continue;
+            }
+            const auto Next = clang::Lexer::findNextToken(Loc, SM, Language);
+            if (Next && Next->is(clang::tok::l_paren)) {
+                llvm::errs() << Loc.printToString(SM)
+                             << ": assertion call was not visible in the parsed source\n";
+                Failed_ = true;
+            }
+        } while (!Token.is(clang::tok::eof));
+    }
+
+    static bool assertionName(llvm::StringRef Name) {
+        return Name == "t_assert" || Name == "t_hot_assert";
+    }
+
+    llvm::json::Array &Sites_;
+    bool &Failed_;
+    bool &Parsed_;
+    clang::ASTContext *Context_ = nullptr;
+    const clang::FunctionDecl *Function_ = nullptr;
+    std::vector<const clang::Stmt *> Statements_;
+    std::set<unsigned> Accounted_;
+};
+
+class AssertSiteAction : public clang::ASTFrontendAction {
+public:
+    AssertSiteAction(llvm::json::Array &Sites, bool &Failed, bool &Parsed)
+        : Sites_(Sites), Failed_(Failed), Parsed_(Parsed) {}
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
+        clang::CompilerInstance &, llvm::StringRef) override {
+        return std::make_unique<AssertSites>(Sites_, Failed_, Parsed_);
+    }
+
+private:
+    llvm::json::Array &Sites_;
+    bool &Failed_;
+    bool &Parsed_;
+};
+
 class HotSymbolConsumer : public clang::ASTConsumer,
                           public clang::RecursiveASTVisitor<HotSymbolConsumer> {
 public:
@@ -239,6 +425,31 @@ int main(int argc, const char **argv) {
         return 2;
     }
     clang::tooling::CommonOptionsParser &OptionsParser = ExpectedParser.get();
+
+    if (OptOpenCodeAsserts) {
+        llvm::json::Array Sites;
+        bool Failed = false;
+        bool Parsed = false;
+        class Factory : public clang::tooling::FrontendActionFactory {
+        public:
+            Factory(llvm::json::Array &Sites, bool &Failed, bool &Parsed)
+                : Sites_(Sites), Failed_(Failed), Parsed_(Parsed) {}
+            std::unique_ptr<clang::FrontendAction> create() override {
+                return std::make_unique<AssertSiteAction>(Sites_, Failed_, Parsed_);
+            }
+        private:
+            llvm::json::Array &Sites_;
+            bool &Failed_;
+            bool &Parsed_;
+        } Actions(Sites, Failed, Parsed);
+        clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
+                                       OptionsParser.getSourcePathList());
+        if (Tool.run(&Actions) != 0 || Failed || !Parsed) {
+            return 1;
+        }
+        llvm::outs() << llvm::json::Value(std::move(Sites)) << '\n';
+        return 0;
+    }
 
     if (OptHotSymbols) {
         llvm::json::Array Symbols;

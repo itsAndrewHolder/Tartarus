@@ -151,3 +151,45 @@ func VerifyDepsLocked(deps []ResolvedDep) error {
 	}
 	return nil
 }
+
+// VerifyMountedLock checks the root and every flattened read-only dependency
+// mount. The host resolves and validates declared paths before flattening.
+func VerifyMountedLock(dir string, m *Manifest) error {
+	if len(m.Deps) == 0 && len(m.ResolvedDeps) == 0 {
+		return VerifyLock(dir, m)
+	}
+	if len(m.Deps) == 0 || len(m.ResolvedDeps) == 0 {
+		return fmt.Errorf("benchmark dependency mounts do not match the slice manifest")
+	}
+	locks := make(map[string]*Lockfile, len(m.ResolvedDeps))
+	pins := make(map[string]string, len(m.ResolvedDeps))
+	for _, dep := range m.ResolvedDeps {
+		if _, exists := locks[dep.Name]; exists || dep.Name == m.Name {
+			return fmt.Errorf("duplicate mounted slice %q", dep.Name)
+		}
+		lock, err := LoadLock(dep.Dir)
+		if err != nil {
+			return fmt.Errorf("read mounted dependency %q lock: %w", dep.Name, err)
+		}
+		locks[dep.Name] = lock
+		pins[dep.Name] = lock.LockDigest
+	}
+	for _, dep := range m.ResolvedDeps {
+		locked := locks[dep.Name].DepLocks
+		if (len(locked) == 0) != (len(dep.Manifest.Deps) == 0) {
+			return fmt.Errorf("mounted dependency %q lock does not match its manifest", dep.Name)
+		}
+		children := make(map[string]string, len(locked))
+		for name := range locked {
+			digest, exists := pins[name]
+			if !exists || name == dep.Name {
+				return fmt.Errorf("mounted dependency %q has an invalid lock pin for %q", dep.Name, name)
+			}
+			children[name] = digest
+		}
+		if err := verifyLock(dep.Dir, dep.Manifest, children); err != nil {
+			return fmt.Errorf("verify mounted dependency %q lock: %w", dep.Name, err)
+		}
+	}
+	return verifyLock(dir, m, pins)
+}

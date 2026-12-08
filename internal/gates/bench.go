@@ -22,13 +22,20 @@ import (
 const benchHarnessFile = "tartarus_bench.c"
 
 type BenchResult struct {
-	Name          string  `json:"name"`
-	Program       string  `json:"program"`
-	Median        uint32  `json:"median"`
-	P95           uint32  `json:"p95"`
-	Bytes         uint32  `json:"bytes"`
-	CyclesPerByte float64 `json:"cycles_per_byte"`
-	MBPerSecond   float64 `json:"mb_per_second"`
+	Name          string       `json:"name"`
+	Program       string       `json:"program"`
+	Median        uint32       `json:"median"`
+	P95           uint32       `json:"p95"`
+	Bytes         uint32       `json:"bytes"`
+	CyclesPerByte float64      `json:"cycles_per_byte"`
+	MBPerSecond   float64      `json:"mb_per_second"`
+	AABand        *BenchAABand `json:"aa_band,omitempty"`
+}
+
+type BenchAABand struct {
+	RatioMin float64 `json:"ratio_min"`
+	RatioMax float64 `json:"ratio_max"`
+	Runs     int     `json:"runs"`
 }
 
 type BenchOracleResult struct {
@@ -91,7 +98,7 @@ func LintBenchHarness(ctx context.Context) BenchReport {
 
 // RunBench builds each locked benchmark independently. Slice tests and
 // regular verification never run these timed programs.
-func RunBench(ctx context.Context, slice string, m *contract.Manifest) (BenchReport, error) {
+func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) (BenchReport, error) {
 	start := time.Now()
 	if len(m.Benches) == 0 {
 		return BenchReport{}, fmt.Errorf("slice %q declares no benches", m.Name)
@@ -111,9 +118,14 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest) (BenchRep
 	if hasAsm(m) && len(sliceAsmPaths(slice, m, "x86_64")) == 0 {
 		return BenchReport{}, fmt.Errorf("bench requires native x86_64 assembly variants")
 	}
-	if err := contract.VerifyLock(slice, m); err != nil {
+	if err := contract.VerifyMountedLock(slice, m); err != nil {
 		return BenchReport{}, err
 	}
+	slice, m, cleanup, err := stageAssertions(ctx, slice, m)
+	if err != nil {
+		return BenchReport{}, err
+	}
+	defer cleanup()
 	cpu, err := benchCPU()
 	if err != nil {
 		return BenchReport{}, err
@@ -148,6 +160,11 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest) (BenchRep
 		results, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
 		if err != nil {
 			return BenchReport{}, err
+		}
+		if aa {
+			if err := measureBenchAA(ctx, slice, file, hz, cpu, bin, results); err != nil {
+				return BenchReport{}, err
+			}
 		}
 		report.Benches = append(report.Benches, results...)
 		if m.BenchOracle == nil {
@@ -190,6 +207,35 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest) (BenchRep
 		report.Gates = append(report.Gates, gate)
 	}
 	return report, nil
+}
+
+func measureBenchAA(ctx context.Context, slice, file string, hz float64, cpu, bin string, results []BenchResult) error {
+	const runs = 20
+	for i := range results {
+		results[i].AABand = &BenchAABand{RatioMin: math.Inf(1), Runs: runs}
+	}
+	for round := 0; round < runs; round++ {
+		first, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
+		if err != nil {
+			return err
+		}
+		second, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
+		if err != nil {
+			return err
+		}
+		for i := range results {
+			base, okBase := benchWorkload(first, results[i].Name)
+			repeat, okRepeat := benchWorkload(second, results[i].Name)
+			if !okBase || !okRepeat || base.Bytes != results[i].Bytes || repeat.Bytes != base.Bytes {
+				return fmt.Errorf("benchmark A/A workload %q changed names or byte counts", results[i].Name)
+			}
+			ratio := float64(base.Median) / float64(repeat.Median)
+			band := results[i].AABand
+			band.RatioMin = min(band.RatioMin, ratio)
+			band.RatioMax = max(band.RatioMax, ratio)
+		}
+	}
+	return nil
 }
 
 func compileBench(ctx context.Context, slice, bin string, inputs []string, adapter string) error {

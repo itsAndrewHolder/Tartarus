@@ -18,6 +18,9 @@ extern "C" {
 
 /* Report an assertion failure and abort execution deterministically on the target. */
 void t_assert_fail(const char *file, unsigned long line, const char *expr);
+void t_assert(t_bool ok);
+void t_hot_assert(t_bool ok);
+void t_assert_fail_at(t_u32 site);
 
 /* Zero len bytes at ptr via volatile byte stores so the compiler cannot elide wiping. */
 void t_secure_zero(void *ptr, size_t len);

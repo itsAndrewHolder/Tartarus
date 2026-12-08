@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #ifndef T_LOCK_H
 #define T_LOCK_H
 

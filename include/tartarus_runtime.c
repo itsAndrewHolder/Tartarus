@@ -20,6 +20,30 @@ void t_assert_fail(const char *file, unsigned long line, const char *expr)
 }
 #endif
 
+void t_assert_fail_at(t_u32 site)
+{
+#ifdef __CPROVER__
+    (void)site;
+    __CPROVER_assert(0, "t_assert_fail_at reached");
+#else
+    t_rt_report_site("TARTARUS_ASSERT site=", site);
+#endif
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
+
 void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;

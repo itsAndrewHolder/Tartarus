@@ -939,6 +939,7 @@ func cmdBench(args []string) int {
 	asJSON := fs.Bool("json", false, "Emit benchmark results as JSON")
 	fs.Bool("no-cache", false, "Run without the gate cache (benchmarks always run live)")
 	lintOnly := fs.Bool("lint-only", false, "Run Layer 1 on the shared benchmark harness")
+	aa := fs.Bool("aa", false, "Collect 20 paired runs of the same benchmark build")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -949,7 +950,11 @@ func cmdBench(args []string) int {
 		printUsage("bench")
 		return 2
 	}
-	report := runBench(pos[0], *image, *lintOnly)
+	if *aa && (!*asJSON || *lintOnly) {
+		fmt.Fprintln(os.Stderr, "bench: --aa requires --json and timing")
+		return 2
+	}
+	report := runBench(pos[0], *image, *lintOnly, *aa)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -981,7 +986,7 @@ func cmdBench(args []string) int {
 	return 0
 }
 
-func runBench(dir, image string, lintOnly bool) gates.BenchReport {
+func runBench(dir, image string, lintOnly, aa bool) gates.BenchReport {
 	fail := func(err error) gates.BenchReport {
 		return gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
 	}
@@ -991,6 +996,13 @@ func runBench(dir, image string, lintOnly bool) gates.BenchReport {
 	}
 	if d := versionSkew(m); d != nil {
 		return fail(errors.New(d.Message))
+	}
+	// Verify before mounting. The sandbox flattens dependencies into /deps,
+	// so the manifest's original relative dependency paths resolve on the host.
+	if !lintOnly {
+		if err := contract.VerifyLock(dir, m); err != nil {
+			return fail(err)
+		}
 	}
 	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
 	if len(depDiags) > 0 {
@@ -1004,6 +1016,9 @@ func runBench(dir, image string, lintOnly bool) gates.BenchReport {
 	runnerArgs := append([]string{"bench"}, depFlags...)
 	if lintOnly {
 		runnerArgs = append(runnerArgs, "--lint-only")
+	}
+	if aa {
+		runnerArgs = append(runnerArgs, "--aa")
 	}
 	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, depMounts, runnerArgs...)
 	if err != nil {
@@ -2661,7 +2676,7 @@ func cmdExport(args []string) int {
 	}
 	var bench *gates.BenchReport
 	if m.BenchOracle != nil {
-		report := runBench(pos[0], *image, false)
+		report := runBench(pos[0], *image, false, false)
 		if report.Status != diag.StatusPass {
 			if report.Error != "" {
 				report.Gates = append(report.Gates, diag.GateResult{Name: "L4-bench", Status: diag.StatusFail, Summary: report.Error})
@@ -2681,6 +2696,24 @@ func cmdExport(args []string) int {
 		Modular:       *modular,
 		Verify:        !*noVerify,
 		EmitCppHeader: *emitCppHeader,
+		OpenCode: func() (map[string][]byte, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return nil, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return nil, err
+			}
+			raw, err := docker.RunInSandboxRawWithDeps(ctx, *image, pos[0], mounts, append([]string{"opencode"}, flags...)...)
+			if err != nil {
+				return nil, err
+			}
+			var overlay map[string][]byte
+			err = json.Unmarshal(raw, &overlay)
+			return overlay, err
+		},
 	})
 	if err != nil {
 		ruleID := "T-EXPORT-IO"

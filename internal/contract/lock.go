@@ -151,6 +151,10 @@ func ComputeLock(sliceDir string, m *Manifest) (*Lockfile, error) {
 
 // ComputeLockWithOracle builds a Lockfile including brownfield legacy oracle hashes and T_DIFF trace.
 func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []string) (*Lockfile, error) {
+	return computeLock(sliceDir, m, oracleDiffLines, nil)
+}
+
+func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLocks map[string]string) (*Lockfile, error) {
 	mHash, err := m.CanonicalHash()
 	if err != nil {
 		return nil, err
@@ -222,8 +226,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 	}
 
-	var depLocks map[string]string
-	if len(m.Deps) > 0 {
+	if depLocks == nil && len(m.Deps) > 0 {
 		deps, err := ResolveDeps(sliceDir, m)
 		if err != nil {
 			return nil, err
@@ -414,6 +417,10 @@ func LoadLock(sliceDir string) (*Lockfile, error) {
 
 // VerifyLock checks that the current manifest, header, tests, and oracle inputs match the locked hashes.
 func VerifyLock(sliceDir string, m *Manifest) error {
+	return verifyLock(sliceDir, m, nil)
+}
+
+func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error {
 	lf, err := LoadLock(sliceDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -421,7 +428,7 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 		}
 		return err
 	}
-	cur, err := ComputeLockWithOracle(sliceDir, m, lf.OracleDiffLines)
+	cur, err := computeLock(sliceDir, m, lf.OracleDiffLines, depLocks)
 	if err != nil {
 		return err
 	}

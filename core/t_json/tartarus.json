@@ -16,6 +16,7 @@
   "tests": [
     "test_t_json.c"
   ],
+  "benches": ["bench_json.c"],
   "formal_harnesses": [
     "formal_t_json.c"
   ],

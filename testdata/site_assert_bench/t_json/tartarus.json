@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_json",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure no_alloc C89 zero-copy RFC 8259 JSON tokenizer (strict UTF-8, 64-level depth limit, resumable, count mode) and bounded JSON string escaper with exact capacity reporting.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_json.h",
+  "sources": [
+    "t_json.c"
+  ],
+  "tests": [
+    "test_t_json.c"
+  ],
+  "benches": ["bench_json.c"],
+  "formal_harnesses": [
+    "formal_t_json.c"
+  ],
+  "cbmc_unwind": 70,
+  "unverified_boundary": "Caller supplies buffers readable (and for tokens and dst writable) for the lengths and capacities it passes, and resumes a parse only with the same mode, a same-or-longer input with unchanged bytes and the tokens the previous call left.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -7,6 +7,8 @@
 #ifndef TARTARUS_RT_ASM_H
 #define TARTARUS_RT_ASM_H
 
+#include "tartarus_types.h"
+
 /* Writes up to n bytes of buf to the lane's console (Linux: file descriptor
  * fd; DOS COM1 and the LEON3 APBUART ignore fd and send '\n' as "\r\n").
  * Returns how many bytes of buf were consumed (a '\n' sent as "\r\n" counts
@@ -31,5 +33,8 @@ void t_rt_print_line(int fd, const char *head, const char *name, const char *sep
  * in include/tartarus_rt_assert.c: it writes "TARTARUS_ASSERT_FAIL:
  * <file>:<line>: <expr>\n" to fd 2 (a null file or expr prints "<unknown>")
  * and ends on t_rt_trap. */
+
+/* Encode the site as eight hexadecimal digits, emit it, then trap. */
+void t_rt_report_site(const char *marker, t_u32 site);
 
 #endif

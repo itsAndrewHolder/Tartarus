@@ -158,8 +158,9 @@ type GateResult struct {
 	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
 	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
 	// ran, with the class it expected and the class the run decoded.
-	NegativeProbes []NegativeProbeRun `json:"negative_probes,omitempty"`
-	Sizes          []LaneSize         `json:"sizes,omitempty"`
+	NegativeProbes []NegativeProbeRun  `json:"negative_probes,omitempty"`
+	Sizes          []LaneSize          `json:"sizes,omitempty"`
+	AsmCalls       map[string][]string `json:"asm_calls,omitempty"`
 }
 
 // LaneSize records section and linker-region byte counts for one artifact.
@@ -867,7 +868,8 @@ func isTautologicalAssertArg(arg string) bool {
 
 func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line int, fileLines map[string][]string) bool {
 	switch {
-	case e.ID == "knownConditionTrueFalse", e.ID == "nullPointerRedundantCheck", isCppcheckMisraNumber(e.ID, "14.3"):
+	case e.ID == "knownConditionTrueFalse", e.ID == "oppositeInnerCondition",
+		e.ID == "nullPointerRedundantCheck", isCppcheckMisraNumber(e.ID, "14.3"):
 	default:
 		return false
 	}
@@ -893,6 +895,12 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	}
 	checkIdx := line - 1
 	stmt := strings.TrimSpace(lines[checkIdx])
+	if inner, ok := openCodedInvariant(lines, checkIdx); ok {
+		return !isTautologicalAssertArg(inner)
+	}
+	if e.ID == "oppositeInnerCondition" {
+		return false
+	}
 	if !strings.HasPrefix(stmt, "T_ASSERT(") && checkIdx > 0 {
 		prev := strings.TrimSpace(lines[checkIdx-1])
 		if strings.HasPrefix(prev, "T_ASSERT(") && !strings.HasSuffix(prev, ";") {
@@ -911,6 +919,27 @@ func isBenignTAssertPrecondition(e cppcheckError, sliceDir, relFile string, line
 	return !isTautologicalAssertArg(inner)
 }
 
+var openCodedTrap = regexp.MustCompile(`^t_assert_fail_at\(0x[0-9a-f]{8}UL\);(?: \}(?: \})?)?$`)
+
+func openCodedInvariant(lines []string, index int) (string, bool) {
+	const head = "if (!("
+	const split = ")) {"
+	stmt := strings.TrimPrefix(strings.TrimSpace(lines[index]), "{ ")
+	if !strings.HasPrefix(stmt, head) {
+		return "", false
+	}
+	inner := strings.TrimPrefix(stmt, head)
+	end := strings.LastIndex(inner, split)
+	if end < 0 {
+		return "", false
+	}
+	trap := strings.TrimSpace(inner[end+len(split):])
+	if trap == "" && index+1 < len(lines) {
+		trap = strings.TrimSpace(lines[index+1])
+	}
+	return inner[:end], openCodedTrap.MatchString(trap)
+}
+
 // ParseCppcheckXMLInDir parses Cppcheck XML v2 output with slice-local
 // T_ASSERT precondition context. Without the slice header it cannot apply a
 // scoped disapplication (8.7), so those findings are kept.
@@ -921,7 +950,7 @@ func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error)
 // ParseCppcheckXMLForSlice is ParseCppcheckXMLInDir with the slice's public
 // header (manifest "header"), which scopes the 8.7 disapplication to the
 // objects and functions that header exports (CP 2.11).
-func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string) ([]Diagnostic, error) {
+func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string, depDirs ...string) ([]Diagnostic, error) {
 	start := strings.Index(xmlData, "<results")
 	if start < 0 {
 		return nil, nil
@@ -961,6 +990,9 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string) ([]Diagnos
 			if strings.HasPrefix(rawFile, "/opt/tartarus/include/") || strings.HasPrefix(rawFile, "/deps/") {
 				continue
 			}
+			if cppcheckDepPath(sliceDir, rawFile, depDirs) {
+				continue
+			}
 			file = CleanSlicePath(rawFile)
 			if filepath.IsAbs(file) && filepath.IsAbs(sliceDir) {
 				if rel, err := filepath.Rel(sliceDir, file); err == nil && filepath.IsLocal(rel) {
@@ -997,6 +1029,18 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string) ([]Diagnos
 		})
 	}
 	return diags, nil
+}
+
+func cppcheckDepPath(sliceDir, path string, depDirs []string) bool {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(sliceDir, path)
+	}
+	for _, dir := range depDirs {
+		if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // isHeaderExport reports whether the identifier Cppcheck flagged at

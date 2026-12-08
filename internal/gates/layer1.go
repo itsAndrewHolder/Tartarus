@@ -346,7 +346,11 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 		}
 	}
 
-	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr)
+	depDirs := make([]string, 0, len(m.ResolvedDeps))
+	for _, dep := range m.ResolvedDeps {
+		depDirs = append(depDirs, dep.Dir)
+	}
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr, depDirs...)
 	if err != nil {
 		g.Status = diag.StatusFail
 		return gateOutput{

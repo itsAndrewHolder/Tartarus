@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "tartarus.h"
 #include "tartarus_sync.h"
+#include "tartarus_rt_asm.h"
 
 #define APBUART0_BASE   0x80000100UL
 #define APBUART_DATA    (*(volatile t_u32 *)(APBUART0_BASE + 0x00UL))
@@ -142,6 +143,25 @@ void t_leon3_report_trap(unsigned int tt, unsigned int pc)
 /* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
  * arch/leon3/t_rt_asm.sparc.S writes it to APBUART0 (enabled by t_leon3_start
  * before main) and stops in _leon3_halt, as before. */
+
+void t_assert_fail_at(t_u32 site)
+{
+    t_rt_report_site("TARTARUS_ASSERT site=", site);
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
 
 void t_secure_zero(void *ptr, size_t len)
 {

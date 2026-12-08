@@ -182,13 +182,14 @@ func main() {
 	case "build":
 		os.Exit(runBuildCommand(ctx, os.Args[2:]))
 
-	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only":
+	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only", "opencode":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
 		var depNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
 		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
+		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		var cacheInput bool
 		if sub == "verify" {
@@ -257,13 +258,26 @@ func main() {
 			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
 		}
 
+		if sub == "opencode" {
+			overlay, err := gates.AssertionOverlay(ctx, *sliceDir, m)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(overlay); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
+
 		if sub == "bench" {
 			var bench gates.BenchReport
 			if *lintBench {
 				bench = gates.LintBenchHarness(ctx)
 			} else {
 				var err error
-				bench, err = gates.RunBench(ctx, *sliceDir, m)
+				bench, err = gates.RunBench(ctx, *sliceDir, m, *benchAA)
 				if err != nil {
 					bench = gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
 				}

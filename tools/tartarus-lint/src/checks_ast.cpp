@@ -292,7 +292,8 @@ bool TartarusASTVisitor::containsAssertCall(const clang::Stmt *S) const {
     }
     if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
         if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
-            if (Callee->getNameAsString() == "t_assert_fail") {
+            const auto Name = Callee->getNameAsString();
+            if (Name == "t_assert_fail" || Name == "t_assert_fail_at") {
                 return true;
             }
         }

@@ -16,6 +16,7 @@
   "tests": [
     "test_t_sha256.c"
   ],
+  "benches": ["bench_sha256.c"],
   "formal_harnesses": [
     "formal_t_sha256.c"
   ],

@@ -211,6 +211,9 @@ extern "C" {
 #endif
 
 void t_assert_fail(const char *file, unsigned long line, const char *expr);
+void t_assert(t_bool ok);
+void t_hot_assert(t_bool ok);
+void t_assert_fail_at(t_u32 site);
 void t_secure_zero(void *ptr, size_t len);
 void t_emit_u32(const char *tag, t_u32 val);
 void t_emit_i32(const char *tag, t_i32 val);
@@ -397,6 +400,64 @@ t_u32 t_rotr_u32(t_u32 x, t_u32 n)
         return x;
     }
     return t_rotl_u32(x, (t_u32)32U - s);
+}
+`
+
+// ExportSiteRuntime supplies the assertion path for standalone hosted exports.
+const ExportSiteRuntime = `#include <signal.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+static long t_rt_write(int fd, const char *text, unsigned long len)
+{
+#ifdef _WIN32
+    return (long)_write(fd, text, (unsigned int)len);
+#else
+    return (long)write(fd, text, (size_t)len);
+#endif
+}
+
+static void t_rt_trap(void)
+{
+    (void)raise(SIGILL);
+    exit(EXIT_FAILURE);
+}
+
+void t_assert_fail_at(t_u32 site)
+{
+    char text[] = "TARTARUS_ASSERT site=00000000\n";
+    unsigned long off = 0UL;
+    unsigned int n;
+    for (n = 0U; n < 8U; ++n) {
+        unsigned int shift = (7U - n) * 4U;
+        text[21U + n] = "0123456789abcdef"[(site >> shift) & (t_u32)15U];
+    }
+    while (off < (unsigned long)sizeof(text) - 1UL) {
+        long count = t_rt_write(2, &text[off], (unsigned long)sizeof(text) - 1UL - off);
+        if (count <= 0L) {
+            break;
+        }
+        off += (unsigned long)count;
+    }
+    t_rt_trap();
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail_at(0U);
+    }
 }
 `
 

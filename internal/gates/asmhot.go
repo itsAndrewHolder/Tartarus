@@ -32,6 +32,9 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	checked := make(map[string]int)
 	attempted := make(map[string]string)
 	selected := asmCheckLanes(m)
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		out.Gate.AsmCalls = make(map[string][]string)
+	}
 	add := func(file, tool, rule string, line int, msg string) {
 		out.Diags = append(out.Diags, diag.Diagnostic{
 			Gate: asmCheckGate, Tool: tool, RuleID: rule, Severity: "error",
@@ -45,31 +48,30 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			add(file, "tartarus-runner", "T-L4-ASM-INSPECT", 0, err.Error())
 			continue
 		}
-		if !bytes.Contains(data, []byte("@tartarus-hot")) {
-			continue
-		}
-		args := []string{"--hot-symbols", src, "--"}
-		args = append(args, cStdArgs(m)...)
-		args = append(args, asmLanguageArgs(src, m)...)
-		args = append(args, cIncludeRuntimeArgsForLane(sliceDir, m, lanes.LaneX8664GCC)...)
-		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "tartarus-lint", args...)
 		var hot []hotSymbol
-		if res.ExitCode != 0 {
-			add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, asmToolError(res))
-			continue
+		if bytes.Contains(data, []byte("@tartarus-hot")) {
+			args := []string{"--hot-symbols", src, "--"}
+			args = append(args, cStdArgs(m)...)
+			args = append(args, asmLanguageArgs(src, m)...)
+			args = append(args, cIncludeRuntimeArgsForLane(sliceDir, m, lanes.LaneX8664GCC)...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "tartarus-lint", args...)
+			if res.ExitCode != 0 {
+				add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, asmToolError(res))
+				continue
+			}
+			if err := json.Unmarshal([]byte(res.Stdout), &hot); err != nil {
+				add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, err.Error())
+				continue
+			}
 		}
-		if err := json.Unmarshal([]byte(res.Stdout), &hot); err != nil {
-			add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, err.Error())
-			continue
-		}
-		if len(hot) == 0 {
+		if len(hot) == 0 && (out.Gate.AsmCalls == nil || filepath.Ext(src) != ".c") {
 			continue
 		}
 		for _, name := range selected {
 			lane, _ := lanes.Get(name)
 			obj := filepath.Join(tmpDir, fmt.Sprintf("asm-%d-%s.o", i, name))
 			input := src
-			if lane.Disassembler == "wdis" {
+			if lane.Disassembler == "wdis" && len(hot) > 0 {
 				input = filepath.Join(tmpDir, fmt.Sprintf("asm-keep-%d.c", i))
 				if err := writeWatcomAsmInput(input, src, hot); err != nil {
 					add(file, "tartarus-runner", "T-L4-ASM-INSPECT", 0, err.Error())
@@ -91,6 +93,21 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 				continue
 			}
 			calls := parseAsmCalls(res.Stdout, lane.Disassembler == "wdis")
+			if out.Gate.AsmCalls != nil {
+				if out.Gate.AsmCalls[name] == nil {
+					out.Gate.AsmCalls[name] = []string{}
+				}
+				for _, callees := range calls {
+					for _, callee := range callees {
+						out.Gate.AsmCalls[name] = append(out.Gate.AsmCalls[name], callee)
+						if asmAssertCall(callee) {
+							add(file, lane.Disassembler, "T-L4-ASM-CALL-CLIFF", 0,
+								fmt.Sprintf("production code calls %s on lane %s", callee, name))
+						}
+					}
+				}
+				slices.Sort(out.Gate.AsmCalls[name])
+			}
 			for _, fn := range hot {
 				callees, ok := hotAsmCallees(calls, fn.Symbol, lane.Disassembler == "wdis")
 				if !ok {
@@ -301,6 +318,15 @@ func asmRuntimeCall(symbol string) bool {
 		strings.Contains(trimmed, "mul") || strings.Contains(trimmed, "shift")
 }
 
+func asmAssertCall(symbol string) bool {
+	switch strings.Trim(symbol, "_") {
+	case "t_assert", "t_hot_assert":
+		return true
+	default:
+		return false
+	}
+}
+
 func parseAsmCalls(text string, omf bool) map[string][]string {
 	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
 	if omf {
@@ -343,7 +369,7 @@ func parseAsmCalls(text string, omf bool) map[string][]string {
 				}
 			}
 		}
-		if asmRuntimeCall(target) {
+		if asmRuntimeCall(target) || asmAssertCall(target) {
 			result[symbol] = append(result[symbol], target)
 		}
 	}

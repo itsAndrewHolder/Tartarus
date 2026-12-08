@@ -29,6 +29,13 @@ func skippedInvocation(name, reason string) VerifyInvocation {
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
 func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
+	lockedDir := sliceDir
+	name := m.Name
+	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
+	if err != nil {
+		return VerifyCacheResponse{Report: openCodeFailure(diag.PhaseVerify, name, err), Uncacheable: true}
+	}
+	defer cleanup()
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
@@ -40,7 +47,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 	compliance := m.EffectiveCompliance()
 	calls := [...]func(context.Context, *sizeRun) VerifyInvocation{
 		cacheCoreLock: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir)
+			out, ran := VerifyLockIntegrityWithCore(ctx, lockedDir)
 			return optionalInvocation(out, ran)
 		},
 		cacheExecOracle: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
@@ -216,6 +223,12 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
 // before running the full 22-gate hardware/sanitizer/CBMC verification suite.
 func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest) diag.Report {
+	name := m.Name
+	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
+	if err != nil {
+		return openCodeFailure(diag.PhaseVerify, name, err)
+	}
+	defer cleanup()
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
@@ -278,6 +291,14 @@ func IsVerifyGate(gate string) bool {
 // diagnostics. L4-diff-exec and L4-size consume artifacts from L2, L3 and
 // L4, so they rerun full verify and filter. It never touches the lock, state or ratchet.
 func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
+	if !strings.HasPrefix(gate, "L0-") && gate != "L4-diff-exec" && gate != sizeGate {
+		dir, staged, cleanup, err := stageAssertions(ctx, sliceDir, m)
+		if err != nil {
+			return openCodeFailure(diag.PhaseVerify, m.Name, err)
+		}
+		defer cleanup()
+		sliceDir, m = dir, staged
+	}
 	var gs []diag.GateResult
 	var ds []diag.Diagnostic
 	switch {
@@ -291,6 +312,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		}
 	case gate == "L4-diff-exec" || gate == sizeGate:
 		full := RunVerify(ctx, sliceDir, m)
+		if len(full.Gates) == 1 && full.Gates[0].Name == "L1-tartarus-lint" && full.Status == diag.StatusFail {
+			return full
+		}
 		gs, ds = full.Gates, full.Diagnostics
 	case strings.HasPrefix(gate, "L1-"):
 		gs, ds = RunLayer1(ctx, sliceDir, m)

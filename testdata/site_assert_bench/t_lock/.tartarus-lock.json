@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_lock",
+  "locked_at": "2026-12-08T00:10:49Z",
+  "manifest_hash": "1b05aedf958c9b4c700dcded8c307151c04ebfe364ac3199c4a5183f8eb3a355",
+  "header_file": "t_lock.h",
+  "header_hash": "6b397d7fe9b84bae33c54b9a7622d3988ad74bc20968e2373c6cd2cfb7e33101",
+  "test_hashes": {
+    "test_t_lock.c": "d8825863e6921cd9cb35565bcfcda98d2056ecce41a1e38d70c0c7c3f3ae1acc"
+  },
+  "formal_hashes": {
+    "formal_t_lock.c": "8eb9a0ce2624ff58a054f5bf7d8a8b37ea1ae71470a32b1d8ff5ab91c6772ab4"
+  },
+  "bench_hashes": {
+    "bench_lock.c": "e8318abb8b208905755b3ed2380322fd86711d90f0b9731f4456483a183104a3"
+  },
+  "dep_locks": {
+    "t_json": "3b0b8263267bae3dc642dde1ddcf3732791994740218aae6fbcfefdced0fc155",
+    "t_sha256": "b25478fda916be35271ca00a2b401bc04d5bde5ea3d57b40bb3b7d43f45986eb"
+  },
+  "compliance": "portable",
+  "lock_digest": "6590be533782bee08a5314249ec1278284f0703f2c82d4f6397c3e2869f7e008"
+}

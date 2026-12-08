@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "compliance": "portable",
+  "tartarus_version": "0.3.0",
+  "name": "t_lock",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure no_alloc C89 canonical contract digest computation and lockfile integrity verification.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "deps": [
+    "../t_json",
+    "../t_sha256"
+  ],
+  "header": "t_lock.h",
+  "sources": [
+    "t_lock.c"
+  ],
+  "tests": [
+    "test_t_lock.c"
+  ],
+  "benches": ["bench_lock.c"],
+  "formal_harnesses": [
+    "formal_t_lock.c"
+  ],
+  "cbmc_unwind": 66,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

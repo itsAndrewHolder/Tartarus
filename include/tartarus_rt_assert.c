@@ -77,6 +77,21 @@ static void t_rt_write_all(int fd, const char *text, unsigned long len)
     }
 }
 
+void t_rt_report_site(const char *marker, t_u32 site)
+{
+    char text[32];
+    unsigned long len = t_rt_put_str(text, 0UL, marker, 23UL);
+    unsigned int n;
+    for (n = 8U; n > 0U; --n) {
+        unsigned int shift = (n - 1U) * 4U;
+        text[len] = "0123456789abcdef"[(site >> shift) & (t_u32)15U];
+        ++len;
+    }
+    text[len] = '\n';
+    t_rt_write_all(2, text, len + 1UL);
+    t_rt_trap();
+}
+
 void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
                      unsigned long value, const char *tail)
 {

@@ -319,6 +319,17 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 	}
 	defer func() { _ = os.RemoveAll(stageDir) }()
 
+	sliceDir, stagedManifest, cleanup, err := stageAssertions(ctx, opts.SliceDir, m)
+	if err != nil {
+		rep.Summary = err.Error()
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "build-" + opts.Target, Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+			Severity: "error", Message: rep.Summary,
+		})
+		return rep
+	}
+	defer cleanup()
+
 	var (
 		actualLane   lanes.Lane
 		compilerName string
@@ -332,13 +343,13 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 	switch opts.Target {
 	case BuildTargetNative:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildNativeTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildNativeTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	case BuildTargetDOS:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildDOSTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildDOSTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	case BuildTargetSPARC:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildSPARCTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildSPARCTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	default:
 		buildErr = fmt.Errorf("unsupported build target %q", opts.Target)
 	}

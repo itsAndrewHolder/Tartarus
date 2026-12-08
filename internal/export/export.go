@@ -24,6 +24,8 @@ type Options struct {
 	Modular       bool
 	Verify        bool
 	EmitCppHeader bool // also write <slice>.hpp carrying its own extern "C" guards (CP 4.9)
+	OpenCode      func() (map[string][]byte, error)
+	assertSources map[string][]byte
 }
 
 // Result reports the exported files, pinned lock digest, and standalone compile check status.
@@ -313,8 +315,9 @@ func makeStaticProtos(protoSection string) string {
 }
 
 func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSecs int) string {
-	usesAssert := strings.Contains(combinedCode, "T_ASSERT") || strings.Contains(combinedCode, "t_assert_fail")
 	usesSecureZero := strings.Contains(combinedCode, "t_secure_zero")
+	usesAssert := usesSecureZero || strings.Contains(combinedCode, "T_ASSERT") ||
+		strings.Contains(combinedCode, "t_assert_fail(")
 	usesWrapMul := strings.Contains(combinedCode, "t_wrap_mul_u32")
 	usesWrapAdd := strings.Contains(combinedCode, "t_wrap_add_u32") || usesWrapMul
 	usesWrapSub := strings.Contains(combinedCode, "t_wrap_sub_u32")
@@ -353,6 +356,9 @@ static T_EXPORT_UNUSED void t_assert_fail(const char *file, unsigned long line, 
     abort();
 }
 `)
+	}
+	if strings.Contains(combinedCode, "t_assert_fail_at") {
+		b.WriteString(strings.ReplaceAll(ExportSiteRuntime, "\nvoid t_", "\nstatic T_EXPORT_UNUSED void t_"))
 	}
 	if usesSecureZero {
 		b.WriteString(`
@@ -482,6 +488,10 @@ func Export(opts Options) (Result, error) {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-ASM", Err: fmt.Errorf("export emits C only and cannot carry isolated assembly (.S/.asm) yet: %s", strings.Join(asmSlices, ", "))}
 	}
 
+	if err := opts.openCodeAssertions(m, deps); err != nil {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+	}
+
 	if err := os.MkdirAll(opts.OutDir, 0755); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: fmt.Errorf("create out dir: %w", err)}
 	}
@@ -542,7 +552,7 @@ func Export(opts Options) (Result, error) {
 }
 
 func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contract.Lockfile, deps []contract.ResolvedDep) ([]string, []string, error) {
-	sliceHdrRaw, err := os.ReadFile(filepath.Join(opts.SliceDir, filepath.Clean(m.Header)))
+	sliceHdrRaw, err := opts.readSource(opts.SliceDir, m.Name, m.Header)
 	if err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
@@ -556,7 +566,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		filepath.Base(m.Header): true,
 	}
 	for _, d := range deps {
-		raw, rerr := os.ReadFile(filepath.Join(d.Dir, filepath.Clean(d.Manifest.Header)))
+		raw, rerr := opts.readSource(d.Dir, d.Name, d.Manifest.Header)
 		if rerr != nil {
 			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
 		}
@@ -639,7 +649,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 			depSrcBuf.WriteString("\n\n")
 		}
 		for _, sf := range d.Manifest.AllSources() {
-			raw, rerr := os.ReadFile(filepath.Join(d.Dir, filepath.Clean(sf)))
+			raw, rerr := opts.readSource(d.Dir, d.Name, sf)
 			if rerr != nil {
 				return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
 			}
@@ -654,7 +664,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 
 	var sliceCodeBuf strings.Builder
 	for _, sf := range m.AllSources() {
-		raw, rerr := os.ReadFile(filepath.Join(opts.SliceDir, filepath.Clean(sf)))
+		raw, rerr := opts.readSource(opts.SliceDir, m.Name, sf)
 		if rerr != nil {
 			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
 		}
@@ -875,7 +885,7 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 			return nil, nil, err
 		}
 	}
-	rtSrc := TartarusRuntimeCBase
+	rtSrc := TartarusRuntimeCBase + ExportSiteRuntime
 	if m.Concurrency == "concurrent" {
 		if err := writeFile("tartarus_sync.h", TartarusSyncH); err != nil {
 			return nil, nil, err
@@ -897,7 +907,7 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 
 	copySliceFiles := func(dir string, sm *contract.Manifest) error {
 		hdrName := filepath.Base(sm.Header)
-		hRaw, err := os.ReadFile(filepath.Join(dir, filepath.Clean(sm.Header)))
+		hRaw, err := opts.readSource(dir, sm.Name, sm.Header)
 		if err != nil {
 			return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 		}
@@ -906,7 +916,7 @@ func exportModular(opts Options, m *contract.Manifest, lf *contract.Lockfile, de
 		}
 		for _, sf := range sm.AllSources() {
 			cName := filepath.Base(sf)
-			cRaw, err := os.ReadFile(filepath.Join(dir, filepath.Clean(sf)))
+			cRaw, err := opts.readSource(dir, sm.Name, sf)
 			if err != nil {
 				return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 			}
