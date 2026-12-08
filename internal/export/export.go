@@ -261,6 +261,10 @@ func stripSourceIncludes(raw string, stripHeaders map[string]bool) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
+// reDepConstObjectDef matches a column-0 external const object definition
+// with an initializer, e.g. "const t_u32 T_JSON_MAX_LIMIT = 0x7FFFFFFFU;".
+var reDepConstObjectDef = regexp.MustCompile(`^const\s+[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s+[A-Za-z_]\w*\s*(?:\[[^\]]*\])?\s*=`)
+
 func makeDepSourceStatic(src string, exportedFuncs []string) string {
 	expSet := make(map[string]bool, len(exportedFuncs))
 	for _, fn := range exportedFuncs {
@@ -274,6 +278,14 @@ func makeDepSourceStatic(src string, exportedFuncs []string) string {
 			continue
 		}
 		matched := false
+		// A dependency's external typed constant (CP 5.12a: extern const in
+		// its header, defined in its .c) becomes internal to the embedding
+		// library exactly like its functions, so two exported libraries that
+		// embed the same dependency link without a duplicate symbol.
+		if reDepConstObjectDef.MatchString(line) {
+			out = append(out, "static "+line)
+			continue
+		}
 		if len(line) > 0 && line[0] != ' ' && line[0] != '\t' && line[0] != '/' && line[0] != '#' && line[0] != '{' && line[0] != '}' {
 			if m := reFuncProtoName.FindStringSubmatch(line); m != nil && expSet[m[1]] {
 				out = append(out, "static "+line)

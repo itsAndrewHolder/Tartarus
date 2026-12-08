@@ -323,7 +323,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet. CP 5.12a: the Tier 0 constants are anonymous enums with no tag, so the conversion adds no tag declaration."
+   "note": "Cppcheck addon only. CP 5.12a constants are untagged anonymous enums."
   },
   {
    "id": "Rule 2.5",
@@ -336,7 +336,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only. Near-vacuous since CP 5.12a: T-L1-OBJ-MACRO-ENUM leaves Tier 0 with no object-like constant macros (only include guards and the five kept names), so the macro population this rule watched is gone; the last two findings (the boolean macros) retired with it."
+   "note": "Cppcheck addon only. Near-vacuous since CP 5.12a: T-L1-OBJ-MACRO-ENUM removed constant macros."
   },
   {
    "id": "Rule 2.6",
@@ -466,7 +466,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "Cppcheck addon only; no negative fixture yet. CP 5.12a removed the object-like constant macros, so macro-name distinctness now concerns only include guards and the five kept names."
+   "note": "Cppcheck addon only. Since CP 5.12a only guards and five kept macro names remain."
   },
   {
    "id": "Rule 5.5",
@@ -904,7 +904,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "8.18",
-   "note": "gcc -Wconversion. CP 5.12a: typed t_u32 constants take a U suffix, never UL (an unsigned long initializer narrows into t_u32 on LP64), and an enum constant used as an unsigned operand takes a (t_u32) cast at the use site, never in the enumerator."
+   "note": "gcc -Wconversion. CP 5.12a: t_u32 constants take U, not UL; (t_u32) at use sites."
   },
   {
    "id": "Rule 10.4",
@@ -919,7 +919,7 @@
    ],
    "fixture": "",
    "owner_checkpoint": "",
-   "note": "gcc -Wsign-conversion. CP 5.12a: related constants share one anonymous enum so both arms of ?: have one essential type, and an enum constant meeting an unsigned operand takes a (t_u32) cast at the use site (guide: Object-like constants)."
+   "note": "gcc -Wsign-conversion. CP 5.12a: enum operands cast (t_u32) at unsigned use sites."
   },
   {
    "id": "Rule 10.5",
