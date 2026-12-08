@@ -4,10 +4,12 @@
 
 #include "tartarus_sync.h"
 
-#define COUNTER_OK       0
-#define COUNTER_ERR_ARG  (-1)
-#define COUNTER_ERR_OVF  (-2)
-#define COUNTER_ERR_INIT (-3)
+enum {
+    COUNTER_OK = 0,
+    COUNTER_ERR_ARG = -1,
+    COUNTER_ERR_OVF = -2,
+    COUNTER_ERR_INIT = -3
+};
 
 /* Initialize shared counter with upper bound limit. Returns COUNTER_OK or COUNTER_ERR_ARG. */
 int counter_init(t_u32 limit);

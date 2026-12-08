@@ -18,7 +18,7 @@ int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
     t_u32 i;
 
     if ((rb == NULL) || (backing == NULL) || (capacity == 0U)) {
-        return RB_ERR_ARG;
+        return RINGBUF_ERR_ARG;
     }
     t_assert(capacity <= 65536UL);
 
@@ -31,59 +31,59 @@ int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
     for (i = 0U; i < capacity; ++i) {
         rb->storage[i] = 0U;
     }
-    return RB_OK;
+    return RINGBUF_OK;
 }
 
 int ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (rb->capacity == 0U)) {
-        return RB_ERR_ARG;
+        return RINGBUF_ERR_ARG;
     }
     t_assert(rb->count <= rb->capacity);
     t_assert(rb->head < rb->capacity);
 
     if (rb->count >= rb->capacity) {
-        return RB_ERR_FULL;
+        return RINGBUF_ERR_FULL;
     }
 
     rb->storage[rb->head] = byte;
     rb->head = rb_advance(rb->head, rb->capacity);
     rb->count = rb->count + 1U;
-    return RB_OK;
+    return RINGBUF_OK;
 }
 
 int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
-        return RB_ERR_ARG;
+        return RINGBUF_ERR_ARG;
     }
     t_assert(rb->count <= rb->capacity);
     t_assert(rb->tail < rb->capacity);
 
     if (rb->count == 0U) {
-        return RB_ERR_EMPTY;
+        return RINGBUF_ERR_EMPTY;
     }
 
     *out_byte = rb->storage[rb->tail];
     rb->storage[rb->tail] = 0U;
     rb->tail = rb_advance(rb->tail, rb->capacity);
     rb->count = rb->count - 1U;
-    return RB_OK;
+    return RINGBUF_OK;
 }
 
 int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
-        return RB_ERR_ARG;
+        return RINGBUF_ERR_ARG;
     }
     t_assert(rb->count <= rb->capacity);
     t_assert(rb->tail < rb->capacity);
 
     if (rb->count == 0U) {
-        return RB_ERR_EMPTY;
+        return RINGBUF_ERR_EMPTY;
     }
     *out_byte = rb->storage[rb->tail];
-    return RB_OK;
+    return RINGBUF_OK;
 }
 
 t_u32 ringbuf_count(const t_ringbuf_t *rb)
