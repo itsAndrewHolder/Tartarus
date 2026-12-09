@@ -5,12 +5,12 @@
 | Field | Value |
 | :- | :- |
 | Plan revision | Rev 8.2 (Rev 8.1 + enforced clean-room Q1–Q9, 289 rows / 283 active checkpoints), signed off by Andrew 2026-12-06 |
-| Milestone | M5 on local branch `0.4.0-m5` (from `main` at e73f1f2). M4 (the front door) closed 2026-12-07: tag `v0.4.0-m4` on ac6ab56, PR #7 merged (f852a9a), follow-up fixes PR #8 and #9 (e73f1f2). M3 closed 2026-12-06: tag `v0.4.0-m3` on 64e0c5a, PR #6 (1f9e884). M2: `v0.4.0-m2` on 60f291e, PR #5. M1: `v0.4.0-m1` on 9a7fc98, PR #4. M0: `v0.4.0-m0` at ea79b19 |
-| **Current** | **M5 closed locally, provenance sweep and paired site-assert gate committed (2026-12-08); waiting on Andrew's go-ahead for the tag and push** |
-| **Next** | **tag v0.4.0-m5 and push 0.4.0-m5 after Andrew's go-ahead**: Andrew pushes `0.4.0-m5` and opens the PR (no `.github/workflows/` change, so the PR gate is `ci` only); after `ci` is green, the agent tags `v0.4.0-m5` with his go-ahead, merges, and follows PROCEDURES §6.6 (post-merge nightly is Andrew's click step). Then CP 6.1. |
-| Milestone go-ahead (D1) | given for M5 (Andrew, 2026-12-07; local commits on `0.4.0-m5` only, pushes and tags confirmed separately) |
-| Branch | `0.4.0-m5` (local, fast-forwarded to `main` at e73f1f2; Andrew pushes once at the end of M5) |
-| Last tag | `v0.4.0-m4` (ac6ab56); release.yml stops on it by design (tag != v$(VERSION)), as for M0-M3 |
+| Milestone | M6 on local branch `0.4.0-m6` (from `main` at 8248502). M5 (performance proof, scale and the preprocessor-free Tier 0) closed 2026-12-08: tag `v0.4.0-m5` on 4456583, PR #10 merged (8248502). M4 (the front door) closed 2026-12-07: tag `v0.4.0-m4` on ac6ab56, PR #7 merged (f852a9a), follow-up fixes PR #8 and #9 (e73f1f2). M3 closed 2026-12-06: tag `v0.4.0-m3` on 64e0c5a, PR #6 (1f9e884). M2: `v0.4.0-m2` on 60f291e, PR #5. M1: `v0.4.0-m1` on 9a7fc98, PR #4. M0: `v0.4.0-m0` at ea79b19 |
+| **Current** | **M5 closed (2026-12-08): tag `v0.4.0-m5` on 4456583, PR #10 merged (8248502); M6 not started** |
+| **Next** | **CP 6.1: Add the CBMC nondet helpers to the toolchain-injected verification header** (`checkpoints/M6.md`), after Andrew's M6 milestone go-ahead. Also open: post-merge `nightly` on `main` (Andrew's click-step; checked with `git-app.sh runs main` at the next goal's start). |
+| Milestone go-ahead (D1) | not yet given for M6 (M5's go-ahead, Andrew 2026-12-07, ended with the M5 merge) |
+| Branch | `0.4.0-m6` (local, from `main` at 8248502; Andrew pushes once at the end of M6) |
+| Last tag | `v0.4.0-m5` (4456583); release.yml stops on it by design (tag != v$(VERSION)), as for M0-M4 |
 
 ## Done log
 
@@ -129,6 +129,7 @@
 | 2026-12-08 | M5 close (local) | All 13 M5 checkpoints (5.1–5.12, 5.12a) done in `STATE.md` and `checkpoints/index.md`. Verified bounded, AC + `performance`, CPUs 14–15 clear for timing, `TARTARUS_IMAGE=tartarus:dev`, `TARTARUS_FORMAL_TIMEOUT=120`, 0 orphans: `go test -count=1 ./...` (22 packages), ledger, image budget (after the M5 addition, `574ed1f`), function-like-macro grep empty, C89/C99 exports, `TestInlineParity` (all subtests; the timing one now paired, `3e458aa`), `TestHppConsumer`, lint-runtimes, shrink-only, `make dogfood` (red-phase stub fix `48804f3`), e2e 49/49 (M5 fixtures 33, 34, bench_regression, 68_fn_macro_in_include, 69_assert_form_hot_side_effect, 70_assert_site_collision, 93–97; the card's "67–73" predates renumbering), `TestGateCache`, `TestBenchRepeatStability` 0.75%, `bench examples/ringbuf` ×3 within 1.55%, `TestSiteAssertGate/all_cores` JSON 1.051×, lock 1.013×, SHA-256 1.011× against `docs/bench/assert-baseline.json`, paired zero-cost bench ringbuf 1.0009×, t_json 1.0025×, t_lock 1.0025×, SHA-256 0.9990× (spread 0.92%). Remote `ci` on the M5 PR is deferred to the milestone CI gate. |
 | 2026-12-08 | M5 provenance sweep | Andrew's rulings (full sweep in the M5 PR; BENCH neutral, harness private; original fixtures): no upstream project name remains in the public tree, enforced by the new `TestPublicTreeNamesNoUpstream` (hash-matched words, never printed) and the hash-based `IsUpstreamDirName` in `internal/cleanroom/visibility.go` and `scripts/check-cleanroom-visibility.sh`. Fixtures replaced with original code: `testdata/adopted_kv` (key=value scanner; `tartarus adopt` PASS, leak_count 0), `testdata/adopted_newleak` (same plus one leak; FAIL with T-ADOPT-RATCHET-REGRESSION + T-ADOPT-LSAN at `test_kv.c:32`), `testdata/compdb_tok` (`-DTOK_STRICT`). `core/t_json/BENCH.md` and `core/t_sha256/BENCH.md` keep their numbers against "the reference implementation"; the head-to-head harness and the v0.5.0 verifier findings moved to the private archive. Docs say Zeus for the v0.5.0 verifier. Git history is not rewritten. Verified: `go test ./...` (all but the site-assert timing gate below), e2e, `make dogfood`, lint-runtimes, ledger regen, 0 orphans. |
 | 2026-12-08 | M5 site-assert pairing | `TestSiteAssertGate` timing paired same-session against the macro tree `16d4ece` (Andrew's ruling; details under "Hard stop after the provenance sweep"). `docker.DepMount` gained an optional `Target` mount point and `docker.ImageIncludeDir`. Re-verified after the runner change: `go test ./...`, e2e, dogfood, 0 orphans. |
+| 2026-12-08 | M5 closed | Andrew pushed `0.4.0-m5`; `ci` 48205045424 green on 4456583; annotated tag `v0.4.0-m5` on 4456583; PR #10 merged (8248502). The post-merge `nightly` row stays open until Andrew's dispatch (or the 03:17 UTC run) is green. M6 starts on local branch `0.4.0-m6` from `main` at 8248502. |
 
 
 ### Hard stop after the provenance sweep (2026-12-08; resolved the same day)
@@ -167,7 +168,7 @@ Checked after Andrew's single end-of-milestone push, against the PR for the mile
 | M3 | First scheduled `nightly` on `main` after the M3 merge (1f9e884 or later) concludes `success` | done: nightly 47830029629 green on e73f1f2 (failure on 1f9e884 fixed by PR #8/#9) |
 | M4 | `ci` green on the `0.4.0-m4` → `main` PR (does not touch `.github/workflows/`, so PR gate is `ci` only); then tag `v0.4.0-m4` (Andrew's go-ahead), merge, and write EverOS M4 milestone note | done: PR #7 merged (f852a9a), tag `v0.4.0-m4` on ac6ab56, ci 47761373679 green on e73f1f2; EverOS M4 note written |
 | M4 | Post-merge `nightly` on `main` (manual `workflow_dispatch` on `main` or 03:17 UTC scheduled run) concludes `success` | done: nightly 47830029629 green on e73f1f2 |
-| M5 | `ci` green on the `0.4.0-m5` → `main` PR (no `.github/workflows/` change, so the PR gate is `ci` only); then tag `v0.4.0-m5` (Andrew's go-ahead) and merge | open |
+| M5 | `ci` green on the `0.4.0-m5` → `main` PR (no `.github/workflows/` change, so the PR gate is `ci` only); then tag `v0.4.0-m5` (Andrew's go-ahead) and merge | done: `ci` 48205045424 green on 4456583, PR #10 merged (8248502), annotated tag `v0.4.0-m5` on 4456583; EverOS M5 note written |
 | M5 | Post-merge `nightly` on `main` (manual `workflow_dispatch` or the 03:17 UTC run) concludes `success`, including the "Image report" step on the CI-built image | open |
 
 ## M0 close: open items (run in parallel with M1)
