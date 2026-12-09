@@ -108,6 +108,9 @@ void t_assert_fail(t_u32 site);
 /* Zero len bytes at ptr via volatile byte stores so the compiler cannot elide wiping. */
 void t_secure_zero(void *ptr, size_t len);
 
+/* Zero n_words whole t_u32 objects at p (so p is t_u32-aligned) via volatile word stores (CP 6.9). */
+void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words);
+
 /* Emit a deterministic 32-bit unsigned trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_u32(const char *tag, t_u32 val);
 
@@ -711,6 +714,26 @@ void t_secure_zero(void *ptr, size_t len)
     /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
+        p[i] = 0U;
+    }
+}
+
+/*
+ * Zero n_words whole words at p (CP 6.9). Every store goes through the
+ * volatile-qualified p, so the compiler must keep each one: no dead-store
+ * elimination and no memset call. This is the one volatile access to ordinary
+ * data in the runtime, kept here on purpose (secrets are wiped word by word).
+ */
+void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
+{
+    t_u32 i;
+
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    t_assert((p != NULL) || (n_words == 0U));
+    if (p == NULL) {
+        return;
+    }
+    for (i = 0U; i < n_words; ++i) {
         p[i] = 0U;
     }
 }

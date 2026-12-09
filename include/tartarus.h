@@ -22,6 +22,9 @@ void t_assert_fail(t_u32 site);
 /* Zero len bytes at ptr via volatile byte stores so the compiler cannot elide wiping. */
 void t_secure_zero(void *ptr, size_t len);
 
+/* Zero n_words whole t_u32 objects at p (so p is t_u32-aligned) via volatile word stores (CP 6.9). */
+void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words);
+
 /* Emit a deterministic 32-bit unsigned trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_u32(const char *tag, t_u32 val);
 

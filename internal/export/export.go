@@ -364,9 +364,15 @@ func makeStaticProtos(protoSection string) string {
 	return strings.Join(out, "\n")
 }
 
+// secureZeroByteCall matches the byte-wise t_secure_zero but not
+// t_secure_zero_u32 (CP 6.9), so an export copies only the wipes it calls.
+var secureZeroByteCall = regexp.MustCompile(`\bt_secure_zero\s*\(`)
+var secureZeroU32Call = regexp.MustCompile(`\bt_secure_zero_u32\s*\(`)
+
 func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSecs int) string {
-	usesSecureZero := strings.Contains(combinedCode, "t_secure_zero")
-	usesAssert := usesSecureZero || strings.Contains(combinedCode, "t_assert(") ||
+	usesSecureZero := secureZeroByteCall.MatchString(combinedCode)
+	usesSecureZeroU32 := secureZeroU32Call.MatchString(combinedCode)
+	usesAssert := usesSecureZero || usesSecureZeroU32 || strings.Contains(combinedCode, "t_assert(") ||
 		strings.Contains(combinedCode, "t_hot_assert(") ||
 		strings.Contains(combinedCode, "t_assert_fail(")
 	usesWrapMul := strings.Contains(combinedCode, "t_wrap_mul_u32")
@@ -394,6 +400,23 @@ static void t_secure_zero(void *ptr, size_t len)
     }
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
+        p[i] = 0U;
+    }
+}
+`)
+	}
+	if usesSecureZeroU32 {
+		b.WriteString(`
+static void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
+{
+    t_u32 i;
+
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    t_assert((p != NULL) || (n_words == 0U));
+    if (p == NULL) {
+        return;
+    }
+    for (i = 0U; i < n_words; ++i) {
         p[i] = 0U;
     }
 }

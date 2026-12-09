@@ -432,7 +432,7 @@ var tartarusPrimitives = map[string]bool{
 	"t_u8": true, "t_i8": true, "t_u16": true, "t_i16": true,
 	"t_u32": true, "t_i32": true, "t_u64": true, "t_i64": true,
 	"t_bool": true, "t_true": true, "t_false": true, "t_assert": true,
-	"t_static_assert": true, "t_secure_zero": true,
+	"t_static_assert": true, "t_secure_zero": true, "t_secure_zero_u32": true,
 	"t_wrap_add_u32": true, "t_wrap_sub_u32": true, "t_wrap_mul_u32": true,
 	"t_rotl_u32": true, "t_rotr_u32": true, "t_emit_u32": true, "t_emit_i32": true,
 	"t_le16_read": true, "t_le16_write": true, "t_le32_read": true, "t_le32_write": true,

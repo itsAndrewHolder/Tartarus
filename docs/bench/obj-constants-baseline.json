@@ -65,24 +65,24 @@
   },
   "text_size": {
     "dos16": {
-      "t_cscan": 11947,
-      "t_diff": 8839,
-      "t_json": 21845,
-      "t_lock": 28323,
-      "t_pcheck": 14373,
-      "t_rtmath": 8124,
-      "t_sha256": 18522,
-      "ringbuf": 7022
+      "t_cscan": 12055,
+      "t_diff": 8947,
+      "t_json": 21953,
+      "t_lock": 28441,
+      "t_pcheck": 14481,
+      "t_rtmath": 8232,
+      "t_sha256": 18640,
+      "ringbuf": 7130
     },
     "leon3-bare": {
-      "t_cscan": 21132,
-      "t_diff": 16164,
-      "t_json": 27844,
-      "t_lock": 31736,
-      "t_pcheck": 21300,
-      "t_rtmath": 16144,
-      "t_sha256": 26152,
-      "ringbuf": 15032
+      "t_cscan": 21228,
+      "t_diff": 16260,
+      "t_json": 27940,
+      "t_lock": 31832,
+      "t_pcheck": 21396,
+      "t_rtmath": 16240,
+      "t_sha256": 26248,
+      "ringbuf": 15128
     },
     "win-llp64-clang-cl": {
       "t_cscan": 10320,
@@ -105,34 +105,34 @@
       "ringbuf": 2080
     },
     "x86_64-clang": {
-      "t_cscan": 25560,
-      "t_diff": 5368,
-      "t_json": 17064,
-      "t_lock": 21736,
-      "t_pcheck": 11032,
-      "t_rtmath": 5992,
-      "t_sha256": 14024,
-      "ringbuf": 4568
+      "t_cscan": 25752,
+      "t_diff": 5560,
+      "t_json": 17256,
+      "t_lock": 21928,
+      "t_pcheck": 11224,
+      "t_rtmath": 6184,
+      "t_sha256": 14216,
+      "ringbuf": 4760
     },
     "x86_64-gcc": {
-      "t_cscan": 10679,
-      "t_diff": 5367,
-      "t_json": 17463,
-      "t_lock": 20023,
-      "t_pcheck": 10103,
-      "t_rtmath": 5047,
-      "t_sha256": 14455,
-      "ringbuf": 4343
+      "t_cscan": 10807,
+      "t_diff": 5495,
+      "t_json": 17591,
+      "t_lock": 20151,
+      "t_pcheck": 10231,
+      "t_rtmath": 5175,
+      "t_sha256": 14583,
+      "ringbuf": 4471
     },
     "x86_64-musl": {
-      "t_cscan": 10679,
-      "t_diff": 5367,
-      "t_json": 17463,
-      "t_lock": 20023,
-      "t_pcheck": 10103,
-      "t_rtmath": 5047,
-      "t_sha256": 14455,
-      "ringbuf": 4343
+      "t_cscan": 10807,
+      "t_diff": 5495,
+      "t_json": 17591,
+      "t_lock": 20151,
+      "t_pcheck": 10231,
+      "t_rtmath": 5175,
+      "t_sha256": 14583,
+      "ringbuf": 4471
     }
   },
   "asm_check_calls": {

@@ -329,10 +329,10 @@ static void sha_rounds(t_u32 *chain, t_u32 *w)
     chain[7] = sha_add(chain[7], v.h);
 }
 
-/* Clear a schedule window with the Tartarus secure-zero primitive. */
+/* Clear a schedule window with the word-wise Tartarus secure-zero primitive. */
 static void sha_wipe_words(t_u32 *w)
 {
-    t_secure_zero(w, (size_t)T_SHA256_SCHED_WORDS * sizeof(t_u32));
+    t_secure_zero_u32(w, (t_u32)T_SHA256_SCHED_WORDS);
 }
 
 /* Context check shared by update and final (ctx is not NULL). */
@@ -430,10 +430,10 @@ static void sha_finish(t_sha256_ctx_t *ctx, t_u8 *digest_out)
     }
     t_assert(i == T_SHA256_CHAIN_WORDS);
     /* Member by member, so no wipe loop exceeds the window's 64 bytes. */
-    t_secure_zero(ctx->chain, sizeof(ctx->chain));
+    t_secure_zero_u32(ctx->chain, (t_u32)T_SHA256_CHAIN_WORDS);
     sha_wipe_words(ctx->pending);
-    t_secure_zero(&ctx->total_lo, sizeof(ctx->total_lo));
-    t_secure_zero(&ctx->total_hi, sizeof(ctx->total_hi));
+    t_secure_zero_u32(&ctx->total_lo, 1U);
+    t_secure_zero_u32(&ctx->total_hi, 1U);
     ctx->phase = SHA_PHASE_DONE;
 }
 

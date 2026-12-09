@@ -75,3 +75,23 @@ t_u8 *t_canary_scratch(void)
 {
     return g_linux_scratch;
 }
+
+/*
+ * Zero n_words whole words at p (CP 6.9). Every store goes through the
+ * volatile-qualified p, so the compiler must keep each one: no dead-store
+ * elimination and no memset call. This is the one volatile access to ordinary
+ * data in the runtime, kept here on purpose (secrets are wiped word by word).
+ */
+void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
+{
+    t_u32 i;
+
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    t_assert((p != NULL) || (n_words == 0U));
+    if (p == NULL) {
+        return;
+    }
+    for (i = 0U; i < n_words; ++i) {
+        p[i] = 0U;
+    }
+}
