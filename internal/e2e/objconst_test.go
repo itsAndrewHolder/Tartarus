@@ -35,8 +35,9 @@ type objConstBaseline struct {
 }
 
 // objConstPreConversion is the last commit before CP 5.12a converted the
-// constants (step 0 only retired findings); the paired bench times it.
-const objConstPreConversion = "4d27dde"
+// constants (step 0 only retired findings); the paired bench times it. The
+// full id lets a shallow clone (the nightly checkout) fetch exactly it.
+const objConstPreConversion = "4d27dde860fb2b6fca1313d589f4d6d22d309091"
 
 // objConstRounds is the number of alternating old/new bench pairs per core.
 const objConstRounds = 5
@@ -219,6 +220,7 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	// TestSiteAssertGate times the runtime. The recorded baseline still serves
 	// L4-size and L4-asm-check above.
 	t.Run("bench", func(t *testing.T) {
+		ensureObjConstPreConversion(t, root)
 		old := t.TempDir()
 		archive := exec.Command("git", "-C", root, "archive", objConstPreConversion)
 		untar := exec.Command("tar", "-x", "-C", old)
@@ -302,4 +304,21 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 			t.Fatal("exported tartarus_types.h does not carry the boolean enum")
 		}
 	})
+}
+
+// ensureObjConstPreConversion makes the pre-conversion commit available to
+// git archive. A shallow clone (the nightly's actions/checkout) lacks it, so
+// fetch exactly that commit from origin; if that fails the bench fails, it is
+// never skipped.
+func ensureObjConstPreConversion(t *testing.T, root string) {
+	t.Helper()
+	if exec.Command("git", "-C", root, "cat-file", "-e", objConstPreConversion+"^{commit}").Run() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "fetch", "--no-tags", "--depth=1", "origin", objConstPreConversion).CombinedOutput()
+	if err != nil {
+		t.Fatalf("pre-conversion commit %s is not in this clone and fetching it failed: %v\n%s", objConstPreConversion, err, out)
+	}
 }
