@@ -271,6 +271,27 @@ t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len);
 double t_f64_sum_lanes(const double *x, t_u32 n, t_u32 lanes);
 double t_f64_sum(const double *x, t_u32 n);
 
+/*
+ * Saturating Q15/Q31 fixed point (CP 6.12), defined in core/t_fixed (a
+ * program that calls them depends on that slice). t_q15 is value / 2^15 in
+ * a t_i16, t_q31 is value / 2^31 in a t_i32. Each function returns the exact
+ * result clamped to the type's range; mul rounds to nearest, ties away from
+ * zero; shl saturates; shr is floor(a / 2^n); any shift count is accepted
+ * (above 15 or 31 it acts as 15 or 31). Full contract: core/t_fixed/t_fixed.h.
+ */
+typedef t_i16 t_q15;
+typedef t_i32 t_q31;
+t_q15 t_q15_add(t_q15 a, t_q15 b);
+t_q15 t_q15_sub(t_q15 a, t_q15 b);
+t_q15 t_q15_mul(t_q15 a, t_q15 b);
+t_q15 t_q15_shl(t_q15 a, t_u32 n);
+t_q15 t_q15_shr(t_q15 a, t_u32 n);
+t_q31 t_q31_add(t_q31 a, t_q31 b);
+t_q31 t_q31_sub(t_q31 a, t_q31 b);
+t_q31 t_q31_mul(t_q31 a, t_q31 b);
+t_q31 t_q31_shl(t_q31 a, t_u32 n);
+t_q31 t_q31_shr(t_q31 a, t_u32 n);
+
 #endif /* TARTARUS_H */
 `
 
