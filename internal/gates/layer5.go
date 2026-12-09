@@ -116,10 +116,11 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		args = append(args, input)
 	}
 
-	stagedHarnesses, err := cbmcHarnessInputs(tmpDir, harnesses)
+	stagedHarnesses, harnessIncludes, err := cbmcHarnessInputs(tmpDir, harnesses)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
 	}
+	args = append(args, harnessIncludes...)
 
 	if len(m.FormalHarnesses) <= 1 {
 		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, stagedHarnesses...), m)
@@ -613,10 +614,13 @@ func cproverIncludeLine() string {
 // tartarus_cprover.h injected (CP 6.1), so harnesses get the nondet and
 // assume helpers without naming the header. A #line directive keeps CBMC's
 // file and line reports on the original harness. Other harnesses (C++) are
-// passed through unchanged.
-func cbmcHarnessInputs(tmpDir string, harnesses []string) ([]string, error) {
+// passed through unchanged. The returned -I flags name each staged
+// harness's original directory, so its quoted includes of sibling headers
+// still resolve from the private copy.
+func cbmcHarnessInputs(tmpDir string, harnesses []string) ([]string, []string, error) {
 	dir := filepath.Join(tmpDir, "cbmc-harness")
 	out := make([]string, 0, len(harnesses))
+	var incs []string
 	for i, harness := range harnesses {
 		if filepath.Ext(harness) != ".c" {
 			out = append(out, harness)
@@ -624,19 +628,22 @@ func cbmcHarnessInputs(tmpDir string, harnesses []string) ([]string, error) {
 		}
 		body, err := os.ReadFile(harness)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if inc := "-I" + filepath.Dir(harness); !slices.Contains(incs, inc) {
+			incs = append(incs, inc)
 		}
 		staged := filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(harness)))
 		injected := cproverIncludeLine() + "#line 1 " + strconv.Quote(filepath.ToSlash(harness)) + "\n" + string(body)
 		if err := os.WriteFile(staged, []byte(injected), 0o600); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		out = append(out, staged)
 	}
-	return out, nil
+	return out, incs, nil
 }
 
 // stripCFunctionDefs removes each named function definition from src. A

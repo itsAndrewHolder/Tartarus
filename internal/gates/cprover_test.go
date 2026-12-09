@@ -52,9 +52,12 @@ func TestCproverHeaderInjected(t *testing.T) {
 
 		harness := filepath.Join(root, "core", "t_sha256", "formal_t_sha256.c")
 		cxx := filepath.Join(tmp, "formal_cxx.cpp")
-		staged, err := cbmcHarnessInputs(tmp, []string{harness, cxx})
+		staged, incs, err := cbmcHarnessInputs(tmp, []string{harness, cxx})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if want := "-I" + filepath.Dir(harness); len(incs) != 1 || incs[0] != want {
+			t.Fatalf("harness include flags %v, want [%s] so sibling headers resolve", incs, want)
 		}
 		if len(staged) != 2 || staged[1] != cxx {
 			t.Fatalf("staged harnesses %v: the C++ harness must pass through", staged)
