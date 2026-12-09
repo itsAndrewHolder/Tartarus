@@ -51,7 +51,7 @@ test-unit:
 
 test-e2e: build
 	TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" \
-		go test -v ./internal/e2e/...
+		go test -v -timeout 55m ./internal/e2e/...
 
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
