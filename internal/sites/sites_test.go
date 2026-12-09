@@ -1,6 +1,8 @@
 package sites
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -49,4 +51,18 @@ func TestSiteID(t *testing.T) {
 			t.Fatalf("salt affected another site: %08x", got)
 		}
 	})
+}
+
+func TestWriteIsWorldReadable(t *testing.T) {
+	dir := t.TempDir()
+	if err := NewTable("slice").Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, Filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("%s mode %o, want 644 (dependency mounts are read by other uids)", Filename, got)
+	}
 }
