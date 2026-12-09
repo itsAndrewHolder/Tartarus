@@ -53,3 +53,54 @@ func TestRTMathSingleDefinition(t *testing.T) {
 		}
 	}
 }
+
+// CP 6.2: the eight wire primitives are declared for consumers in
+// include/tartarus_wire.h (which tartarus.h includes), repeated only in the
+// slice header t_rtmath.h (the public API that scopes the 8.7
+// disapplication, as for the five helpers above), and defined once in
+// core/t_rtmath/t_rtmath.c, each marked @tartarus-inline and @tartarus-hot.
+func TestWireSingleDeclaration(t *testing.T) {
+	read := func(parts ...string) string {
+		raw, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, parts...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	core := read("core", "t_rtmath", "t_rtmath.c")
+	wire := read("include", "tartarus_wire.h")
+	slice := read("core", "t_rtmath", "t_rtmath.h")
+	others := map[string]string{"include/tartarus.h": read("include", "tartarus.h")}
+	if !strings.Contains(others["include/tartarus.h"], "#include \"tartarus_wire.h\"\n") {
+		t.Errorf("tartarus.h does not include tartarus_wire.h")
+	}
+	for _, sig := range []string{
+		"t_u16 t_le16_read(const t_u8 *p)",
+		"void t_le16_write(t_u8 *p, t_u16 v)",
+		"t_u32 t_le32_read(const t_u8 *p)",
+		"void t_le32_write(t_u8 *p, t_u32 v)",
+		"t_u16 t_be16_read(const t_u8 *p)",
+		"void t_be16_write(t_u8 *p, t_u16 v)",
+		"t_u32 t_be32_read(const t_u8 *p)",
+		"void t_be32_write(t_u8 *p, t_u32 v)",
+	} {
+		if n := strings.Count(wire, sig+";"); n != 1 {
+			t.Errorf("tartarus_wire.h declares %s %d times, want 1", sig, n)
+		}
+		if n := strings.Count(slice, sig+";"); n != 1 {
+			t.Errorf("t_rtmath.h declares %s %d times, want 1", sig, n)
+		}
+		for name, src := range others {
+			if strings.Contains(src, sig+";") {
+				t.Errorf("%s repeats the prototype %s; declare it in tartarus_wire.h and t_rtmath.h only", name, sig)
+			}
+		}
+		if n := strings.Count(core, "\n"+sig+"\n{"); n != 1 {
+			t.Fatalf("t_rtmath.c defines %s %d times, want 1", sig, n)
+		}
+		i := strings.Index(core, "\n"+sig+"\n{")
+		if !strings.HasSuffix(core[:i], "\n/* @tartarus-inline */\n/* @tartarus-hot */") {
+			t.Errorf("%s is not preceded by the @tartarus-inline and @tartarus-hot markers", sig)
+		}
+	}
+}

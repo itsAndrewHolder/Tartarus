@@ -49,6 +49,17 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 		t.Fatalf("TartarusU64OptH in runtime_assets.go drifted from include/tartarus_u64opt.h")
 	}
 
+	for name, want := range map[string]string{"tartarus.h": TartarusH, "tartarus_wire.h": TartarusWireH} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "include", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The shipped copy includes the exported types header with quotes.
+		if strings.Replace(string(raw), "#include <tartarus_types.h>", "#include \"tartarus_types.h\"", 1) != want {
+			t.Fatalf("the %s asset in runtime_assets.go drifted from include/%s", name, name)
+		}
+	}
+
 	rtmathRaw, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath.c"))
 	if err != nil {
 		t.Fatal(err)

@@ -49,9 +49,69 @@ static void test_rotate_ops(void)
     t_emit_u32("rtm_rotr", t_rotr_u32((t_u32)0xA55A1234UL, (t_u32)13U));
 }
 
+/* Known vectors for the wire primitives (CP 6.2): 0xA5 guard bytes. */
+static void wire_guard(t_u8 *buf)
+{
+    t_u32 i;
+    for (i = (t_u32)0U; i < (t_u32)6U; ++i) {
+        buf[i] = (t_u8)0xA5U;
+    }
+}
+
+static void wire_expect(const t_u8 *buf, t_u8 b1, t_u8 b2, t_u8 b3, t_u8 b4)
+{
+    t_assert(buf[0] == (t_u8)0xA5U);
+    t_assert(buf[1] == b1);
+    t_assert(buf[2] == b2);
+    t_assert(buf[3] == b3);
+    t_assert(buf[4] == b4);
+    t_assert(buf[5] == (t_u8)0xA5U);
+}
+
+static void test_wire_ops(void)
+{
+    static const t_u8 src[4] = {
+        (t_u8)0x01U, (t_u8)0x02U, (t_u8)0x03U, (t_u8)0x04U
+    };
+    static const t_u8 high[4] = {
+        (t_u8)0xFFU, (t_u8)0xFEU, (t_u8)0xFDU, (t_u8)0x80U
+    };
+    t_u8 buf[6];
+
+    t_assert(t_le32_read(src) == (t_u32)0x04030201UL);
+    t_assert(t_be32_read(src) == (t_u32)0x01020304UL);
+    t_assert(t_le16_read(src) == (t_u16)0x0201U);
+    t_assert(t_be16_read(src) == (t_u16)0x0102U);
+    t_assert(t_le32_read(high) == (t_u32)0x80FDFEFFUL);
+    t_assert(t_be32_read(high) == (t_u32)0xFFFEFD80UL);
+    t_assert(t_le16_read(&high[2]) == (t_u16)0x80FDU);
+    t_assert(t_be16_read(&high[2]) == (t_u16)0xFD80U);
+
+    wire_guard(buf);
+    t_le32_write(&buf[1], (t_u32)0x01020304UL);
+    wire_expect(buf, (t_u8)0x04U, (t_u8)0x03U, (t_u8)0x02U, (t_u8)0x01U);
+    t_emit_u32("wire_le32", t_le32_read(&buf[1]));
+
+    wire_guard(buf);
+    t_be32_write(&buf[1], (t_u32)0x01020304UL);
+    wire_expect(buf, (t_u8)0x01U, (t_u8)0x02U, (t_u8)0x03U, (t_u8)0x04U);
+    t_emit_u32("wire_be32", t_be32_read(&buf[1]));
+
+    wire_guard(buf);
+    t_le16_write(&buf[1], (t_u16)0x0102U);
+    wire_expect(buf, (t_u8)0x02U, (t_u8)0x01U, (t_u8)0xA5U, (t_u8)0xA5U);
+    t_emit_u32("wire_le16", (t_u32)t_le16_read(&buf[1]));
+
+    wire_guard(buf);
+    t_be16_write(&buf[1], (t_u16)0x0102U);
+    wire_expect(buf, (t_u8)0x01U, (t_u8)0x02U, (t_u8)0xA5U, (t_u8)0xA5U);
+    t_emit_u32("wire_be16", (t_u32)t_be16_read(&buf[1]));
+}
+
 int main(void)
 {
     test_wrap_ops();
     test_rotate_ops();
+    test_wire_ops();
     return 0;
 }

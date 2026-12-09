@@ -55,3 +55,69 @@ t_u32 t_rotr_u32(t_u32 x, t_u32 n)
     }
     return t_rotl_u32(x, (t_u32)32U - s);
 }
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+t_u16 t_le16_read(const t_u8 *p)
+{
+    return (t_u16)((t_u16)p[0] | (t_u16)((t_u16)p[1] << (t_u16)8U));
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+void t_le16_write(t_u8 *p, t_u16 v)
+{
+    p[0] = (t_u8)(v & (t_u16)0xFFU);
+    p[1] = (t_u8)((v >> (t_u16)8U) & (t_u16)0xFFU);
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+t_u32 t_le32_read(const t_u8 *p)
+{
+    return (t_u32)p[0] | ((t_u32)p[1] << (t_u32)8U) |
+           ((t_u32)p[2] << (t_u32)16U) | ((t_u32)p[3] << (t_u32)24U);
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+void t_le32_write(t_u8 *p, t_u32 v)
+{
+    p[0] = (t_u8)(v & (t_u32)0xFFUL);
+    p[1] = (t_u8)((v >> (t_u32)8U) & (t_u32)0xFFUL);
+    p[2] = (t_u8)((v >> (t_u32)16U) & (t_u32)0xFFUL);
+    p[3] = (t_u8)((v >> (t_u32)24U) & (t_u32)0xFFUL);
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+t_u16 t_be16_read(const t_u8 *p)
+{
+    return (t_u16)((t_u16)((t_u16)p[0] << (t_u16)8U) | (t_u16)p[1]);
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+void t_be16_write(t_u8 *p, t_u16 v)
+{
+    p[0] = (t_u8)((v >> (t_u16)8U) & (t_u16)0xFFU);
+    p[1] = (t_u8)(v & (t_u16)0xFFU);
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+t_u32 t_be32_read(const t_u8 *p)
+{
+    return ((t_u32)p[0] << (t_u32)24U) | ((t_u32)p[1] << (t_u32)16U) |
+           ((t_u32)p[2] << (t_u32)8U) | (t_u32)p[3];
+}
+
+/* @tartarus-inline */
+/* @tartarus-hot */
+void t_be32_write(t_u8 *p, t_u32 v)
+{
+    p[0] = (t_u8)((v >> (t_u32)24U) & (t_u32)0xFFUL);
+    p[1] = (t_u8)((v >> (t_u32)16U) & (t_u32)0xFFUL);
+    p[2] = (t_u8)((v >> (t_u32)8U) & (t_u32)0xFFUL);
+    p[3] = (t_u8)(v & (t_u32)0xFFUL);
+}

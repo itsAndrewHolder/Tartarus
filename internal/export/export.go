@@ -609,6 +609,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		"tartarus.h":            true,
 		"tartarus_types.h":      true,
 		"tartarus_sync.h":       true,
+		"tartarus_wire.h":       true,
 		filepath.Base(m.Header): true,
 	}
 	for _, d := range deps {
@@ -944,6 +945,9 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		return nil, nil, err
 	}
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
+		return nil, nil, err
+	}
+	if err := writeFile("tartarus_wire.h", TartarusWireH); err != nil {
 		return nil, nil, err
 	}
 	if err := writeFile("tartarus_cycles.h", TartarusCyclesH); err != nil {

@@ -6,11 +6,13 @@
  *
  * Provides portable assertions, constant-time/volatile memory zeroing,
  * cross-architecture Differential Execution trace emitters, CBMC symbolic
- * nondeterminism hooks, and audited modular 32-bit wrapping/rotation math.
+ * nondeterminism hooks, audited modular 32-bit wrapping/rotation math, and
+ * the endian-exact wire primitives of tartarus_wire.h.
  */
 
 #include <stddef.h>
 #include <tartarus_types.h>
+#include "tartarus_wire.h"
 
 void t_assert(t_bool ok);
 void t_hot_assert(t_bool ok);
