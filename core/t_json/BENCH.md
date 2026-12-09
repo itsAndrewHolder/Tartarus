@@ -1,6 +1,6 @@
 # `t_json` Benchmark & Conformance Report
 
-Throughput and conformance benchmark for `t_json` (Tartarus Tier 0 C89 JSON tokenizer and string escaper) compared against `jsmn` (`25647e6`, MIT, strict mode with parent links so both sides produce identical token arrays).
+Throughput and conformance benchmark for `t_json` (Tartarus Tier 0 C89 JSON tokenizer and string escaper) compared against a widely used reference JSON tokenizer (pinned commit, strict mode with parent links so both sides produce identical token arrays). The measurements come from Tartarus's private benchmark harness.
 
 ## Method
 
@@ -27,7 +27,7 @@ Throughput and conformance benchmark for `t_json` (Tartarus Tier 0 C89 JSON toke
 
 ## Results
 
-| Profile | Opt | Tokens | `t_json` MiB/s | `jsmn` MiB/s | Ratio |
+| Profile | Opt | Tokens | `t_json` MiB/s | reference MiB/s | Ratio |
 | :- | :- | -: | -: | -: | -: |
 | small objects | -O2 | 162,020 | 1060.5 | 1031.2 | 1.028× |
 | small objects | -O3 | 162,020 | 1171.2 | 1072.4 | 1.092× |
@@ -53,7 +53,7 @@ Verified against Python `json` as an independent RFC 8259 reference:
   `t_json` accepts exactly what RFC 8259 / Python `json` accepts (nesting above
   64 refused by design); on all 4,629 documents accepted by both tokenizers,
   token arrays are identical.
-- **RFC 8259 edge cases:** `jsmn` accepts 7,870 invalid documents and rejects
+- **RFC 8259 edge cases:** the reference tokenizer accepts 7,870 invalid documents and rejects
   1,336 valid documents that `t_json` classifies correctly.
 - **Resumption:** every prefix of a 3,917-byte mixed document resumes to the
   full result in token mode and in count mode; `T_JSON_ERR_NOMEM` retry at

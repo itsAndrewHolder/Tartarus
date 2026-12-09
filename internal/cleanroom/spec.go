@@ -167,8 +167,8 @@ func isCoinedSpecIdentifier(id string) bool {
 	if cKeywords[low] || genericIdents[low] || specAllowedGenericWords[low] {
 		return false
 	}
-	// Require either an underscore (compound symbol like jsmn_alloc_token, JSMN_STRICT)
-	// or a non-dictionary-like identifier >= 6 chars (e.g. toksuper, toknext).
+	// Require either an underscore (compound symbol like lib_alloc_token, LIB_STRICT)
+	// or a non-dictionary-like identifier >= 6 chars (e.g. parentidx, nextslot).
 	if strings.Contains(id, "_") {
 		return true
 	}

@@ -153,12 +153,12 @@ func captureStdout(t *testing.T, fn func() int) (string, int) {
 }
 
 func TestCmdTriageCompdb(t *testing.T) {
-	jsmn := filepath.Join("..", "..", "testdata", "compdb_jsmn", "compile_commands.json")
+	tokCompdb := filepath.Join("..", "..", "testdata", "compdb_tok", "compile_commands.json")
 	out, rc := captureStdout(t, func() int {
-		return cmdTriage([]string{"--compdb", jsmn, "--json"})
+		return cmdTriage([]string{"--compdb", tokCompdb, "--json"})
 	})
 	if rc != 0 {
-		t.Fatalf("expected exit 0 for valid jsmn compdb, got %d", rc)
+		t.Fatalf("expected exit 0 for valid tokCompdb compdb, got %d", rc)
 	}
 	var parsed struct {
 		Status         string `json:"status"`
@@ -170,12 +170,12 @@ func TestCmdTriageCompdb(t *testing.T) {
 		t.Fatalf("invalid JSON from triage --compdb: %v\n%s", err, out)
 	}
 	if parsed.Status != "pass" || len(parsed.ProposedSlices) < 2 {
-		t.Fatalf("unexpected jsmn report: %+v", parsed)
+		t.Fatalf("unexpected tokCompdb report: %+v", parsed)
 	}
 
 	// Human text format on compdb path.
 	txtOut, rc := captureStdout(t, func() int {
-		return cmdTriage([]string{"--compdb", jsmn, "--format", "text"})
+		return cmdTriage([]string{"--compdb", tokCompdb, "--format", "text"})
 	})
 	if rc != 0 || !strings.Contains(txtOut, "Proposed slices") {
 		t.Fatalf("expected text proposed slices, got rc=%d out=%s", rc, txtOut)
@@ -195,7 +195,7 @@ func TestCmdTriageCompdb(t *testing.T) {
 
 	// Format conflict (--json + --format sarif) -> exit 2.
 	if _, rc := captureStdout(t, func() int {
-		return cmdTriage([]string{"--compdb", jsmn, "--json", "--format", "sarif"})
+		return cmdTriage([]string{"--compdb", tokCompdb, "--json", "--format", "sarif"})
 	}); rc != 2 {
 		t.Fatalf("expected exit 2 for --json + --format sarif conflict, got %d", rc)
 	}
@@ -219,15 +219,15 @@ func TestCmdTriageCompdb(t *testing.T) {
 	}
 
 	// Bad root dir or extra positional -> exit 2.
-	if rc := cmdTriage([]string{"--compdb", jsmn, filepath.Join(t.TempDir(), "missing_dir")}); rc != 2 {
+	if rc := cmdTriage([]string{"--compdb", tokCompdb, filepath.Join(t.TempDir(), "missing_dir")}); rc != 2 {
 		t.Fatalf("expected exit 2 for nonexistent root dir, got %d", rc)
 	}
-	if rc := cmdTriage([]string{"--compdb", jsmn, ".", "."}); rc != 2 {
+	if rc := cmdTriage([]string{"--compdb", tokCompdb, ".", "."}); rc != 2 {
 		t.Fatalf("expected exit 2 for extra positional arg, got %d", rc)
 	}
 
 	// --write without --compdb -> exit 2.
-	if rc := cmdTriage([]string{"--write", filepath.Dir(jsmn)}); rc != 2 {
+	if rc := cmdTriage([]string{"--write", filepath.Dir(tokCompdb)}); rc != 2 {
 		t.Fatalf("expected exit 2 for --write without --compdb, got %d", rc)
 	}
 

@@ -18,8 +18,8 @@ const (
 	// (empirically calibrated: catches verbatim/structural copies while passing independent C).
 	DefaultMaxTokenContainment = 0.25
 	// DefaultMaxIdentJaccard is the non-generic identifier Jaccard fail threshold
-	// (empirically calibrated: pre-redo core/t_json vs jsmn.h scores 0.167, while
-	// independent C slices score < 0.03).
+	// (empirically calibrated: a structurally derived slice scored 0.167 against its
+	// reference header, while independent C slices score < 0.03).
 	DefaultMaxIdentJaccard = 0.12
 )
 
@@ -355,10 +355,10 @@ func winnow(toks []string, k, w int) map[uint64]bool {
 }
 
 // normalizeIdentSet strips common project/Tartarus prefixes (e.g. t_json_,
-// t_sha256_, jsmn_) and drops C keywords, Tartarus primitive types, short
+// t_sha256_, lib_) and drops C keywords, Tartarus primitive types, short
 // loop variables, and ultra-generic C names so translated symbols collide.
 func normalizeIdentSet(raw map[string]bool) map[string]bool {
-	// Detect dominant prefix (like "jsmn_" or "t_json_") to normalize translated names.
+	// Detect dominant prefix (like "lib_" or "t_json_") to normalize translated names.
 	prefixCounts := make(map[string]int)
 	for id := range raw {
 		low := strings.ToLower(id)

@@ -288,15 +288,15 @@ func TestAdoptedRatchet(t *testing.T) {
 				name:                 "leak_regression_with_lsan_rule_no_duplicate",
 				base:                 cp410Base(0, nil),
 				cur:                  AdoptedBaseline{SchemaVersion: AdoptedBaselineSchema, Project: "demo", LeakCount: 1, RuleCounts: map[string]int{"T-ADOPT-LSAN": 1}},
-				diags:                []diag.Diagnostic{{Gate: "adopt-sanitizers", Tool: "lsan", RuleID: "T-ADOPT-LSAN", Severity: "error", File: "test_jsmn.c", Line: 33, Message: "Direct leak of 128 byte(s)"}},
+				diags:                []diag.Diagnostic{{Gate: "adopt-sanitizers", Tool: "lsan", RuleID: "T-ADOPT-LSAN", Severity: "error", File: "test_kv.c", Line: 33, Message: "Direct leak of 128 byte(s)"}},
 				wantPassed:           false,
 				wantLeakCount:        0,
 				wantRuleCounts:       map[string]int{},
 				wantDeltaRuleIDs:     []string{"leak_count"},
 				wantRegressionRuleID: "T-ADOPT-RATCHET-REGRESSION",
-				wantRegressionFile:   "test_jsmn.c",
+				wantRegressionFile:   "test_kv.c",
 				wantRegressionLine:   33,
-				wantMsgContains:      []string{"leak_count", "0 -> 1 at test_jsmn.c:33"},
+				wantMsgContains:      []string{"leak_count", "0 -> 1 at test_kv.c:33"},
 			},
 			{
 				// A base-only rule omitted completely from cur.RuleCounts shrinks to 0 and is pruned.
@@ -485,7 +485,7 @@ func TestAdoptedRatchet(t *testing.T) {
 			Passengers:    []string{"legacy98"},
 		}
 		diags := []diag.Diagnostic{
-			{Gate: "adopt-findings", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "jsmn.c", Line: 42, Message: "assert density"},
+			{Gate: "adopt-findings", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "kv_scan.c", Line: 42, Message: "assert density"},
 		}
 		eval, path, err := ApplyAdoptedRatchet(dir, &base, cur, diags)
 		if err != nil {
@@ -554,7 +554,7 @@ func TestAdoptedRatchet(t *testing.T) {
 			RuleCounts:    map[string]int{"T-L1-ASSERT-DENSITY": 3, "T-MISRA-15.7": 2},
 		}
 		worseDiags := []diag.Diagnostic{
-			{Gate: "adopt-findings", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "jsmn.c", Line: 88, Message: "assert density"},
+			{Gate: "adopt-findings", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "kv_scan.c", Line: 88, Message: "assert density"},
 		}
 		eval3, path3, err := ApplyAdoptedRatchet(dir, &base3, worse, worseDiags)
 		if err != nil {

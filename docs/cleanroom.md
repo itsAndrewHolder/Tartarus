@@ -15,7 +15,7 @@ slice may be ported or ratcheted, and the controls below are opt-in.
 
 ## 1. Visibility boundary (Q1)
 
-Upstream reference checkouts (`jsmn`, `xr0`, B-Con, etc.) live **outside**
+Upstream reference checkouts (`the reference JSON tokenizer`, `the reference verifier`, `the reference SHA-256`, etc.) live **outside**
 `~/Work` in `~/Reference/`, which is never mounted into the implementer's
 `subagent` MCP jail (`/workspace`).
 
@@ -34,13 +34,13 @@ mandatory H2 sections:
 4. `## Black-Box Test Vectors`
 5. `## Out-of-Scope / Upstream Gaps`
 
-A spec that lists heavy vectors (MiB-scale) says where each one runs: the locked unit test must fit the 16-bit DOS lane's 15 s budget (about 64 KiB of work), so heavy vectors go to the host parity tool (`scripts/cleanroom/`), checked against an independent oracle.
+A spec that lists heavy vectors (MiB-scale) says where each one runs: the locked unit test must fit the 16-bit DOS lane's 15 s budget (about 64 KiB of work), so heavy vectors go to the host parity tool (kept in the private benchmark harness), checked against an independent oracle.
 
 `L0-cleanroom-spec` rejects:
 - Fenced C/C++/header code blocks (```` ```c ````, ```` ```cpp ````, ```` ```h ````, etc.) or unlabeled code blocks containing C syntax.
 - C preprocessor directives (`#include`, `#define`, `#ifdef`, `#pragma`, etc.).
 - C control-flow/statement syntax (`typedef struct`, `for (...;...;...)`, `switch (...) {`, `return ...;`).
-- Coined upstream internal identifiers extracted from `--upstream` (e.g. `toksuper`, `jsmn_alloc_token`).
+- Coined upstream internal identifiers extracted from `--upstream` (e.g. `toksuper`, `alloc_token`).
 
 ## 3. Locked `clean_room` manifest field (Q3)
 
@@ -72,9 +72,9 @@ files against `--upstream`:
 1. **Winnowed normalized C token n-grams** (`k=5`, `w=4`, comments/whitespace stripped, identifiers/literals normalized, long constant tables collapsed to `CONST_TABLE`): fails at containment `>= 0.25`.
 2. **Non-generic identifier Jaccard** (C keywords, Tartarus primitives, 1–2 char loop vars, and ultra-generic C names excluded; dominant project prefix stripped): fails at Jaccard `>= 0.12`.
 
-Calibrated empirically so pre-redo `core/t_json` vs `~/Reference/jsmn/jsmn.h`
+Calibrated empirically so pre-redo `core/t_json` vs the reference JSON tokenizer header in `~/Reference/<json-ref>/`
 fails (`id_jac = 0.167`, 13 shared identifiers) while independent C slices
-(`core/t_rtmath` vs `jsmn.h`) pass (`id_jac = 0.000`).
+(`core/t_rtmath` vs the reference JSON tokenizer header) pass (`id_jac = 0.000`).
 
 ## 5. Validated JSON evidence log (`T-L0-CLEANROOM-EVIDENCE`, Q5)
 

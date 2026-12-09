@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "tok.c",
+    "command": "cc -std=c89 -I. -DTOK_STRICT -O2 -Wall -Wextra -c tok.c -o tok.o"
+  },
+  {
+    "directory": ".",
+    "file": "examples/simple.c",
+    "command": "cc -std=c99 -I. -DTOK_STRICT -O2 -g -Wl,-z,relro -lm -c examples/simple.c -o examples/simple.o"
+  }
+]

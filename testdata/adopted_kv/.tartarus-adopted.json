@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "project": "adopted_jsmn",
+  "project": "adopted_kv",
   "oracle_exit": 0,
   "leak_count": 0,
   "rule_counts": {}

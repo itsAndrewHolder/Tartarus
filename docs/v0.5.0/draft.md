@@ -1,6 +1,6 @@
 # v0.5.0 "Rubicon" rough draft — the upgrade path, then a Tartarus-owned proof engine
 
-> Preliminary rough draft (2026-12-08). It is not a plan and not locked. It consolidates `docs/v0.5.0/vision.md`, `tier0-upgrade-path.md` and `xr0-findings.md` into one release outline for the grill-me. Canonical direction: `docs/roadmap.md`, including "RSI scoreboard".
+> Preliminary rough draft (2026-12-08). It is not a plan and not locked. It consolidates `docs/v0.5.0/vision.md`, `tier0-upgrade-path.md` and the internal findings (2026-12-05) into one release outline for the grill-me. Canonical direction: `docs/roadmap.md`, including "RSI scoreboard".
 
 ## Theme
 
@@ -45,4 +45,4 @@ Two rungs of recursive self-improvement in C:
 
 - The front end, the engine and `t_lower` are each release-sized. The upgrade path must not be squeezed by them.
 - Process load: separate sessions per role.
-- Open: `tier0-upgrade-path.md` §7, vision.md item 4 (xr0 vs CBMC roles), and the cut line for `t_lower` and C++.
+- Open: `tier0-upgrade-path.md` §7, vision.md item 4 (Zeus vs CBMC roles), and the cut line for `t_lower` and C++.

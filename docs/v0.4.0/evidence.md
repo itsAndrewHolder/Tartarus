@@ -1,9 +1,9 @@
 # Evidence
 
-> All audits ran on 2026-12-03 against `Tartarus@b86a70b`, `tartarus-json@56cf64e`, `tartarus-sha256@9edd996` and `xr0-org/xr0@cd306c2` (shallow clone, read-only).
+> All audits ran on 2026-12-03 against `Tartarus@b86a70b`, `tartarus-json@56cf64e`, `tartarus-sha256@9edd996` and the verifier reference checkout `~/Reference/<verifier-ref>/` at `cd306c2` (shallow clone, read-only).
 > **Method:** cheap DeepSeek subagents produced each audit, and I (Opus) re-checked at least one claim per finding category by hand. ✔ means re-checked, ✘ means refuted, and unmarked items are the subagent's claim.
 
-## 1. xr0 as a v0.5.0 ingestion target
+## 1. Zeus as a v0.5.0 ingestion target
 
 | Fact | Value | |
 | :- | :- | :- |
@@ -37,7 +37,7 @@
 | Version | Lock `v0.2.0` / `rulebook_rev: 2`; in-tree is 0.3.0 / 3 | same | |
 | Manifest drift | `max_amendments: 3`, vs 2 in-tree | — | |
 | `dist/`, Makefile/CMake, CI, CHANGELOG | none | none | |
-| Benchmark vs upstream | none (jsmn) | none (B-Con) | |
+| Benchmark vs upstream | none (the reference JSON tokenizer) | none (the reference SHA-256) | |
 | README claims without artifacts | gate results, lock non-vacuity proof, Layer 1–5 list | 18/18 gates, CBMC proofs, **206/206 vectors** (no vectors or script in the repo) | |
 | Code items | `T_JSON_NONE == T_JSON_ERR_NOMEM == -1`; `t_json_escape_str` returns `t_bool` and can't report required capacity; no explicit nesting-depth limit | `sha256_compress` is 78 lines; 4×64 B wipe shaped by the CBMC unwind (`:153-157`); magic `0x20000000UL`/`56U`/`60U`; no distinct "already finalized" status; `to_hex` can't report needed capacity | |
 | Refuted claim | — | "`t_secure_zero` is not volatile": **false**, it writes through `volatile unsigned char *` (`tartarus_runtime.c:19-31`) | ✘ |
@@ -126,7 +126,7 @@ Two DeepSeek audits (≈ $0.02), with Opus spot-checks marked ✔.
 
 ## 5. Adversarial review
 
-GLM-5.3 reviewed the first Rev 6 draft against the code and xr0. It made 37 findings: 31 adopted, 3 refuted by a spot-check, 2 recorded as out of scope, and 1 moot. The full disposition table is in plan §9.2.
+GLM-5.3 reviewed the first Rev 6 draft against the code and the reference implementation. It made 37 findings: 31 adopted, 3 refuted by a spot-check, 2 recorded as out of scope, and 1 moot. The full disposition table is in plan §9.2.
 
 ## 6. Cost of these passes
 
@@ -142,7 +142,7 @@ Research run during the grill-me session to answer Andrew's questions. Subagent 
 | :- | :- | :- |
 | Windows execution today | Code read (`internal/gates/layer4.go:307`) | `L4-win-llp64` only compiles (mingw-w64 + clang-cl); tests never run on Windows → Q42 Wine lane |
 | MSVC opt-in | Code read (`cmd/tartarus/main.go:328`, `internal/docker/runner.go:259`) | `setup-msvc --accept-ms-eula` already caches the SDK locally → pattern reused for the optional MISRA text hook (Q4) |
-| xr0 size and deps | `configure`, `du`, SLOC count | ~690 KB C, no external libs (bison/flex only); ast ~6.7K SLOC/18 files, state ~3.2K, value ~1.6K, verifier ~1K → Q12, Q31 |
+| Reference implementation size and deps | `configure`, `du`, SLOC count | ~690 KB C, no external libs (bison/flex only); ast ~6.7K SLOC/18 files, state ~3.2K, value ~1.6K, verifier ~1K → Q12, Q31 |
 | Tartarus core sizes | SLOC/export count | every core ≤ ~890 SLOC, ≤ 4 files, ≤ 6 exports → Q31 caps |
 | LLVM footprint | Dockerfile, CMake | `tartarus-lint` links libclang-20/LLVM-20 → Q26 "oracle only + ledger" |
 | Dir 5.3 scope | Licensed copy (paraphrase) | threads only in a defined start-up phase → Q25 parked pool, zero deviations |

@@ -69,7 +69,7 @@ needs `TARTARUS_FORMAL_TIMEOUT=120`), `docs/v0.4.0/plan.md:112` (cache before M1
   (`core/t_diff`); binary would kill the reviewable-diff property, which is a standing axiom class
   (`docs/roadmap.md:16-22`).
 - *Where binary would earn its keep*: only a bulk transport nobody hand-edits — a >4 MiB trace
-  blob, or an xr0 artifact cache. If that appears, prefer **JSON Lines** (appendable, streamable,
+  blob, or a Zeus artifact cache. If that appears, prefer **JSON Lines** (appendable, streamable,
   one `t_json_parse` per line) before any binary encoding, and CBOR before MessagePack (no
   length-prefix table, self-describing tags, IETF-specified).
 - *What must stay text forever*: lock digests (`lock.go:65, 391`), ratchet files
@@ -133,7 +133,7 @@ compact encoding for 61 KB of rule text would cost readability for nothing.
    `t_json_parse` per line; keeps documents whole (schema-validated, `internal/diag/schema.go:29`)
    and streams only what grows.
 6. **v0.6.x, Tier 0 C89, conditional: `t_cbor`, never `t_msgpack`.** Only if a genuinely bulk,
-   never-hand-edited binary artifact appears (trace dumps over the 4 MiB cache cap, xr0 blobs).
+   never-hand-edited binary artifact appears (trace dumps over the 4 MiB cache cap, Zeus blobs).
    Must not touch locks, ratchets, reports, SARIF or traces (§B).
 7. **Reject outright:** YAML anywhere in the contract pipeline; MessagePack for the gate cache,
    bench data or spill pages; JSONC/JSON5 without a round-trip-preserving writer (which we do not

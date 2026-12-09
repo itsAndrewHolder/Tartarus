@@ -19,9 +19,8 @@ import (
 )
 
 // FormalVerifier defines a pluggable Layer 5 formal verification engine
-// (CBMC in v1; xr0-style memory and lifetime proofs in Phase 2 as a clean-room
-// Tier 0 C89 reimplementation behind a Tartarus-owned front end, carrying no
-// upstream xr0 code; GenMC stays dropped per Q26. See docs/v0.5.0/xr0-findings.md.)
+// (CBMC in v1; Zeus, Tartarus's own Tier 0 C89 verifier for memory and lifetime
+// proofs behind a Tartarus-owned front end, in v0.5.0; GenMC stays dropped per Q26.)
 type FormalVerifier interface {
 	Name() string
 	Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput

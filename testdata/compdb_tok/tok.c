@@ -1,6 +1,6 @@
-#include "jsmn.h"
+#include "tok.h"
 
-int jsmn_fixture_count(const char *s, unsigned long len)
+int tok_fixture_count(const char *s, unsigned long len)
 {
     unsigned long i;
     int n = 0;

@@ -132,9 +132,9 @@ Direct leak of 128 byte(s) in 1 object(s) allocated from:
     #0 0x7f0001 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
     #1 0x7f0002 in wrap foo/../../libsanitizer/wrap.cpp:12
     #2 0x7f0003 in winwrap ..\..\libsanitizer\win.cpp:9
-    #3 0x550002 in main /tmp/tartarus-adopt-san-1/test_jsmn.c:33
+    #3 0x550002 in main /tmp/tartarus-adopt-san-1/test_kv.c:33
 
 SUMMARY: AddressSanitizer: 128 byte(s) leaked in 1 allocation(s).`
 	p, _ := ParseSanitizerTrace(out, "/tmp/tartarus-adopt-san-1")
-	sanWantPrimary(t, p, "test_jsmn.c", 33, 0)
+	sanWantPrimary(t, p, "test_kv.c", 33, 0)
 }

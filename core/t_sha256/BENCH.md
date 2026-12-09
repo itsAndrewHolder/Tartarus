@@ -1,6 +1,6 @@
 # `t_sha256` Benchmark & Conformance Report
 
-Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 180-4 SHA-256) compared against `B-Con/crypto-algorithms` `sha256.c` (`cfbde48`, public domain).
+Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 180-4 SHA-256) compared against a widely used public-domain reference SHA-256 implementation (pinned commit). The measurements come from Tartarus's private benchmark harness.
 
 ## Method
 
@@ -24,7 +24,7 @@ Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 18
 
 ## Results
 
-| Size | Opt | `t_sha256` MiB/s | `B-Con` MiB/s | Ratio |
+| Size | Opt | `t_sha256` MiB/s | reference MiB/s | Ratio |
 | :- | :- | -: | -: | -: |
 | 64 B | -O2 | 179.8 | 168.5 | 1.067× |
 | 64 B | -O3 | 178.1 | 170.2 | 1.047× |

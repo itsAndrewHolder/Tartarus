@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "name": "adopted_kv",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Minimal key=value field scanner adopted as-is (CP 4.9 fixture)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "explicit_allocator",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_kv"
+  },
+  "unverified_boundary": "Whole adopted C project verified via its own test oracle and sanitizers; never Tier 0"
+}

@@ -43,7 +43,7 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
 
 ## Out of scope
 
-New gates, new lanes, xr0, anything assembly or libc.
+New gates, new lanes, Zeus, anything assembly or libc.
 
 ## Exit criteria (draft)
 
