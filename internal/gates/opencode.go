@@ -46,7 +46,8 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 	rewrite := opencode.OpenCodeAssertFile
 	if formal {
 		rewrite = opencode.FormalAssertFile
-		flags = append(flags, "-D__CPROVER__")
+		// CP 6.1: formal harnesses see the L5-injected helper prototypes.
+		flags = append(flags, "-D__CPROVER__", "-include", cproverHeaderPath())
 		for _, arg := range cbmcStdArgs(m) {
 			if len(arg) >= 2 && arg[:2] == "-D" {
 				flags = append(flags, arg)

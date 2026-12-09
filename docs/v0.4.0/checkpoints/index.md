@@ -157,7 +157,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 6.1 | Add the CBMC nondet helpers to the toolchain-injected verification header | 5.12 | Q44 | 6.1 (modified in Rev 8.1) | todo |
+| 6.1 | Add the CBMC nondet helpers to the toolchain-injected verification header | 5.12 | Q44 | 6.1 (modified in Rev 8.1) | done |
 | 6.2 | Add the wire primitives | 5.4 | — | 6.2 | todo |
 | 6.3 | Add the bit primitives | 5.4 | — | 6.3 | todo |
 | 6.4 | Add the opaque `t_u64` API with the 32-bit pair backend | 5.4 | Q15 | 6.4 (replaced, part 1/3) | todo |

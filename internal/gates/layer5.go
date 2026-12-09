@@ -116,16 +116,21 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		args = append(args, input)
 	}
 
+	stagedHarnesses, err := cbmcHarnessInputs(tmpDir, harnesses)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err)
+	}
+
 	if len(m.FormalHarnesses) <= 1 {
-		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, harnesses...), m)
+		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, stagedHarnesses...), m)
 	}
 
 	// Each declared formal harness supplies its own entry point. Run all of
 	// them and sum their property instances without collapsing a failure.
 	result := gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusPass}}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
-	for _, harness := range harnesses {
-		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(slices.Clone(args), harness), m)
+	for i, harness := range harnesses {
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(slices.Clone(args), stagedHarnesses[i]), m)
 		result.Gate.DurationMs += out.Gate.DurationMs
 		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
 			result.Gate.Status = out.Gate.Status
@@ -588,11 +593,50 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 		return nil, err
 	}
 	stagedVerify := filepath.Join(dir, "tartarus_runtime_verify.c")
-	injected := "#include \"" + filepath.ToSlash(filepath.Join(includeDir(), "tartarus_cprover.h")) + "\"\n" + string(verify)
+	injected := cproverIncludeLine() + string(verify)
 	if err := os.WriteFile(stagedVerify, []byte(injected), 0o600); err != nil {
 		return nil, err
 	}
 	return []string{staged, stagedVerify}, nil
+}
+
+// cproverHeaderPath is the toolchain-injected CBMC verification header.
+func cproverHeaderPath() string {
+	return filepath.Join(includeDir(), "tartarus_cprover.h")
+}
+
+func cproverIncludeLine() string {
+	return "#include \"" + filepath.ToSlash(cproverHeaderPath()) + "\"\n"
+}
+
+// cbmcHarnessInputs stages L5's private copy of every C formal harness with
+// tartarus_cprover.h injected (CP 6.1), so harnesses get the nondet and
+// assume helpers without naming the header. A #line directive keeps CBMC's
+// file and line reports on the original harness. Other harnesses (C++) are
+// passed through unchanged.
+func cbmcHarnessInputs(tmpDir string, harnesses []string) ([]string, error) {
+	dir := filepath.Join(tmpDir, "cbmc-harness")
+	out := make([]string, 0, len(harnesses))
+	for i, harness := range harnesses {
+		if filepath.Ext(harness) != ".c" {
+			out = append(out, harness)
+			continue
+		}
+		body, err := os.ReadFile(harness)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		staged := filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(harness)))
+		injected := cproverIncludeLine() + "#line 1 " + strconv.Quote(filepath.ToSlash(harness)) + "\n" + string(body)
+		if err := os.WriteFile(staged, []byte(injected), 0o600); err != nil {
+			return nil, err
+		}
+		out = append(out, staged)
+	}
+	return out, nil
 }
 
 // stripCFunctionDefs removes each named function definition from src. A
