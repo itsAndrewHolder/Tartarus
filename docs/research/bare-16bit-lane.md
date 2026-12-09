@@ -85,3 +85,35 @@
 - **Foreign-deps classification** of FreeDOS (`foreign-deps.md:22`) and FAT tooling (`:21`), plus the shrink-only ratchet (`scripts/check-shrink-only.sh`) — dropping the FreeDOS stage changes image-budget and foreign-dep audits (`docker/image-budget.json`).
 - **Timeout/budget guidance** in `skills/tartarus/SKILL.md:121` and `docs/v0.4.0/checkpoints/M4.md:136` is written in terms of "15 s with boot"; it needs bare-lane numbers before any card body can quote a budget.
 
+
+## 6. Bare32 spike result (M6 close, 2026-12-09)
+
+Andrew's ruling (2026-12-09): the CP 2.10a 16→32 escape hatch survives on bare metal as a ladder, bare16 falling back to bare32 (see "Architecture lane plan" in `docs/roadmap.md`). This spike checks the 32-bit rung. It is research, not a gate.
+
+**Setup.** Run inside `tartarus:dev` with `docker run --rm --init --network none --cpus 2 --memory 1g --pids-limit 256 --ulimit core=1:1`, then boot with `qemu-system-i386 -M pc -m 32 -display none -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 -serial stdio -kernel <elf>`. The test program has four parts:
+- `boot.S` (GNU as) holds the Multiboot v1 header (magic `0x1BADB002`, flags 0, checksum), a 16 KiB stack, a `_start` that calls `kmain`, and writes the return value to port 0xF4.
+- The `port_out8`/`port_in8` helpers.
+- A C89 `kmain` prints one line on COM1, polling the transmit-empty bit (bounded wait).
+- A linker script puts `.multiboot` first at 1 MiB.
+
+**Results.**
+
+| Toolchain | Build | Boot | Boot to exit |
+| :- | :- | :- | :- |
+| `gcc -m32 -std=c89 -pedantic -ffreestanding -fno-pic -fno-stack-protector -O2` + `ld -m elf_i386 -T link.ld` | ELF32, 292 bytes of text, 16 KiB `.bss` | prints `T_BARE32: hello from a multiboot kernel`, QEMU exit 1 (`(0 << 1) \| 1`, so `kmain` returned 0) | **80 ms** (79, 80, 80; three runs) |
+| `wcc386 -zl -s -ecc` + `wlink format elf option offset=0x100000` (Multiboot header as a `const` array, `#pragma aux` port I/O) | ELF32 links, magic at file offset 0x102C (inside the first 8 KiB) | QEMU refuses: "Error while fetching elf kernel from rom" | — |
+
+**Compared with `L2-dos`.** One FreeDOS boot plus test run takes 2.23–2.47 s of QEMU time per core slice (CP 6.12a measurements). The bare32 boot to exit takes 0.08 s, 28–31 times faster. This is whole run against whole run: the spike's work is one COM1 line, so 0.08 s is an observed lower bound for a bare32 run, not a split of boot versus work for `L2-dos`; §2's boot-versus-work estimate stays a speculation until bare16 is measured (B1).
+
+**Why Watcom fails.** `readelf -l` shows both LOAD segments with `PhysAddr 0x00000000`: `wlink` fills in only the virtual address. QEMU's Multiboot loader places ELF segments at their physical address, so it tries to load into low memory or ROM. Two fixes to try next:
+1. A post-link step that sets `p_paddr = p_vaddr`. It is a few lines of Go in the runner.
+2. The Multiboot address-fields header (flag bit 16), which makes QEMU load the image by the addresses in the header and ignore the ELF layout.
+
+Option 2 also works for a raw `wlink format raw` image.
+
+**What the bare16 → bare32 ladder needs next.**
+1. **bare32 lane (wave 1 proposal).** Use the GCC path. It needs a port-kit crt0 `.S` (this spike's `boot.S`, grown with `.bss` zeroing, canaries and a fault handler on IDT vectors 0/6/13 that prints `T_DOS_FAULT:`-style markers with EIP); a linker script with separate PHDRS for text and data (the spike's single segment drew `ld`'s RWX-segment warning); and the existing `T_DIFF:` and `T_DOS_EXIT:` marker channel on COM1. One runner function is shaped like `runLayer3LEON3`.
+2. **Same compiler as the DOS lanes.** Diff-exec against dos16/dos32 is fairer with the same compiler, so this needs the Watcom `p_paddr` fix above. Until then, a wave-1 bare32 lane may be a GCC lane, with Watcom code generation still covered by dos32.
+3. **bare16 (wave 2).** The B1–B5 checkpoints above. Its fallback goes to bare32 by the CP 2.10a rule (segment overflow or `__I8`/`__U8` helpers), with DOS lanes kept for hosted programs. The fallback must not change compiler (dos16 → dos32 stays Watcom today), so the Watcom bare32 build (item 2) is a prerequisite of the ladder, not of the bare32 lane itself. This spike settles §3's "no fallback unless a 32-bit bare sibling exists (PM trampoline)" risk: Multiboot under `qemu -kernel` already enters flat protected mode, so the sibling needs no trampoline.
+4. **crt0 placement is the open choice.** §5 proposes `arch/x86_16/crt0.asm`, and item 1 a port-kit `boot.S`. Both are lane plumbing; whether they count as port-kit files or Tier -1 slices is the Tier -1 grill-me question in the roadmap.
+5. **Cost rule.** Both lanes land as full-tier lanes ("Architecture lane plan"), so neither enters `check --fast`.

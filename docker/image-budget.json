@@ -48,6 +48,11 @@
       "checkpoint": "5.1-5.12a",
       "bytes": 11990542,
       "reason": "Measured 2026-12-08 on tartarus:dev at M5 close (8872e59; total 3536741046 minus previous allowance 3524750504): new apt package libc6-dev-i386 (pulls libc6-i386; ledger entry since CP 5.4, f3f38d5) for the 32-bit L4-asm-check, plus Go runner and tartarus-lint growth for the cycle counters (5.1), asm-check (5.4), gate cache (5.6), site-ID asserts (5.7-5.10), export headers (5.11), preprocessor allowlist (5.12) and object-constant rule/generators (5.12a). Andrew approved recording it (2026-12-08)."
+    },
+    {
+      "checkpoint": "6.1-6.12a",
+      "bytes": 275308,
+      "reason": "Measured 2026-12-09 on tartarus:dev at M6 close (ccd85cd; total 3537016354 minus previous allowance 3536741046): Go runner growth for the M6 runtime primitives (wire, bits, t_u64 backends, hot asserts, f64 bits, Kahan sum, fixed point, dos32 runs) and the copied runtime source core/t_rtmath/t_rtmath_f64.c (CP 6.11). Code growth only; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0
