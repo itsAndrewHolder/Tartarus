@@ -92,9 +92,12 @@ func CleanupOrphanedContainers(ctx context.Context) (int, error) {
 }
 
 // DepMount describes a read-only dependency slice bind-mounted at /deps/<Name>.
+// A non-empty Target mounts HostDir read-only there instead (timing tests
+// use it to bench an archived tree against that tree's own runtime headers).
 type DepMount struct {
 	Name    string
 	HostDir string
+	Target  string
 }
 
 // HostMSVCSDKDir returns ~/.cache/tartarus/msvc-sdk on the host (never redistributed).
@@ -110,6 +113,10 @@ func HostMSVCSDKDir() (string, error) {
 // pipe kernel.core_pattern (systemd-coredump) only a limit of 1 is skipped
 // by the kernel; 0 still runs the host crash handler.
 const NoCoreDumpUlimit = "core=1:1"
+
+// ImageIncludeDir is where the image installs the Tartarus runtime headers
+// and sources (docker/Dockerfile).
+const ImageIncludeDir = "/opt/tartarus/include"
 
 // RunInSandboxRaw executes tartarus-runner inside a locked-down ephemeral Docker container
 // and returns raw stdout JSON bytes. If hostPath is non-empty, it is mounted read-only at /workspace/src.
@@ -156,7 +163,11 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		if err != nil {
 			return nil, fmt.Errorf("resolve dep %q path: %w", d.Name, err)
 		}
-		args = append(args, "-v", absDep+":/deps/"+d.Name+":ro")
+		target := "/deps/" + d.Name
+		if d.Target != "" {
+			target = d.Target
+		}
+		args = append(args, "-v", absDep+":"+target+":ro")
 	}
 
 	if v := os.Getenv(envcfg.FormalTimeoutEnv); v != "" {
