@@ -1,5 +1,5 @@
-<!-- Requested by Andrew 2026-12-05 as a v0.5.0 task that comes before xr0 ingestion. Drafted by a DeepSeek subagent, citations spot-checked; preliminary until a v0.5.0 grill-me locks it. -->
-# v0.5.0 preliminary plan — repeatable Tier 0 upgrade path (ships before xr0 ingestion)
+<!-- Requested by Andrew 2026-12-05 as a v0.5.0 task that comes before Zeus ingestion. Drafted by a DeepSeek subagent, citations spot-checked; preliminary until a v0.5.0 grill-me locks it. -->
+# v0.5.0 preliminary plan — repeatable Tier 0 upgrade path (ships before Zeus ingestion)
 
 Status: preliminary, pre-grill-me. No checkpoints, no code. Grounded in `docs/roadmap.md`,
 `docs/v0.4.0/checkpoints/M3.md` (CP 3.12), `internal/contract/{lock,manifest,ratchet}.go`,

@@ -56,6 +56,9 @@ func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
 	for _, t := range m.Tests {
 		locked[filepath.Clean(t)] = "test"
 	}
+	for _, b := range m.Benches {
+		locked[filepath.Clean(b)] = "bench"
+	}
 	if m.LegacyOracle != nil {
 		for _, o := range m.LegacyOracle.Sources {
 			locked[filepath.Clean(o)] = "legacy oracle source"
@@ -107,7 +110,7 @@ func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
 			return nil, err
 		}
 		switch kind {
-		case "header", "test", "legacy oracle source":
+		case "header", "test", "bench", "legacy oracle source":
 			if !StampOnlyChange(cur, c.New, stampVer, nm.EffectiveCompliance(), nm.ComplianceReason) {
 				return nil, fmt.Errorf("locked %s %s would change beyond the exact v2 stamp on line 1, refusing (nothing written)", kind, p)
 			}
@@ -182,23 +185,15 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 }
 
 // StampOnlyChange reports whether next is cur with exactly one change: its
-// line 1 schema=1 stamp replaced by the v2 stamp for the same env and mem,
-// the given version and the manifest's compliance. Every other byte,
+// line 1 stamp migrated to v2 or updated to the specified version. Every other byte,
 // including line endings, must be equal.
 func StampOnlyChange(cur, next []byte, version, compliance, reason string) bool {
 	c1, rest, ok := bytes.Cut(cur, []byte("\n"))
 	if !ok {
 		return false
 	}
-	env, mem, isV1 := StampV1Fields(string(c1))
-	if !isV1 {
-		return false
-	}
-	want := StampLineV2(version, env, mem, compliance, reason)
-	if bytes.HasSuffix(c1, []byte("\r")) {
-		want += "\r"
-	}
-	return bytes.Equal(next, append([]byte(want+"\n"), rest...))
+	want, ok := UpgradeStampLine(string(c1), version, compliance, reason)
+	return ok && bytes.Equal(next, append([]byte(want+"\n"), rest...))
 }
 
 func mechanicalManifestChange(cur, next []byte) error {

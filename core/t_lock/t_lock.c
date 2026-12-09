@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_lock.h"
 
 typedef struct lock_json_view_s {
@@ -22,7 +22,7 @@ static t_i32 lock_hex_nibble(t_u8 c)
     } else {
         res = (t_i32)(-1);
     }
-    T_ASSERT((res >= (t_i32)(-1)) && (res <= (t_i32)15));
+    t_assert((res >= (t_i32)(-1)) && (res <= (t_i32)15));
     return res;
 }
 
@@ -38,7 +38,7 @@ t_bool t_lock_is_hex64(const char *s, t_u32 len)
             return T_FALSE;
         }
     }
-    T_ASSERT(i == (t_u32)T_LOCK_HEX_LEN);
+    t_assert(i == (t_u32)T_LOCK_HEX_LEN);
     return T_TRUE;
 }
 
@@ -58,7 +58,7 @@ static t_bool lock_decode_hex64(const char *s,
         t_u32 byte_v = ((t_u32)hi << (t_u32)4U) | (t_u32)lo;
         out[i] = (t_u8)byte_v;
     }
-    T_ASSERT(i == (t_u32)T_SHA256_DIGEST_SIZE);
+    t_assert(i == (t_u32)T_SHA256_DIGEST_SIZE);
     return T_TRUE;
 }
 
@@ -79,7 +79,7 @@ t_bool t_lock_digest_equal(const char *a,
     if (lock_decode_hex64(b, b_len, bb) == T_FALSE) {
         return T_FALSE;
     }
-    T_ASSERT((a_len == (t_u32)T_LOCK_HEX_LEN) && (b_len == (t_u32)T_LOCK_HEX_LEN));
+    t_assert((a_len == (t_u32)T_LOCK_HEX_LEN) && (b_len == (t_u32)T_LOCK_HEX_LEN));
     return t_sha256_equal(ba, bb);
 }
 
@@ -120,7 +120,7 @@ t_i32 t_lock_hash_begin(t_lock_hasher_t *h,
         return (t_i32)T_LOCK_ERR_ARG;
     }
     h->active = T_TRUE;
-    T_ASSERT(h->active == T_TRUE);
+    t_assert(h->active == T_TRUE);
     return (t_i32)T_LOCK_OK;
 }
 
@@ -145,7 +145,7 @@ static t_i32 lock_entry_prefix(t_u32 kind, const char **out_pfx, t_u32 *out_len)
     } else {
         return (t_i32)T_LOCK_ERR_ARG;
     }
-    T_ASSERT(*out_len > (t_u32)0U);
+    t_assert(*out_len > (t_u32)0U);
     return (t_i32)T_LOCK_OK;
 }
 
@@ -168,7 +168,7 @@ t_i32 t_lock_hash_add_entry(t_lock_hasher_t *h,
     if ((kind != (t_u32)T_LOCK_ENTRY_ORACLE_DIFF) && (key == NULL)) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
-    T_ASSERT(pfx_len > (t_u32)0U);
+    t_assert(pfx_len > (t_u32)0U);
     if (lock_feed_cstr(&h->sha, pfx, pfx_len) != (t_i32)T_LOCK_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
@@ -200,7 +200,7 @@ t_i32 t_lock_hash_final(t_lock_hasher_t *h, char out_hex[T_SHA256_HEX_SIZE])
     if (t_sha256_to_hex(digest, out_hex, T_SHA256_HEX_SIZE, NULL) != T_SHA256_OK) {
         return (t_i32)T_LOCK_ERR_ARG;
     }
-    T_ASSERT(out_hex[T_LOCK_HEX_LEN] == '\0');
+    t_assert(out_hex[T_LOCK_HEX_LEN] == '\0');
     return (t_i32)T_LOCK_OK;
 }
 
@@ -219,7 +219,7 @@ static t_bool lock_tok_cstr_eq(const t_u8 *buf,
     diff = tok->end - tok->start;
     tlen = (t_u32)diff;
     base = (t_u32)tok->start;
-    T_ASSERT(tok->end >= tok->start);
+    t_assert(tok->end >= tok->start);
     while (lit[i] != '\0') {
         if ((i >= tlen) || (buf[base + i] != (t_u8)lit[i])) {
             return T_FALSE;
@@ -267,7 +267,7 @@ static t_i32 lock_find_obj_val(const lock_json_view_t *jv,
             }
         }
     }
-    T_ASSERT(i == jv->count);
+    t_assert(i == jv->count);
     return (t_i32)(-1);
 }
 
@@ -284,7 +284,7 @@ static t_i32 lock_cmp_toks(const t_u8 *buf,
     t_u32 bb = (t_u32)b->start;
     t_u32 i;
 
-    T_ASSERT((da >= (t_i32)0) && (db >= (t_i32)0));
+    t_assert((da >= (t_i32)0) && (db >= (t_i32)0));
     for (i = (t_u32)0U; i < min_len; ++i) {
         t_u8 ca = buf[ba + i];
         t_u8 cb = buf[bb + i];
@@ -323,7 +323,7 @@ static void lock_sort_key_indices(const lock_json_view_t *jv,
         }
         keys[j] = cur;
     }
-    T_ASSERT(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
+    t_assert(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
 }
 
 static t_i32 lock_collect_map_keys(const lock_json_view_t *jv,
@@ -350,7 +350,7 @@ static t_i32 lock_collect_map_keys(const lock_json_view_t *jv,
         }
     }
     *out_count = count;
-    T_ASSERT(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
+    t_assert(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
     return (t_i32)T_LOCK_OK;
 }
 
@@ -372,7 +372,7 @@ static t_i32 lock_feed_sorted_map(t_lock_hasher_t *h,
     if (rc != (t_i32)T_LOCK_OK) {
         return rc;
     }
-    T_ASSERT(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
+    t_assert(count <= (t_u32)T_LOCK_MAX_MAP_ENTRIES);
     lock_sort_key_indices(jv, key_idx, count);
     for (i = (t_u32)0U; i < count; ++i) {
         const char *kp = NULL;
@@ -406,7 +406,7 @@ static t_i32 lock_feed_opt_map(t_lock_hasher_t *h,
         *out_count = (t_u32)0U;
         return (t_i32)T_LOCK_OK;
     }
-    T_ASSERT(idx > (t_i32)0);
+    t_assert(idx > (t_i32)0);
     return lock_feed_sorted_map(h, jv, kind, (t_u32)idx, out_count);
 }
 
@@ -425,7 +425,7 @@ static t_i32 lock_feed_oracle_diffs(t_lock_hasher_t *h,
     if (jv->toks[(t_u32)arr_idx].type != T_JSON_ARRAY) {
         return (t_i32)T_LOCK_ERR_SCHEMA;
     }
-    T_ASSERT(arr_idx > (t_i32)0);
+    t_assert(arr_idx > (t_i32)0);
     for (i = (t_u32)arr_idx + (t_u32)1U; i < jv->count; ++i) {
         if (jv->toks[i].parent == arr_idx) {
             const char *vp = NULL;
@@ -456,7 +456,7 @@ static t_i32 lock_read_req_str(const lock_json_view_t *jv,
     if ((idx < (t_i32)0) || (jv->toks[(t_u32)idx].type != T_JSON_STRING)) {
         return (t_i32)T_LOCK_ERR_SCHEMA;
     }
-    T_ASSERT(idx > (t_i32)0);
+    t_assert(idx > (t_i32)0);
     return lock_tok_span(&jv->toks[(t_u32)idx], jv->buf, out_ptr, out_len);
 }
 
@@ -474,7 +474,7 @@ static t_i32 lock_validate_root(const lock_json_view_t *jv)
         (lock_tok_cstr_eq(jv->buf, &jv->toks[(t_u32)sv_idx], "1") == T_FALSE)) {
         return (t_i32)T_LOCK_ERR_SCHEMA;
     }
-    T_ASSERT(sv_idx > (t_i32)0);
+    t_assert(sv_idx > (t_i32)0);
     if ((lock_read_req_str(jv, "slice", &sp, &sl) != (t_i32)T_LOCK_OK) ||
         (sl == (t_u32)0U)) {
         return (t_i32)T_LOCK_ERR_SCHEMA;
@@ -504,7 +504,7 @@ static t_i32 lock_feed_all_sections(t_lock_hasher_t *h,
                                     t_lock_report_t *rep)
 {
     t_i32 rc = lock_feed_sorted_map(h, jv, (t_u32)T_LOCK_ENTRY_TEST, tests_idx, &rep->test_count);
-    T_ASSERT(tests_idx > (t_u32)0U);
+    t_assert(tests_idx > (t_u32)0U);
     if ((rc == (t_i32)T_LOCK_OK) && (rep->test_count == (t_u32)0U)) {
         rc = (t_i32)T_LOCK_ERR_SCHEMA;
     }
@@ -538,12 +538,13 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
     t_json_parser_t parser;
     t_u32 parsed = (t_u32)0U;
     lock_json_view_t jv;
-    const char *m_ptr = NULL;
-    const char *h_ptr = NULL;
-    const char *d_ptr = NULL;
-    t_u32 m_len = (t_u32)0U;
-    t_u32 h_len = (t_u32)0U;
-    t_u32 d_len = (t_u32)0U;
+    enum { M_HASH, H_HASH, LOCK_DIGEST, HASH_FIELDS };
+    static const char * const fields[HASH_FIELDS] = {
+        "manifest_hash", "header_hash", "lock_digest"
+    };
+    const char *digest_fields[HASH_FIELDS] = {NULL, NULL, NULL};
+    t_u32 digest_lengths[HASH_FIELDS] = {0U, 0U, 0U};
+    t_u32 i;
     t_i32 tests_idx;
     t_lock_hasher_t hasher;
     t_i32 rc;
@@ -561,23 +562,17 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
     jv.buf = json_buf;
     jv.toks = tok_buf;
     jv.count = parsed;
-    T_ASSERT(jv.count <= tok_cap);
+    t_assert(jv.count <= tok_cap);
 
     rc = lock_validate_root(&jv);
-    if (rc == (t_i32)T_LOCK_OK) {
-        rc = lock_read_req_str(&jv, "manifest_hash", &m_ptr, &m_len);
-    }
-    if (rc == (t_i32)T_LOCK_OK) {
-        rc = lock_read_req_str(&jv, "header_hash", &h_ptr, &h_len);
-    }
-    if (rc == (t_i32)T_LOCK_OK) {
-        rc = lock_read_req_str(&jv, "lock_digest", &d_ptr, &d_len);
+    for (i = 0U; (i < (t_u32)HASH_FIELDS) && (rc == (t_i32)T_LOCK_OK); ++i) {
+        rc = lock_read_req_str(&jv, fields[i], &digest_fields[i], &digest_lengths[i]);
     }
     if (rc != (t_i32)T_LOCK_OK) {
         out_report->status = rc;
         return rc;
     }
-    if (t_lock_is_hex64(d_ptr, d_len) == T_FALSE) {
+    if (t_lock_is_hex64(digest_fields[LOCK_DIGEST], digest_lengths[LOCK_DIGEST]) == T_FALSE) {
         out_report->status = (t_i32)T_LOCK_ERR_HEX;
         return out_report->status;
     }
@@ -588,7 +583,8 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
         return out_report->status;
     }
 
-    rc = t_lock_hash_begin(&hasher, m_ptr, m_len, h_ptr, h_len);
+    rc = t_lock_hash_begin(&hasher, digest_fields[M_HASH], digest_lengths[M_HASH],
+                           digest_fields[H_HASH], digest_lengths[H_HASH]);
     if (rc == (t_i32)T_LOCK_OK) {
         rc = lock_feed_all_sections(&hasher, &jv, (t_u32)tests_idx, out_report);
     }
@@ -597,7 +593,7 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
         return rc;
     }
     if (t_lock_digest_equal(out_report->computed_digest, (t_u32)T_LOCK_HEX_LEN,
-                            d_ptr, d_len) == T_FALSE) {
+                            digest_fields[LOCK_DIGEST], digest_lengths[LOCK_DIGEST]) == T_FALSE) {
         out_report->status = (t_i32)T_LOCK_ERR_DIGEST;
         return out_report->status;
     }

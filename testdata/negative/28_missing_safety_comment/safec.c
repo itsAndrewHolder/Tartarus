@@ -4,6 +4,6 @@
 t_u8 safec_first_byte(const void *ptr)
 {
     const t_u8 *bytes = (const t_u8 *)ptr;
-    T_ASSERT(ptr != NULL);
+    t_assert(ptr != NULL);
     return bytes[0];
 }

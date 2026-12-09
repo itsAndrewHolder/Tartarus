@@ -1,12 +1,56 @@
 #include "checks_pp.h"
+// Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
+// the C core its C linkage at the include site.
+extern "C" {
 #include "t_pcheck.h"
+}
 
 #include "clang/Lex/MacroInfo.h"
+#include "clang/Lex/Lexer.h"
 
 #include <fstream>
 #include <sstream>
 
 namespace tartarus {
+
+std::map<unsigned, unsigned> findHotMarkers(const clang::SourceManager &SM,
+                                           const clang::LangOptions &Lang) {
+    const auto File = SM.getMainFileID();
+    const auto Buffer = SM.getBufferOrFake(File);
+    const llvm::StringRef Text = Buffer.getBuffer();
+    clang::Lexer Lex(File, Buffer, SM, Lang);
+    Lex.SetCommentRetentionState(true);
+    std::map<unsigned, unsigned> Markers;
+    unsigned MarkerLine = 0;
+    clang::Token Tok;
+    do {
+        Lex.LexFromRawLexer(Tok);
+        const unsigned Offset = SM.getFileOffset(Tok.getLocation());
+        if (MarkerLine != 0) {
+            Markers.emplace(Offset, MarkerLine);
+            MarkerLine = 0;
+        }
+        if (Tok.isNot(clang::tok::comment)) {
+            continue;
+        }
+        auto Comment = Text.substr(Offset, Tok.getLength());
+        if (Comment.consume_front("/*")) {
+            if (!Comment.consume_back("*/")) {
+                continue;
+            }
+        } else if (!Comment.consume_front("//")) {
+            continue;
+        }
+        if (Comment.trim() != "@tartarus-hot") {
+            continue;
+        }
+        const size_t Newline = Text.take_front(Offset).rfind('\n');
+        if (Text.slice(Newline == llvm::StringRef::npos ? 0 : Newline + 1, Offset).trim().empty()) {
+            MarkerLine = SM.getSpellingLineNumber(Tok.getLocation());
+        }
+    } while (Tok.isNot(clang::tok::eof));
+    return Markers;
+}
 
 TartarusPPCallbacks::TartarusPPCallbacks(clang::Preprocessor &PP,
                                          const LintConfig &Cfg,
@@ -18,12 +62,14 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
                                   const std::string &Msg,
                                   const std::string &Hint) {
     clang::SourceManager &SM = PP_.getSourceManager();
-    clang::PresumedLoc PL = SM.getPresumedLoc(SM.getSpellingLoc(Loc));
+    const auto SpellLoc = SM.getSpellingLoc(Loc);
+    const bool OwnedMacro = RuleID == "T-L1-NO-FN-MACRO" || RuleID == "T-L1-PP-ALLOWLIST";
+    const auto PL = SM.getPresumedLoc(SpellLoc, !OwnedMacro);
     if (PL.isInvalid()) {
         return;
     }
-    std::string file = PL.getFilename();
-    if (!isPathInSlice(file, Cfg_)) {
+    const std::string file = PL.getFilename();
+    if (OwnedMacro ? !isTartarusOwnedPath(file, Cfg_) : !isPathInSlice(file, Cfg_)) {
         return;
     }
     LintDiagnostic d;
@@ -37,9 +83,17 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
     Diags_.push_back(d);
 }
 
+// isKeptObjectMacro (CP 5.12a) is the whole allow-list of T-L1-OBJ-MACRO-ENUM:
+// the feature-test macro the lane adapter owns and the four LEON3 MMIO macros
+// (an MMIO lvalue can never be an enum), which retire at CP 12.15.
+static bool isKeptObjectMacro(const std::string &name) {
+    return name == "_POSIX_C_SOURCE" || name == "APBUART0_BASE" || name == "APBUART_DATA" ||
+           name == "APBUART_STATUS" || name == "APBUART_CTRL";
+}
+
 void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
                                        const clang::MacroDirective *MD) {
-    if (Cfg_.quarantine || !MD) {
+    if (!MD) {
         return;
     }
     const clang::MacroInfo *MI = MD->getMacroInfo();
@@ -49,7 +103,7 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
     clang::SourceManager &SM = PP_.getSourceManager();
     clang::SourceLocation Loc = MD->getLocation();
     std::string file = SM.getFilename(SM.getSpellingLoc(Loc)).str();
-    if (!isPathInSlice(file, Cfg_)) {
+    if (SM.isInSystemHeader(Loc) || !isTartarusOwnedPath(file, Cfg_)) {
         return;
     }
 
@@ -59,7 +113,7 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
     if (MI->isFunctionLike()) {
         addDiag("T-L1-NO-FN-MACRO", Loc,
                 "Function-like macro '" + name + "' is forbidden in Tartarus C89 slices.",
-                "Replace with a typed static/public C89 function or use T_ASSERT / T_STATIC_ASSERT.");
+                "Use a C89 function (asserts: t_assert).");
         return;
     }
     for (const clang::Token &Tok : MI->tokens()) {
@@ -70,13 +124,246 @@ void TartarusPPCallbacks::MacroDefined(const clang::Token &MacroNameTok,
             return;
         }
     }
+    // CP 5.12a (GM obj-constants Q6): Tier 0 keeps no object-like constant.
+    // A valued macro on a Tartarus-owned root or in a tartarus_core slice is
+    // an error unless it is one of the five kept names; the include guard is
+    // valueless and never reaches here with a body.
+    if (!MI->tokens().empty() && objMacroRuleApplies(file) && !isKeptObjectMacro(name)) {
+        addDiag("T-L1-OBJ-MACRO-ENUM", Loc,
+                "Object-like macro constant '" + name +
+                    "' is forbidden in Tier 0 C; make it an anonymous enum (fits the lane's int) "
+                    "or a typed const object (wider or unsigned values).",
+                "Counts, sizes, discriminants and values in [-32768, 32767]: enum { " + name +
+                    " = <literal> }; (no cast in the initializer; cast to t_u32 at an unsigned use "
+                    "site). Wider/unsigned: header 'extern const t_u32 " + name +
+                    ";' plus a .c definition, or block/file 'static const t_u32'. Floats and 64-bit "
+                    "values: t_const; X-macro tables: tartarus gen table. See 'tartarus explain "
+                    "T-L1-OBJ-MACRO-ENUM'.");
+    }
+    if (!ppAllowlistApplies(file)) {
+        return;
+    }
+    // CP 5.12 (Q44): an object-like constant's body holds only literals, other
+    // constants (macros or UPPER_CASE enumerators), casts to Tartarus
+    // typedefs, parentheses and operators. It never names an object or a
+    // function, and never uses `defined`. Valueless defines are checked by
+    // the whole-file guard matcher, which knows the guard name.
+    const auto Toks = MI->tokens();
+    bool SawParen = false;
+    for (size_t i = 0; i < Toks.size(); ++i) {
+        const clang::Token &Tok = Toks[i];
+        if (Tok.is(clang::tok::l_paren)) {
+            SawParen = true;
+            continue;
+        }
+        const clang::IdentifierInfo *II = Tok.getIdentifierInfo();
+        if (II == nullptr || Tok.isLiteral()) {
+            continue;
+        }
+        const llvm::StringRef Id = II->getName();
+        std::string Why;
+        if (Id == "defined") {
+            Why = "uses 'defined'";
+        } else if (Tok.is(clang::tok::kw_unsigned) || Tok.is(clang::tok::kw_signed) ||
+                   Tok.is(clang::tok::kw_int) || Tok.is(clang::tok::kw_long) ||
+                   Tok.is(clang::tok::kw_short) || Tok.is(clang::tok::kw_char) ||
+                   Tok.is(clang::tok::kw_const) || Tok.is(clang::tok::kw_volatile) ||
+                   Tok.is(clang::tok::kw_void) || Tok.is(clang::tok::kw_float) ||
+                   Tok.is(clang::tok::kw_double)) {
+            continue;
+        } else if (Tok.isNot(clang::tok::identifier)) {
+            Why = "uses the keyword '" + Id.str() + "'";
+        } else if (II->hasMacroDefinition() ||
+                   Id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == llvm::StringRef::npos) {
+            continue;
+        } else {
+            // A cast is "( [qualifiers] t_name [*|qualifiers]... )" followed by
+            // its operand; "(t_count)" at the end of the body or before
+            // another ")" is a parenthesised object, not a cast.
+            size_t Close = i + 1;
+            while (Close < Toks.size() &&
+                   (Toks[Close].is(clang::tok::star) || Toks[Close].is(clang::tok::kw_const) ||
+                    Toks[Close].is(clang::tok::kw_volatile))) {
+                ++Close;
+            }
+            size_t Open = i;
+            while (Open > 0 && (Toks[Open - 1].is(clang::tok::kw_const) ||
+                                Toks[Open - 1].is(clang::tok::kw_volatile))) {
+                --Open;
+            }
+            const bool IsCast = SawParen && Id.starts_with("t_") && Open > 0 &&
+                Toks[Open - 1].is(clang::tok::l_paren) && Close < Toks.size() &&
+                Toks[Close].is(clang::tok::r_paren) && Close + 1 < Toks.size() &&
+                Toks[Close + 1].isNot(clang::tok::r_paren);
+            if (IsCast) {
+                continue;
+            }
+            Why = "names the object or function '" + Id.str() + "'";
+        }
+        addDiag("T-L1-PP-ALLOWLIST", Loc,
+                "Object-like macro '" + name + "' " + Why +
+                    "; a Tier 0 constant body holds only literals, constants, casts and parentheses.",
+                "Call the function or use the object directly, or make the value an enum or "
+                "const object (CP 5.12a).");
+        return;
+    }
+}
+
+// objMacroRuleApplies (CP 5.12a) scopes T-L1-OBJ-MACRO-ENUM: every file under a
+// Tartarus-owned root (include/, core/, arch/, examples/, tools/, the export
+// templates) and, inside the slice, only a tartarus_core slice. Exemption is
+// by triage class (extract_core, foreign_quarantine, adopted), never by path.
+bool TartarusPPCallbacks::objMacroRuleApplies(const std::string &file) const {
+    const bool CoreTriage = Cfg_.triage.empty() || Cfg_.triage == "tartarus_core";
+    if (isPathInSlice(file, Cfg_)) {
+        return !Cfg_.quarantine && CoreTriage;
+    }
+    // Shared roots an exempt slice includes stay Tartarus-owned and checked.
+    return isTartarusOwnedPath(file, Cfg_);
+}
+
+// ppAllowlistApplies (CP 5.12) scopes T-L1-PP-ALLOWLIST: a Tier 0 slice's own
+// files (greenfield, portable or schema 1, not quarantined) and every
+// Tartarus-owned file outside the slice (include/, arch/, core/, examples/,
+// the export templates). Brownfield, quarantine and higher-tier slices keep
+// their own headers; system headers are never checked.
+bool TartarusPPCallbacks::ppAllowlistApplies(const std::string &file) const {
+    if (isPathInSlice(file, Cfg_)) {
+        return !Cfg_.quarantine && Cfg_.slice_mode == "greenfield" &&
+               (Cfg_.compliance.empty() || Cfg_.compliance == "portable");
+    }
+    return isTartarusOwnedPath(file, Cfg_);
+}
+
+void TartarusPPCallbacks::addPPDiag(const std::string &file, unsigned line, const std::string &Msg) {
+    LintDiagnostic d;
+    d.rule_id = "T-L1-PP-ALLOWLIST";
+    d.severity = "error";
+    d.file = makeRelativeFile(file, Cfg_);
+    d.line = line;
+    d.column = 1;
+    d.message = Msg;
+    d.hint = "Tier 0 keeps only #include, one whole-file include guard per header and object-like "
+             "constants; see 'tartarus guide' (Why Tier 0 has no preprocessor variants) for the "
+             "mechanism that replaces each variant.";
+    Diags_.push_back(d);
+}
+
+// checkDirectiveAllowlist (CP 5.12) is the default-deny directive dispatcher
+// and the whole-file include-guard matcher. Every directive is rejected unless
+// it is #include, an object-like #define, or -- in a header -- the guard:
+// #ifndef G as the first non-comment line, #define G with an empty body right
+// after it, and the matching #endif as the last non-comment line, with no
+// other conditional in the file. _Pragma is rejected wherever it appears.
+void TartarusPPCallbacks::checkDirectiveAllowlist(const std::string &AbsPath) {
+    clang::SourceManager &SM = PP_.getSourceManager();
+    auto FE = SM.getFileManager().getOptionalFileRef(AbsPath);
+    if (!FE) {
+        return;
+    }
+    const clang::FileID FID = SM.getOrCreateFileID(*FE, clang::SrcMgr::C_User);
+    const auto Buffer = SM.getBufferOrFake(FID);
+    clang::Lexer Lex(FID, Buffer, SM, PP_.getLangOpts());
+    Lex.SetCommentRetentionState(false);
+
+    struct Directive {
+        std::string name;  // "" for a null directive
+        std::string arg;   // first identifier after the name
+        bool argEndsLine;  // nothing follows arg on the line
+        unsigned line;
+    };
+    std::vector<Directive> Dirs;
+    unsigned FirstTokLine = 0;
+    unsigned LastDirIndexAtEnd = 0;
+    bool LastTokIsDirective = false;
+    clang::Token Tok;
+    Lex.LexFromRawLexer(Tok);
+    while (Tok.isNot(clang::tok::eof)) {
+        const unsigned Line = SM.getSpellingLineNumber(Tok.getLocation());
+        if (FirstTokLine == 0) {
+            FirstTokLine = Line;
+        }
+        if (Tok.is(clang::tok::hash) && Tok.isAtStartOfLine()) {
+            Directive D{"", "", true, Line};
+            Lex.LexFromRawLexer(Tok);
+            if (Tok.isNot(clang::tok::eof) && !Tok.isAtStartOfLine()) {
+                if (Tok.is(clang::tok::raw_identifier)) {
+                    D.name = Tok.getRawIdentifier().str();
+                } else {
+                    D.name = "?";
+                }
+                Lex.LexFromRawLexer(Tok);
+                if (Tok.isNot(clang::tok::eof) && !Tok.isAtStartOfLine()) {
+                    if (Tok.is(clang::tok::raw_identifier)) {
+                        D.arg = Tok.getRawIdentifier().str();
+                    }
+                    Lex.LexFromRawLexer(Tok);
+                    D.argEndsLine = Tok.is(clang::tok::eof) || Tok.isAtStartOfLine();
+                }
+                while (Tok.isNot(clang::tok::eof) && !Tok.isAtStartOfLine()) {
+                    if (Tok.is(clang::tok::raw_identifier) && Tok.getRawIdentifier() == "_Pragma") {
+                        addPPDiag(AbsPath, SM.getSpellingLineNumber(Tok.getLocation()),
+                                  "_Pragma is outside the Tier 0 preprocessor allow-list.");
+                    }
+                    Lex.LexFromRawLexer(Tok);
+                }
+            }
+            Dirs.push_back(D);
+            LastTokIsDirective = true;
+            LastDirIndexAtEnd = static_cast<unsigned>(Dirs.size());
+            continue;
+        }
+        if (Tok.is(clang::tok::raw_identifier) && Tok.getRawIdentifier() == "_Pragma") {
+            addPPDiag(AbsPath, Line, "_Pragma is outside the Tier 0 preprocessor allow-list.");
+        }
+        LastTokIsDirective = false;
+        Lex.LexFromRawLexer(Tok);
+    }
+
+    // The whole-file guard: first token is #ifndef G, then #define G with an
+    // empty body, and the last token of the file closes it with #endif.
+    const bool IsHeader = llvm::StringRef(AbsPath).ends_with(".h");
+    size_t GuardOpen = Dirs.size(), GuardDefine = Dirs.size(), GuardClose = Dirs.size();
+    if (IsHeader && Dirs.size() >= 3 && Dirs[0].name == "ifndef" && Dirs[0].line == FirstTokLine &&
+        !Dirs[0].arg.empty() && Dirs[0].argEndsLine && Dirs[1].name == "define" &&
+        Dirs[1].arg == Dirs[0].arg && Dirs[1].argEndsLine && LastTokIsDirective &&
+        LastDirIndexAtEnd == Dirs.size() && Dirs.back().name == "endif") {
+        GuardOpen = 0;
+        GuardDefine = 1;
+        GuardClose = Dirs.size() - 1;
+    }
+    for (size_t i = 0; i < Dirs.size(); ++i) {
+        const Directive &D = Dirs[i];
+        if (i == GuardOpen || i == GuardDefine || i == GuardClose || D.name == "include") {
+            continue;
+        }
+        if (D.name == "define") {
+            if (D.arg.empty() || !D.argEndsLine) {
+                continue; // a valued macro: MacroDefined checks its body
+            }
+            addPPDiag(AbsPath, D.line,
+                      "Valueless #define " + D.arg +
+                          " is not the file's include guard; Tier 0 has no flag macros.");
+            continue;
+        }
+        std::string Msg;
+        if (D.name.empty()) {
+            Msg = "Null directive '#' is outside the Tier 0 preprocessor allow-list.";
+        } else if (IsHeader && (D.name == "ifndef" || D.name == "endif") && GuardOpen == Dirs.size()) {
+            Msg = "#" + D.name + " does not form the whole-file include guard (#ifndef G first, "
+                  "#define G next, #endif last, no other conditional).";
+        } else {
+            Msg = "#" + D.name + " is outside the Tier 0 preprocessor allow-list (only #include, "
+                  "one whole-file include guard and object-like constants).";
+        }
+        addPPDiag(AbsPath, D.line, Msg);
+    }
 }
 
 void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
                                       FileChangeReason Reason,
                                       clang::SrcMgr::CharacteristicKind FileType,
                                       clang::FileID PrevFID) {
-    (void)FileType;
     (void)PrevFID;
     if (Reason != EnterFile) {
         return;
@@ -86,6 +373,9 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
     std::string file = SM.getFilename(SpellLoc).str();
     if (file.empty()) {
         return;
+    }
+    if (FileType == clang::SrcMgr::C_User && ppAllowlistApplies(file)) {
+        PPAllowFiles_.insert(file);
     }
 
     // Detect #include <signal.h> initiated from inside --slice-dir.
@@ -100,6 +390,13 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
                         "Use explicit error returns and deterministic control flow instead of signals.");
             }
         }
+    }
+
+    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+        llvm::StringRef(file).ends_with("/assert.h")) {
+        addDiag("T-L1-ASSERT-FORM", SM.getIncludeLoc(SM.getFileID(SpellLoc)),
+                "Tier 0 source includes <assert.h>.",
+                "Include tartarus.h and use t_assert(condition).");
     }
 
     if (isPathInSlice(file, Cfg_)) {
@@ -231,7 +528,6 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
         }
         if (Cfg_.quarantine) {
             if (f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_GUARD) &&
-                f.kind != static_cast<t_u32>(T_PCHECK_KIND_HEADER_EXTERN_C) &&
                 f.kind != static_cast<t_u32>(T_PCHECK_KIND_PRAGMA_ONCE)) {
                 continue;
             }
@@ -276,9 +572,16 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
             d.hint = "Wrap header contents in #ifndef HEADER_H / #define HEADER_H ... #endif.";
             break;
         case T_PCHECK_KIND_HEADER_EXTERN_C:
+            // CP 5.11 (Q44): only a Tier 0 header must be free of extern "C";
+            // brownfield legacy headers and higher tiers keep their guards.
+            if (Cfg_.quarantine || Cfg_.slice_mode == "brownfield" ||
+                !(Cfg_.compliance.empty() || Cfg_.compliance == "portable")) {
+                continue;
+            }
             d.rule_id = "T-L1-HEADER-POLYGLOT";
-            d.message = "Header is missing #ifdef __cplusplus extern \"C\" polyglot guards.";
-            d.hint = "Add #ifdef __cplusplus extern \"C\" { #endif around C declarations.";
+            d.message = "Tier 0 headers carry no extern \"C\"; use the generated .hpp";
+            d.hint = "Delete the #ifdef __cplusplus extern \"C\" block; C++ consumers include the "
+                     "<slice>.hpp that tartarus export generates.";
             break;
         default:
             continue;
@@ -288,6 +591,9 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
 }
 
 void TartarusPPCallbacks::EndOfMainFile() {
+    for (const std::string &f : PPAllowFiles_) {
+        checkDirectiveAllowlist(f);
+    }
     if (Cfg_.quarantine) {
         for (const std::string &hdr : SeenHeaders_) {
             checkFileWithPcheck(hdr, makeRelativeFile(hdr, Cfg_), true);

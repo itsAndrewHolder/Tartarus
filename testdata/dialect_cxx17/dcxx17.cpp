@@ -5,13 +5,13 @@ namespace dcxx17 {
 
 Accumulator::Accumulator(t_u32 limit) noexcept
     : limit_(limit), total_(0U) {
-    T_ASSERT(limit_ > 0U);
-    T_ASSERT(total_ == 0U);
+    t_assert(limit_ > 0U);
+    t_assert(total_ == 0U);
 }
 
 t_u32 Accumulator::add(t_u32 delta) noexcept {
-    T_ASSERT(limit_ > 0U);
-    T_ASSERT(total_ <= limit_);
+    t_assert(limit_ > 0U);
+    t_assert(total_ <= limit_);
     const t_u32 room = limit_ - total_;
     const t_u32 step = clamp_val<t_u32>(delta, 0U, room);
     total_ += step;
@@ -19,8 +19,8 @@ t_u32 Accumulator::add(t_u32 delta) noexcept {
 }
 
 t_u32 Accumulator::value() const noexcept {
-    T_ASSERT(limit_ > 0U);
-    T_ASSERT(total_ <= limit_);
+    t_assert(limit_ > 0U);
+    t_assert(total_ <= limit_);
     return total_;
 }
 

@@ -81,6 +81,7 @@ WORKDIR /src
 COPY go.mod ./
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
+COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
 COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \
@@ -165,6 +166,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-sparc64-linux-gnu \
     gnupg \
     libc6-dev \
+    libc6-dev-i386 \
     libc6-dev-sparc-sparc64-cross \
     libc6-sparc-sparc64-cross \
     mtools \
@@ -230,5 +232,7 @@ RUN ldconfig \
     && mkdir -p /workspace/src /deps \
     && chown -R tartarus:tartarus /workspace /deps
 
+# The host can select the cache transport before starting the runner.
+LABEL org.tartarus.verify-cache-protocol="1"
 USER tartarus
 WORKDIR /workspace/src

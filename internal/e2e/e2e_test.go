@@ -19,6 +19,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
 
@@ -177,10 +178,10 @@ func TestPositiveExamplesE2E(t *testing.T) {
 			// Lock contract using a stub or directly lock when positive tests fail on stub
 			stub := "#include \"" + m.Header + "\"\n"
 			if name == "ringbuf" {
-				stub += `int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RB_ERR_ARG; }
-int ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RB_ERR_ARG; }
-int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
-int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RB_ERR_ARG; }
+				stub += `int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RINGBUF_ERR_ARG; }
+int ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RINGBUF_ERR_ARG; }
+int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
+int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
 t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
@@ -236,6 +237,19 @@ void counter_destroy(void) {}
 	}
 }
 
+// stubConstDefs returns the external typed constant definitions of a real
+// source ("const t_u32 X = ...;" at column 0, CP 5.12a), which a red-phase
+// stub must keep: the header declares them extern and the tests use them.
+func stubConstDefs(src string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(src, "\n") {
+		if strings.HasPrefix(line, "const ") && strings.Contains(line, "=") {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
+}
+
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
@@ -258,6 +272,7 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
     return T_FALSE;
 }
 `
+		stub += stubConstDefs(string(realLex))
 		if err := os.WriteFile(lexPath, []byte(stub), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -300,6 +315,7 @@ t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u
 }
 t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; return 0U; }
 `
+		stub += stubConstDefs(string(realSrc))
 		if err := os.WriteFile(srcPath, []byte(stub), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +327,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -328,12 +344,17 @@ var negativeFixtures = []struct {
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
+	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
+	{"33_size_budget", "L4-size", "T-L4-SIZE-BUDGET"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
 	{"52_cxx_source_as_c_tier", "L0-manifest", "T-L0-MANIFEST"},
 	{"53_cbmc_cxx_assert_fail", "L5-cbmc", "T-L5-CBMC"},
 	{"64_version_skew", "L0-version", "T-L0-VERSION-SKEW"},
 	{"04_fn_macro", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+	{"95_pp_conditional_in_tier0", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
+	{"96_pp_fn_like_constant_body", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
+	{"97_obj_macro_int_constant", "L1-tartarus-lint", "T-L1-OBJ-MACRO-ENUM"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
 	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
 	{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
@@ -360,6 +381,7 @@ var negativeFixtures = []struct {
 	{"30_missing_provenance", "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP"},
 	{"65_diff_uninit_res", "L4-msan", "T-L4-MSAN"},
 	{"61_asan_located", "L4-asan-ubsan", "T-L4-ASAN-UBSAN"},
+	{"93_static_check_false", "L1-tartarus-lint", "T-L1-STATIC-CHECK"},
 	{"67_guest_assert_located", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
@@ -402,6 +424,69 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 
 func TestNegativeFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
+
+	t.Run("94_extern_c_in_tier0_header", func(t *testing.T) {
+		// CP 5.11: check an unlocked copy in the contract phase, whose
+		// L0-polyglot-header rejects extern "C" in a Tier 0 header.
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "94_extern_c_in_tier0_header"), workDir)
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected failure:\n%s", raw)
+		}
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate == "L0-polyglot-header" && d.RuleID == "T-L0-HEADER-POLYGLOT" &&
+				d.Message == `Tier 0 headers carry no extern "C"; use the generated .hpp` && d.File == "xc.h" && d.Line == 8 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("missing the Tier 0 extern \"C\" diagnostic: %+v", rep.Diagnostics)
+		}
+	})
+
+	t.Run("68_fn_macro_in_include", func(t *testing.T) {
+		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		report, err := docker.RunInSandbox(ctx, image, dir, "verify-fast",
+			"--slice-dir=/workspace/src/slice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-NO-FN-MACRO")
+		for _, d := range report.Diagnostics {
+			if d.RuleID == "T-L1-NO-FN-MACRO" && filepath.Base(d.File) == "owned_macro.h" &&
+				d.Line == 4 && strings.Contains(d.Message, "ADD_IT") {
+				return
+			}
+		}
+		t.Fatalf("missing diagnostic on the owned header outside the slice: %+v", report.Diagnostics)
+	})
+
+	t.Run("69_assert_form_hot_side_effect", func(t *testing.T) {
+		dir := lockFixture(t, root, "69_assert_form_hot_side_effect")
+		code, report, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("invalid hot assert passed:\n%s", raw)
+		}
+		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-ASSERT-FORM")
+	})
+
+	t.Run("70_assert_site_collision", func(t *testing.T) {
+		dir := lockFixture(t, root, "70_assert_site_collision")
+		out := filepath.Join(t.TempDir(), "build")
+		raw, err := exec.Command(bin, "build", dir, "--target", "native", "--out", out, "--image", image, "--json").CombinedOutput()
+		if err == nil {
+			t.Fatalf("colliding build passed:\n%s", raw)
+		}
+		for _, want := range []string{"assertcollision/check.c:6", "assertcollision/check.c:7", "site_salts", "assertcollision_check:2"} {
+			if !strings.Contains(string(raw), want) {
+				t.Fatalf("collision output lacks %q:\n%s", want, raw)
+			}
+		}
+	})
 
 	// 59_fix_never_touches_lock (CP 1.5, D14): the stamp is missing only in
 	// locked files, so fix --apply must refuse with T-FIX-LOCKED, change no
@@ -564,6 +649,48 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "34_asm_call_cliff" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.File == "t_hot.c" && d.Line == 5 &&
+						d.Fingerprint != "" && strings.Contains(d.Message, "t_hot_div calls __udivdi3 on lane i386-gcc") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "33_size_budget" {
+				var count int
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == "T-L4-SIZE-BUDGET" {
+						count++
+						if !strings.Contains(d.Message, ".text: actual ") ||
+							!strings.Contains(d.Message, "delta +1 bytes") || d.Fingerprint == "" {
+							t.Fatalf("expected fingerprinted one-byte text excess: %+v", d)
+						}
+					} else if d.Severity == "error" {
+						t.Fatalf("unexpected failure in the size fixture: %+v", d)
+					}
+				}
+				if count != 1 {
+					t.Fatalf("expected one lane to exceed its text budget, got %d", count)
+				}
+				var ram uint64
+				for _, g := range rep.Gates {
+					if g.Name == tc.gate {
+						for _, size := range g.Sizes {
+							if size.Lane == "leon3-bare" {
+								ram = size.Regions["RAM"]
+							}
+						}
+					}
+				}
+				if ram == 0 || ram > 16384 {
+					t.Fatalf("expected a passing LEON3 RAM measurement, got %d", ram)
+				}
+			}
 			if tc.dir == "62_leon3_trap_located" {
 				// CP 2.3: the trap PC maps to the misaligned load, with a
 				// 9-instruction excerpt around it.
@@ -584,6 +711,38 @@ func TestNegativeFixturesE2E(t *testing.T) {
 // TestNegProbeBlindE2E (CP 3.7): a negative probe that L4-asan-ubsan does
 // not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
 // reports the probe as blind, and the report still matches the v2 schema.
+func TestAsmCheckPositiveE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "positive", "asm_inline"), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lock); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L4-asm-check", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("hot inline fixture failed:\n%s", raw)
+	}
+	for _, gate := range rep.Gates {
+		if gate.Name == "L4-asm-check" && gate.Status == diag.StatusPass &&
+			gate.Summary == "hot functions checked: x86_64-gcc=1, i386-gcc=1, dos16=1, dos32=1, leon3-bare=1" {
+			t.Logf("%s (%d ms)", gate.Summary, gate.DurationMs)
+			if gate.DurationMs >= 1000 {
+				t.Fatalf("hot assembly check took %d ms", gate.DurationMs)
+			}
+			return
+		}
+	}
+	t.Fatalf("missing passing assembly check on every required lane:\n%s", raw)
+}
+
 func TestNegProbeBlindE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "71_negprobe_blind")
@@ -876,8 +1035,8 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 	}
 	assertHasDiag(t, rep, "L1-tartarus-lint", "T-RATCHET-REGRESSION")
 
-	// Fix one function (add T_ASSERT in ratch_step_a) -> PASS & auto-shrink 2 -> 1
-	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    T_ASSERT(x <= 1000UL);\n    acc = x;\n", 1)
+	// Fix one function (add t_assert in ratch_step_a) -> PASS & auto-shrink 2 -> 1
+	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    t_assert(x <= 1000UL);\n    acc = x;\n", 1)
 	if err := os.WriteFile(ratchPath, []byte(fixedOne), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -918,7 +1077,7 @@ func TestV020FeaturesE2E(t *testing.T) {
 
 t_bool fdemo_ready(t_u32 value)
 {
-    T_ASSERT(value <= (t_u32)1000U);
+    t_assert(value <= (t_u32)1000U);
     return (value > (t_u32)0U) ? T_TRUE : T_FALSE;
 }
 `
@@ -1003,8 +1162,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
-			t.Fatalf("expected full 24-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("expected full 26-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1035,16 +1194,8 @@ int main(void)
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Add a + b modulo 2^32 and rotate left by rot bits. */
 t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* WRAPTEST_H */
 `,
@@ -1094,9 +1245,9 @@ int main(void)
     t_u32 n = t_nondet_u32();
     t_u32 sum = t_wrap_add_u32(a, b);
 
-    T_ASSERT(t_wrap_sub_u32(sum, b) == a);
-    T_ASSERT(t_rotr_u32(t_rotl_u32(a, n), n) == a);
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)1U) == a);
+    t_assert(t_wrap_sub_u32(sum, b) == a);
+    t_assert(t_rotr_u32(t_rotl_u32(a, n), n) == a);
+    t_assert(t_wrap_mul_u32(a, (t_u32)1U) == a);
     return 0;
 }
 `,
@@ -1124,8 +1275,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
-			t.Fatalf("wraptest full 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("wraptest full 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1147,8 +1298,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 24 {
-			t.Fatalf("t_lock multi-dep 24-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+			t.Fatalf("t_lock multi-dep 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -1252,7 +1403,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 1. Missing doc comment -> T-L1-PUBLIC-DOC
 		d1 := makeSlice("greenfield",
-			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nt_u32 qdemo_ok(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\nt_u32 qdemo_ok(t_u32 x);\n#endif\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
@@ -1264,7 +1415,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 2. Greenfield unprefixed exported function -> T-L1-API-PREFIX
 		d2 := makeSlice("greenfield",
-			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 bad_fn(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n/* Add one. */\nt_u32 bad_fn(t_u32 x);\n#endif\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 bad_fn(t_u32 x) { return x + (t_u32)1U; }\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (bad_fn((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
@@ -1276,7 +1427,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 3. Exported function never called in tests -> T-L1-API-TESTED
 		d3 := makeSlice("greenfield",
-			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Add one. */\nt_u32 qdemo_ok(t_u32 x);\n/* Unused API. */\nt_u32 qdemo_unused(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n/* Add one. */\nt_u32 qdemo_ok(t_u32 x);\n/* Unused API. */\nt_u32 qdemo_unused(t_u32 x);\n#endif\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_ok(t_u32 x) { return x + (t_u32)1U; }\nt_u32 qdemo_unused(t_u32 x) { return x; }\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { return (qdemo_ok((t_u32)1U) == (t_u32)2U) ? 0 : 1; }\n",
 		)
@@ -1288,7 +1439,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 
 		// 4. Low line coverage (<85%) -> T-L4-COVERAGE-LINE
 		d4 := makeSlice("greenfield",
-			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n/* Branching step. */\nt_u32 qdemo_step(t_u32 x);\n#ifdef __cplusplus\n}\n#endif\n#endif\n",
+			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#ifndef Q_H\n#define Q_H\n#include \"tartarus.h\"\n/* Branching step. */\nt_u32 qdemo_step(t_u32 x);\n#endif\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nt_u32 qdemo_step(t_u32 x)\n{\n    if (x == (t_u32)1U) {\n        return (t_u32)10U;\n    }\n    if (x == (t_u32)2U) {\n        return (t_u32)20U;\n    }\n    if (x == (t_u32)3U) {\n        return (t_u32)30U;\n    }\n    if (x == (t_u32)4U) {\n        return (t_u32)40U;\n    }\n    if (x == (t_u32)5U) {\n        return (t_u32)50U;\n    }\n    return (t_u32)0U;\n}\n",
 			"/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */\n#include \"qdemo.h\"\nint main(void) { t_emit_u32(\"step\", qdemo_step((t_u32)1U)); return (qdemo_step((t_u32)1U) == (t_u32)10U) ? 0 : 1; }\n",
 		)
@@ -1770,7 +1921,7 @@ func TestFixApplyUnlockedE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "examples", "ringbuf"), workDir)
-	stamp := "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */\n"
+	stamp := "/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */\n"
 	src := filepath.Join(workDir, "ringbuf.c")
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -2163,7 +2314,7 @@ func TestMCPBinaryE2E(t *testing.T) {
 	}
 }
 
-// TestGuestAssertLocatedE2E (CP 2.2, D4): a T_ASSERT that fails on a known
+// TestGuestAssertLocatedE2E (CP 2.2, D4): a t_assert that fails on a known
 // line is reported with that file and line by the DOS and LEON3 gates, which
 // read the guest marker through the shared ParseAssertMarker.
 func TestGuestAssertLocatedE2E(t *testing.T) {
@@ -2336,6 +2487,27 @@ func TestDos32Unlocated(t *testing.T) {
 			t.Fatalf("want the unlocated prefix, got rule=%s message=%q", d.RuleID, d.Message)
 		}
 	}
+}
+
+// The size gate still measures a linked 32-bit fallback whose executable
+// fails the separate DOS runtime gate.
+func TestSizeDOSFallback(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	dir := lockFixture(t, root, "69_dos32_div_unlocated")
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-size", "--image", image, "--json")
+	if code != 0 {
+		t.Fatalf("size-only check failed: %s", raw)
+	}
+	for _, gate := range rep.Gates {
+		if gate.Name == "L4-size" && gate.Status == diag.StatusPass {
+			for _, size := range gate.Sizes {
+				if size.Lane == "dos32" && size.Text > 0 && size.ROData > 65536 {
+					return
+				}
+			}
+		}
+	}
+	t.Fatalf("size report lacks the DOS32 fallback artifact's large table: %s", raw)
 }
 
 // TestCppcheckMisraRekeyE2E (CP 2.8): a Cppcheck MISRA finding still reaches

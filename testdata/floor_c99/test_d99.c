@@ -3,8 +3,8 @@
 
 // C99 test
 int main(void) {
-    T_ASSERT(d99_add(3U, 4U) == 7U);
+    t_assert(d99_add(3U, 4U) == 7U);
     t_u32 zero = d99_add(0U, 0U);
-    T_ASSERT(zero == 0U);
+    t_assert(zero == 0U);
     return 0;
 }

@@ -4,12 +4,10 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Maximum permitted source line length in columns (excluding line endings). */
-#define T_PCHECK_MAX_LINE_LEN 100U
+enum {
+    T_PCHECK_MAX_LINE_LEN = 100
+};
 
 /* Hygiene and preprocessor finding kind codes emitted by t_pcheck. */
 typedef enum t_pcheck_kind_e {
@@ -126,9 +124,5 @@ t_i32 t_pcheck_scan_file(const t_u8 *buf,
                          t_pcheck_finding_t *findings,
                          t_u32 max_findings,
                          t_pcheck_summary_t *out_summary);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_PCHECK_H */

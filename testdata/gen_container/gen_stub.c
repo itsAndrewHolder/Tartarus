@@ -11,7 +11,7 @@ void gen_stub_init(gen_stub *box)
         return;
     }
     box->count = (t_u32)0U;
-    T_ASSERT(box->count == (t_u32)0U);
+    t_assert(box->count == (t_u32)0U);
 }
 
 t_u32 gen_stub_count(const gen_stub *box)
@@ -19,7 +19,7 @@ t_u32 gen_stub_count(const gen_stub *box)
     if (box == NULL) {
         return (t_u32)0U;
     }
-    T_ASSERT(box->count <= (t_u32)GEN_STUB_CAP);
+    t_assert(box->count <= (t_u32)GEN_STUB_CAP);
     return box->count;
 }
 
@@ -28,13 +28,13 @@ t_bool gen_stub_push(gen_stub *box, t_u32 value)
     if (box == NULL) {
         return T_FALSE;
     }
-    T_ASSERT(box->count <= (t_u32)GEN_STUB_CAP);
+    t_assert(box->count <= (t_u32)GEN_STUB_CAP);
     if (box->count >= (t_u32)GEN_STUB_CAP) {
         return T_FALSE;
     }
     box->items[box->count] = value;
     box->count += (t_u32)1U;
-    T_ASSERT(box->count <= (t_u32)GEN_STUB_CAP);
+    t_assert(box->count <= (t_u32)GEN_STUB_CAP);
     return T_TRUE;
 }
 
@@ -43,7 +43,7 @@ t_bool gen_stub_get(const gen_stub *box, t_u32 index, t_u32 *out_value)
     if ((box == NULL) || (out_value == NULL)) {
         return T_FALSE;
     }
-    T_ASSERT(box->count <= (t_u32)GEN_STUB_CAP);
+    t_assert(box->count <= (t_u32)GEN_STUB_CAP);
     if (index >= box->count) {
         return T_FALSE;
     }

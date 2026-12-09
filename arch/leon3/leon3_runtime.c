@@ -4,15 +4,15 @@
  */
 #include <stddef.h>
 #include "tartarus.h"
-#include "tartarus_sync.h"
+#include "tartarus_rt_asm.h"
 
 #define APBUART0_BASE   0x80000100UL
 #define APBUART_DATA    (*(volatile t_u32 *)(APBUART0_BASE + 0x00UL))
 #define APBUART_STATUS  (*(volatile t_u32 *)(APBUART0_BASE + 0x04UL))
 #define APBUART_CTRL    (*(volatile t_u32 *)(APBUART0_BASE + 0x08UL))
 
-#define UART_SR_THE     0x00000004UL /* Transmitter hold register empty */
-#define UART_CTRL_TE    0x00000002UL /* Transmitter enable */
+enum { UART_SR_THE = 0x0004 };  /* Transmitter hold register empty */
+enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
 
 static t_u8 g_leon3_scratch[64];
 
@@ -26,7 +26,7 @@ size_t strlen(const char *s);
 
 static void uart_init(void)
 {
-    APBUART_CTRL |= UART_CTRL_TE;
+    APBUART_CTRL |= (t_u32)UART_CTRL_TE;
 }
 
 /* Write one byte to APBUART0 after a bounded wait for the transmit holding register. */
@@ -34,7 +34,7 @@ static void uart_raw(char c)
 {
     unsigned long spin;
     for (spin = 0UL; spin < 100000UL; ++spin) {
-        if ((APBUART_STATUS & UART_SR_THE) != 0UL) {
+        if ((APBUART_STATUS & (t_u32)UART_SR_THE) != 0UL) {
             break;
         }
     }
@@ -65,18 +65,14 @@ static void uart_put_u32(unsigned long v)
 {
     char buf[16];
     int idx = 0;
-    if (v == 0UL) {
-        uart_putc('0');
-        return;
-    }
-    while ((v > 0UL) && (idx < 15)) {
+    do {
         buf[idx] = (char)('0' + (int)(v % 10UL));
         v /= 10UL;
         ++idx;
-    }
+    } while ((v > 0UL) && (idx < 15));
     /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
      * printer is off the assert path, so the check cannot re-enter it). */
-    T_ASSERT(v == 0UL);
+    t_assert(v == 0UL);
     while (idx > 0) {
         --idx;
         uart_putc(buf[idx]);
@@ -109,7 +105,7 @@ void t_leon3_report_trap(unsigned int tt, unsigned int pc)
 {
     /* crt0.S passes the 8-bit SPARC trap type. A failure ends in _leon3_halt
      * with traps disabled (error mode), so it cannot recurse (CP 3.5). */
-    T_ASSERT(tt <= 0xFFU);
+    t_assert(tt <= 0xFFU);
     uart_init();
     uart_puts("T_LEON3_TRAP:");
     switch (tt) {
@@ -139,16 +135,31 @@ void t_leon3_report_trap(unsigned int tt, unsigned int pc)
     _leon3_halt();
 }
 
-/* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
- * arch/leon3/t_rt_asm.sparc.S writes it to APBUART0 (enabled by t_leon3_start
- * before main) and stops in _leon3_halt, as before. */
+void t_assert_fail(t_u32 site)
+{
+    t_rt_report_site("TARTARUS_ASSERT site=", site);
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
+}
 
 void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;
     size_t i;
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -192,38 +203,6 @@ t_u8 *t_canary_scratch(void)
     return g_leon3_scratch;
 }
 
-int t_mutex_init(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    m->initialized = 1;
-    m->locked = 0;
-    return 0;
-}
-
-void t_mutex_lock(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
-    m->locked = 1;
-}
-
-void t_mutex_unlock(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 1);
-    m->locked = 0;
-}
-
-void t_mutex_destroy(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
-    m->initialized = 0;
-}
-
 void *memcpy(void *dst, const void *src, size_t n)
 {
     /* SAFETY: byte views of caller buffers that hold at least n bytes each (memcpy contract). */
@@ -256,7 +235,7 @@ int memcmp(const void *a, const void *b, size_t n)
     const unsigned char *pb = (const unsigned char *)b;
     size_t i;
     /* Both buffers must exist unless there is nothing to compare. */
-    T_ASSERT(((pa != NULL) && (pb != NULL)) || (n == 0U));
+    t_assert(((pa != NULL) && (pb != NULL)) || (n == 0U));
     for (i = 0U; i < n; ++i) {
         if (pa[i] != pb[i]) {
             return (pa[i] < pb[i]) ? -1 : 1;

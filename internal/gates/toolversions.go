@@ -106,6 +106,12 @@ func stampProvenanceFor(ctx context.Context, results []diag.GateResult, sdk, isC
 			continue // already stamped (RunVerifyOnly reruns RunVerify)
 		}
 		names := lanes.ForGate(g.Name, sdk)
+		if g.Name == sizeGate && len(g.Sizes) > 0 {
+			names = nil
+			for _, size := range g.Sizes {
+				names = append(names, size.Lane)
+			}
+		}
 		if len(names) == 0 {
 			continue
 		}

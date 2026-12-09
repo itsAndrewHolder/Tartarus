@@ -1,117 +1,146 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_json.h"
 
+const t_u32 T_JSON_MAX_LIMIT = 0x7FFFFFFFU;
+
 /* Entries of every byte-class table: one per byte value. */
-#define JT_SIZE 256U
+enum {
+    JT_SIZE = 256
+};
 
 /* Structural classes (jt_struct) the parser tests by name. */
-#define JC_WS 1U
-#define JC_CLASSES 11U
+enum {
+    JC_WS = 1,
+    JC_CLASSES = 11
+};
 
 /* String-content classes (jt_string). Classes 5 to 11 are UTF-8 lead bytes. */
-#define SC_PLAIN 0U
-#define SC_QUOTE 1U
-#define SC_BSLASH 2U
-#define SC_BAD 4U
-#define SC_LEAD 5U
-#define SC_LAST 11U
-#define SC_LEADS 7U
+enum {
+    SC_PLAIN = 0,
+    SC_QUOTE = 1,
+    SC_BSLASH = 2,
+    SC_BAD = 4,
+    SC_LEAD = 5,
+    SC_LAST = 11,
+    SC_LEADS = 7
+};
 
 /* Number-character classes (jt_number): not part of a number, and the bytes
  * that end a primitive; the classes between are the number's own bytes. */
-#define NC_OTHER 0U
-#define NC_DELIM 7U
-#define NC_CLASSES 8U
+enum {
+    NC_OTHER = 0,
+    NC_DELIM = 7,
+    NC_CLASSES = 8
+};
 
 /* Kinds of escape after a backslash (jt_escape). */
-#define EK_SIMPLE 1U
-#define EK_UNICODE 2U
+enum {
+    EK_SIMPLE = 1,
+    EK_UNICODE = 2
+};
 
 /* jt_hex entry of a byte that is not a hexadecimal digit. */
-#define HX_NONE 16U
+enum {
+    HX_NONE = 16
+};
 
 /* Grammar states between tokens. Each one implies the kind of the innermost
  * open container (jt_state_kind), so the kind stack is read only on a close. */
-#define JS_VALUE 0U
-#define JS_VALUE_OBJ 1U
-#define JS_VALUE_ARR 2U
-#define JS_VALUE_OR_END 3U
-#define JS_KEY_OR_END 4U
-#define JS_KEY 5U
-#define JS_COLON 6U
-#define JS_AFTER_OBJ 7U
-#define JS_AFTER_ARR 8U
-#define JS_DONE 9U
-#define JS_STATES 10U
+enum {
+    JS_VALUE = 0,
+    JS_VALUE_OBJ = 1,
+    JS_VALUE_ARR = 2,
+    JS_VALUE_OR_END = 3,
+    JS_KEY_OR_END = 4,
+    JS_KEY = 5,
+    JS_COLON = 6,
+    JS_AFTER_OBJ = 7,
+    JS_AFTER_ARR = 8,
+    JS_DONE = 9,
+    JS_STATES = 10
+};
 
 /* Container kinds: no container open, object, array. */
-#define JK_TOP 0U
-#define JK_OBJ 1U
-#define JK_ARR 2U
+enum {
+    JK_TOP = 0,
+    JK_OBJ = 1,
+    JK_ARR = 2
+};
 
 /* Actions of the dispatch table (state x structural class), in three runs:
  * punctuation, then the two openings, then the scalars (a key first, then the
  * three scalar values), so one comparison tells the runs apart. */
-#define JA_NONE 0U
-#define JA_CLOSE_OBJ 1U
-#define JA_CLOSE_ARR 2U
-#define JA_COLON 3U
-#define JA_COMMA 4U
-#define JA_OPEN_OBJ 5U
-#define JA_OPEN_ARR 6U
-#define JA_KEY_STR 7U
-#define JA_VALUE_STR 8U
-#define JA_NUMBER 9U
-#define JA_LITERAL 10U
+enum {
+    JA_NONE = 0,
+    JA_CLOSE_OBJ = 1,
+    JA_CLOSE_ARR = 2,
+    JA_COLON = 3,
+    JA_COMMA = 4,
+    JA_OPEN_OBJ = 5,
+    JA_OPEN_ARR = 6,
+    JA_KEY_STR = 7,
+    JA_VALUE_STR = 8,
+    JA_NUMBER = 9,
+    JA_LITERAL = 10
+};
 
 /* What a step finished: nothing, a scalar value, or a container (closed). */
-#define JE_NONE 0U
-#define JE_VALUE 1U
-#define JE_CLOSED 2U
+enum {
+    JE_NONE = 0,
+    JE_VALUE = 1,
+    JE_CLOSED = 2
+};
 
 /* jp_glue separator of a state that takes none (matches no byte). */
-#define JG_NONE 0x100U
+enum {
+    JG_NONE = 0x100
+};
 
 /* Results of the token scanners. */
-#define JR_MORE 0U
-#define JR_DONE 1U
-#define JR_EOF 2U
-#define JR_PART 3U
-#define JR_INVAL 4U
+enum {
+    JR_MORE = 0,
+    JR_DONE = 1,
+    JR_EOF = 2,
+    JR_PART = 3,
+    JR_INVAL = 4
+};
 
 /* Bytes and code points the scanners compare against. */
-#define JB_BSLASH 0x5CU
-#define JB_COLON 0x3AU
-#define JB_COMMA 0x2CU
-#define JB_LOWER_U 0x75U
-#define JB_LOWER_F 0x66U
-#define JB_LOWER_N 0x6EU
-#define JB_DIGIT_0 0x30U
-#define JB_CONT_FIRST 0x80U
-#define JB_CONT_LAST 0xBFU
-#define JU_HIGH_FIRST 0xD800U
-#define JU_HIGH_LAST 0xDBFFU
-#define JU_LOW_FIRST 0xDC00U
-#define JU_LOW_LAST 0xDFFFU
-#define JU_UNIT_MAX 0xFFFFU
+enum {
+    JB_BSLASH = 0x5C,
+    JB_COLON = 0x3A,
+    JB_COMMA = 0x2C,
+    JB_LOWER_U = 0x75,
+    JB_LOWER_F = 0x66,
+    JB_LOWER_N = 0x6E,
+    JB_DIGIT_0 = 0x30,
+    JB_CONT_FIRST = 0x80,
+    JB_CONT_LAST = 0xBF
+};
+static const t_u32 JU_LOW_FIRST = 0xDC00U;
+static const t_u32 JU_LOW_LAST = 0xDFFFU;
 
 /* Bytes of an escape: backslash-u plus four hex digits; a surrogate pair is two. */
-#define JE_UNICODE_LEN 6U
-#define JE_PAIR_LEN 12U
-#define JE_HEX_DIGITS 4U
+enum {
+    JE_UNICODE_LEN = 6,
+    JE_PAIR_LEN = 12,
+    JE_HEX_DIGITS = 4
+};
 
 /* Deepest nesting, as an unsigned count. */
-#define JP_MAX_DEPTH ((t_u32)T_JSON_MAX_DEPTH)
+enum { JP_MAX_DEPTH = T_JSON_MAX_DEPTH };
 /* Kind-stack bit index mask and word shift (32 levels per word). */
-#define JP_BIT_MASK 31U
-#define JP_WORD_SHIFT 5U
+enum {
+    JP_BIT_MASK = 31,
+    JP_WORD_SHIFT = 5
+};
 /* Phase records: initialised and accepting input; finished (only init). */
-#define JP_ACTIVE ((t_u32)0x4A534F4EUL)
-#define JP_DONE ((t_u32)0x444F4E45UL)
+static const t_u32 JP_ACTIVE = 0x4A534F4EU;
 /* t_json_table_entry result for an unknown table. */
 /* jp_parent result for a stored link that does not point to an earlier token. */
-#define JP_BAD_LINK ((t_i32)-2)
-#define JP_NO_TABLE ((t_u32)0xFFFFFFFFUL)
+enum {
+    JP_BAD_LINK = -2
+};
 
 /* Structural class of each byte (T_JSON_TBL_STRUCT). */
 static const t_u8 jt_struct[JT_SIZE] = {
@@ -286,7 +315,7 @@ typedef struct jp_in_s {
 static t_bool jp_top_is_object(const t_json_parser_t *p)
 {
     t_u32 lvl = p->depth - 1U;
-    t_u32 word = ((lvl >> JP_WORD_SHIFT) == 0U) ? p->kinds_lo : p->kinds_hi;
+    t_u32 word = ((lvl >> (t_u32)JP_WORD_SHIFT) == 0U) ? p->kinds_lo : p->kinds_hi;
 
     return (((word >> (lvl & JP_BIT_MASK)) & 1U) != 0U) ? T_TRUE : T_FALSE;
 }
@@ -297,7 +326,7 @@ static void jp_push_kind(t_json_parser_t *p, t_u32 lvl, t_bool is_object)
     t_u32 bit = (t_u32)1U << (lvl & JP_BIT_MASK);
     t_u32 set = (is_object == T_TRUE) ? bit : 0U;
 
-    if ((lvl >> JP_WORD_SHIFT) == 0U) {
+    if ((lvl >> (t_u32)JP_WORD_SHIFT) == 0U) {
         p->kinds_lo = (p->kinds_lo & ~bit) | set;
     } else {
         p->kinds_hi = (p->kinds_hi & ~bit) | set;
@@ -330,7 +359,7 @@ static t_json_status_t jp_claim(t_json_parser_t *p, const jp_in_t *in, t_u32 typ
 {
     t_u32 idx = p->next;
 
-    T_ASSERT(type != T_JSON_UNDEFINED);
+    t_assert(type != T_JSON_UNDEFINED);
     if (in->tok != NULL) {
         t_json_tok_t *t;
         if (idx >= in->max) {
@@ -366,7 +395,7 @@ static t_json_status_t jp_leave(t_json_parser_t *p, const jp_in_t *in, t_u32 kin
     t_i32 up = (p->cont >= 0) ? jp_parent(in, p->cont) : JP_BAD_LINK;
     t_bool ok = (up >= 0) ? T_TRUE : T_FALSE;
 
-    T_ASSERT((p->cont <= p->sup) && (kind <= JK_ARR));
+    t_assert((p->cont <= p->sup) && (kind <= JK_ARR));
     if (kind == JK_OBJ) {
         up = (up >= 0) ? jp_parent(in, up) : JP_BAD_LINK;
         ok = (up >= 0) ? T_TRUE : T_FALSE;
@@ -397,7 +426,7 @@ static t_json_status_t jp_value_done(t_json_parser_t *p, const jp_in_t *in, t_bo
             p->sup = p->cont;
         }
     }
-    T_ASSERT(p->state != JS_COLON);
+    t_assert(p->state != JS_COLON);
     return st;
 }
 
@@ -415,7 +444,7 @@ static t_json_status_t jp_close(t_json_parser_t *p, const jp_in_t *in, t_bool is
         }
         p->depth -= 1U;
     }
-    T_ASSERT(p->depth < JP_MAX_DEPTH);
+    t_assert(p->depth < JP_MAX_DEPTH);
     return st;
 }
 
@@ -434,7 +463,7 @@ static t_u32 jp_utf8(const t_u8 *buf, t_u32 len, t_u32 *at, t_u32 cls)
     t_u32 res = JR_MORE;
     t_u32 j = 1U;
 
-    T_ASSERT((cls >= SC_LEAD) && (cls <= SC_LAST) && (i < len));
+    t_assert((cls >= SC_LEAD) && (cls <= SC_LAST) && (i < len));
     while ((res == JR_MORE) && (j <= n)) {
         if (j >= (len - i)) {
             res = JR_PART;
@@ -455,6 +484,7 @@ static t_u32 jp_utf8(const t_u8 *buf, t_u32 len, t_u32 *at, t_u32 cls)
 /* Value of the four hexadecimal digits at buf[at..at+3] (at <= len). */
 static t_u32 jp_hex4(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 *val)
 {
+    static const t_u32 JU_UNIT_MAX = 0xFFFFU;
     t_u32 res = JR_MORE;
     t_u32 v = 0U;
     t_u32 k = 0U;
@@ -473,7 +503,7 @@ static t_u32 jp_hex4(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 *val)
             }
         }
     }
-    T_ASSERT((res != JR_MORE) || (v <= JU_UNIT_MAX));
+    t_assert((res != JR_MORE) || (v <= JU_UNIT_MAX));
     *val = v;
     return res;
 }
@@ -484,7 +514,7 @@ static t_u32 jp_low_half(const t_u8 *buf, t_u32 len, t_u32 j)
     t_u32 lo = 0U;
     t_u32 res = JR_PART;
 
-    T_ASSERT(j <= len);
+    t_assert(j <= len);
     if (j < len) {
         res = JR_INVAL;
         if (buf[j] == JB_BSLASH) {
@@ -506,11 +536,13 @@ static t_u32 jp_low_half(const t_u8 *buf, t_u32 len, t_u32 j)
 /* A backslash-u escape at *at (its digits start at *at + 2 <= len). */
 static t_u32 jp_unicode(const t_u8 *buf, t_u32 len, t_u32 *at)
 {
+    static const t_u32 JU_HIGH_LAST = 0xDBFFU;
+    static const t_u32 JU_HIGH_FIRST = 0xD800U;
     t_u32 i = *at;
     t_u32 cp = 0U;
     t_u32 res;
 
-    T_ASSERT((i < len) && ((len - i) > 1U));
+    t_assert((i < len) && ((len - i) > 1U));
     res = jp_hex4(buf, len, i + 2U, &cp);
     if (res != JR_MORE) {
         /* PART or INVAL from the digits. */
@@ -533,7 +565,7 @@ static t_u32 jp_escape(const t_u8 *buf, t_u32 len, t_u32 *at)
     t_u32 i = *at;
     t_u32 res = JR_PART;
 
-    T_ASSERT(i < len);
+    t_assert(i < len);
     if ((len - i) > 1U) {
         t_u32 kind = (t_u32)jt_escape[buf[i + 1U]];
         if (kind == EK_SIMPLE) {
@@ -554,7 +586,7 @@ static t_u32 jp_string_special(const t_u8 *buf, t_u32 len, t_u32 *at)
     t_u32 cls;
     t_u32 res;
 
-    T_ASSERT(*at < len);
+    t_assert(*at < len);
     cls = (t_u32)jt_string[buf[*at]];
     if (cls == SC_QUOTE) {
         res = JR_DONE;
@@ -590,7 +622,7 @@ static t_u32 jp_scan_string(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 *close)
         res = (i < len) ? jp_string_special(buf, len, &i) : JR_PART;
     }
     *close = i;
-    T_ASSERT((res != JR_DONE) || (i < len));
+    t_assert((res != JR_DONE) || (i < len));
     return res;
 }
 
@@ -607,17 +639,19 @@ static t_u32 jp_prim_tail(const t_u8 *buf, t_u32 len, t_u32 i, t_u32 *end)
 }
 
 /* Number scanner states (RFC 8259 section 6). BAD absorbs every byte. */
-#define NS_START 0U
-#define NS_MINUS 1U
-#define NS_ZERO 2U
-#define NS_INT 3U
-#define NS_DOT 4U
-#define NS_FRAC 5U
-#define NS_EXP 6U
-#define NS_ESIGN 7U
-#define NS_EXPD 8U
-#define NS_BAD 9U
-#define NS_STATES 10U
+enum {
+    NS_START = 0,
+    NS_MINUS = 1,
+    NS_ZERO = 2,
+    NS_INT = 3,
+    NS_DOT = 4,
+    NS_FRAC = 5,
+    NS_EXP = 6,
+    NS_ESIGN = 7,
+    NS_EXPD = 8,
+    NS_BAD = 9,
+    NS_STATES = 10
+};
 
 
 /* Scan a number from at. JR_DONE: *end is the delimiter; JR_EOF: complete at len.
@@ -658,7 +692,7 @@ static t_u32 jp_scan_number(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 *end)
     } else {
         /* a wrong byte, or an unfinished number before a delimiter */
     }
-    T_ASSERT(*end <= len);
+    t_assert(*end <= len);
     return res;
 }
 
@@ -674,7 +708,7 @@ static t_u32 jp_literal_whole(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 first,
     t_u32 miss = 0U;
     t_u32 k;
 
-    T_ASSERT((n <= 5U) && ((len - at) > n));
+    t_assert((n <= 5U) && ((len - at) > n));
     for (k = 1U; k < 5U; ++k) {
         t_u32 j = (k < n) ? k : (n - 1U);
         miss |= (buf[at + j] != jt_words[first + j]) ? 1U : 0U;
@@ -692,7 +726,7 @@ static t_u32 jp_scan_literal(const t_u8 *buf, t_u32 len, t_u32 at, t_u32 *end)
     t_u32 k = 1U;
     t_u32 res;
 
-    T_ASSERT(at < len);
+    t_assert(at < len);
     if ((len - at) > n) {
         return jp_literal_whole(buf, len, at, first, n, end);
     }
@@ -761,7 +795,7 @@ static t_u32 jp_action(t_u32 st, t_u32 cls)
 
     t_u32 act = (t_u32)action[st][cls];
 
-    T_ASSERT(act <= JA_LITERAL);
+    t_assert(act <= JA_LITERAL);
     return act;
 }
 
@@ -780,7 +814,7 @@ static t_u32 jp_find_primitive(const t_json_parser_t *p, const jp_in_t *in, t_u3
 {
     t_u32 res;
 
-    T_ASSERT(act >= JA_NUMBER);
+    t_assert(act >= JA_NUMBER);
     if (act == JA_NUMBER) {
         res = jp_scan_number(in->buf, in->len, p->pos, end);
     } else {
@@ -803,7 +837,7 @@ static t_json_status_t jp_find_scalar(const t_json_parser_t *p, const jp_in_t *i
     t_u32 end = p->pos;
     t_u32 res;
 
-    T_ASSERT(act >= JA_KEY_STR);
+    t_assert(act >= JA_KEY_STR);
     if (act <= JA_VALUE_STR) {
         f->type = T_JSON_STRING;
         f->start = p->pos + 1U;
@@ -838,7 +872,7 @@ static t_u32 jp_take(t_json_parser_t *p, const jp_in_t *in, t_u32 act, t_u32 aft
     t_u32 ended = JE_NONE;
     t_u32 lvl = p->depth;
 
-    T_ASSERT(act >= JA_OPEN_OBJ);
+    t_assert(act >= JA_OPEN_OBJ);
     p->pos = after;
     if (act >= JA_VALUE_STR) {
         ended = JE_VALUE;
@@ -865,7 +899,7 @@ static t_json_status_t jp_punct(t_json_parser_t *p, const jp_in_t *in, t_u32 act
 {
     t_json_status_t st = T_JSON_OK;
 
-    T_ASSERT(act < JA_OPEN_OBJ);
+    t_assert(act < JA_OPEN_OBJ);
     if (act == JA_COLON) {
         p->state = JS_VALUE_OBJ;
     } else if (act == JA_COMMA) {
@@ -897,7 +931,7 @@ static void jp_glue(t_json_parser_t *p, const jp_in_t *in)
     };
 
     if ((p->pos < in->len) && ((t_u32)in->buf[p->pos] == sep[p->state])) {
-        T_ASSERT(p->pos < in->len);
+        t_assert(p->pos < in->len);
         p->state = (t_u32)after[p->state];
         p->pos += 1U;
     }
@@ -911,7 +945,7 @@ static t_json_status_t jp_step(t_json_parser_t *p, const jp_in_t *in, t_u32 cls)
     jp_found_t f;
     t_json_status_t st;
 
-    T_ASSERT(p->pos < in->len);
+    t_assert(p->pos < in->len);
     if (act < JA_OPEN_OBJ) {
         st = jp_punct(p, in, act, &ended);
     } else {
@@ -945,7 +979,7 @@ static t_json_status_t jp_run(t_json_parser_t *p, const jp_in_t *in)
         } else {
             p->pos = pos;
             st = jp_step(p, in, cls);
-            T_ASSERT((st != T_JSON_OK) || (p->pos > pos));
+            t_assert((st != T_JSON_OK) || (p->pos > pos));
             pos = p->pos;
         }
     }
@@ -982,7 +1016,7 @@ static t_bool jp_state_ok(const t_json_parser_t *p)
             ok = T_TRUE;
         }
     }
-    T_ASSERT((ok == T_FALSE) || (p->depth <= JP_MAX_DEPTH));
+    t_assert((ok == T_FALSE) || (p->depth <= JP_MAX_DEPTH));
     return ok;
 }
 
@@ -1000,13 +1034,14 @@ t_json_status_t t_json_init(t_json_parser_t *p)
     p->kinds_hi = 0U;
     p->state = JS_VALUE;
     p->phase = JP_ACTIVE;
-    T_ASSERT(jp_state_ok(p) == T_TRUE);
+    t_assert(jp_state_ok(p) == T_TRUE);
     return T_JSON_OK;
 }
 
 t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len,
                              t_json_tok_t *tokens, t_u32 max_tokens, t_u32 *out_count)
 {
+    static const t_u32 JP_DONE = 0x444F4E45U;
     jp_in_t in;
     t_json_parser_t work;
     t_json_status_t st;
@@ -1031,7 +1066,7 @@ t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len,
     if ((st == T_JSON_OK) || (st == T_JSON_ERR_INVAL) || (st == T_JSON_ERR_DEPTH)) {
         work.phase = JP_DONE;
     }
-    T_ASSERT(work.depth <= JP_MAX_DEPTH);
+    t_assert(work.depth <= JP_MAX_DEPTH);
     *p = work;
     return st;
 }
@@ -1066,7 +1101,7 @@ static t_json_status_t je_measure(const t_u8 *src, t_u32 len, t_u32 *out)
         }
     }
     *out = total;
-    T_ASSERT(total <= T_JSON_MAX_LIMIT);
+    t_assert(total <= T_JSON_MAX_LIMIT);
     return st;
 }
 
@@ -1103,7 +1138,7 @@ static void je_write(const t_u8 *src, t_u32 len, t_u8 *dst, t_u32 need)
         }
         o += n;
     }
-    T_ASSERT(o == need);
+    t_assert(o == need);
 }
 
 t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap,
@@ -1127,12 +1162,13 @@ t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u
             /* empty input: nothing to write */
         }
     }
-    T_ASSERT((st != T_JSON_OK) || (need <= dst_cap));
+    t_assert((st != T_JSON_OK) || (need <= dst_cap));
     return st;
 }
 
 t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b)
 {
+    static const t_u32 JP_NO_TABLE = 0xFFFFFFFFU;
     t_u32 v = JP_NO_TABLE;
 
     switch (tbl) {
@@ -1162,6 +1198,6 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b)
         v = JP_NO_TABLE;
         break;
     }
-    T_ASSERT((v < JT_SIZE) || (v == JP_NO_TABLE));
+    t_assert((v < JT_SIZE) || (v == JP_NO_TABLE));
     return v;
 }

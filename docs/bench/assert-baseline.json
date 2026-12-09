@@ -1,0 +1,169 @@
+{
+  "asm_check_calls": {
+    "dos16": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "__U4M"
+      ],
+      "t_lock": [
+        "__U4M"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [
+        "__U4M",
+        "__U4M",
+        "__U4M"
+      ],
+      "t_sha256": []
+    },
+    "dos32": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "i386-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "leon3-bare": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_lock": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "x86_64-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    }
+  },
+  "assert_form": "T_ASSERT macro",
+  "cores": {
+    "t_cscan": {},
+    "t_diff": {},
+    "t_json": {
+      "aa_band": {
+        "ratio_max": 1.0139789313955132,
+        "ratio_min": 0.9916639772457256,
+        "runs": 20
+      },
+      "bench": {
+        "median": 18397665,
+        "p95": 18825147
+      }
+    },
+    "t_lock": {
+      "aa_band": {
+        "ratio_max": 1.0051787093888505,
+        "ratio_min": 0.9953104377180505,
+        "runs": 20
+      },
+      "bench": {
+        "median": 81268539,
+        "p95": 82376217
+      }
+    },
+    "t_pcheck": {},
+    "t_rtmath": {},
+    "t_sha256": {
+      "aa_band": {
+        "ratio_max": 1.0412307480625564,
+        "ratio_min": 0.877084482266288,
+        "runs": 20
+      },
+      "bench": {
+        "median": 133527306,
+        "p95": 134339205
+      }
+    }
+  },
+  "schema": "assert-baseline/2",
+  "text_size": {
+    "dos16": {
+      "t_cscan": 11477,
+      "t_diff": 8239,
+      "t_json": 22386,
+      "t_lock": 28517,
+      "t_pcheck": 14489,
+      "t_rtmath": 4976,
+      "t_sha256": 18632
+    },
+    "leon3-bare": {
+      "t_cscan": 20972,
+      "t_diff": 16228,
+      "t_json": 28976,
+      "t_lock": 32236,
+      "t_pcheck": 22128,
+      "t_rtmath": 13328,
+      "t_sha256": 27052
+    },
+    "win-llp64-clang-cl": {
+      "t_cscan": 10800,
+      "t_diff": 2624,
+      "t_json": 9536,
+      "t_lock": 7184,
+      "t_pcheck": 8240,
+      "t_rtmath": 512,
+      "t_sha256": 10048
+    },
+    "win-llp64-mingw": {
+      "t_cscan": 10704,
+      "t_diff": 4512,
+      "t_json": 21424,
+      "t_lock": 10320,
+      "t_pcheck": 12000,
+      "t_rtmath": 1232,
+      "t_sha256": 17456
+    },
+    "x86_64-clang": {
+      "t_cscan": 28224,
+      "t_diff": 5088,
+      "t_json": 17952,
+      "t_lock": 21472,
+      "t_pcheck": 12928,
+      "t_rtmath": 2928,
+      "t_sha256": 14736
+    },
+    "x86_64-gcc": {
+      "t_cscan": 10689,
+      "t_diff": 5505,
+      "t_json": 19265,
+      "t_lock": 20673,
+      "t_pcheck": 10881,
+      "t_rtmath": 2689,
+      "t_sha256": 15745
+    },
+    "x86_64-musl": {
+      "t_cscan": 10689,
+      "t_diff": 5505,
+      "t_json": 19265,
+      "t_lock": 20673,
+      "t_pcheck": 10945,
+      "t_rtmath": 2753,
+      "t_sha256": 15745
+    }
+  }
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 var leon3ExitRe = regexp.MustCompile(`T_LEON3_EXIT:(-?\d+)`)
@@ -19,7 +20,7 @@ var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 // RunLayer3SPARC executes the dual 32-bit big-endian SPARC V8 gate:
 //   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
 //   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
-func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	if m.Triage == "foreign_quarantine" {
 		gateName := "L3-sparc-user"
 		if m.Env == "freestanding" {
@@ -41,9 +42,9 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest) 
 		return asmSkip(gateName, "sparc", "sparc32")
 	}
 	if m.Env == "freestanding" {
-		return runSPARCLeon3(ctx, sliceDir, m)
+		return runSPARCLeon3(ctx, sliceDir, m, sizes)
 	}
-	return runSPARCUser(ctx, sliceDir, m)
+	return runSPARCUser(ctx, sliceDir, m, sizes)
 }
 
 // assembleSPARC (CP 3.4) assembles the slice's `.sparc.S` files with the SPARC
@@ -68,7 +69,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName str
 	return objs, nil, TraceResult{}
 }
 
-func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-leon3"
 	const archName = "sparc32-leon3"
 
@@ -91,6 +92,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 
 	args := []string{
 		"-m32", "-mcpu=v8", "-O2", "-ffreestanding", "-nostdlib",
+		"-I" + laneIncludeDir(lanes.LaneLeon3Bare),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 		"-T", ldScript,
@@ -114,6 +116,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	args = []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 		"-O2", "-g", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-I" + laneIncludeDir(lanes.LaneLeon3Bare),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
@@ -137,9 +140,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		"-T", ldScript,
 		crt0Obj,
 		rtAsmObj,
+		cycleSourcePath(lanes.LaneLeon3Bare),
 		rtC,
 		runtimeAssertSourcePath(),
 	)
+	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m)...)
@@ -150,6 +155,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	}
 	args = append(args, asmObjs...)
 	args = append(args, "-lgcc", "-o", elfPath)
+	var mapPath string
+	if sizes != nil && sizes.budget != nil && len(sizes.budget.Regions) != 0 {
+		mapPath = filepath.Join(tmpDir, "leon3.map")
+		args = append(args, "-Wl,-Map,"+mapPath)
+	}
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {
@@ -165,6 +175,8 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 			Diags: ds,
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
+
+	sizes.elf(lanes.LaneLeon3Bare, elfPath, mapPath)
 
 	qRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-sparc",
 		"-M", "leon3_generic",
@@ -195,14 +207,8 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
-		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
-		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
-		var aFile string
-		var aLine int
-		if f, l, expr, ok := ParseAssertMarker(serial); ok {
-			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
-		}
+	if f, l, expr, ok := ParseAssertMarker(serial, m.AssertSites); ok {
+		aFile, aLine, line := diag.CleanSlicePath(f), l, assertMessage(expr)
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "assertion failed"},
 			Diags: []diag.Diagnostic{{
@@ -259,7 +265,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	}, trace
 }
 
-func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
+func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-user"
 	const archName = "sparc32-glibc"
 
@@ -276,7 +282,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, "sparc32_test")
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneSPARCUser)
 	args := []string{
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
 	}
@@ -290,7 +296,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 		return *asmFail, asmTr
 	}
 	args = append(args, asmObjs...)
-	args = append(args, hostedRuntimeInputs("sparc")...)
+	args = append(args, hostedRuntimeInputs(m, "sparc")...)
 	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -307,6 +313,8 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			Diags: ds,
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
+
+	sizes.elf(lanes.LaneSPARCUser, binPath, "")
 
 	rRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-sparc32plus", "-L", DefaultSPARC32Sysroot, binPath)
 	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()
@@ -340,7 +348,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 			FaultClass: runFaultClass(rRes, false),
 		}
 		// CP 2.2: the hosted runtime prints the guest assert marker; locate it.
-		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr + "\n" + rRes.Stdout); ok {
+		if f, l, expr, ok := ParseAssertMarker(rRes.Stderr+"\n"+rRes.Stdout, m.AssertSites); ok {
 			d.File, d.Line, d.Message = diag.CleanSlicePath(f), l, assertMessage(expr)
 		}
 		return gateOutput{

@@ -1,0 +1,11 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
+#include "t_hot.h"
+
+int main(void)
+{
+    int result = 1;
+    if ((t_hot_min(2U, 3U) == 2U) && (t_hot_min(3U, 2U) == 2U)) {
+        result = 0;
+    }
+    return result;
+}

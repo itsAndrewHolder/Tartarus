@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 //go:embed implprobe/probe.c implprobe/probe_ext.c implprobe/probe_ext.h implprobe/probe_float.c implprobe/probe_nofloat.c
@@ -136,7 +137,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
 		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
-		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m), inputs, *prof)
+		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m, lanes.ForGate(gate, false)[0]), inputs, *prof)
 	}
 }
 
@@ -150,21 +151,21 @@ func implLanes() []implLaneSpec {
 		{Lane: "l2-dos16", Gate: "L2-dos", Arch: "dos16", FloatOptional: true,
 			Toolchain: "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runLayer2DOS(ctx, dir, m, dosModeOnly16)
+				return runLayer2DOS(ctx, dir, m, dosModeOnly16, nil)
 			}},
 		{Lane: "l2-dos32", Gate: "L2-dos", Arch: "dos32", FloatOptional: true,
 			Toolchain: "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runLayer2DOS(ctx, dir, m, dosModeOnly32)
+				return runLayer2DOS(ctx, dir, m, dosModeOnly32, nil)
 			}},
 		{Lane: "l3-sparc-leon3", Gate: "L3-sparc-leon3", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				m.Env = "freestanding"
-				return runSPARCLeon3(ctx, dir, m)
+				return runSPARCLeon3(ctx, dir, m, nil)
 			}},
 		{Lane: "l3-sparc-user", Gate: "L3-sparc-user", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runSPARCUser(ctx, dir, m)
+				return runSPARCUser(ctx, dir, m, nil)
 			}},
 	}
 }

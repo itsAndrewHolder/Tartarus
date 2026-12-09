@@ -1,4 +1,4 @@
-package compliance
+package compliance_test
 
 import (
 	"os"
@@ -6,14 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
-func cliOptions() Options {
-	return Options{
+func cliOptions() compliance.Options {
+	return compliance.Options{
 		Gates: gates.AllGateNames(),
 		Classify: func(g, tier string) (bool, string) {
 			c := gates.Classify(g, tier)
@@ -50,13 +51,13 @@ func stampedSlice(t *testing.T, name, tier, body string) (string, *contract.Mani
 // constructs, no construct warnings, ratio from stamps alone), C++ (claim
 // none), GNU C (claim from the extension inventory, fail closed without it).
 func TestGnuClaimFollowsInventory(t *testing.T) {
-	zero := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: nil})
+	zero := compliance.Claim(contract.ComplianceGNU11Linux, &compliance.GNUInventory{Kinds: nil})
 	if zero != "MISRA C:2025" {
-		t.Fatalf("gnu11_linux with 0 extensions: Claim = %q, want \"MISRA C:2025\"", zero)
+		t.Fatalf("gnu11_linux with 0 extensions: compliance.Claim = %q, want \"MISRA C:2025\"", zero)
 	}
-	one := Claim(contract.ComplianceGNU11Linux, &GNUInventory{Kinds: []string{"__attribute__"}})
+	one := compliance.Claim(contract.ComplianceGNU11Linux, &compliance.GNUInventory{Kinds: []string{"__attribute__"}})
 	if !strings.HasPrefix(one, "none (uses GNU extensions:") || !strings.Contains(one, "__attribute__") {
-		t.Fatalf("gnu11_linux with __attribute__: Claim = %q, want none naming __attribute__", one)
+		t.Fatalf("gnu11_linux with __attribute__: compliance.Claim = %q, want none naming __attribute__", one)
 	}
 }
 
@@ -66,7 +67,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr := Compute(dir, m, cliOptions())
+	cr := compliance.Compute(dir, m, cliOptions())
 	if cr.Portable || cr.PortableRatio >= 1 || len(cr.NonPortableFiles) != 2 || len(cr.SkippedGates) == 0 {
 		t.Fatalf("c99_strict report: %+v", cr)
 	}
@@ -80,7 +81,7 @@ func TestBannerForNonPortable(t *testing.T) {
 	// c23_strict: tier banner, expected constructs, no construct-class
 	// warnings, ratio from stamps alone (2 non-portable of 2 = 0%).
 	d23, m23 := stampedSlice(t, "c23s", "c23_strict", "int *p = nullptr;\n")
-	cr = Compute(d23, m23, cliOptions())
+	cr = compliance.Compute(d23, m23, cliOptions())
 	out = human(cr)
 	if !strings.Contains(out, "is tier c23_strict (slice declared c23_strict)") || !strings.Contains(out, "expected for this tier: nullptr, constexpr") ||
 		!strings.Contains(out, "claim: none (C23 is outside MISRA C:2025 scope)") || strings.Contains(out, "(MODERN_C)") || strings.Contains(out, "(GNU_EXT)") ||
@@ -95,23 +96,23 @@ func TestBannerForNonPortable(t *testing.T) {
 
 	// C++: no MISRA C claim (tier not loadable before CP 4.6a, built in memory).
 	dx, mx := stampedSlice(t, "cx", "cxx17_strict", "int f(void) { return 0; }\n")
-	if out = human(Compute(dx, mx, cliOptions())); !strings.Contains(out, "claim: none (MISRA C:2025 does not cover C++)") {
+	if out = human(compliance.Compute(dx, mx, cliOptions())); !strings.Contains(out, "claim: none (MISRA C:2025 does not cover C++)") {
 		t.Fatalf("C++ banner:\n%s", out)
 	}
 
 	// GNU C: claim only while the inventory counts zero uses.
 	dg, mg := stampedSlice(t, "gn", "gnu11_linux", "int f(void) { return 0; }\n")
 	for _, tc := range []struct {
-		inv  *GNUInventory
+		inv  *compliance.GNUInventory
 		want string
 	}{
 		{nil, "claim: none (GNU extension inventory not run"},
-		{&GNUInventory{}, "claim: MISRA C:2025"},
-		{&GNUInventory{Kinds: []string{"statement expressions", "typeof"}}, "claim: none (uses GNU extensions: statement expressions, typeof)"},
+		{&compliance.GNUInventory{}, "claim: MISRA C:2025"},
+		{&compliance.GNUInventory{Kinds: []string{"statement expressions", "typeof"}}, "claim: none (uses GNU extensions: statement expressions, typeof)"},
 	} {
 		opt := cliOptions()
 		opt.GNU = tc.inv
-		if out = human(Compute(dg, mg, opt)); !strings.Contains(out, tc.want) {
+		if out = human(compliance.Compute(dg, mg, opt)); !strings.Contains(out, tc.want) {
 			t.Fatalf("GNU banner want %q:\n%s", tc.want, out)
 		}
 	}
@@ -125,7 +126,7 @@ func TestNoBannerForPortable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr := Compute(dir, m, cliOptions())
+	cr := compliance.Compute(dir, m, cliOptions())
 	out := human(cr)
 	if !cr.Portable || cr.PortableRatio != 1 || len(cr.NonPortableFiles) != 0 || len(cr.SkippedGates) != 0 ||
 		strings.Contains(out, "NON-PORTABLE") || !strings.Contains(out, "  portable_ratio=100%\n") {
@@ -152,7 +153,7 @@ func TestPortableRatioMixed(t *testing.T) {
 		}
 	}
 	m := &contract.Manifest{Name: "m", Header: "m.h", Sources: []string{"a.c", "b.c", "c.c", "k.S"}, Tests: []string{"test_m.c"}}
-	cr := Compute(dir, m, Options{})
+	cr := compliance.Compute(dir, m, compliance.Options{})
 	if cr.PortableRatio != 0.5 || len(cr.NonPortableFiles) != 2 || cr.RatioPercent() != 50 {
 		t.Fatalf("ratio %+v", cr)
 	}
@@ -162,7 +163,7 @@ func TestPortableRatioMixed(t *testing.T) {
 	if got := (&diag.ComplianceReport{PortableRatio: 2.0 / 3.0}).RatioPercent(); got != 66 {
 		t.Fatalf("2/3 must print 66%%, got %d", got)
 	}
-	if Ratio(0, 0) != 1 {
+	if compliance.Ratio(0, 0) != 1 {
 		t.Fatal("no sources scores 1")
 	}
 }

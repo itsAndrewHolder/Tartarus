@@ -6,17 +6,21 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 // FormalVerifier defines a pluggable Layer 5 formal verification engine
-// (CBMC in v1; xr0-style memory and lifetime proofs in Phase 2 as a clean-room
-// Tier 0 C89 reimplementation behind a Tartarus-owned front end, carrying no
-// upstream xr0 code; GenMC stays dropped per Q26. See docs/v0.5.0/xr0-findings.md.)
+// (CBMC in v1; Zeus, Tartarus's own Tier 0 C89 verifier for memory and lifetime
+// proofs behind a Tartarus-owned front end, in v0.5.0; GenMC stays dropped per Q26.)
 type FormalVerifier interface {
 	Name() string
 	Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput
@@ -28,6 +32,7 @@ type CBMCVerifier struct{}
 func (v *CBMCVerifier) Name() string { return "L5-cbmc" }
 
 var (
+	cbmcSitePropRe   = regexp.MustCompile(`^\s*\[[^\]]+\].*tartarus-site-([0-9a-f]{8}):\s*([A-Z_]+)\s*$`)
 	cbmcPropFailRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
 	cbmcFuncHeaderRe = regexp.MustCompile(`^(\S+)\s+function\s+\S+`)
 	cbmcFileLineRe   = regexp.MustCompile(`file\s+(\S+)\s+line\s+(\d+)(?:\s+function\s+\S+)?:\s*(.+)$`)
@@ -38,6 +43,11 @@ var (
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
+	sliceDir, m, cleanup, err := stageAssertionMode(ctx, sliceDir, m, true)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err)
+	}
+	defer cleanup()
 	harnesses := sliceTestPaths(sliceDir, m)
 	if len(m.FormalHarnesses) > 0 {
 		harnesses = make([]string, 0, len(m.FormalHarnesses))
@@ -70,6 +80,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	stdLabel := cbmcStdLabel(stdArgs)
 	args := append(append([]string{}, stdArgs...),
 		"-D__CPROVER__",
+		"-I"+laneIncludeDir(lanes.LaneAnalysis),
 		"-I"+includeDir(),
 		"-I"+sliceDir,
 	)
@@ -87,11 +98,69 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		"--unwinding-assertions",
 	)
 	args = append(args, sliceSourcePaths(sliceDir, m)...)
-	args = append(args, harnesses...)
 	args = append(args, depSourcePaths(m)...)
-	args = append(args, rtMathSourcePath(m)...)
-	args = append(args, runtimeSourcePath())
+	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err)
+	}
+	runtimeInputs := append(rtMathSourcePath(m), verifyInputs...)
+	// CP 5.12: a concurrent slice links the analysis lane's sync backend.
+	runtimeInputs = append(runtimeInputs, syncBackendInputs(m, lanes.LaneAnalysis)...)
+	for _, input := range runtimeInputs {
+		if m.EffectiveCompliance() == contract.CompliancePortable {
+			input, err = rewriteCBMCRuntime(ctx, tmpDir, input, m)
+			if err != nil {
+				return cbmcSetupFailure(v.Name(), err)
+			}
+		}
+		args = append(args, input)
+	}
 
+	if len(m.FormalHarnesses) <= 1 {
+		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, harnesses...), m)
+	}
+
+	// Each declared formal harness supplies its own entry point. Run all of
+	// them and sum their property instances without collapsing a failure.
+	result := gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusPass}}
+	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
+	for _, harness := range harnesses {
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(slices.Clone(args), harness), m)
+		result.Gate.DurationMs += out.Gate.DurationMs
+		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
+			result.Gate.Status = out.Gate.Status
+		}
+		for id, row := range out.Gate.AssertProperties {
+			current := result.Gate.AssertProperties[id]
+			switch {
+			case current.Status == diag.StatusFail || row.Status == diag.StatusFail:
+				row.Status = diag.StatusFail
+			case (current.Instances > 0 && current.Status != diag.StatusPass) ||
+				(row.Instances > 0 && row.Status != diag.StatusPass):
+				row.Status = diag.StatusSkipped
+			case current.Instances > 0 || row.Instances > 0:
+				row.Status = diag.StatusPass
+			}
+			row.Instances += current.Instances
+			result.Gate.AssertProperties[id] = row
+		}
+		for _, diagnostic := range out.Diags {
+			diagnostic.Message = filepath.Base(harness) + ": " + diagnostic.Message
+			result.Diags = append(result.Diags, diagnostic)
+		}
+	}
+	for id, row := range result.Gate.AssertProperties {
+		if result.Gate.Status != diag.StatusPass && row.Status == diag.StatusPass {
+			row.Status = diag.StatusSkipped
+			result.Gate.AssertProperties[id] = row
+		}
+	}
+	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
+		result.Gate.Status, len(harnesses), stdLabel, m.EffectiveCBMCUnwind())
+	return result
+}
+
+func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {
 	var res cmdResult
 	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
 		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
@@ -119,15 +188,109 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind())
+	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
+	var failures []string
+	for id, property := range properties {
+		if property.Status == diag.StatusFail {
+			failures = append(failures, id)
+		}
+	}
+	sort.Strings(failures)
+	if len(failures) != 0 {
+		diags = slices.DeleteFunc(diags, func(d diag.Diagnostic) bool {
+			for _, id := range failures {
+				if strings.Contains(d.Message, "tartarus-site-"+id) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	for _, id := range failures {
+		site := m.AssertSites.Sites[id]
+		diags = append(diags, diag.Diagnostic{
+			Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-CBMC", Severity: "error",
+			File: site.File, Line: site.Line, Column: site.Column,
+			Message: fmt.Sprintf("Assertion site %s failed: %s", id, site.CondText),
+		})
+		status = diag.StatusFail
+		summary = fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
+	}
 	return gateOutput{
 		Gate: diag.GateResult{
-			Name:       v.Name(),
-			Status:     status,
-			DurationMs: durMs,
-			Summary:    summary,
+			Name:             v.Name(),
+			Status:           status,
+			DurationMs:       durMs,
+			Summary:          summary,
+			AssertProperties: properties,
 		},
 		Diags: diags,
 	}
+}
+
+// CBMC statuses are folded only after each property instance is observed.
+// A global failure (including an insufficient unwind) prevents sign-off.
+func cbmcSiteProperties(output string, table *sites.Table, verified bool) map[string]diag.AssertProperty {
+	rows := make(map[string]diag.AssertProperty, len(table.Sites))
+	for id, site := range table.Sites {
+		rows[id] = diag.AssertProperty{CondText: site.CondText, Status: diag.StatusSkipped}
+	}
+	incomplete := make(map[string]bool)
+	for _, line := range strings.Split(output, "\n") {
+		match := cbmcSitePropRe.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		row, exists := rows[match[1]]
+		if !exists {
+			continue
+		}
+		row.Instances++
+		if match[2] == "FAILURE" {
+			row.Status = diag.StatusFail
+		} else if match[2] != "SUCCESS" {
+			incomplete[match[1]] = true
+		}
+		rows[match[1]] = row
+	}
+	for id, row := range rows {
+		if verified && row.Instances > 0 && !incomplete[id] && row.Status != diag.StatusFail {
+			row.Status = diag.StatusPass
+			rows[id] = row
+		}
+	}
+	return rows
+}
+
+func cbmcSetupFailure(gate string, err error) gateOutput {
+	return gateOutput{
+		Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, Summary: err.Error()},
+		Diags: []diag.Diagnostic{{
+			Gate: gate, Tool: "cbmc", RuleID: "T-L5-SETUP",
+			Severity: "error", Message: err.Error(),
+		}},
+	}
+}
+
+func rewriteCBMCRuntime(ctx context.Context, tmpDir, input string, m *contract.Manifest) (string, error) {
+	body, err := os.ReadFile(input)
+	if err != nil || !opencode.MayContainAssertions(body) {
+		return input, err
+	}
+	base := filepath.Base(input)
+	rel := filepath.ToSlash(filepath.Join("include", base))
+	flags := append(cStdArgs(m), "-D__CPROVER__", "-I"+laneIncludeDir(lanes.LaneAnalysis), "-I"+includeDir())
+	output, found, err := opencode.FormalAssertFile(ctx, input, rel, body, flags, m.SiteSalts)
+	if err != nil || len(found) == 0 {
+		return input, err
+	}
+	for _, site := range found {
+		if err := m.AssertSites.Add(site); err != nil {
+			return "", err
+		}
+	}
+	staged := filepath.Join(tmpDir, base)
+	return staged, os.WriteFile(staged, output, 0600)
 }
 
 // cbmcRelFile turns a CBMC-reported path into a slice-relative path when it
@@ -391,4 +554,88 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 		return r, setupFail("goto-instrument", r)
 	}
 	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(checks, gbHavoc)...), nil
+}
+
+// cbmcVerifyHooks are the runtime hooks whose CBMC bodies live in
+// include/tartarus_runtime_verify.c (CP 5.12).
+var cbmcVerifyHooks = []string{"t_assert_fail", "t_emit_u32", "t_emit_i32", "t_nondet_u32", "t_nondet_u8"}
+
+// cbmcRuntimeInputs stages L5's private runtime copy (CP 5.12):
+// tartarus_runtime.c without the native bodies of cbmcVerifyHooks, and
+// tartarus_runtime_verify.c with tartarus_cprover.h injected as its first
+// line. The injection lives only in this staged copy, never in the committed
+// file, so Tier 0 source never sees either. (CBMC 6.6 lists --include but
+// parses its operand as an input file, so the header is injected in the copy.)
+func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
+	body, err := os.ReadFile(runtimeSourcePath())
+	if err != nil {
+		return nil, err
+	}
+	stripped, err := stripCFunctionDefs(body, cbmcVerifyHooks)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", runtimeSourcePath(), err)
+	}
+	verify, err := os.ReadFile(filepath.Join(includeDir(), "tartarus_runtime_verify.c"))
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(tmpDir, "cbmc-runtime")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	staged := filepath.Join(dir, filepath.Base(runtimeSourcePath()))
+	if err := os.WriteFile(staged, stripped, 0o600); err != nil {
+		return nil, err
+	}
+	stagedVerify := filepath.Join(dir, "tartarus_runtime_verify.c")
+	injected := "#include \"" + filepath.ToSlash(filepath.Join(includeDir(), "tartarus_cprover.h")) + "\"\n" + string(verify)
+	if err := os.WriteFile(stagedVerify, []byte(injected), 0o600); err != nil {
+		return nil, err
+	}
+	return []string{staged, stagedVerify}, nil
+}
+
+// stripCFunctionDefs removes each named function definition from src. A
+// definition starts at a column-0 line naming the function before its
+// parameter list, followed by a column-0 "{" line, and ends at the next
+// column-0 "}" line; every name must be found exactly once.
+func stripCFunctionDefs(src []byte, names []string) ([]byte, error) {
+	lines := strings.SplitAfter(string(src), "\n")
+	drop := make([]bool, len(lines))
+	for _, name := range names {
+		found := 0
+		for i, line := range lines {
+			if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '/' || line[0] == '#' ||
+				strings.Contains(line, ";") || !strings.Contains(line, " "+name+"(") && !strings.Contains(line, "*"+name+"(") {
+				continue
+			}
+			if i+1 >= len(lines) || strings.TrimRight(lines[i+1], "\r\n") != "{" {
+				return nil, fmt.Errorf("%s at line %d is not a one-line signature followed by a column-0 \"{\"", name, i+1)
+			}
+			end := -1
+			for j := i + 1; j < len(lines); j++ {
+				if strings.TrimRight(lines[j], "\r\n") == "}" {
+					end = j
+					break
+				}
+			}
+			if end < 0 {
+				return nil, fmt.Errorf("definition of %s has no closing brace", name)
+			}
+			for k := i; k <= end; k++ {
+				drop[k] = true
+			}
+			found++
+		}
+		if found != 1 {
+			return nil, fmt.Errorf("expected one definition of %s, found %d", name, found)
+		}
+	}
+	var out strings.Builder
+	for i, line := range lines {
+		if !drop[i] {
+			out.WriteString(line)
+		}
+	}
+	return []byte(out.String()), nil
 }

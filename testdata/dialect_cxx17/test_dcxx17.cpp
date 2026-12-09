@@ -3,12 +3,12 @@
 
 int main(void) {
     dcxx17::Accumulator acc(10U);
-    T_ASSERT(acc.value() == 0U);
-    T_ASSERT(acc.add(4U) == 4U);
-    T_ASSERT(acc.add(20U) == 10U);
-    T_ASSERT(acc.value() == 10U);
-    T_ASSERT(dcxx17::clamp_val<t_u32>(5U, 1U, 9U) == 5U);
-    T_ASSERT(dcxx17::clamp_val<t_u32>(0U, 1U, 9U) == 1U);
-    T_ASSERT(dcxx17::clamp_val<t_u32>(99U, 1U, 9U) == 9U);
+    t_assert(acc.value() == 0U);
+    t_assert(acc.add(4U) == 4U);
+    t_assert(acc.add(20U) == 10U);
+    t_assert(acc.value() == 10U);
+    t_assert(dcxx17::clamp_val<t_u32>(5U, 1U, 9U) == 5U);
+    t_assert(dcxx17::clamp_val<t_u32>(0U, 1U, 9U) == 1U);
+    t_assert(dcxx17::clamp_val<t_u32>(99U, 1U, 9U) == 9U);
     return 0;
 }

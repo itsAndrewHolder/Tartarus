@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "ppbody",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 96_pp_fn_like_constant_body",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "ppbody.h",
+  "sources": [
+    "ppbody.c"
+  ],
+  "tests": [
+    "test_ppbody.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

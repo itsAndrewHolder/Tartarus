@@ -12,6 +12,8 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 const MinLineCoveragePercent = 85.0
@@ -28,13 +30,14 @@ type buildProfile struct {
 	// AsmInputs (CP 3.4) are the slice's x86_64 `.S` files, assembled with
 	// Compiler -c into per-gate objects and linked with the C inputs.
 	AsmInputs []string
+	Sizes     *sizeRun
 }
 
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
 // returning gate results, diagnostics, and execution traces for Differential Execution.
-func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	if m.Triage == "foreign_quarantine" {
-		return runQuarantineLayer4(ctx, sliceDir, m)
+		return runQuarantineLayer4(ctx, sliceDir, m, sizes)
 	}
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
 	if err != nil {
@@ -56,13 +59,15 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	cInputs = append(cInputs, depSourcePaths(m)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 
 	profiles := layer4ProfilesFor(m)
 	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
 	if hasAsm(m) && len(asmX86) == 0 {
+		asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
 		// failing to link.
-		var gates []diag.GateResult
+		gates := []diag.GateResult{asm.Gate}
 		names := []string{}
 		for _, p := range profiles {
 			names = append(names, p.Gate)
@@ -82,12 +87,13 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			// No native profile is built, so every probe fails as unable to run.
 			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
 			gates = append(gates, o.Gate)
-			return gates, o.Diags, nil
+			return gates, append(asm.Diags, o.Diags...), nil
 		}
-		return gates, nil, nil
+		return gates, asm.Diags, nil
 	}
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
+		profiles[i].Sizes = sizes
 	}
 
 	if m.Concurrency == "concurrent" {
@@ -95,9 +101,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			"-O1", "-g", "-fno-omit-frame-pointer",
 			"-fsanitize=thread",
 		)
-		if m.Env == "freestanding" {
-			tsanArgs = append(tsanArgs, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
-		}
+		tsanArgs = append(tsanArgs, "-pthread")
 		profiles = append(profiles, buildProfile{
 			Gate:        "L4-tsan",
 			Compiler:    driverForCompliance("clang", m.EffectiveCompliance()),
@@ -113,7 +117,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 
 	extra := 2
 	if len(m.NegativeProbes) > 0 {
-		extra = 3
+		extra++
 	}
 	hasAnalyzer := isGNUTier(m.EffectiveCompliance())
 	analyzerIdx := -1
@@ -138,6 +142,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 		probeInputs = append(probeInputs, depSourcePaths(m)...)
 		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
 		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 		go func() {
 			defer wg.Done()
 			outputs[len(profiles)+2] = runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
@@ -147,7 +152,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
 			defer wg.Done()
-			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p)
+			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p, m.AssertSites)
 			outputs[idx] = out
 			traces[idx] = tr
 		}(i, prof)
@@ -160,16 +165,20 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			outputs[len(profiles)] = o
 			return
 		}
-		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m)
+		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
 	}()
 	go func() {
 		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64")), asmX86...))
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64"), cycleSourcePath(lanes.LaneX8664GCC)), asmX86...))
 	}()
 	wg.Wait()
 
-	gates := make([]diag.GateResult, 0, len(outputs))
-	var diags []diag.Diagnostic
+	// Run the short object-only check after the compiler profiles so its
+	// tool invocations do not queue behind them on the sandbox CPU quota.
+	asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
+	gates := make([]diag.GateResult, 0, len(outputs)+1)
+	gates = append(gates, asm.Gate)
+	diags := asm.Diags
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
@@ -205,7 +214,7 @@ func cCompanionCompiler(cxxBin string) string {
 	return "gcc"
 }
 
-func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile) (gateOutput, TraceResult) {
+func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile, table ...*sites.Table) (gateOutput, TraceResult) {
 	if p.Compiler == "musl-gcc" {
 		for _, a := range p.CompileArgs {
 			if strings.HasPrefix(a, "-std=c++") || strings.HasPrefix(a, "-std=gnu++") {
@@ -225,7 +234,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if isCxxCompiler(asmCompiler) {
 		asmCompiler = cCompanionCompiler(asmCompiler)
 	}
-	for i, src := range append([]string{runtimeAsmPath("linux", "x86_64")}, p.AsmInputs...) {
+	for i, src := range append([]string{runtimeAsmPath("linux", "x86_64"), cycleSourcePath(lanes.LaneX8664GCC)}, p.AsmInputs...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
@@ -313,6 +322,8 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
+	measureNative(p.Sizes, p.Gate, binPath)
+
 	runEnv := p.RunEnv
 	if p.Sanitizer != "" {
 		runEnv = withSymbolizer(runEnv)
@@ -368,7 +379,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
-				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
+				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(runRes, sanHit))},
 			RunClass: runClass,
 		}, tr
 	}
@@ -387,7 +398,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}, tr
 }
 
-func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
+func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, sizes *sizeRun) gateOutput {
 	const gateName = "L4-win-llp64"
 	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
 		return gateOutput{
@@ -403,6 +414,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 
 	var totalMs int64
 	var diags []diag.Diagnostic
+	var mingwObjs, msvcObjs []string
 
 	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
 	mingwFiles := sliceSourcePaths(sliceDir, m)
@@ -419,7 +431,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		mgwArgs := append(cStdArgs(m),
 			"-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-			"-I"+includeDir(), "-I"+sliceDir,
+			"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 		)
 		mgwArgs = append(mgwArgs, depIncs...)
 		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
@@ -438,7 +450,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				}
 			}
 			diags = append(diags, ds...)
+		} else {
+			mingwObjs = append(mingwObjs, obj)
 		}
+	}
+	if len(mingwObjs) == len(mingwFiles) {
+		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, mingwObjs)
 	}
 
 	// 2. If host user configured MSVC SDK via `tartarus setup-msvc --accept-ms-eula`,
@@ -452,16 +469,15 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	summary := "mingw-w64 + clang-msvc"
 	if _, err := os.Stat(crtInc); err == nil {
 		summary = "mingw-w64 + clang-cl UCRT"
-		for i, src := range sliceSourcePaths(sliceDir, m) {
+		msvcFiles := sliceSourcePaths(sliceDir, m)
+		for i, src := range msvcFiles {
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
 			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
 				"-D_CRT_SECURE_NO_WARNINGS",
 			}, clangClStdArgs(m)...)
-			if m.Name == "t_rtmath" {
-				clArgs = append(clArgs, "-DTARTARUS_NO_INLINE_RTMATH")
-			}
 			clArgs = append(clArgs,
+				"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
 				"/I"+includeDir(),
 				"/I"+sliceDir,
 			)
@@ -493,7 +509,12 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 					}
 				}
 				diags = append(diags, ds...)
+			} else {
+				msvcObjs = append(msvcObjs, obj)
 			}
+		}
+		if len(msvcObjs) == len(msvcFiles) {
+			sizes.coff(ctx, lanes.LaneWinLLP64ClangCL, winTmp, msvcObjs)
 		}
 	} else {
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
@@ -503,7 +524,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			clMsvcArgs = append(clMsvcArgs,
 				"-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I"+includeDir(), "-I"+sliceDir,
+				"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 			)
 			clMsvcArgs = append(clMsvcArgs, depIncs...)
 			clMsvcArgs = append(clMsvcArgs,
@@ -553,7 +574,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	}
 }
 
-func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
 	if err != nil {
 		res := []diag.GateResult{{
@@ -567,10 +588,11 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	}
 	defer os.RemoveAll(tmpDir)
 
-	incArgs := cIncludeRuntimeArgs(sliceDir, m)
+	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneX8664GCC)
 	srcs := sliceSourcePaths(sliceDir, m)
 	tests := sliceTestPaths(sliceDir, m)
 	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+	extraC89 = append(extraC89, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 	dialect := m.EffectiveForeignDialect()
 
 	type qProfile struct {
@@ -643,6 +665,8 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				return
 			}
 
+			measureNative(sizes, p.Gate, binPath)
+
 			runEnv := p.RunEnv
 			if p.Sanitizer != "" {
 				runEnv = withSymbolizer(runEnv)
@@ -672,7 +696,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 						DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
 					},
 					Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
-						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir), runFaultClass(runRes, sanHit))},
+						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, m.AssertSites), runFaultClass(runRes, sanHit))},
 				}
 				return
 			}
@@ -910,7 +934,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d%s.", runRes.ExitCode, signalSuffix(runRes)),
 			FaultClass: runFaultClass(runRes, false),
 		}
-		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout + "\n" + runRes.Stderr); ok {
+		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout+"\n"+runRes.Stderr, m.AssertSites); ok {
 			d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, covTmp+"/")), l, assertMessage(expr)
 		}
 		return gateOutput{

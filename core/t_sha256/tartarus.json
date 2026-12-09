@@ -16,11 +16,12 @@
   "tests": [
     "test_t_sha256.c"
   ],
+  "benches": ["bench_sha256.c"],
   "formal_harnesses": [
     "formal_t_sha256.c"
   ],
   "cbmc_unwind": 65,
   "unverified_boundary": "none",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 4
 }

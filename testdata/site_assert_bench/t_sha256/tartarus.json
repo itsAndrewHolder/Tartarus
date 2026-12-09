@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_sha256",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Pure no_alloc C89 SHA-256 (FIPS 180-4) with streaming, one-shot, hex formatting and constant-time digest comparison.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_sha256.h",
+  "sources": [
+    "t_sha256.c"
+  ],
+  "tests": [
+    "test_t_sha256.c"
+  ],
+  "benches": ["bench_sha256.c"],
+  "formal_harnesses": [
+    "formal_t_sha256.c"
+  ],
+  "cbmc_unwind": 65,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,6 +1,8 @@
 /* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 #include "t_rtmath.h"
 
+/* @tartarus-inline */
+/* @tartarus-hot */
 t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
 {
     t_u32 rem = (t_u32)0xFFFFFFFFUL - a;
@@ -10,6 +12,7 @@ t_u32 t_wrap_add_u32(t_u32 a, t_u32 b)
     return a + b;
 }
 
+/* @tartarus-inline */
 t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
 {
     if (a >= b) {
@@ -18,6 +21,7 @@ t_u32 t_wrap_sub_u32(t_u32 a, t_u32 b)
     return ((t_u32)0xFFFFFFFFUL - (b - a)) + (t_u32)1U;
 }
 
+/* @tartarus-inline */
 t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
 {
     t_u32 a_lo = a & (t_u32)0xFFFFU;
@@ -30,6 +34,7 @@ t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)
     return t_wrap_add_u32(lo, mid_hi);
 }
 
+/* @tartarus-inline */
 t_u32 t_rotl_u32(t_u32 x, t_u32 n)
 {
     t_u32 s = n & (t_u32)31U;
@@ -41,6 +46,7 @@ t_u32 t_rotl_u32(t_u32 x, t_u32 n)
     return (t_u32)(((x & (((t_u32)1U << shift_r) - (t_u32)1U)) << s) | (x >> shift_r));
 }
 
+/* @tartarus-inline */
 t_u32 t_rotr_u32(t_u32 x, t_u32 n)
 {
     t_u32 s = n & (t_u32)31U;

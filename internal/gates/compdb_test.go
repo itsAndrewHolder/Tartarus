@@ -130,8 +130,8 @@ func writeFixtureFile(t *testing.T, path, content string) {
 }
 
 func TestCompdbImport(t *testing.T) {
-	t.Run("jsmn", func(t *testing.T) {
-		path := compdbFixture(t, "compdb_jsmn", "compile_commands.json")
+	t.Run("tok", func(t *testing.T) {
+		path := compdbFixture(t, "compdb_tok", "compile_commands.json")
 		rep, code := runCompdb(t, CompdbOptions{CompdbPath: path})
 		if code != 0 {
 			t.Fatalf("exit code = %d, want 0 (status=%q err=%q diags=%v)", code, rep.Status, rep.Error, rep.Diagnostics)
@@ -143,22 +143,22 @@ func TestCompdbImport(t *testing.T) {
 			t.Fatalf("expected >= 2 proposed slices, got %d: %v", len(rep.ProposedSlices), sliceNames(rep))
 		}
 
-		jsmn := sliceForSource(t, rep, "jsmn.c")
-		if jsmn.Compliance != contract.ComplianceC89LP64 {
-			t.Errorf("jsmn slice compliance = %q, want %q", jsmn.Compliance, contract.ComplianceC89LP64)
+		tok := sliceForSource(t, rep, "tok.c")
+		if tok.Compliance != contract.ComplianceC89LP64 {
+			t.Errorf("tok slice compliance = %q, want %q", tok.Compliance, contract.ComplianceC89LP64)
 		}
-		if jsmn.Dialect != "c89" {
-			t.Errorf("jsmn slice dialect = %q, want %q", jsmn.Dialect, "c89")
+		if tok.Dialect != "c89" {
+			t.Errorf("tok slice dialect = %q, want %q", tok.Dialect, "c89")
 		}
-		if !hasString(jsmn.Defines, "JSMN_STRICT") {
-			t.Errorf("jsmn slice defines = %v, want JSMN_STRICT", jsmn.Defines)
+		if !hasString(tok.Defines, "TOK_STRICT") {
+			t.Errorf("tok slice defines = %v, want TOK_STRICT", tok.Defines)
 		}
-		if !hasString(jsmn.IncludeDirs, ".") {
-			t.Errorf("jsmn slice include dirs = %v, want \".\"", jsmn.IncludeDirs)
+		if !hasString(tok.IncludeDirs, ".") {
+			t.Errorf("tok slice include dirs = %v, want \".\"", tok.IncludeDirs)
 		}
 		for _, leaked := range []string{"-O2", "-Wall", "-Wextra", "-lm"} {
-			if strings.Contains(sliceText(jsmn), leaked) {
-				t.Errorf("jsmn slice leaked build-only flag %q: %s", leaked, sliceText(jsmn))
+			if strings.Contains(sliceText(tok), leaked) {
+				t.Errorf("tok slice leaked build-only flag %q: %s", leaked, sliceText(tok))
 			}
 		}
 

@@ -58,22 +58,17 @@ int main(int argc, char **argv)
         t_emit_i32((const char *)0, 7L);
         t_rt_trap();
     }
-    if (argc != 5) {
+    if (argc != 3) {
         return 2;
     }
-    g_chunk = strtoul(argv[4], NULL, 10);
-    t_assert_fail(strcmp(argv[1], "-") == 0 ? NULL : argv[1],
-                  strtoul(argv[2], NULL, 10),
-                  strcmp(argv[3], "-") == 0 ? NULL : argv[3]);
+    g_chunk = strtoul(argv[2], NULL, 10);
+    t_assert_fail((t_u32)strtoul(argv[1], NULL, 16));
     return 3;
 }
 `
 
-// TestRtAssertGoldenBytes: the shared printer emits the marker byte for byte
-// (docs/runtime-markers.md), survives partial writes, truncates a long file
-// name so ":<line>: " still fits and the host parser still locates it, ends
-// every line in '\n', and reaches the trap after a bounded number of failed
-// writes.
+// TestRtAssertGoldenBytes checks site encoding, partial writes, the write
+// retry bound and the trap, plus the shared differential output path.
 func TestRtAssertGoldenBytes(t *testing.T) {
 	cc, err := exec.LookPath("gcc")
 	if err != nil {
@@ -101,27 +96,16 @@ func TestRtAssertGoldenBytes(t *testing.T) {
 		t.Errorf("emit: got %q\nwant %q", got, want)
 	}
 
-	long := strings.Repeat("f", 1000) + ".c"
 	cases := []struct {
-		name, file, line, expr, chunk string
-		want                          string
+		name, site, chunk, want string
 	}{
-		{"guest assert", "gassert.c", "5", "v < 8U", "1",
-			"TARTARUS_ASSERT_FAIL: gassert.c:5: v < 8U\n"},
-		{"partial writes of 7", "a/b/c.c", "1234", "(x != NULL) && (n > 0U)", "7",
-			"TARTARUS_ASSERT_FAIL: a/b/c.c:1234: (x != NULL) && (n > 0U)\n"},
-		{"one write", "x.c", "0", "0", "4096",
-			"TARTARUS_ASSERT_FAIL: x.c:0: 0\n"},
-		{"null file and expr", "-", "42", "-", "3",
-			"TARTARUS_ASSERT_FAIL: <unknown>:42: <unknown>\n"},
-		{"largest line", "m.c", "18446744073709551615", "e", "5",
-			"TARTARUS_ASSERT_FAIL: m.c:18446744073709551615: e\n"},
-		{"truncated", long, "9", "kept", "64",
-			("TARTARUS_ASSERT_FAIL: " + long)[:448] + ":9: kept\n"},
-		{"every write fails", "y.c", "1", "z", "0", ""},
+		{"single-byte writes", "a01234ff", "1", "TARTARUS_ASSERT site=a01234ff\n"},
+		{"partial writes", "1", "7", "TARTARUS_ASSERT site=00000001\n"},
+		{"site zero", "0", "4096", "TARTARUS_ASSERT site=00000000\n"},
+		{"every write fails", "1", "0", ""},
 	}
 	for _, c := range cases {
-		cmd := exec.Command(bin, c.file, c.line, c.expr, c.chunk)
+		cmd := exec.Command(bin, c.site, c.chunk)
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		got, err := cmd.Output()
@@ -134,16 +118,6 @@ func TestRtAssertGoldenBytes(t *testing.T) {
 		}
 		if c.chunk == "0" && !strings.Contains(stderr.String(), "calls=64") {
 			t.Errorf("%s: want 64 bounded write attempts, got %q", c.name, stderr.String())
-		}
-		if c.name == "guest assert" {
-			if f, l, e, ok := ParseAssertMarker(string(got)); !ok || f != "gassert.c" || l != 5 || e != "v < 8U" {
-				t.Errorf("host parser read %q:%d %q ok=%v", f, l, e, ok)
-			}
-		}
-		if c.name == "truncated" {
-			if _, l, e, ok := ParseAssertMarker(string(got)); !ok || l != 9 || e != "kept" {
-				t.Errorf("truncated marker: host parser read line %d %q ok=%v", l, e, ok)
-			}
 		}
 	}
 }

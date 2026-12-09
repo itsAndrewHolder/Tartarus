@@ -1,0 +1,51 @@
+# v0.7.0 "Crucible" rough draft — as-deployed verification, on Tartarus first
+
+> Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` ("Post-v0.6.0 direction" v0.7.0, "RSI scoreboard", "C mastery before the unknown").
+>
+> **Entry condition:** v0.6.1 is released. Its automated scoreboard, self-upgrade drill and host fault sweeps are the baseline v0.7.0 is measured against. **Release pattern:** every X.Y.0 is followed by an X.Y.1 that hardens and measures it, so v0.7.0 is followed by v0.7.1.
+
+## Theme
+
+Verify what actually ships, not only the source. The four Crucible items from the SQLite lessons each apply to the self-hosted Tartarus first, then to users:
+
+1. **Proof-backed defensive-site classification.** Keyed by the hidden assertion site ids from CP 5.8, with no macros and zero deviations. It is the strict prerequisite for MC/DC floors.
+2. **As-deployed MC/DC.** `L4-mcdc` measured on the exported amalgamation, plus `L0-export-parity`: the exported drop-in behaves exactly like the verified slice.
+3. **Crash-consistency snapshot testing.** `L4-crash` over spill and VFS state, plus the invariant that a secret page never appears in a snapshot.
+4. **Binary equivalence across compilers and optimisation levels.** `L4-objequiv` over `{gcc, clang} × {O0, O2, O3, Os, lto}`.
+
+## RSI thread
+
+- **Tartarus's own release is the first Crucible subject.**
+  - The C89 host reaches the MC/DC floor on its own exported build.
+  - Its own state files (`.tartarus-state.json`, locks, the verdict cache) pass crash-consistency tests.
+  - Its own binary is equivalent across compilers and optimisation levels.
+- **What Crucible finds feeds axiom 8.** Every new gate ships with a fix or a hint plus an example, and its own negative fixtures. TartarusBench grows tasks for the new defect classes, and its numbers must not regress against v0.6.1.
+
+## Explicitly not in v0.7.0 (Andrew, 2026-12-08)
+
+- **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded. Owning a libc is an extreme goal, and it waits behind the "C mastery" gate in `docs/roadmap.md`.
+- **No Tier -1 (assembly).** It is the next rung, also behind the "C mastery" gate.
+
+## Rough milestones
+
+1. Defensive-site classification (prerequisite).
+2. `L4-objequiv`, which has the widest reuse.
+3. `L4-mcdc` and `L0-export-parity`.
+4. `L4-crash`.
+5. Crucible on the Tartarus release, then on user slices.
+
+## Exit criteria (draft)
+
+- All four Crucible gates are green on Tartarus's own release.
+- Every new rule has a fix or a hint plus an example, and its own negative fixtures.
+- Scoreboard: no regression against v0.6.1. The "C mastery" criteria are assessed and reported, even if not yet met.
+
+## Handed to v0.7.1
+
+Hardening and measurement of the Crucible gates: false-positive rate, run cost and flake history, and the agent experience on TartarusBench's new tasks. Also any Crucible item that slips.
+
+## Open questions
+
+1. MC/DC floor values per tier.
+2. Is `lto` in the objequiv matrix from the start, or added later?
+3. Which crash model applies: power loss at every write, or at sampled points?

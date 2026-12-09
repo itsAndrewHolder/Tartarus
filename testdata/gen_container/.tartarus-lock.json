@@ -3,15 +3,15 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "gen_container",
-  "locked_at": "2026-12-07T03:29:43Z",
+  "locked_at": "2026-12-08T16:37:12Z",
   "manifest_hash": "51e073cc756dd4666504733e1433c2f76e2d77aae377fe4cdc8a7c5687ad266b",
   "header_file": "gen_stub.h",
-  "header_hash": "14b66fea3d2ef65b8852bc3199fa79cab4bde896e18f85648aaf6e898e09685b",
+  "header_hash": "1b85fb23672427e41105ba005bce5da5888f450f7e6e32be8e8bc1999f07b732",
   "test_hashes": {
     "test_gen_stub.c": "a448752a1a5fc4f7a86e291739a044e1607e10c6c96386786b8dbbf3ffe3acad"
   },
   "formal_hashes": {
-    "formal_gen_stub.c": "43c2abf2d2df3fd19897c4786568c489cc1e580a08dff640186f22bcdc012d75"
+    "formal_gen_stub.c": "92ea40b69407d3f9c97d6b52a60ffb1420c85714b43fa7c4758105df4bb0245f"
   },
   "oracle_diff_lines": [
     "T_DIFF:init_count=0",
@@ -22,9 +22,9 @@
     "T_DIFF:oob_get=0"
   ],
   "generated_output_hashes": {
-    "gen_stub.c": "560a1d5f0ba54936373e5cc028460121b896c4277725e951d27bc4be2f250d7c",
-    "gen_stub.h": "14b66fea3d2ef65b8852bc3199fa79cab4bde896e18f85648aaf6e898e09685b"
+    "gen_stub.c": "f9117996532cba274254a95c7fab4067c345ab8e622efdcaea5091a6b61c3ffc",
+    "gen_stub.h": "1b85fb23672427e41105ba005bce5da5888f450f7e6e32be8e8bc1999f07b732"
   },
   "compliance": "portable",
-  "lock_digest": "4c4b17623ec21c0e2c73e7069d6b63995db80a4e9cbc555ef6cdba26f0a96117"
+  "lock_digest": "daf3ed519a381aa87faebe0d1e6dc3b8bb1e77f685088e6a242f849bd5b9becc"
 }

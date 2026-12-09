@@ -4,22 +4,21 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Token kinds (t_json_tok_t.type). UNDEFINED never appears in a finished token. */
-#define T_JSON_UNDEFINED ((t_u32)0U)
-#define T_JSON_OBJECT ((t_u32)1U)
-#define T_JSON_ARRAY ((t_u32)2U)
-#define T_JSON_STRING ((t_u32)4U)
-#define T_JSON_PRIMITIVE ((t_u32)8U)
+enum {
+    T_JSON_UNDEFINED = 0,
+    T_JSON_OBJECT = 1,
+    T_JSON_ARRAY = 2,
+    T_JSON_STRING = 4,
+    T_JSON_PRIMITIVE = 8
+};
 
 /* Parent index of a top-level token. */
-#define T_JSON_NONE ((t_i32)-1)
+enum { T_JSON_NONE = -1 };
 
-/* Largest input length and largest escaped length accepted (fits t_i32). */
-#define T_JSON_MAX_LIMIT ((t_u32)0x7FFFFFFFUL)
+/* Largest input length and largest escaped length accepted (fits t_i32);
+ * defined in t_json.c, substituted as a literal in each lane's build copy. */
+extern const t_u32 T_JSON_MAX_LIMIT;
 
 /* Fixed limit of the slice: the deepest container nesting accepted. */
 typedef enum t_json_limit_e {
@@ -120,9 +119,5 @@ t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u
  * ESCCHAR letter after the backslash of a two-byte escape, 0 otherwise.
  */
 t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_JSON_H */

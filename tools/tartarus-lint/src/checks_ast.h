@@ -30,6 +30,7 @@ public:
     bool VisitEnumConstantDecl(clang::EnumConstantDecl *ECD);
     bool VisitDeclRefExpr(clang::DeclRefExpr *DRE);
     bool VisitCallExpr(clang::CallExpr *CE);
+    bool VisitConditionalOperator(clang::ConditionalOperator *CO);
     bool VisitCStyleCastExpr(clang::CStyleCastExpr *CE);
     bool VisitBinaryOperator(clang::BinaryOperator *BO);
     bool VisitForStmt(clang::ForStmt *FS);
@@ -52,6 +53,8 @@ private:
     std::set<const clang::VarDecl *> SharedVars_;
     std::map<std::string, std::set<std::string>> LockOrderEdges_;
 
+    void noteBooleanAssertArgument(clang::SourceLocation loc, const clang::Expr *arg,
+                                   llvm::StringRef macro);
     bool locInSlice(clang::SourceLocation Loc, bool skipTestFiles = false) const;
     std::string getFileForLoc(clang::SourceLocation Loc) const;
     void addDiag(const std::string &RuleID,

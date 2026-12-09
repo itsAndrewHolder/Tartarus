@@ -3,12 +3,16 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "ringbuf",
-  "locked_at": "2026-12-06T01:34:55Z",
-  "manifest_hash": "fa9f8250688329f436ec6ff8ad587eb37522a9f5684b300c235198bda094ed3e",
+  "locked_at": "2026-12-08T20:49:40Z",
+  "manifest_hash": "bd09db0ce544e88fb992712aa6ec92fbccfdad73d09e322eae441869f41b7064",
   "header_file": "ringbuf.h",
-  "header_hash": "e403602128b83a11982f7d8b18bf21b45af33ee8fe8f876df93e5de5908029ef",
+  "header_hash": "8214095de27f7abc9e8e42ea0e4b85de1f9326eeda72421355d57f8d981ee3e3",
   "test_hashes": {
-    "test_ringbuf.c": "583a18c1a7c31bcedf8ec4d14ffabadae531fdb5283ab45e0be231e6d2dc2d07"
+    "test_ringbuf.c": "29bfa2e17220fe7752ae4612c55c5c1436683c37dff9b7b26c490166cb29cfce"
   },
-  "lock_digest": "5dcb02aeb974607141a53be81292c719952f56aabeb316fc1549c70eb41457c7"
+  "bench_hashes": {
+    "bench_ringbuf.c": "5146043ad4ef596cd4771edd2167651044ead51b10cd4fb652d99ab77e378c26"
+  },
+  "compliance": "portable",
+  "lock_digest": "b99279eba3e42a5bdd1bc6100c538e34d4e70af2407fcb7e8872752783351e85"
 }

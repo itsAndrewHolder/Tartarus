@@ -12,16 +12,16 @@ int main(void)
     t_u32 sum_comm = t_wrap_add_u32(b, a);
     t_u32 prod = t_wrap_mul_u32(a, b);
     (void)prod;
-    T_ASSERT(sum == sum_comm);
-    T_ASSERT(t_wrap_sub_u32(sum, b) == a);
+    t_assert(sum == sum_comm);
+    t_assert(t_wrap_sub_u32(sum, b) == a);
 
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)1U) == a);
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)0U) == (t_u32)0U);
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)3U) == t_wrap_add_u32(t_wrap_add_u32(a, a), a));
-    T_ASSERT(t_wrap_mul_u32(a, (t_u32)0U) == (t_u32)0U);
+    t_assert(t_wrap_mul_u32(a, (t_u32)1U) == a);
+    t_assert(t_wrap_mul_u32(a, (t_u32)0U) == (t_u32)0U);
+    t_assert(t_wrap_mul_u32(a, (t_u32)3U) == t_wrap_add_u32(t_wrap_add_u32(a, a), a));
+    t_assert(t_wrap_mul_u32(a, (t_u32)0U) == (t_u32)0U);
 
-    T_ASSERT(t_rotl_u32(x, (t_u32)0U) == x);
-    T_ASSERT(t_rotr_u32(x, (t_u32)0U) == x);
-    T_ASSERT(t_rotr_u32(t_rotl_u32(x, n), n) == x);
+    t_assert(t_rotl_u32(x, (t_u32)0U) == x);
+    t_assert(t_rotr_u32(x, (t_u32)0U) == x);
+    t_assert(t_rotr_u32(t_rotl_u32(x, n), n) == x);
     return 0;
 }

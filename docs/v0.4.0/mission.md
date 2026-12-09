@@ -16,18 +16,18 @@ The stored mission is **right about the destination and incomplete about the sha
 | M2 | The default choice for C projects not hard-gated by another runtime (including WebAssembly) | same |
 | M3 | Non-negotiable, zero-tribal-knowledge auditability for humans and naive agents | same |
 | M4 | Enforce good program design, API design and project design | same |
-| M5 | RSI: reach a clean v1 fast, then use Tartarus to build, harden and expand Tartarus itself (xr0 fork, SPARC musl port…) | 2026-12-01 L4/L5 decision |
-| M6 | "Zig Paradox": serve *every* C developer (embedded, drivers, kernels, GNU C99/C11, ISO C99–C23, HPC/SIMD, WASM, ARM, xr0) while Tier 0 C89 + MISRA C:2025 stays the default | 2026-12-03 handoff |
+| M5 | RSI: reach a clean v1 fast, then use Tartarus to build, harden and expand Tartarus itself (Zeus engine, SPARC musl port…) | 2026-12-01 L4/L5 decision |
+| M6 | "Zig Paradox": serve *every* C developer (embedded, drivers, kernels, GNU C99/C11, ISO C99–C23, HPC/SIMD, WASM, ARM, Zeus) while Tier 0 C89 + MISRA C:2025 stays the default | 2026-12-03 handoff |
 | M7 | Immediate, Unmistakable Upgrade Axiom: every fork is a measurable upgrade with zero penalty | 2026-12-02 |
 
 ## Cross-examination
 
 | Question | Finding |
 | :- | :- |
-| Does the mission say what happens to code that **isn't** Tier 0? | **No.** M6 promises to "serve" GNU/C99/C23 developers, but the only path v0.3.0 offers non-C89 code is `foreign_quarantine`: thin shells capped at 150 LOC (`manifest.go:18`). xr0 alone is ~20.7K lines. "Serve every C developer" has no mechanism behind it. |
+| Does the mission say what happens to code that **isn't** Tier 0? | **No.** M6 promises to "serve" GNU/C99/C23 developers, but the only path v0.3.0 offers non-C89 code is `foreign_quarantine`: thin shells capped at 150 LOC (`manifest.go:18`). the reference implementation alone is ~20.7K lines. "Serve every C developer" has no mechanism behind it. |
 | Does it say which code is **authoritative**? | Only implicitly. Your phrase "our code ought to be the source of truth" isn't in memory. It matters for ports: who wins when the Tartarus port and upstream disagree? |
 | Is **agent-native** a pillar? | No. M3 covers *readability* for agents, but not *operability*: structured fixes, fingerprints, MCP, budgets. An agentic compiler has to be driven by agents, not just understood by them. |
-| Is **RSI** concrete? | Partly. M5 names the loop. It doesn't state the rule that makes it compound: *every ingestion must leave behind a verified building block that Tartarus itself consumes* (t_json → lint, t_sha256 → lock, xr0 → Layer 5). |
+| Is **RSI** concrete? | Partly. M5 names the loop. It doesn't state the rule that makes it compound: *every ingestion must leave behind a verified building block that Tartarus itself consumes* (t_json → lint, t_sha256 → lock, Zeus → Layer 5). |
 | Are the **domains** (OS, embedded, HPC) a promise or a direction? | A direction. M6 lists them, but no stored objective says how you'd *prove* Tartarus serves a domain. Rev 6 adds a reference build per domain as a release exit criterion. |
 | Is anything **wrong**? | Three stored facts are inaccurate (see *Corrections*). The mission text itself has no errors, only gaps. |
 
@@ -54,9 +54,9 @@ The stored mission is **right about the destination and incomplete about the sha
 
 | Release | Name | Promise |
 | :- | :- | :- |
-| **v0.4.0** | **Foundry** | Every building block, gate, tier and agent interface that the toughest C domains need. Proven by one reference build per domain (hosted CLI, embedded, OS kernel, HPC, WASM) and by a **read-only xr0 readiness check**: adopt xr0 as-is, baseline it, and show zero missing building blocks. |
-| **v0.5.0** | **Rubicon** | Ingest xr0 → `tartarus-xr0`: a Tier 0 port, faster and leak-free, which becomes Layer 5's second engine (memory and lifetime proofs next to CBMC). *(revised 2026-12-05, see `docs/v0.5.0/xr0-findings.md`: clean-room reimplementation of xr0's design — not its parser — into Tier 0 C89 slices behind a Tartarus-owned front end; no `tartarus-xr0` built from upstream sources.)* |
-| **v0.6.0** | **Ascension** | Use the v0.4 blocks plus the xr0 engine to build and verify a microkernel proof of concept, and add GenMC weak-memory proofs. *(revised 2026-12-05, see `docs/v0.5.0/xr0-findings.md`: GenMC stays dropped per Q26 — weak memory is DRF-SC + `t_threads` confinement + CBMC `goto-instrument --mm` / litmus lanes, herd7 only by explicit oracle decision; the Go host retires into Tier 0 here and no longer waits on the front end.)* |
+| **v0.4.0** | **Foundry** | Every building block, gate, tier and agent interface that the toughest C domains need. Proven by one reference build per domain (hosted CLI, embedded, OS kernel, HPC, WASM) and by a **read-only Zeus readiness check**: adopt the reference implementation as-is, baseline it, and show zero missing building blocks. |
+| **v0.5.0** | **Rubicon** | Ingest Zeus → `tartarus-zeus`: a Tier 0 port, faster and leak-free, which becomes Layer 5's second engine (memory and lifetime proofs next to CBMC). *(revised 2026-12-05, see internal findings (2026-12-05): Tartarus's own implementation — not an extension of the reference parser — in Tier 0 C89 slices behind a Tartarus-owned front end; no `tartarus-zeus` built from reference sources.)* |
+| **v0.6.0** | **Ascension** | Use the v0.4 blocks plus the Zeus engine to build and verify a microkernel proof of concept, and add GenMC weak-memory proofs. *(revised 2026-12-05, see internal findings (2026-12-05): GenMC stays dropped per Q26 — weak memory is DRF-SC + `t_threads` confinement + CBMC `goto-instrument --mm` / litmus lanes, herd7 only by explicit oracle decision; the Go host retires into Tier 0 here and no longer waits on the front end.)* |
 
 *Change from the stored arc:* the OS building blocks (HAL quarantine, MMIO, freestanding sync, bare-metal 64-bit lanes) moved from v0.6.0 into v0.4.0 in Rev 3, and your goal confirms that. v0.6.0 therefore becomes *proof by building*, not *building blocks*.
 
@@ -64,7 +64,7 @@ The stored mission is **right about the destination and incomplete about the sha
 
 | Stored | Measured 2026-12-03 | Evidence |
 | :- | :- | :- |
-| xr0 is ~10–12 KLOC | **~20.7K lines** of `.c`/`.h`, plus 1.4K lines of `lex.l`/`gram.y` (22.2K including `libx` models) | `wc -l` on `xr0-org/xr0@cd306c2` |
+| The reference implementation is ~10–12 KLOC | **~20.7K lines** of `.c`/`.h`, plus 1.4K lines of `lex.l`/`gram.y` (22.2K including `libx` models) | `wc -l` on the pinned reference checkout at the pinned commit |
 | "all 9 core/* slices" | **7** exist (`t_cscan t_diff t_json t_lock t_pcheck t_rtmath t_sha256`); `t_arena` and `t_pool` are planned | `ls core/` |
 | MISRA C:2025 Rule 8.19 is Required | **Wrong: 8.19 is Advisory.** 8.18 and 19.3 are Required. **11.11 is Required** (the LDRA blog that Rev 6 relied on says Advisory, and is wrong). | Licensed copy, summary and attributes appendices |
 | 11.4 upgraded to Required | **Right.** It widened to every arithmetic type and absorbed 11.7. | Licensed copy, change log |
@@ -72,7 +72,7 @@ The stored mission is **right about the destination and incomplete about the sha
 | MISRA C:2025 applies to every tier | **Wrong for C23.** The standard covers C90, C99 and C11 (C18 counts as C11) only. `c23_strict` can't claim MISRA. | Licensed copy, scope section |
 | (Rev 6 evidence) 225 active guidelines | **223**: 22 directives and 201 rules. 173 apply to C90. | Licensed copy, attributes appendix |
 
-**Consequence:** none of these change the direction. They change plan details: MISRA facts now come from the licensed copy (plan 2.5, pinned by a test). xr0 readiness is sized for 22K lines. The self-audit names 7 cores, not 9. And Tier 0's MISRA claim is now formal, with the compliance framework (2.8), the compliant-mechanism catalogue (Q39: zero deviations) and the re-categorization plan (Q5).
+**Consequence:** none of these change the direction. They change plan details: MISRA facts now come from the licensed copy (plan 2.5, pinned by a test). Reference-verifier readiness is sized for 22K lines. The self-audit names 7 cores, not 9. And Tier 0's MISRA claim is now formal, with the compliance framework (2.8), the compliant-mechanism catalogue (Q39: zero deviations) and the re-categorization plan (Q5).
 
 ## What MISRA C:2025 actually asks of a "compliant" Tier 0 (paraphrase)
 

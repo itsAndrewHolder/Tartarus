@@ -2,6 +2,6 @@
 #include "kflt.h"
 
 int main(void) {
-    T_ASSERT(kflt_scale(2U) == 3U);
+    t_assert(kflt_scale(2U) == 3U);
     return 0;
 }

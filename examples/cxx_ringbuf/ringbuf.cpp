@@ -11,7 +11,7 @@ t_u32 drain_sum_u32(RingBuf<t_u32, 8U> &rb) noexcept {
         total += val;
         steps += 1U;
     }
-    T_ASSERT(rb.empty());
+    t_assert(rb.empty());
     return total;
 }
 

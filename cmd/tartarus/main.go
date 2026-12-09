@@ -24,12 +24,14 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"github.com/itsAndrewHolder/Tartarus/internal/mcp"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/upgrade"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -44,7 +46,12 @@ func signalContext() (context.Context, context.CancelFunc) {
 const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
 
 const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen check <slice> [--json]"
+	"       tartarus gen check <slice> [--json]\n" +
+	"       tartarus gen check --all [--json]\n" +
+	"       tartarus gen lanetypes [--force] [--json]\n" +
+	"       tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
+	"       tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]\n" +
+	"       tartarus gen const --rows <file.json> [--std c89|c99] [--u64] [--json]"
 
 func printUsage(sub string) {
 	switch sub {
@@ -58,8 +65,10 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
 	case "init":
 		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+	case "bench":
+		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
@@ -75,7 +84,7 @@ func printUsage(sub string) {
 	case "cleanup":
 		fmt.Println("usage: tartarus cleanup [--json]")
 	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
+		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
 	case "explain":
 		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
 	case "guide":
@@ -102,6 +111,7 @@ Commands:
   doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
   init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
   check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
+  bench       Build and time locked slice benchmarks on one CPU
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
   adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
@@ -613,16 +623,8 @@ func cmdInit(args []string) int {
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Return T_TRUE when value satisfies slice readiness contract. */
 t_bool %s_ready(t_u32 value);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* %s */
 `, stamp, guard, guard, ident, guard)
@@ -632,7 +634,7 @@ t_bool %s_ready(t_u32 value);
 
 t_bool %s_ready(t_u32 value)
 {
-    T_ASSERT(value <= (t_u32)1000U);
+    t_assert(value <= (t_u32)1000U);
     return T_FALSE;
 }
 `, stamp, headerName, ident)
@@ -928,6 +930,105 @@ func depsSummary(ds []diag.Diagnostic) string {
 	return fmt.Sprintf("%d dependency edges break the tier firewall (%s)", len(ds), ds[0].RuleID)
 }
 
+func cmdBench(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
+	asJSON := fs.Bool("json", false, "Emit benchmark results as JSON")
+	fs.Bool("no-cache", false, "Run without the gate cache (benchmarks always run live)")
+	lintOnly := fs.Bool("lint-only", false, "Run Layer 1 on the shared benchmark harness")
+	aa := fs.Bool("aa", false, "Collect 20 paired runs of the same benchmark build")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) != 1 {
+		printUsage("bench")
+		return 2
+	}
+	if *aa && (!*asJSON || *lintOnly) {
+		fmt.Fprintln(os.Stderr, "bench: --aa requires --json and timing")
+		return 2
+	}
+	report := runBench(pos[0], *image, *lintOnly, *aa)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(report); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	} else if report.Status != diag.StatusPass {
+		if report.Error != "" {
+			fmt.Fprintln(os.Stderr, "bench:", report.Error)
+		}
+		for _, finding := range report.Diagnostics {
+			fmt.Fprintf(os.Stderr, "%s:%d: %s: %s\n", finding.File, finding.Line, finding.RuleID, finding.Message)
+		}
+	} else if *lintOnly {
+		fmt.Println("Tier 0 benchmark harness passed Layer 1.")
+	} else {
+		for _, result := range report.Benches {
+			fmt.Printf("%s (%s): median=%d ticks p95=%d ticks %.3f ticks/byte %.2f MB/s\n",
+				result.Name, result.Program, result.Median, result.P95, result.CyclesPerByte, result.MBPerSecond)
+		}
+	}
+	if !*asJSON && report.Status == diag.StatusPass && report.BenchOracle != nil {
+		fmt.Println(report.Gates[0].Summary)
+	}
+	if report.Status != diag.StatusPass {
+		return 1
+	}
+	return 0
+}
+
+func runBench(dir, image string, lintOnly, aa bool) gates.BenchReport {
+	fail := func(err error) gates.BenchReport {
+		return gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		return fail(err)
+	}
+	if d := versionSkew(m); d != nil {
+		return fail(errors.New(d.Message))
+	}
+	// Verify before mounting. The sandbox flattens dependencies into /deps,
+	// so the manifest's original relative dependency paths resolve on the host.
+	if !lintOnly {
+		if err := contract.VerifyLock(dir, m); err != nil {
+			return fail(err)
+		}
+	}
+	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	if len(depDiags) > 0 {
+		return gates.BenchReport{Status: diag.StatusFail, Diagnostics: depDiags}
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	if err := docker.EnsureImage(ctx, image, os.Stderr); err != nil {
+		return fail(err)
+	}
+	runnerArgs := append([]string{"bench"}, depFlags...)
+	if lintOnly {
+		runnerArgs = append(runnerArgs, "--lint-only")
+	}
+	if aa {
+		runnerArgs = append(runnerArgs, "--aa")
+	}
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, depMounts, runnerArgs...)
+	if err != nil {
+		return fail(err)
+	}
+	var report gates.BenchReport
+	if err := json.Unmarshal(raw, &report); err != nil {
+		return fail(fmt.Errorf("decode benchmark report: %w", err))
+	}
+	return report
+}
+
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"max-diagnostics": true, "format": true,
@@ -936,6 +1037,8 @@ func cmdCheck(args []string) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
+	noCache := fs.Bool("no-cache", false, "Run gates without reading or writing the gate cache")
+	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
@@ -947,7 +1050,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -1148,10 +1251,13 @@ func cmdCheck(args []string) int {
 		runnerMode = "verify-fast"
 	}
 	runnerArgs := append([]string{runnerMode}, depFlags...)
+	if *fast && *assertFixes {
+		runnerArgs = append(runnerArgs, "--assert-fixes")
+	}
 	if *only != "" {
 		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
 	}
-	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+	rep, err := runCheckGates(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1166,6 +1272,19 @@ func cmdCheck(args []string) int {
 				Severity: "error", Message: err.Error(),
 			}},
 		}, *asJSON)
+	}
+
+	// The fix planner needs every source range before diagnostic grouping.
+	if *fast && *assertFixes {
+		rep.Stamp()
+		if err := json.NewEncoder(os.Stdout).Encode(rep); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		if rep.Status == diag.StatusPass {
+			return 0
+		}
+		return 1
 	}
 
 	// --only reruns one gate: the ratchet compares whole reports, so it is
@@ -1257,6 +1376,74 @@ func cmdCheck(args []string) int {
 	rep.Amendments = st.BudgetedAmendments()
 	rep.MaxAmendments = m.MaxAmendments
 	return outputCheckReport(dir, m, rep, *asJSON)
+}
+
+// runCheckGates keeps the persistent cache on the host. The sandbox never
+// gets a writable mount to cached verification evidence.
+func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
+	defer func() {
+		if runErr == nil && report.AssertSites != nil && args[0] == "verify" {
+			runErr = report.AssertSites.Write(dir)
+		}
+	}()
+
+	run := func() (diag.Report, error) {
+		return docker.RunInSandboxWithDeps(ctx, image, dir, deps, args...)
+	}
+	if bypass {
+		return run()
+	}
+	id, cacheProtocol, err := docker.InspectVerifyImage(ctx, image)
+	if err != nil {
+		return run()
+	}
+	image = id
+	if !cacheProtocol {
+		return run()
+	}
+	input := func() (gates.CacheInput, error) {
+		dependencies := make(map[string]string, len(deps))
+		for _, dep := range deps {
+			tree, err := gates.CacheTreeDigest(dep.HostDir)
+			if err != nil {
+				return gates.CacheInput{}, err
+			}
+			dependencies[dep.Name] = tree
+		}
+		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String())
+		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
+		if err != nil {
+			return gates.CacheInput{}, err
+		}
+		if sdk, err := docker.HostMSVCSDKDir(); err == nil {
+			if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
+				keyInput.SDK, err = gates.CacheSDKDigest(sdk)
+				if err != nil {
+					return gates.CacheInput{}, err
+				}
+			}
+		}
+		return keyInput, nil
+	}
+	return gates.RunVerifyCached(ctx, gates.DefaultGateCache(), input, args[0],
+		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
+			if invocations == nil {
+				report, err := run()
+				return gates.VerifyCacheResponse{Report: report}, err
+			}
+			payload, err := json.Marshal(invocations)
+			if err != nil {
+				return gates.VerifyCacheResponse{}, err
+			}
+			cacheArgs := append(append([]string(nil), args...), "--cache-input")
+			raw, err := docker.RunInSandboxWithInput(ctx, image, dir, deps, payload, cacheArgs...)
+			if err != nil {
+				return gates.VerifyCacheResponse{}, err
+			}
+			var response gates.VerifyCacheResponse
+			err = json.Unmarshal(raw, &response)
+			return response, err
+		})
 }
 
 func cmdAmend(args []string) int {
@@ -2482,11 +2669,13 @@ func cmdCleanup(args []string) int {
 }
 
 func cmdExport(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true, "lane": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
-	emitCppHeader := fs.Bool("emit-cpp-header", false, "Also emit <slice>.hpp C++ consumer wrapper header with extern \"C\" guards")
+	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
+	lane := fs.String("lane", "", "Registry lane the export targets: its generated tartarus_types.h and sync backend (default: host lane)")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -2496,16 +2685,64 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--emit-cpp-header] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
 		return 2
 	}
+	m, err := contract.LoadManifest(pos[0])
+	if err != nil {
+		return outputReport(diag.Report{
+			Status: diag.StatusFail, Phase: "export",
+			Gates:       []diag.GateResult{{Name: "export", Status: diag.StatusFail, Summary: err.Error()}},
+			Diagnostics: []diag.Diagnostic{{Gate: "export", Tool: "tartarus-export", RuleID: "T-EXPORT-MANIFEST", Severity: "error", Message: err.Error()}},
+		}, *asJSON)
+	}
+	var bench *gates.BenchReport
+	if m.BenchOracle != nil {
+		report := runBench(pos[0], *image, false, false)
+		if report.Status != diag.StatusPass {
+			if report.Error != "" {
+				report.Gates = append(report.Gates, diag.GateResult{Name: "L4-bench", Status: diag.StatusFail, Summary: report.Error})
+				report.Diagnostics = append(report.Diagnostics, diag.Diagnostic{
+					Gate: "L4-bench", Tool: "tartarus", RuleID: "T-L4-BENCH-RUN", Severity: "error", Message: report.Error,
+				})
+			}
+			return outputReport(diag.Report{Status: report.Status, Phase: "export", Slice: m.Name,
+				Gates: report.Gates, Diagnostics: report.Diagnostics}, *asJSON)
+		}
+		bench = &report
+	}
 	res, err := export.Export(export.Options{
-		SliceDir:      pos[0],
-		OutDir:        *outDir,
-		Version:       Version,
-		Modular:       *modular,
-		Verify:        !*noVerify,
-		EmitCppHeader: *emitCppHeader,
+		SliceDir: pos[0],
+		OutDir:   *outDir,
+		Version:  Version,
+		Modular:  *modular,
+		Verify:   !*noVerify,
+		Std:      *std,
+		Lane:     *lane,
+		InlineScan: func() ([]export.InlineFunc, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return nil, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return nil, err
+			}
+			return export.SandboxInlineScan(ctx, *image, pos[0], mounts, flags)
+		},
+		OpenCode: func() (opencode.Overlay, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return opencode.Overlay{}, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return opencode.Overlay{}, err
+			}
+			return export.SandboxAssertionOverlay(ctx, *image, pos[0], mounts, flags)
+		},
 	})
 	if err != nil {
 		ruleID := "T-EXPORT-IO"
@@ -2534,17 +2771,28 @@ func cmdExport(args []string) int {
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(res)
+		if bench != nil {
+			_ = enc.Encode(struct {
+				export.Result
+				BenchOracle *gates.BenchOracleResult `json:"bench_oracle"`
+				Gates       []diag.GateResult        `json:"gates"`
+			}{res, bench.BenchOracle, bench.Gates})
+		} else {
+			_ = enc.Encode(res)
+		}
 		return 0
 	}
 	fmt.Printf("Exported %s (%s) -> %s\n", res.Slice, res.Mode, res.OutDir)
+	if bench != nil {
+		fmt.Printf("  L4-bench:     %s\n", bench.Gates[0].Summary)
+	}
 	fmt.Printf("  lock_digest: %s\n", res.LockDigest)
 	if len(res.Deps) > 0 {
 		fmt.Printf("  deps:        %s\n", strings.Join(res.Deps, ", "))
 	}
 	fmt.Printf("  files:       %s\n", strings.Join(res.Files, ", "))
 	if res.Verified {
-		fmt.Println("  verified:    strict C89 (-std=c89 -pedantic-errors -Werror) & C++17")
+		fmt.Printf("  verified:    strict %s (-std=%s -pedantic-errors -Werror) & C++17 (%s.hpp)\n", strings.ToUpper(res.Std), res.Std, res.Slice)
 	}
 	return 0
 }
@@ -2793,6 +3041,8 @@ func runCLI(args []string) int {
 		return cmdInit(args[1:])
 	case "check":
 		return cmdCheck(args[1:])
+	case "bench":
+		return cmdBench(args[1:])
 	case "amend":
 		return cmdAmend(args[1:])
 	case "fix":
@@ -2862,12 +3112,13 @@ type fixEditSummary struct {
 // runFastCheck runs `check <dir> --phase verify --fast --json` in this
 // binary and returns its exit code and report. --fast never counts as an
 // attempt, so neither planning nor re-verifying consumes retries (D14).
-func runFastCheck(dir, image string) (int, diag.Report, error) {
+func runFastCheck(dir, image string, extra ...string) (int, diag.Report, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return 2, diag.Report{}, err
 	}
-	cmd := exec.Command(self, "check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json")
+	args := []string{"check", dir, "--phase", "verify", "--fast", "--image", image, "--max-diagnostics", "0", "--json"}
+	cmd := exec.Command(self, append(args, extra...)...)
 	cmd.Stderr = os.Stderr
 	out, runErr := cmd.Output()
 	code := 0
@@ -2911,13 +3162,14 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	_, rep, err := runFastCheck(dir, *image)
+	_, rep, err := runFastCheck(dir, *image, "--assert-fixes")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
 	fix.AttachStampFixes(&rep, dir, fix.StampFor(strings.TrimPrefix(Version, "v"), m.SchemaVersion, m.Env, m.Memory,
 		m.EffectiveCompliance(), m.ComplianceReason))
+	fix.AttachAssertFormFixes(&rep, dir, m)
 	plan := fix.Build(rep, dir, fix.LockedFiles(dir, m))
 	diff, err := plan.Diff(dir)
 	if err != nil {
@@ -2941,7 +3193,7 @@ func cmdFix(args []string) int {
 		res.Status = diag.StatusFail
 		code = 1
 	}
-	if *apply && len(plan.Edits) > 0 {
+	if *apply && len(plan.Locked) == 0 && len(plan.Edits) > 0 {
 		if err := plan.Apply(dir); err != nil {
 			fmt.Fprintf(os.Stderr, "fix: apply: %v\n", err)
 			return 2
@@ -2976,6 +3228,8 @@ func cmdFix(args []string) int {
 	switch {
 	case len(plan.Edits) == 0:
 		fmt.Println("fix: no machine fixes to apply")
+	case len(plan.Locked) > 0:
+		fmt.Println("fix: apply refused because the plan includes locked files")
 	case !*apply:
 		fmt.Printf("fix: %d fix(es) planned (dry run; use --apply to write)\n", len(plan.Edits))
 	default:
@@ -4111,6 +4365,12 @@ func cmdGen(args []string) int {
 		return cmdGenContainer(args[1:])
 	case "check":
 		return cmdGenCheck(args[1:])
+	case gen.LaneTypesKind:
+		return cmdGenLaneTypes(args[1:])
+	case gen.TableKind:
+		return cmdGenTable(args[1:])
+	case "const":
+		return cmdGenConst(args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "gen: unknown subcommand %q\n%s\n", args[0], genUsage)
 		return 2
@@ -4210,11 +4470,178 @@ func cmdGenContainer(args []string) int {
 	return 0
 }
 
+// cmdGenCheckAll is `tartarus gen check --all` (CP 5.12): the repo-level lane
+// headers in include/generated.json plus every slice manifest.
+func cmdGenCheckAll(asJSON bool) int {
+	cwd, _ := os.Getwd()
+	root, err := gen.FindRepoRoot(cwd)
+	var res *gen.AllCheckResult
+	if err == nil {
+		res, err = gen.CheckAll(gen.DefaultRegistry, root)
+	}
+	if err != nil {
+		if asJSON {
+			_ = json.NewEncoder(os.Stdout).Encode(struct {
+				Status string `json:"status"`
+				Error  string `json:"error"`
+			}{Status: "fail", Error: err.Error()})
+		} else {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+		}
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
+			return 2
+		}
+	} else {
+		for _, c := range res.Checks {
+			for _, d := range c.Diffs {
+				fmt.Printf("gen check FAIL: %s:%d: %s\n", d.File, d.Line, d.Reason)
+			}
+		}
+		for _, e := range res.Errors {
+			fmt.Printf("gen check FAIL: %s\n", e)
+		}
+		if res.Status == "pass" {
+			fmt.Printf("gen check OK: %d checks\n", len(res.Checks))
+		}
+	}
+	if res.Status != "pass" {
+		return 1
+	}
+	return 0
+}
+
+// cmdGenLaneTypes is `tartarus gen lanetypes` (CP 5.12): it writes one
+// tartarus_types.h per registry lane, the host copy and include/generated.json.
+// cmdGenTable renders a table data file into a dense enum, a name array and
+// slice-local views, or with --from-xmacro imports an X-macro file into a
+// table data file plus a note of every line it dropped (CP 5.12a, Q4).
+func cmdGenTable(args []string) int {
+	fs := flag.NewFlagSet("gen table", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	spec := fs.String("spec", "", "table data file (JSON), relative to --slice")
+	outDir := fs.String("out", ".", "output directory for <name>.h and <name>.c, relative to --slice")
+	sliceDir := fs.String("slice", ".", "slice directory")
+	xmacro := fs.String("from-xmacro", "", "import this X-macro file into --spec instead of rendering")
+	force := fs.Bool("force", false, "overwrite hand-written files")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*spec) == "" {
+		fmt.Fprintf(os.Stderr, "gen table: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	if *xmacro != "" {
+		note, err := gen.ImportXMacro(*xmacro, *spec, *force)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gen table: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "pass", "spec": *spec, "note": note})
+			return 0
+		}
+		fmt.Printf("gen table: wrote %s\n%s", *spec, note)
+		return 0
+	}
+	res, err := gen.GenerateTable(*sliceDir, *spec, *outDir, *force)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen table: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Printf("gen table: wrote %s\nnext: %s\n", strings.Join(res.Files, ", "), res.Next)
+	return 0
+}
+
+// cmdGenConst applies the Tier 0 constant typing rule to a symbol table and
+// prints the header and source text plus the static_checks entries that prove
+// every initializer (CP 5.12a, Q1/Q3).
+func cmdGenConst(args []string) int {
+	fs := flag.NewFlagSet("gen const", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	rowsPath := fs.String("rows", "", "constant symbol table (JSON array of {name, kind, value, scope, funcs, doc})")
+	std := fs.String("std", "c89", "export target: c89 or c99 (c99 adds the inline float accessors)")
+	haveU64 := fs.Bool("u64", false, "the lane provides t_u64 (CP 6.4)")
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*rowsPath) == "" {
+		fmt.Fprintf(os.Stderr, "gen const: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	raw, err := os.ReadFile(*rowsPath)
+	var rows []gen.ConstRow
+	if err == nil {
+		err = json.Unmarshal(raw, &rows)
+	}
+	var hdr, src string
+	var checks []gen.StaticCheck
+	if err == nil {
+		hdr, src, checks, err = gen.EmitConsts(rows, gen.PortableIntMax, *haveU64, *std)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen const: %v\n", err)
+		return 1
+	}
+	manifest := make([]contract.StaticCheck, 0, len(checks))
+	for _, c := range checks {
+		manifest = append(manifest, c.ManifestCheck())
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(map[string]any{"status": "pass", "header": hdr, "source": src, "checks": checks, "static_checks": manifest})
+		return 0
+	}
+	fmt.Printf("/* header */\n%s\n/* source */\n%s", hdr, src)
+	for _, c := range manifest {
+		fmt.Printf("static_check: %s  (%s)\n", c.Expr, c.Why)
+	}
+	return 0
+}
+
+func cmdGenLaneTypes(args []string) int {
+	fs := flag.NewFlagSet("gen lanetypes", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "emit JSON output")
+	force := fs.Bool("force", false, "replace a hand-written tartarus_types.h")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "gen lanetypes: invalid arguments\n%s\n", genUsage)
+		return 2
+	}
+	cwd, _ := os.Getwd()
+	root, err := gen.FindRepoRoot(cwd)
+	var res *gen.LaneTypesResult
+	if err == nil {
+		res, err = gen.GenerateLaneTypes(root, *force)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gen lanetypes: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Printf("gen lanetypes: wrote %d files\n", len(res.Files))
+	return 0
+}
+
 func cmdGenCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{})
 	fs := flag.NewFlagSet("gen check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", false, "emit JSON output")
+	all := fs.Bool("all", false, "check include/generated.json and every slice under core/ and examples/")
 
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -4225,6 +4652,13 @@ func cmdGenCheck(args []string) int {
 		return 2
 	}
 	pos = append(pos, fs.Args()...)
+	if *all {
+		if len(pos) != 0 {
+			fmt.Fprintf(os.Stderr, "gen check: --all takes no slice directory\n%s\n", genUsage)
+			return 2
+		}
+		return cmdGenCheckAll(*asJSON)
+	}
 	if len(pos) != 1 {
 		fmt.Fprintf(os.Stderr, "gen check: expected exactly 1 slice directory (got %d)\n%s\n", len(pos), genUsage)
 		return 2

@@ -12,6 +12,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
@@ -21,7 +22,7 @@ var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 // or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
 // with COM1 capture and JPL Rule 10 canary guards.
 func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
-	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto)
+	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto, nil)
 }
 
 // DOS lane modes: auto is the gate's behaviour (16-bit, falling back to
@@ -33,7 +34,7 @@ const (
 	dosModeOnly32
 )
 
-func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int) (gateOutput, TraceResult) {
+func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun) (gateOutput, TraceResult) {
 	force32 := mode == dosModeOnly32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
@@ -112,6 +113,8 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	if modeLabel == "32-bit extended fallback" {
 		archTag = "dos32"
 	}
+
+	sizes.dos(archTag, dosMapPath(tmpDir))
 
 	// Prepare writable FreeDOS boot floppy copy in /tmp
 	imgPath := filepath.Join(tmpDir, "fd.img")
@@ -201,14 +204,8 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	if strings.Contains(serial, "TARTARUS_ASSERT_FAIL:") {
-		line := extractLineContaining(serial, "TARTARUS_ASSERT_FAIL:")
-		// CP 2.2 (D4): locate the guest assert through the shared marker parser.
-		var aFile string
-		var aLine int
-		if f, l, expr, ok := ParseAssertMarker(serial); ok {
-			aFile, aLine, line = diag.CleanSlicePath(f), l, assertMessage(expr)
-		}
+	if f, l, expr, ok := ParseAssertMarker(serial, m.AssertSites); ok {
+		aFile, aLine, line := diag.CleanSlicePath(f), l, assertMessage(expr)
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: modeLabel + " assertion failed"},
 			Diags: []diag.Diagnostic{{
@@ -289,7 +286,11 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		faultRT = "t_dos_fault32.c"
 	}
 
-	incArgs := []string{"-i=/opt/watcom/h", "-i=" + includeDir(), "-i=" + sliceDir}
+	dosLane := lanes.LaneDOS16
+	if use32 {
+		dosLane = lanes.LaneDOS32
+	}
+	incArgs := []string{"-i=/opt/watcom/h", "-i=" + laneIncludeDir(dosLane), "-i=" + includeDir(), "-i=" + sliceDir}
 	for _, d := range m.ResolvedDeps {
 		incArgs = append(incArgs, "-i="+d.Dir)
 	}
@@ -345,6 +346,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(dosRT, "dosrt.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 5.12: the registry's sync backend, for a slice that uses t_mutex_t.
+	for i, src := range syncBackendInputs(m, dosLane) {
+		if err := compileOne(src, fmt.Sprintf("sync%d.obj", i), nil, rtFlags); err != nil {
+			return err
+		}
+	}
 	// CP 3.5: the shared assert printer, compiled like the runtime.
 	if err := compileOne(runtimeAssertSourcePath(), "rtassert.obj", nil, rtFlags); err != nil {
 		return err
@@ -358,13 +365,18 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if use32 {
 		asmFlags = []string{"-zq", "-we", "-bt=dos"}
 	}
-	// CP 3.5: the runtime's t_rt_write/t_rt_trap come first; the 32-bit lane
+	// CP 3.5: runtime assembly comes first; the 32-bit lane
 	// selects the flat-model half with -dT_RT_FLAT.
-	asmSrcs := append([]string{runtimeAsmPath("dos", "")}, sliceAsmPaths(sliceDir, m, "dos")...)
+	lane := lanes.LaneDOS16
+	if use32 {
+		lane = lanes.LaneDOS32
+	}
+	runtimeAsm := []string{runtimeAsmPath("dos", ""), cycleSourcePath(lane)}
+	asmSrcs := append(runtimeAsm, sliceAsmPaths(sliceDir, m, "dos")...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
 		args := append([]string{}, asmFlags...)
-		if use32 && i == 0 {
+		if use32 && i < len(runtimeAsm) {
 			args = append(args, "-dT_RT_FLAT")
 		}
 		args = append(args, "-fo="+objPath, src)

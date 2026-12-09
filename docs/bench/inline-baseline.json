@@ -1,0 +1,409 @@
+{
+  "asm_check_calls": {
+    "dos16": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "__U4M"
+      ],
+      "t_lock": [
+        "__U4M"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [
+        "__U4M",
+        "__U4M",
+        "__U4M"
+      ],
+      "t_sha256": []
+    },
+    "dos32": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "i386-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "leon3-bare": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_lock": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    },
+    "x86_64-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": []
+    }
+  },
+  "consumer_asm": {
+    "c99": [
+      "leal (%rsi,%rdi), %eax",
+      "movl %edi, %ecx",
+      "subl %esi, %ecx",
+      "xorl %eax, %ecx",
+      "movl %esi, %edx",
+      "imull %edi, %edx",
+      "xorl %ecx, %edx",
+      "movl %edi, %eax",
+      "movl %esi, %ecx",
+      "roll %cl, %eax",
+      "movl %esi, %ecx",
+      "negl %ecx",
+      "movl %edi, %r8d",
+      "roll %cl, %r8d",
+      "testb $31, %sil",
+      "cmovel %edi, %eax",
+      "cmovel %edi, %r8d",
+      "xorl %edx, %eax",
+      "xorl %r8d, %eax",
+      "retq"
+    ],
+    "compiler": "image clang-20 / clang++-20 -O2 -S (x86_64)",
+    "cxx17": [
+      "leal (%rsi,%rdi), %eax",
+      "movl %edi, %ecx",
+      "subl %esi, %ecx",
+      "xorl %eax, %ecx",
+      "movl %esi, %edx",
+      "imull %edi, %edx",
+      "xorl %ecx, %edx",
+      "movl %edi, %eax",
+      "movl %esi, %ecx",
+      "roll %cl, %eax",
+      "movl %esi, %ecx",
+      "negl %ecx",
+      "movl %edi, %r8d",
+      "roll %cl, %r8d",
+      "testb $31, %sil",
+      "cmovel %edi, %eax",
+      "cmovel %edi, %r8d",
+      "xorl %edx, %eax",
+      "xorl %r8d, %eax",
+      "retq"
+    ],
+    "source": "#include \"tartarus.h\"\nt_u32 t_consumer(t_u32 a, t_u32 b)\n{\n    return t_wrap_add_u32(a, b) ^ t_wrap_sub_u32(a, b) ^ t_wrap_mul_u32(a, b) ^\n           t_rotl_u32(a, b) ^ t_rotr_u32(a, b);\n}\n"
+  },
+  "cores": {
+    "t_cscan": {},
+    "t_diff": {},
+    "t_json": {
+      "aa_band": {
+        "ratio_max": 1.015680059412725,
+        "ratio_min": 0.9886117801496425,
+        "runs": 20
+      },
+      "bench": {
+        "median": 17241873,
+        "p95": 17683281
+      }
+    },
+    "t_lock": {
+      "aa_band": {
+        "ratio_max": 1.0292869914170106,
+        "ratio_min": 0.9197595952697382,
+        "runs": 20
+      },
+      "bench": {
+        "median": 79006752,
+        "p95": 84541050
+      }
+    },
+    "t_pcheck": {},
+    "t_rtmath": {},
+    "t_sha256": {
+      "aa_band": {
+        "ratio_max": 1.0182822894846157,
+        "ratio_min": 0.9698588202553866,
+        "runs": 20
+      },
+      "bench": {
+        "median": 128205528,
+        "p95": 130058181
+      }
+    }
+  },
+  "cpu": "15",
+  "inline_form": "TARTARUS_RTMATH_INLINE switch",
+  "recorded": "2026-12-08",
+  "recorded_at": "e8a8f84",
+  "schema": "inline-baseline/1",
+  "text_size": {
+    "dos16": {
+      "t_cscan": 10889,
+      "t_diff": 7781,
+      "t_json": 20797,
+      "t_lock": 27275,
+      "t_pcheck": 13424,
+      "t_rtmath": 4814,
+      "t_sha256": 17464
+    },
+    "leon3-bare": {
+      "t_cscan": 20780,
+      "t_diff": 15812,
+      "t_json": 27492,
+      "t_lock": 31384,
+      "t_pcheck": 21100,
+      "t_rtmath": 13280,
+      "t_sha256": 25800
+    },
+    "win-llp64-clang-cl": {
+      "t_cscan": 10320,
+      "t_diff": 2512,
+      "t_json": 9072,
+      "t_lock": 6832,
+      "t_pcheck": 7840,
+      "t_rtmath": 512,
+      "t_sha256": 9840
+    },
+    "win-llp64-mingw": {
+      "t_cscan": 10144,
+      "t_diff": 3696,
+      "t_json": 18704,
+      "t_lock": 9152,
+      "t_pcheck": 10192,
+      "t_rtmath": 1024,
+      "t_sha256": 15376
+    },
+    "x86_64-clang": {
+      "t_cscan": 24936,
+      "t_diff": 4728,
+      "t_json": 16424,
+      "t_lock": 21096,
+      "t_pcheck": 11832,
+      "t_rtmath": 2856,
+      "t_sha256": 13384
+    },
+    "x86_64-gcc": {
+      "t_cscan": 10295,
+      "t_diff": 4983,
+      "t_json": 17079,
+      "t_lock": 19575,
+      "t_pcheck": 9719,
+      "t_rtmath": 2615,
+      "t_sha256": 14071
+    },
+    "x86_64-musl": {
+      "t_cscan": 10295,
+      "t_diff": 4983,
+      "t_json": 17079,
+      "t_lock": 19575,
+      "t_pcheck": 9719,
+      "t_rtmath": 2615,
+      "t_sha256": 14071
+    }
+  },
+  "notes": {
+    "t_sha256_cp_5_11_decision_a": {
+      "result": "pass",
+      "head": "e8a8f84",
+      "compiler": "GCC 16.2.1, C99, x86-64",
+      "conditions": "One session, two paired runs in opposite order on CPU 15, AC power, performance profile and no running Docker containers during timing. 15 alternating reference/kernel samples of 16 MiB per cell.",
+      "comparison": "Each candidate speedup over the reference is at least 1.00x. For each cell, compare paired kernel throughput losses with the larger observed throughput spread of the two HEAD or two candidate runs. The recorded A/A bands remain unchanged.",
+      "sha256_text": "HEAD and CP 5.11 kernel objects had byte-identical .text at -O2 and -O3.",
+      "minimum_cp_5_11_reference_speedup": 1.048628,
+      "cells": [
+        {
+          "size_bytes": 64,
+          "optimization": "-O2",
+          "head_median_ns": [
+            329.4,
+            334.1
+          ],
+          "cp_5_11_median_ns": [
+            329.5,
+            334.4
+          ],
+          "head_reference_speedup": [
+            1.072556,
+            1.068542
+          ],
+          "cp_5_11_reference_speedup": [
+            1.073141,
+            1.069079
+          ],
+          "max_paired_throughput_loss_percent": 0.0897,
+          "two_run_throughput_spread_percent": 1.4653
+        },
+        {
+          "size_bytes": 64,
+          "optimization": "-O3",
+          "head_median_ns": [
+            335.3,
+            339.6
+          ],
+          "cp_5_11_median_ns": [
+            335.2,
+            339.5
+          ],
+          "head_reference_speedup": [
+            1.043245,
+            1.045347
+          ],
+          "cp_5_11_reference_speedup": [
+            1.048628,
+            1.055081
+          ],
+          "max_paired_throughput_loss_percent": 0,
+          "two_run_throughput_spread_percent": 1.2666
+        },
+        {
+          "size_bytes": 1024,
+          "optimization": "-O2",
+          "head_median_ns": [
+            2601.4,
+            2641.9
+          ],
+          "cp_5_11_median_ns": [
+            2609.8,
+            2648.2
+          ],
+          "head_reference_speedup": [
+            1.200738,
+            1.204966
+          ],
+          "cp_5_11_reference_speedup": [
+            1.206338,
+            1.202326
+          ],
+          "max_paired_throughput_loss_percent": 0.3219,
+          "two_run_throughput_spread_percent": 1.533
+        },
+        {
+          "size_bytes": 1024,
+          "optimization": "-O3",
+          "head_median_ns": [
+            2629.9,
+            2665.1
+          ],
+          "cp_5_11_median_ns": [
+            2664.6,
+            2661.1
+          ],
+          "head_reference_speedup": [
+            1.168485,
+            1.166973
+          ],
+          "cp_5_11_reference_speedup": [
+            1.177663,
+            1.186276
+          ],
+          "max_paired_throughput_loss_percent": 1.3023,
+          "two_run_throughput_spread_percent": 1.3208
+        },
+        {
+          "size_bytes": 65536,
+          "optimization": "-O2",
+          "head_median_ns": [
+            156523.4,
+            158211.6
+          ],
+          "cp_5_11_median_ns": [
+            156536.5,
+            158330.7
+          ],
+          "head_reference_speedup": [
+            1.215991,
+            1.219897
+          ],
+          "cp_5_11_reference_speedup": [
+            1.215831,
+            1.209358
+          ],
+          "max_paired_throughput_loss_percent": 0.0752,
+          "two_run_throughput_spread_percent": 1.1332
+        },
+        {
+          "size_bytes": 65536,
+          "optimization": "-O3",
+          "head_median_ns": [
+            157164.0,
+            158811.6
+          ],
+          "cp_5_11_median_ns": [
+            157239.0,
+            158584.2
+          ],
+          "head_reference_speedup": [
+            1.212203,
+            1.202015
+          ],
+          "cp_5_11_reference_speedup": [
+            1.212932,
+            1.18406
+          ],
+          "max_paired_throughput_loss_percent": 0.0477,
+          "two_run_throughput_spread_percent": 1.0375
+        },
+        {
+          "size_bytes": 1048576,
+          "optimization": "-O2",
+          "head_median_ns": [
+            2502398.4,
+            2540146.2
+          ],
+          "cp_5_11_median_ns": [
+            2505563.3,
+            2600912.9
+          ],
+          "head_reference_speedup": [
+            1.224325,
+            1.223203
+          ],
+          "cp_5_11_reference_speedup": [
+            1.22288,
+            1.213011
+          ],
+          "max_paired_throughput_loss_percent": 2.3364,
+          "two_run_throughput_spread_percent": 3.666
+        },
+        {
+          "size_bytes": 1048576,
+          "optimization": "-O3",
+          "head_median_ns": [
+            2515419.1,
+            2551098.2
+          ],
+          "cp_5_11_median_ns": [
+            2517376.0,
+            2550632.1
+          ],
+          "head_reference_speedup": [
+            1.20935,
+            1.187968
+          ],
+          "cp_5_11_reference_speedup": [
+            1.21293,
+            1.207222
+          ],
+          "max_paired_throughput_loss_percent": 0.0777,
+          "two_run_throughput_spread_percent": 1.3986
+        }
+      ]
+    }
+  }
+}

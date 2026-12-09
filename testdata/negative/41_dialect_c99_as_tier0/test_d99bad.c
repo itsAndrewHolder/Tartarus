@@ -2,6 +2,6 @@
 #include "d99bad.h"
 
 int main(void) {
-    T_ASSERT(d99bad_add(3U, 4U) == 7U);
+    t_assert(d99bad_add(3U, 4U) == 7U);
     return 0;
 }

@@ -11,7 +11,7 @@ const (
 	FaultStatic         = "static"         // a static-analysis or style finding
 	FaultContract       = "contract"       // a manifest, lock, contract or policy violation
 	FaultTestFailure    = "test_failure"   // a test ran and returned failure
-	FaultAssert         = "assert"         // a guest T_ASSERT fired (TARTARUS_ASSERT_FAIL marker)
+	FaultAssert         = "assert"         // a guest t_assert fired (TARTARUS_ASSERT site= marker)
 	FaultSanitizer      = "sanitizer"      // a sanitizer or runtime memory guard (the DOS canary) reported corruption
 	FaultSignalSegv     = "signal_segv"    // killed by SIGSEGV
 	FaultSignalBus      = "signal_bus"     // killed by SIGBUS

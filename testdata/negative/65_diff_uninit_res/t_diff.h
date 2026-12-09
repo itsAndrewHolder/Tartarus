@@ -4,10 +4,6 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Comparison status codes returned by t_diff_compare_traces and t_diff_count_events. */
 typedef enum t_diff_status_e {
     T_DIFF_OK = 0,
@@ -76,9 +72,5 @@ t_bool t_diff_spans_equal(const t_diff_trace_t *a,
 t_i32 t_diff_compare_traces(const t_diff_trace_t *ref_trace,
                             const t_diff_trace_t *cand_trace,
                             t_diff_result_t *out_res);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_DIFF_H */

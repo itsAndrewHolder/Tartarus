@@ -138,6 +138,11 @@ func TestCleanRoomLockDrift(t *testing.T) {
 // loader checks shape only; the host loader still enforces the boundary.
 func TestCleanRoomSandboxLoaderSkipsResolution(t *testing.T) {
 	dir := t.TempDir()
+	// Give this fixture its own boundary even if the parent temporary
+	// directory belongs to another checkout.
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	v := version.Number
 	files := map[string]string{
 		"demo.h":      fmt.Sprintf("/* @tartarus-file version=%s schema=2 env=freestanding mem=no_alloc compliance=portable */\n#ifndef DEMO_H\n#define DEMO_H\nint demo_f(void);\n#endif\n", v),

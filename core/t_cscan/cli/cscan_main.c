@@ -4,8 +4,6 @@
 #include "t_cscan.h"
 #include "t_json.h"
 
-#define CSCAN_CLI_MAX_BYTES (2097152UL)
-
 /* CP 0.11: sticky stdout-failure flag. Every putchar/fwrite return is checked;
  * main() flushes stdout and exits 2 if any write failed. */
 static t_bool g_cscan_write_failed = T_FALSE;
@@ -92,6 +90,7 @@ static int cscan_run(int argc, char **argv)
     const char *path;
     FILE *fp;
     t_u8 *buf;
+    static const t_u32 CSCAN_CLI_MAX_BYTES = 2097152U;
     size_t cap = (size_t)CSCAN_CLI_MAX_BYTES;
     size_t total = 0U;
     size_t nread;

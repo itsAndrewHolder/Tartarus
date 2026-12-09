@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 // llvmSymbolizer is the symbolizer from the pinned llvm-20 package (CP 2.1,
@@ -43,7 +44,7 @@ func withSymbolizer(env []string) []string {
 // frames become related[], and the message is the report's first line. When
 // no in-slice frame exists the location stays empty and the message keeps
 // the truncated raw output, as before.
-func sanitizerDiagnostic(gate, tool, rule, stdout, stderr string, exitCode int, tmpDir string) diag.Diagnostic {
+func sanitizerDiagnostic(gate, tool, rule, stdout, stderr string, exitCode int, tmpDir string, table ...*sites.Table) diag.Diagnostic {
 	detail := strings.TrimSpace(stderr)
 	if detail == "" {
 		detail = strings.TrimSpace(stdout)
@@ -54,9 +55,9 @@ func sanitizerDiagnostic(gate, tool, rule, stdout, stderr string, exitCode int, 
 	d := diag.Diagnostic{Gate: gate, Tool: tool, RuleID: rule, Severity: "error"}
 	primary, rest := ParseSanitizerTrace(stdout+"\n"+stderr, tmpDir)
 	d.Related = rest
-	// CP 2.2: a host-side T_ASSERT failure prints the guest marker; its
+	// CP 2.2: a host-side t_assert failure prints the guest marker; its
 	// file:line is the fault, any parsed frames stay in related[].
-	if f, l, expr, ok := ParseAssertMarker(stdout + "\n" + stderr); ok {
+	if f, l, expr, ok := ParseAssertMarker(stdout+"\n"+stderr, table...); ok {
 		d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, tmpDir+"/")), l, assertMessage(expr)
 		return d
 	}

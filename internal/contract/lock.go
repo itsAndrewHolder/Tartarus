@@ -29,6 +29,10 @@ type Lockfile struct {
 	HeaderHash      string            `json:"header_hash"`
 	TestHashes      map[string]string `json:"test_hashes"`
 	FormalHashes    map[string]string `json:"formal_hashes,omitempty"`
+	// VerifyLock checks benchmark files directly, as with negative probes.
+	// Keeping the map beside LockDigest preserves core/t_lock compatibility.
+	BenchOracleHashes map[string]string `json:"bench_oracle_hashes,omitempty"`
+	BenchHashes       map[string]string `json:"bench_hashes,omitempty"`
 	// CP 3.7: per-probe pins (declaration + file bytes), keyed by probe id.
 	// Like attestation_hash they sit beside the digest, never inside it: the
 	// C verifier (core/t_lock) keeps its digest recipe, the probe list is
@@ -147,6 +151,10 @@ func ComputeLock(sliceDir string, m *Manifest) (*Lockfile, error) {
 
 // ComputeLockWithOracle builds a Lockfile including brownfield legacy oracle hashes and T_DIFF trace.
 func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []string) (*Lockfile, error) {
+	return computeLock(sliceDir, m, oracleDiffLines, nil)
+}
+
+func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLocks map[string]string) (*Lockfile, error) {
 	mHash, err := m.CanonicalHash()
 	if err != nil {
 		return nil, err
@@ -163,6 +171,34 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 		testHashes[tf] = th
 	}
+	var benchOracleHashes map[string]string
+	if o := m.BenchOracle; o != nil {
+		files := o.Sources
+		if len(o.Command) > 0 {
+			files = o.Command[:1]
+		}
+		benchOracleHashes = make(map[string]string, len(files))
+		for _, file := range files {
+			hash, err := FileSHA256(sliceDir, file)
+			if err != nil {
+				return nil, fmt.Errorf("hash bench oracle %s: %w", file, err)
+			}
+			benchOracleHashes[relKey(file)] = hash
+		}
+	}
+
+	var benchHashes map[string]string
+	if len(m.Benches) > 0 {
+		benchHashes = make(map[string]string, len(m.Benches))
+		for _, file := range m.Benches {
+			hash, err := FileSHA256(sliceDir, file)
+			if err != nil {
+				return nil, fmt.Errorf("hash bench %s: %w", file, err)
+			}
+			benchHashes[relKey(file)] = hash
+		}
+	}
+
 	var formalHashes map[string]string
 	if len(m.FormalHarnesses) > 0 {
 		formalHashes = make(map[string]string, len(m.FormalHarnesses))
@@ -190,8 +226,7 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		}
 	}
 
-	var depLocks map[string]string
-	if len(m.Deps) > 0 {
+	if depLocks == nil && len(m.Deps) > 0 {
 		deps, err := ResolveDeps(sliceDir, m)
 		if err != nil {
 			return nil, err
@@ -341,6 +376,8 @@ func ComputeLockWithOracle(sliceDir string, m *Manifest, oracleDiffLines []strin
 		HeaderHash:             hHash,
 		TestHashes:             testHashes,
 		FormalHashes:           formalHashes,
+		BenchHashes:            benchHashes,
+		BenchOracleHashes:      benchOracleHashes,
 		NegativeProbeHashes:    probeHashes,
 		OracleSourceHashes:     oracleSourceHashes,
 		OracleDiffLines:        normDiff,
@@ -380,6 +417,10 @@ func LoadLock(sliceDir string) (*Lockfile, error) {
 
 // VerifyLock checks that the current manifest, header, tests, and oracle inputs match the locked hashes.
 func VerifyLock(sliceDir string, m *Manifest) error {
+	return verifyLock(sliceDir, m, nil)
+}
+
+func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error {
 	lf, err := LoadLock(sliceDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -387,7 +428,7 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 		}
 		return err
 	}
-	cur, err := ComputeLockWithOracle(sliceDir, m, lf.OracleDiffLines)
+	cur, err := computeLock(sliceDir, m, lf.OracleDiffLines, depLocks)
 	if err != nil {
 		return err
 	}
@@ -427,6 +468,12 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 	if err := generatedHashDrift("exec_oracle corpus file", lf.ExecOracleCorpusHashes, cur.ExecOracleCorpusHashes); err != nil {
 		return err
 	}
+	if err := generatedHashDrift("bench file", lf.BenchHashes, cur.BenchHashes); err != nil {
+		return err
+	}
+	if err := generatedHashDrift("bench oracle file", lf.BenchOracleHashes, cur.BenchOracleHashes); err != nil {
+		return err
+	}
 	if lf.ManifestHash != cur.ManifestHash {
 		return fmt.Errorf("tartarus.json changed since contract lock")
 	}
@@ -441,6 +488,7 @@ func VerifyLock(sliceDir string, m *Manifest) error {
 			return fmt.Errorf("locked test %s modified after contract lock", tf)
 		}
 	}
+
 	if len(lf.FormalHashes) != len(cur.FormalHashes) {
 		return fmt.Errorf("locked formal_harnesses list changed after contract lock")
 	}

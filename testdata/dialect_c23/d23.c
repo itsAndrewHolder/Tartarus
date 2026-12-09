@@ -7,8 +7,8 @@ t_u32 d23_check(const t_u32 *ptr) {
     constexpr t_u32 mask = 0b1010U;
     [[maybe_unused]] t_u32 copy = limit;
     bool ok = false;
-    T_ASSERT(limit == 1000U);
-    T_ASSERT(mask == 10U);
+    t_assert(limit == 1000U);
+    t_assert(mask == 10U);
     if (ptr == nullptr) {
         return 0U;
     }

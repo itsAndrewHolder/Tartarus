@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "compliance": "portable",
+  "name": "probe",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Verify that the wire header has its declared size.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "probe.h",
+  "sources": [
+    "probe.c"
+  ],
+  "tests": [
+    "test_probe.c"
+  ],
+  "unverified_boundary": "Caller provides a valid probe header.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "static_checks": [
+    {
+      "expr": "sizeof(struct t_probe_hdr) == 16U",
+      "why": "wire header is 16 bytes"
+    }
+  ]
+}

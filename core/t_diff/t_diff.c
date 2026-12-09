@@ -22,7 +22,7 @@ static t_bool diff_has_prefix(const t_u8 *buf, t_u32 start, t_u32 end)
             return T_FALSE;
         }
     }
-    T_ASSERT(i == (t_u32)7U);
+    t_assert(i == (t_u32)7U);
     return T_TRUE;
 }
 
@@ -57,7 +57,7 @@ static t_u32 diff_next_line(const t_u8 *buf,
     }
     out_trimmed->offset = ts;
     out_trimmed->len = te - ts;
-    T_ASSERT(cur >= pos);
+    t_assert(cur >= pos);
     return cur;
 }
 
@@ -76,7 +76,7 @@ t_bool t_diff_next_event(const t_u8 *buf,
     if (pos >= len) {
         return T_FALSE;
     }
-    T_ASSERT(pos < len);
+    t_assert(pos < len);
 
     while ((pos < len) && (found == T_FALSE)) {
         t_diff_span_t line_sp;
@@ -106,7 +106,7 @@ t_i32 t_diff_count_events(const t_u8 *buf, t_u32 len, t_u32 *out_count)
     }
     while (cursor < len) {
         if (t_diff_next_event(buf, len, &cursor, &sp) == T_TRUE) {
-            T_ASSERT(count < (t_u32)0xFFFFFFFFUL);
+            t_assert(count < (t_u32)0xFFFFFFFFUL);
             ++count;
         } else {
             cursor = len;
@@ -138,7 +138,7 @@ t_bool t_diff_spans_equal(const t_diff_trace_t *a,
     if ((sb.offset > b->len) || (sb.len > (b->len - sb.offset))) {
         return T_FALSE;
     }
-    T_ASSERT(sa.len == sb.len);
+    t_assert(sa.len == sb.len);
     for (i = (t_u32)0U; i < sa.len; ++i) {
         if (a->buf[sa.offset + i] != b->buf[sb.offset + i]) {
             return T_FALSE;
@@ -161,7 +161,7 @@ static void diff_init_result(t_diff_result_t *out_res,
     out_res->ref_span.len = (t_u32)0U;
     out_res->cand_span.offset = (t_u32)0U;
     out_res->cand_span.len = (t_u32)0U;
-    T_ASSERT(out_res->status == (t_i32)T_DIFF_OK);
+    t_assert(out_res->status == (t_i32)T_DIFF_OK);
 }
 
 t_i32 t_diff_compare_traces(const t_diff_trace_t *ref_trace,
@@ -188,7 +188,7 @@ t_i32 t_diff_compare_traces(const t_diff_trace_t *ref_trace,
         return (t_i32)T_DIFF_ERR_ARG;
     }
     diff_init_result(out_res, ref_trace->exit_code, cand_trace->exit_code);
-    T_ASSERT(out_res->status == (t_i32)T_DIFF_OK);
+    t_assert(out_res->status == (t_i32)T_DIFF_OK);
 
     if (ref_trace->exit_code != cand_trace->exit_code) {
         out_res->status = (t_i32)T_DIFF_ERR_EXIT_CODE;

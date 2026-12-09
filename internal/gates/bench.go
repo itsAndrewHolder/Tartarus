@@ -1,0 +1,532 @@
+package gates
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+)
+
+const benchHarnessFile = "tartarus_bench.c"
+
+type BenchResult struct {
+	Name          string       `json:"name"`
+	Program       string       `json:"program"`
+	Median        uint32       `json:"median"`
+	P95           uint32       `json:"p95"`
+	Bytes         uint32       `json:"bytes"`
+	CyclesPerByte float64      `json:"cycles_per_byte"`
+	MBPerSecond   float64      `json:"mb_per_second"`
+	AABand        *BenchAABand `json:"aa_band,omitempty"`
+}
+
+type BenchAABand struct {
+	RatioMin float64 `json:"ratio_min"`
+	RatioMax float64 `json:"ratio_max"`
+	Runs     int     `json:"runs"`
+}
+
+type BenchOracleResult struct {
+	Mode               string  `json:"mode"`
+	CandidateSpreadPct float64 `json:"candidate_spread_percent"`
+	OracleSpreadPct    float64 `json:"oracle_spread_percent"`
+	CandidateMedian    float64 `json:"candidate_median_mb_per_second"`
+	OracleMedian       float64 `json:"oracle_median_mb_per_second"`
+	Ratio              float64 `json:"ratio"`
+	Minimum            float64 `json:"min_throughput_ratio"`
+	Workload           string  `json:"workload"`
+}
+
+type BenchReport struct {
+	TickSource  string             `json:"tick_source,omitempty"`
+	BenchOracle *BenchOracleResult `json:"bench_oracle,omitempty"`
+	Status      string             `json:"status"`
+	Lane        string             `json:"lane,omitempty"`
+	CPU         string             `json:"cpu,omitempty"`
+	TickHz      float64            `json:"tick_hz,omitempty"`
+	Benches     []BenchResult      `json:"benches,omitempty"`
+	Gates       []diag.GateResult  `json:"gates,omitempty"`
+	Diagnostics []diag.Diagnostic  `json:"diagnostics,omitempty"`
+	Error       string             `json:"error,omitempty"`
+}
+
+func LintBenchHarness(ctx context.Context) BenchReport {
+	fail := func(err error) BenchReport {
+		return BenchReport{Status: diag.StatusFail, Error: err.Error()}
+	}
+	dir, err := os.MkdirTemp("", "tartarus-bench-lint-*")
+	if err != nil {
+		return fail(err)
+	}
+	defer os.RemoveAll(dir)
+	for _, name := range []string{"tartarus_bench.h", benchHarnessFile} {
+		raw, err := os.ReadFile(filepath.Join(includeDir(), name))
+		if err != nil {
+			return fail(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), raw, 0600); err != nil {
+			return fail(err)
+		}
+	}
+	m := &contract.Manifest{
+		SchemaVersion: contract.ManifestSchemaV2,
+		Name:          "t_bench", Mode: contract.ModeGreenfield, Triage: "tartarus_core",
+		Env: "freestanding", Concurrency: "pure", Memory: "no_alloc",
+		Header: "tartarus_bench.h", Sources: []string{benchHarnessFile},
+	}
+	results, findings := RunLayer1(ctx, dir, m)
+	report := BenchReport{Status: diag.StatusPass, Gates: results, Diagnostics: findings}
+	for _, gate := range results {
+		if gate.Status == diag.StatusFail {
+			report.Status = diag.StatusFail
+		}
+	}
+	return report
+}
+
+// RunBench builds each locked benchmark independently. Slice tests and
+// regular verification never run these timed programs.
+func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) (BenchReport, error) {
+	start := time.Now()
+	if len(m.Benches) == 0 {
+		return BenchReport{}, fmt.Errorf("slice %q declares no benches", m.Name)
+	}
+	if m.Env == "kernel" || contract.IsCxxTier(m.EffectiveCompliance()) || m.Triage == "foreign_quarantine" {
+		return BenchReport{}, fmt.Errorf("bench requires a native C slice")
+	}
+	gccSelected := len(m.Targets) == 0
+	for _, target := range m.Targets {
+		if target == lanes.LaneX8664GCC {
+			gccSelected = true
+		}
+	}
+	if !gccSelected {
+		return BenchReport{}, fmt.Errorf("bench requires the %s target", lanes.LaneX8664GCC)
+	}
+	if hasAsm(m) && len(sliceAsmPaths(slice, m, "x86_64")) == 0 {
+		return BenchReport{}, fmt.Errorf("bench requires native x86_64 assembly variants")
+	}
+	if err := contract.VerifyMountedLock(slice, m); err != nil {
+		return BenchReport{}, err
+	}
+	slice, m, cleanup, err := stageAssertions(ctx, slice, m)
+	if err != nil {
+		return BenchReport{}, err
+	}
+	defer cleanup()
+	cpu, err := benchCPU()
+	if err != nil {
+		return BenchReport{}, err
+	}
+	tmp, err := os.MkdirTemp("", "tartarus-bench-*")
+	if err != nil {
+		return BenchReport{}, err
+	}
+	defer os.RemoveAll(tmp)
+	hz, err := calibrateBenchTicks(ctx, tmp, cpu)
+	if err != nil {
+		return BenchReport{}, err
+	}
+
+	common := append(cStdArgs(m), "-O2", "-Wall", "-Wextra", "-Werror")
+	common = append(common, cIncludeRuntimeArgsForLane(slice, m, lanes.LaneX8664GCC)...)
+	common = append(common, depSourcePaths(m)...)
+	common = append(common, rtMathSourcePath(m)...)
+	common = append(common, hostedRuntimeInputs(m, "x86_64")...)
+	common = append(common, filepath.Join(includeDir(), benchHarnessFile))
+	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m)...)
+	candidate = append(candidate, sliceAsmPaths(slice, m, "x86_64")...)
+	var samples [2][3]float64
+	compared := false
+	report := BenchReport{Status: diag.StatusPass, Lane: lanes.LaneX8664GCC, CPU: cpu, TickHz: hz, TickSource: "x86_tsc"}
+	for i, file := range m.Benches {
+		bin := filepath.Join(tmp, fmt.Sprintf("bench-%d", i))
+		adapter := filepath.Join(slice, file)
+		if err := compileBench(ctx, slice, bin, candidate, adapter); err != nil {
+			return BenchReport{}, err
+		}
+		results, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
+		if err != nil {
+			return BenchReport{}, err
+		}
+		if aa {
+			if err := measureBenchAA(ctx, slice, file, hz, cpu, bin, results); err != nil {
+				return BenchReport{}, err
+			}
+		}
+		report.Benches = append(report.Benches, results...)
+		if m.BenchOracle == nil {
+			continue
+		}
+		selected, ok := benchWorkload(results, m.BenchOracle.Workload)
+		if !ok {
+			continue
+		}
+		if compared {
+			return BenchReport{}, fmt.Errorf("bench oracle workload %q appears in multiple benchmarks", selected.Name)
+		}
+		compared = true
+		samples, err = compareBench(ctx, slice, file, tmp, cpu, hz, common, candidate, bin, selected, m.BenchOracle)
+		if err != nil {
+			return BenchReport{}, err
+		}
+	}
+	if o := m.BenchOracle; o != nil {
+		if !compared {
+			return BenchReport{}, fmt.Errorf("bench oracle workload %q was not emitted", o.Workload)
+		}
+		mode := "same_process"
+		if len(o.Command) > 0 {
+			mode = "separate_processes"
+		}
+		result := benchRatio(samples, o.Workload, mode, o.Minimum())
+		report.BenchOracle = &result
+		gate := diag.GateResult{Name: "L4-bench", Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+			Summary: fmt.Sprintf("%s: candidate median %.3f MB/s, oracle median %.3f MB/s, ratio %.4fx (minimum %.4fx)",
+				result.Workload, result.CandidateMedian, result.OracleMedian, result.Ratio, result.Minimum)}
+		if result.Ratio < result.Minimum {
+			gate.Status = diag.StatusFail
+			report.Status = diag.StatusFail
+			report.Diagnostics = []diag.Diagnostic{{Gate: gate.Name, Tool: "tartarus", RuleID: "T-L4-BENCH-REGRESSION",
+				Severity: "error", File: "tartarus.json", Message: gate.Summary}}
+			diag.FingerprintAll(report.Diagnostics)
+			diag.FillFaultClasses(report.Diagnostics)
+		}
+		report.Gates = append(report.Gates, gate)
+	}
+	return report, nil
+}
+
+func measureBenchAA(ctx context.Context, slice, file string, hz float64, cpu, bin string, results []BenchResult) error {
+	const runs = 20
+	for i := range results {
+		results[i].AABand = &BenchAABand{RatioMin: math.Inf(1), Runs: runs}
+	}
+	for round := 0; round < runs; round++ {
+		first, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
+		if err != nil {
+			return err
+		}
+		second, err := executeBench(ctx, slice, file, hz, cpu, []string{bin})
+		if err != nil {
+			return err
+		}
+		for i := range results {
+			base, okBase := benchWorkload(first, results[i].Name)
+			repeat, okRepeat := benchWorkload(second, results[i].Name)
+			if !okBase || !okRepeat || base.Bytes != results[i].Bytes || repeat.Bytes != base.Bytes {
+				return fmt.Errorf("benchmark A/A workload %q changed names or byte counts", results[i].Name)
+			}
+			ratio := float64(base.Median) / float64(repeat.Median)
+			band := results[i].AABand
+			band.RatioMin = min(band.RatioMin, ratio)
+			band.RatioMax = max(band.RatioMax, ratio)
+		}
+	}
+	return nil
+}
+
+func compileBench(ctx context.Context, slice, bin string, inputs []string, adapter string) error {
+	args := append(slices.Clone(inputs), adapter, "-o", bin)
+	build := runCmd(ctx, CompileTimeout, nil, slice, "gcc", args...)
+	if build.ExitCode != 0 {
+		return fmt.Errorf("compile bench %s: %v: %s", adapter, build.Err, build.Stderr)
+	}
+	return nil
+}
+
+func executeBench(ctx context.Context, slice, program string, hz float64, cpu string, command []string) ([]BenchResult, error) {
+	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", append([]string{"-c", cpu}, command...)...)
+	if run.ExitCode != 0 {
+		return nil, fmt.Errorf("run bench %s: %v: %s%s", program, run.Err, run.Stderr, run.Stdout)
+	}
+	return parseBenchOutput(program, run.Stdout, hz)
+}
+
+func benchWorkload(results []BenchResult, name string) (BenchResult, bool) {
+	for _, result := range results {
+		if result.Name == name {
+			return result, true
+		}
+	}
+	return BenchResult{}, false
+}
+
+func compareBench(ctx context.Context, slice, file, tmp, cpu string, hz float64, common, candidateInputs []string, candidate string, workload BenchResult, oracle *contract.BenchOracle) ([2][3]float64, error) {
+	var samples [2][3]float64
+	command := slices.Clone(oracle.Command)
+	if len(command) == 0 {
+		inputs := slices.Clone(common)
+		for _, source := range oracle.Sources {
+			inputs = append(inputs, filepath.Join(slice, source))
+		}
+		return compareBenchSources(ctx, slice, file, tmp, cpu, hz, [2][]string{candidateInputs, inputs}, workload)
+	}
+	command[0] = filepath.Join(slice, command[0])
+	commands := [2][]string{{candidate}, command}
+	for round := 0; round < 3; round++ {
+		for offset := 0; offset < 2; offset++ {
+			side := (round + offset) % 2
+			results, err := executeBench(ctx, slice, file, hz, cpu, commands[side])
+			if err != nil {
+				return samples, err
+			}
+			result, ok := benchWorkload(results, workload.Name)
+			if !ok || result.Bytes != workload.Bytes {
+				return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+			}
+			samples[side][round] = result.MBPerSecond
+		}
+	}
+	return samples, nil
+}
+
+// The source form uses the same adapter in two locally scoped shared objects.
+// Loading each object per round resets its static data without changing CPUs
+// or paying process startup costs between the timed workloads.
+func compareBenchSources(ctx context.Context, slice, file, tmp, cpu string, hz float64, inputs [2][]string, workload BenchResult) ([2][3]float64, error) {
+	var samples [2][3]float64
+	var libraries [2]string
+	signature := filepath.Join(tmp, "bench-entry.h")
+	if err := os.WriteFile(signature, []byte("#ifndef __ASSEMBLER__\nint main(void);\n#endif\n"), 0600); err != nil {
+		return samples, err
+	}
+	for side, args := range inputs {
+		libraries[side] = filepath.Join(tmp, fmt.Sprintf("bench-side-%d.so", side))
+		args = append(slices.Clone(args), "-shared", "-fPIC", "-Wl,-Bsymbolic,-z,defs", "-include", signature)
+		if err := compileBench(ctx, slice, libraries[side], args, filepath.Join(slice, file)); err != nil {
+			return samples, err
+		}
+	}
+	const driver = `#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(int argc, char **argv)
+{
+    int round;
+    int offset;
+    if (argc != 3) {
+        return 1;
+    }
+    for (round = 0; round < 3; ++round) {
+        for (offset = 0; offset < 2; ++offset) {
+            int side = (round + offset) % 2;
+            void *handle = dlopen(argv[side + 1], RTLD_NOW | RTLD_LOCAL);
+            void *symbol;
+            int (*workload)(void);
+            if (handle == NULL) {
+                fprintf(stderr, "%s\n", dlerror());
+                return 1;
+            }
+            symbol = dlsym(handle, "main");
+            if (symbol == NULL || sizeof(workload) != sizeof(symbol)) {
+                return 1;
+            }
+            memcpy(&workload, &symbol, sizeof(workload));
+            if (printf("T_BENCH_ROUND:%d\n", side) < 0 || fflush(stdout) != 0) {
+                return 1;
+            }
+            if (workload() != 0 || fflush(stdout) != 0 || dlclose(handle) != 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+`
+	src := filepath.Join(tmp, "bench-driver.c")
+	bin := filepath.Join(tmp, "bench-driver")
+	if err := os.WriteFile(src, []byte(driver), 0600); err != nil {
+		return samples, err
+	}
+	if err := compileBench(ctx, slice, bin, []string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror"}, src); err != nil {
+		return samples, err
+	}
+	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", "-c", cpu, bin, libraries[0], libraries[1])
+	if run.ExitCode != 0 {
+		return samples, fmt.Errorf("run benchmark pair %s: %v: %s", file, run.Err, run.Stderr)
+	}
+	rounds := strings.Split(run.Stdout, "T_BENCH_ROUND:")
+	if len(rounds) != 7 {
+		return samples, fmt.Errorf("bench oracle expected six paired runs, got %d", len(rounds)-1)
+	}
+	for i, round := range rounds[1:] {
+		side := (i/2 + i%2) % 2
+		prefix := fmt.Sprintf("%d\n", side)
+		output, ok := strings.CutPrefix(round, prefix)
+		if !ok {
+			return samples, fmt.Errorf("unexpected benchmark round order")
+		}
+		results, err := parseBenchOutput(file, output, hz)
+		if err != nil {
+			return samples, err
+		}
+		result, ok := benchWorkload(results, workload.Name)
+		if !ok || result.Bytes != workload.Bytes {
+			return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+		}
+		samples[side][i/2] = result.MBPerSecond
+	}
+	return samples, nil
+}
+
+func benchRatio(samples [2][3]float64, workload, mode string, minimum float64) BenchOracleResult {
+	slices.Sort(samples[0][:])
+	slices.Sort(samples[1][:])
+	candidate, oracle := samples[0][1], samples[1][1]
+	spread := func(s [3]float64) float64 { return 100 * (s[2] - s[0]) / s[0] }
+	return BenchOracleResult{
+		CandidateMedian: candidate, OracleMedian: oracle, Ratio: candidate / oracle,
+		Minimum: minimum, Workload: workload, Mode: mode,
+		CandidateSpreadPct: spread(samples[0]), OracleSpreadPct: spread(samples[1]),
+	}
+}
+
+// Use the highest allowed CPU to avoid choosing the boot CPU when possible.
+// Docker's CPU quota bounds utilization without pinning a process.
+func benchCPU() (string, error) {
+	raw, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if list, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
+			cpu := strings.FieldsFunc(strings.TrimSpace(list), func(c rune) bool { return c == ',' || c == '-' })
+			if len(cpu) > 0 {
+				last := cpu[len(cpu)-1]
+				if _, err := strconv.ParseUint(last, 10, 31); err == nil {
+					return last, nil
+				}
+			}
+			break
+		}
+	}
+	return "", fmt.Errorf("cannot determine an allowed benchmark CPU")
+}
+
+var benchLine = regexp.MustCompile(`^T_BENCH:([A-Za-z0-9._-]{1,48}) median=([0-9]+) p95=([0-9]+) cpb=([0-9]+\.[0-9]{6}) bytes=([0-9]+)$`)
+
+func parseBenchOutput(program, output string, hz float64) ([]BenchResult, error) {
+	var out []BenchResult
+	names := make(map[string]bool)
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if !strings.HasPrefix(line, "T_BENCH:") {
+			continue
+		}
+		match := benchLine.FindStringSubmatch(line)
+		if match == nil {
+			return nil, fmt.Errorf("bench %s emitted a malformed T_BENCH line: %q", program, line)
+		}
+		name := match[1]
+		median, medErr := strconv.ParseUint(match[2], 10, 32)
+		p95, p95Err := strconv.ParseUint(match[3], 10, 32)
+		bytes, bytesErr := strconv.ParseUint(match[5], 10, 32)
+		if medErr != nil || p95Err != nil || bytesErr != nil || median == 0 || p95 < median || bytes == 0 || names[name] {
+			return nil, fmt.Errorf("bench %s emitted invalid or duplicate result %q", program, name)
+		}
+		names[name] = true
+		cpb := float64(median) / float64(bytes)
+		emitted, err := strconv.ParseFloat(match[4], 64)
+		if err != nil || math.Abs(emitted-cpb) > 1.01e-6 {
+			return nil, fmt.Errorf("bench %s result %q has cpb inconsistent with ticks and bytes", program, name)
+		}
+		out = append(out, BenchResult{
+			Name: name, Program: program, Median: uint32(median), P95: uint32(p95), Bytes: uint32(bytes),
+			CyclesPerByte: cpb, MBPerSecond: hz / cpb / 1e6,
+		})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("bench %s emitted no T_BENCH results", program)
+	}
+	return out, nil
+}
+
+// Calibration relates the assembly counter to Go's monotonic elapsed time
+// outside the benchmark. TSC ticks track a reference clock, and the common
+// calibration factor cancels out of the candidate/oracle ratio.
+func calibrateBenchTicks(ctx context.Context, tmp, cpu string) (float64, error) {
+	src := filepath.Join(tmp, "calibrate.c")
+	bin := filepath.Join(tmp, "calibrate")
+	const probe = `#include <stdio.h>
+#include "tartarus_cycles.h"
+int main(void)
+{
+    while (getchar() != EOF) {
+        if (printf("%lu\n", (unsigned long)t_cycles_lo()) < 0 || fflush(stdout) != 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+`
+	if err := os.WriteFile(src, []byte(probe), 0600); err != nil {
+		return 0, err
+	}
+	build := runCmd(ctx, CompileTimeout, nil, tmp, "gcc", "-std=c89", "-O2", "-I"+includeDir(),
+		src, cycleSourcePath(lanes.LaneX8664GCC), "-o", bin)
+	if build.ExitCode != 0 {
+		return 0, fmt.Errorf("compile TSC calibration: %v: %s", build.Err, build.Stderr)
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(probeCtx, "taskset", "-c", cpu, bin)
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		return 0, err
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		return 0, err
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	defer func() {
+		_ = input.Close()
+		_ = cmd.Wait()
+	}()
+	data := bufio.NewReader(output)
+	sample := func() (uint32, time.Time, error) {
+		before := time.Now()
+		if _, err := input.Write([]byte{'x'}); err != nil {
+			return 0, time.Time{}, err
+		}
+		var ticks uint32
+		if _, err := fmt.Fscanln(data, &ticks); err != nil {
+			return 0, time.Time{}, err
+		}
+		return ticks, before.Add(time.Since(before) / 2), nil
+	}
+	if _, _, err := sample(); err != nil {
+		return 0, fmt.Errorf("start TSC calibration: %w", err)
+	}
+	first, start, err := sample()
+	if err != nil {
+		return 0, fmt.Errorf("sample TSC calibration: %w", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	last, finish, err := sample()
+	if err != nil {
+		return 0, fmt.Errorf("sample TSC calibration: %w", err)
+	}
+	delta := last - first
+	elapsed := finish.Sub(start)
+	if delta == 0 || elapsed <= 0 || elapsed > 500*time.Millisecond {
+		return 0, fmt.Errorf("unusable TSC calibration interval: %d ticks in %s", delta, elapsed)
+	}
+	return float64(delta) / elapsed.Seconds(), nil
+}

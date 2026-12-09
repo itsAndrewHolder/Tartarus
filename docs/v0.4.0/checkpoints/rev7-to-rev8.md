@@ -53,7 +53,7 @@ Decision ids refer to `questions_decisions.md`. The Rev 7 deliverable column is 
 | 4.4 | `c23_strict` carve-out (confirmed) | 4.4 | kept |  |
 | 4.5 | Tier 3 `gnu99/gnu11/gnu17_linux` | 4.5 | kept |  |
 | 4.6 | Kernel profile `gnu11_kernel` / `env: kernel` | 4.6 | kept |  |
-| 4.7 | Generated sources (Q7) | 4.7 | kept | same rules for generated code; xr0's parser fixed at ingestion in v0.5.0 (Q7); bison/flex get a ledger entry and measured image delta |
+| 4.7 | Generated sources (Q7) | 4.7 | kept | same rules for generated code; the reference verifier's parser fixed at ingestion in v0.5.0 (Q7); bison/flex get a ledger entry and measured image delta |
 | 4.8 | `triage --compdb` | 4.8 | kept |  |
 | 4.9 | Adopted mode (Q8) | 4.9 | modified | C++ TUs of mixed projects compiled and run as passengers: no findings, tiers or MISRA claim (Q3) |
 | 4.10 | Adopted ratchet (Q9) | 4.10 | kept |  |
@@ -174,11 +174,11 @@ Decision ids refer to `questions_decisions.md`. The Rev 7 deliverable column is 
 | 13.19 | `tartarus-core` as `kind: executable` on `t_host` + `t_opt`, Stamp v2, | 13.21 | modified + renumbered | no `DP-HOSTIO` (Q39) |
 | 13.20 | Root `tartarus.workspace.json` over every core + tool; Go/C++ hygiene  | 13.22, 13.23, 13.24 | split | split: root workspace + nightly `check-all` with full fuzz and mutation (Q28) · Go hygiene gate · C++ hygiene gate |
 | 14.1 | Fork template | 14.2 | renumbered | renumbered after `attest` (14.1), which the evidence bundle needs (Axiom 9) |
-| 14.2 | `tartarus-json` → v0.4.0 on the template + jsmn head-to-head (5 payloa | 14.3 | renumbered |  |
-| 14.3 | `tartarus-sha256` → v0.4.0 on the template + B-Con head-to-head | 14.4 | renumbered |  |
+| 14.2 | `tartarus-json` → v0.4.0 on the template + the reference JSON tokenizer head-to-head (5 payloa | 14.3 | renumbered |  |
+| 14.3 | `tartarus-sha256` → v0.4.0 on the template + the reference SHA-256 head-to-head | 14.4 | renumbered |  |
 | 14.4 | `tartarus attest` (Q37) | 14.1 | renumbered | moved first (Axiom 9) |
 | 14.5 | TartarusBench v0 (Q38) | 14.5 | kept |  |
-| 14.6 | xr0 readiness (E4) | 14.6 | modified | gap list covers Tartarus building blocks and must be empty; xr0's own missing features (loop and recursive-function verification) listed separately, owner v0.5.0; axiom-dependent xr0 results never remove a `T_HOT_ASSERT` (Q24, Q13) |
+| 14.6 | Reference-verifier readiness (E4) | 14.6 | modified | gap list covers Tartarus building blocks and must be empty; the reference verifier's own missing features (loop and recursive-function verification) listed separately, owner v0.5.0; axiom-dependent reference-verifier results never remove a `T_HOT_ASSERT` (Q24, Q13) |
 | 14.7 | Docs: SKILL.md, README, persona guides, rule index; CI link and format | 14.8 | modified + renumbered | README documents the two-command install and TartarusBench results (Q36, Q38) |
 | 14.8 | EverOS milestone sync + release walkthrough | 14.10 | renumbered |  |
 | 14.9 | Release: `v0.4.0` tag and push after your go-ahead | 14.11 | modified + renumbered | now depends on and re-runs the full `check-all` (13.22, Q28) |

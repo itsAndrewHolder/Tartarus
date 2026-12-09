@@ -5,7 +5,7 @@ static size_t test_str_len(const char *s)
 {
     size_t n = 0U;
 
-    T_ASSERT(s != NULL);
+    t_assert(s != NULL);
     while ((n < 4096U) && (s[n] != '\0')) {
         n = n + 1U;
     }
@@ -14,8 +14,8 @@ static size_t test_str_len(const char *s)
 
 static int run_scan(const char *src, t_bool is_cpp, t_cscan_result_t *out)
 {
-    T_ASSERT(src != NULL);
-    T_ASSERT(out != NULL);
+    t_assert(src != NULL);
+    t_assert(out != NULL);
     if (t_cscan_buffer((const t_u8 *)src, test_str_len(src), is_cpp, out) != T_TRUE) {
         return 1;
     }
@@ -44,7 +44,7 @@ int main(void)
         if (run_scan(c89_src, T_FALSE, &r) != 0) {
             return 2;
         }
-        if ((r.triage_class != T_TRIAGE_CLASS_CORE) || (r.has_foreign_dep != T_FALSE) ||
+        if ((r.triage_class != T_CSCAN_TRIAGE_CORE) || (r.has_foreign_dep != T_FALSE) ||
             (r.feature_flags != 0UL) || (r.std_c89_includes != 1UL)) {
             return 3;
         }
@@ -65,19 +65,19 @@ int main(void)
         if (run_scan(c99_src, T_FALSE, &r) != 0) {
             return 4;
         }
-        if ((r.triage_class != T_TRIAGE_CLASS_MODERN_C) || (r.has_foreign_dep != T_TRUE)) {
+        if ((r.triage_class != T_CSCAN_TRIAGE_MODERN_C) || (r.has_foreign_dep != T_TRUE)) {
             return 5;
         }
-        if ((r.feature_flags & T_FEAT_STDINT_STDBOOL) == 0UL) {
+        if ((r.feature_flags & T_CSCAN_FEAT_STDINT_STDBOOL) == 0UL) {
             return 6;
         }
-        if ((r.feature_flags & T_FEAT_LINE_COMMENT) == 0UL) {
+        if ((r.feature_flags & T_CSCAN_FEAT_LINE_COMMENT) == 0UL) {
             return 7;
         }
-        if ((r.feature_flags & T_FEAT_INLINE_RESTRICT) == 0UL) {
+        if ((r.feature_flags & T_CSCAN_FEAT_INLINE_RESTRICT) == 0UL) {
             return 8;
         }
-        if ((r.feature_flags & T_FEAT_DESIGNATED_INIT) == 0UL) {
+        if ((r.feature_flags & T_CSCAN_FEAT_DESIGNATED_INIT) == 0UL) {
             return 9;
         }
         t_emit_u32("c99_flags", r.feature_flags);
@@ -92,10 +92,10 @@ int main(void)
         if (run_scan(gnu_src, T_FALSE, &r) != 0) {
             return 10;
         }
-        if ((r.triage_class != T_TRIAGE_CLASS_GNU_EXT) ||
-            ((r.feature_flags & T_FEAT_GNU_ATTR) == 0UL) ||
-            ((r.feature_flags & T_FEAT_GNU_BUILTIN) == 0UL) ||
-            ((r.feature_flags & T_FEAT_GNU_PRAGMA_ONCE) == 0UL)) {
+        if ((r.triage_class != T_CSCAN_TRIAGE_GNU_EXT) ||
+            ((r.feature_flags & T_CSCAN_FEAT_GNU_ATTR) == 0UL) ||
+            ((r.feature_flags & T_CSCAN_FEAT_GNU_BUILTIN) == 0UL) ||
+            ((r.feature_flags & T_CSCAN_FEAT_GNU_PRAGMA_ONCE) == 0UL)) {
             return 11;
         }
         t_emit_u32("gnu_class", r.triage_class);
@@ -110,15 +110,16 @@ int main(void)
         if (run_scan(iconv_src, T_FALSE, &r) != 0) {
             return 12;
         }
-        if ((r.triage_class != T_TRIAGE_CLASS_QUARANTINE) ||
-            ((r.feature_flags & T_FEAT_ICONV_LOCALE) == 0UL)) {
+        if ((r.triage_class != T_CSCAN_TRIAGE_QUARANTINE) ||
+            ((r.feature_flags & T_CSCAN_FEAT_ICONV_LOCALE) == 0UL)) {
             return 13;
         }
         t_emit_u32("iconv_class", r.triage_class);
-        t_emit_u32("mixed_class", t_cscan_classify_flags(T_FEAT_POSIX_HDR, 220UL, 1UL, T_FALSE));
+        t_emit_u32("mixed_class",
+                   t_cscan_classify_flags(T_CSCAN_FEAT_POSIX_HDR, 220UL, 1UL, T_FALSE));
     }
 
-    /* 6. C++ surface and polyglot extern "C" detection -> QUARANTINE */
+    /* 6. C++ surface and C-linkage block detection -> QUARANTINE */
     {
         const char *cpp_src =
             "#include <vector>\n"
@@ -127,10 +128,10 @@ int main(void)
         if (run_scan(cpp_src, T_TRUE, &r) != 0) {
             return 14;
         }
-        if ((r.triage_class != T_TRIAGE_CLASS_QUARANTINE) || (r.has_extern_c != T_TRUE) ||
-            ((r.feature_flags & T_FEAT_CPP_HDR) == 0UL) ||
-            ((r.feature_flags & T_FEAT_CPP_KW) == 0UL) ||
-            ((r.feature_flags & T_FEAT_CPP_SCOPE_OP) == 0UL)) {
+        if ((r.triage_class != T_CSCAN_TRIAGE_QUARANTINE) || (r.has_extern_c != T_TRUE) ||
+            ((r.feature_flags & T_CSCAN_FEAT_CPP_HDR) == 0UL) ||
+            ((r.feature_flags & T_CSCAN_FEAT_CPP_KW) == 0UL) ||
+            ((r.feature_flags & T_CSCAN_FEAT_CPP_SCOPE_OP) == 0UL)) {
             return 15;
         }
         t_emit_u32("cpp_class", r.triage_class);
@@ -150,14 +151,14 @@ int main(void)
     /* 8. Result init and triage class/action name helpers */
     {
         static const t_u32 classes[6] = {
-            T_TRIAGE_CLASS_CORE, T_TRIAGE_CLASS_MODERN_C, T_TRIAGE_CLASS_GNU_EXT,
-            T_TRIAGE_CLASS_MIXED_IO, T_TRIAGE_CLASS_QUARANTINE, 99UL
+            T_CSCAN_TRIAGE_CORE, T_CSCAN_TRIAGE_MODERN_C, T_CSCAN_TRIAGE_GNU_EXT,
+            T_CSCAN_TRIAGE_MIXED_IO, T_CSCAN_TRIAGE_QUARANTINE, 99UL
         };
         size_t ti;
 
         t_cscan_result_init(NULL);
         t_cscan_result_init(&r);
-        if ((r.triage_class != T_TRIAGE_CLASS_CORE) || (r.logical_lines != 0UL)) {
+        if ((r.triage_class != T_CSCAN_TRIAGE_CORE) || (r.logical_lines != 0UL)) {
             return 18;
         }
         for (ti = 0U; ti < 6U; ++ti) {

@@ -2,22 +2,32 @@
 #include "t_sha256.h"
 
 /* Bytes of a test chunk generated on the fly. */
-#define TEST_CHUNK 256U
+enum {
+    TEST_CHUNK = 256
+};
 /* Largest pattern message held whole (P(0) .. P(200)). */
-#define TEST_FAMILY_MAX 200U
+enum {
+    TEST_FAMILY_MAX = 200
+};
 /* Length of the split-offset message P(130). */
-#define TEST_SPLIT_LEN 130U
+enum {
+    TEST_SPLIT_LEN = 130
+};
 /*
  * Length of the 9-byte streaming check. The spec's three ~1 MiB vectors
  * (million "a" one-shot and in 9-byte updates, P(1048576)) do not fit the
  * 16-bit DOS lane's fixed 15 s budget (~10 KiB/s there); they are checked on
  * the host against Python hashlib by the host benchmark and parity harness.
  */
-#define TEST_STEP_LEN 1000U
+enum {
+    TEST_STEP_LEN = 1000
+};
 /* Value used to pre-fill buffers that must stay untouched. */
-#define TEST_FILL 0xA5U
+enum {
+    TEST_FILL = 0xA5
+};
 /* Word pattern pre-filled into schedule windows before an observed call. */
-#define TEST_FILL_WORD ((t_u32)0xA5A5A5A5UL)
+static const t_u32 TEST_FILL_WORD = 0xA5A5A5A5U;
 
 static const char hex_empty[] =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -106,12 +116,12 @@ static void expect_hex(const t_u8 *digest, const char *want)
     t_u32 need = 0U;
     t_u32 i;
 
-    T_ASSERT(t_sha256_to_hex(digest, hex, T_SHA256_HEX_SIZE, &need) == T_SHA256_OK);
-    T_ASSERT(need == T_SHA256_HEX_SIZE);
+    t_assert(t_sha256_to_hex(digest, hex, T_SHA256_HEX_SIZE, &need) == T_SHA256_OK);
+    t_assert(need == T_SHA256_HEX_SIZE);
     for (i = 0U; i < (T_SHA256_HEX_SIZE - 1U); ++i) {
-        T_ASSERT(hex[i] == want[i]);
+        t_assert(hex[i] == want[i]);
     }
-    T_ASSERT(hex[T_SHA256_HEX_SIZE - 1U] == '\0');
+    t_assert(hex[T_SHA256_HEX_SIZE - 1U] == '\0');
 }
 
 /* Digest of len bytes of the byte value c, fed in updates of step bytes. */
@@ -122,17 +132,17 @@ static void hash_repeated(t_u8 c, t_u32 len, t_u32 step, t_u8 *digest)
     t_u32 done = 0U;
     t_u32 i;
 
-    T_ASSERT((step > 0U) && (step <= TEST_CHUNK));
+    t_assert((step > 0U) && (step <= TEST_CHUNK));
     for (i = 0U; i < TEST_CHUNK; ++i) {
         chunk[i] = c;
     }
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     while (done < len) {
         t_u32 take = ((len - done) < step) ? (len - done) : step;
-        T_ASSERT(t_sha256_update(&ctx, chunk, take) == T_SHA256_OK);
+        t_assert(t_sha256_update(&ctx, chunk, take) == T_SHA256_OK);
         done += take;
     }
-    T_ASSERT(t_sha256_final(&ctx, digest) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, digest) == T_SHA256_OK);
 }
 
 /* Assert that a usable context hashes "abc" correctly from scratch. */
@@ -142,9 +152,9 @@ static void expect_abc_after(t_sha256_ctx_t *ctx)
     /* SAFETY: ASCII literal viewed as message bytes. */
     const t_u8 *abc = (const t_u8 *)"abc";
 
-    T_ASSERT(t_sha256_init(ctx) == T_SHA256_OK);
-    T_ASSERT(t_sha256_update(ctx, abc, 3U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_init(ctx) == T_SHA256_OK);
+    t_assert(t_sha256_update(ctx, abc, 3U) == T_SHA256_OK);
+    t_assert(t_sha256_final(ctx, d) == T_SHA256_OK);
     expect_hex(d, hex_abc);
 }
 
@@ -153,17 +163,17 @@ static void test_standard_vectors(void)
     t_u8 d[T_SHA256_DIGEST_SIZE];
     t_sha256_ctx_t ctx;
 
-    T_ASSERT(t_sha256_hash(NULL, 0U, d) == T_SHA256_OK);
+    t_assert(t_sha256_hash(NULL, 0U, d) == T_SHA256_OK);
     expect_hex(d, hex_empty);
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
     expect_hex(d, hex_empty);
     expect_abc_after(&ctx);
     /* SAFETY: ASCII literals viewed as message bytes. */
-    T_ASSERT(t_sha256_hash((const t_u8 *)msg_56, 56U, d) == T_SHA256_OK);
+    t_assert(t_sha256_hash((const t_u8 *)msg_56, 56U, d) == T_SHA256_OK);
     expect_hex(d, hex_56);
     /* SAFETY: as above. */
-    T_ASSERT(t_sha256_hash((const t_u8 *)msg_112, 112U, d) == T_SHA256_OK);
+    t_assert(t_sha256_hash((const t_u8 *)msg_112, 112U, d) == T_SHA256_OK);
     expect_hex(d, hex_112);
     hash_repeated((t_u8)'a', TEST_STEP_LEN, TEST_CHUNK, d);
     expect_hex(d, hex_thousand_a);
@@ -179,17 +189,17 @@ static void test_pattern_family(void)
     t_u32 a = 0U;
 
     pattern_fill(msg, 0U, TEST_FAMILY_MAX);
-    T_ASSERT(t_sha256_init(&sum) == T_SHA256_OK);
+    t_assert(t_sha256_init(&sum) == T_SHA256_OK);
     for (n = 0U; n <= TEST_FAMILY_MAX; ++n) {
-        T_ASSERT(t_sha256_hash(msg, n, d) == T_SHA256_OK);
+        t_assert(t_sha256_hash(msg, n, d) == T_SHA256_OK);
         if ((a < (t_u32)(sizeof(anchors) / sizeof(anchors[0]))) && (anchors[a].n == n)) {
             expect_hex(d, anchors[a].hex);
             a++;
         }
-        T_ASSERT(t_sha256_update(&sum, d, T_SHA256_DIGEST_SIZE) == T_SHA256_OK);
+        t_assert(t_sha256_update(&sum, d, T_SHA256_DIGEST_SIZE) == T_SHA256_OK);
     }
-    T_ASSERT(a == (t_u32)(sizeof(anchors) / sizeof(anchors[0])));
-    T_ASSERT(t_sha256_final(&sum, d) == T_SHA256_OK);
+    t_assert(a == (t_u32)(sizeof(anchors) / sizeof(anchors[0])));
+    t_assert(t_sha256_final(&sum, d) == T_SHA256_OK);
     expect_hex(d, hex_family);
     t_emit_u32("sha_family0", (t_u32)d[0]);
 }
@@ -203,13 +213,13 @@ static void test_split_every_offset(void)
     t_u32 k;
 
     pattern_fill(msg, 0U, TEST_SPLIT_LEN);
-    T_ASSERT(t_sha256_hash(msg, TEST_SPLIT_LEN, whole) == T_SHA256_OK);
+    t_assert(t_sha256_hash(msg, TEST_SPLIT_LEN, whole) == T_SHA256_OK);
     for (k = 0U; k <= TEST_SPLIT_LEN; ++k) {
-        T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
-        T_ASSERT(t_sha256_update(&ctx, msg, k) == T_SHA256_OK);
-        T_ASSERT(t_sha256_update(&ctx, &msg[k], TEST_SPLIT_LEN - k) == T_SHA256_OK);
-        T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
-        T_ASSERT(t_sha256_equal(d, whole) == T_TRUE);
+        t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
+        t_assert(t_sha256_update(&ctx, msg, k) == T_SHA256_OK);
+        t_assert(t_sha256_update(&ctx, &msg[k], TEST_SPLIT_LEN - k) == T_SHA256_OK);
+        t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
+        t_assert(t_sha256_equal(d, whole) == T_TRUE);
     }
     hash_repeated((t_u8)'a', TEST_STEP_LEN, 9U, d);
     expect_hex(d, hex_thousand_a);
@@ -228,18 +238,18 @@ static void test_double_final(void)
         again[i] = (t_u8)TEST_FILL;
         keep[i] = (t_u8)TEST_FILL;
     }
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     /* SAFETY: ASCII literal viewed as message bytes. */
-    T_ASSERT(t_sha256_update(&ctx, (const t_u8 *)"abc", 3U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_update(&ctx, (const t_u8 *)"abc", 3U) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
     expect_hex(d, hex_abc);
     snap = ctx;
-    T_ASSERT(t_sha256_final(&ctx, again) == T_SHA256_ERR_FINALIZED);
-    T_ASSERT(bytes_eq(again, keep, T_SHA256_DIGEST_SIZE) == T_TRUE);
+    t_assert(t_sha256_final(&ctx, again) == T_SHA256_ERR_FINALIZED);
+    t_assert(bytes_eq(again, keep, T_SHA256_DIGEST_SIZE) == T_TRUE);
     /* SAFETY: as above. */
-    T_ASSERT(t_sha256_update(&ctx, (const t_u8 *)"abc", 3U) == T_SHA256_ERR_FINALIZED);
-    T_ASSERT(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_ERR_FINALIZED);
-    T_ASSERT(ctx_same(&ctx, &snap) == T_TRUE);
+    t_assert(t_sha256_update(&ctx, (const t_u8 *)"abc", 3U) == T_SHA256_ERR_FINALIZED);
+    t_assert(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_ERR_FINALIZED);
+    t_assert(ctx_same(&ctx, &snap) == T_TRUE);
     expect_abc_after(&ctx);
 }
 
@@ -251,27 +261,27 @@ static void test_hex_capacity(void)
     t_u32 i;
 
     /* SAFETY: ASCII literal viewed as message bytes. */
-    T_ASSERT(t_sha256_hash((const t_u8 *)"abc", 3U, d) == T_SHA256_OK);
+    t_assert(t_sha256_hash((const t_u8 *)"abc", 3U, d) == T_SHA256_OK);
     for (i = 0U; i < 100U; ++i) {
         hex[i] = 'x';
     }
-    T_ASSERT(t_sha256_to_hex(d, hex, 64U, &need) == T_SHA256_ERR_CAPACITY);
-    T_ASSERT(need == T_SHA256_HEX_SIZE);
-    T_ASSERT(hex[0] == 'x');
+    t_assert(t_sha256_to_hex(d, hex, 64U, &need) == T_SHA256_ERR_CAPACITY);
+    t_assert(need == T_SHA256_HEX_SIZE);
+    t_assert(hex[0] == 'x');
     need = 0U;
-    T_ASSERT(t_sha256_to_hex(d, hex, 0U, &need) == T_SHA256_ERR_CAPACITY);
-    T_ASSERT((need == T_SHA256_HEX_SIZE) && (hex[0] == 'x'));
+    t_assert(t_sha256_to_hex(d, hex, 0U, &need) == T_SHA256_ERR_CAPACITY);
+    t_assert((need == T_SHA256_HEX_SIZE) && (hex[0] == 'x'));
     need = 0U;
-    T_ASSERT(t_sha256_to_hex(d, NULL, 0U, &need) == T_SHA256_ERR_CAPACITY);
-    T_ASSERT(need == T_SHA256_HEX_SIZE);
-    T_ASSERT(t_sha256_to_hex(d, NULL, 0U, NULL) == T_SHA256_ERR_CAPACITY);
-    T_ASSERT(t_sha256_to_hex(d, hex, 100U, NULL) == T_SHA256_OK);
+    t_assert(t_sha256_to_hex(d, NULL, 0U, &need) == T_SHA256_ERR_CAPACITY);
+    t_assert(need == T_SHA256_HEX_SIZE);
+    t_assert(t_sha256_to_hex(d, NULL, 0U, NULL) == T_SHA256_ERR_CAPACITY);
+    t_assert(t_sha256_to_hex(d, hex, 100U, NULL) == T_SHA256_OK);
     for (i = 0U; i < 64U; ++i) {
-        T_ASSERT(hex[i] == hex_abc[i]);
+        t_assert(hex[i] == hex_abc[i]);
     }
-    T_ASSERT(hex[64] == '\0');
+    t_assert(hex[64] == '\0');
     for (i = 65U; i < 100U; ++i) {
-        T_ASSERT(hex[i] == 'x');
+        t_assert(hex[i] == 'x');
     }
     expect_hex(d, hex_abc);
 }
@@ -307,31 +317,31 @@ static void test_schedule_wiped(void)
     t_sha256_ctx_t ctx;
 
     pattern_fill(msg, 0U, TEST_FAMILY_MAX);
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     words_fill(w);
     /* Three blocks straight from the input, nothing buffered. */
-    T_ASSERT(t_sha256_update_sched(&ctx, msg, 192U, w) == T_SHA256_OK);
-    T_ASSERT((words_zero(w) == T_TRUE) && (words_zero(ctx.pending) == T_TRUE));
+    t_assert(t_sha256_update_sched(&ctx, msg, 192U, w) == T_SHA256_OK);
+    t_assert((words_zero(w) == T_TRUE) && (words_zero(ctx.pending) == T_TRUE));
     /* A partial block: nothing compressed, the window is not touched. */
     words_fill(w);
-    T_ASSERT(t_sha256_update_sched(&ctx, msg, 10U, w) == T_SHA256_OK);
-    T_ASSERT(w[0] == TEST_FILL_WORD);
+    t_assert(t_sha256_update_sched(&ctx, msg, 10U, w) == T_SHA256_OK);
+    t_assert(w[0] == TEST_FILL_WORD);
     /* Completes the buffered block in place, one direct block, 5-byte tail. */
-    T_ASSERT(t_sha256_update_sched(&ctx, &msg[10], 123U, w) == T_SHA256_OK);
-    T_ASSERT(words_zero(w) == T_TRUE);
-    T_ASSERT((ctx.pending[1] & (t_u32)0x00FFFFFFUL) == 0U);
-    T_ASSERT((ctx.pending[2] == 0U) && (ctx.pending[15] == 0U));
+    t_assert(t_sha256_update_sched(&ctx, &msg[10], 123U, w) == T_SHA256_OK);
+    t_assert(words_zero(w) == T_TRUE);
+    t_assert((ctx.pending[1] & (t_u32)0x00FFFFFFUL) == 0U);
+    t_assert((ctx.pending[2] == 0U) && (ctx.pending[15] == 0U));
     /* Final compresses in ctx.pending and wipes the whole context. */
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
-    T_ASSERT(words_zero(ctx.pending) == T_TRUE);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(words_zero(ctx.pending) == T_TRUE);
     words_fill(w);
-    T_ASSERT(t_sha256_hash_sched(msg, TEST_FAMILY_MAX, d, w) == T_SHA256_OK);
-    T_ASSERT(words_zero(w) == T_TRUE);
+    t_assert(t_sha256_hash_sched(msg, TEST_FAMILY_MAX, d, w) == T_SHA256_OK);
+    t_assert(words_zero(w) == T_TRUE);
     expect_hex(d, anchors[10].hex);
-    T_ASSERT(t_sha256_hash_sched(msg, 1U, d, w) == T_SHA256_OK);
+    t_assert(t_sha256_hash_sched(msg, 1U, d, w) == T_SHA256_OK);
     expect_hex(d, anchors[0].hex);
-    T_ASSERT(t_sha256_update_sched(&ctx, msg, 1U, NULL) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_hash_sched(msg, 1U, d, NULL) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_update_sched(&ctx, msg, 1U, NULL) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_hash_sched(msg, 1U, d, NULL) == T_SHA256_ERR_ARG);
 }
 
 static void test_post_final_wipe(void)
@@ -347,16 +357,16 @@ static void test_post_final_wipe(void)
     t_u32 i;
 
     pattern_fill(msg, 0U, TEST_FAMILY_MAX);
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
-    T_ASSERT(t_sha256_update(&ctx, msg, 119U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_update(&ctx, msg, 119U) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
     expect_hex(d, anchors[6].hex);
     for (i = 0U; i < (t_u32)sizeof(ctx); ++i) {
         /* SAFETY: both pointers address bytes of ctx; compared, never dereferenced. */
         t_bool in_phase = ((&bytes[i] >= phase) && (&bytes[i] < phase_end))
                               ? T_TRUE : T_FALSE;
         if (in_phase == T_FALSE) {
-            T_ASSERT(bytes[i] == 0U);
+            t_assert(bytes[i] == 0U);
         }
     }
 }
@@ -373,25 +383,25 @@ static void test_overflow_limit(void)
         chunk[i] = (t_u8)'z';
     }
     /* Host-test seam: start 15 bytes below 2^61 - 1 (48 bytes buffered). */
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     ctx.total_hi = (t_u32)0x1FFFFFFFUL;
     ctx.total_lo = (t_u32)0xFFFFFFF0UL;
     snap = ctx;
-    T_ASSERT(t_sha256_update(&ctx, chunk, 16U) == T_SHA256_ERR_OVERFLOW);
-    T_ASSERT(ctx_same(&ctx, &snap) == T_TRUE);
-    T_ASSERT(t_sha256_update(&ctx, chunk, 15U) == T_SHA256_OK);
-    T_ASSERT((ctx.total_hi == (t_u32)0x1FFFFFFFUL) && (ctx.total_lo == (t_u32)0xFFFFFFFFUL));
+    t_assert(t_sha256_update(&ctx, chunk, 16U) == T_SHA256_ERR_OVERFLOW);
+    t_assert(ctx_same(&ctx, &snap) == T_TRUE);
+    t_assert(t_sha256_update(&ctx, chunk, 15U) == T_SHA256_OK);
+    t_assert((ctx.total_hi == (t_u32)0x1FFFFFFFUL) && (ctx.total_lo == (t_u32)0xFFFFFFFFUL));
     snap = ctx;
-    T_ASSERT(t_sha256_update(&ctx, chunk, 1U) == T_SHA256_ERR_OVERFLOW);
-    T_ASSERT(ctx_same(&ctx, &snap) == T_TRUE);
-    T_ASSERT(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_update(&ctx, chunk, 1U) == T_SHA256_ERR_OVERFLOW);
+    t_assert(ctx_same(&ctx, &snap) == T_TRUE);
+    t_assert(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
     expect_abc_after(&ctx);
     /* An impossible recorded length is refused as a bad argument. */
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     ctx.total_hi = (t_u32)0x20000000UL;
-    T_ASSERT(t_sha256_update(&ctx, chunk, 1U) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_update(&ctx, chunk, 1U) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_ERR_ARG);
     expect_abc_after(&ctx);
 }
 
@@ -409,34 +419,34 @@ static void test_error_table(void)
         d[i] = (t_u8)TEST_FILL;
         keep[i] = (t_u8)TEST_FILL;
     }
-    T_ASSERT(t_sha256_init(NULL) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_update(NULL, d, 3U) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_final(NULL, d) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_hash(NULL, 5U, d) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_hash(d, 3U, NULL) == T_SHA256_ERR_ARG);
-    T_ASSERT(bytes_eq(d, keep, T_SHA256_DIGEST_SIZE) == T_TRUE);
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(NULL) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_update(NULL, d, 3U) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_final(NULL, d) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_hash(NULL, 5U, d) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_hash(d, 3U, NULL) == T_SHA256_ERR_ARG);
+    t_assert(bytes_eq(d, keep, T_SHA256_DIGEST_SIZE) == T_TRUE);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     /* SAFETY: ASCII literal viewed as message bytes. */
-    T_ASSERT(t_sha256_update(&ctx, (const t_u8 *)"ab", 2U) == T_SHA256_OK);
+    t_assert(t_sha256_update(&ctx, (const t_u8 *)"ab", 2U) == T_SHA256_OK);
     snap = ctx;
-    T_ASSERT(t_sha256_update(&ctx, NULL, 5U) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, NULL) == T_SHA256_ERR_ARG);
-    T_ASSERT(ctx_same(&ctx, &snap) == T_TRUE);
+    t_assert(t_sha256_update(&ctx, NULL, 5U) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_update(&ctx, NULL, 0U) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, NULL) == T_SHA256_ERR_ARG);
+    t_assert(ctx_same(&ctx, &snap) == T_TRUE);
     /* SAFETY: as above. */
-    T_ASSERT(t_sha256_update(&ctx, (const t_u8 *)"c", 1U) == T_SHA256_OK);
-    T_ASSERT(t_sha256_final(&ctx, d) == T_SHA256_OK);
+    t_assert(t_sha256_update(&ctx, (const t_u8 *)"c", 1U) == T_SHA256_OK);
+    t_assert(t_sha256_final(&ctx, d) == T_SHA256_OK);
     expect_hex(d, hex_abc);
-    T_ASSERT(t_sha256_to_hex(NULL, hex, T_SHA256_HEX_SIZE, &need) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_to_hex(d, NULL, 5U, &need) == T_SHA256_ERR_ARG);
-    T_ASSERT(need == 7U);
+    t_assert(t_sha256_to_hex(NULL, hex, T_SHA256_HEX_SIZE, &need) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_to_hex(d, NULL, 5U, &need) == T_SHA256_ERR_ARG);
+    t_assert(need == 7U);
     /* A context never passed to init: detected, refused, nothing written. */
     for (i = 0U; i < T_SHA256_SCHED_WORDS; ++i) {
         ctx.pending[i] = TEST_FILL_WORD;
     }
     ctx.phase = TEST_FILL_WORD;
-    T_ASSERT(t_sha256_update(&ctx, d, 3U) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_final(&ctx, keep) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_update(&ctx, d, 3U) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_final(&ctx, keep) == T_SHA256_ERR_ARG);
     expect_abc_after(&ctx);
 }
 
@@ -447,26 +457,26 @@ static void test_equal(void)
     t_u32 i;
 
     /* SAFETY: ASCII literal viewed as message bytes. */
-    T_ASSERT(t_sha256_hash((const t_u8 *)"abc", 3U, a) == T_SHA256_OK);
+    t_assert(t_sha256_hash((const t_u8 *)"abc", 3U, a) == T_SHA256_OK);
     for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
         b[i] = a[i];
     }
-    T_ASSERT(t_sha256_equal(a, b) == T_TRUE);
-    T_ASSERT(t_sha256_equal(a, a) == T_TRUE);
-    T_ASSERT(t_sha256_equal(NULL, b) == T_FALSE);
-    T_ASSERT(t_sha256_equal(a, NULL) == T_FALSE);
+    t_assert(t_sha256_equal(a, b) == T_TRUE);
+    t_assert(t_sha256_equal(a, a) == T_TRUE);
+    t_assert(t_sha256_equal(NULL, b) == T_FALSE);
+    t_assert(t_sha256_equal(a, NULL) == T_FALSE);
     b[0] = (t_u8)(b[0] ^ 1U);
-    T_ASSERT(t_sha256_equal(a, b) == T_FALSE);
+    t_assert(t_sha256_equal(a, b) == T_FALSE);
     b[0] = a[0];
     b[15] = (t_u8)(b[15] ^ 0x80U);
-    T_ASSERT(t_sha256_equal(a, b) == T_FALSE);
+    t_assert(t_sha256_equal(a, b) == T_FALSE);
     b[15] = a[15];
     b[31] = (t_u8)(b[31] ^ 0x10U);
-    T_ASSERT(t_sha256_equal(a, b) == T_FALSE);
+    t_assert(t_sha256_equal(a, b) == T_FALSE);
     for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
         b[i] = (t_u8)(a[i] ^ 0xFFU);
     }
-    T_ASSERT(t_sha256_equal(a, b) == T_FALSE);
+    t_assert(t_sha256_equal(a, b) == T_FALSE);
 }
 
 int main(void)

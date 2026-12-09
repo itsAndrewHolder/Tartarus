@@ -13,7 +13,7 @@ func TestTestFileLooksNonVacuous(t *testing.T) {
 	dir := t.TempDir()
 
 	vacuous := filepath.Join(dir, "vac.c")
-	_ = os.WriteFile(vacuous, []byte("/* T_ASSERT(x) return 1; */\n// return 2;\nint main(void) { return 0; }\n"), 0644)
+	_ = os.WriteFile(vacuous, []byte("/* t_assert(x) return 1; */\n// return 2;\nint main(void) { return 0; }\n"), 0644)
 	ok, err := testFileLooksNonVacuous(vacuous)
 	if err != nil {
 		t.Fatal(err)
@@ -30,10 +30,10 @@ func TestTestFileLooksNonVacuous(t *testing.T) {
 	}
 
 	withAssert := filepath.Join(dir, "asrt.c")
-	_ = os.WriteFile(withAssert, []byte("int main(void) { T_ASSERT(1 == 1); return 0; }\n"), 0644)
+	_ = os.WriteFile(withAssert, []byte("int main(void) { t_assert(1 == 1); return 0; }\n"), 0644)
 	ok, err = testFileLooksNonVacuous(withAssert)
 	if err != nil || !ok {
-		t.Fatalf("expected T_ASSERT test to pass non-vacuous check (ok=%v err=%v)", ok, err)
+		t.Fatalf("expected t_assert test to pass non-vacuous check (ok=%v err=%v)", ok, err)
 	}
 }
 

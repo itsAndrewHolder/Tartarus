@@ -8,16 +8,16 @@
 #include <stdlib.h>
 
 #include "tartarus.h"
-#include "tartarus_sync.h"
+#include "tartarus_rt_asm.h"
 
-#define COM1_DATA 0x3F8
-#define COM1_IER  0x3F9
-#define COM1_LCR  0x3FB
-#define COM1_MCR  0x3FC
-#define COM1_LSR  0x3FD
-#define QEMU_EXIT_PORT 0xF4
-
-#define CANARY_SENTINEL 0xA55AU
+enum { COM1_DATA = 0x3F8 };
+enum { COM1_IER = 0x3F9 };
+enum { COM1_LCR = 0x3FB };
+enum { COM1_MCR = 0x3FC };
+enum { COM1_LSR = 0x3FD };
+enum { QEMU_EXIT_PORT = 0xF4 };
+/* The guard word 0xA55A is above the 16-bit int range: two enum bytes. */
+enum { CANARY_HI = 0xA5, CANARY_LO = 0x5A };
 
 struct t_dos_canary_arena_s {
     t_u16 pre_guard[8];
@@ -43,7 +43,7 @@ static void com1_init(void)
     outp(COM1_MCR, 0x03); /* DTR + RTS */
     g_com_ready = 1;
     /* The divisor latch is closed again (8N1 written last). */
-    T_ASSERT((inp(COM1_LCR) & 0x80U) == 0U);
+    t_assert((inp(COM1_LCR) & 0x80U) == 0U);
 }
 
 /* Write one byte to COM1 after a bounded wait for the transmit holding register. */
@@ -96,7 +96,7 @@ static void com1_put_u32(unsigned long v)
     }
     /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
      * printer is off the assert path, so the check cannot re-enter it). */
-    T_ASSERT(v == 0UL);
+    t_assert(v == 0UL);
     while (idx > 0) {
         --idx;
         com1_putc(buf[idx]);
@@ -125,8 +125,8 @@ static void init_canaries(void)
 {
     int i;
     for (i = 0; i < 8; ++i) {
-        g_canary_arena.pre_guard[i] = CANARY_SENTINEL;
-        g_canary_arena.post_guard[i] = CANARY_SENTINEL;
+        g_canary_arena.pre_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
+        g_canary_arena.post_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
     }
     for (i = 0; i < 64; ++i) {
         g_canary_arena.scratch[i] = 0U;
@@ -137,10 +137,10 @@ static int verify_canaries(void)
 {
     int i;
     for (i = 0; i < 8; ++i) {
-        if (g_canary_arena.pre_guard[i] != CANARY_SENTINEL) {
+        if (g_canary_arena.pre_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
             return 0;
         }
-        if (g_canary_arena.post_guard[i] != CANARY_SENTINEL) {
+        if (g_canary_arena.post_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
             return 0;
         }
     }
@@ -152,16 +152,31 @@ t_u8 *t_canary_scratch(void)
     return g_canary_arena.scratch;
 }
 
-/* CP 3.5 (Q39): t_assert_fail is the shared one in include/tartarus_rt_assert.c;
- * arch/dos/t_rt_asm.asm writes it to COM1 (set up by main before any user
- * code) and exits through QEMU with code 0x13, as before. */
+void t_assert_fail(t_u32 site)
+{
+    t_rt_report_site("TARTARUS_ASSERT site=", site);
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
+}
 
 void t_secure_zero(void *ptr, size_t len)
 {
     volatile unsigned char *p;
     size_t i;
     /* A NULL buffer is only valid when there is nothing to zero. */
-    T_ASSERT((ptr != NULL) || (len == 0U));
+    t_assert((ptr != NULL) || (len == 0U));
     if (ptr == NULL) {
         return;
     }
@@ -200,43 +215,11 @@ t_u8 t_nondet_u8(void)
     return 0U;
 }
 
-int t_mutex_init(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    m->initialized = 1;
-    m->locked = 0;
-    return 0;
-}
-
-void t_mutex_lock(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
-    m->locked = 1;
-}
-
-void t_mutex_unlock(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 1);
-    m->locked = 0;
-}
-
-void t_mutex_destroy(t_mutex_t *m)
-{
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
-    m->initialized = 0;
-}
-
 int main(void)
 {
-    volatile t_u16 stack_head_canary = CANARY_SENTINEL;
+    volatile t_u16 stack_head_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
     int rc;
-    volatile t_u16 stack_tail_canary = CANARY_SENTINEL;
+    volatile t_u16 stack_tail_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
 
     com1_init();
     init_canaries();
@@ -245,8 +228,8 @@ int main(void)
     rc = t_dos_user_main();
 
     if ((verify_canaries() == 0) ||
-        (stack_head_canary != CANARY_SENTINEL) ||
-        (stack_tail_canary != CANARY_SENTINEL)) {
+        (stack_head_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) ||
+        (stack_tail_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO))) {
         com1_puts("T_DOS_CANARY_CORRUPT\n");
         qemu_halt_code(0x20);
         return 2;

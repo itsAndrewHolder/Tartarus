@@ -1,0 +1,204 @@
+{
+  "schema": "obj-constants-baseline/1",
+  "constant_form": "object-like #define",
+  "cores": {
+    "t_cscan": {
+      "dir": "core/t_cscan"
+    },
+    "t_diff": {
+      "dir": "core/t_diff"
+    },
+    "t_json": {
+      "dir": "core/t_json",
+      "bench": {
+        "median": 16961802,
+        "p95": 17092977
+      },
+      "aa_band": {
+        "ratio_min": 0.9853268195680647,
+        "ratio_max": 1.021432698874083,
+        "runs": 20
+      }
+    },
+    "t_lock": {
+      "dir": "core/t_lock",
+      "bench": {
+        "median": 78496011,
+        "p95": 79053414
+      },
+      "aa_band": {
+        "ratio_min": 0.9930765064234611,
+        "ratio_max": 1.0251828263861968,
+        "runs": 20
+      }
+    },
+    "t_pcheck": {
+      "dir": "core/t_pcheck"
+    },
+    "t_rtmath": {
+      "dir": "core/t_rtmath"
+    },
+    "t_sha256": {
+      "dir": "core/t_sha256",
+      "bench": {
+        "median": 131943009,
+        "p95": 137291187
+      },
+      "aa_band": {
+        "ratio_min": 0.9848390840784168,
+        "ratio_max": 1.0139092092217272,
+        "runs": 20
+      }
+    },
+    "ringbuf": {
+      "dir": "examples/ringbuf",
+      "bench": {
+        "median": 22085316,
+        "p95": 22183458
+      },
+      "aa_band": {
+        "ratio_min": 0.8206112469437653,
+        "ratio_max": 1.0105272434245804,
+        "runs": 20
+      }
+    }
+  },
+  "text_size": {
+    "dos16": {
+      "t_cscan": 10669,
+      "t_diff": 7561,
+      "t_json": 20577,
+      "t_lock": 27055,
+      "t_pcheck": 13095,
+      "t_rtmath": 4594,
+      "t_sha256": 17244,
+      "ringbuf": 5744
+    },
+    "leon3-bare": {
+      "t_cscan": 20260,
+      "t_diff": 15292,
+      "t_json": 26972,
+      "t_lock": 30864,
+      "t_pcheck": 20428,
+      "t_rtmath": 12760,
+      "t_sha256": 25280,
+      "ringbuf": 14160
+    },
+    "win-llp64-clang-cl": {
+      "t_cscan": 10320,
+      "t_diff": 2512,
+      "t_json": 9072,
+      "t_lock": 6832,
+      "t_pcheck": 7456,
+      "t_rtmath": 512,
+      "t_sha256": 9840,
+      "ringbuf": 1232
+    },
+    "win-llp64-mingw": {
+      "t_cscan": 10144,
+      "t_diff": 3696,
+      "t_json": 18704,
+      "t_lock": 9152,
+      "t_pcheck": 10016,
+      "t_rtmath": 1024,
+      "t_sha256": 15376,
+      "ringbuf": 2080
+    },
+    "x86_64-clang": {
+      "t_cscan": 24600,
+      "t_diff": 4392,
+      "t_json": 16088,
+      "t_lock": 20760,
+      "t_pcheck": 10056,
+      "t_rtmath": 2520,
+      "t_sha256": 13048,
+      "ringbuf": 3592
+    },
+    "x86_64-gcc": {
+      "t_cscan": 9975,
+      "t_diff": 4663,
+      "t_json": 16695,
+      "t_lock": 19255,
+      "t_pcheck": 9335,
+      "t_rtmath": 2231,
+      "t_sha256": 13687,
+      "ringbuf": 3575
+    },
+    "x86_64-musl": {
+      "t_cscan": 9975,
+      "t_diff": 4663,
+      "t_json": 16695,
+      "t_lock": 19255,
+      "t_pcheck": 9399,
+      "t_rtmath": 2295,
+      "t_sha256": 13687,
+      "ringbuf": 3575
+    }
+  },
+  "asm_check_calls": {
+    "dos16": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "__U4M"
+      ],
+      "t_lock": [
+        "__U4M"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [
+        "__U4M",
+        "__U4M",
+        "__U4M"
+      ],
+      "t_sha256": [],
+      "ringbuf": []
+    },
+    "dos32": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": [],
+      "ringbuf": []
+    },
+    "i386-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": [],
+      "ringbuf": []
+    },
+    "leon3-bare": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_lock": [
+        "memcpy",
+        "memcpy"
+      ],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": [],
+      "ringbuf": []
+    },
+    "x86_64-gcc": {
+      "t_cscan": [],
+      "t_diff": [],
+      "t_json": [],
+      "t_lock": [],
+      "t_pcheck": [],
+      "t_rtmath": [],
+      "t_sha256": [],
+      "ringbuf": []
+    }
+  }
+}

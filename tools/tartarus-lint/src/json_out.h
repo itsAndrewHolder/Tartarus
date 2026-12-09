@@ -34,12 +34,17 @@ struct LintConfig {
     std::string env;        // "freestanding" or "hosted"
     std::string memory;     // "no_alloc" or "explicit_allocator"
     std::string slice_dir;  // canonical directory prefix for slice files
+    std::vector<std::string> owned_roots;
     std::string slice_name;
     std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
     std::string header_file;
     std::vector<std::string> test_files;
     std::vector<std::string> generated_files;
     bool quarantine = false;
+    // CP 5.12a: the manifest triage class; empty means tartarus_core (schema 1
+    // fixtures and direct runs). T-L1-OBJ-MACRO-ENUM exempts the other classes.
+    std::string triage;
+    bool assert_fixes = false;
     unsigned max_shell_loc = 150;
     unsigned max_func_lines = 40;
     unsigned max_complexity = 8;
@@ -49,6 +54,7 @@ struct LintConfig {
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);
+bool isTartarusOwnedPath(const std::string &path, const LintConfig &cfg);
 bool isTestFile(const std::string &path, const LintConfig &cfg);
 bool isGeneratedFile(const std::string &path, const LintConfig &cfg);
 std::string makeRelativeFile(const std::string &path, const LintConfig &cfg);

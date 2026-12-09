@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"os"
 	"path"
 	"path/filepath"
@@ -149,14 +150,6 @@ var ManifestKinds = []string{"library", "executable", "kernel_image"}
 // legacy_oracle.dialect. Every dialect a v1 manifest could name stays valid.
 var DialectNames = []string{"c89", "c99", "c11", "c17", "c23", "gnu99", "gnu11", "gnu17", "c++17"}
 
-// tier0ForbiddenMacros are the feature-test macros Q39b keeps out of Tier 0: a
-// -D switch would let portable code reach interfaces the guidelines ban.
-var tier0ForbiddenMacros = []string{
-	"_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE",
-	"_BSD_SOURCE", "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_LARGEFILE64_SOURCE",
-	"_FILE_OFFSET_BITS",
-}
-
 var targetNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // LegacyOracle describes legacy C99/C11/GNU/C++ sources used during Layer 0B
@@ -253,7 +246,87 @@ type AdoptedConfig struct {
 	Env      map[string]string `json:"env,omitempty"`
 }
 
+// SizeBudget caps linked section and memory-region sizes in bytes.
+type SizeBudget struct {
+	Text    *uint64           `json:"text,omitempty"`
+	ROData  *uint64           `json:"rodata,omitempty"`
+	Data    *uint64           `json:"data,omitempty"`
+	BSS     *uint64           `json:"bss,omitempty"`
+	Regions map[string]uint64 `json:"regions,omitempty"`
+}
+
+// UnmarshalJSON rejects misspelled ceilings instead of silently uncapping them.
+func (b *SizeBudget) UnmarshalJSON(data []byte) error {
+	type fields SizeBudget
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode((*fields)(b)); err != nil {
+		return fmt.Errorf("size_budget: %w", err)
+	}
+	return nil
+}
+
 // Manifest defines the Layer 0 contract for a single Tartarus C89 slice.
+// BenchOracle selects the named T_BENCH result to compare against a reference.
+// Sources replace the slice implementation behind the same C adapter.
+// Command names one standalone executable relative to the slice.
+type BenchOracle struct {
+	Sources            []string `json:"sources,omitempty"`
+	Command            []string `json:"command,omitempty"`
+	MinThroughputRatio *float64 `json:"min_throughput_ratio,omitempty"`
+	Workload           string   `json:"workload"`
+}
+
+func (o BenchOracle) Minimum() float64 {
+	if o.MinThroughputRatio != nil {
+		return *o.MinThroughputRatio
+	}
+	return 1.0
+}
+
+// Strip complete literals and block comments before checking the boundary of
+// the generated declaration. The selected C compiler checks the expression.
+var staticCheckLiterals = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|/\*.*?\*/`)
+
+func validStaticCheckExpression(expr string) bool {
+	if strings.ContainsAny(expr, "\r\n\x00") || strings.Contains(expr, "??") {
+		return false
+	}
+	expr = staticCheckLiterals.ReplaceAllStringFunc(expr, func(token string) string {
+		if token[0] == '/' {
+			return " "
+		}
+		return "0"
+	})
+	if strings.TrimSpace(expr) == "" || strings.ContainsAny(expr, `#;\"`) ||
+		strings.Contains(expr, "/*") || strings.Contains(expr, "//") {
+		return false
+	}
+	var closing []rune
+	for _, ch := range expr {
+		switch ch {
+		case '(':
+			closing = append(closing, ')')
+		case '[':
+			closing = append(closing, ']')
+		case '{':
+			closing = append(closing, '}')
+		case ')', ']', '}':
+			if len(closing) == 0 || closing[len(closing)-1] != ch {
+				return false
+			}
+			closing = closing[:len(closing)-1]
+		}
+	}
+	return len(closing) == 0
+}
+
+type StaticCheck struct {
+	Expr string            `json:"expr"`
+	Why  string            `json:"why"`
+	When map[string]string `json:"when,omitempty"`
+}
+
 type Manifest struct {
 	SchemaVersion   int    `json:"schema_version"`
 	TartarusVersion string `json:"tartarus_version,omitempty"`
@@ -279,18 +352,24 @@ type Manifest struct {
 	Sources          []string         `json:"sources"`
 	Generated        []GeneratedEntry `json:"generated,omitempty"`
 	Tests            []string         `json:"tests"`
+	BenchOracle      *BenchOracle     `json:"bench_oracle,omitempty"`
+	Benches          []string         `json:"benches,omitempty"`
 	Deps             []string         `json:"deps,omitempty"`
 	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
+	StaticChecks     []StaticCheck    `json:"static_checks,omitempty"`
+	SiteSalts        map[string]int   `json:"site_salts,omitempty"`
 	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
 	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
 	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
+	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
 	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
 	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string        `json:"unverified_boundary"`
 	MaxRetries         int           `json:"max_retries"`
 	MaxAmendments      int           `json:"max_amendments"`
 	ResolvedDeps       []ResolvedDep `json:"-"`
+	AssertSites        *sites.Table  `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
@@ -410,6 +489,19 @@ func (m *Manifest) Validate(sliceDir string) error {
 }
 
 func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
+	for i, check := range m.StaticChecks {
+		if !validStaticCheckExpression(check.Expr) {
+			return fmt.Errorf("static_checks[%d].expr must be a nonempty single-line expression with balanced delimiters", i)
+		}
+		if strings.TrimSpace(check.Why) == "" {
+			return fmt.Errorf("static_checks[%d].why must explain the check", i)
+		}
+		for key := range check.When {
+			if _, ok := (lanes.Lane{}).Field(key); !ok {
+				return fmt.Errorf("static_checks[%d].when: unknown lane field %q", i, key)
+			}
+		}
+	}
 	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
 		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
 	}
@@ -427,10 +519,12 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"include_dirs", len(m.IncludeDirs) > 0},
 			{"defines", len(m.Defines) > 0},
 			{"negative_probes", len(m.NegativeProbes) > 0},
+			{"benches", len(m.Benches) > 0 || m.BenchOracle != nil},
 			{"clean_room", m.CleanRoom != nil},
 			{"generated", len(m.Generated) > 0},
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
 			{"exec_oracle", m.ExecOracle != nil},
+			{"size_budget", m.SizeBudget != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -447,6 +541,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		return fmt.Errorf("invalid mode %q (expected greenfield, brownfield, or adopted)", m.Mode)
 	}
 	if m.Mode == ModeAdopted {
+		if len(m.Benches) > 0 || m.BenchOracle != nil {
+			return fmt.Errorf("benches require a contract-locked slice")
+		}
 		return m.validateAdopted(sliceDir, resolveCleanRoom)
 	}
 	if m.Adopted != nil {
@@ -684,6 +781,10 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			return fmt.Errorf("test %q must have .c extension", t)
 		}
 	}
+	if err := m.validateBenches(sliceDir); err != nil {
+		return err
+	}
+
 	for _, fh := range m.FormalHarnesses {
 		if err := validateRelPath(sliceDir, fh); err != nil {
 			return fmt.Errorf("formal_harness: %w", err)
@@ -821,6 +922,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 	if m.ExecOracle != nil {
 		return fmt.Errorf("exec_oracle is not allowed when mode is 'adopted'")
 	}
+	if m.SizeBudget != nil {
+		return fmt.Errorf("size_budget requires a contract-locked slice")
+	}
 	if m.CleanRoom != nil {
 		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
 			return err
@@ -948,17 +1052,11 @@ func isCIdentifier(s string) bool {
 	return true
 }
 
-// isReservedMacroName reports a reserved identifier: leading '__', or '_' plus
-// an uppercase letter.
-func isReservedMacroName(name string) bool {
-	if strings.HasPrefix(name, "__") {
-		return true
-	}
-	return len(name) >= 2 && name[0] == '_' && name[1] >= 'A' && name[1] <= 'Z'
-}
-
-// validateDefine accepts NAME or NAME=VALUE with NAME a C identifier. Portable
-// (Tier 0) slices additionally reject feature-test and reserved macros (Q39b).
+// validateDefine accepts NAME or NAME=VALUE with NAME a C identifier.
+// Portable (Tier 0) slices take no defines at all (U2, CP 5.12a): a -D switch
+// is a macro constant T-L1-OBJ-MACRO-ENUM never sees, and Tier 0 constants are
+// typed C (an enum or a typed const object). This replaces the narrower
+// feature-test/reserved-name list of Q39b.
 func validateDefine(def string, portable bool) error {
 	parts := strings.SplitN(def, "=", 2)
 	name := parts[0]
@@ -974,14 +1072,8 @@ func validateDefine(def string, portable bool) error {
 			return fmt.Errorf("define %q value must not contain whitespace", def)
 		}
 	}
-	if !portable {
-		return nil
-	}
-	if containsString(tier0ForbiddenMacros, name) {
-		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the feature-test macro %s", def, name)
-	}
-	if isReservedMacroName(name) {
-		return fmt.Errorf("define %q: portable (Tier 0) slices may not define the reserved macro name %s", def, name)
+	if portable {
+		return fmt.Errorf("define %q: portable (Tier 0) slices take no defines; write the constant as an enum or a typed const (T-L1-OBJ-MACRO-ENUM)", def)
 	}
 	return nil
 }
@@ -1083,6 +1175,79 @@ func IsTartarusOwnedGenerator(tool string) bool {
 		}
 	}
 	return false
+}
+
+// validateBenches checks that each standalone C benchmark has its own entry file.
+func (m *Manifest) validateBenches(sliceDir string) error {
+	if o := m.BenchOracle; o != nil {
+		if len(m.Benches) == 0 || (len(o.Sources) == 0) == (len(o.Command) == 0) {
+			return fmt.Errorf("bench_oracle requires benches and exactly one of sources or command")
+		}
+		if len(o.Command) > 1 {
+			return fmt.Errorf("bench_oracle command must name one standalone executable without arguments")
+		}
+		if strings.TrimSpace(o.Workload) == "" || !(o.Minimum() >= 1.0) {
+			return fmt.Errorf("bench_oracle requires a workload and a minimum throughput ratio of at least 1.0")
+		}
+		paths := o.Sources
+		if len(o.Command) > 0 {
+			paths = o.Command[:1]
+		}
+		seen := make(map[string]bool)
+		for _, file := range paths {
+			if err := validateRelPath(sliceDir, file); err != nil {
+				return fmt.Errorf("bench_oracle: %w", err)
+			}
+			full := filepath.Join(sliceDir, file)
+			resolved, err := filepath.EvalSymlinks(full)
+			if err != nil {
+				return fmt.Errorf("resolve bench_oracle %q: %w", file, err)
+			}
+			root, err := filepath.EvalSymlinks(sliceDir)
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, resolved)
+			if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("bench_oracle file %q escapes slice directory", file)
+			}
+			info, err := os.Stat(resolved)
+			if err != nil || !info.Mode().IsRegular() {
+				return fmt.Errorf("bench_oracle file %q must be regular", file)
+			}
+			if len(o.Command) > 0 && info.Mode()&0111 == 0 {
+				return fmt.Errorf("bench_oracle command %q must be executable", file)
+			}
+			key := relKey(file)
+			if seen[key] || (len(o.Sources) > 0 && filepath.Ext(key) != ".c") {
+				return fmt.Errorf("invalid or duplicate bench_oracle source %q", file)
+			}
+			seen[key] = true
+		}
+	}
+	if len(m.Benches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for _, group := range [][]string{m.AllSources(), m.Tests, m.FormalHarnesses} {
+		for _, file := range group {
+			seen[relKey(file)] = true
+		}
+	}
+	for _, file := range m.Benches {
+		if err := validateRelPath(sliceDir, file); err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+		key := relKey(file)
+		if filepath.Ext(key) != ".c" {
+			return fmt.Errorf("bench %q must have .c extension", file)
+		}
+		if seen[key] {
+			return fmt.Errorf("bench %q also appears in another source list or is duplicated", file)
+		}
+		seen[key] = true
+	}
+	return nil
 }
 
 // relKey normalizes a relative path using forward slashes across all OSes so

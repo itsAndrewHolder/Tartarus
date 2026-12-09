@@ -15,10 +15,10 @@ int main(void)
         return 1;
     }
     if (counter_add(d1, &out) == COUNTER_OK) {
-        T_ASSERT(out <= limit);
+        t_assert(out <= limit);
     }
     if (counter_add(d2, &out) == COUNTER_OK) {
-        T_ASSERT(out <= limit);
+        t_assert(out <= limit);
     }
     counter_destroy();
     return 0;

@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "kv_scan.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "kv_scan.c", "-o", "kv_scan.o"]
+  },
+  {
+    "directory": ".",
+    "file": "test_kv.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "test_kv.c", "-o", "test_kv.o"]
+  }
+]

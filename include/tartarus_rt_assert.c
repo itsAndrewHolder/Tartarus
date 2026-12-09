@@ -1,24 +1,19 @@
 /* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
-/* t_assert_fail and the runtime line printer, shared by every lane (CP 3.5,
- * Q39): no stdio, no string.h, no heap, no globals. Output goes through
- * t_rt_write and the program ends on t_rt_trap (isolated assembly per lane).
- * The marker format is a contract (CP 2.2, docs/runtime-markers.md); CP 5.7
- * extends this printer with the site marker. Everything here is on the
- * assert path, so nothing here may use T_ASSERT (it would recurse): each
- * function stays within the 10-line assert-density budget instead. */
+/* Shared site marker and line printer. Output goes through t_rt_write,
+ * and a failed assertion ends on the lane's t_rt_trap. */
 #include <stddef.h>
 
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
 
-#define T_RT_LINE_MAX 512UL
+enum { T_RT_LINE_MAX = 512 };
 /* A name (file or tag) stops 64 bytes short of the end, so ":<line>: "
  * always fits and the host parser can still locate a truncated marker. */
-#define T_RT_NAME_END (T_RT_LINE_MAX - 64UL)
+enum { T_RT_NAME_END = T_RT_LINE_MAX - 64 };
 /* The last index text may use: the final '\n' goes in the slot after it. */
-#define T_RT_TEXT_END (T_RT_LINE_MAX - 1UL)
-#define T_RT_ULONG_DIGITS 20UL
-#define T_RT_WRITE_TRIES 64U
+enum { T_RT_TEXT_END = T_RT_LINE_MAX - 1 };
+enum { T_RT_ULONG_DIGITS = 20 };
+enum { T_RT_WRITE_TRIES = 64 };
 
 /* Copies s into buf from pos on, stopping before index end (at most
  * T_RT_LINE_MAX - 1, which leaves room for the final '\n'). */
@@ -77,6 +72,29 @@ static void t_rt_write_all(int fd, const char *text, unsigned long len)
     }
 }
 
+/* Appends site as eight lowercase hexadecimal digits into buf from pos on;
+ * the caller leaves room for them and the final '\n'. */
+static unsigned long t_rt_put_hex8(char *buf, unsigned long pos, t_u32 site)
+{
+    unsigned long len = pos;
+    unsigned int n;
+    for (n = 8U; n > 0U; --n) {
+        unsigned int shift = (n - 1U) * 4U;
+        buf[len] = "0123456789abcdef"[(site >> shift) & (t_u32)15U];
+        ++len;
+    }
+    return len;
+}
+
+void t_rt_report_site(const char *marker, t_u32 site)
+{
+    char text[32];
+    unsigned long len = t_rt_put_hex8(text, t_rt_put_str(text, 0UL, marker, 23UL), site);
+    text[len] = '\n';
+    t_rt_write_all(2, text, len + 1UL);
+    t_rt_trap();
+}
+
 void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
                      unsigned long value, const char *tail)
 {
@@ -88,11 +106,4 @@ void t_rt_print_line(int fd, const char *head, const char *name, const char *sep
     }
     text[len] = '\n';
     t_rt_write_all(fd, text, len + 1UL);
-}
-
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
-{
-    t_rt_print_line(2, "TARTARUS_ASSERT_FAIL: ", (file != NULL) ? file : "<unknown>",
-                    ":", line, (expr != NULL) ? expr : "<unknown>");
-    t_rt_trap();
 }

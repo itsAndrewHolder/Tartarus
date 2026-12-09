@@ -25,7 +25,7 @@ t_u32 bigtbl_sum(t_u32 count)
     t_u32 i;
     t_u32 acc = 0U;
 
-    T_ASSERT(count <= 8U);
+    t_assert(count <= 8U);
     for (i = 0U; i < count; ++i) {
         acc = acc + (t_u32)g_big_table.head[i] + (i + 1U);
     }
@@ -35,6 +35,6 @@ t_u32 bigtbl_sum(t_u32 count)
 t_u32 bigtbl_ratio(t_u32 den)
 {
     t_u32 v = (t_u32)g_big_table.head[0] + 100U;
-    T_ASSERT(v >= 100U);
+    t_assert(v >= 100U);
     return v / den;
 }

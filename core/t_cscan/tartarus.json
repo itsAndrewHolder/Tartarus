@@ -22,5 +22,5 @@
   "cbmc_unwind": 5,
   "unverified_boundary": "Caller supplies valid readable byte buffer and bounded length; CLI wrapper reads files under 2 MB",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 6
 }

@@ -2,45 +2,27 @@ package gates
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
-// AssertMarkerPrefix is the guest assertion marker every Tartarus runtime
-// prints (docs/runtime-markers.md). CP 2.2 / D4: it is a contract; later
-// runtimes (3.5's .S assert, the M12 lanes) keep it byte for byte.
-const AssertMarkerPrefix = "TARTARUS_ASSERT_FAIL:"
+var assertSiteRe = regexp.MustCompile(`TARTARUS_ASSERT site=([0-9a-fA-F]{8})(?:[[:space:]]|$)`)
 
-// assertTailRe matches the rightmost ":<digits>:" field separator, so a file
-// that itself contains ':' (C:\src\x.c) or '/' still parses.
-var assertTailRe = regexp.MustCompile(`:(\d+):(?: |$)`)
-
-// ParseAssertMarker reads the first TARTARUS_ASSERT_FAIL line of serial
-// output: "TARTARUS_ASSERT_FAIL: <file>:<line>: <expr>". It tolerates CRLF,
-// text before the marker on the same line, and a missing expression.
-func ParseAssertMarker(serial string) (file string, line int, expr string, ok bool) {
-	for _, ln := range strings.Split(serial, "\n") {
-		i := strings.Index(ln, AssertMarkerPrefix)
-		if i < 0 {
-			continue
-		}
-		rest := strings.TrimSpace(strings.TrimRight(ln[i+len(AssertMarkerPrefix):], "\r"))
-		locs := assertTailRe.FindAllStringSubmatchIndex(rest, -1)
-		if len(locs) == 0 {
-			return "", 0, "", false
-		}
-		m := locs[len(locs)-1]
-		n, err := strconv.Atoi(rest[m[2]:m[3]])
-		if err != nil || n <= 0 {
-			return "", 0, "", false
-		}
-		file = strings.TrimSpace(rest[:m[0]])
-		if file == "" {
-			return "", 0, "", false
-		}
-		return file, n, strings.TrimSpace(rest[m[1]:]), true
+// ParseAssertMarker resolves the first assertion site marker when a build table
+// is available. An unknown site still identifies an assertion failure.
+func ParseAssertMarker(serial string, table ...*sites.Table) (file string, line int, expr string, ok bool) {
+	match := assertSiteRe.FindStringSubmatch(serial)
+	if match == nil {
+		return "", 0, "", false
 	}
-	return "", 0, "", false
+	if len(table) != 0 && table[0] != nil {
+		if site, found := table[0].Sites[strings.ToLower(match[1])]; found {
+			file := strings.TrimPrefix(site.File, table[0].Image+"/")
+			return file, site.Line, site.CondText, true
+		}
+	}
+	return "", 0, "", true
 }
 
 // assertMessage is the clean diagnostic text for a parsed marker.

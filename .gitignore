@@ -11,3 +11,5 @@ tools/tartarus-lint/build/
 # CP 2.6: licence-holder MISRA notes (opt-in, never shipped)
 misra-texts*
 *.misra-notes.json
+
+assert_sites.json

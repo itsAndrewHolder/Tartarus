@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_lock.h"
 
 static t_json_tok_t g_toks[128];
@@ -49,15 +49,15 @@ static void test_hex_and_equal(void)
     static const char bad[65] =
         "44ba7b59888e6f81e8befd1d3272741c39fe71f94828f28831448fd9491d012z";
 
-    T_ASSERT(t_lock_is_hex64(d1, (t_u32)64U) == T_TRUE);
-    T_ASSERT(t_lock_is_hex64(d1_upper, (t_u32)64U) == T_TRUE);
-    T_ASSERT(t_lock_is_hex64(d1, (t_u32)63U) == T_FALSE);
-    T_ASSERT(t_lock_is_hex64(bad, (t_u32)64U) == T_FALSE);
-    T_ASSERT(t_lock_is_hex64(NULL, (t_u32)64U) == T_FALSE);
+    t_assert(t_lock_is_hex64(d1, (t_u32)64U) == T_TRUE);
+    t_assert(t_lock_is_hex64(d1_upper, (t_u32)64U) == T_TRUE);
+    t_assert(t_lock_is_hex64(d1, (t_u32)63U) == T_FALSE);
+    t_assert(t_lock_is_hex64(bad, (t_u32)64U) == T_FALSE);
+    t_assert(t_lock_is_hex64(NULL, (t_u32)64U) == T_FALSE);
 
-    T_ASSERT(t_lock_digest_equal(d1, (t_u32)64U, d1_upper, (t_u32)64U) == T_TRUE);
-    T_ASSERT(t_lock_digest_equal(d1, (t_u32)64U, d2, (t_u32)64U) == T_FALSE);
-    T_ASSERT(t_lock_digest_equal(bad, (t_u32)64U, d1, (t_u32)64U) == T_FALSE);
+    t_assert(t_lock_digest_equal(d1, (t_u32)64U, d1_upper, (t_u32)64U) == T_TRUE);
+    t_assert(t_lock_digest_equal(d1, (t_u32)64U, d2, (t_u32)64U) == T_FALSE);
+    t_assert(t_lock_digest_equal(bad, (t_u32)64U, d1, (t_u32)64U) == T_FALSE);
 }
 
 static void test_rtmath_real_lock_json(void)
@@ -85,11 +85,11 @@ static void test_rtmath_real_lock_json(void)
     lock_test_append(g_json_buf, &len, p2);
     rc = t_lock_verify_json(g_json_buf, len, g_toks, (t_u32)128U, &rep);
 
-    T_ASSERT(rc == (t_i32)T_LOCK_OK);
-    T_ASSERT(rep.status == (t_i32)T_LOCK_OK);
-    T_ASSERT(rep.test_count == (t_u32)1U);
-    T_ASSERT(rep.formal_count == (t_u32)1U);
-    T_ASSERT(lock_test_str_eq(
+    t_assert(rc == (t_i32)T_LOCK_OK);
+    t_assert(rep.status == (t_i32)T_LOCK_OK);
+    t_assert(rep.test_count == (t_u32)1U);
+    t_assert(rep.formal_count == (t_u32)1U);
+    t_assert(lock_test_str_eq(
         rep.computed_digest,
         "44ba7b59888e6f81e8befd1d3272741c39fe71f94828f28831448fd9491d012d") == T_TRUE);
     t_emit_u32("lock_rt_tests", rep.test_count);
@@ -146,25 +146,25 @@ static void test_unsorted_multidep_and_errors(void)
     lock_test_append(g_json_buf, &len, m4);
     rc = t_lock_verify_json(g_json_buf, len, g_toks, (t_u32)128U, &rep);
 
-    T_ASSERT(rc == (t_i32)T_LOCK_OK);
-    T_ASSERT(rep.test_count == (t_u32)2U);
-    T_ASSERT(rep.dep_count == (t_u32)2U);
-    T_ASSERT(rep.oracle_diff_count == (t_u32)1U);
+    t_assert(rc == (t_i32)T_LOCK_OK);
+    t_assert(rep.test_count == (t_u32)2U);
+    t_assert(rep.dep_count == (t_u32)2U);
+    t_assert(rep.oracle_diff_count == (t_u32)1U);
     t_emit_u32("lock_multi_deps", rep.dep_count);
 
     /* SAFETY: string literal byte views for negative lock JSON tests. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)bad_digest, lock_test_strlen(bad_digest),
+    t_assert(t_lock_verify_json((const t_u8 *)bad_digest, lock_test_strlen(bad_digest),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_DIGEST);
     /* SAFETY: string literal byte view for bad hex test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)bad_hex, lock_test_strlen(bad_hex),
+    t_assert(t_lock_verify_json((const t_u8 *)bad_hex, lock_test_strlen(bad_hex),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_HEX);
     /* SAFETY: string literal byte view for missing schema field test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)missing_field, lock_test_strlen(missing_field),
+    t_assert(t_lock_verify_json((const t_u8 *)missing_field, lock_test_strlen(missing_field),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_SCHEMA);
     /* SAFETY: string literal byte view for malformed JSON test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)bad_json, lock_test_strlen(bad_json),
+    t_assert(t_lock_verify_json((const t_u8 *)bad_json, lock_test_strlen(bad_json),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_JSON);
-    T_ASSERT(t_lock_verify_json(NULL, (t_u32)1U, g_toks, (t_u32)128U, &rep) ==
+    t_assert(t_lock_verify_json(NULL, (t_u32)1U, g_toks, (t_u32)128U, &rep) ==
              (t_i32)T_LOCK_ERR_ARG);
 }
 
@@ -215,64 +215,64 @@ static void test_streaming_hasher_and_edge_cases(void)
     t_i32 rc;
 
     h.active = T_FALSE;
-    T_ASSERT(t_lock_hash_begin(NULL, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
+    t_assert(t_lock_hash_begin(NULL, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
              (t_i32)T_LOCK_ERR_ARG);
-    T_ASSERT(t_lock_hash_begin(&h, "bad", (t_u32)3U, hhash, (t_u32)64U) ==
+    t_assert(t_lock_hash_begin(&h, "bad", (t_u32)3U, hhash, (t_u32)64U) ==
              (t_i32)T_LOCK_ERR_HEX);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, "a", (t_u32)1U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, "a", (t_u32)1U,
                                    thash, (t_u32)64U) == (t_i32)T_LOCK_ERR_ARG);
-    T_ASSERT(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_ERR_ARG);
+    t_assert(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_ERR_ARG);
 
     rc = t_lock_hash_begin(&h, mhash, (t_u32)64U, hhash, (t_u32)64U);
-    T_ASSERT(rc == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, "test_t_rtmath.c",
+    t_assert(rc == (t_i32)T_LOCK_OK);
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, "test_t_rtmath.c",
                                    (t_u32)15U, thash, (t_u32)64U) == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_FORMAL, "formal_t_rtmath.c",
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_FORMAL, "formal_t_rtmath.c",
                                    (t_u32)17U, fhash, (t_u32)64U) == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_OK);
-    T_ASSERT(lock_test_str_eq(
+    t_assert(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_OK);
+    t_assert(lock_test_str_eq(
         out_hex,
         "44ba7b59888e6f81e8befd1d3272741c39fe71f94828f28831448fd9491d012d") == T_TRUE);
 
-    T_ASSERT(t_lock_hash_begin(&h, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
+    t_assert(t_lock_hash_begin(&h, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
              (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_ORACLE_SRC, "o.c", (t_u32)3U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_ORACLE_SRC, "o.c", (t_u32)3U,
                                    thash, (t_u32)64U) == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_ORACLE_DIFF, NULL, (t_u32)0U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_ORACLE_DIFF, NULL, (t_u32)0U,
                                    "T_DIFF:x=1", (t_u32)10U) == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_DEP, "dep", (t_u32)3U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_DEP, "dep", (t_u32)3U,
                                    fhash, (t_u32)64U) == (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)99U, "bad", (t_u32)3U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)99U, "bad", (t_u32)3U,
                                    fhash, (t_u32)64U) == (t_i32)T_LOCK_ERR_ARG);
-    T_ASSERT(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_OK);
+    t_assert(t_lock_hash_final(&h, out_hex) == (t_i32)T_LOCK_OK);
 
     /* SAFETY: string literal byte view for small token buffer test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)tiny_json, lock_test_strlen(tiny_json),
+    t_assert(t_lock_verify_json((const t_u8 *)tiny_json, lock_test_strlen(tiny_json),
                                 g_toks, (t_u32)2U, &rep) == (t_i32)T_LOCK_ERR_JSON);
     /* SAFETY: string literal byte view for invalid oracle_diff_lines type test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)bad_diff_type,
+    t_assert(t_lock_verify_json((const t_u8 *)bad_diff_type,
                                 lock_test_strlen(bad_diff_type),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_SCHEMA);
     /* SAFETY: string literal byte view for invalid map hex test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)bad_map_hex,
+    t_assert(t_lock_verify_json((const t_u8 *)bad_map_hex,
                                 lock_test_strlen(bad_map_hex),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_HEX);
-    T_ASSERT(t_lock_hash_begin(&h, mhash, (t_u32)64U, "bad", (t_u32)3U) ==
+    t_assert(t_lock_hash_begin(&h, mhash, (t_u32)64U, "bad", (t_u32)3U) ==
              (t_i32)T_LOCK_ERR_HEX);
-    T_ASSERT(t_lock_hash_final(NULL, out_hex) == (t_i32)T_LOCK_ERR_ARG);
-    T_ASSERT(t_lock_digest_equal(NULL, (t_u32)64U, mhash, (t_u32)64U) == T_FALSE);
-    T_ASSERT(t_lock_hash_begin(&h, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
+    t_assert(t_lock_hash_final(NULL, out_hex) == (t_i32)T_LOCK_ERR_ARG);
+    t_assert(t_lock_digest_equal(NULL, (t_u32)64U, mhash, (t_u32)64U) == T_FALSE);
+    t_assert(t_lock_hash_begin(&h, mhash, (t_u32)64U, hhash, (t_u32)64U) ==
              (t_i32)T_LOCK_OK);
-    T_ASSERT(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, NULL, (t_u32)1U,
+    t_assert(t_lock_hash_add_entry(&h, (t_u32)T_LOCK_ENTRY_TEST, NULL, (t_u32)1U,
                                    thash, (t_u32)64U) == (t_i32)T_LOCK_ERR_ARG);
     /* SAFETY: string literal byte view for NULL report arg test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)tiny_json, lock_test_strlen(tiny_json),
+    t_assert(t_lock_verify_json((const t_u8 *)tiny_json, lock_test_strlen(tiny_json),
                                 g_toks, (t_u32)128U, NULL) == (t_i32)T_LOCK_ERR_ARG);
     /* SAFETY: string literal byte view for non-object root test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)"[1,2]", (t_u32)5U,
+    t_assert(t_lock_verify_json((const t_u8 *)"[1,2]", (t_u32)5U,
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_SCHEMA);
     /* SAFETY: string literal byte view for missing lock_digest test. */
-    T_ASSERT(t_lock_verify_json((const t_u8 *)no_digest, lock_test_strlen(no_digest),
+    t_assert(t_lock_verify_json((const t_u8 *)no_digest, lock_test_strlen(no_digest),
                                 g_toks, (t_u32)128U, &rep) == (t_i32)T_LOCK_ERR_SCHEMA);
 }
 

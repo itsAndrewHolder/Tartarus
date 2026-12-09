@@ -7,7 +7,7 @@ t_u32 dos16_scale(t_u16 x)
     if (x > 200U) {
         return (t_u32)0U;
     }
-    T_ASSERT(x <= 200U);
+    t_assert(x <= 200U);
     v = (unsigned int)x * 1000U;
     return (t_u32)v;
 }

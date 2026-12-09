@@ -1,0 +1,395 @@
+package gates
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+)
+
+const asmCheckGate = "L4-asm-check"
+
+type hotSymbol struct {
+	Name   string
+	Symbol string
+	Line   int
+}
+
+func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
+	start := time.Now()
+	out := gateOutput{Gate: diag.GateResult{Name: asmCheckGate, Status: diag.StatusPass}}
+	checked := make(map[string]int)
+	attempted := make(map[string]string)
+	var fallback []string
+	selected := asmCheckLanes(m)
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		out.Gate.AsmCalls = make(map[string][]string)
+	}
+	add := func(file, tool, rule string, line int, msg string) {
+		out.Diags = append(out.Diags, diag.Diagnostic{
+			Gate: asmCheckGate, Tool: tool, RuleID: rule, Severity: "error",
+			File: file, Line: line, Message: msg,
+		})
+	}
+	for i, src := range asmCheckInputs(sliceDir, m) {
+		file, _ := filepath.Rel(sliceDir, src)
+		data, err := os.ReadFile(src)
+		if err != nil {
+			add(file, "tartarus-runner", "T-L4-ASM-INSPECT", 0, err.Error())
+			continue
+		}
+		var hot []hotSymbol
+		if bytes.Contains(data, []byte("@tartarus-hot")) {
+			args := []string{"--hot-symbols", src, "--"}
+			args = append(args, cStdArgs(m)...)
+			args = append(args, asmLanguageArgs(src, m)...)
+			args = append(args, cIncludeRuntimeArgsForLane(sliceDir, m, lanes.LaneX8664GCC)...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "tartarus-lint", args...)
+			if res.ExitCode != 0 {
+				add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, asmToolError(res))
+				continue
+			}
+			if err := json.Unmarshal([]byte(res.Stdout), &hot); err != nil {
+				add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, err.Error())
+				continue
+			}
+		}
+		if len(hot) == 0 && (out.Gate.AsmCalls == nil || filepath.Ext(src) != ".c") {
+			continue
+		}
+		for _, name := range selected {
+			lane, _ := lanes.Get(name)
+			obj := filepath.Join(tmpDir, fmt.Sprintf("asm-%d-%s.o", i, name))
+			input := src
+			if lane.Disassembler == "wdis" && len(hot) > 0 {
+				input = filepath.Join(tmpDir, fmt.Sprintf("asm-keep-%d.c", i))
+				if err := writeWatcomAsmInput(input, src, hot); err != nil {
+					add(file, "tartarus-runner", "T-L4-ASM-INSPECT", 0, err.Error())
+					continue
+				}
+			}
+			compiler, flags := asmCompileArgs(sliceDir, input, obj, lane, m)
+			attempted[name] = compiler
+			res := runCmd(ctx, CompileTimeout, nil, tmpDir, compiler, flags...)
+			if res.ExitCode != 0 && dos16FallbackSkip(name, selected, asmToolError(res)) {
+				fallback = append(fallback, file)
+				continue
+			}
+			if res.ExitCode != 0 {
+				add(file, compiler, "T-L4-ASM-INSPECT", 0,
+					fmt.Sprintf("%s compile failed: %s", name, asmToolError(res)))
+				continue
+			}
+			res = disassembleAsm(ctx, tmpDir, obj, lane)
+			if res.ExitCode != 0 {
+				add(file, lane.Disassembler, "T-L4-ASM-INSPECT", 0,
+					fmt.Sprintf("%s disassembly failed: %s", name, asmToolError(res)))
+				continue
+			}
+			calls := parseAsmCalls(res.Stdout, lane.Disassembler == "wdis")
+			if out.Gate.AsmCalls != nil {
+				if out.Gate.AsmCalls[name] == nil {
+					out.Gate.AsmCalls[name] = []string{}
+				}
+				for _, callees := range calls {
+					for _, callee := range callees {
+						out.Gate.AsmCalls[name] = append(out.Gate.AsmCalls[name], callee)
+						if asmAssertCall(callee) {
+							add(file, lane.Disassembler, "T-L4-ASM-CALL-CLIFF", 0,
+								fmt.Sprintf("production code calls %s on lane %s", callee, name))
+						}
+					}
+				}
+				slices.Sort(out.Gate.AsmCalls[name])
+			}
+			for _, fn := range hot {
+				callees, ok := hotAsmCallees(calls, fn.Symbol, lane.Disassembler == "wdis")
+				if !ok {
+					add(file, lane.Disassembler, "T-L4-ASM-INSPECT", fn.Line,
+						fmt.Sprintf("hot function %s (symbol %s) missing on lane %s", fn.Name, fn.Symbol, name))
+					continue
+				}
+				checked[name]++
+				for _, callee := range callees {
+					add(file, lane.Disassembler, "T-L4-ASM-CALL-CLIFF", fn.Line,
+						fmt.Sprintf("hot function %s calls %s on lane %s", fn.Name, callee, name))
+				}
+			}
+		}
+	}
+	out.Gate.Summary = "no hot functions"
+	var evidence []string
+	for _, name := range selected {
+		if checked[name] > 0 {
+			evidence = append(evidence, fmt.Sprintf("%s=%d", name, checked[name]))
+		}
+	}
+	if len(evidence) > 0 {
+		out.Gate.Summary = "hot functions checked: " + strings.Join(evidence, ", ")
+	}
+	if len(fallback) > 0 {
+		out.Gate.Summary += "; dos16 skipped for " + strings.Join(fallback, ", ") +
+			" (needs the 32-bit DOS fallback; inspected on dos32)"
+	}
+	if len(out.Diags) != 0 {
+		out.Gate.Status = diag.StatusFail
+	}
+	for _, name := range selected {
+		if tool, ok := attempted[name]; ok {
+			lane, _ := lanes.Get(name)
+			out.Gate.Provenance = append(out.Gate.Provenance, diag.ProvenanceEntry{
+				Lane: name, Toolchain: tool, ToolchainVersion: probeVersion(ctx, tool),
+				ToolchainSource: lane.ToolchainSource,
+			})
+		}
+	}
+	if len(out.Gate.Provenance) == 0 {
+		out.Gate.Provenance = []diag.ProvenanceEntry{{
+			Lane: lanes.LaneAnalysis, Toolchain: lanes.ToolchainTartarus,
+			ToolchainVersion: probeVersion(ctx, lanes.ToolchainTartarus),
+			ToolchainSource:  lanes.SourcePinned,
+		}}
+	}
+	out.Gate.DurationMs = time.Since(start).Milliseconds()
+	return out
+}
+
+// dos16FallbackSkip reports whether a failed dos16 compile is the CP 2.10a
+// case: L2-dos falls back to 32-bit extended DOS on exactly this error, so no
+// 16-bit image exists to inspect and the dos32 lane inspects the code that
+// actually runs. Any other dos16 error, or a run without dos32, still fails.
+func dos16FallbackSkip(lane string, selected []string, msg string) bool {
+	return lane == lanes.LaneDOS16 && slices.Contains(selected, lanes.LaneDOS32) &&
+		is16BitOverflowOr64BitErr(msg)
+}
+
+func asmToolError(res cmdResult) string {
+	if out := strings.TrimSpace(res.Stdout + "\n" + res.Stderr); out != "" {
+		return out
+	}
+	return fmt.Sprint(res.Err)
+}
+
+func asmCheckInputs(sliceDir string, m *contract.Manifest) []string {
+	inputs := append(sliceSourcePaths(sliceDir, m), depSourcePaths(m)...)
+	addHeaders := func(dir string, manifest *contract.Manifest) {
+		for _, header := range append([]string{manifest.Header}, manifest.GeneratedHeaders()...) {
+			if header != "" {
+				inputs = append(inputs, filepath.Join(dir, header))
+			}
+		}
+	}
+	addHeaders(sliceDir, m)
+	for _, dep := range m.ResolvedDeps {
+		if dep.Manifest != nil {
+			addHeaders(dep.Dir, dep.Manifest)
+		}
+	}
+	return inputs
+}
+
+func asmCheckLanes(m *contract.Manifest) []string {
+	compliance := m.EffectiveCompliance()
+	var names []string
+	for _, lane := range lanes.ForGate(asmCheckGate, false) {
+		switch lane {
+		case lanes.LaneI386:
+			if compliance == contract.ComplianceC89LP64 || m.Env == "kernel" || contract.IsCxxTier(compliance) {
+				continue
+			}
+		case lanes.LaneDOS16, lanes.LaneDOS32:
+			if Classify("L2-dos", compliance).Mode == ModeSkip ||
+				(m.Env != "freestanding" && (m.Env != "hosted" || m.Concurrency == "concurrent")) {
+				continue
+			}
+		case lanes.LaneLeon3Bare:
+			if m.Env != "freestanding" || Classify("L3-sparc-leon3", compliance).Mode == ModeSkip {
+				continue
+			}
+		case lanes.LaneSPARCUser:
+			if m.Env != "hosted" || Classify("L3-sparc-user", compliance).Mode == ModeSkip {
+				continue
+			}
+		}
+		names = append(names, lane)
+	}
+	return names
+}
+
+func asmLanguageArgs(src string, m *contract.Manifest) []string {
+	if !contract.IsGeneratedHeaderExt(src) {
+		return nil
+	}
+	if contract.IsCxxTier(m.EffectiveCompliance()) {
+		return []string{"-x", "c++"}
+	}
+	return []string{"-x", "c"}
+}
+
+func writeWatcomAsmInput(path, src string, hot []hotSymbol) error {
+	// Taking the address of a marked static definition keeps an inspectable
+	// body with -ox, including when Watcom inlines every ordinary caller.
+	var source strings.Builder
+	fmt.Fprintf(&source, "#include %s\n", strconv.Quote(src))
+	for i, fn := range hot {
+		fmt.Fprintf(&source, "void (*tartarus_asm_keep_%d)(void) = (void (*)(void)) %s;\n", i, fn.Name)
+	}
+	return os.WriteFile(path, []byte(source.String()), 0600)
+}
+
+func hotAsmCallees(calls map[string][]string, symbol string, omf bool) ([]string, bool) {
+	var variants []string
+	for name := range calls {
+		if name == symbol || strings.HasPrefix(name, symbol+".") ||
+			(omf && (name == symbol+"_" || name == "_"+symbol)) {
+			variants = append(variants, name)
+		}
+	}
+	slices.Sort(variants)
+	var callees []string
+	for _, variant := range variants {
+		callees = append(callees, calls[variant]...)
+	}
+	slices.Sort(callees)
+	return slices.Compact(callees), len(variants) != 0
+}
+
+func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Manifest) (string, []string) {
+	if lane.Disassembler == "wdis" {
+		args := []string{"-za", "-zq", "-ox", "-bt=dos", "-i=/opt/watcom/h"}
+		if lane.Name == lanes.LaneDOS16 {
+			args = append(args, "-ml")
+		}
+		args = append(args, "-i="+laneIncludeDir(lane.Name), "-i="+includeDir(), "-i="+sliceDir)
+		for _, dep := range m.ResolvedDeps {
+			args = append(args, "-i="+dep.Dir)
+		}
+		return lane.Toolchain, append(args, "-fo="+obj, src)
+	}
+	args := append(cStdArgs(m), cIncludeRuntimeArgsForLane(sliceDir, m, lane.Name)...)
+	args = append(args, asmLanguageArgs(src, m)...)
+	args = append(args, "-O2", "-fkeep-static-functions", "-fkeep-inline-functions")
+	if m.Env == "freestanding" || m.Env == "kernel" {
+		args = append(args, "-ffreestanding")
+	}
+	switch lane.Name {
+	case lanes.LaneI386:
+		args = append(args, "-m32")
+	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
+		args = append(args, "-m32", "-mcpu=v8")
+	}
+	compiler := lane.Toolchain
+	if compiler == "gcc" {
+		compiler = driverForCompliance(compiler, m.EffectiveCompliance())
+	}
+	return compiler, append(args, "-c", src, "-o", obj)
+}
+
+func disassembleAsm(ctx context.Context, dir, obj string, lane lanes.Lane) cmdResult {
+	args := []string{"-dr", "--no-show-raw-insn", obj}
+	if lane.Disassembler == "wdis" {
+		args = []string{obj}
+	}
+	return runCmd(ctx, CompileTimeout, nil, dir, lane.Disassembler, args...)
+}
+
+var (
+	elfAsmSymbol = regexp.MustCompile(`^\s*[[:xdigit:]]+ <([^>]+)>:$`)
+	omfAsmSymbol = regexp.MustCompile(`^\s*[[:xdigit:]]+\s+([^\s:]+):$`)
+	elfAsmInsn   = regexp.MustCompile(`^\s*[[:xdigit:]]+:\s+(\S+)(?:\s+(.*))?$`)
+	omfAsmInsn   = regexp.MustCompile(`^\s*[[:xdigit:]]+\s+(?:[[:xdigit:]]{2}\s+)+(\S+)(?:\s+(.*))?$`)
+	asmTarget    = regexp.MustCompile(`<([^>]+)>`)
+	asmAddend    = regexp.MustCompile(`[+-]0x[[:xdigit:]]+$`)
+	asmBranch    = regexp.MustCompile(`^(?:l?call[qwl]?|blx?|jal|l?jmp[qwl]?|b|ba)$`)
+	// libgcc/compiler-rt integer and floating point helpers plus Watcom's
+	// I4/I8/U4/U8 arithmetic and out-of-line memory primitives.
+	asmRuntime = regexp.MustCompile(`^(?:(?:a?eabi_)?(?:[a-z0-9_]*(?:div|mod|mul|shift|ashl|ashr|lshr|add|sub|cmp|neg|fix|float|extend|trunc|powi)[a-z0-9_]*(?:[sdtxq]f|[sdt]i)[0-9]*|[iu][248](?:d|m|ls|rs)|f[ds][a-z]+))$`)
+)
+
+func asmRuntimeCall(symbol string) bool {
+	name := strings.ToLower(strings.TrimRight(symbol, "_"))
+	trimmed := strings.TrimLeft(name, "_")
+	switch trimmed {
+	case ".div", ".udiv", ".mul", ".umul", ".rem", ".urem":
+		return true // SPARC ABI arithmetic helpers
+	}
+	switch trimmed {
+	case "memcpy", "memmove", "memset", "memcmp", "memchr", "memccpy",
+		"mempcpy", "memcpy_chk", "memmove_chk", "memset_chk", "mempcpy_chk":
+		return true
+	}
+	if !strings.HasPrefix(name, "__") {
+		return false
+	}
+	return asmRuntime.MatchString(trimmed) || strings.Contains(trimmed, "div") ||
+		strings.Contains(trimmed, "mul") || strings.Contains(trimmed, "shift")
+}
+
+func asmAssertCall(symbol string) bool {
+	switch strings.Trim(symbol, "_") {
+	case "t_assert", "t_hot_assert":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseAsmCalls(text string, omf bool) map[string][]string {
+	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
+	if omf {
+		symbolRE, insnRE = omfAsmSymbol, omfAsmInsn
+	}
+	result := make(map[string][]string)
+	var symbol string
+	var branch bool
+	for _, line := range strings.Split(text, "\n") {
+		if m := symbolRE.FindStringSubmatch(line); m != nil {
+			// Watcom labels internal jump targets L$N within the routine.
+			if omf && strings.HasPrefix(m[1], "L$") {
+				continue
+			}
+			symbol, branch = m[1], false
+			if _, exists := result[symbol]; !exists {
+				result[symbol] = nil
+			}
+			continue
+		}
+		if omf && (strings.HasPrefix(line, "Routine Size:") || strings.HasPrefix(line, "Segment:")) {
+			symbol, branch = "", false
+		}
+		m := insnRE.FindStringSubmatch(line)
+		if symbol == "" || m == nil {
+			continue
+		}
+		target := ""
+		if strings.HasPrefix(m[1], "R_") {
+			if branch {
+				target = asmAddend.ReplaceAllString(m[2], "")
+			}
+		} else {
+			branch = asmBranch.MatchString(m[1])
+			if branch && omf {
+				target = m[2]
+			} else if branch {
+				if t := asmTarget.FindStringSubmatch(m[2]); t != nil && !strings.ContainsAny(t[1], "+-") {
+					target = t[1]
+				}
+			}
+		}
+		if asmRuntimeCall(target) || asmAssertCall(target) {
+			result[symbol] = append(result[symbol], target)
+		}
+	}
+	return result
+}

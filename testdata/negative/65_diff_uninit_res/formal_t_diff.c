@@ -27,10 +27,10 @@ int main(void)
     }
     buf_b[7] = cb;
 
-    T_ASSERT(t_diff_next_event(buf_a, (t_u32)8U, &cursor, &sp) == T_TRUE);
-    T_ASSERT(cursor == (t_u32)8U);
-    T_ASSERT(sp.offset == (t_u32)0U);
-    T_ASSERT(sp.len == (t_u32)8U);
+    t_assert(t_diff_next_event(buf_a, (t_u32)8U, &cursor, &sp) == T_TRUE);
+    t_assert(cursor == (t_u32)8U);
+    t_assert(sp.offset == (t_u32)0U);
+    t_assert(sp.len == (t_u32)8U);
 
     tr_a.buf = buf_a;
     tr_a.len = (t_u32)8U;
@@ -38,7 +38,7 @@ int main(void)
     tr_b.buf = buf_b;
     tr_b.len = (t_u32)8U;
     tr_b.exit_code = (t_i32)0;
-    T_ASSERT(t_diff_spans_equal(&tr_a, sp, &tr_b, sp) == ((ca == cb) ? T_TRUE : T_FALSE));
-    T_ASSERT(t_diff_spans_equal(NULL, sp, &tr_b, sp) == T_FALSE);
+    t_assert(t_diff_spans_equal(&tr_a, sp, &tr_b, sp) == ((ca == cb) ? T_TRUE : T_FALSE));
+    t_assert(t_diff_spans_equal(NULL, sp, &tr_b, sp) == T_FALSE);
     return 0;
 }

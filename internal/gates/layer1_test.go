@@ -40,6 +40,7 @@ func TestCxxGates(t *testing.T) {
 		"L4-msan",
 		"L4-tysan",
 		"L4-coverage",
+		"L4-size",
 	}
 
 	known := make(map[string]bool)

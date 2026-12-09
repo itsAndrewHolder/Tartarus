@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #ifndef T_LOCK_H
 #define T_LOCK_H
 
@@ -6,14 +6,14 @@
 #include "t_json.h"
 #include "t_sha256.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Expected lowercase/hex character count for a SHA-256 contract digest. */
-#define T_LOCK_HEX_LEN 64U
+enum {
+    T_LOCK_HEX_LEN = 64
+};
 /* Maximum entries supported per lock map (test_hashes, formal_hashes, etc.). */
-#define T_LOCK_MAX_MAP_ENTRIES 32U
+enum {
+    T_LOCK_MAX_MAP_ENTRIES = 32
+};
 
 /* Canonical digest entry kind tags passed to t_lock_hash_add_entry. */
 typedef enum t_lock_entry_kind_e {
@@ -105,9 +105,5 @@ t_i32 t_lock_verify_json(const t_u8 *json_buf,
                          t_json_tok_t *tok_buf,
                          t_u32 tok_cap,
                          t_lock_report_t *out_report);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* T_LOCK_H */

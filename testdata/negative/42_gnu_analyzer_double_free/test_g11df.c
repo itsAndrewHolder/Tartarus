@@ -2,6 +2,6 @@
 #include "g11df.h"
 
 int main(void) {
-    T_ASSERT(g11df_bug(1U) == 1U);
+    t_assert(g11df_bug(1U) == 1U);
     return 0;
 }

@@ -6,6 +6,6 @@ t_u32 sym_clamp(t_u32 x)
     if (x > 255U) {
         res = 255U;
     }
-    T_ASSERT(res < 255U);
+    t_assert(res < 255U);
     return res;
 }

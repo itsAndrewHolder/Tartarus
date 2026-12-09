@@ -51,6 +51,7 @@ const (
 // Lane names. These are also the only allowed values of manifest.targets.
 const (
 	LaneAnalysis        = "analysis"
+	LaneI386            = "i386-gcc"
 	LaneX8664GCC        = "x86_64-gcc"
 	LaneX8664Clang      = "x86_64-clang"
 	LaneX8664Musl       = "x86_64-musl"
@@ -61,6 +62,16 @@ const (
 	LaneLeon3Bare       = "leon3-bare"
 	LaneSPARCUser       = "sparc-user"
 )
+
+// Sync backends a lane may declare (CP 5.12).
+const (
+	SyncPthreads = "pthreads"
+	SyncSingle   = "single"
+)
+
+// HostLane is the lane whose generated tartarus_types.h is committed as
+// include/tartarus_types.h and that export targets by default (CP 5.12).
+const HostLane = LaneX8664GCC
 
 // ToolchainTartarus names the Tartarus binary itself as a toolchain: the
 // analysis lane's gates (contract, lock, state, no-suppress) are Go code in
@@ -82,7 +93,53 @@ type Lane struct {
 	ToolchainSource string `json:"toolchain_source"`
 	Arch            string `json:"arch"`
 	Toolchain       string `json:"toolchain"`
+	Disassembler    string `json:"disassembler,omitempty"`
 	Emulator        string `json:"emulator,omitempty"`
+	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
+	// SyncBackend is the lane's sync adapter record (CP 5.12): "pthreads"
+	// links include/tartarus_sync_pthreads.c, "single" links
+	// include/tartarus_sync_single.c. For pthreads, MutexSize and MutexAlign
+	// are the size and alignment of the native pthread_mutex_t, measured with
+	// the lane's own compiler (TestSyncBackend/abi_and_threads re-proves them);
+	// tartarus gen lanetypes gives t_mutex_t exactly that storage.
+	SyncBackend string `json:"sync_backend"`
+	MutexSize   int    `json:"mutex_size,omitempty"`
+	MutexAlign  int    `json:"mutex_align,omitempty"`
+}
+
+// Field resolves a manifest lane predicate by its JSON record key.
+func (l Lane) Field(key string) (string, bool) {
+	switch key {
+	case "name":
+		return l.Name, true
+	case "data_model":
+		return l.DataModel, true
+	case "endian":
+		return l.Endian, true
+	case "align_faults":
+		return l.AlignFaults, true
+	case "toolchain_source":
+		return l.ToolchainSource, true
+	case "arch":
+		return l.Arch, true
+	case "toolchain":
+		return l.Toolchain, true
+	case "disassembler":
+		return l.Disassembler, true
+	case "emulator":
+		return l.Emulator, true
+	case "cycle_source":
+		return l.CycleSource, true
+	case "sync_backend":
+		return l.SyncBackend, true
+	case "u64_backend":
+		if l.DataModel == DataModelLP64 {
+			return "native", true
+		}
+		return "pair", true
+	default:
+		return "", false
+	}
 }
 
 // registry is the closed set of lanes, in All()/Names() order. The order is
@@ -99,33 +156,47 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       ToolchainTartarus,
+		SyncBackend:     SyncSingle,
+	},
+	{
+		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
+		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
+		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
 	},
 	{
 		Name:            LaneX8664GCC,
+		Disassembler:    "objdump",
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "gcc",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneX8664Clang,
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "clang-20",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneX8664Musl,
+		CycleSource:     "native/cycles.x86_64.S",
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "musl-gcc",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -135,6 +206,7 @@ var registry = []Lane{
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
 		Toolchain:       "x86_64-w64-mingw32-gcc",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneWinLLP64ClangCL,
@@ -144,9 +216,12 @@ var registry = []Lane{
 		ToolchainSource: SourceUserSupplied,
 		Arch:            "x86_64",
 		Toolchain:       "clang-cl-20",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneDOS16,
+		Disassembler:    "wdis",
+		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -154,9 +229,12 @@ var registry = []Lane{
 		Arch:            "i8086",
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneDOS32,
+		Disassembler:    "wdis",
+		CycleSource:     "dos/cycles.asm",
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -164,9 +242,12 @@ var registry = []Lane{
 		Arch:            "i386",
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneLeon3Bare,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		CycleSource:     "leon3/cycles.sparc.S",
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,
@@ -174,9 +255,11 @@ var registry = []Lane{
 		Arch:            "sparc-v8",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc",
+		SyncBackend:     SyncSingle,
 	},
 	{
 		Name:            LaneSPARCUser,
+		Disassembler:    "sparc64-linux-gnu-objdump",
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,
@@ -184,6 +267,7 @@ var registry = []Lane{
 		Arch:            "sparc-v8",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
 	},
 }
 
@@ -292,6 +376,8 @@ var gateLanes = map[string][]string{
 	"L4-msan":         {LaneX8664Clang},
 	"L4-musl":         {LaneX8664Musl},
 	"L4-setup":        {LaneAnalysis},
+	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
+	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
 	"L4-tsan":         {LaneX8664Clang},
 	"L4-tysan":        {LaneX8664Clang},
 	"L4-negprobe":     {LaneX8664Clang},
@@ -314,7 +400,7 @@ func ForGate(gate string, sdkPresent bool) []string {
 	}
 	out := make([]string, 0, len(base)+1)
 	out = append(out, base...)
-	if gate == GateWinLLP64 && sdkPresent {
+	if (gate == GateWinLLP64 || gate == "L4-size") && sdkPresent {
 		out = append(out, LaneWinLLP64ClangCL)
 	}
 	return out

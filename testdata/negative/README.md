@@ -27,6 +27,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
 | `62_leon3_trap_located` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` (asserts `file` = `trapload.c`, `line` = 8, ≥ 9 excerpt lines in `related[]`; CP 2.3) |
 | `68_dos_div_located` | `verify` | `L2-dos` | `T-L2-DOS-FAULT` (asserts `divz.c:6` and `divz_ratio` in the message; `TestDosFaultLocatedE2E`, CP 2.4) |
+| `68_fn_macro_in_include` | `verify-fast` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` in an owned header outside the slice (CP 5.10) |
 | `69_dos32_div_unlocated` | `verify --only L2-dos` | `L2-dos` | 32-bit fallback: `T-L2-DOS-CRASH`/`TIMEOUT` with the "unlocated (no fault handler in 32-bit mode)" prefix and no `file`/`line` (`TestDos32Unlocated`, CP 2.4) |
 | `70_cppcheck_misra_rekey` | `verify --only L1-cppcheck-misra` | `L1-cppcheck-misra` | `T-MISRA-7.1` at `octal.c`, report never names the addon's legacy edition (`TestCppcheckMisraRekeyE2E`, CP 2.8) |
 | `74_dos16_undef_extern` | `verify --only L2-dos` | `L2-dos` | `T-L2-DOS16-LINK` naming `t_missing_symbol` from wlink; 16-bit only, no 32-bit fallback (`TestDOS16LinkFailFixture`, CP 2.10a) |
@@ -48,6 +49,10 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `89_tier_contagion_c23_on_gnu` | `verify` (run on `app/`) | `L0-deps` | `T-L0-TIER-CONTAGION` (`c23_strict` on `gnu11_linux`; C23 gets no exemption; CP 3.10) |
 | `64_version_skew` | `verify` | `L0-version` | `T-L0-VERSION-SKEW` (manifest `tartarus_version` 0.2.0 against a newer CLI; judged on the host before the sandbox; CP 3.12) |
 | `85_lazy_stamp` | `verify` | `L1-stamp-justified` | `T-STAMP-UNJUSTIFIED` (run by `TestStampLazyE2E`: every file is stamped `non_portable profile=c99_strict` but contains only C89, scanner class CORE; CP 3.9) |
+| `94_extern_c_in_tier0_header` | `contract` (unlocked `check`) | `L0-polyglot-header` | `T-L0-HEADER-POLYGLOT`, message `Tier 0 headers carry no extern "C"; use the generated .hpp` (CP 5.11) |
+| `95_pp_conditional_in_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST` at the `#endif` closing the guard early (`ppcond.h:10`) and the `#ifdef` after it (`ppcond.h:11`) (CP 5.12) |
+| `96_pp_fn_like_constant_body` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST`: object-like macro `T_BUF` whose body calls `t_alloc_buffer()`, `ppbody.c:7` (CP 5.12) |
+| `97_obj_macro_int_constant` | `verify` | `L1-tartarus-lint` | `T-L1-OBJ-MACRO-ENUM`: object-like constant macro `#define K_SENT 0x1234U`, `objmac.h:8`; the fix is `enum { K_SENT = 0x1234 };` (CP 5.12a) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
@@ -64,6 +69,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `30_missing_provenance` | `verify` | `L1-tartarus-lint` | `T-L1-PROVENANCE-STAMP` |
 | `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
+| `33_size_budget` | `verify` | `L4-size` | `T-L4-SIZE-BUDGET` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |
@@ -71,3 +77,5 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `60_fingerprint_repeat` | `verify` (3 unchanged runs) | `L0-circuit-breaker` | `T-L0-CIRCUIT-BREAKER` (message names the repeated fingerprints; run 2 diagnostics carry `repeat_of_attempt`) |
 | `65_diff_uninit_res` | `verify` | `L4-msan` | `T-L4-MSAN` |
 | `66_unchecked_write` | `e2e` (`TestTartarusCoreFullDisk`) | none yet: no v0.4.0 gate flags a discarded `fwrite`/`putchar` return (Rule 17.7 checking lands in M8) | `tartarus-core cscan` of this file into `/dev/full` exits 2 |
+| `69_assert_form_hot_side_effect` | `verify --fast` | `L1-tartarus-lint` | `T-L1-ASSERT-FORM`, hot condition has a side effect (CP 5.8) |
+| `70_assert_site_collision` | `build` | assertion staging | Colliding conditions name both sites and a `site_salts` fix (CP 5.8) |

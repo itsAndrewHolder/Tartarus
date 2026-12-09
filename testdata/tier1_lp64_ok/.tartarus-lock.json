@@ -3,13 +3,13 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "u64add",
-  "locked_at": "2026-12-06T14:10:37Z",
+  "locked_at": "2026-12-08T12:48:51Z",
   "manifest_hash": "a95741d37a3c96013d719b285e852c5fbec6fc9b802aacaf514658d28dba2ab6",
   "header_file": "u64add.h",
   "header_hash": "8a14c9d8b0f54234f8a2d7ce4b741e5e0a9c6d0fd6e1f52d103aa0a1ae416a28",
   "test_hashes": {
-    "test_u64add.c": "4d9bbd5466d982d530b4449d7650e87c39b68acfdc200cace4dc9337a9a8141c"
+    "test_u64add.c": "596fa9da5385d5ef747bbe75378f1e3cc35f676760f17656b86878681fd368ea"
   },
   "compliance": "c89_lp64",
-  "lock_digest": "c3f7055af951f4e6587a0d41aa8d612d6ec74d635ac7371f32b7a3e6312b5e47"
+  "lock_digest": "7462682e10ed00bfbf2f3d39fefbb246a9c7b67fef2572948cd686661cf8d9b8"
 }

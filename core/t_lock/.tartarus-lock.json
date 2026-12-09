@@ -3,19 +3,23 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_lock",
-  "locked_at": "2026-12-06T21:22:02Z",
-  "manifest_hash": "e79137bb698fe6a548850bac22e3e0197cf5fe9fcd45de154ea76a26b95f0ea3",
+  "locked_at": "2026-12-08T20:44:53Z",
+  "manifest_hash": "84296fd769d1452aa0a35849dcc28493e95377cc629b75bb37fbc9cd54ef2d05",
   "header_file": "t_lock.h",
-  "header_hash": "149dbd4691cc61a88126e91cbeb90350836e42776087cf04cdf96b23a801565c",
+  "header_hash": "e1169a9f1277cbf0126951935fe27e602aab6cec338e2092a70d3311c49d49a4",
   "test_hashes": {
-    "test_t_lock.c": "4385826e8a59a348a84b4a90ce31c8f8fcde940178a65b23e7ded221edba6dbb"
+    "test_t_lock.c": "d8825863e6921cd9cb35565bcfcda98d2056ecce41a1e38d70c0c7c3f3ae1acc"
   },
   "formal_hashes": {
-    "formal_t_lock.c": "0f95ef7ed8424f0bd90020a69b4b3699f47387417fb04d58994a1b13fc01d9f0"
+    "formal_t_lock.c": "8eb9a0ce2624ff58a054f5bf7d8a8b37ea1ae71470a32b1d8ff5ab91c6772ab4"
+  },
+  "bench_hashes": {
+    "bench_lock.c": "e8318abb8b208905755b3ed2380322fd86711d90f0b9731f4456483a183104a3"
   },
   "dep_locks": {
-    "t_json": "9b62b2e8ad5f81be1b1c1d7df5f8a2559810977bcfd2dd23b781769dcf1b0b63",
-    "t_sha256": "d48e1fe485459ae4b11115a6412f2f7030733defd4c2e2d36592f81a3714ec4c"
+    "t_json": "4ee3b696603418bccc072e482cca89ddf0cdbc88f867e025febab0cdb8922a3b",
+    "t_sha256": "ac8542cb0e4f7a79559cb0665e33ff2848beb53a775f54061e889be9aed77916"
   },
-  "lock_digest": "b60e78955a559ed10ddcc44d047e9bcd4f1b6152adb53a0cdb3447a34009dbbf"
+  "compliance": "portable",
+  "lock_digest": "465a78970b736c4f8ba922594a720ac88caca0c4bd7cbb55a334e75463b5e2ac"
 }

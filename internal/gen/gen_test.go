@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -53,6 +54,64 @@ func TestGenCheck(t *testing.T) {
 		}
 		if res.CheckedFiles != 2 {
 			t.Fatalf("CheckedFiles = %d, want 2", res.CheckedFiles)
+		}
+	})
+
+	// CP 5.12: every lane's tartarus_types.h, the host copy and
+	// include/generated.json regenerate byte-identically, carry plain
+	// typedefs only, and a hand edit or a stale lane directory fails.
+	t.Run("lanetypes_regenerate_identical", func(t *testing.T) {
+		root := filepath.Join("..", "..")
+		res, err := CheckLaneTypes(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Pass() || res.CheckedFiles != len(lanes.All())+2 {
+			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
+		}
+		for _, l := range lanes.All() {
+			raw, err := os.ReadFile(filepath.Join(root, LaneTypesFile(l.Name)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(raw)
+			for _, banned := range []string{"#if ", "#ifdef", "#elif", "#else", "#error", "USHRT_MAX", "UINT_MAX", "ULONG_MAX"} {
+				if strings.Contains(body, banned) {
+					t.Errorf("%s contains %q", LaneTypesFile(l.Name), banned)
+				}
+			}
+			want := "typedef unsigned int t_u32;"
+			if l.DataModel == lanes.DataModelI16LP32 {
+				want = "typedef unsigned long t_u32;"
+			}
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", LaneTypesFile(l.Name), want)
+			}
+		}
+
+		tmp := t.TempDir()
+		if _, err := GenerateLaneTypes(tmp, false); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := CheckLaneTypes(tmp); err != nil || !res.Pass() {
+			t.Fatalf("fresh generation does not check clean: %v %+v", err, res)
+		}
+		hostCopy := filepath.Join(tmp, filepath.FromSlash(LaneTypesHostFile))
+		if err := os.WriteFile(hostCopy, []byte("#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n#endif\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := GenerateLaneTypes(tmp, false); !errors.Is(err, ErrHandEdited) {
+			t.Fatalf("hand-written host copy overwritten without --force: %v", err)
+		}
+		if err := os.MkdirAll(filepath.Join(tmp, "include", "lanes", "gone-lane"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res, err = CheckLaneTypes(tmp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Pass() || len(res.Diffs) != 2 {
+			t.Fatalf("want the hand edit and the stale lane directory reported, got %+v", res.Diffs)
 		}
 	})
 

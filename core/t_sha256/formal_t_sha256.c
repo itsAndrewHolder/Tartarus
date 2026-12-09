@@ -2,9 +2,13 @@
 #include "t_sha256.h"
 
 /* Message length of the split proof: two blocks, so every streaming path runs. */
-#define FORMAL_LEN 128U
+enum {
+    FORMAL_LEN = 128
+};
 /* Number of split points checked. */
-#define FORMAL_CUTS 9U
+enum {
+    FORMAL_CUTS = 9
+};
 
 /*
  * Bounds and error-path proof for t_sha256 under CBMC. The message and its
@@ -31,34 +35,34 @@ int main(void)
         msg[i] = (t_u8)((i * 7U) & 0xFFU);
         msg[i + T_SHA256_BLOCK_SIZE] = (t_u8)((i * 5U) & 0xFFU);
     }
-    T_ASSERT(t_sha256_hash(msg, FORMAL_LEN, d) == T_SHA256_OK);
+    t_assert(t_sha256_hash(msg, FORMAL_LEN, d) == T_SHA256_OK);
     for (i = 0U; i < FORMAL_CUTS; ++i) {
-        T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
-        T_ASSERT(t_sha256_update(&ctx, msg, cuts[i]) == T_SHA256_OK);
-        T_ASSERT(t_sha256_update(&ctx, &msg[cuts[i]], FORMAL_LEN - cuts[i]) == T_SHA256_OK);
-        T_ASSERT(t_sha256_final(&ctx, e) == T_SHA256_OK);
-        T_ASSERT(t_sha256_equal(d, e) == T_TRUE);
+        t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
+        t_assert(t_sha256_update(&ctx, msg, cuts[i]) == T_SHA256_OK);
+        t_assert(t_sha256_update(&ctx, &msg[cuts[i]], FORMAL_LEN - cuts[i]) == T_SHA256_OK);
+        t_assert(t_sha256_final(&ctx, e) == T_SHA256_OK);
+        t_assert(t_sha256_equal(d, e) == T_TRUE);
     }
-    T_ASSERT(t_sha256_final(&ctx, e) == T_SHA256_ERR_FINALIZED);
-    T_ASSERT(t_sha256_update(&ctx, msg, cap) == T_SHA256_ERR_FINALIZED);
-    T_ASSERT(t_sha256_update(NULL, msg, cap) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_hash(NULL, cap | 1U, d) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_final(&ctx, e) == T_SHA256_ERR_FINALIZED);
+    t_assert(t_sha256_update(&ctx, msg, cap) == T_SHA256_ERR_FINALIZED);
+    t_assert(t_sha256_update(NULL, msg, cap) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_hash(NULL, cap | 1U, d) == T_SHA256_ERR_ARG);
     for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
         d[i] = t_nondet_u8();
         e[i] = d[i];
     }
-    T_ASSERT(t_sha256_equal(d, e) == T_TRUE);
+    t_assert(t_sha256_equal(d, e) == T_TRUE);
     e[idx] = (t_u8)(e[idx] ^ 1U);
-    T_ASSERT(t_sha256_equal(d, e) == T_FALSE);
+    t_assert(t_sha256_equal(d, e) == T_FALSE);
     /* Formatting writes inside hex_cap for any capacity. */
     if (cap < T_SHA256_HEX_SIZE) {
-        T_ASSERT(t_sha256_to_hex(d, hex, cap, &need) == T_SHA256_ERR_CAPACITY);
+        t_assert(t_sha256_to_hex(d, hex, cap, &need) == T_SHA256_ERR_CAPACITY);
     } else {
-        T_ASSERT(t_sha256_to_hex(d, hex, cap, &need) == T_SHA256_OK);
-        T_ASSERT(hex[T_SHA256_HEX_SIZE - 1U] == '\0');
+        t_assert(t_sha256_to_hex(d, hex, cap, &need) == T_SHA256_OK);
+        t_assert(hex[T_SHA256_HEX_SIZE - 1U] == '\0');
     }
-    T_ASSERT(need == T_SHA256_HEX_SIZE);
-    T_ASSERT(t_sha256_to_hex(d, NULL, cap | 1U, &need) == T_SHA256_ERR_ARG);
-    T_ASSERT(t_sha256_to_hex(d, NULL, 0U, &need) == T_SHA256_ERR_CAPACITY);
+    t_assert(need == T_SHA256_HEX_SIZE);
+    t_assert(t_sha256_to_hex(d, NULL, cap | 1U, &need) == T_SHA256_ERR_ARG);
+    t_assert(t_sha256_to_hex(d, NULL, 0U, &need) == T_SHA256_ERR_CAPACITY);
     return 0;
 }

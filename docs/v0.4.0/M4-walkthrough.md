@@ -53,16 +53,16 @@ Tartarus [verify] status=PASS slice=d23 attempt=0/10 amendments=0/3
 
 - `testdata/negative/31_tier0_u64opt`: **FAIL** — `T-GCC`: `tartarus_u64opt.h: No such file or directory` (Tier 0 cannot access the Tier 1 LP64 operator header).
 - `testdata/negative/32_kernel_float_fail`: **FAIL** — `T-L1-KERNEL-NO-FLOAT` (floating-point operations forbidden in `gnu11_kernel`).
-- `testdata/adopted_newleak`: **FAIL** — `T-ADOPT-RATCHET-REGRESSION` + `T-ADOPT-LSAN`: `Adopted ratchet regression for leak_count: 0 -> 1 at test_jsmn.c:33.`
+- `testdata/adopted_newleak`: **FAIL** — `T-ADOPT-RATCHET-REGRESSION` + `T-ADOPT-LSAN`: `Adopted ratchet regression for leak_count: 0 -> 1 at test_kv.c:33.`
 
 ## 6. Generated sources & `bison`/`flex` ledger delta (CP 4.7)
 
 - `docs/foreign-deps.json` entry `bison-flex`: `bison=2:3.8.2+dfsg-1+b2, flex=2.6.4-8.2+b4`, `disposition: "replace"`, `target_version: "v0.5.0"`, `llvm_based: false`, measured `image_bytes: 3224948`.
 - `go test ./internal/ledger/...` confirms Dockerfile coverage both ways and `docs/foreign-deps.md` in sync.
 
-## 7. Adopted mode (`adopted_jsmn` & `adopted_mixed`, CP 4.8–4.10)
+## 7. Adopted mode (`adopted_kv` & `adopted_mixed`, CP 4.8–4.10)
 
-- `tartarus adopt testdata/adopted_jsmn --json` → **PASS**: `adopt-build` (2 TUs from `compile_commands.json`), `adopt-oracle` (exit 0), `adopt-sanitizers` (ASan/UBSan/LSan `leak_count=0`), `adopt-gcc-analyzer` (0 findings), `adopt-ratchet` (`leak_count=0, total_rules=0`).
+- `tartarus adopt testdata/adopted_kv --json` → **PASS**: `adopt-build` (2 TUs from `compile_commands.json`), `adopt-oracle` (exit 0), `adopt-sanitizers` (ASan/UBSan/LSan `leak_count=0`), `adopt-gcc-analyzer` (0 findings), `adopt-ratchet` (`leak_count=0, total_rules=0`).
 - `tartarus adopt testdata/adopted_mixed --json` → **PASS**: `adopt-build` (4 TUs, C++ TUs routed as `cxx*_strict` slices, pre-C++17 as passengers), `adopt-oracle` (exit 0), `adopt-sanitizers` (`leak_count=0`), `adopt-gcc-analyzer` (2 C TUs, 0 findings), `adopt-ratchet` (`leak_count=0, total_rules=2`).
 
 ## 8. `exec_oracle`, `migrate`, `build`, `guide`, and `gen check` (CP 4.11–4.15)

@@ -2,32 +2,47 @@
 #include "t_sha256.h"
 
 /* Rounds per block (FIPS 180-4 section 6.2.2). */
-#define SHA_ROUNDS 64U
+enum {
+    SHA_ROUNDS = 64
+};
 /* Rounds per half of the schedule window. */
-#define SHA_ROUND_GROUP 8U
+enum {
+    SHA_ROUND_GROUP = 8
+};
 /* Bytes per 32-bit word. */
-#define SHA_WORD_BYTES 4U
+enum {
+    SHA_WORD_BYTES = 4
+};
 /* Low bits of the byte total that give the buffered byte count. */
-#define SHA_BLOCK_MASK 63U
+enum {
+    SHA_BLOCK_MASK = 63
+};
 /* Offset of the 64-bit message length field inside the final block. */
-#define SHA_LEN_FIELD_AT 56U
+enum {
+    SHA_LEN_FIELD_AT = 56
+};
 /* Window words that hold the high and low halves of the bit length. */
-#define SHA_LEN_WORD_HI 14U
-#define SHA_LEN_WORD_LO 15U
+enum {
+    SHA_LEN_WORD_HI = 14,
+    SHA_LEN_WORD_LO = 15
+};
 /* Mask of a byte's position inside its 32-bit word. */
-#define SHA_BYTE_IN_WORD 3U
+enum {
+    SHA_BYTE_IN_WORD = 3
+};
 /* Hex characters of a digest, before the terminating zero byte. */
-#define SHA_HEX_CHARS 64U
+enum {
+    SHA_HEX_CHARS = 64
+};
 /* Largest 32-bit word. */
-#define SHA_WORD_MAX ((t_u32)0xFFFFFFFFUL)
+static const t_u32 SHA_WORD_MAX = 0xFFFFFFFFU;
 /* Largest high word of the byte total: 2^61 - 1 bytes is hi 0x1FFFFFFF, lo all ones. */
-#define SHA_TOTAL_HI_MAX ((t_u32)0x1FFFFFFFUL)
+static const t_u32 SHA_TOTAL_HI_MAX = 0x1FFFFFFFU;
 /* Bits of the low byte total that survive the multiply by 8. */
-#define SHA_LO_BITS_KEEP ((t_u32)0x1FFFFFFFUL)
 /* Phase record: initialised and accepting input. */
-#define SHA_PHASE_ACTIVE ((t_u32)0x5A3CC3A5UL)
+static const t_u32 SHA_PHASE_ACTIVE = 0x5A3CC3A5U;
 /* Phase record: finalised; only init is accepted. */
-#define SHA_PHASE_DONE ((t_u32)0xD00EF1A7UL)
+static const t_u32 SHA_PHASE_DONE = 0xD00EF1A7U;
 
 /* Round constants K0..K63 (FIPS 180-4 section 4.2.2). */
 static const t_u32 sha_round_k[SHA_ROUNDS] = {
@@ -206,7 +221,7 @@ static void sha_oct_lo(sha_vars_t *v, const t_u32 *w, t_u32 t)
 {
     t_u32 t1;
 
-    T_ASSERT((t % SHA_ROUND_GROUP) == 0U);
+    t_assert((t % SHA_ROUND_GROUP) == 0U);
     t1 = sha_add(sha_add(v->h, sha_big1(v->e)), sha_add(sha_round_k[t], w[0U]));
     t1 = sha_add(t1, sha_choose(v->e, v->f, v->g));
     v->d = sha_add(v->d, t1);
@@ -246,7 +261,7 @@ static void sha_oct_hi(sha_vars_t *v, const t_u32 *w, t_u32 t)
 {
     t_u32 t1;
 
-    T_ASSERT((t % SHA_ROUND_GROUP) == 0U);
+    t_assert((t % SHA_ROUND_GROUP) == 0U);
     t1 = sha_add(sha_add(v->h, sha_big1(v->e)), sha_add(sha_round_k[t], w[8U]));
     t1 = sha_add(t1, sha_choose(v->e, v->f, v->g));
     v->d = sha_add(v->d, t1);
@@ -303,7 +318,7 @@ static void sha_rounds(t_u32 *chain, t_u32 *w)
         sha_sched_hi(w);
         sha_oct_hi(&v, w, t + SHA_ROUND_GROUP);
     }
-    T_ASSERT(t == SHA_ROUNDS);
+    t_assert(t == SHA_ROUNDS);
     chain[0] = sha_add(chain[0], v.a);
     chain[1] = sha_add(chain[1], v.b);
     chain[2] = sha_add(chain[2], v.c);
@@ -350,7 +365,7 @@ static t_u32 sha_blocks(t_u32 *chain, const t_u8 *input, t_u32 len, t_u32 *w)
         sha_rounds(chain, w);
         off += T_SHA256_BLOCK_SIZE;
     }
-    T_ASSERT((len - off) < T_SHA256_BLOCK_SIZE);
+    t_assert((len - off) < T_SHA256_BLOCK_SIZE);
     return off;
 }
 
@@ -385,7 +400,7 @@ static t_bool sha_absorb(t_sha256_ctx_t *ctx, const t_u8 *input, t_u32 len, t_u3
     if (head == T_TRUE) {
         sha_wipe_words(ctx->pending);
     }
-    T_ASSERT(off <= len);
+    t_assert(off <= len);
     sha_put_bytes(ctx->pending, 0U, &input[off], len - off);
     return (off > used) ? T_TRUE : T_FALSE;
 }
@@ -394,6 +409,7 @@ static t_bool sha_absorb(t_sha256_ctx_t *ctx, const t_u8 *input, t_u32 len, t_u3
  * the digest, then wipe the whole context (pending is the window used). */
 static void sha_finish(t_sha256_ctx_t *ctx, t_u8 *digest_out)
 {
+    static const t_u32 SHA_LO_BITS_KEEP = 0x1FFFFFFFU;
     /* The single 1 bit that starts the padding (FIPS 180-4 section 5.1.1). */
     static const t_u8 sha_pad_marker[1] = { 0x80U };
     t_u32 fill = ctx->total_lo & SHA_BLOCK_MASK;
@@ -412,7 +428,7 @@ static void sha_finish(t_sha256_ctx_t *ctx, t_u8 *digest_out)
         sha_store_be(&digest_out[off], ctx->chain[i]);
         off += SHA_WORD_BYTES;
     }
-    T_ASSERT(i == T_SHA256_CHAIN_WORDS);
+    t_assert(i == T_SHA256_CHAIN_WORDS);
     /* Member by member, so no wipe loop exceeds the window's 64 bytes. */
     t_secure_zero(ctx->chain, sizeof(ctx->chain));
     sha_wipe_words(ctx->pending);
@@ -436,7 +452,7 @@ t_sha256_status_t t_sha256_init(t_sha256_ctx_t *ctx)
     for (i = 0U; i < T_SHA256_CHAIN_WORDS; ++i) {
         ctx->chain[i] = sha_iv[i];
     }
-    T_ASSERT(i == T_SHA256_CHAIN_WORDS);
+    t_assert(i == T_SHA256_CHAIN_WORDS);
     sha_clear_words(ctx->pending);
     ctx->total_lo = 0U;
     ctx->total_hi = 0U;
@@ -460,7 +476,7 @@ t_sha256_status_t t_sha256_update_sched(t_sha256_ctx_t *ctx, const t_u8 *data, t
         if (sha_absorb(ctx, data, len, sched_words) == T_TRUE) {
             sha_wipe_words(sched_words);
         }
-        T_ASSERT(ctx->total_hi <= SHA_TOTAL_HI_MAX);
+        t_assert(ctx->total_hi <= SHA_TOTAL_HI_MAX);
     }
     return st;
 }
@@ -482,7 +498,7 @@ t_sha256_status_t t_sha256_final(t_sha256_ctx_t *ctx, t_u8 *digest_out)
     st = sha_check_ctx(ctx);
     if (st == T_SHA256_OK) {
         sha_finish(ctx, digest_out);
-        T_ASSERT(ctx->phase == SHA_PHASE_DONE);
+        t_assert(ctx->phase == SHA_PHASE_DONE);
     }
     return st;
 }
@@ -495,14 +511,14 @@ t_sha256_status_t t_sha256_hash_sched(const t_u8 *data, t_u32 len, t_u8 *digest_
     if ((digest_out == NULL) || (sched_words == NULL) || ((data == NULL) && (len != 0U))) {
         return T_SHA256_ERR_ARG;
     }
-    T_ASSERT(t_sha256_init(&ctx) == T_SHA256_OK);
+    t_assert(t_sha256_init(&ctx) == T_SHA256_OK);
     if (len != 0U) {
         if (sha_absorb(&ctx, data, len, sched_words) == T_TRUE) {
             sha_wipe_words(sched_words);
         }
     }
     sha_finish(&ctx, digest_out);
-    T_ASSERT(ctx.phase == SHA_PHASE_DONE);
+    t_assert(ctx.phase == SHA_PHASE_DONE);
     return T_SHA256_OK;
 }
 
@@ -536,7 +552,7 @@ t_sha256_status_t t_sha256_to_hex(const t_u8 *digest, char *hex_out, t_u32 hex_c
         hex_out[at + 1U] = sha_hex_digits[byte & 15U];
         at += 2U;
     }
-    T_ASSERT(i == T_SHA256_DIGEST_SIZE);
+    t_assert(i == T_SHA256_DIGEST_SIZE);
     hex_out[SHA_HEX_CHARS] = '\0';
     return T_SHA256_OK;
 }
@@ -552,6 +568,6 @@ t_bool t_sha256_equal(const t_u8 *a, const t_u8 *b)
     for (i = 0U; i < T_SHA256_DIGEST_SIZE; ++i) {
         diff = (t_u8)(diff | (t_u8)(a[i] ^ b[i]));
     }
-    T_ASSERT(i == T_SHA256_DIGEST_SIZE);
+    t_assert(i == T_SHA256_DIGEST_SIZE);
     return (diff == 0U) ? T_TRUE : T_FALSE;
 }

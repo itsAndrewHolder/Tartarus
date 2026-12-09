@@ -34,3 +34,21 @@ func StampV1Fields(line string) (env, mem string, ok bool) {
 }
 
 var stampV1Line = regexp.MustCompile(`^/\* @tartarus-file version=\S+ schema=1 env=(\S+) mem=(\S+) \*/$`)
+
+// UpgradeStampLine updates a v1 stamp to v2, or changes only the version of
+// an existing v2 stamp. Preserve the file's line ending.
+func UpgradeStampLine(line, version, compliance, reason string) (string, bool) {
+	if env, mem, ok := StampV1Fields(line); ok {
+		next := StampLineV2(version, env, mem, compliance, reason)
+		if strings.HasSuffix(line, "\r") {
+			next += "\r"
+		}
+		return next, true
+	}
+	if v := stampV2Version.FindStringSubmatchIndex(line); v != nil {
+		return line[:v[2]] + version + line[v[3]:], true
+	}
+	return line, false
+}
+
+var stampV2Version = regexp.MustCompile(`^/\* @tartarus-file version=(\S+) schema=2 env=\S+ mem=\S+ compliance=.* \*/?$`)

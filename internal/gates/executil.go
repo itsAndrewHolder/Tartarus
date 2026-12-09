@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,6 +112,9 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 		Duration: time.Since(start),
 		Err:      err,
 	}
+	if cctx.Err() != nil {
+		markCacheInterruption(ctx)
+	}
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		res.TimedOut = true
 		res.ExitCode = -1
@@ -183,14 +187,45 @@ func rtMathSourcePath(m *contract.Manifest) []string {
 	return nil
 }
 
-func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
+// laneIncludeDir is the lane's generated include directory (CP 5.12): its
+// tartarus_types.h comes from tartarus gen lanetypes. It precedes the shared
+// include directory so <tartarus_types.h> resolves to the lane's copy.
+func laneIncludeDir(lane string) string {
+	return filepath.Join(includeDir(), "lanes", lane)
+}
+
+// laneSyncBackend is the lane's registry sync backend (single when the lane
+// is unknown).
+func laneSyncBackend(lane string) string {
+	if l, ok := lanes.Get(lane); ok && l.SyncBackend != "" {
+		return l.SyncBackend
+	}
+	return lanes.SyncSingle
+}
+
+// syncBackendSourcePath is the backend source the registry selects for lane.
+func syncBackendSourcePath(lane string) string {
+	return filepath.Join(includeDir(), "tartarus_sync_"+laneSyncBackend(lane)+".c")
+}
+
+// syncBackendInputs links the lane's sync backend into a concurrent slice's
+// build; other slices never call t_mutex_* and link no backend.
+func syncBackendInputs(m *contract.Manifest, lane string) []string {
+	if m == nil || m.Concurrency != "concurrent" {
+		return nil
+	}
+	return []string{syncBackendSourcePath(lane)}
+}
+
+func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest, lane string) []string {
 	args := []string{
+		"-I" + laneIncludeDir(lane),
 		"-I" + includeDir(),
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
-	if m.Concurrency == "concurrent" && m.Env == "hosted" {
-		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L", "-pthread")
+	if m.Concurrency == "concurrent" && laneSyncBackend(lane) == lanes.SyncPthreads {
+		args = append(args, "-pthread")
 	}
 	return args
 }
@@ -198,23 +233,18 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest) []string {
 // cIncludeRuntimeArgsForLane returns cIncludeRuntimeArgs plus the LP64-only
 // tartarus_u64opt.h include directory when both the lane and slice tier permit it.
 func cIncludeRuntimeArgsForLane(sliceDir string, m *contract.Manifest, lane string) []string {
-	args := cIncludeRuntimeArgs(sliceDir, m)
+	args := cIncludeRuntimeArgs(sliceDir, m, lane)
 	args = append(args, u64OptIncludeArgs(lane, m.EffectiveCompliance())...)
 	return args
 }
 
 // cStdArgs returns the compiler -std=... flag (plus -pedantic-errors when the
 // tier requires strict ISO conformance) from contract.StdFlag.
-// For C99+ dialects, also passes -DTARTARUS_NO_INLINE_RTMATH so t_rtmath.h's
-// C99 static-inline definitions do not collide with t_rtmath.c (until CP 5.11).
 func cStdArgs(m *contract.Manifest) []string {
 	flag, pedantic := contract.StdFlag(m)
 	args := []string{flag}
 	if pedantic {
 		args = append(args, "-pedantic-errors")
-	}
-	if flag != "-std=c89" {
-		args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
 	}
 	return args
 }
@@ -247,19 +277,19 @@ func cbmcStdArgs(m *contract.Manifest) []string {
 	flag, _ := contract.StdFlag(m)
 	switch flag {
 	case "-std=c99":
-		return []string{"--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c99"}
 	case "-std=c11", "-std=c17":
-		return []string{"--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c11"}
 	case "-std=c23":
-		return []string{"--c23", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--c23"}
 	case "-std=gnu99":
-		return []string{"--gcc", "--c99", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--c99"}
 	case "-std=gnu11", "-std=gnu17":
-		return []string{"--gcc", "--c11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--c11"}
 	case "-std=c++17", "-std=c++20", "-std=c++23":
-		return []string{"--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--cpp11"}
 	case "-std=gnu++17", "-std=gnu++20", "-std=gnu++23":
-		return []string{"--gcc", "--cpp11", "-DTARTARUS_NO_INLINE_RTMATH"}
+		return []string{"--gcc", "--cpp11"}
 	default:
 		return []string{"--c89"}
 	}
@@ -378,8 +408,19 @@ func runtimeAsmPath(lane, arch string) string {
 // hostedRuntimeInputs are the hosted runtime's sources for one Linux arch:
 // they replace runtimeSourcePath() in every build that links and runs a
 // binary (CP 3.5). CBMC keeps runtimeSourcePath() alone.
-func hostedRuntimeInputs(arch string) []string {
-	return []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
+	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
+	lane := lanes.LaneSPARCUser
+	if arch == "x86_64" {
+		lane = lanes.LaneX8664GCC
+		inputs = append(inputs, cycleSourcePath(lanes.LaneX8664GCC))
+	}
+	return append(inputs, syncBackendInputs(m, lane)...)
+}
+
+func cycleSourcePath(lane string) string {
+	profile, _ := lanes.Get(lane)
+	return filepath.Join(archDir(), profile.CycleSource)
 }
 
 func isCppPath(p string) bool {
@@ -476,15 +517,12 @@ func compileAndLinkDialect(
 	// Fast single-command path when all files and dialects are C.
 	if len(cppSources) == 0 && len(cppTests) == 0 && !isCxxDialect(sourceDialect) && !isCxxDialect(testDialect) {
 		args := []string{"-std=" + sourceDialect}
-		if sourceDialect != "c89" && sourceDialect != "" {
-			args = append(args, "-DTARTARUS_NO_INLINE_RTMATH")
-		}
 		args = append(args, commonFlags...)
 		args = append(args, incArgs...)
 		args = append(args, cSources...)
 		args = append(args, cTests...)
 		args = append(args, extraC89...)
-		args = append(args, hostedRuntimeInputs("x86_64")...)
+		args = append(args, hostedRuntimeInputs(nil, "x86_64")...)
 		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
@@ -497,7 +535,7 @@ func compileAndLinkDialect(
 
 	cRuntime := make([]string, 0, len(extraC89)+3)
 	cRuntime = append(cRuntime, extraC89...)
-	cRuntime = append(cRuntime, hostedRuntimeInputs("x86_64")...)
+	cRuntime = append(cRuntime, hostedRuntimeInputs(nil, "x86_64")...)
 	for i, cf := range cRuntime {
 		obj := filepath.Join(objDir, fmt.Sprintf("rt_%d.o", i))
 		cArgs := cStdArgs(nil)

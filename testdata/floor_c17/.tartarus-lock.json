@@ -3,13 +3,13 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "d17",
-  "locked_at": "2026-12-06T14:36:03Z",
+  "locked_at": "2026-12-08T12:48:48Z",
   "manifest_hash": "4928699bd286531dfdb08c80a4758d6ad8fed2f0da08d559943c29d96dc2359b",
   "header_file": "d17.h",
   "header_hash": "ec25651358823aac246cf14c1346bedf4838f5da76659945b92ad45cf2783859",
   "test_hashes": {
-    "test_d17.c": "9963455412f4b34f00217fbd16327bc2024e398836e9e03c2b0311b09453b58f"
+    "test_d17.c": "1d54ebb3b2d9e5998239ddc1d128f8e23d555fde5d0f30b4ec2ca4a9f390fb84"
   },
   "compliance": "c17_strict",
-  "lock_digest": "88997640264eb3160d88479d8fca691455f8d9ac9c22411de9500b86b16cf87d"
+  "lock_digest": "0655db4d28e5fc580ed89b99ce6ce35e45b606d25bfad9c14f27100d954ae92c"
 }

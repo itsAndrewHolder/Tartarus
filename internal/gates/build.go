@@ -19,6 +19,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -319,6 +320,17 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 	}
 	defer func() { _ = os.RemoveAll(stageDir) }()
 
+	sliceDir, stagedManifest, cleanup, err := stageAssertions(ctx, opts.SliceDir, m)
+	if err != nil {
+		rep.Summary = err.Error()
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "build-" + opts.Target, Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+			Severity: "error", Message: rep.Summary,
+		})
+		return rep
+	}
+	defer cleanup()
+
 	var (
 		actualLane   lanes.Lane
 		compilerName string
@@ -332,13 +344,13 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 	switch opts.Target {
 	case BuildTargetNative:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildNativeTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildNativeTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	case BuildTargetDOS:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildDOSTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildDOSTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	case BuildTargetSPARC:
 		actualLane, compilerName, compileFlags, reproFlags, artifacts, buildDiags, buildErr =
-			buildSPARCTarget(ctx, opts.SliceDir, stageDir, m, ln)
+			buildSPARCTarget(ctx, sliceDir, stageDir, stagedManifest, ln)
 	default:
 		buildErr = fmt.Errorf("unsupported build target %q", opts.Target)
 	}
@@ -361,6 +373,19 @@ func RunBuild(ctx context.Context, m *contract.Manifest, opts BuildOptions) Buil
 		return rep
 	}
 
+	tableJSON, err := json.MarshalIndent(stagedManifest.AssertSites, "", "  ")
+	if err == nil {
+		err = writeRegularNoSymlink(filepath.Join(stageDir, sites.Filename), append(tableJSON, '\n'))
+	}
+	if err != nil {
+		rep.Summary = fmt.Sprintf("write assertion site table: %v", err)
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: "build-" + opts.Target, Tool: "tartarus-runner", RuleID: "T-BUILD-IO",
+			Severity: "error", Message: rep.Summary,
+		})
+		return rep
+	}
+	artifacts = append(artifacts, sites.Filename)
 	sort.Strings(artifacts)
 	artifactHashes := make(map[string]string, len(artifacts))
 	blobs := make([]BuildArtifactBlob, 0, len(artifacts))
@@ -738,6 +763,7 @@ func compileDOSTarget(
 
 	incFlags := []string{
 		"-i=/opt/watcom/h",
+		"-i=" + laneIncludeDir(ln.Name),
 		"-i=" + includeDir(),
 		"-i=" + sliceDir,
 	}
@@ -748,6 +774,7 @@ func compileDOSTarget(
 	reproFlags := []string{
 		"SOURCE_DATE_EPOCH=0",
 		"omf-strip-timestamps(0x88/0xE9)",
+		"omf-remap-source-paths",
 		"epoch-mtime-before-wlib",
 	}
 
@@ -756,6 +783,11 @@ func compileDOSTarget(
 		return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("slice %q has no source files to build", m.Name)
 	}
 
+	pathPairs := []string{filepath.Clean(sliceDir) + "/", "/workspace/src/"}
+	for _, dep := range sortedResolvedDeps(m) {
+		pathPairs = append(pathPairs, filepath.Clean(dep.Dir)+"/", "/deps/"+dep.Name+"/")
+	}
+	paths := strings.NewReplacer(pathPairs...)
 	env := buildReproEnv()
 	epoch := time.Unix(0, 0).UTC()
 	var objNames []string
@@ -781,6 +813,9 @@ func compileDOSTarget(
 		}
 		if err := stripWatcomOMFTimestamps(objPath); err != nil {
 			return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("strip Watcom OMF timestamps in %s: %w", objName, err)
+		}
+		if err := remapWatcomObjectPaths(objPath, paths); err != nil {
+			return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("remap Watcom OMF paths in %s: %w", objName, err)
 		}
 		if err := os.Chtimes(objPath, epoch, epoch); err != nil {
 			return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("zero mtime on %s: %w", objName, err)
@@ -830,7 +865,7 @@ func buildSPARCTarget(
 		flags = append(flags, "-ffreestanding")
 	}
 	flags = append(flags, reproFlags...)
-	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m)...)
+	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m, ln.Name)...)
 
 	units := collectBuildUnits(sliceDir, m, "sparc")
 	if len(units) == 0 {
@@ -939,6 +974,74 @@ func stripWatcomOMFTimestampsBytes(in []byte) ([]byte, bool, error) {
 		}
 	}
 	return data, changed, nil
+}
+
+// remapWatcomObjectPaths gives Watcom's module and dependency names the
+// same stable roots as the other builds before wlib constructs its dictionary.
+func remapWatcomObjectPaths(path string, paths *strings.Replacer) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	changed := false
+	for len(data) >= 3 {
+		size := int(binary.LittleEndian.Uint16(data[1:3])) + 3
+		if size <= 3 || size > len(data) {
+			return fmt.Errorf("malformed OMF record of size %d", size)
+		}
+		record := data[:size]
+		data = data[size:]
+		// MODEND (0x8A) / MODEND32 (0x8B) ends the module, as in the strip
+		// pass; any bytes after it (padding) are kept unchanged.
+		if record[0] == 0x8a || record[0] == 0x8b {
+			out.Write(record)
+			out.Write(data)
+			data = nil
+			break
+		}
+		nameOffset := 0
+		switch {
+		case record[0] == 0x80 && size >= 5: // THEADR
+			nameOffset = 4
+		case record[0] == 0x88 && size >= 11 && record[4] == 0xe9: // dependency COMENT
+			nameOffset = 10
+		}
+		if nameOffset == 0 || int(record[nameOffset-1]) != len(record)-nameOffset-1 {
+			out.Write(record)
+			continue
+		}
+		oldName := string(record[nameOffset : len(record)-1])
+		newName := paths.Replace(oldName)
+		if newName == oldName {
+			out.Write(record)
+			continue
+		}
+		if len(newName) > 255 {
+			return fmt.Errorf("OMF path exceeds 255 bytes: %q", newName)
+		}
+		header := append([]byte(nil), record[:nameOffset]...)
+		header[nameOffset-1] = byte(len(newName))
+		binary.LittleEndian.PutUint16(header[1:3], uint16(len(header)+len(newName)-2))
+		var sum byte
+		for _, b := range header {
+			sum += b
+		}
+		for i := range len(newName) {
+			sum += newName[i]
+		}
+		out.Write(header)
+		out.WriteString(newName)
+		out.WriteByte(0 - sum)
+		changed = true
+	}
+	if len(data) != 0 {
+		return fmt.Errorf("trailing bytes after final OMF record without MODEND")
+	}
+	if changed {
+		return os.WriteFile(path, out.Bytes(), 0644)
+	}
+	return nil
 }
 
 // stripWatcomLibTimestamps zeroes any embedded OMF COMENT(0x88)/0xE9 dependency

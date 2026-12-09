@@ -2,6 +2,6 @@
 #include "u64bad.h"
 
 int main(void) {
-    T_ASSERT(u64bad_one(1U) == 2U);
+    t_assert(u64bad_one(1U) == 2U);
     return 0;
 }

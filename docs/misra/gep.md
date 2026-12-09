@@ -32,8 +32,8 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 2.1 | required | mandatory | partial | T-MISRA-2.1 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 2.2 | required | mandatory | partial | T-MISRA-2.2 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 2.3 | advisory | required | partial | T-MISRA-2.3 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 2.4 | advisory | required | partial | T-MISRA-2.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
-| Rule 2.5 | advisory | required | partial | T-MISRA-2.5 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
+| Rule 2.4 | advisory | required | partial | T-MISRA-2.4 | static-decidable | owner needed | Cppcheck addon only. CP 5.12a constants are untagged anonymous enums. |
+| Rule 2.5 | advisory | required | partial | T-MISRA-2.5 | static-decidable | owner needed | Cppcheck addon only. Near-vacuous since CP 5.12a: T-L1-OBJ-MACRO-ENUM removed constant macros. |
 | Rule 2.6 | advisory | required | partial | T-GCC-* | compiler | CP 8.29 | gcc -Wunused-label. |
 | Rule 2.7 | advisory | required | partial | T-GCC-*, T-MISRA-2.7 | compiler, static-decidable | owner needed | gcc -Wunused-parameter. |
 | Rule 2.8 | advisory | required | unenforced | — | review | CP 8.29 | No gate checks this yet. |
@@ -43,7 +43,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 5.1 | required | mandatory | partial | T-MISRA-5.1 | static-decidable | CP 8.28 | Cppcheck addon only; no negative fixture yet. |
 | Rule 5.2 | required | mandatory | partial | T-MISRA-5.2 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 5.3 | required | mandatory | partial | T-GCC-*, T-MISRA-5.3 | compiler, static-decidable | owner needed | gcc -Wshadow. |
-| Rule 5.4 | required | mandatory | partial | T-MISRA-5.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
+| Rule 5.4 | required | mandatory | partial | T-MISRA-5.4 | static-decidable | owner needed | Cppcheck addon only. Since CP 5.12a only guards and five kept macro names remain. |
 | Rule 5.5 | required | mandatory | partial | T-MISRA-5.5 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 5.6 | required | mandatory | partial | T-MISRA-5.6 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 5.7 | required | mandatory | partial | T-MISRA-5.7 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
@@ -76,8 +76,8 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 9.3 | required | mandatory | partial | T-MISRA-9.3 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 10.1 | required | mandatory | partial | T-MISRA-10.1 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 10.2 | required | mandatory | unenforced | — | review | CP 8.22 | No gate checks this yet. |
-| Rule 10.3 | required | mandatory | partial | T-GCC-*, T-MISRA-10.3 | compiler, static-decidable | CP 8.18 | gcc -Wconversion. |
-| Rule 10.4 | required | mandatory | partial | T-GCC-*, T-MISRA-10.4 | compiler, static-decidable | owner needed | gcc -Wsign-conversion. |
+| Rule 10.3 | required | mandatory | partial | T-GCC-*, T-MISRA-10.3 | compiler, static-decidable | CP 8.18 | gcc -Wconversion. CP 5.12a: t_u32 constants take U, not UL; (t_u32) at use sites. |
+| Rule 10.4 | required | mandatory | partial | T-GCC-*, T-MISRA-10.4 | compiler, static-decidable | owner needed | gcc -Wsign-conversion. CP 5.12a: enum operands cast (t_u32) at unsigned use sites. |
 | Rule 10.5 | advisory | required | unenforced | — | review | CP 8.22 | No gate checks this yet. |
 | Rule 10.6 | required | mandatory | partial | T-MISRA-10.6 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 10.7 | required | mandatory | partial | T-MISRA-10.7 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
@@ -141,7 +141,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 20.1 | advisory | required | unenforced | — | review | CP 8.26 | No gate checks this yet. |
 | Rule 20.2 | required | mandatory | unenforced | — | review | CP 8.26 | No gate checks this yet. |
 | Rule 20.3 | required | mandatory | enforced | T-GCC-* | compiler, review | CP 5.12 | Compiler rejects it (CP 2.16 fixture); 5.12 allow-list adds a rule. |
-| Rule 20.4 | required | mandatory | partial | T-MISRA-20.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
+| Rule 20.4 | required | mandatory | partial | T-MISRA-20.4, T-L1-OBJ-MACRO-ENUM | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 20.5 | advisory | required | partial | T-L1-NO-FN-MACRO, T-MISRA-20.5 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 20.6 | required | mandatory | unenforced | — | review | CP 8.26 | No gate checks this yet. |
 | Rule 20.7 | required | mandatory | partial | T-MISRA-20.7 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |

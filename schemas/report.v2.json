@@ -23,6 +23,17 @@
     "slice": {
       "type": "string"
     },
+    "assert_sites": {
+      "description": "Per-build assertion site table for verification evidence.",
+      "type": "object",
+      "required": ["schema", "image", "sites"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {"const": "assert-sites/2"},
+        "image": {"type": "string"},
+        "sites": {"type": "object"}
+      }
+    },
     "attempt": {
       "type": "integer",
       "minimum": 0
@@ -115,6 +126,32 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/provenanceEntry"
+          }
+        },
+        "assert_properties": {
+          "description": "CBMC verdicts keyed by assertion site ID, including instance counts.",
+          "type": "object"
+        },
+        "asm_calls": {
+          "description": "Inspected runtime and assertion call targets by lane.",
+          "type": "object",
+          "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        },
+        "sizes": {
+          "description": "Linked section and memory region sizes in bytes by lane.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["lane", "text", "rodata", "data", "bss"],
+            "additionalProperties": false,
+            "properties": {
+              "lane": {"type": "string", "minLength": 1},
+              "text": {"type": "integer", "minimum": 0},
+              "rodata": {"type": "integer", "minimum": 0},
+              "data": {"type": "integer", "minimum": 0},
+              "bss": {"type": "integer", "minimum": 0},
+              "regions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+            }
           }
         },
         "negative_probes": {

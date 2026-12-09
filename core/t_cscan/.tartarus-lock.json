@@ -3,15 +3,15 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_cscan",
-  "locked_at": "2026-12-04T15:31:34Z",
-  "manifest_hash": "e724907463c68ac5c3874955846295ba6ab97d1ec8362feb4e9a2eee13cb3622",
+  "locked_at": "2026-12-08T20:37:17Z",
+  "manifest_hash": "647f3e1ab192c7a44b9f59fbe36d6ed3a940d1deab853978029410c264ab09af",
   "header_file": "t_cscan.h",
-  "header_hash": "32d409cb600a78d38274ffc404023e6b9474f418cce4682ccebd915de53b658e",
+  "header_hash": "6f8a4eacc2a180cf14dafd186ccff95816f2dc4e3c0e7a6ac557f9020d06919f",
   "test_hashes": {
-    "test_t_cscan.c": "ddb69dc53170b3a1723ca861aad5b315211b2a3e0406a26b984456e2c3fc0550"
+    "test_t_cscan.c": "59e75f11ad38ad3977e6108cbb0ec32811a5601ea11b1e2d3db5349f7227621b"
   },
   "formal_hashes": {
-    "formal_t_cscan.c": "149847bb014e3a433904bb56c1259dfd26a32f87fa7a9bb8b2b03107dfa3cb32"
+    "formal_t_cscan.c": "8507f807f7b723458b24c5c2de26959aad832649ef00607e045a43b9bc8a9552"
   },
-  "lock_digest": "d79f4611f836e839eadf3dda432abc3c1d54f201f10f708c12d539868e811765"
+  "lock_digest": "92cf00e3a94f6ac7090f4965092942d322c6be1f0c3f98244570dd936b3259f3"
 }

@@ -92,9 +92,12 @@ func CleanupOrphanedContainers(ctx context.Context) (int, error) {
 }
 
 // DepMount describes a read-only dependency slice bind-mounted at /deps/<Name>.
+// A non-empty Target mounts HostDir read-only there instead (timing tests
+// use it to bench an archived tree against that tree's own runtime headers).
 type DepMount struct {
 	Name    string
 	HostDir string
+	Target  string
 }
 
 // HostMSVCSDKDir returns ~/.cache/tartarus/msvc-sdk on the host (never redistributed).
@@ -110,6 +113,10 @@ func HostMSVCSDKDir() (string, error) {
 // pipe kernel.core_pattern (systemd-coredump) only a limit of 1 is skipped
 // by the kernel; 0 still runs the host crash handler.
 const NoCoreDumpUlimit = "core=1:1"
+
+// ImageIncludeDir is where the image installs the Tartarus runtime headers
+// and sources (docker/Dockerfile).
+const ImageIncludeDir = "/opt/tartarus/include"
 
 // RunInSandboxRaw executes tartarus-runner inside a locked-down ephemeral Docker container
 // and returns raw stdout JSON bytes. If hostPath is non-empty, it is mounted read-only at /workspace/src.
@@ -156,7 +163,11 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		if err != nil {
 			return nil, fmt.Errorf("resolve dep %q path: %w", d.Name, err)
 		}
-		args = append(args, "-v", absDep+":/deps/"+d.Name+":ro")
+		target := "/deps/" + d.Name
+		if d.Target != "" {
+			target = d.Target
+		}
+		args = append(args, "-v", absDep+":"+target+":ro")
 	}
 
 	if v := os.Getenv(envcfg.FormalTimeoutEnv); v != "" {
@@ -177,6 +188,11 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 // RunInSandboxRawWithDeps executes tartarus-runner inside a locked-down ephemeral Docker container
 // with optional read-only dependency slice mounts under /deps/<name>.
 func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]byte, error) {
+	return RunInSandboxWithInput(ctx, image, hostPath, deps, nil, runnerArgs...)
+}
+
+// RunInSandboxWithInput passes an optional runner protocol payload on stdin.
+func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []DepMount, input []byte, runnerArgs ...string) ([]byte, error) {
 	if image == "" {
 		image = DefaultImage()
 	}
@@ -186,10 +202,18 @@ func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps [
 		return nil, err
 	}
 
+	if input != nil {
+		args = append([]string{"run", "-i"}, args[1:]...)
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, dockerBin, args...)
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
+
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -330,4 +354,43 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 	}
 	_ = os.RemoveAll(filepath.Join(absOut, ".xwin-cache"))
 	return out.String(), nil
+}
+
+// RunToolInSandbox runs one image tool (argv[0], e.g. clang++-20) in the same
+// locked-down ephemeral container as the runner, with hostDir mounted
+// read-only as the working directory /workspace/src and a tmpfs /tmp for
+// outputs. It returns stdout and stderr; err is non-nil on a non-zero exit.
+// Tests use it to reach the image toolchain without a host install (CP 5.11).
+func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string) (string, string, error) {
+	if len(argv) == 0 {
+		return "", "", errors.New("RunToolInSandbox: empty command")
+	}
+	if image == "" {
+		image = DefaultImage()
+	}
+	cname := makeContainerName("tartarus-tool")
+	args, err := buildSandboxArgs(cname, image, hostDir, nil)
+	if err != nil {
+		return "", "", err
+	}
+	// buildSandboxArgs ends with image, "tartarus-runner": swap in the tool.
+	args = append(args[:len(args)-1], argv...)
+	args = append(args[:2], append([]string{"-w", "/workspace/src"}, args[2:]...)...)
+
+	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, dockerBin, args...)
+	cmd.WaitDelay = 2 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if runCtx.Err() != nil {
+		_ = removeContainerFn(cname)
+		return stdout.String(), stderr.String(), fmt.Errorf("sandbox tool %s: %w", argv[0], runCtx.Err())
+	}
+	if runErr != nil {
+		return stdout.String(), stderr.String(), fmt.Errorf("sandbox tool %s: %w", argv[0], runErr)
+	}
+	return stdout.String(), stderr.String(), nil
 }

@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
-	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 )
 
 // Target is the only release this tool can migrate to.
@@ -52,8 +51,6 @@ type Plan struct {
 	changes  []contract.FileChange `json:"-"`
 }
 
-var v1Stamp = regexp.MustCompile(`^/\* @tartarus-file version=\S+ schema=1 env=(\S+) mem=(\S+) \*/\r?$`)
-
 // Build plans the migration of the slice in dir to `to` (only Target).
 func Build(dir, to string, renames bool) (*Plan, error) {
 	if to != Target {
@@ -84,7 +81,9 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 			return nil, fmt.Errorf("renames table: %w", err)
 		}
 	}
-	files := append(append([]string{m.Header}, m.AllSources()...), m.Tests...)
+	files := append([]string{m.Header}, m.AllSources()...)
+	files = append(files, m.Tests...)
+	files = append(files, m.Benches...)
 	seen := map[string]bool{}
 	for _, f := range files {
 		f = filepath.Clean(f)
@@ -98,11 +97,7 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 		}
 		next := string(b)
 		first, rest, hasNL := strings.Cut(next, "\n")
-		if mm := v1Stamp.FindStringSubmatch(first); mm != nil {
-			stamp := fix.StampLineV2(Target, mm[1], mm[2], m.EffectiveCompliance(), m.ComplianceReason)
-			if strings.HasSuffix(first, "\r") {
-				stamp += "\r"
-			}
+		if stamp, ok := contract.UpgradeStampLine(first, Target, m.EffectiveCompliance(), m.ComplianceReason); ok && stamp != first {
 			p.Steps = append(p.Steps, Step{Kind: "stamp", File: filepath.ToSlash(f), Before: strings.TrimRight(first, "\r"), After: strings.TrimRight(stamp, "\r")})
 			next = stamp
 			if hasNL {

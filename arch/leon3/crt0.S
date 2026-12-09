@@ -135,6 +135,13 @@ _start_entry:
     nop
     nop
 
+    /* Timer 1: start a full-width free-running countdown with IRQ disabled. */
+    set _gptimer_tick_value, %g1
+    mov -1, %g2
+    st  %g2, [%g1 + 4]      /* Reload value */
+    mov 7, %g2
+    st  %g2, [%g1 + 8]      /* Enable, restart, load */
+
     call t_leon3_start
     nop
 

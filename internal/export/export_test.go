@@ -1,24 +1,44 @@
 package export
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"github.com/itsAndrewHolder/Tartarus/internal/contract"
-	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
 func TestExportRuntimeAssetsParity(t *testing.T) {
+	for name, want := range map[string]string{
+		"tartarus_sync.h":          TartarusSyncH,
+		"tartarus_sync_pthreads.c": TartarusSyncPthreadsC,
+		"tartarus_sync_single.c":   TartarusSyncSingleC,
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "include", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != want {
+			t.Fatalf("the %s asset in runtime_assets.go drifted from include/%s", name, name)
+		}
+	}
+	// The host export ships the generated host-lane types header (CP 5.12).
 	typesRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_types.h"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(typesRaw) != TartarusTypesH {
-		t.Fatalf("TartarusTypesH in runtime_assets.go drifted from include/tartarus_types.h")
+	if typesH, err := laneTypesHeader(lanes.HostLane); err != nil || string(typesRaw) != typesH {
+		t.Fatalf("include/tartarus_types.h is not the host lane's generated header (%v)", err)
 	}
 
 	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))
@@ -38,6 +58,63 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 	}
 }
 
+// exportTestOverlay runs the same sandbox open-coding command as the CLI.
+func exportTestOverlay(t *testing.T, slice string) func() (opencode.Overlay, error) {
+	t.Helper()
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		t.Skip("set TARTARUS_IMAGE to run the export integration test")
+	}
+	return func() (opencode.Overlay, error) {
+		var overlay opencode.Overlay
+		m, err := contract.LoadManifest(slice)
+		if err != nil {
+			return overlay, err
+		}
+		deps, err := contract.ResolveDeps(slice, m)
+		if err != nil {
+			return overlay, err
+		}
+		mounts := make([]docker.DepMount, 0, len(deps))
+		var depFlags []string
+		for _, dep := range deps {
+			mounts = append(mounts, docker.DepMount{Name: dep.Name, HostDir: dep.Dir})
+			depFlags = append(depFlags, "--dep", dep.Name)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+		defer cancel()
+		return SandboxAssertionOverlay(ctx, image, slice, mounts, depFlags)
+	}
+}
+
+// exportTestInline runs the same sandbox @tartarus-inline AST scan as the CLI.
+func exportTestInline(t *testing.T, slice string) func() ([]InlineFunc, error) {
+	t.Helper()
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		t.Skip("set TARTARUS_IMAGE to run the export integration test")
+	}
+	return func() ([]InlineFunc, error) {
+		m, err := contract.LoadManifest(slice)
+		if err != nil {
+			return nil, err
+		}
+		deps, err := contract.ResolveDeps(slice, m)
+		if err != nil {
+			return nil, err
+		}
+		mounts := make([]docker.DepMount, 0, len(deps))
+		var depFlags []string
+		for _, dep := range deps {
+			mounts = append(mounts, docker.DepMount{Name: dep.Name, HostDir: dep.Dir})
+			depFlags = append(depFlags, "--dep", dep.Name)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+		defer cancel()
+		return SandboxInlineScan(ctx, image, slice, mounts, depFlags)
+	}
+}
+
 func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 	slices := []string{"t_rtmath", "t_json", "t_sha256", "t_lock", "t_pcheck"}
 	for _, s := range slices {
@@ -45,16 +122,18 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 
 		amalgOut := filepath.Join(t.TempDir(), s+"-amalg")
 		resA, err := Export(Options{
-			SliceDir: sliceDir,
-			OutDir:   amalgOut,
-			Version:  version.Number,
-			Modular:  false,
-			Verify:   true,
+			SliceDir:   sliceDir,
+			OutDir:     amalgOut,
+			Version:    version.Number,
+			Modular:    false,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		})
 		if err != nil {
 			t.Fatalf("amalgamated export %s failed: %v", s, err)
 		}
-		if !resA.Verified || len(resA.Files) != 2 {
+		if !resA.Verified || len(resA.Files) != 3 {
 			t.Fatalf("unexpected amalgamated result for %s: %+v", s, resA)
 		}
 		hBytes, _ := os.ReadFile(filepath.Join(amalgOut, s+".h"))
@@ -64,11 +143,13 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 
 		modOut := filepath.Join(t.TempDir(), s+"-mod")
 		resM, err := Export(Options{
-			SliceDir: sliceDir,
-			OutDir:   modOut,
-			Version:  version.Number,
-			Modular:  true,
-			Verify:   true,
+			SliceDir:   sliceDir,
+			OutDir:     modOut,
+			Version:    version.Number,
+			Modular:    true,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		})
 		if err != nil {
 			t.Fatalf("modular export %s failed: %v", s, err)
@@ -82,12 +163,15 @@ func TestExportAmalgamatedAndModularCoreSlices(t *testing.T) {
 func TestExportMultiLibraryZeroSymbolCollisions(t *testing.T) {
 	outDir := t.TempDir()
 	for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
+		sliceDir := filepath.Join("..", "..", "core", s)
 		if _, err := Export(Options{
-			SliceDir: filepath.Join("..", "..", "core", s),
-			OutDir:   outDir,
-			Version:  version.Number,
-			Modular:  false,
-			Verify:   true,
+			SliceDir:   sliceDir,
+			OutDir:     outDir,
+			Version:    version.Number,
+			Modular:    false,
+			Verify:     true,
+			OpenCode:   exportTestOverlay(t, sliceDir),
+			InlineScan: exportTestInline(t, sliceDir),
 		}); err != nil {
 			t.Fatalf("export %s: %v", s, err)
 		}
@@ -265,7 +349,15 @@ func TestExportBanner(t *testing.T) {
 			if first, rest, _ := strings.Cut(body, "\n"); strings.HasPrefix(first, "/* @tartarus-") {
 				body = rest
 			}
-			if !strings.HasPrefix(body, exportBannerGolden) {
+			want := exportBannerGolden
+			switch filepath.Ext(f) {
+			case ".S":
+				_, body, _ = strings.Cut(body, "*/\n")
+			case ".asm":
+				_, body, _ = strings.Cut(body, "\n")
+				want = dosExportBanner(want)
+			}
+			if !strings.HasPrefix(body, want) {
 				t.Fatalf("%s (modular=%v) lacks the golden banner:\n%.400s", f, modular, b)
 			}
 		}
@@ -278,14 +370,15 @@ func TestExportBanner(t *testing.T) {
 func TestPortableExportUnchanged(t *testing.T) {
 	slices := []string{lockedCopy(t, filepath.Join("..", "..", "examples", "ringbuf")), filepath.Join("..", "..", "core", "t_lock")}
 	for _, dir := range slices {
+		openCode := exportTestOverlay(t, dir)
 		for _, modular := range []bool{false, true} {
 			outA, outB := t.TempDir(), t.TempDir()
-			ra, err := Export(Options{SliceDir: dir, OutDir: outA, Version: version.Number, Modular: modular})
+			ra, err := Export(Options{SliceDir: dir, OutDir: outA, Version: version.Number, Modular: modular, OpenCode: openCode})
 			if err != nil {
 				t.Fatal(err)
 			}
 			applyComplianceBanner = false
-			rb, err := Export(Options{SliceDir: dir, OutDir: outB, Version: version.Number, Modular: modular})
+			rb, err := Export(Options{SliceDir: dir, OutDir: outB, Version: version.Number, Modular: modular, OpenCode: openCode})
 			applyComplianceBanner = true
 			if err != nil {
 				t.Fatal(err)

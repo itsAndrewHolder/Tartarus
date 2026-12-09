@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,9 +42,21 @@ func emitReport(rep diag.Report) int {
 	return 0
 }
 
+func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
+	response.Report.Stamp()
+	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
+		fmt.Fprintf(os.Stderr, "encode cache response: %v\n", err)
+		return 2
+	}
+	if response.Status != diag.StatusPass {
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|triage> [--slice-dir=/workspace/src]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|bench|triage> [--slice-dir=/workspace/src]")
 		os.Exit(2)
 	}
 
@@ -169,13 +182,20 @@ func main() {
 	case "build":
 		os.Exit(runBuildCommand(ctx, os.Args[2:]))
 
-	case "contract", "amend", "verify", "verify-fast", "verify-only":
+	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only", "opencode", "inline-scan":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
 		var depNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
+		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
+		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
+		var cacheInput bool
+		if sub == "verify" {
+			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
+		}
 		_ = fs.Parse(os.Args[2:])
 
 		m, err := contract.LoadManifestInSandbox(*sliceDir)
@@ -239,6 +259,66 @@ func main() {
 			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
 		}
 
+		if sub == "opencode" {
+			overlay, err := gates.AssertionOverlay(ctx, *sliceDir, m)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(overlay); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
+
+		if sub == "inline-scan" {
+			funcs, err := gates.InlineScan(ctx, *sliceDir, m)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(funcs); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
+
+		if sub == "bench" {
+			var bench gates.BenchReport
+			if *lintBench {
+				bench = gates.LintBenchHarness(ctx)
+			} else {
+				var err error
+				bench, err = gates.RunBench(ctx, *sliceDir, m, *benchAA)
+				if err != nil {
+					bench = gates.BenchReport{Status: diag.StatusFail, Error: err.Error()}
+				}
+			}
+			if err := json.NewEncoder(os.Stdout).Encode(bench); err != nil {
+				fmt.Fprintf(os.Stderr, "encode bench report: %v\n", err)
+				os.Exit(2)
+			}
+			if bench.Status != diag.StatusPass {
+				os.Exit(1)
+			}
+			return
+		}
+
+		if cacheInput {
+			const maxCacheInput = 32 << 20
+			var inputs gates.VerifyInvocations
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxCacheInput+1))
+			if err != nil || len(raw) > maxCacheInput || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
+				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
+				response := gates.RunVerifyInvocations(ctx, *sliceDir, m, nil)
+				response.Uncacheable = true
+				os.Exit(emitVerifyCacheResponse(response))
+			}
+			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocations(ctx, *sliceDir, m, inputs)))
+		}
+
 		var rep diag.Report
 		switch sub {
 		case "contract":
@@ -246,7 +326,7 @@ func main() {
 		case "amend":
 			rep = gates.RunAmend(ctx, *sliceDir, m)
 		case "verify-fast":
-			rep = gates.RunVerifyFast(ctx, *sliceDir, m)
+			rep = gates.RunVerifyFast(ctx, *sliceDir, m, *assertFixes)
 		case "verify-only":
 			if !gates.IsVerifyGate(*onlyGate) {
 				fmt.Fprintf(os.Stderr, "unknown gate %q; valid: %s\n", *onlyGate, strings.Join(gates.VerifyGateNames, ", "))

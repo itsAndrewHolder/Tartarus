@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -24,6 +25,10 @@ type gateOutput struct {
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
+	return runLayer1(ctx, sliceDir, m, false)
+}
+
+func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
 		return runLayer1Quarantine(ctx, sliceDir, m)
 	}
@@ -48,7 +53,7 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 			}
 			return runL1Cppcheck(ctx, sliceDir, m, srcs)
 		},
-		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC) },
+		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC, assertFixes) },
 		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
 		func() gateOutput {
 			if isCxx {
@@ -161,13 +166,11 @@ func c23Std(ctx context.Context) string {
 // runL1C23Forward (CP 2.15a) checks that Tier 0 C89 source also compiles as
 // C23, so it never uses a name C23 made a keyword or a construct C23 removed.
 // Every failure is T-C23-FORWARD, so the GCS credits this gate, not L1-gcc.
-// TARTARUS_NO_INLINE_RTMATH keeps the C89 prototypes path until CP 5.11
-// deletes the dual-mode switch (and this define with it).
 func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
 	std := c23Std(ctx)
 	args := []string{
 		std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-DTARTARUS_NO_INLINE_RTMATH", "-fsyntax-only",
+		"-fsyntax-only",
 	}
 	args = append(args, incArgs...)
 	args = append(args, files...)
@@ -327,9 +330,6 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	}
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
-	if m.Concurrency == "concurrent" && m.Env == "hosted" {
-		args = append(args, "-DTARTARUS_SYNC_PTHREADS", "-D_POSIX_C_SOURCE=200112L")
-	}
 	args = append(args, files...)
 
 	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "cppcheck", args...)
@@ -346,7 +346,11 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 		}
 	}
 
-	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr)
+	depDirs := make([]string, 0, len(m.ResolvedDeps))
+	for _, dep := range m.ResolvedDeps {
+		depDirs = append(depDirs, dep.Dir)
+	}
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr, depDirs...)
 	if err != nil {
 		g.Status = diag.StatusFail
 		return gateOutput{
@@ -374,7 +378,17 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	return gateOutput{Gate: g}
 }
 
-func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string) gateOutput {
+func lintOwnedRootArgs() []string {
+	args := []string{"--owned-root=" + includeDir(), "--owned-root=" + archDir()}
+	for _, root := range []string{filepath.Dir(includeDir()), "/workspace/src"} {
+		for _, dir := range []string{"include", "arch", "core", "examples", "tools", "internal/export"} {
+			args = append(args, "--owned-root="+filepath.Join(root, dir))
+		}
+	}
+	return args
+}
+
+func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
 		"--env=" + m.Env,
@@ -383,10 +397,22 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--slice-name=" + m.Name,
 		"--slice-mode=" + m.Mode,
 		"--header=" + filepath.Clean(m.Header),
+		"--triage=" + m.Triage,
 	}
+	args = append(args, lintOwnedRootArgs()...)
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())
+	}
+	if assertFixes {
+		args = append(args, "--assert-fixes")
+		allFiles = slices.Clone(allFiles)
+		for _, file := range m.FormalHarnesses {
+			allFiles = append(allFiles, filepath.Join(sliceDir, file))
+		}
+		for _, file := range m.Benches {
+			allFiles = append(allFiles, filepath.Join(sliceDir, file))
+		}
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
@@ -452,7 +478,11 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}
 		}
 	}
-	if len(ds) > 0 || res.ExitCode != 0 {
+	probeDiags, probeDuration := runStaticChecks(ctx, sliceDir, m)
+	ds = append(ds, probeDiags...)
+	g.DurationMs += probeDuration.Milliseconds()
+	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
+	if hasErrors || res.ExitCode != 0 {
 		g.Status = diag.StatusFail
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{
@@ -462,7 +492,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		}
 		return gateOutput{Gate: g, Diags: ds}
 	}
-	return gateOutput{Gate: g}
+	return gateOutput{Gate: g, Diags: ds}
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
@@ -566,6 +596,7 @@ func runL1QuarantineShell(
 		"--memory=" + m.Memory,
 		"--slice-dir=" + sliceDir,
 	}
+	args = append(args, lintOwnedRootArgs()...)
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
 	}

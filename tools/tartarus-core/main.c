@@ -10,9 +10,8 @@
 #include "t_lock.h"
 #include "t_sha256.h"
 
-#define CORE_MAX_SCAN_BYTES (2097152UL)
-#define CORE_MAX_LOCK_BYTES (262144UL)
-#define CORE_LOCK_TOKS_CAP  (512U)
+static const t_u32 CORE_MAX_SCAN_BYTES = 2097152U;
+enum { CORE_LOCK_TOKS_CAP = 512 };
 
 static int core_str_eq(const char *a, const char *b)
 {
@@ -347,6 +346,7 @@ static const char *lock_kind_name(t_i32 st)
 
 static int cmd_lock_verify(int argc, char **argv)
 {
+    static const t_u32 CORE_MAX_LOCK_BYTES = 262144U;
     t_u8 *buf = NULL;
     size_t len = 0U;
     t_json_tok_t *toks = NULL;

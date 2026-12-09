@@ -4,10 +4,10 @@
 
 int main(void) {
     int val = 0;
-    T_ASSERT(gbp_parse_int(42, &val) == 0);
-    T_ASSERT(val == 42);
-    T_ASSERT(gbp_parse_int(-7, &val) == 0);
-    T_ASSERT(val == -7);
-    T_ASSERT(gbp_parse_int(1, (int *)0) == -1);
+    t_assert(gbp_parse_int(42, &val) == 0);
+    t_assert(val == 42);
+    t_assert(gbp_parse_int(-7, &val) == 0);
+    t_assert(val == -7);
+    t_assert(gbp_parse_int(1, (int *)0) == -1);
     return 0;
 }

@@ -4,15 +4,7 @@
 
 #include "tartarus.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 /* Returns a + b modulo 2^32. */
 t_u32 t_np_add(t_u32 a, t_u32 b);
-
-#ifdef __cplusplus
-}
-#endif
 
 #endif /* NP_H */

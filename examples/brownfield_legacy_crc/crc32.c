@@ -15,7 +15,7 @@ static t_u32 crc_step_byte(t_u32 crc, t_u8 byte)
             cur = cur >> 1U;
         }
     }
-    T_ASSERT(bit == 8U);
+    t_assert(bit == 8U);
     return cur;
 }
 
@@ -28,7 +28,7 @@ t_u32 crc32_ieee(const t_u8 *buf, size_t len)
     if ((buf == NULL) || (len == 0U)) {
         return 0UL;
     }
-    T_ASSERT(buf != NULL);
+    t_assert(buf != NULL);
 
     crc = mask;
     for (i = 0U; i < len; ++i) {

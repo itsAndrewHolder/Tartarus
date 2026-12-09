@@ -147,16 +147,30 @@ t_u8 *t_canary_scratch(void)
     return g_canary_arena.scratch;
 }
 
-void t_assert_fail(const char *file, unsigned long line, const char *expr)
+void t_assert_fail(t_u32 site)
 {
-    com1_puts("TARTARUS_ASSERT_FAIL: ");
-    com1_puts(file != NULL ? file : "<unknown>");
-    com1_putc(':');
-    com1_put_u32(line);
-    com1_puts(": ");
-    com1_puts(expr != NULL ? expr : "<unknown>");
+    unsigned int digit;
+    com1_puts("TARTARUS_ASSERT site=");
+    for (digit = 8U; digit > 0U; --digit) {
+        unsigned int shift = (digit - 1U) * 4U;
+        com1_putc("0123456789abcdef"[(site >> shift) & (t_u32)15U]);
+    }
     com1_putc('\n');
     qemu_halt_code(0x13);
+}
+
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
+}
+
+void t_hot_assert(t_bool ok)
+{
+    if (!ok) {
+        t_assert_fail(0U);
+    }
 }
 
 void t_secure_zero(void *ptr, size_t len)
@@ -203,7 +217,7 @@ t_u8 t_nondet_u8(void)
 
 int t_mutex_init(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
+    t_assert(m != NULL);
     m->initialized = 1;
     m->locked = 0;
     return 0;
@@ -211,25 +225,25 @@ int t_mutex_init(t_mutex_t *m)
 
 void t_mutex_lock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
     m->locked = 1;
 }
 
 void t_mutex_unlock(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 1);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 1);
     m->locked = 0;
 }
 
 void t_mutex_destroy(t_mutex_t *m)
 {
-    T_ASSERT(m != NULL);
-    T_ASSERT(m->initialized == 1);
-    T_ASSERT(m->locked == 0);
+    t_assert(m != NULL);
+    t_assert(m->initialized == 1);
+    t_assert(m->locked == 0);
     m->initialized = 0;
 }
 

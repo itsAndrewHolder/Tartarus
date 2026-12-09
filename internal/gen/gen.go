@@ -1131,7 +1131,7 @@ func checkOverwriteSafe(reg *Registry, sliceDir string, m *contract.Manifest, lf
 	// any) or newly rendered bytes so hand edits are always caught.
 	if m != nil {
 		if prevEntry, ok := m.GeneratedForFile(sliceDir, rf.RelPath); ok && strings.TrimSpace(prevEntry.Tool) == ToolName {
-			prevFiles, err := renderEntry(reg, m, prevEntry)
+			prevFiles, err := renderEntry(reg, sliceDir, m, prevEntry)
 			if err != nil {
 				return fmt.Errorf("%w: cannot verify prior generated %s (%v) (use --force to overwrite)", ErrHandEdited, rf.RelPath, err)
 			}
@@ -1152,7 +1152,7 @@ func checkOverwriteSafe(reg *Registry, sliceDir string, m *contract.Manifest, lf
 	return nil
 }
 
-func renderEntry(reg *Registry, m *contract.Manifest, g contract.GeneratedEntry) ([]RenderedFile, error) {
+func renderEntry(reg *Registry, sliceDir string, m *contract.Manifest, g contract.GeneratedEntry) ([]RenderedFile, error) {
 	tokens, err := SplitCommand(g.Command)
 	if err != nil {
 		return nil, fmt.Errorf("parse generated command %q: %w", g.Command, err)
@@ -1179,6 +1179,13 @@ func renderEntry(reg *Registry, m *contract.Manifest, g contract.GeneratedEntry)
 		req.ComplianceReason = m.ComplianceReason
 		req.TartarusVersion = m.TartarusVersion
 		files, _, err := RenderFiles(reg, req, outRel)
+		return files, err
+	case TableKind:
+		specRel, outRel, err := ParseTableArgs(tokens[3:])
+		if err != nil {
+			return nil, fmt.Errorf("parse generated command %q: %w", g.Command, err)
+		}
+		files, _, err := RenderTableFiles(sliceDir, specRel, outRel, m)
 		return files, err
 	default:
 		return nil, fmt.Errorf("unsupported tartarus gen subcommand %q in %q", tokens[2], g.Command)
@@ -1229,7 +1236,7 @@ func CheckSlice(reg *Registry, sliceDir string) (*CheckResult, error) {
 			continue
 		}
 		res.CheckedEntries++
-		files, err := renderEntry(reg, m, g)
+		files, err := renderEntry(reg, sliceDir, m, g)
 		if err != nil {
 			return nil, err
 		}
@@ -1401,7 +1408,6 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	fmt.Fprintf(&hdr, "#ifndef %s\n", guard)
 	fmt.Fprintf(&hdr, "#define %s\n\n", guard)
 	hdr.WriteString("#include \"tartarus.h\"\n\n")
-	hdr.WriteString("#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
 	fmt.Fprintf(&hdr, "enum {\n    %s = %d\n};\n\n", capConst, req.ResidentCap)
 	fmt.Fprintf(&hdr, "/* Fixed-capacity generated container stub holding up to %s elements. */\n", capConst)
 	fmt.Fprintf(&hdr, "typedef struct %s {\n", req.Name)
@@ -1416,7 +1422,6 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	fmt.Fprintf(&hdr, "t_bool %s_push(%s *box, %s value);\n\n", req.Name, req.Name, req.ElemType)
 	fmt.Fprintf(&hdr, "/* Read element at index into out_value; returns T_FALSE on NULL or out of range. */\n")
 	fmt.Fprintf(&hdr, "t_bool %s_get(const %s *box, t_u32 index, %s *out_value);\n\n", req.Name, req.Name, req.ElemType)
-	hdr.WriteString("#ifdef __cplusplus\n}\n#endif\n\n")
 	fmt.Fprintf(&hdr, "#endif /* %s */\n", guard)
 
 	var src strings.Builder
@@ -1427,7 +1432,7 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	src.WriteString("        return;\n")
 	src.WriteString("    }\n")
 	src.WriteString("    box->count = (t_u32)0U;\n")
-	src.WriteString("    T_ASSERT(box->count == (t_u32)0U);\n")
+	src.WriteString("    t_assert(box->count == (t_u32)0U);\n")
 	src.WriteString("}\n\n")
 
 	fmt.Fprintf(&src, "t_u32 %s_count(const %s *box)\n", req.Name, req.Name)
@@ -1435,7 +1440,7 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	src.WriteString("    if (box == NULL) {\n")
 	src.WriteString("        return (t_u32)0U;\n")
 	src.WriteString("    }\n")
-	fmt.Fprintf(&src, "    T_ASSERT(box->count <= (t_u32)%s);\n", capConst)
+	fmt.Fprintf(&src, "    t_assert(box->count <= (t_u32)%s);\n", capConst)
 	src.WriteString("    return box->count;\n")
 	src.WriteString("}\n\n")
 
@@ -1444,13 +1449,13 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	src.WriteString("    if (box == NULL) {\n")
 	src.WriteString("        return T_FALSE;\n")
 	src.WriteString("    }\n")
-	fmt.Fprintf(&src, "    T_ASSERT(box->count <= (t_u32)%s);\n", capConst)
+	fmt.Fprintf(&src, "    t_assert(box->count <= (t_u32)%s);\n", capConst)
 	fmt.Fprintf(&src, "    if (box->count >= (t_u32)%s) {\n", capConst)
 	src.WriteString("        return T_FALSE;\n")
 	src.WriteString("    }\n")
 	src.WriteString("    box->items[box->count] = value;\n")
 	src.WriteString("    box->count += (t_u32)1U;\n")
-	fmt.Fprintf(&src, "    T_ASSERT(box->count <= (t_u32)%s);\n", capConst)
+	fmt.Fprintf(&src, "    t_assert(box->count <= (t_u32)%s);\n", capConst)
 	src.WriteString("    return T_TRUE;\n")
 	src.WriteString("}\n\n")
 
@@ -1459,7 +1464,7 @@ func generateStubTemplate(req ContainerRequest) ([]OutputFile, error) {
 	src.WriteString("    if ((box == NULL) || (out_value == NULL)) {\n")
 	src.WriteString("        return T_FALSE;\n")
 	src.WriteString("    }\n")
-	fmt.Fprintf(&src, "    T_ASSERT(box->count <= (t_u32)%s);\n", capConst)
+	fmt.Fprintf(&src, "    t_assert(box->count <= (t_u32)%s);\n", capConst)
 	src.WriteString("    if (index >= box->count) {\n")
 	src.WriteString("        return T_FALSE;\n")
 	src.WriteString("    }\n")

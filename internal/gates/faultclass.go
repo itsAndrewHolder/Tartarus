@@ -21,7 +21,7 @@ func runFaultClass(res cmdResult, sanHit bool) string {
 	return ""
 }
 
-// hasAssertMarker reports whether the run printed a TARTARUS_ASSERT_FAIL line.
+// hasAssertMarker reports whether the run printed a TARTARUS_ASSERT site= line.
 func hasAssertMarker(res cmdResult) bool {
 	_, _, _, ok := ParseAssertMarker(res.Stdout + "\n" + res.Stderr)
 	return ok

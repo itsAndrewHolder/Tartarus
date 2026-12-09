@@ -1,6 +1,6 @@
 # `t_sha256` Benchmark & Conformance Report
 
-Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 180-4 SHA-256) compared against `B-Con/crypto-algorithms` `sha256.c` (`cfbde48`, public domain).
+Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 180-4 SHA-256) compared against a widely used public-domain reference SHA-256 implementation (pinned commit). The measurements come from Tartarus's private benchmark harness.
 
 ## Method
 
@@ -11,7 +11,12 @@ Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 18
   goes first; ~16 MiB hashed per timing; the median per implementation is
   compared. Ratio = reference time / `t_sha256` time (above 1 means `t_sha256`
   is faster).
-- Host: AMD Ryzen 7 7840U, GCC 16.2.1, 2026-12-06.
+- Host: AMD Ryzen 7 7840U, GCC 16.2.1, 2026-12-08; AC power, performance
+  profile, process pinned to one core (`taskset -c 15`). Two full runs; each
+  cell shows the run with the lower ratio.
+- Release rule: every cell at or above `1.00×` in both runs, and no cell below
+  the previous release's kernel, measured in the same session, by more than the
+  spread between the two runs (A/A noise).
 - `t_sha256` keeps mandatory secret teardown on the measured path: the rolling
   schedule window is wiped after each compressing call and the entire context
   is wiped in `t_sha256_final` via `t_secure_zero` (byte-wise volatile stores).
@@ -19,18 +24,18 @@ Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 18
 
 ## Results
 
-| Size | Opt | `t_sha256` MiB/s | `B-Con` MiB/s | Ratio |
+| Size | Opt | `t_sha256` MiB/s | reference MiB/s | Ratio |
 | :- | :- | -: | -: | -: |
-| 64 B | -O2 | 178.3 | 169.8 | 1.050× |
-| 64 B | -O3 | 180.6 | 174.3 | 1.036× |
-| 1 KiB | -O2 | 370.4 | 312.2 | 1.186× |
-| 1 KiB | -O3 | 365.8 | 309.7 | 1.181× |
-| 64 KiB | -O2 | 394.6 | 325.6 | 1.212× |
-| 64 KiB | -O3 | 393.1 | 325.5 | 1.208× |
-| 1 MiB | -O2 | 395.3 | 326.4 | 1.211× |
-| 1 MiB | -O3 | 394.4 | 331.8 | 1.189× |
+| 64 B | -O2 | 179.8 | 168.5 | 1.067× |
+| 64 B | -O3 | 178.1 | 170.2 | 1.047× |
+| 1 KiB | -O2 | 373.7 | 311.7 | 1.199× |
+| 1 KiB | -O3 | 371.3 | 317.2 | 1.171× |
+| 64 KiB | -O2 | 398.3 | 325.1 | 1.225× |
+| 64 KiB | -O3 | 397.3 | 334.8 | 1.187× |
+| 1 MiB | -O2 | 400.0 | 329.0 | 1.216× |
+| 1 MiB | -O3 | 398.7 | 335.5 | 1.188× |
 
-Minimum ratio `1.036×`; every cell at or above `1.00×`.
+Minimum ratio `1.047×`; every cell at or above `1.00×`.
 
 ## Conformance & Capability
 
