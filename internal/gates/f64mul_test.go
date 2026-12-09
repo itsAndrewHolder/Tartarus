@@ -71,6 +71,11 @@ func f64Insns(t *testing.T, obj, name string) []string {
 	for _, line := range objdumpFunc(string(out), name) {
 		if i := strings.Index(line, ":"); i >= 0 {
 			insns = append(insns, strings.Join(strings.Fields(line[i+1:]), " "))
+			// Stop at the return: what follows is alignment padding
+			// before the next function.
+			if strings.HasPrefix(insns[len(insns)-1], "ret") {
+				break
+			}
 		}
 	}
 	return insns
@@ -81,57 +86,83 @@ func f64Insns(t *testing.T, obj, name string) []string {
 // 53-bit precision while the raw x87 operator does not (control); and the
 // binary64 target compiles to exactly the bare operator.
 func TestF64Mul(t *testing.T) {
+	testF64Op(t, "", 8000000)
+	t.Run("binary64_target_bare_operator", func(t *testing.T) { f64BareOperator(t, "t_f64_mul") })
+}
+
+// TestF64Div (CP 6.10b): the same three claims for t_f64_div, with the
+// harness built for division (-DOP_DIV): 13,000,000 vectors, 5,000,000 of
+// them quotients near DBL_MIN, near overflow and exact subnormal ties.
+func TestF64Div(t *testing.T) {
+	testF64Op(t, "-DOP_DIV", 13000000)
+	t.Run("binary64_target_bare_operator", func(t *testing.T) { f64BareOperator(t, "t_f64_div") })
+}
+
+// testF64Op runs the reference and x87 subtests for one operation; op is ""
+// (multiply) or "-DOP_DIV".
+func testF64Op(t *testing.T, op string, want int) {
+	var opFlags []string
+	if op != "" {
+		opFlags = []string{op}
+	}
 	t.Run("reference_matches_binary64", func(t *testing.T) {
-		n, diffs, _ := runF64Harness(t, "t_f64_binary64.c", "x86_64-gcc")
-		if n < 8000000 || diffs != 0 {
-			t.Fatalf("vectors=%d differences=%d; want >= 8000000 and 0", n, diffs)
+		n, diffs, _ := runF64Harness(t, "t_f64_binary64.c", "x86_64-gcc", opFlags...)
+		if n < want || diffs != 0 {
+			t.Fatalf("vectors=%d differences=%d; want >= %d and 0", n, diffs, want)
 		}
 	})
 	t.Run("x87_target_matches_reference", func(t *testing.T) {
-		n, diffs, raw := runF64Harness(t, "t_f64_x87.c", "i386-gcc", "-m32", "-mfpmath=387", "-DX87")
-		if n < 8000000 || diffs != 0 {
-			t.Fatalf("vectors=%d differences=%d; want >= 8000000 and 0", n, diffs)
+		n, diffs, raw := runF64Harness(t, "t_f64_x87.c", "i386-gcc", append([]string{"-m32", "-mfpmath=387", "-DX87"}, opFlags...)...)
+		if n < want || diffs != 0 {
+			t.Fatalf("vectors=%d differences=%d; want >= %d and 0", n, diffs, want)
 		}
 		if raw == 0 {
 			t.Fatal("the raw x87 operator matched the reference everywhere: the control vectors no longer reach the hazard")
 		}
 	})
-	t.Run("binary64_target_bare_operator", func(t *testing.T) {
-		gcc, err := exec.LookPath("gcc")
-		if err != nil {
-			t.Skip("host gcc not found")
-		}
-		dir := t.TempDir()
-		bare := filepath.Join(dir, "bare.c")
-		if err := os.WriteFile(bare, []byte("double bare_mul(double a, double b) { return a * b; }\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		for _, lane := range []struct {
-			inc   string
-			flags []string
-		}{
-			{"x86_64-gcc", nil},
-			{"i386-gcc", append([]string{"-m32"}, i386FloatArgs...)},
-		} {
-			base := append(append([]string{}, lane.flags...), cStdArgs(nil)[0], "-O2", fpContractOff, "-c")
-			tobj := filepath.Join(dir, lane.inc+"-t.o")
-			bobj := filepath.Join(dir, lane.inc+"-b.o")
-			targs := append(append([]string{}, base...), "-I"+filepath.Join(f64Repo, "core", "t_f64"),
-				"-I"+filepath.Join(f64Repo, "include"), "-I"+filepath.Join(f64Repo, "include", "lanes", lane.inc),
-				filepath.Join(f64Repo, "core", "t_f64", "t_f64_binary64.c"), "-o", tobj)
-			if out, err := exec.Command(gcc, targs...).CombinedOutput(); err != nil {
-				if strings.Contains(string(out), "cannot find") || strings.Contains(string(out), "bits/") {
-					t.Skipf("%s: %s", lane.inc, out)
-				}
-				t.Fatalf("%s target: %v\n%s", lane.inc, err, out)
+}
+
+// f64BareOperator checks that the binary64 target fn compiles to exactly the
+// bare operator on x86_64 and on i386 with SSE2.
+func f64BareOperator(t *testing.T, fn string) {
+	sym := "*"
+	if fn == "t_f64_div" {
+		sym = "/"
+	}
+	gcc, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("host gcc not found")
+	}
+	dir := t.TempDir()
+	bare := filepath.Join(dir, "bare.c")
+	if err := os.WriteFile(bare, []byte("double bare_op(double a, double b) { return a "+sym+" b; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, lane := range []struct {
+		inc   string
+		flags []string
+	}{
+		{"x86_64-gcc", nil},
+		{"i386-gcc", append([]string{"-m32"}, i386FloatArgs...)},
+	} {
+		base := append(append([]string{}, lane.flags...), cStdArgs(nil)[0], "-O2", fpContractOff, "-c")
+		tobj := filepath.Join(dir, lane.inc+"-t.o")
+		bobj := filepath.Join(dir, lane.inc+"-b.o")
+		targs := append(append([]string{}, base...), "-I"+filepath.Join(f64Repo, "core", "t_f64"),
+			"-I"+filepath.Join(f64Repo, "include"), "-I"+filepath.Join(f64Repo, "include", "lanes", lane.inc),
+			filepath.Join(f64Repo, "core", "t_f64", "t_f64_binary64.c"), "-o", tobj)
+		if out, err := exec.Command(gcc, targs...).CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "cannot find") || strings.Contains(string(out), "bits/") {
+				t.Skipf("%s: %s", lane.inc, out)
 			}
-			if out, err := exec.Command(gcc, append(append([]string{}, base...), bare, "-o", bobj)...).CombinedOutput(); err != nil {
-				t.Fatalf("%s bare: %v\n%s", lane.inc, err, out)
-			}
-			got, want := f64Insns(t, tobj, "t_f64_mul"), f64Insns(t, bobj, "bare_mul")
-			if len(want) == 0 || strings.Join(got, "\n") != strings.Join(want, "\n") {
-				t.Errorf("%s: t_f64_mul is not the bare operator:\n%s\nwant:\n%s", lane.inc, strings.Join(got, "\n"), strings.Join(want, "\n"))
-			}
+			t.Fatalf("%s target: %v\n%s", lane.inc, err, out)
 		}
-	})
+		if out, err := exec.Command(gcc, append(append([]string{}, base...), bare, "-o", bobj)...).CombinedOutput(); err != nil {
+			t.Fatalf("%s bare: %v\n%s", lane.inc, err, out)
+		}
+		got, want := f64Insns(t, tobj, fn), f64Insns(t, bobj, "bare_op")
+		if len(want) == 0 || strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%s: %s is not the bare operator:\n%s\nwant:\n%s", lane.inc, fn, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
 }

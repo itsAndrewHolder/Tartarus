@@ -3,7 +3,7 @@
   "name": "f64_bits_ok",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "CP 6.10 fixture: a float trace through t_emit_f64_bits (known patterns, NaN, a double-rounding sum, a multiply-add contraction would change, and the CP 6.10a x87 subnormal hazard through core/t_f64) must be bit-identical on every L4-diff-exec lane",
+  "purpose": "CP 6.10 fixture: a float trace through t_emit_f64_bits (known patterns, NaN, a double-rounding sum, a multiply-add contraction would change, and the CP 6.10a/b x87 subnormal hazards through core/t_f64 multiply and divide) must be bit-identical on every L4-diff-exec lane",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",

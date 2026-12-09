@@ -4,8 +4,9 @@
 #include "t_u64.h"
 
 /*
- * The t_f64 reference (CP 6.10a): integer-only binary64 multiplication,
- * written from IEEE 754 itself. A double is 8 bytes on every lane (Dir 1.1
+ * The t_f64 reference (CP 6.10a, 6.10b): integer-only binary64
+ * multiplication and division, written from IEEE 754 itself. A double is
+ * 8 bytes on every lane (Dir 1.1
  * profile; the manifest's static_checks proves it per lane); its bytes are
  * read and written through an unsigned char view in the lane's byte order,
  * probed at run time from a known t_u32 pattern (x86 and SPARC store doubles
@@ -20,6 +21,12 @@ enum { T_F64_LSB_BIAS = 1075 };
  * product bit lies below the guard bit (so the result rounds to zero). */
 enum { T_F64_LIMBS = 4 };
 enum { T_F64_SHIFT_CAP = 108 };
+/* Division: quotient bits developed (bits 55..0 of ma * 2^55 / mb), the
+ * shift that lines the quotient up as a 106-bit product, and the exponent
+ * sum that hands it to the shared rounding tail (see t_f64_div_ref). */
+enum { T_F64_QBITS = 56 };
+enum { T_F64_QALIGN_IN_LIMB = 18 };
+enum { T_F64_DIV_ESUM = 2045 };
 
 /* T_TRUE when the lane stores the least significant byte first. */
 static t_bool t_f64_little_endian(void)
@@ -159,13 +166,15 @@ static t_bool t_f64_low_bits_set(const t_u32 *w, t_u32 n)
     return (any != (t_u32)0U) ? T_TRUE : T_FALSE;
 }
 
-/* Rounds sign * w * 2^(scale) to binary64, where w is the exact product of
- * two normalised significands and scale = ea + eb - 2 * 1075. */
-static double t_f64_round_product(t_u32 sign, const t_u32 *w, t_i32 ea, t_i32 eb)
+/* Rounds sign * w * 2^(esum - 2 * 1075) to binary64, where w has its top
+ * bit at 104 or 105 and every bit below the dropped 52 or 53 counts only
+ * toward the sticky bit. For a product, w is ma * mb and esum = ea + eb;
+ * for a quotient see t_f64_div_ref. */
+static double t_f64_round_product(t_u32 sign, const t_u32 *w, t_i32 esum)
 {
     /* The product has 105 or 106 significant bits; drop s low bits to keep 53. */
     t_u32 s = ((w[3] & (t_u32)0x200U) != (t_u32)0U) ? (t_u32)53U : (t_u32)52U;
-    t_i32 er = (ea + eb + (t_i32)s) - (t_i32)T_F64_LSB_BIAS;
+    t_i32 er = (esum + (t_i32)s) - (t_i32)T_F64_LSB_BIAS;
     t_i32 er_eff = (er < (t_i32)1) ? (t_i32)1 : er;
     t_i32 shift = (t_i32)s + (er_eff - er);
     t_i32 field;
@@ -249,5 +258,115 @@ double t_f64_mul_ref(double a, double b)
     /* Both operands are finite and nonzero from here on. */
     t_assert((ea < (t_i32)T_F64_EXP_ALL) && (eb < (t_i32)T_F64_EXP_ALL));
     t_f64_mul_53(w, t_f64_significand(&ea, fa, al), t_f64_significand(&eb, fb, bl));
-    return t_f64_round_product(sign, w, ea, eb);
+    return t_f64_round_product(sign, w, ea + eb);
+}
+
+/* w = (ma * 2^55 / mb) * 2^50 by restoring long division, with the sticky
+ * remainder ORed into the quotient's bit 0. ma and mb are normalised
+ * (2^52 <= m < 2^53), so ma / mb lies in (1/2, 2) and the quotient q in
+ * (2^54, 2^56): its top bit is 54 or 55, which the shift puts at w's bit
+ * 104 or 105, as t_f64_round_product expects. At least 2 quotient bits are
+ * always dropped, so bit 0 is below the guard bit. */
+static void t_f64_div_53(t_u32 *w, t_u64 ma, t_u64 mb)
+{
+    t_u64 rem = ma;
+    t_u32 qhi = (t_u32)0U;
+    t_u32 qlo = (t_u32)0U;
+    t_u32 i;
+    t_assert(t_u64_cmp(rem, t_u64_add(mb, mb)) < (t_i32)0);
+    /* 56 steps; rem < 2 * mb < 2^54 throughout. */
+    for (i = (t_u32)0U; i < (t_u32)T_F64_QBITS; ++i) {
+        qhi = (qhi << 1) | (qlo >> 31);
+        qlo = qlo << 1;
+        if (t_u64_cmp(rem, mb) >= (t_i32)0) {
+            rem = t_u64_sub(rem, mb);
+            qlo = qlo | (t_u32)1U;
+        }
+        t_assert(t_u64_cmp(rem, mb) < (t_i32)0);
+        rem = t_u64_shl(rem, (t_u32)1U);
+    }
+    /* Sticky: OR the nonzero remainder into bit 0, never add it (an add
+     * could carry through a run of ones into the guard bit). */
+    if (t_u64_eq(rem, t_u64_from_u32((t_u32)0U)) == T_FALSE) {
+        qlo = qlo | (t_u32)1U;
+    }
+    t_assert((qhi >= (t_u32)0x00400000UL) && (qhi < (t_u32)0x01000000UL));
+    /* w = q * 2^50: quotient bit k lands at w bit k + 50, so limb 0 is
+     * zero and the 56 bits spread over limbs 1..3 (18 = 50 - 32). */
+    w[0] = (t_u32)0U;
+    w[1] = qlo << (t_u32)T_F64_QALIGN_IN_LIMB;
+    w[2] = (qlo >> ((t_u32)32U - (t_u32)T_F64_QALIGN_IN_LIMB)) |
+           (qhi << (t_u32)T_F64_QALIGN_IN_LIMB);
+    w[3] = qhi >> ((t_u32)32U - (t_u32)T_F64_QALIGN_IN_LIMB);
+}
+
+/* Operand classes for the division special cases. */
+enum { T_F64_FINITE = 0, T_F64_ZERO = 1, T_F64_INF = 2, T_F64_NAN = 3 };
+
+/* The class of the binary64 value hi:lo: finite nonzero, zero, infinite or
+ * NaN. */
+static t_u32 t_f64_class(t_u32 hi, t_u32 lo)
+{
+    t_u32 mag = hi & (t_u32)0x7FFFFFFFUL;
+    if (mag < (t_u32)0x7FF00000UL) {
+        return ((mag | lo) == (t_u32)0U) ? (t_u32)T_F64_ZERO : (t_u32)T_F64_FINITE;
+    }
+    return ((mag == (t_u32)0x7FF00000UL) && (lo == (t_u32)0U)) ? (t_u32)T_F64_INF
+                                                                 : (t_u32)T_F64_NAN;
+}
+
+/* Division special cases: T_TRUE with *r set when an operand is NaN,
+ * infinite or zero (a NaN for NaN operands, 0 / 0 and inf / inf; a signed
+ * infinity for inf / finite and nonzero / zero; a signed zero for zero /
+ * nonzero and finite / inf), else T_FALSE. */
+static t_bool t_f64_div_special(t_u32 ah, t_u32 al, t_u32 bh, t_u32 bl, double *r)
+{
+    t_u32 sign = (ah ^ bh) & (t_u32)0x80000000UL;
+    t_u32 ca = t_f64_class(ah, al);
+    t_u32 cb = t_f64_class(bh, bl);
+    t_assert(r != NULL);
+    if ((ca == (t_u32)T_F64_FINITE) && (cb == (t_u32)T_F64_FINITE)) {
+        return T_FALSE;
+    }
+    if ((ca == (t_u32)T_F64_NAN) || (cb == (t_u32)T_F64_NAN) || (ca == cb)) {
+        /* NaN operand, 0 / 0 or inf / inf. */
+        *r = t_f64_from_words((t_u32)0x7FF80000UL, (t_u32)0U);
+    } else if ((ca == (t_u32)T_F64_INF) || (cb == (t_u32)T_F64_ZERO)) {
+        *r = t_f64_from_words(sign | (t_u32)0x7FF00000UL, (t_u32)0U);
+    } else {
+        /* Zero / nonzero, or finite / inf. */
+        *r = t_f64_from_words(sign, (t_u32)0U);
+    }
+    return T_TRUE;
+}
+
+double t_f64_div_ref(double a, double b)
+{
+    t_u32 ah;
+    t_u32 al;
+    t_u32 bh;
+    t_u32 bl;
+    t_u32 field_a;
+    t_u32 field_b;
+    t_i32 ea;
+    t_i32 eb;
+    double special = 0.0;
+    t_u32 w[T_F64_LIMBS];
+    t_f64_to_words(a, &ah, &al);
+    t_f64_to_words(b, &bh, &bl);
+    if (t_f64_div_special(ah, al, bh, bl, &special) == T_TRUE) {
+        return special;
+    }
+    field_a = (ah >> 20) & (t_u32)T_F64_EXP_ALL;
+    field_b = (bh >> 20) & (t_u32)T_F64_EXP_ALL;
+    ea = (t_i32)field_a;
+    eb = (t_i32)field_b;
+    /* Both operands are finite and nonzero from here on. */
+    t_assert((ea < (t_i32)T_F64_EXP_ALL) && (eb < (t_i32)T_F64_EXP_ALL));
+    t_f64_div_53(w, t_f64_significand(&ea, ah & (t_u32)0x000FFFFFUL, al),
+                 t_f64_significand(&eb, bh & (t_u32)0x000FFFFFUL, bl));
+    /* a / b = (ma / mb) * 2^(ea - eb) = w * 2^(ea - eb - 55 - 50), and the
+     * tail scales by 2^(esum - 2150), so esum = ea - eb + 2045. */
+    return t_f64_round_product((ah ^ bh) & (t_u32)0x80000000UL, w,
+                               (ea - eb) + (t_i32)T_F64_DIV_ESUM);
 }

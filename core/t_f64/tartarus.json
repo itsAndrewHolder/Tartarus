@@ -4,7 +4,7 @@
   "name": "t_f64",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Correctly rounded binary64 arithmetic on every lane: an integer-only C89 reference that is the spec for every input, and lane targets selected by the registry's float_eval (the bare operator on binary64 lanes, the hardware product plus a complete subnormal and overflow trigger on x87 lanes) proven equal to it.",
+  "purpose": "Correctly rounded binary64 multiplication and division on every lane: an integer-only C89 reference that is the spec for every input, and lane targets selected by the registry's float_eval (the bare operator on binary64 lanes, the hardware result plus a complete subnormal and overflow trigger on x87 lanes) proven equal to it.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",
@@ -31,7 +31,8 @@
   ],
   "formal_harnesses": [
     "formal_t_f64_special.c",
-    "formal_t_f64_mul.c"
+    "formal_t_f64_mul.c",
+    "formal_t_f64_div.c"
   ],
   "static_checks": [
     {

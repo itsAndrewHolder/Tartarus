@@ -83,6 +83,7 @@ private:
     bool u64RuleApplies(clang::SourceLocation Loc) const;
     void addU64Diag(clang::SourceLocation Loc, const std::string &Msg);
     void checkU64Binary(const clang::BinaryOperator *BO);
+    void checkF64Binary(const clang::BinaryOperator *BO);
     void checkLoopBounds(const clang::Stmt *LoopStmt,
                          const clang::Expr *Cond,
                          const clang::Stmt *Inc,

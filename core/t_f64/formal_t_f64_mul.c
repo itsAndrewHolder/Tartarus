@@ -2,7 +2,7 @@
 #include "t_f64.h"
 
 /*
- * CBMC proofs for the t_f64 reference (CP 6.10a), part 2 of 2: equality
+ * CBMC proofs for the t_f64 reference (CP 6.10a), part 2 of 3: equality
  * with IEEE 754 binary64 multiplication as CBMC models it (bit-precise,
  * round to nearest, ties to even). Signs and both 11-bit exponent fields are
  * fully symbolic, so every exponent pair is covered: normal, subnormal,

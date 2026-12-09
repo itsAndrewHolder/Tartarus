@@ -53,6 +53,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `95_pp_conditional_in_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST` at the `#endif` closing the guard early (`ppcond.h:10`) and the `#ifdef` after it (`ppcond.h:11`) (CP 5.12) |
 | `96_pp_fn_like_constant_body` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST`: object-like macro `T_BUF` whose body calls `t_alloc_buffer()`, `ppbody.c:7` (CP 5.12) |
 | `97_obj_macro_int_constant` | `verify` | `L1-tartarus-lint` | `T-L1-OBJ-MACRO-ENUM`: object-like constant macro `#define K_SENT 0x1234U`, `objmac.h:8`; the fix is `enum { K_SENT = 0x1234 };` (CP 5.12a) |
+| `98_f64_bare_mul` | `verify` | `L1-tartarus-lint` | `T-L1-F64-OP`: bare double product `w * h` in a Tier 0 slice, `f64bad.c:7`; the fix is `t_f64_mul(w, h)` from `core/t_f64` (CP 6.10b) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |

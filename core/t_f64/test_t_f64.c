@@ -10,6 +10,13 @@
  * ties to even and ordinary products. Every lane checks each row against
  * both t_f64_mul and t_f64_mul_ref (a mismatch fails t_assert) and emits
  * both products, so L4-diff-exec compares them across lanes too.
+ *
+ * Division rows (CP 6.10b), generated the same way: quotients 1/3 and 1/10,
+ * division by signed zeros (signed infinities), 0/0 and inf/inf (NaN),
+ * infinite and zero operands, an x87 hazard found by search (the raw x87
+ * quotient differs in the last bit) and its negative, subnormal ties,
+ * results just below DBL_MIN, overflow and underflow to zero, and ordinary
+ * quotients; checked against t_f64_div and t_f64_div_ref and emitted.
  */
 enum { T_F64_VEC_ROWS = 22 };
 
@@ -36,6 +43,35 @@ static const t_u32 f64_mul_vec[T_F64_VEC_ROWS][6] = {
     { 0x3fefffffUL, 0xffffffffUL, 0x00100000UL, 0x00000000UL, 0x00100000UL, 0x00000000UL },
     { 0x40c38800UL, 0x00000000UL, 0x3f1a36e2UL, 0xeb1c432dUL, 0x3ff00000UL, 0x00000000UL },
     { 0x3ff00000UL, 0x40000000UL, 0x3fefffffUL, 0xf8000000UL, 0x3ff00000UL, 0x3bfffff0UL },
+};
+
+enum { T_F64_DIV_ROWS = 24 };
+
+static const t_u32 f64_div_vec[T_F64_DIV_ROWS][6] = {
+    { 0x3ff00000UL, 0x00000000UL, 0x40080000UL, 0x00000000UL, 0x3fd55555UL, 0x55555555UL },
+    { 0x3ff00000UL, 0x00000000UL, 0x40240000UL, 0x00000000UL, 0x3fb99999UL, 0x9999999aUL },
+    { 0x3ff00000UL, 0x00000000UL, 0x00000000UL, 0x00000000UL, 0x7ff00000UL, 0x00000000UL },
+    { 0xbff00000UL, 0x00000000UL, 0x00000000UL, 0x00000000UL, 0xfff00000UL, 0x00000000UL },
+    { 0x3ff00000UL, 0x00000000UL, 0x80000000UL, 0x00000000UL, 0xfff00000UL, 0x00000000UL },
+    { 0x00000000UL, 0x00000000UL, 0x00000000UL, 0x00000000UL, 0xfff80000UL, 0x00000000UL },
+    { 0x7ff00000UL, 0x00000000UL, 0xfff00000UL, 0x00000000UL, 0xfff80000UL, 0x00000000UL },
+    { 0x7ff00000UL, 0x00000000UL, 0x40000000UL, 0x00000000UL, 0x7ff00000UL, 0x00000000UL },
+    { 0x40000000UL, 0x00000000UL, 0xfff00000UL, 0x00000000UL, 0x80000000UL, 0x00000000UL },
+    { 0x80000000UL, 0x00000000UL, 0x40000000UL, 0x00000000UL, 0x80000000UL, 0x00000000UL },
+    { 0x7ff80000UL, 0x00000000UL, 0x3ff00000UL, 0x00000000UL, 0x7ff80000UL, 0x00000000UL },
+    { 0x0027d70aUL, 0xbe6c2ebcUL, 0x4012d942UL, 0xd8ac9c12UL, 0x000a1e55UL, 0x149675c1UL },
+    { 0x8027d70aUL, 0xbe6c2ebcUL, 0x4012d942UL, 0xd8ac9c12UL, 0x800a1e55UL, 0x149675c1UL },
+    { 0x00000000UL, 0x00000003UL, 0x40000000UL, 0x00000000UL, 0x00000000UL, 0x00000002UL },
+    { 0x00000000UL, 0x00000001UL, 0x40000000UL, 0x00000000UL, 0x00000000UL, 0x00000000UL },
+    { 0x00100000UL, 0x00000000UL, 0x3ff00000UL, 0x00000001UL, 0x000fffffUL, 0xffffffffUL },
+    { 0x000fffffUL, 0xffffffffUL, 0x3fefffffUL, 0xffffffffUL, 0x000fffffUL, 0xffffffffUL },
+    { 0x7fefffffUL, 0xffffffffUL, 0x3fe00000UL, 0x00000000UL, 0x7ff00000UL, 0x00000000UL },
+    { 0x7fefffffUL, 0xffffffffUL, 0x3fefffffUL, 0xffffffffUL, 0x7ff00000UL, 0x00000000UL },
+    { 0x00000000UL, 0x00000001UL, 0x7fefffffUL, 0xffffffffUL, 0x00000000UL, 0x00000000UL },
+    { 0x43400000UL, 0x00000000UL, 0x00000000UL, 0x00000001UL, 0x7ff00000UL, 0x00000000UL },
+    { 0x3ff00000UL, 0x00000001UL, 0x3ff00000UL, 0x00000002UL, 0x3fefffffUL, 0xfffffffeUL },
+    { 0x400921fbUL, 0x54442d18UL, 0x4005bf0aUL, 0x8b145769UL, 0x3ff27ddbUL, 0xf6271dbeUL },
+    { 0x000fffffUL, 0xffffffffUL, 0x00000000UL, 0x00000003UL, 0x43155555UL, 0x55555554UL },
 };
 
 /* T_TRUE when hi:lo is a NaN (exponent all ones, nonzero fraction). */
@@ -78,6 +114,16 @@ int main(void)
         "ref08", "ref09", "ref10", "ref11", "ref12", "ref13", "ref14", "ref15",
         "ref16", "ref17", "ref18", "ref19", "ref20", "ref21"
     };
+    static const char *const tags_div[T_F64_DIV_ROWS] = {
+        "div00", "div01", "div02", "div03", "div04", "div05", "div06", "div07",
+        "div08", "div09", "div10", "div11", "div12", "div13", "div14", "div15",
+        "div16", "div17", "div18", "div19", "div20", "div21", "div22", "div23"
+    };
+    static const char *const tags_dref[T_F64_DIV_ROWS] = {
+        "drf00", "drf01", "drf02", "drf03", "drf04", "drf05", "drf06", "drf07",
+        "drf08", "drf09", "drf10", "drf11", "drf12", "drf13", "drf14", "drf15",
+        "drf16", "drf17", "drf18", "drf19", "drf20", "drf21", "drf22", "drf23"
+    };
     t_u32 i;
     check_words((t_u32)0x3FF00000UL, (t_u32)0U);
     check_words((t_u32)0x80000000UL, (t_u32)1U);
@@ -92,6 +138,17 @@ int main(void)
         t_assert(vec_same(ref, row[4], row[5]) == T_TRUE);
         t_emit_f64_bits(tags_mul[i], got);
         t_emit_f64_bits(tags_ref[i], ref);
+    }
+    for (i = (t_u32)0U; i < (t_u32)T_F64_DIV_ROWS; ++i) {
+        const t_u32 *row = f64_div_vec[i];
+        double a = t_f64_from_words(row[0], row[1]);
+        double b = t_f64_from_words(row[2], row[3]);
+        double got = t_f64_div(a, b);
+        double ref = t_f64_div_ref(a, b);
+        t_assert(vec_same(got, row[4], row[5]) == T_TRUE);
+        t_assert(vec_same(ref, row[4], row[5]) == T_TRUE);
+        t_emit_f64_bits(tags_div[i], got);
+        t_emit_f64_bits(tags_dref[i], ref);
     }
     return 0;
 }

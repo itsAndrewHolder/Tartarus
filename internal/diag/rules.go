@@ -733,6 +733,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the replacement API call depends on what the representation-dependent expression computes",
 	},
+	"T-L1-F64-OP": {
+		ID:         "T-L1-F64-OP",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "A *, /, *= or /= with a double operand in a Tier 0 slice (outside core/t_f64).",
+		Rationale:         "D10 requires bit-exact double results on every lane. On x87 lanes (dos16, dos32) the hardware rounds a product or quotient to 53 bits with a wide exponent and again when storing it, so a subnormal result can differ from binary64 by one bit; t_f64_mul and t_f64_div are proven correctly rounded on every lane (core/t_f64, CP 6.10a/b). Addition, subtraction and float operations round once on every current lane and stay allowed.",
+		Hint:              "Call t_f64_mul(a, b) or t_f64_div(a, b) from core/t_f64 (include t_f64.h and add the core/t_f64 path to the manifest's deps); x *= y becomes x = t_f64_mul(x, y).",
+		Example:           "#include \"t_f64.h\"\ndouble area = t_f64_mul(w, h);\ndouble mean = t_f64_div(sum, (double)n);",
+		FingerprintInputs: fpStd, FixKind: FixKindSuggested,
+	},
 	"T-L1-CTYPE-CAST": {
 		ID:         "T-L1-CTYPE-CAST",
 		FaultClass: FaultStatic, Layer: "L1",

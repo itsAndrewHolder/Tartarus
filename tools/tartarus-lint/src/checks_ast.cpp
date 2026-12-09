@@ -1078,6 +1078,7 @@ bool TartarusASTVisitor::VisitCStyleCastExpr(clang::CStyleCastExpr *CE) {
 bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
     if (BO) {
         checkU64Binary(BO);
+        checkF64Binary(BO);
     }
     if (Cfg_.quarantine || !BO || !locInSlice(BO->getOperatorLoc(), true)) {
         return true;
@@ -1133,6 +1134,44 @@ void TartarusASTVisitor::checkU64Binary(const clang::BinaryOperator *BO) {
     addU64Diag(BO->getOperatorLoc(),
                "Operator '" + BO->getOpcodeStr().str() +
                    "' applied to a t_u64 value outside core/t_u64; t_u64 is opaque.");
+}
+
+// ---------------------------------------------------------------------------
+// T-L1-F64-OP (CP 6.10b, D10): in a Tier 0 (portable) slice, a binary *, /,
+// *= or /= with a double operand is refused: on x87 lanes a bare product or
+// quotient can round twice when the result is subnormal, so it differs from
+// binary64 by a bit. t_f64_mul and t_f64_div are correctly rounded on every
+// lane. A slice's test files are checked too (their emitted doubles are
+// diff-exec events). The slice named t_f64 is exempt as a whole, its tests
+// and formal harnesses included: it holds the bare-operator targets and
+// harnesses that compare against the operator.
+// ---------------------------------------------------------------------------
+void TartarusASTVisitor::checkF64Binary(const clang::BinaryOperator *BO) {
+    const clang::BinaryOperatorKind Op = BO->getOpcode();
+    if (Op != clang::BO_Mul && Op != clang::BO_Div && Op != clang::BO_MulAssign &&
+        Op != clang::BO_DivAssign) {
+        return;
+    }
+    if (Cfg_.quarantine || Cfg_.slice_name == "t_f64" ||
+        !(Cfg_.compliance.empty() || Cfg_.compliance == "portable") ||
+        !locInSlice(BO->getOperatorLoc(), false)) {
+        return;
+    }
+    const bool lhsDouble = BO->getLHS()->getType().getCanonicalType()->isSpecificBuiltinType(
+        clang::BuiltinType::Double);
+    const bool rhsDouble = BO->getRHS()->getType().getCanonicalType()->isSpecificBuiltinType(
+        clang::BuiltinType::Double);
+    if (!lhsDouble && !rhsDouble) {
+        return;
+    }
+    const bool isDiv = (Op == clang::BO_Div || Op == clang::BO_DivAssign);
+    addDiag("T-L1-F64-OP", BO->getOperatorLoc(),
+            "Operator '" + BO->getOpcodeStr().str() +
+                "' on a double in a Tier 0 slice; on x87 lanes it can round twice (D10).",
+            std::string("Call ") + (isDiv ? "t_f64_div(a, b)" : "t_f64_mul(a, b)") +
+                " from core/t_f64 (t_f64.h; add \"../t_f64\" or its path to deps); for " +
+                BO->getOpcodeStr().str() + " write x = " + (isDiv ? "t_f64_div" : "t_f64_mul") +
+                "(x, y) instead.");
 }
 
 bool TartarusASTVisitor::VisitMemberExpr(clang::MemberExpr *ME) {

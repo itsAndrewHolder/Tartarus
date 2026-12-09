@@ -1,4 +1,6 @@
-/* Host harness for TestF64Mul (CP 6.10a): host test code, not Tier 0.
+/* Host harness for TestF64Mul (CP 6.10a) and, built with -DOP_DIV,
+ * TestF64Div (CP 6.10b): host test code, not Tier 0. Below, "product" reads
+ * "quotient" in the division build.
  *
  * Default build (x86_64, SSE2): the oracle is the binary64 hardware product;
  * prints the number of vectors where t_f64_mul_ref or t_f64_mul (binary64
@@ -11,7 +13,10 @@
  * Vectors: every pair from a special/boundary table, the CP 6.10 hazard,
  * 3,000,000 products near and below DBL_MIN (the CP 6.10 spike), 3,000,000
  * full-range random bit patterns, and 2,000,000 products near overflow and
- * near DBL_MIN with short significands (ties). Any NaN equals any NaN. */
+ * near DBL_MIN with short significands (ties). The division build adds
+ * 3,000,000 quotients near and below DBL_MIN, 1,000,000 near overflow and
+ * 1,000,000 by powers of two into the subnormal range (exact ties). Any NaN
+ * equals any NaN. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +25,18 @@
 #include <fpu_control.h>
 #endif
 #include "t_f64.h"
+
+#ifdef OP_DIV
+#define HW_OP(a, b) ((a) / (b))
+#define REF_OP t_f64_div_ref
+#define TGT_OP t_f64_div
+#define OP_SYM "/"
+#else
+#define HW_OP(a, b) ((a) * (b))
+#define REF_OP t_f64_mul_ref
+#define TGT_OP t_f64_mul
+#define OP_SYM "*"
+#endif
 
 void t_assert(t_bool c)
 {
@@ -39,21 +56,21 @@ static long n, bad, raw_bad;
 
 static void check(double a, double b)
 {
-    volatile double hw = a * b;
+    volatile double hw = HW_OP(a, b);
     uint64_t raw = bits(hw);
-    uint64_t r = bits(t_f64_mul_ref(a, b));
-    uint64_t t = bits(t_f64_mul(a, b));
+    uint64_t r = bits(REF_OP(a, b));
+    uint64_t t = bits(TGT_OP(a, b));
     ++n;
 #ifdef X87
     if (differ(raw, r)) ++raw_bad;
     if (differ(t, r)) {
-        if (bad++ < 5) printf("x87 target %016llx * %016llx: ref %016llx target %016llx\n",
+        if (bad++ < 5) printf("x87 target %016llx " OP_SYM " %016llx: ref %016llx target %016llx\n",
                               (unsigned long long)bits(a), (unsigned long long)bits(b),
                               (unsigned long long)r, (unsigned long long)t);
     }
 #else
     if (differ(raw, r) || differ(raw, t)) {
-        if (bad++ < 5) printf("%016llx * %016llx: binary64 %016llx ref %016llx target %016llx\n",
+        if (bad++ < 5) printf("%016llx " OP_SYM " %016llx: binary64 %016llx ref %016llx target %016llx\n",
                               (unsigned long long)bits(a), (unsigned long long)bits(b),
                               (unsigned long long)raw, (unsigned long long)r, (unsigned long long)t);
     }
@@ -95,6 +112,31 @@ int main(void)
         check(from(((r1 >> 63) << 63) | ((uint64_t)e1 << 52) | (nx() & 0xfffff00000000ull)),
               from(((uint64_t)e2 << 52) | (nx() & 0xffff000000000ull)));
     }
+#ifdef OP_DIV
+    for (i = 0; i < 3000000; ++i) {
+        /* Quotients near and below DBL_MIN: a small, b above 1. */
+        uint64_t r1 = nx(), r2 = nx();
+        int e1 = 1 + (int)(r1 % 200), e2 = 1023 + (int)(r2 % 120);
+        double a = from(((r1 >> 63) << 63) | ((uint64_t)e1 << 52) | (nx() & 0xfffffffffffffull));
+        double b = from(((uint64_t)e2 << 52) | (nx() & 0xfffffffffffffull));
+        if ((i & 7) == 0) a = from(nx() & 0xfffffffffffffull);
+        check(a, b);
+    }
+    for (i = 0; i < 1000000; ++i) {
+        /* Quotients near overflow: a large, b below 1. */
+        uint64_t r1 = nx(), r2 = nx();
+        int e1 = 2046 - (int)(r1 % 60), e2 = 1023 - (int)(r2 % 60);
+        check(from(((r1 >> 63) << 63) | ((uint64_t)e1 << 52) | (nx() & 0xfffffffffffffull)),
+              from(((uint64_t)e2 << 52) | (nx() & 0xfffffffffffffull)));
+    }
+    for (i = 0; i < 1000000; ++i) {
+        /* Division by a power of two into the subnormal range: exact ties. */
+        uint64_t r1 = nx(), r2 = nx();
+        int e1 = 1 + (int)(r1 % 60), e2 = 1023 + 1 + (int)(r2 % 60);
+        check(from(((r1 >> 63) << 63) | ((uint64_t)e1 << 52) | (nx() & 0xfffffffffffffull)),
+              from((uint64_t)e2 << 52));
+    }
+#endif
     printf("vectors=%ld differences=%ld raw_differences=%ld\n", n, bad, raw_bad);
     return 0;
 }

@@ -13,11 +13,16 @@
  *     binary64; a lane that rounds to a 64-bit significand first lands on the
  *     tie 1 + 2^-53 and then rounds to even, giving 3ff0000000000000;
  *   mul_add 0000000000000000: x * x - (1 + 2^-29) with x = 1 + 2^-30 is 2^-60
- *     (3c30000000000000) only when the multiply and add are fused;
+ *     (3c30000000000000) only when the multiply and add are fused (since
+ *     CP 6.10b the product goes through t_f64_mul, as T-L1-F64-OP requires,
+ *     so no lane can fuse it);
  *   sub_mul, sub_mul_ref 0000000000000001 (CP 6.10a): the CP 6.10 x87 hazard
  *     (1+2^-30)*2^-1022 times (1-2^-30+2^-53)*2^-53 = 2^-1075 (1 + d),
  *     0 < d < 2^-53, through core/t_f64's lane target and its reference; the
- *     bare operator gives 0000000000000000 on the x87 lanes.
+ *     bare operator gives 0000000000000000 on the x87 lanes;
+ *   sub_div, sub_div_ref 000a1e55149675c1 (CP 6.10b): a subnormal quotient,
+ *     0027d70abe6c2ebc / 4012d942d8ac9c12, found by search, where the bare
+ *     x87 operator rounds twice and gives 000a1e55149675c0.
  */
 int main(void)
 {
@@ -43,6 +48,10 @@ int main(void)
                                          t_f64_from_words(0x3C9FFFFFUL, 0xFF800001UL)));
     t_emit_f64_bits("sub_mul_ref", t_f64_mul_ref(t_f64_from_words(0x00100000UL, 0x00400000UL),
                                                  t_f64_from_words(0x3C9FFFFFUL, 0xFF800001UL)));
+    t_emit_f64_bits("sub_div", t_f64_div(t_f64_from_words(0x0027D70AUL, 0xBE6C2EBCUL),
+                                         t_f64_from_words(0x4012D942UL, 0xD8AC9C12UL)));
+    t_emit_f64_bits("sub_div_ref", t_f64_div_ref(t_f64_from_words(0x0027D70AUL, 0xBE6C2EBCUL),
+                                                 t_f64_from_words(0x4012D942UL, 0xD8AC9C12UL)));
     t_emit_f64_bits("mul_add", f64b_mul_add(x, x, f64b_mul(-1.0, f64b_add(one, h29))));
     return 0;
 }
