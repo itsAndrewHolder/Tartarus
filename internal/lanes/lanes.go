@@ -109,16 +109,16 @@ const GateWinLLP64 = "L4-win-llp64"
 // Lane is one execution lane. Toolchain and Emulator name the binaries probed
 // with --version; Emulator is empty when the lane needs none.
 type Lane struct {
-	Name            string `json:"name"`
-	DataModel       string `json:"data_model"`
-	Endian          string `json:"endian"`
-	AlignFaults     string `json:"align_faults"`
-	ToolchainSource string `json:"toolchain_source"`
-	Arch            string `json:"arch"`
-	Toolchain       string `json:"toolchain"`
-	Disassembler    string `json:"disassembler,omitempty"`
-	Emulator        string `json:"emulator,omitempty"`
-	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
+	Name            string   `json:"name"`
+	DataModel       string   `json:"data_model"`
+	Endian          string   `json:"endian"`
+	AlignFaults     string   `json:"align_faults"`
+	ToolchainSource string   `json:"toolchain_source"`
+	Arch            string   `json:"arch"`
+	Toolchain       string   `json:"toolchain"`
+	Disassembler    string   `json:"disassembler,omitempty"`
+	Emulator        string   `json:"emulator,omitempty"`
+	CycleSources    []string `json:"cycle_sources,omitempty"` // cycle-counter sources relative to arch/ (assembly only where C has no syntax for the instruction, CP 6.10c)
 	// SyncBackend is the lane's sync adapter record (CP 5.12): "pthreads"
 	// links include/tartarus_sync_pthreads.c, "single" links
 	// include/tartarus_sync_single.c. For pthreads, MutexSize and MutexAlign
@@ -161,8 +161,8 @@ func (l Lane) Field(key string) (string, bool) {
 		return l.Disassembler, true
 	case "emulator":
 		return l.Emulator, true
-	case "cycle_source":
-		return l.CycleSource, true
+	case "cycle_sources":
+		return strings.Join(l.CycleSources, ","), true
 	case "sync_backend":
 		return l.SyncBackend, true
 	case "u64_backend":
@@ -215,7 +215,7 @@ var registry = []Lane{
 	{
 		Name:            LaneX8664GCC,
 		Disassembler:    "objdump",
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -227,7 +227,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Clang,
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -239,7 +239,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Musl,
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -274,7 +274,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS16,
 		Disassembler:    "wdis",
-		CycleSource:     "dos/cycles.asm",
+		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -288,7 +288,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS32,
 		Disassembler:    "wdis",
-		CycleSource:     "dos/cycles.asm",
+		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -302,7 +302,7 @@ var registry = []Lane{
 	{
 		Name:            LaneLeon3Bare,
 		Disassembler:    "sparc64-linux-gnu-objdump",
-		CycleSource:     "leon3/cycles.sparc.S",
+		CycleSources:    []string{"leon3/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,

@@ -11,7 +11,10 @@ union INTPACK {
     struct INTPACKW w;
 };
 
-void _dos_setvect(unsigned int intnum, void (*handler)());
+/* Watcom's FP_SEG and FP_OFF (from <i86.h>) split a far pointer; for the
+ * host parse they are declared as functions of the handler type. */
+unsigned int FP_SEG(void (*const handler)(union INTPACK));
+unsigned int FP_OFF(void (*const handler)(union INTPACK));
 extern unsigned int _psp;
 
 #endif

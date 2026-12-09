@@ -1105,13 +1105,17 @@ func isHeaderExport(sliceDir, header, relFile string, line, col int, fileLines m
 	if name == "" {
 		return false
 	}
-	hb, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(header)))
-	if err != nil {
-		return false
-	}
-	for _, tok := range cIdentifiers(string(hb)) {
-		if tok == name {
-			return true
+	// header may list several public headers, comma-separated (CP 6.10c:
+	// scripts/lint-runtimes.sh passes every header the runtimes implement).
+	for _, h := range strings.Split(header, ",") {
+		hb, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(h)))
+		if err != nil {
+			continue
+		}
+		for _, tok := range cIdentifiers(string(hb)) {
+			if tok == name {
+				return true
+			}
 		}
 	}
 	return false

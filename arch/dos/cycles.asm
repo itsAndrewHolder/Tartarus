@@ -1,16 +1,16 @@
-; @tartarus-asm arch=dos reason=latch PIT channel 0 and read the DOS BIOS tick symbols=t_cycles_lo,t_cycles_hi
+; @tartarus-asm arch=dos reason=latch PIT channel 0 and read the DOS BIOS tick symbols=t_cycles_lo
 ; Latch channel 0 through 43h, then read both bytes through 40h. Combine
 ; the low BIOS tick word (0040:006Ch) and inverted PIT count. This gives
 ; a 32-bit phase proxy with BIOS tick wrap and mode-dependent PIT phase.
 ; An IRQ0 pending at the latch can leave the BIOS word one tick behind.
 ; Preserve interrupt state and all registers except the Watcom result
 ; (DX:AX in large model, EAX in flat DOS/32A). C89 has no port I/O.
+; t_cycles_hi (always zero) is C, in arch/dos/cycles.c (CP 6.10c).
 IFDEF T_RT_FLAT
         .386
         .MODEL  FLAT
         .CODE
         PUBLIC  t_cycles_lo_
-        PUBLIC  t_cycles_hi_
 
 t_cycles_lo_ PROC NEAR
         pushfd
@@ -29,15 +29,10 @@ t_cycles_lo_ PROC NEAR
         ret
 t_cycles_lo_ ENDP
 
-t_cycles_hi_ PROC NEAR
-        mov     eax, 0
-        ret
-t_cycles_hi_ ENDP
 ELSE
         .MODEL  LARGE
         .CODE
         PUBLIC  t_cycles_lo_
-        PUBLIC  t_cycles_hi_
 
 t_cycles_lo_ PROC FAR
         push    es
@@ -58,10 +53,5 @@ t_cycles_lo_ PROC FAR
         ret
 t_cycles_lo_ ENDP
 
-t_cycles_hi_ PROC FAR
-        mov     ax, 0
-        mov     dx, 0
-        ret
-t_cycles_hi_ ENDP
 ENDIF
         END

@@ -1,18 +1,17 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
 /*
  * Tartarus Layer 3 Bare-Metal SPARC V8 (LEON3) Freestanding Runtime
  */
 #include <stddef.h>
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
-
-#define APBUART0_BASE   0x80000100UL
-#define APBUART_DATA    (*(volatile t_u32 *)(APBUART0_BASE + 0x00UL))
-#define APBUART_STATUS  (*(volatile t_u32 *)(APBUART0_BASE + 0x04UL))
-#define APBUART_CTRL    (*(volatile t_u32 *)(APBUART0_BASE + 0x08UL))
+/* APBUART0, GPTIMER and .bss: linker-placed objects (CP 6.10c). */
+#include "t_leon3_regs.h"
 
 enum { UART_SR_THE = 0x0004 };  /* Transmitter hold register empty */
 enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
+/* GPTIMER control: enable (1), restart on underflow (2), load reload (4). */
+enum { T_LEON3_GPTIMER_START = 7 };
 
 static t_u8 g_leon3_scratch[64];
 
@@ -26,7 +25,7 @@ size_t strlen(const char *s);
 
 static void uart_init(void)
 {
-    APBUART_CTRL |= (t_u32)UART_CTRL_TE;
+    t_leon3_apbuart0.ctrl |= (t_u32)UART_CTRL_TE;
 }
 
 /* Write one byte to APBUART0 after a bounded wait for the transmit holding register. */
@@ -34,11 +33,11 @@ static void uart_raw(char c)
 {
     unsigned long spin;
     for (spin = 0UL; spin < 100000UL; ++spin) {
-        if ((APBUART_STATUS & (t_u32)UART_SR_THE) != 0UL) {
+        if ((t_leon3_apbuart0.status & (t_u32)UART_SR_THE) != 0UL) {
             break;
         }
     }
-    APBUART_DATA = (t_u32)(unsigned char)c;
+    t_leon3_apbuart0.data = (t_u32)(unsigned char)c;
 }
 
 /* Iterative (Rule 17.2): '\n' is sent as "\r\n" through uart_raw, never by recursion. */
@@ -48,6 +47,29 @@ static void uart_putc(char c)
         uart_raw('\r');
     }
     uart_raw(c);
+}
+
+/* The lane's t_rt_write (include/tartarus_rt_asm.h; CP 6.10c, was
+ * t_rt_asm.sparc.S): every byte through uart_putc, the one APBUART loop,
+ * so '\n' goes out as "\r\n". fd is ignored. The caller enables the
+ * transmitter (t_leon3_start). No t_assert here: the assert printer calls
+ * this function. */
+long t_rt_write(int fd, const char *buf, unsigned long n)
+{
+    unsigned long i;
+    (void)fd;
+    /* As t_rt_asm.sparc.S did: no NULL check (the printers never pass
+     * NULL), returns n. */
+    for (i = 0UL; i < n; ++i) {
+        uart_putc(buf[i]);
+    }
+    return (long)n;
+}
+
+/* The lane's t_rt_trap: the existing halt in crt0.S; never returns. */
+void t_rt_trap(void)
+{
+    _leon3_halt();
 }
 
 static void uart_puts(const char *s)
@@ -253,10 +275,36 @@ size_t strlen(const char *s)
     return n;
 }
 
+/* Zero .bss (CP 6.10c, was in crt0.S). Runs first in t_leon3_start, before
+ * anything reads a .bss object; the count comes from the linker, and the
+ * stores go through a volatile view so none is dropped or turned into a
+ * memset call. */
+static void leon3_zero_bss(void)
+{
+    /* SAFETY: t_leon3_bss is the start of .bss and holds t_leon3_bss_words
+     * whole words (leon3.ld aligns its end to 4); nothing has used .bss yet. */
+    volatile t_u32 *words = t_leon3_bss;
+    t_u32 i;
+    for (i = 0U; i < t_leon3_bss_words; ++i) {
+        words[i] = 0U;
+    }
+}
+
+/* Board set-up before main (CP 6.10c, was crt0.S): .bss, then GPTIMER
+ * timer 1 as a full-width auto-reloading downcounter for t_cycles_lo
+ * (arch/leon3/cycles.c), then the transmitter. */
+static void leon3_board_init(void)
+{
+    leon3_zero_bss();
+    t_leon3_gptimer1.reload = (t_u32)0xFFFFFFFFUL;
+    t_leon3_gptimer1.ctrl = (t_u32)T_LEON3_GPTIMER_START;
+    uart_init();
+}
+
 void t_leon3_start(void)
 {
     int rc;
-    uart_init();
+    leon3_board_init();
     rc = main();
     uart_puts("T_LEON3_EXIT:");
     uart_put_i32((long)rc);

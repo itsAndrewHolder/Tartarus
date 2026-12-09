@@ -119,29 +119,12 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		"-I"+sliceDir,
 	)
 	args = append(args, depIncludeArgs(m)...)
-	// CP 3.5: the runtime's isolated assembly (t_rt_write, t_rt_trap) is
-	// assembled like crt0.S; the shared assert printer is plain C.
-	rtAsm := runtimeAsmPath("leon3", "sparc")
-	rtAsmObj := filepath.Join(tmpDir, "t_rt_asm.o")
-	rtAsmRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", "-fno-pie", "-c", rtAsm, "-o", rtAsmObj)
-	if rtAsmRes.ExitCode != 0 {
-		return gateOutput{
-			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: rtAsmRes.Duration.Milliseconds(), Summary: "t_rt_asm.sparc.S assembly failed"},
-			Diags: []diag.Diagnostic{{
-				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
-				Severity: "error", File: filepath.Base(rtAsm), Message: strings.TrimSpace(rtAsmRes.Stderr),
-			}},
-		}, TraceResult{Gate: gateName, Arch: archName}
-	}
-	args = append(args,
-		"-T", ldScript,
-		crt0Obj,
-		rtAsmObj,
-		cycleSourcePath(lanes.LaneLeon3Bare),
-		rtC,
-		runtimeAssertSourcePath(),
-	)
+	// CP 6.10c: t_rt_write and t_rt_trap are C in leon3_runtime.c, and the
+	// cycle counter is C (arch/leon3/cycles.c); crt0.S is the lane's only
+	// assembly. The shared assert printer is plain C.
+	args = append(args, "-T", ldScript, crt0Obj)
+	args = append(args, cycleSourcePaths(lanes.LaneLeon3Bare)...)
+	args = append(args, rtC, runtimeAssertSourcePath())
 	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
 	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare)...)

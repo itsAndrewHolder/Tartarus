@@ -4062,7 +4062,7 @@ func cmdMisraFindings(args []string) int {
 	fs := flag.NewFlagSet("misra-findings", flag.ContinueOnError)
 	root := fs.String("root", ".", "directory the XML paths are relative to")
 	file := fs.String("file", "", "only report findings in this file (relative to --root)")
-	header := fs.String("header", "", "public header that scopes 8.7 (relative to --root)")
+	header := fs.String("header", "", "public header(s) that scope 8.7, comma-separated (relative to --root)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

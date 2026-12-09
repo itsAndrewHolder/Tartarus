@@ -275,14 +275,20 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// -d1 adds OMF line records only (codegen is byte-identical, checked
 	// with wdis); CP 2.4 reads them back with dmpobj to locate a fault.
 	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-d1"}
-	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
+	// CP 6.10c: the runtime reaches the hardware only through the declared
+	// port kit (arch/dos/t_rt_asm.asm), so it compiles with -za (no Watcom
+	// extensions); only the 16-bit fault handler file keeps them
+	// (__interrupt), with faultFlags.
+	rtFlags := []string{"-ml", "-za", "-wx", "-zq", "-bt=dos", "-d1"}
+	faultFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
 	faultRT := "t_dos_fault16.c"
 	if use32 {
 		cc = "wcc386"
 		sysName = "dos32a"
 		// No -d1: the 32-bit lane has no fault handler, so no line lookup.
 		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
-		rtFlags = []string{"-wx", "-zq", "-bt=dos"}
+		rtFlags = []string{"-za", "-wx", "-zq", "-bt=dos"}
+		faultFlags = rtFlags
 		faultRT = "t_dos_fault32.c"
 	}
 
@@ -365,8 +371,19 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		}
 	}
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
-	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
+	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, faultFlags); err != nil {
 		return err
+	}
+	// CP 6.10c: the registry's cycle sources: assembly below, C here.
+	lane := lanes.LaneDOS16
+	if use32 {
+		lane = lanes.LaneDOS32
+	}
+	cycleAsm, cycleC := splitAsmC(cycleSourcePaths(lane))
+	for i, src := range cycleC {
+		if err := compileOne(src, fmt.Sprintf("cycles%d.obj", i), nil, rtFlags); err != nil {
+			return err
+		}
 	}
 	// CP 3.4: isolated `.asm` sources are assembled with Open Watcom wasm.
 	asmFlags := []string{"-ml", "-zq", "-we", "-bt=dos"}
@@ -375,11 +392,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 	// CP 3.5: runtime assembly comes first; the 32-bit lane
 	// selects the flat-model half with -dT_RT_FLAT.
-	lane := lanes.LaneDOS16
-	if use32 {
-		lane = lanes.LaneDOS32
-	}
-	runtimeAsm := []string{runtimeAsmPath("dos", ""), cycleSourcePath(lane)}
+	runtimeAsm := append([]string{runtimeAsmPath("dos", "")}, cycleAsm...)
 	asmSrcs := append(runtimeAsm, sliceAsmPaths(sliceDir, m, "dos")...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))

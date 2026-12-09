@@ -477,8 +477,8 @@ int main(void)
 	if err := os.WriteFile(src, []byte(probe), 0600); err != nil {
 		return 0, err
 	}
-	build := runCmd(ctx, CompileTimeout, nil, tmp, "gcc", "-std=c89", "-O2", "-I"+includeDir(),
-		src, cycleSourcePath(lanes.LaneX8664GCC), "-o", bin)
+	buildArgs := append(append([]string{"-std=c89", "-O2", "-I" + includeDir(), src}, cycleSourcePaths(lanes.LaneX8664GCC)...), "-o", bin)
+	build := runCmd(ctx, CompileTimeout, nil, tmp, "gcc", buildArgs...)
 	if build.ExitCode != 0 {
 		return 0, fmt.Errorf("compile TSC calibration: %v: %s", build.Err, build.Stderr)
 	}

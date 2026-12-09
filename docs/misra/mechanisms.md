@@ -7,8 +7,8 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
 | --- | --- | --- | --- | --- |
 | [mech-static-containers](#mech-static-containers) | Containers whose element count is only known while the program runs, which the no-heap guidelines appear to rule out. | Dir 4.12, Rule 21.3 | CP 7.1, CP 7.2, CP 7.3, CP 7.4, CP 7.5, CP 7.6, CP 7.7, CP 7.8, CP 7.9, CP 7.10, CP 7.11 | static-decidable |
 | [mech-os-adapters](#mech-os-adapters) | Formatted output, clocks and a process exit status, which the no-library-I/O guidelines appear to forbid. | Rule 21.6, Rule 21.8, Rule 21.10 | CP 7.12, CP 7.20, CP 12.9 | static-decidable |
-| [mech-mmio-windows](#mech-mmio-windows) | Reads and writes of memory-mapped device registers at fixed addresses, which the guideline on pointer and integer conversions appears to forbid. | Rule 11.4 | CP 12.14, CP 12.15, CP 12.21 | static-decidable |
-| [mech-isolated-asm](#mech-isolated-asm) | Hand-written assembly for context switching, call gates, signal entry, floating-point environment control and SIMD kernels, which the assembly directives appear to confine to dedicated units. | Dir 4.2, Dir 4.3, Dir 1.2, Rule 21.5 | CP 3.4, CP 7.15, CP 7.16, CP 9.14, CP 12.24, CP 12.33 | review |
+| [mech-mmio-windows](#mech-mmio-windows) | Reads and writes of memory-mapped device registers at fixed addresses, which the guideline on pointer and integer conversions appears to forbid. | Rule 11.4 | CP 6.10c, CP 12.14, CP 12.15, CP 12.21 | static-decidable |
+| [mech-isolated-asm](#mech-isolated-asm) | Hand-written assembly for context switching, call gates, signal entry, floating-point environment control and SIMD kernels, which the assembly directives appear to confine to dedicated units. | Dir 4.2, Dir 4.3, Dir 1.2, Rule 21.5 | CP 6.10c, CP 3.4, CP 7.15, CP 7.16, CP 9.14, CP 12.24, CP 12.33 | review |
 | [mech-assert-and-cycles](#mech-assert-and-cycles) | A runtime assertion that reports and stops, and a cycle counter for timing, which the standard-library guidelines appear to forbid. | Rule 21.6, Rule 21.8 | CP 3.5, CP 5.1 | static-decidable |
 | [mech-parked-thread-pool](#mech-parked-thread-pool) | Worker threads for parallel work, which the rule that threads exist only from start-up appears to forbid once the program is running. | Dir 4.12, Rule 21.3 | CP 9.12 | dynamic |
 | [mech-tagged-variants](#mech-tagged-variants) | Variant records that carry different payloads in one type, which the guideline against unions appears to forbid. | Rule 19.2 | CP 8.6 | static-decidable |
@@ -47,7 +47,7 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
 - **Guidelines met:** Rule 11.4
 - **Mechanism:** Each register block is an extern volatile struct whose address a per-slice linker script places, and a device found only at run time is reached through a fixmap window object that the HAL fills in once. C code names objects, never computed addresses.
 - **Why the guidelines are met:** The address of a register block is produced by the linker, so no integer is turned into a pointer anywhere in C and the conversion guideline holds as written. Volatile qualification on a named object makes every register access visible in the source, and the object's layout is fixed by the struct declaration. A dedicated lint rule keeps such access inside HAL slices, so code with no device behind it cannot borrow the pattern.
-- **Built by:** CP 12.14, CP 12.15, CP 12.21
+- **Built by:** CP 6.10c, CP 12.14, CP 12.15, CP 12.21
 - **Evidence kind:** static-decidable
 - **Banned loopholes:**
   - MAP_FIXED over static arrays
@@ -60,7 +60,7 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
 - **Guidelines met:** Dir 4.2, Dir 4.3, Dir 1.2, Rule 21.5
 - **Mechanism:** Assembly exists only in .S files inside directories whose sole purpose is that assembly, each stamped with the @tartarus-asm header, and every routine is reached through a C prototype declared in a header. Signal entry is an .S trampoline and the floating-point environment is set through t_os, so the standard signal interface is not used.
 - **Why the guidelines are met:** Every line of assembly lives in a file that contains nothing else, and the C prototype in front of it is the only way a caller can reach it, so the assembly is both isolated and enumerated. Compiler-specific extensions outside those files are limited to what the generator emits, which keeps the extension set small and listed. Signal entry never touches the standard signal interface, so that guideline holds at every call site.
-- **Built by:** CP 3.4, CP 7.15, CP 7.16, CP 9.14, CP 12.24, CP 12.33
+- **Built by:** CP 6.10c, CP 3.4, CP 7.15, CP 7.16, CP 9.14, CP 12.24, CP 12.33
 - **Evidence kind:** review
 - **Banned loopholes:**
   - inline asm blocks inside .c files

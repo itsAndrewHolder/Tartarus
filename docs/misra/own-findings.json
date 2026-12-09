@@ -5,7 +5,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/dos/t_dos_fault16.c",
-   "line": 16,
+   "line": 21,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -21,7 +21,7 @@
   {
    "guideline": "T-L1-PURE-GLOBALS",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 28,
+   "line": 30,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "g_com_ready COM1 init flag; linker-placed state (13.20)"
@@ -29,7 +29,7 @@
   {
    "guideline": "T-L1-PURE-GLOBALS",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 29,
+   "line": 31,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "g_canary_arena guard words; linker-placed state (13.20)"
@@ -37,71 +37,7 @@
   {
    "guideline": "Rule 20.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 31,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 38,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 39,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 40,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 41,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 42,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 43,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 10.4",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 54,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 58,
+   "line": 33,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -109,7 +45,7 @@
   {
    "guideline": "Rule 17.8",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 80,
+   "line": 69,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -117,7 +53,7 @@
   {
    "guideline": "Rule 10.8",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 93,
+   "line": 82,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -125,23 +61,7 @@
   {
    "guideline": "Rule 17.8",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 94,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 17.7",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 120,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 21.8",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 121,
+   "line": 83,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -149,7 +69,7 @@
   {
    "guideline": "T-L1-ASSERT-DENSITY",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 136,
+   "line": 125,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "verify_canaries has no honest invariant to assert"
@@ -157,7 +77,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 184,
+   "line": 173,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -165,7 +85,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 193,
+   "line": 182,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -173,7 +93,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 202,
+   "line": 191,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -181,7 +101,7 @@
   {
    "guideline": "T-L1-ASSERT-DENSITY",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 218,
+   "line": 207,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "DOS runtime main wraps t_dos_user_main; no honest invariant"
@@ -189,7 +109,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 241,
+   "line": 230,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -197,7 +117,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 255,
+   "line": 244,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -205,7 +125,7 @@
   {
    "guideline": "Rule 8.9",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 17,
+   "line": 16,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -213,7 +133,7 @@
   {
    "guideline": "T-L1-PURE-GLOBALS",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 17,
+   "line": 16,
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "g_leon3_scratch canary scratch buffer; linker-placed state (13.20)"
@@ -221,7 +141,7 @@
   {
    "guideline": "Rule 20.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 19,
+   "line": 18,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -251,41 +171,9 @@
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
-   "guideline": "Rule 5.10",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 25,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.4",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 29,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "12.15",
-   "note": "MMIO integer-to-pointer cast; linker-placed registers (12.15) retire it"
-  },
-  {
-   "guideline": "Rule 11.4",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 37,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "12.15",
-   "note": "MMIO integer-to-pointer cast; linker-placed registers (12.15) retire it"
-  },
-  {
-   "guideline": "Rule 11.4",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 41,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "12.15",
-   "note": "MMIO integer-to-pointer cast; linker-placed registers (12.15) retire it"
-  },
-  {
    "guideline": "Rule 17.8",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 60,
+   "line": 82,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -293,7 +181,7 @@
   {
    "guideline": "Rule 10.8",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 69,
+   "line": 91,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -301,7 +189,7 @@
   {
    "guideline": "Rule 17.8",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 70,
+   "line": 92,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -309,7 +197,7 @@
   {
    "guideline": "Rule 10.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 100,
+   "line": 122,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -317,7 +205,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 104,
+   "line": 126,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -325,7 +213,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 167,
+   "line": 189,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -333,7 +221,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 176,
+   "line": 198,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -341,7 +229,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 185,
+   "line": 207,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -349,7 +237,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 206,
+   "line": 228,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -357,15 +245,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 209,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 211,
+   "line": 231,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -373,7 +253,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 219,
+   "line": 241,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -381,7 +261,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 222,
+   "line": 244,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -389,7 +269,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 230,
+   "line": 252,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -405,7 +285,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 235,
+   "line": 257,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -413,7 +293,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 247,
+   "line": 269,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -421,7 +301,23 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 256,
+   "line": 304,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 11.5",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 255,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 5.10",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 21,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"

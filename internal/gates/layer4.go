@@ -173,7 +173,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}()
 	go func() {
 		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64"), cycleSourcePath(lanes.LaneX8664GCC)), asmX86...))
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64")), cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))
 	}()
 	wg.Wait()
 
@@ -238,7 +238,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if isCxxCompiler(asmCompiler) {
 		asmCompiler = cCompanionCompiler(asmCompiler)
 	}
-	for i, src := range append([]string{runtimeAsmPath("linux", "x86_64"), cycleSourcePath(lanes.LaneX8664GCC)}, p.AsmInputs...) {
+	for i, src := range append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), p.AsmInputs...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()

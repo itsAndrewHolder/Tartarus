@@ -1,4 +1,4 @@
-; @tartarus-asm arch=dos reason=runtime assert output and stop on the DOS lanes (CP 3.5, Q39) symbols=t_rt_write,t_rt_trap
+; @tartarus-asm arch=dos reason=DOS port kit: console output, stop, port I/O, program exit and interrupt vector, instructions C89 has no syntax for (CP 3.5, CP 6.10c, Q39) symbols=t_rt_write,t_rt_trap,t_port_in8,t_port_out8,t_dos_exit,t_dos_set_vector
 ; DOS runtime primitives declared in include/tartarus_rt_asm.h, for Open
 ; Watcom's register calling convention (names end in '_'; the callee keeps
 ; every register except the return value). Assembled by wasm, with
@@ -11,6 +11,13 @@
 ;   goes out as "\r\n", as com1_putc does. fd is ignored. Returns n.
 ; t_rt_trap: writes 13h to the QEMU exit port F4h (the lane's assert exit
 ;   code, as qemu_halt_code(0x13)), then spins; it never returns.
+; CP 6.10c port kit (the DOS runtime reaches the hardware only here, not
+; through the Watcom C library):
+; t_port_in8(port): IN AL,DX; returns the byte (port in AX/EAX).
+; t_port_out8(port, value): OUT DX,AL (port in AX/EAX, value in DX/EDX).
+; t_dos_exit(code): INT 21h AH=4Ch with AL = code; never returns.
+; t_dos_set_vector(n, seg, off): INT 21h AH=25h, AL = n, DS:DX = seg:off
+;   (n in AX, seg in DX, off in BX); 16-bit lane only (its fault handler).
 
 IFDEF T_RT_FLAT
 
@@ -19,6 +26,9 @@ IFDEF T_RT_FLAT
         .CODE
         PUBLIC  t_rt_write_
         PUBLIC  t_rt_trap_
+        PUBLIC  t_port_in8_
+        PUBLIC  t_port_out8_
+        PUBLIC  t_dos_exit_
 
 com1_tx32 PROC NEAR
         mov     ah, al
@@ -74,12 +84,42 @@ trap32_spin:
         jmp     trap32_spin
 t_rt_trap_ ENDP
 
+t_port_in8_ PROC NEAR
+        push    edx
+        mov     edx, eax
+        in      al, dx
+        movzx   eax, al
+        pop     edx
+        ret
+t_port_in8_ ENDP
+
+t_port_out8_ PROC NEAR
+        push    eax
+        push    edx
+        xchg    eax, edx
+        out     dx, al
+        pop     edx
+        pop     eax
+        ret
+t_port_out8_ ENDP
+
+t_dos_exit_ PROC NEAR
+        mov     ah, 4Ch
+        int     21h
+exit32_spin:
+        jmp     exit32_spin
+t_dos_exit_ ENDP
+
 ELSE
 
         .MODEL  LARGE
         .CODE
         PUBLIC  t_rt_write_
         PUBLIC  t_rt_trap_
+        PUBLIC  t_port_in8_
+        PUBLIC  t_port_out8_
+        PUBLIC  t_dos_exit_
+        PUBLIC  t_dos_set_vector_
 
 com1_tx16 PROC NEAR
         mov     ah, al
@@ -143,6 +183,46 @@ t_rt_trap_ PROC FAR
 trap16_spin:
         jmp     trap16_spin
 t_rt_trap_ ENDP
+
+t_port_in8_ PROC FAR
+        push    dx
+        mov     dx, ax
+        in      al, dx
+        xor     ah, ah
+        pop     dx
+        ret
+t_port_in8_ ENDP
+
+t_port_out8_ PROC FAR
+        push    ax
+        push    dx
+        xchg    ax, dx
+        out     dx, al
+        pop     dx
+        pop     ax
+        ret
+t_port_out8_ ENDP
+
+t_dos_exit_ PROC FAR
+        mov     ah, 4Ch
+        int     21h
+exit16_spin:
+        jmp     exit16_spin
+t_dos_exit_ ENDP
+
+t_dos_set_vector_ PROC FAR
+        push    ax
+        push    dx
+        push    ds
+        mov     ds, dx
+        mov     dx, bx
+        mov     ah, 25h
+        int     21h
+        pop     ds
+        pop     dx
+        pop     ax
+        ret
+t_dos_set_vector_ ENDP
 
 ENDIF
 

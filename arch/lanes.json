@@ -40,7 +40,9 @@
       "arch": "x86_64",
       "toolchain": "gcc",
       "disassembler": "objdump",
-      "cycle_source": "native/cycles.x86_64.S",
+      "cycle_sources": [
+        "native/cycles.x86_64.S"
+      ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
       "mutex_align": 8,
@@ -56,7 +58,9 @@
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
       "toolchain": "clang-20",
-      "cycle_source": "native/cycles.x86_64.S",
+      "cycle_sources": [
+        "native/cycles.x86_64.S"
+      ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
       "mutex_align": 8,
@@ -72,7 +76,9 @@
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
       "toolchain": "musl-gcc",
-      "cycle_source": "native/cycles.x86_64.S",
+      "cycle_sources": [
+        "native/cycles.x86_64.S"
+      ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
       "mutex_align": 8,
@@ -116,7 +122,10 @@
       "toolchain": "wcc",
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
-      "cycle_source": "dos/cycles.asm",
+      "cycle_sources": [
+        "dos/cycles.asm",
+        "dos/cycles.c"
+      ],
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
@@ -132,7 +141,10 @@
       "toolchain": "wcc386",
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
-      "cycle_source": "dos/cycles.asm",
+      "cycle_sources": [
+        "dos/cycles.asm",
+        "dos/cycles.c"
+      ],
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
@@ -148,7 +160,9 @@
       "toolchain": "sparc64-linux-gnu-gcc",
       "disassembler": "sparc64-linux-gnu-objdump",
       "emulator": "qemu-system-sparc",
-      "cycle_source": "leon3/cycles.sparc.S",
+      "cycle_sources": [
+        "leon3/cycles.c"
+      ],
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,

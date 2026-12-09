@@ -27,25 +27,56 @@ typedef unsigned long t_u64n;
 #endif /* TARTARUS_U64OPT_H */
 `
 
-// cycleRuntimeAssets returns the optional assembly sources in modular exports.
-// Compile the file selected for the target alongside the lane runtime.
+// cycleRuntimeAssets returns the optional cycle-counter sources in modular
+// exports. Compile the files selected for the target alongside the lane
+// runtime.
 func cycleRuntimeAssets(write func(string, string) error) error {
 	seen := make(map[string]bool)
 	for _, lane := range lanes.All() {
-		source := lane.CycleSource
-		if source == "" || seen[source] {
-			continue
-		}
-		seen[source] = true
-		raw, err := fs.ReadFile(arch.CycleSources, source)
-		if err != nil {
-			return err
-		}
-		if err := write(path.Join("arch", source), string(raw)); err != nil {
-			return err
+		for _, source := range lane.CycleSources {
+			if seen[source] {
+				continue
+			}
+			seen[source] = true
+			raw, err := fs.ReadFile(arch.CycleSources, source)
+			if err != nil {
+				return err
+			}
+			if err := write(path.Join("arch", source), string(raw)); err != nil {
+				return err
+			}
+			// A C cycle source's private header beside it (CP 6.10c:
+			// leon3/cycles.c includes t_leon3_regs.h) ships with it.
+			for _, hdr := range localIncludes(string(raw)) {
+				hpath := path.Join(path.Dir(source), hdr)
+				hraw, err := fs.ReadFile(arch.CycleSources, hpath)
+				if err != nil || seen[hpath] {
+					continue
+				}
+				seen[hpath] = true
+				if err := write(path.Join("arch", hpath), string(hraw)); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
+}
+
+// localIncludes returns the quoted #include names in src.
+func localIncludes(src string) []string {
+	var out []string
+	for _, line := range strings.Split(src, "\n") {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "#include \"") {
+			continue
+		}
+		name := strings.TrimPrefix(t, "#include \"")
+		if i := strings.IndexByte(name, '"'); i > 0 {
+			out = append(out, name[:i])
+		}
+	}
+	return out
 }
 
 // dosExportBanner translates the C comment into equivalent MASM comments.
@@ -67,8 +98,9 @@ const TartarusCyclesH = `#ifndef TARTARUS_CYCLES_H
  * Native x86 returns TSC ticks, at the reference frequency on invariant-TSC
  * CPUs. A sample costs three reads: hi, lo, then hi again. Accept the sample
  * when both high words agree and keep samples on the same CPU.
- * LEON3 returns GPTIMER ticks at the board's prescaler rate. It uses the
- * Tartarus startup and linker symbol _gptimer_tick_value. The high word is
+ * LEON3 returns GPTIMER ticks at the board's prescaler rate. It reads the
+ * timer object t_leon3_gptimer1 that the Tartarus linker script places;
+ * the Tartarus startup starts the timer before main. The high word is
  * zero. Subtract the low words modulo 2^32 for intervals under one wrap.
  * DOS combines the BIOS tick word and PIT phase into a 32-bit proxy with
  * a zero high word. A pending IRQ0 and the PIT mode can skew short samples.

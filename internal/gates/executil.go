@@ -471,14 +471,33 @@ func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	lane := lanes.LaneSPARCUser
 	if arch == "x86_64" {
 		lane = lanes.LaneX8664GCC
-		inputs = append(inputs, cycleSourcePath(lanes.LaneX8664GCC))
+		inputs = append(inputs, cycleSourcePaths(lanes.LaneX8664GCC)...)
 	}
 	return append(inputs, syncBackendInputs(m, lane)...)
 }
 
-func cycleSourcePath(lane string) string {
+// cycleSourcePaths returns the lane's cycle-counter sources (the registry's
+// cycle_sources): assembly and C, in registry order.
+func cycleSourcePaths(lane string) []string {
 	profile, _ := lanes.Get(lane)
-	return filepath.Join(archDir(), profile.CycleSource)
+	var out []string
+	for _, src := range profile.CycleSources {
+		out = append(out, filepath.Join(archDir(), src))
+	}
+	return out
+}
+
+// splitAsmC separates assembly sources (.S, .s, .asm) from C sources.
+func splitAsmC(paths []string) (asm, c []string) {
+	for _, p := range paths {
+		switch filepath.Ext(p) {
+		case ".S", ".s", ".asm":
+			asm = append(asm, p)
+		default:
+			c = append(c, p)
+		}
+	}
+	return asm, c
 }
 
 func isCppPath(p string) bool {
