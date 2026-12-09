@@ -143,6 +143,13 @@ func (table *Table) Write(dir string) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
+	// CreateTemp makes the file 0600; dependency slices are bind-mounted
+	// read-only into sandboxes that may run as another uid, so publish the
+	// table world-readable like the lock and state files.
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
 	_, writeErr := tmp.Write(append(raw, '\n'))
 	closeErr := tmp.Close()
 	if writeErr != nil {
