@@ -64,7 +64,7 @@ The stored mission is **right about the destination and incomplete about the sha
 
 | Stored | Measured 2026-12-03 | Evidence |
 | :- | :- | :- |
-| The reference implementation is ~10–12 KLOC | **~20.7K lines** of `.c`/`.h`, plus 1.4K lines of `lex.l`/`gram.y` (22.2K including `libx` models) | `wc -l` on the pinned reference checkout `cd306c2` |
+| The reference implementation is ~10–12 KLOC | **~20.7K lines** of `.c`/`.h`, plus 1.4K lines of `lex.l`/`gram.y` (22.2K including `libx` models) | `wc -l` on the pinned reference checkout at the pinned commit |
 | "all 9 core/* slices" | **7** exist (`t_cscan t_diff t_json t_lock t_pcheck t_rtmath t_sha256`); `t_arena` and `t_pool` are planned | `ls core/` |
 | MISRA C:2025 Rule 8.19 is Required | **Wrong: 8.19 is Advisory.** 8.18 and 19.3 are Required. **11.11 is Required** (the LDRA blog that Rev 6 relied on says Advisory, and is wrong). | Licensed copy, summary and attributes appendices |
 | 11.4 upgraded to Required | **Right.** It widened to every arithmetic type and absorbed 11.7. | Licensed copy, change log |
@@ -72,7 +72,7 @@ The stored mission is **right about the destination and incomplete about the sha
 | MISRA C:2025 applies to every tier | **Wrong for C23.** The standard covers C90, C99 and C11 (C18 counts as C11) only. `c23_strict` can't claim MISRA. | Licensed copy, scope section |
 | (Rev 6 evidence) 225 active guidelines | **223**: 22 directives and 201 rules. 173 apply to C90. | Licensed copy, attributes appendix |
 
-**Consequence:** none of these change the direction. They change plan details: MISRA facts now come from the licensed copy (plan 2.5, pinned by a test). Zeus readiness is sized for 22K lines. The self-audit names 7 cores, not 9. And Tier 0's MISRA claim is now formal, with the compliance framework (2.8), the compliant-mechanism catalogue (Q39: zero deviations) and the re-categorization plan (Q5).
+**Consequence:** none of these change the direction. They change plan details: MISRA facts now come from the licensed copy (plan 2.5, pinned by a test). Reference-verifier readiness is sized for 22K lines. The self-audit names 7 cores, not 9. And Tier 0's MISRA claim is now formal, with the compliance framework (2.8), the compliant-mechanism catalogue (Q39: zero deviations) and the re-categorization plan (Q5).
 
 ## What MISRA C:2025 actually asks of a "compliant" Tier 0 (paraphrase)
 

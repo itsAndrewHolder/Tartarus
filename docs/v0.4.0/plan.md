@@ -6,7 +6,7 @@
 >
 > **Licence handling:** this pack contains no MISRA text: only guideline numbers, categories, applicability and analysis attributes, plus Tartarus's own paraphrase.
 >
-> **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **Zeus is ingested in v0.5.0** as Tartarus's own Tier 0 C89 slices behind a Tartarus-owned front end (internal findings, 2026-12-05); v0.4.0 ends with a read-only Zeus readiness check.
+> **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **Zeus is ingested in v0.5.0** as Tartarus's own Tier 0 C89 slices behind a Tartarus-owned front end (internal findings, 2026-12-05); v0.4.0 ends with a read-only reference-verifier readiness check.
 >
 > **Shape:** 15 milestones (M0–M14) and **289 checkpoint rows (283 active, 6 superseded)** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a, 4.6a–4.6d, and Rev 8.2's 4.0a–4.0c; CP 13.9–13.11 are superseded by 4.0c and CP 13.13–13.15 by 4.0b), each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
 
@@ -44,7 +44,7 @@ Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 librarie
 | E1 | Every checkpoint merged with CI green; `make check-all` green in the nightly job | CI history, `STATE.md` |
 | E2 | Every Tier 0 building block exists and passes every Tier 0 gate: paging containers (`t_vec t_map t_pool t_sb`), `t_arena` (static/caller-supplied), `t_str t_fmt t_opt t_topo t_ring t_list t_sort t_prng`, wire/bit/`t_u64`/fixed-point primitives, `t_atomic_u32 t_spinlock`, `t_threads`, `t_host`, `t_os`, `t_ctx`, call gates and call plans | `tartarus workspace check` at the repo root |
 | E3 | One reference build per domain passes: hosted CLI, embedded (Cortex-M0), OS (RISC-V virt), HPC (SIMD `.S` + NEON + `t_threads`), GPU map lane (SPIR-V validated + executed per the GPU decision; CUDA/NVRTC half may SKIP when no GPU/driver is present, labelled explicitly), WASM, Windows (Wine execution) | `examples/*` in CI |
-| E4 | **Zeus readiness:** the reference implementation adopted as-is at the pinned commit `cd306c2` (build, 160-case oracle baseline, leak baseline, `migrate --dry-run` blueprint); the blueprint's building-block gap list is empty and the reference's own gaps are recorded as the full measured inventory, not only loop/recursion (internal findings, 2026-12-05) (preprocessing via `clang -E`, Q24) | `docs/zeus-readiness.md` (created by CP 14.9) + adopted-mode report |
+| E4 | **Reference-verifier readiness:** the reference implementation adopted as-is at the pinned commit (build, 160-case oracle baseline, leak baseline, `migrate --dry-run` blueprint); the blueprint's building-block gap list is empty and the reference's own gaps are recorded as the full measured inventory, not only loop/recursion (internal findings, 2026-12-05) (preprocessing via `clang -E`, Q24) | `docs/ref-verifier-readiness.md` (created by CP 14.9) + adopted-mode report |
 | E5 | Both forks build standalone, beat or match upstream (≥ 1.00×, Q16 amended by Rev 8.2 `R82-Q6`), and ship evidence for every README claim | fork CI + evidence bundles |
 | E6 | All Tartarus-owned C is Tier 0: existing cores + new cores + `tartarus-core` + runtimes + examples; core `portable_ratio` = 100% | root workspace report |
 | E7 | Agent interface complete: Diagnostic v2, `fix`, SARIF, `tartarus mcp`, `agent install`, `repro`; `TestEveryRuleIsAgentNative` green | CI |
@@ -97,7 +97,7 @@ Tartarus v0.3.0 is a world-class verifier for small, nearly perfect C89 librarie
 | [M11](checkpoints/M11.md) | Workspaces and packaging | 9 | 11.1 … 11.9 | Verify many slices as one workspace with DAG, layer, fan-out, orphan and lock-sync rules, a bounded scheduler and workspace-wide aggregation. |
 | [M12](checkpoints/M12.md) | Platforms, domains and Windows | 37 | 12.1 … 12.37 | Add every new lane (wasm32, ARM and RISC-V user mode, Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, HPC acceleration, the GPU map lane, MPI, call gates and call-plan FFI. |
 | [M13](checkpoints/M13.md) | Reference domains and self-audit | 24 (18 active) | 13.1 … 13.24 | Prove the building blocks compose with one reference build per domain (HPC, embedded, OS, hosted workspace, GPU) and bring every core/runtime to v0.4.0 (`13.9–13.11` superseded by `4.0c`; `13.13–13.15` superseded by `4.0b`). |
-| [M14](checkpoints/M14.md) | Forks, Zeus readiness and release | 11 | 14.1 … 14.11 | Ship the two clean-room forks as standalone, evidence-backed upgrades (`>= 1.00×`), publish TartarusBench, prove Zeus readiness read-only, and finish the docs and two-command install. |
+| [M14](checkpoints/M14.md) | Forks, reference-verifier readiness and release | 11 | 14.1 … 14.11 | Ship the two clean-room forks as standalone, evidence-backed upgrades (`>= 1.00×`), publish TartarusBench, prove reference-verifier readiness read-only, and finish the docs and two-command install. |
 | | **Total** | **289 (283 active)** | | |
 
 Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; every checkpoint's dependencies and decisions are in `checkpoints/index.md`; the full card for each checkpoint is in `checkpoints/M<n>.md`. Every Rev 7 checkpoint is accounted for in `checkpoints/rev7-to-rev8.md`.
@@ -106,7 +106,7 @@ Each milestone's entry and exit conditions are in `checkpoints/milestones.md`; e
 
 1. **M0–M2 before any new rule.** About 70 rules land in M8–M10. Born with fingerprints, fixes and fixtures, they cost less than if retrofitted, and CI must exist before 289 (283 active) checkpoints try to stay green.
 2. **M3 `upgrade` and M1 `fix` before the self-audit.** The self-audit is their acceptance test.
-3. **M4 (front door) before M7 (stdlib).** Adopted mode, `exec_oracle` and compdb import baseline the reference implementation and Zeus early, so the stdlib is shaped by real code.
+3. **M4 (front door) before M7 (stdlib).** Adopted mode, `exec_oracle` and compdb import baseline the reference implementation and the reference verifier early, so the stdlib is shaped by real code.
 4. **M5 (performance gates) before M6 (primitives).** Primitives are accepted by `L4-asm-check` and `L4-bench` (Axiom 9).
 5. **M7 before M8–M10.** A ban without a replacement is friction; the compliant mechanisms must exist before the rules that require them.
 6. **The gate-result cache before M11 workspaces.** A 15-slice workspace × 25+ gates is where speed stops being free.
@@ -161,7 +161,7 @@ The master index was built from the decision log with an independent DeepSeek V4
 | 3 | All-lane diff-exec ran before the ARM, RISC-V and wasm lanes | Moved to 12.22, depending on every execution lane and the noise guards |
 | 4 | No checkpoint joined paging containers with `t_spinlock` | New 9.9: cross-thread protocol, spill/invalidation, TSan + CBMC |
 | 5 | Runtimes never brought to full Tier 0 | New 13.20; the self-audit depends on it |
-| 6 | Zeus readiness gap list mixed Tartarus blocks with the reference's own missing features | Building-block gaps must be empty; the reference's own gaps are listed separately for v0.5.0 (internal findings, 2026-12-05: the full measured inventory with ids, not only loop/recursion) |
+| 6 | Reference-verifier readiness gap list mixed Tartarus blocks with the reference's own missing features | Building-block gaps must be empty; the reference's own gaps are listed separately for v0.5.0 (internal findings, 2026-12-05: the full measured inventory with ids, not only loop/recursion) |
 | 7 | Recursion ban in Tiers 1–3 had no owner | New 7.7 |
 | 8 | `t_hot_assert` (then `T_HOT_ASSERT`) acceptance allowed unproven removal | 6.8 retitled with proof-gated removal and a negative fixture |
 | 9 | Full fuzz/mutation at `check-all`/release had no owner | 13.22 runs them (10 s/slice, ≥ 80% kill); release 14.11 depends on it |
@@ -185,7 +185,7 @@ Every milestone file was cross-examined adversarially against the locked decisio
 | 4 | GLM 5.3 | M9–M11 | Verify proves every Done-when box, `t_ring` publication moved into 9.5, OS thread create/join owned by 9.11, dependency fixes, M11 anchors and close loop |
 | 5 | Kimi K3.1 | M12 | Job-level private-repo gate for paid Windows runners, wasm32 skips `c89_lp64` (ILP32), padded 0x1000 virtio slots, privileged IRQ bodies only on bare-metal lanes, RISC-V `mstatus` save/restore, hardware-FP RISC-V and probed ARMv6-M float runtime, OpenCL-1.2 SPIR-V validation, opaque `t_addr`, externally launched IPC helper, `L1-kt-opencl` split out (12.28) |
 | 6 | GLM 5.3 | M13–M14 | Scripts created by Do steps, must-fail probes, objective doc and dry-run checks, E7 checks in `check-all` |
-| 7 | Kimi K3.1 | Decision coverage (all 67 rows) | 55/67 fully covered before fixes. Then fixed: LLD removed (GNU binutils links RISC-V), core coverage floors cannot be baselined, quarantine is a whole-slice tier change, `v0.4.0-m14` restored (Q2), real GPU execution required for E3, E8 lists 15.5 (disapplied by MISRA C:2025 itself) and scoped 8.7 (Q5), the Wine-only cap increase, the `clang -E` `.i` handoff and the 160-case Zeus oracle (E4), recursion banned in quarantine, the D19 limits pinned, the C++17 bundle and adopted fuzzing (Q3, Q8), and Zeus preconditions from hot asserts (Q13) |
+| 7 | Kimi K3.1 | Decision coverage (all 67 rows) | 55/67 fully covered before fixes. Then fixed: LLD removed (GNU binutils links RISC-V), core coverage floors cannot be baselined, quarantine is a whole-slice tier change, `v0.4.0-m14` restored (Q2), real GPU execution required for E3, E8 lists 15.5 (disapplied by MISRA C:2025 itself) and scoped 8.7 (Q5), the Wine-only cap increase, the `clang -E` `.i` handoff and the 160-case reference-verifier oracle (E4), recursion banned in quarantine, the D19 limits pinned, the C++17 bundle and adopted fuzzing (Q3, Q8), and Zeus preconditions from hot asserts (Q13) |
 | 8 | GLM 5.3 | Cold-start simulation (8 cards) | `RESUME.md` gained the sign-off check, the earlier-artifact rule, the undecided-detail rule and the scope guard; card-level blockers fixed in 0.0, 7.13, 12.30 and 13.22 |
 
 Mechanical checks (`.work/validate_cards.py`, `.work/normalize_chain.py`): 279 cards in index order, every required section present, Previous/Next and On-completion lines generated from the index, card dependencies identical to the index, no forbidden mechanisms, no negative-fixture number used twice.

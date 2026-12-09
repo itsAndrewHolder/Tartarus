@@ -382,7 +382,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.23 | Add the Go hygiene gate (gofmt, vet, staticcheck-class checks; fixed fixture) | 13.22 | Q26 | 13.20 (split, part 2/3) | todo |
 | 13.24 | Add the C++ hygiene gate for `tartarus-lint` (fixed warning set) | 13.22 | Q26 | 13.20 (split, part 3/3) | todo |
 
-## M14: Forks, Zeus readiness and release (11)
+## M14: Forks, reference-verifier readiness and release (11)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -391,7 +391,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 14.3 | Release `tartarus-json` on the template | 4.0c, 13.8, 14.2 | Q16 (Rev 8.2) | 14.2 (renumbered) | todo |
 | 14.4 | Release `tartarus-sha256` on the template | 4.0b, 13.12, 14.2 | Q16 (Rev 8.2) | 14.3 (renumbered) | todo |
 | 14.5 | Publish TartarusBench v0 | 1.8 | Q38 | 14.5 | todo |
-| 14.6 | Adopt Zeus read-only: the Tartarus building-block gap list must be empty | 4.9, 4.11, 4.12 | Q24, Q8, Q13 (Zeus's own gaps = the full inventory in internal findings (2026-12-05) — loop, recursion, `switch`, `while`/`do`, `goto`, brace initialisers, variadics, float/long/unsigned/enum, casts, `*`/`/`/`%`, `sizeof`, failed-alloc, partial bounds, no SMT, no concurrency — listed separately with owner v0.5.0; axiom-dependent Zeus results never remove a `t_hot_assert`) | 14.6 (modified) | todo |
+| 14.6 | Adopt the reference verifier read-only: the Tartarus building-block gap list must be empty | 4.9, 4.11, 4.12 | Q24, Q8, Q13 (the reference verifier's own gaps = the full inventory in internal findings (2026-12-05) — loop, recursion, `switch`, `while`/`do`, `goto`, brace initialisers, variadics, float/long/unsigned/enum, casts, `*`/`/`/`%`, `sizeof`, failed-alloc, partial bounds, no SMT, no concurrency — listed separately with owner v0.5.0; axiom-dependent reference-verifier results never remove a `t_hot_assert`) | 14.6 (modified) | todo |
 | 14.7 | Add `tartarus agent install <harness>` | 1.8 | Q36, D16 | new in Rev 8 | todo |
 | 14.8 | Update SKILL.md, README, persona guides and the rule index | 14.7 | Q36, Q38 | 14.7 (modified) | todo |
 | 14.9 | Run the README commands verbatim in CI | 0.7, 0.8, 12.36, 14.8 | Q36 | new in Rev 8 | todo |

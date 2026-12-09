@@ -1,9 +1,9 @@
 # Evidence
 
-> All audits ran on 2026-12-03 against `Tartarus@b86a70b`, `tartarus-json@56cf64e`, `tartarus-sha256@9edd996` and the verifier reference checkout `~/Reference/<verifier-ref>/` at `cd306c2` (shallow clone, read-only).
+> All audits ran on 2026-12-03 against `Tartarus@b86a70b`, `tartarus-json@56cf64e`, `tartarus-sha256@9edd996` and the verifier reference checkout `~/Reference/<verifier-ref>/` at the pinned commit (shallow clone, read-only).
 > **Method:** cheap DeepSeek subagents produced each audit, and I (Opus) re-checked at least one claim per finding category by hand. ✔ means re-checked, ✘ means refuted, and unmarked items are the subagent's claim.
 
-## 1. Zeus as a v0.5.0 ingestion target
+## 1. The reference verifier as a v0.5.0 ingestion target
 
 | Fact | Value | |
 | :- | :- | :- |

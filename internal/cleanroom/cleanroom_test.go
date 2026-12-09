@@ -128,7 +128,7 @@ func TestCleanRoomVisibility(t *testing.T) {
 }
 
 func TestCleanRoomEvidenceValidation(t *testing.T) {
-	up := UpstreamRef{Name: "demo-lib", URL: "https://example.invalid/demo-lib", Commit: "25647e6", License: "MIT"}
+	up := UpstreamRef{Name: "demo-lib", URL: "https://example.invalid/demo-lib", Commit: "0a1b2c3", License: "MIT"}
 	good := &EvidenceLog{
 		SchemaVersion:            1,
 		Slice:                    "t_demo",
@@ -138,7 +138,7 @@ func TestCleanRoomEvidenceValidation(t *testing.T) {
 		SpecRole:                 RoleSession{Agent: "spec-agent", SessionID: "s1", Date: "2026-12-06"},
 		ImplementerRole:          RoleSession{Agent: "impl-agent", SessionID: "s2", Date: "2026-12-06"},
 		UpstreamOutsideWorkspace: true,
-		SimilarityCheck:          SimilarityRecord{ToolVersion: version.Number, UpstreamCommit: "25647e6", TokenContainment: 0.05, IdentJaccard: 0.02, Status: "pass"},
+		SimilarityCheck:          SimilarityRecord{ToolVersion: version.Number, UpstreamCommit: "0a1b2c3", TokenContainment: 0.05, IdentJaccard: 0.02, Status: "pass"},
 		ParityAndBench:           ParityBenchRecord{ParityPassed: true, UpstreamFailingPass: true, MinThroughputRatio: 1.05},
 	}
 	if errs := ValidateEvidenceLog(good, "t_demo", "abc123", up); len(errs) != 0 {

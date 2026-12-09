@@ -28,6 +28,10 @@ var upstreamWordHashes = map[string]bool{
 	"f9ec50fe2970ee2796b4a6bc25bda683e45dc871ab3815b3492668668866d382": true,
 	"64c7addacc051918bcba3163ddcd77db50055fe03b29093751faf4e39b8a918b": true,
 	"c0588b9ebd06d141fc57ee7e06c10ad180e7e2714cc4ddeeecdc9d8b2af6e279": true,
+	// Pinned upstream commits identify the projects as surely as names.
+	"6b4f73a7f5141f2f958c171e573484556ec14e2f6239c1b0d2499b7cb51cc33f": true,
+	"1e3811610ab9cce747f490f501cae264c97e9799400240692314effa0b9090e8": true,
+	"f80faa428cfb22c293d71901a62e583de5f5898b9c9c1ca858f4bd8855a99362": true,
 }
 
 // IsUpstreamDirName reports whether a directory basename is a known upstream
