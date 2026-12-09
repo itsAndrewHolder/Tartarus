@@ -73,4 +73,28 @@ t_u32 t_ctz_u32(t_u32 x);
 /* Count the set bits of x. */
 t_u32 t_popcnt_u32(t_u32 x);
 
+/*
+ * Non-aliasing primitives (CP 6.7). t_ranges_disjoint is declared for
+ * consumers in tartarus.h and repeated here for the 8.7 header-API scope.
+ */
+/*
+ * Return T_TRUE when [a_off, a_off + a_len) and [b_off, b_off + b_len),
+ * offsets within one caller-known object, share no element; an empty range
+ * is disjoint from every range. It never wraps.
+ */
+t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len);
+
+/*
+ * Add src[i] into dst[i] mod 2^32 for i in 0..n-1 (the CP 6.7 demonstration
+ * of the non-aliasing promise). dst and src are elements dst_off and src_off
+ * of one caller array, and the two n-element ranges must not overlap: the
+ * entry t_assert checks it. A caller with two separate arrays passes
+ * dst_off 0 and src_off n; CBMC proves those are separate objects. Both
+ * pointers carry @tartarus-restrict, so `tartarus export --std c99
+ * --restrict` qualifies them with the C99 restrict qualifier.
+ */
+void t_rtmath_vec_add_u32(t_u32 * /* @tartarus-restrict */ dst,
+                          const t_u32 * /* @tartarus-restrict */ src,
+                          t_u32 dst_off, t_u32 src_off, t_u32 n);
+
 #endif /* T_RTMATH_H */

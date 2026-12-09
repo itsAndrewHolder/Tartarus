@@ -149,11 +149,44 @@ static void test_bit_ops(void)
                t_bits_set_u32((t_u32)0xA55A1234UL, (t_u32)20U, (t_u32)12U, (t_u32)0x0C3U));
 }
 
+/* Non-aliasing primitives (CP 6.7): edges of t_ranges_disjoint, then the demo. */
+static void test_vec_ops(void)
+{
+    t_u32 buf[6] = {1U, 2U, 3U, 0xFFFFFFFFUL, 5U, 6U};
+    t_u32 a[2] = {10U, 0xFFFFFFFEUL};
+    t_u32 b[2] = {7U, 3U};
+
+    t_assert(t_ranges_disjoint((t_u32)0U, (t_u32)0U, (t_u32)0U, (t_u32)4U) == T_TRUE);
+    t_assert(t_ranges_disjoint((t_u32)2U, (t_u32)4U, (t_u32)0U, (t_u32)0U) == T_TRUE);
+    t_assert(t_ranges_disjoint((t_u32)0U, (t_u32)3U, (t_u32)3U, (t_u32)3U) == T_TRUE);
+    t_assert(t_ranges_disjoint((t_u32)3U, (t_u32)3U, (t_u32)0U, (t_u32)3U) == T_TRUE);
+    t_assert(t_ranges_disjoint((t_u32)0U, (t_u32)4U, (t_u32)3U, (t_u32)3U) == T_FALSE);
+    t_assert(t_ranges_disjoint((t_u32)3U, (t_u32)3U, (t_u32)0U, (t_u32)4U) == T_FALSE);
+    t_assert(t_ranges_disjoint((t_u32)5U, (t_u32)1U, (t_u32)5U, (t_u32)1U) == T_FALSE);
+    t_assert(t_ranges_disjoint((t_u32)0xFFFFFFFFUL, (t_u32)1U, (t_u32)0U,
+                               (t_u32)0xFFFFFFFFUL) == T_TRUE);
+    t_assert(t_ranges_disjoint((t_u32)1U, (t_u32)0xFFFFFFFFUL, (t_u32)0U,
+                               (t_u32)2U) == T_FALSE);
+
+    t_rtmath_vec_add_u32(&buf[3], &buf[0], (t_u32)3U, (t_u32)0U, (t_u32)3U);
+    t_rtmath_vec_add_u32(a, b, (t_u32)0U, (t_u32)2U, (t_u32)2U);
+    t_assert(buf[3] == (t_u32)0U);
+    t_assert(buf[5] == (t_u32)9U);
+    t_assert(a[1] == (t_u32)1U);
+
+    t_emit_u32("vec_b3", buf[3]);
+    t_emit_u32("vec_b4", buf[4]);
+    t_emit_u32("vec_b5", buf[5]);
+    t_emit_u32("vec_a0", a[0]);
+    t_emit_u32("vec_a1", a[1]);
+}
+
 int main(void)
 {
     test_wrap_ops();
     test_rotate_ops();
     test_wire_ops();
     test_bit_ops();
+    test_vec_ops();
     return 0;
 }

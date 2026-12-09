@@ -67,7 +67,7 @@ func BuildGuide(version string) GuideDoc {
 					"Tier 0 C uses only #include and one whole-file include guard per header (T-L1-PP-ALLOWLIST); constants are enums or typed const objects (T-L1-OBJ-MACRO-ENUM). A conditional directive makes one file mean different programs on different lanes, so each variant has a real mechanism instead:",
 					"- extern \"C\" blocks -> the export-generated <slice>.hpp.",
 					"- inline on/off switch -> tartarus export --std c89|c99.",
-					"- T_RESTRICT -> @tartarus-restrict plus the opt-in, non-Tier-0 tartarus export --std c99 --restrict (CP 6.7).",
+					"- T_RESTRICT -> @tartarus-restrict plus the opt-in, non-Tier-0 tartarus export --std c99 --restrict (CP 6.7; see \"Non-aliasing promise\" below).",
 					"- #ifdef __CPROVER__ -> L5-cbmc injects tartarus_cprover.h and tartarus_runtime_verify.c into its private copy.",
 					"- USHRT_MAX/UINT_MAX/ULONG_MAX chain + #error -> tartarus gen lanetypes (one generated tartarus_types.h per lane; tartarus gen check --all).",
 					"- TARTARUS_SYNC_PTHREADS/_POSIX_C_SOURCE -> the lane registry's sync backend (tartarus_sync_pthreads.c or tartarus_sync_single.c).",
@@ -76,6 +76,17 @@ func BuildGuide(version string) GuideDoc {
 					"- T_STATIC_ASSERT -> manifest static_checks.",
 					"- function-like macros -> plain C89 functions and t_assert(cond) / t_hot_assert(cond).",
 					"- #pragma, _Pragma, #undef, #line, #ident, #error, #warning -> nothing: Tier 0 never needs them.",
+				},
+			},
+			{
+				Title: "Non-aliasing promise: @tartarus-restrict, never T_RESTRICT",
+				Lines: []string{
+					"C89 has no restrict and Rule 8.14 keeps the qualifier out of Tier 0, so the promise lives in a comment and an assert, never in a macro: a T_RESTRICT object-like macro would make one file mean two programs (see the section above).",
+					"1. Annotate each promised pointer parameter right after its '*': void f(t_u32 * /* @tartarus-restrict */ dst, const t_u32 * /* @tartarus-restrict */ src, ...). Mark the prototype the same way.",
+					"2. Check the promise at entry on offsets within one caller-known object: t_assert(t_ranges_disjoint(dst_off, n, src_off, n)); (declared in tartarus.h, overflow-safe, an empty range is disjoint). Never compare pointers into unrelated objects (Rule 18.3 family).",
+					"3. Separate objects are proven, not asserted: a CBMC harness caller asserts t_same_object(dst, src) == 0 (tartarus_cprover.h, injected by L5 only).",
+					"4. tartarus export --std c99 --restrict writes restrict on exactly the annotated parameters of <slice>.c and labels the export 'C99 consumer build from Tier 0 source; not a Tier 0 artifact (Rule 8.14)' (also evidence/restrict.json). The .h and .hpp keep plain prototypes so C++ still includes them; --std c89 and plain --std c99 carry no restrict. Dropping the flag is the ratchet back to Tier 0.",
+					"5. Keep @tartarus-restrict off @tartarus-inline functions (their bodies go to the header the .hpp includes; export refuses). Reference: core/t_rtmath t_rtmath_vec_add_u32, identical output with and without restrict and never slower (TestRestrictParity).",
 				},
 			},
 			{

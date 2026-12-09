@@ -78,11 +78,14 @@ func TestCproverHeaderInjected(t *testing.T) {
 			t.Fatalf("staged harness is not the original behind the injected header and #line:\n%.300s", body)
 		}
 
-		// The CP 6.1 helpers are declared and defined nowhere else.
+		// The CP 6.1 helpers are declared and defined nowhere else, and only
+		// formal harnesses (formal_*.c, staged by L5 behind the injected
+		// header) call them, e.g. t_same_object in core/t_rtmath (CP 6.7).
 		declared := regexp.MustCompile(`\b(` + strings.Join(cproverHelpers, "|") + `)\s*\(`)
 		for _, dir := range []string{"include", "arch", "core", "examples"} {
 			walkC(t, filepath.Join(root, dir), func(path string, src []byte) {
-				if base := filepath.Base(path); base == cproverFiles[0] || base == cproverFiles[1] {
+				if base := filepath.Base(path); base == cproverFiles[0] || base == cproverFiles[1] ||
+					(strings.HasPrefix(base, "formal_") && strings.HasSuffix(base, ".c")) {
 					return
 				}
 				if hit := declared.Find(src); hit != nil {

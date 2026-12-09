@@ -2706,6 +2706,7 @@ func cmdExport(args []string) int {
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
 	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
 	lane := fs.String("lane", "", "Registry lane the export targets: its generated tartarus_types.h and sync backend (default: host lane)")
+	restrict := fs.Bool("restrict", false, "With --std c99: qualify every /* @tartarus-restrict */ parameter with restrict in <slice>.c (a C99 consumer build, not a Tier 0 artifact: Rule 8.14)")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -2715,7 +2716,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--lane <id>] [--no-verify] [--json]")
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -2748,6 +2749,7 @@ func cmdExport(args []string) int {
 		Modular:  *modular,
 		Verify:   !*noVerify,
 		Std:      *std,
+		Restrict: *restrict,
 		Lane:     *lane,
 		InlineScan: func() ([]export.InlineFunc, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)

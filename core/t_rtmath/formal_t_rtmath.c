@@ -216,6 +216,95 @@ static void prove_bits(void)
     t_assert((y & ~field) == (x & ~field));
 }
 
+/*
+ * Non-aliasing (CP 6.7). t_ranges_disjoint is exact: an offset inside both
+ * ranges makes it T_FALSE, and when it is T_FALSE the larger start offset
+ * lies inside both ranges.
+ */
+static t_bool in_range(t_u32 x, t_u32 off, t_u32 len)
+{
+    t_bool in = T_FALSE;
+    if ((x >= off) && ((x - off) < len)) {
+        in = T_TRUE;
+    }
+    return in;
+}
+
+static void prove_disjoint(void)
+{
+    t_u32 a_off = t_nondet_u32();
+    t_u32 a_len = t_nondet_u32();
+    t_u32 b_off = t_nondet_u32();
+    t_u32 b_len = t_nondet_u32();
+    t_u32 x = t_nondet_u32();
+    t_u32 w = (a_off > b_off) ? a_off : b_off;
+    t_bool d = t_ranges_disjoint(a_off, a_len, b_off, b_len);
+
+    if ((in_range(x, a_off, a_len) == T_TRUE) && (in_range(x, b_off, b_len) == T_TRUE)) {
+        t_assert(d == T_FALSE);
+    }
+    if (d == T_FALSE) {
+        t_assert(in_range(w, a_off, a_len) == T_TRUE);
+        t_assert(in_range(w, b_off, b_len) == T_TRUE);
+    }
+}
+
+/*
+ * t_rtmath_vec_add_u32 in one buffer: any disjoint pair of offsets satisfies the
+ * entry assert, adds exactly and changes nothing outside the destination.
+ */
+static void prove_vec_one_buffer(void)
+{
+    t_u32 buf[8];
+    t_u32 orig[8];
+    t_u32 n = t_nondet_u32() % (t_u32)5U;
+    t_u32 dst_off = t_nondet_u32() % (((t_u32)8U - n) + (t_u32)1U);
+    t_u32 src_off = t_nondet_u32() % (((t_u32)8U - n) + (t_u32)1U);
+    t_u32 i;
+
+    t_assume(t_ranges_disjoint(dst_off, n, src_off, n));
+    for (i = (t_u32)0U; i < (t_u32)8U; ++i) {
+        orig[i] = t_nondet_u32();
+        buf[i] = orig[i];
+    }
+    t_rtmath_vec_add_u32(&buf[dst_off], &buf[src_off], dst_off, src_off, n);
+    for (i = (t_u32)0U; i < (t_u32)8U; ++i) {
+        if (in_range(i, dst_off, n) == T_TRUE) {
+            t_assert(buf[i] == t_wrap_add_u32(orig[i], orig[(i - dst_off) + src_off]));
+        } else {
+            t_assert(buf[i] == orig[i]);
+        }
+    }
+}
+
+/*
+ * The two-array caller: the separate-object promise is proven here with
+ * t_same_object, never compared at run time (Rule 18.3 family).
+ */
+static void vec_two_arrays(t_u32 *dst, const t_u32 *src, t_u32 n)
+{
+    t_assert(t_same_object(dst, src) == 0);
+    t_rtmath_vec_add_u32(dst, src, (t_u32)0U, n, n);
+}
+
+static void prove_vec_two_objects(void)
+{
+    t_u32 a[4];
+    t_u32 orig[4];
+    t_u32 b[4];
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)4U; ++i) {
+        orig[i] = t_nondet_u32();
+        a[i] = orig[i];
+        b[i] = t_nondet_u32();
+    }
+    vec_two_arrays(a, b, (t_u32)4U);
+    for (i = (t_u32)0U; i < (t_u32)4U; ++i) {
+        t_assert(a[i] == t_wrap_add_u32(orig[i], b[i]));
+    }
+}
+
 int main(void)
 {
     t_u32 a = t_nondet_u32();
@@ -242,5 +331,8 @@ int main(void)
     prove_wire16();
     prove_wire32();
     prove_bits();
+    prove_disjoint();
+    prove_vec_one_buffer();
+    prove_vec_two_objects();
     return 0;
 }

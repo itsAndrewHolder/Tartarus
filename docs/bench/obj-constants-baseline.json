@@ -65,24 +65,24 @@
   },
   "text_size": {
     "dos16": {
-      "t_cscan": 11669,
-      "t_diff": 8561,
-      "t_json": 21567,
-      "t_lock": 28045,
-      "t_pcheck": 14095,
-      "t_rtmath": 7208,
-      "t_sha256": 18244,
-      "ringbuf": 6744
+      "t_cscan": 11947,
+      "t_diff": 8839,
+      "t_json": 21845,
+      "t_lock": 28323,
+      "t_pcheck": 14373,
+      "t_rtmath": 8124,
+      "t_sha256": 18522,
+      "ringbuf": 7022
     },
     "leon3-bare": {
-      "t_cscan": 20932,
-      "t_diff": 15964,
-      "t_json": 27644,
-      "t_lock": 31536,
-      "t_pcheck": 21100,
-      "t_rtmath": 15224,
-      "t_sha256": 25952,
-      "ringbuf": 14832
+      "t_cscan": 21132,
+      "t_diff": 16164,
+      "t_json": 27844,
+      "t_lock": 31736,
+      "t_pcheck": 21300,
+      "t_rtmath": 16144,
+      "t_sha256": 26152,
+      "ringbuf": 15032
     },
     "win-llp64-clang-cl": {
       "t_cscan": 10320,
@@ -90,7 +90,7 @@
       "t_json": 9072,
       "t_lock": 6832,
       "t_pcheck": 7456,
-      "t_rtmath": 1840,
+      "t_rtmath": 2160,
       "t_sha256": 9840,
       "ringbuf": 1232
     },
@@ -100,39 +100,39 @@
       "t_json": 18704,
       "t_lock": 9152,
       "t_pcheck": 10016,
-      "t_rtmath": 3904,
+      "t_rtmath": 4864,
       "t_sha256": 15376,
       "ringbuf": 2080
     },
     "x86_64-clang": {
-      "t_cscan": 25224,
-      "t_diff": 5032,
-      "t_json": 16728,
-      "t_lock": 21400,
-      "t_pcheck": 10696,
-      "t_rtmath": 5096,
-      "t_sha256": 13688,
-      "ringbuf": 4232
+      "t_cscan": 25560,
+      "t_diff": 5368,
+      "t_json": 17064,
+      "t_lock": 21736,
+      "t_pcheck": 11032,
+      "t_rtmath": 5992,
+      "t_sha256": 14024,
+      "ringbuf": 4568
     },
     "x86_64-gcc": {
-      "t_cscan": 10423,
-      "t_diff": 5175,
-      "t_json": 17207,
-      "t_lock": 19767,
-      "t_pcheck": 9847,
-      "t_rtmath": 4215,
-      "t_sha256": 14199,
-      "ringbuf": 4087
+      "t_cscan": 10679,
+      "t_diff": 5367,
+      "t_json": 17463,
+      "t_lock": 20023,
+      "t_pcheck": 10103,
+      "t_rtmath": 5047,
+      "t_sha256": 14455,
+      "ringbuf": 4343
     },
     "x86_64-musl": {
-      "t_cscan": 10487,
-      "t_diff": 5175,
-      "t_json": 17207,
-      "t_lock": 19767,
-      "t_pcheck": 9911,
-      "t_rtmath": 4279,
-      "t_sha256": 14199,
-      "ringbuf": 4087
+      "t_cscan": 10679,
+      "t_diff": 5367,
+      "t_json": 17463,
+      "t_lock": 20023,
+      "t_pcheck": 10103,
+      "t_rtmath": 5047,
+      "t_sha256": 14455,
+      "ringbuf": 4343
     }
   },
   "asm_check_calls": {

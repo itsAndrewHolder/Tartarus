@@ -199,6 +199,16 @@ t_u32 t_ctz_u32(t_u32 x);
 /* Count the set bits of x. */
 t_u32 t_popcnt_u32(t_u32 x);
 
+/*
+ * Non-aliasing check (CP 6.7), defined in core/t_rtmath/t_rtmath.c: T_TRUE
+ * when [a_off, a_off + a_len) and [b_off, b_off + b_len), offsets within one
+ * caller-known object, share no element (an empty range is disjoint from
+ * every range); it never wraps. Start a function whose pointer parameters
+ * carry @tartarus-restrict with t_assert(t_ranges_disjoint(...)); separate
+ * objects are proven distinct in a CBMC harness instead (t_same_object).
+ */
+t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len);
+
 #endif /* TARTARUS_H */
 `
 
@@ -582,6 +592,43 @@ t_u32 t_popcnt_u32(t_u32 x)
     y = y + (y >> (t_u32)8U);
     y = y + (y >> (t_u32)16U);
     return y & (t_u32)0x3FU;
+}
+
+/*
+ * Non-aliasing promise (CP 6.7). t_ranges_disjoint compares offsets within
+ * one caller-known object, never pointers into unrelated objects (Rule 18.3
+ * family), and subtracts only the smaller offset from the larger, so no
+ * step wraps. An empty range is disjoint from every range.
+ */
+/* @tartarus-inline */
+/* @tartarus-hot */
+t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len)
+{
+    t_u32 gap = (a_off <= b_off) ? (b_off - a_off) : (a_off - b_off);
+    t_u32 first_len = (a_off <= b_off) ? a_len : b_len;
+    t_bool disjoint = T_FALSE;
+    if ((a_len == (t_u32)0U) || (b_len == (t_u32)0U) || (first_len <= gap)) {
+        disjoint = T_TRUE;
+    }
+    return disjoint;
+}
+
+/*
+ * The CP 6.7 demonstration: both pointers carry the restrict annotation,
+ * which only export --std c99 --restrict turns into the C99 qualifier (Tier 0
+ * source never spells it, Rule 8.14), and the entry assert checks the
+ * promise on the offsets. Hot but not @tartarus-inline: it holds a t_assert.
+ */
+/* @tartarus-hot */
+void t_rtmath_vec_add_u32(t_u32 * /* @tartarus-restrict */ dst,
+                          const t_u32 * /* @tartarus-restrict */ src,
+                          t_u32 dst_off, t_u32 src_off, t_u32 n)
+{
+    t_u32 i;
+    t_assert(t_ranges_disjoint(dst_off, n, src_off, n));
+    for (i = (t_u32)0U; i < n; ++i) {
+        dst[i] = t_wrap_add_u32(dst[i], src[i]);
+    }
 }
 `
 

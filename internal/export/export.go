@@ -34,7 +34,13 @@ type Options struct {
 	// Lane is the registry lane the export targets (CP 5.12): it picks the
 	// generated tartarus_types.h and the sync backend. Empty means the host
 	// lane.
-	Lane          string
+	Lane string
+	// Restrict (CP 6.7, only with Std "c99") writes the C99 restrict
+	// qualifier on every parameter annotated /* @tartarus-restrict */ in the
+	// exported <slice>.c and labels the export a C99 consumer build, not a
+	// Tier 0 artifact (Rule 8.14). The source and every other export keep
+	// only the comment.
+	Restrict      bool
 	OpenCode      func() (opencode.Overlay, error)
 	InlineScan    func() ([]InlineFunc, error)
 	assertOverlay opencode.Overlay
@@ -45,6 +51,7 @@ type Result struct {
 	Slice      string   `json:"slice"`
 	Mode       string   `json:"mode"`
 	Std        string   `json:"std"`
+	Restrict   bool     `json:"restrict,omitempty"`
 	Lane       string   `json:"lane"`
 	OutDir     string   `json:"out_dir"`
 	LockDigest string   `json:"lock_digest"`
@@ -464,6 +471,9 @@ func Export(opts Options) (Result, error) {
 	if _, ok := lanes.Get(opts.Lane); !ok {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-LANE", Err: fmt.Errorf("--lane %q is not a registry lane (valid lanes: %s)", opts.Lane, strings.Join(lanes.Names(), ", "))}
 	}
+	if opts.Restrict && opts.Std != "c99" {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--restrict needs --std c99 (C89 has no restrict qualifier)")}
+	}
 	if opts.Std == "c99" && opts.Modular {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std c99 applies to the amalgamated export; drop --modular")}
 	}
@@ -570,6 +580,10 @@ func Export(opts Options) (Result, error) {
 		Deps:       depNames,
 		Files:      emittedFiles,
 		Evidence:   []string{tableFile},
+		Restrict:   opts.Restrict,
+	}
+	if opts.Restrict {
+		res.Evidence = append(res.Evidence, filepath.Join("evidence", RestrictEvidenceFile))
 	}
 
 	if opts.Verify && !laneBuildsOnHost(opts.Lane) {
@@ -806,7 +820,24 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	if err := os.WriteFile(outH, []byte(hb.String()), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
-	if err := os.WriteFile(outC, []byte(pruneUnusedStatics(cb.String())), 0644); err != nil {
+	cText := pruneUnusedStatics(cb.String())
+	if opts.Restrict {
+		for _, f := range own {
+			if len(f.RestrictParams) > 0 {
+				return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: fmt.Errorf(
+					"%s: @tartarus-restrict on @tartarus-inline function %s: its definition goes to the header, which the C++ .hpp includes; drop one marker", f.File, f.Name)}
+			}
+		}
+		var sites []RestrictedParam
+		cText, sites, err = applyRestrict(cText)
+		if err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: err}
+		}
+		if _, err := writeRestrictEvidence(opts.OutDir, m.Name, sites); err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+	}
+	if err := os.WriteFile(outC, []byte(cText), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	if err := os.WriteFile(filepath.Join(opts.OutDir, m.Name+".hpp"), []byte(hpp), 0644); err != nil {

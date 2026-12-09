@@ -113,4 +113,14 @@ t_u32 t_ctz_u32(t_u32 x);
 /* Count the set bits of x. */
 t_u32 t_popcnt_u32(t_u32 x);
 
+/*
+ * Non-aliasing check (CP 6.7), defined in core/t_rtmath/t_rtmath.c: T_TRUE
+ * when [a_off, a_off + a_len) and [b_off, b_off + b_len), offsets within one
+ * caller-known object, share no element (an empty range is disjoint from
+ * every range); it never wraps. Start a function whose pointer parameters
+ * carry @tartarus-restrict with t_assert(t_ranges_disjoint(...)); separate
+ * objects are proven distinct in a CBMC harness instead (t_same_object).
+ */
+t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len);
+
 #endif /* TARTARUS_H */
