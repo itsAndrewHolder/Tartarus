@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -77,4 +80,40 @@ func (opts Options) writeAssertionTable() (string, error) {
 		return "", err
 	}
 	return file, opts.assertOverlay.Table.Write(dir)
+}
+
+// SandboxHotpathOverlay is SandboxAssertionOverlay for --release-hotpath: the
+// sandbox deletes the listed t_hot_assert sites before open-coding (CP 6.8).
+func SandboxHotpathOverlay(ctx context.Context, image, dir string, mounts []docker.DepMount, depFlags []string, del []string) (opencode.Overlay, error) {
+	if len(del) == 0 {
+		return SandboxAssertionOverlay(ctx, image, dir, mounts, depFlags)
+	}
+	var overlay opencode.Overlay
+	args := append([]string{"opencode", "--delete-sites", strings.Join(del, ",")}, depFlags...)
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, dir, mounts, args...)
+	if err != nil {
+		return overlay, err
+	}
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return overlay, err
+	}
+	if overlay.Table == nil {
+		return overlay, errors.New("sandbox returned no assertion site table")
+	}
+	return overlay, nil
+}
+
+// SandboxHotProofs runs L5-cbmc fresh on the slice in the sandbox and returns
+// its proof records (CP 6.8).
+func SandboxHotProofs(ctx context.Context, image, dir string, mounts []docker.DepMount, depFlags []string) ([]diag.ProvenAssert, error) {
+	rep, err := docker.RunInSandboxWithDeps(ctx, image, dir, mounts, append([]string{"verify-only", "--gate", "L5-cbmc"}, depFlags...)...)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L5-cbmc" {
+			return g.ProvenAsserts, nil
+		}
+	}
+	return nil, fmt.Errorf("fresh L5 run reported no L5-cbmc gate (status %s)", rep.Status)
 }

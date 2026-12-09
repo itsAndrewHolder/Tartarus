@@ -168,6 +168,21 @@ type GateResult struct {
 	// out, so a native t_u64_add that is one add (or lea) reports 1.
 	AsmOps           map[string]map[string]int `json:"asm_ops,omitempty"`
 	AssertProperties map[string]AssertProperty `json:"assert_properties,omitempty"`
+	// ProvenAsserts (CP 6.8) holds one record per t_hot_assert site of the
+	// slice: L5-cbmc's proof status under a key that binds the site to its
+	// exact inputs, harnesses and CBMC options.
+	ProvenAsserts []ProvenAssert `json:"proven_asserts,omitempty"`
+}
+
+// ProvenAssert is one t_hot_assert site's L5 proof record (CP 6.8). Status is
+// proven, failed or not_checked; only a proven record whose key matches the
+// export input lets `tartarus export --release-hotpath` delete the site.
+type ProvenAssert struct {
+	Site     string `json:"site"`
+	CondText string `json:"cond_text"`
+	Key      string `json:"key"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 type AssertProperty struct {

@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/hotproof"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +44,7 @@ var (
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
+	origDir, origM := sliceDir, m
 	sliceDir, m, cleanup, err := stageAssertionMode(ctx, sliceDir, m, true)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
@@ -86,14 +88,8 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
+	args = append(args, hotproof.PropertyFlags...)
 	args = append(args,
-		"--object-bits", "12",
-		"--bounds-check",
-		"--pointer-check",
-		"--div-by-zero-check",
-		"--signed-overflow-check",
-		"--unsigned-overflow-check",
-		"--pointer-overflow-check",
 		"--unwind", fmt.Sprintf("%d", m.EffectiveCBMCUnwind()),
 		"--unwinding-assertions",
 	)
@@ -129,11 +125,13 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		args  []string
 	}
 	var programs []program
+	var variantArgs [][]string
 	for _, variant := range variants {
 		vargs := slices.Clone(args)
 		vargs = append(vargs, sliceSourcePaths(sliceDir, m, variant.lane)...)
 		vargs = append(vargs, depSourcePaths(m, variant.lane)...)
 		vargs = append(vargs, runtimeArgs...)
+		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
 		if len(m.FormalHarnesses) <= 1 {
 			programs = append(programs, program{label: variant.label, args: append(vargs, stagedHarnesses...)})
@@ -149,7 +147,9 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		}
 	}
 	if len(programs) == 1 {
-		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
+		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
+		return out
 	}
 
 	// Run every program and sum their property instances without collapsing
@@ -187,6 +187,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 	}
+	result.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, result.Gate)
 	harnessCount := len(harnesses)
 	if len(m.FormalHarnesses) <= 1 {
 		harnessCount = 1

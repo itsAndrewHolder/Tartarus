@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "hr_tl",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.8 fixture: deleting the proven hot site would leave a local typedef or a label unused.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "hr_tl.h",
+  "sources": [
+    "hr_tl.c"
+  ],
+  "tests": [
+    "test_hr_tl.c"
+  ],
+  "formal_harnesses": [],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none"
+}

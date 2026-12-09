@@ -1,0 +1,34 @@
+{
+  "19286703": {
+    "file": "hot_assert/hot_assert.c",
+    "line": 10,
+    "function": "hot_assert_clamp",
+    "cond_text": "r <= (t_u32)100U",
+    "status": "proven",
+    "action": "removed"
+  },
+  "1c42b16a": {
+    "file": "hot_assert/hot_assert.c",
+    "line": 25,
+    "function": "hot_assert_sum",
+    "cond_text": "n <= (t_u32)8U",
+    "status": "not_checked",
+    "action": "kept"
+  },
+  "9f3cc624": {
+    "file": "hot_assert/hot_assert.c",
+    "line": 16,
+    "function": "hot_assert_limit",
+    "cond_text": "a < (t_u32)1000U",
+    "status": "failed",
+    "action": "kept"
+  },
+  "d9665ff4": {
+    "file": "hot_assert/hot_assert.c",
+    "line": 36,
+    "function": "hot_assert_odd",
+    "cond_text": "c != (t_u32)0U",
+    "status": "not_checked",
+    "action": "kept"
+  }
+}

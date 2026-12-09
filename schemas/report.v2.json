@@ -132,6 +132,22 @@
           "description": "CBMC verdicts keyed by assertion site ID, including instance counts.",
           "type": "object"
         },
+        "proven_asserts": {
+          "description": "CP 6.8: one L5-cbmc proof record per t_hot_assert site; only a proven record whose key matches the export input lets export --release-hotpath delete the site.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["site", "cond_text", "key", "status"],
+            "additionalProperties": false,
+            "properties": {
+              "site": {"type": "string", "pattern": "^[0-9a-f]{8}$"},
+              "cond_text": {"type": "string"},
+              "key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "status": {"enum": ["proven", "failed", "not_checked"]},
+              "reason": {"type": "string"}
+            }
+          }
+        },
         "asm_calls": {
           "description": "Inspected runtime and assertion call targets by lane.",
           "type": "object",

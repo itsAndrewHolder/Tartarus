@@ -49,6 +49,9 @@ func TestUBRefsResolve(t *testing.T) {
 	root := filepath.Join("..", "..")
 	var gateSrc strings.Builder
 	files, _ := filepath.Glob(filepath.Join(root, "internal", "gates", "*.go"))
+	// CP 6.8: the L5 property flags live in hotproof (they are part of the proof key).
+	hot, _ := filepath.Glob(filepath.Join(root, "internal", "hotproof", "*.go"))
+	files = append(files, hot...)
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
 			continue

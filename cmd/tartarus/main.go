@@ -2699,13 +2699,15 @@ func cmdCleanup(args []string) int {
 }
 
 func cmdExport(args []string) int {
-	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true, "lane": true})
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true, "lane": true, "preconditions": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
 	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
 	lane := fs.String("lane", "", "Registry lane the export targets: its generated tartarus_types.h and sync backend (default: host lane)")
+	hotpath := fs.Bool("release-hotpath", false, "Delete each t_hot_assert statement a fresh L5-cbmc run proves on this exact input (API-boundary harness, matching proof key), unless that would leave a declaration unused; report removed_sites and kept_sites")
+	preconditions := fs.String("preconditions", "", "With --release-hotpath: also write the per-site precondition table here (docs/zeus/preconditions.json)")
 	restrict := fs.Bool("restrict", false, "With --std c99: qualify every /* @tartarus-restrict */ parameter with restrict in <slice>.c (a C99 consumer build, not a Tier 0 artifact: Rule 8.14)")
 	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
@@ -2716,7 +2718,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--lane <id>] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--json]")
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -2743,14 +2745,40 @@ func cmdExport(args []string) int {
 		bench = &report
 	}
 	res, err := export.Export(export.Options{
-		SliceDir: pos[0],
-		OutDir:   *outDir,
-		Version:  Version,
-		Modular:  *modular,
-		Verify:   !*noVerify,
-		Std:      *std,
-		Restrict: *restrict,
-		Lane:     *lane,
+		SliceDir:         pos[0],
+		OutDir:           *outDir,
+		Version:          Version,
+		Modular:          *modular,
+		Verify:           !*noVerify,
+		Std:              *std,
+		Restrict:         *restrict,
+		ReleaseHotpath:   *hotpath,
+		PreconditionsOut: *preconditions,
+		Lane:             *lane,
+		HotProofs: func() ([]diag.ProvenAssert, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return nil, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return nil, err
+			}
+			return export.SandboxHotProofs(ctx, *image, pos[0], mounts, flags)
+		},
+		HotpathOverlay: func(del []string) (opencode.Overlay, error) {
+			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
+			if len(diagnostics) > 0 {
+				return opencode.Overlay{}, errors.New(diagnostics[0].Message)
+			}
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return opencode.Overlay{}, err
+			}
+			return export.SandboxHotpathOverlay(ctx, *image, pos[0], mounts, flags, del)
+		},
 		InlineScan: func() ([]export.InlineFunc, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
 			if len(diagnostics) > 0 {
@@ -2823,6 +2851,12 @@ func cmdExport(args []string) int {
 		fmt.Printf("  deps:        %s\n", strings.Join(res.Deps, ", "))
 	}
 	fmt.Printf("  files:       %s\n", strings.Join(res.Files, ", "))
+	if res.ReleaseHotpath {
+		fmt.Printf("  hot path:    %d t_hot_assert site(s) removed, %d kept\n", len(res.RemovedSites), len(res.KeptSites))
+		for _, k := range res.KeptSites {
+			fmt.Printf("    kept %s: %s %s\n", k.Site, k.Reason, strings.Join(k.Unused, ","))
+		}
+	}
 	if res.Verified {
 		fmt.Printf("  verified:    strict %s (-std=%s -pedantic-errors -Werror) & C++17 (%s.hpp)\n", strings.ToUpper(res.Std), res.Std, res.Slice)
 	}

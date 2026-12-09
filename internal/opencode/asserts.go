@@ -16,6 +16,17 @@ import (
 type Overlay struct {
 	Sources map[string][]byte `json:"sources"`
 	Table   *sites.Table      `json:"table"`
+	// Removed (CP 6.8, --release-hotpath) holds the t_hot_assert sites the
+	// pass deleted, keyed by site id; they are absent from Table.
+	Removed map[string]sites.Site `json:"removed,omitempty"`
+	// Kept holds requested deletions the pass refused.
+	Kept map[string]KeptSite `json:"kept,omitempty"`
+}
+
+// KeptSite is a requested t_hot_assert deletion that was refused.
+type KeptSite struct {
+	Reason string   `json:"reason"`
+	Unused []string `json:"unused,omitempty"`
 }
 
 type assertRange struct {
@@ -32,15 +43,23 @@ func MayContainAssertions(source []byte) bool {
 // OpenCodeAssertFile lowers AST-identified assertion statements and returns
 // their original locations. rel is the stable slash-separated source path.
 func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false)
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, nil)
+}
+
+// DeleteAndOpenCodeAssertFile is OpenCodeAssertFile that deletes, whole and
+// in source form, every t_hot_assert statement whose site id is in del
+// (CP 6.8). The deleted statement keeps its line count, so later lines keep
+// their numbers. Deleted sites are returned with Kind "removed".
+func DeleteAndOpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, del map[uint32]bool) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, del)
 }
 
 // FormalAssertFile rewrites the same AST statements as the native lowering.
 func FormalAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true)
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true, nil)
 }
 
-func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool) ([]byte, []sites.Site, error) {
+func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, del map[uint32]bool) ([]byte, []sites.Site, error) {
 	args := []string{"--opencode-asserts"}
 	if formal {
 		args = append(args, "--formal-asserts")
@@ -80,7 +99,18 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 
 		rewritten.Write(source[offset:span.Begin])
 		start := rewritten.Len()
-		if formal {
+		if site.Kind == "hot" && del[site.ID] {
+			if span.Block {
+				rewritten.WriteString(";")
+			} else if b := rewritten.Bytes(); len(bytes.TrimRight(b, " \t")) < len(b) {
+				// Drop the statement's indentation when it stood alone.
+				if trimmed := bytes.TrimRight(b, " \t"); len(trimmed) == 0 || trimmed[len(trimmed)-1] == '\n' {
+					rewritten.Truncate(len(trimmed))
+					start = rewritten.Len()
+				}
+			}
+			site.Kind = "removed"
+		} else if formal {
 			fmt.Fprintf(&rewritten, "__CPROVER_assert((%s), \"tartarus-site-%08x\");", site.CondText, site.ID)
 		} else {
 			writeNativeAssertion(&rewritten, span, site, source)

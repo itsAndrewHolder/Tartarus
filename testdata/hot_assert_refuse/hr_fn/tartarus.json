@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "hr_fn",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.8 fixture: deleting the proven hot site would leave a static function unused.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "hr_fn.h",
+  "sources": [
+    "hr_fn.c"
+  ],
+  "tests": [
+    "test_hr_fn.c"
+  ],
+  "formal_harnesses": [],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none"
+}

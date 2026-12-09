@@ -40,26 +40,42 @@ type Options struct {
 	// exported <slice>.c and labels the export a C99 consumer build, not a
 	// Tier 0 artifact (Rule 8.14). The source and every other export keep
 	// only the comment.
-	Restrict      bool
-	OpenCode      func() (opencode.Overlay, error)
-	InlineScan    func() ([]InlineFunc, error)
-	assertOverlay opencode.Overlay
+	Restrict bool
+	// ReleaseHotpath (CP 6.8) deletes from the exported copy every
+	// t_hot_assert statement that HotProofs (a fresh L5-cbmc run on this
+	// exact input) records as proven under a matching key, unless deletion
+	// would leave a declaration unused; every other site is kept.
+	ReleaseHotpath bool
+	HotProofs      func() ([]diag.ProvenAssert, error)
+	HotpathOverlay func(del []string) (opencode.Overlay, error)
+	// PreconditionsOut, when set with ReleaseHotpath, also writes the
+	// precondition table there (docs/zeus/preconditions.json).
+	PreconditionsOut string
+	OpenCode         func() (opencode.Overlay, error)
+	InlineScan       func() ([]InlineFunc, error)
+	assertOverlay    opencode.Overlay
 }
 
 // Result reports the exported files, pinned lock digest, and standalone compile check status.
 type Result struct {
-	Slice      string   `json:"slice"`
-	Mode       string   `json:"mode"`
-	Std        string   `json:"std"`
-	Restrict   bool     `json:"restrict,omitempty"`
-	Lane       string   `json:"lane"`
-	OutDir     string   `json:"out_dir"`
-	LockDigest string   `json:"lock_digest"`
-	Deps       []string `json:"deps,omitempty"`
-	Files      []string `json:"files"`
-	Evidence   []string `json:"evidence,omitempty"`
-	Verified   bool     `json:"verified"`
-	VerifyLog  string   `json:"verify_log,omitempty"`
+	// Status is "pass" on a successful export (CP 6.8).
+	Status   string `json:"status"`
+	Slice    string `json:"slice"`
+	Mode     string `json:"mode"`
+	Std      string `json:"std"`
+	Restrict bool   `json:"restrict,omitempty"`
+	// CP 6.8 --release-hotpath outcome.
+	ReleaseHotpath bool          `json:"release_hotpath,omitempty"`
+	RemovedSites   []RemovedSite `json:"removed_sites,omitempty"`
+	KeptSites      []KeptSite    `json:"kept_sites,omitempty"`
+	Lane           string        `json:"lane"`
+	OutDir         string        `json:"out_dir"`
+	LockDigest     string        `json:"lock_digest"`
+	Deps           []string      `json:"deps,omitempty"`
+	Files          []string      `json:"files"`
+	Evidence       []string      `json:"evidence,omitempty"`
+	Verified       bool          `json:"verified"`
+	VerifyLog      string        `json:"verify_log,omitempty"`
 }
 
 // ExportError tags export failures with a registered T-EXPORT-* rule ID.
@@ -510,7 +526,15 @@ func Export(opts Options) (Result, error) {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-ASM", Err: fmt.Errorf("export emits C only and cannot carry isolated assembly (.S/.asm) yet: %s", strings.Join(asmSlices, ", "))}
 	}
 
-	if err := opts.openCodeAssertions(m, deps); err != nil {
+	var hot *hotpathOutcome
+	if opts.ReleaseHotpath {
+		// Fixed order (CP 6.8): fresh L5 on this input -> delete proven
+		// statements -> open-code the survivors -> emit -> re-gate.
+		opts.Verify = true
+		if hot, err = opts.planHotpath(m, deps); err != nil {
+			return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+	} else if err := opts.openCodeAssertions(m, deps); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	// CP 5.11 (U5): a C++ slice's .hpp already is its public API; it is
@@ -585,6 +609,16 @@ func Export(opts Options) (Result, error) {
 	if opts.Restrict {
 		res.Evidence = append(res.Evidence, filepath.Join("evidence", RestrictEvidenceFile))
 	}
+	if hot != nil {
+		res.ReleaseHotpath = true
+		res.RemovedSites = hot.removed
+		res.KeptSites = hot.kept
+		pre, perr := opts.writePreconditions(hot.preconditions)
+		if perr != nil {
+			return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: perr}
+		}
+		res.Evidence = append(res.Evidence, pre)
+	}
 
 	if opts.Verify && !laneBuildsOnHost(opts.Lane) {
 		// The standalone check compiles with the host's compiler, which cannot
@@ -608,6 +642,7 @@ func Export(opts Options) (Result, error) {
 		res.Verified = true
 	}
 
+	res.Status = diag.StatusPass
 	return res, nil
 }
 

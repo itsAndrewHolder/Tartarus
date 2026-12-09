@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "hr_var",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.8 fixture: deleting the proven hot site would leave a parameter or a local object unused.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "hr_var.h",
+  "sources": [
+    "hr_var.c"
+  ],
+  "tests": [
+    "test_hr_var.c"
+  ],
+  "formal_harnesses": [],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none"
+}
