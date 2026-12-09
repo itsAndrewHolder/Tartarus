@@ -40,7 +40,7 @@ Two rungs of recursive self-improvement in C:
 - The engine proves `t_hot_assert` removal on at least one named Tartarus core, with no axiom and no `not_checked` in the proof, and the zero-penalty gate holds. No core has a `t_hot_assert` site today; v0.4.0 CP 6.8 introduces them, and the grill-me names the core from those sites and the Z-stages it needs.
 - The L5 wall time of the core proofs drops by more than the A/A band of two pinned runs against `docs/bench/l5-baseline.json`, with each rung's share reported; the numeric target belongs to v0.5.1.
 - The ledger loses bison/flex, or Andrew accepts a recorded reason. Cppcheck's ledger row is resolved the same way: replaced, forked, or kept as an oracle with a recorded reason.
-- Scoreboard: handholding numbers no worse than the v0.4.1 baseline.
+- Scoreboard: handholding numbers no worse than the v0.4.1 baseline. *Proposed 2026-12-09 (grill-me):* the handholding row is measured by the write-loop benchmark (tasks passed within N retries, gate failures, amendments and clean exports per task, model and version frozen from v0.4.1), not by the 12 detection tasks.
 
 ## Risks and open questions
 
