@@ -260,6 +260,12 @@ func cStdArgs(m *contract.Manifest) []string {
 // cStdArgs, which also feeds goto-cc and analysis tools.
 const fpContractOff = "-ffp-contract=off"
 
+// i386FloatArgs make the i386-gcc lane evaluate doubles in SSE2 (CP 6.10a):
+// its registry record says float_eval=binary64, and GCC's i386 default (x87
+// at 64-bit precision, FLT_EVAL_METHOD 2) would round normal-range results
+// twice. The lane's cycle counter already requires SSE2.
+var i386FloatArgs = []string{"-msse2", "-mfpmath=sse"}
+
 // stdFlagLabel returns the short "std=<dialect>" label for gate summaries.
 func stdFlagLabel(m *contract.Manifest) string {
 	flag, _ := contract.StdFlag(m)

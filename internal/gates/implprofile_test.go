@@ -154,3 +154,62 @@ func TestU64BackendProfile(t *testing.T) {
 		}
 	}
 }
+
+// TestFloatEvalProfile (CP 6.10a): every probed lane's measured double
+// evaluation equals its registry float_eval (which picks the core/t_f64
+// target), no probed lane keeps a*b + c unrounded, every registry lane says
+// binary64 or x87, and the probe's three bits decode to the names the
+// registry uses (host-measured combinations: SSE, SSE with FMA allowed,
+// x87 at 53-bit and at 64-bit precision).
+func TestFloatEvalProfile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "impl", "profile.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prof ImplProfile
+	if err := json.Unmarshal(b, &prof); err != nil {
+		t.Fatal(err)
+	}
+	probed := 0
+	for _, l := range prof.Lanes {
+		reg, ok := lanes.Get(l.Registry)
+		if !ok {
+			t.Errorf("%s: registry_lane %q is not a lane", l.Lane, l.Registry)
+			continue
+		}
+		if l.FloatEval != reg.FloatEval {
+			t.Errorf("%s: profile float_eval %q, registry %q", l.Lane, l.FloatEval, reg.FloatEval)
+		}
+		if l.Values == nil || !l.Values.FloatAvailable {
+			continue
+		}
+		probed++
+		if l.Values.FloatEval != reg.FloatEval {
+			t.Errorf("%s: probed float_eval %q, registry %q", l.Lane, l.Values.FloatEval, reg.FloatEval)
+		}
+		if l.Values.F64MulAddUnrounded {
+			t.Errorf("%s: the probe saw a*b + c keep the product unrounded (contraction or excess precision)", l.Lane)
+		}
+	}
+	if probed < 5 {
+		t.Errorf("only %d lanes probed float_eval; want every executing lane", probed)
+	}
+	for _, l := range lanes.All() {
+		if l.FloatEval != lanes.FloatEvalBinary64 && l.FloatEval != lanes.FloatEvalX87 {
+			t.Errorf("lane %s: float_eval %q is neither binary64 nor x87", l.Name, l.FloatEval)
+		}
+	}
+	for _, c := range []struct {
+		add, sub, unrounded bool
+		want                string
+	}{
+		{true, true, false, lanes.FloatEvalBinary64},
+		{true, true, true, "unsupported: add_single_round=true mul_subnormal_single=true mul_add_unrounded=true"},
+		{true, false, false, lanes.FloatEvalX87},
+		{false, true, true, "unsupported: add_single_round=false mul_subnormal_single=true mul_add_unrounded=true"},
+	} {
+		if got := floatEvalFrom(c.add, c.sub, c.unrounded); got != c.want {
+			t.Errorf("floatEvalFrom(%t, %t, %t) = %q, want %q", c.add, c.sub, c.unrounded, got, c.want)
+		}
+	}
+}

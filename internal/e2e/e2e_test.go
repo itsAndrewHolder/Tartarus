@@ -2645,8 +2645,23 @@ func TestDOS16FloatFixture(t *testing.T) {
 // the known patterns.
 func TestF64BitsDiffExecE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
-	workDir := t.TempDir()
+	// The fixture depends on ../../core/t_f64 (CP 6.10a), which depends on
+	// ../t_u64: mirror the repository layout so both paths resolve.
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", "f64_bits_ok")
 	copyDir(t, filepath.Join(root, "testdata", "f64_bits_ok"), workDir)
+	copyDir(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	copyDir(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	for _, dep := range []string{"t_f64", "t_u64"} {
+		// copyDir skips lock files; a dependency needs its committed lock.
+		lock, err := os.ReadFile(filepath.Join(root, "core", dep, contract.LockFilename))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "core", dep, contract.LockFilename), lock, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	m, err := contract.LoadManifest(workDir)
 	if err != nil {
 		t.Fatal(err)

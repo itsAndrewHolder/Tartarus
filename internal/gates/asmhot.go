@@ -306,7 +306,7 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 	}
 	switch lane.Name {
 	case lanes.LaneI386:
-		args = append(args, "-m32")
+		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
 	}

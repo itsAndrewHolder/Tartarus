@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
 #include "f64b.h"
+#include "t_f64.h"
 
 /*
  * CP 6.10: every value is computed at run time through f64b.c, so each lane's
@@ -12,7 +13,11 @@
  *     binary64; a lane that rounds to a 64-bit significand first lands on the
  *     tie 1 + 2^-53 and then rounds to even, giving 3ff0000000000000;
  *   mul_add 0000000000000000: x * x - (1 + 2^-29) with x = 1 + 2^-30 is 2^-60
- *     (3c30000000000000) only when the multiply and add are fused.
+ *     (3c30000000000000) only when the multiply and add are fused;
+ *   sub_mul, sub_mul_ref 0000000000000001 (CP 6.10a): the CP 6.10 x87 hazard
+ *     (1+2^-30)*2^-1022 times (1-2^-30+2^-53)*2^-53 = 2^-1075 (1 + d),
+ *     0 < d < 2^-53, through core/t_f64's lane target and its reference; the
+ *     bare operator gives 0000000000000000 on the x87 lanes.
  */
 int main(void)
 {
@@ -34,6 +39,10 @@ int main(void)
     t_emit_f64_bits("nan", f64b_add(inf, f64b_mul(-1.0, inf)));
     t_emit_f64_bits("eps", h52);
     t_emit_f64_bits("double_round", f64b_add(one, f64b_mul(h53, f64b_add(one, h52))));
+    t_emit_f64_bits("sub_mul", t_f64_mul(t_f64_from_words(0x00100000UL, 0x00400000UL),
+                                         t_f64_from_words(0x3C9FFFFFUL, 0xFF800001UL)));
+    t_emit_f64_bits("sub_mul_ref", t_f64_mul_ref(t_f64_from_words(0x00100000UL, 0x00400000UL),
+                                                 t_f64_from_words(0x3C9FFFFFUL, 0xFF800001UL)));
     t_emit_f64_bits("mul_add", f64b_mul_add(x, x, f64b_mul(-1.0, f64b_add(one, h29))));
     return 0;
 }

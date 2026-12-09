@@ -217,12 +217,15 @@ func TestFpContractPerLane(t *testing.T) {
 				`clMsvcArgs = append(clMsvcArgs, fpContractOff,`,
 				`compArgs := append(cStdArgs(m), fpContractOff, "-O0"`,
 			},
-			"internal/gates/build.go":   {`flags = append(flags, fpContractOff, "-Wall"`},
-			"internal/gates/bench.go":   {`common := append(cStdArgs(m), fpContractOff,`},
-			"internal/gates/asmhot.go":  {`args = append(args, fpContractOff, "-O2"`},
-			"internal/gates/layer0.go":  {`compArgs := append(cStdArgs(m), fpContractOff, "-Wall"`},
-			"internal/gates/doctor.go":  {`"-O2", fpContractOff, "-ffreestanding"`, `"-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser)`},
-			"internal/export/export.go": {`"-O2", ExportFpContractFlag, "-I" + outDir}`},
+			"internal/gates/build.go":  {`flags = append(flags, fpContractOff, "-Wall"`},
+			"internal/gates/bench.go":  {`common := append(cStdArgs(m), fpContractOff,`},
+			"internal/gates/asmhot.go": {`args = append(args, fpContractOff, "-O2"`, `args = append(append(args, "-m32"), i386FloatArgs...)`},
+			// CP 6.10a: the i386-gcc lane says float_eval=binary64, so every
+			// compile for it evaluates doubles in SSE2.
+			"internal/gates/staticchecks.go": {`args = append(append(args, "-m32"), i386FloatArgs...)`},
+			"internal/gates/layer0.go":       {`compArgs := append(cStdArgs(m), fpContractOff, "-Wall"`},
+			"internal/gates/doctor.go":       {`"-O2", fpContractOff, "-ffreestanding"`, `"-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser)`},
+			"internal/export/export.go":      {`"-O2", ExportFpContractFlag, "-I" + outDir}`},
 		} {
 			b, err := os.ReadFile(filepath.Join(root, file))
 			if err != nil {

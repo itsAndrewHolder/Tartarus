@@ -167,7 +167,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | done |
 | 6.9 | Add word-wise `t_secure_zero_u32` | 5.4 | — | 6.6 (split, part 1/2) | done |
 | 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | done |
-| 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.3) | todo |
+| 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.3) | done |
 | 6.10b | Add the `t_f64` reference divide and route Tier 0 multiply and divide through `t_f64` | 6.10a | D10 | new (Rev 8.3) | todo |
 | 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.3) | todo |
 | 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | todo |

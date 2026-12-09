@@ -48,10 +48,14 @@ type ImplLane struct {
 	U64Backend string `json:"u64_backend"`
 	// FpContract is the lane's float-contraction mechanism (CP 6.10, D10):
 	// the GCC/Clang flag, or Open Watcom's record that it never fuses.
-	FpContract string      `json:"fp_contract"`
-	Values     *ImplValues `json:"values,omitempty"`
-	NotProbed  string      `json:"not_probed,omitempty"`
-	Error      string      `json:"error,omitempty"`
+	FpContract string `json:"fp_contract"`
+	// FloatEval is the registry's float_eval record (CP 6.10a): binary64 or
+	// x87. TestFloatEvalProfile checks it against Values.FloatEval, which the
+	// probe measures.
+	FloatEval string      `json:"float_eval"`
+	Values    *ImplValues `json:"values,omitempty"`
+	NotProbed string      `json:"not_probed,omitempty"`
+	Error     string      `json:"error,omitempty"`
 }
 
 // DivRounding is the measured result of -7 / 2 and -7 % 2.
@@ -70,28 +74,37 @@ type ExtNames struct {
 // ImplValues are the probed values; widths are in bits, sizes and
 // alignments in bytes.
 type ImplValues struct {
-	CharWidth           int         `json:"char_width"`
-	CharSigned          bool        `json:"char_signed"`
-	ShortWidth          int         `json:"short_width"`
-	IntWidth            int         `json:"int_width"`
-	LongWidth           int         `json:"long_width"`
-	PointerWidth        int         `json:"pointer_width"`
-	SizeTWidth          int         `json:"size_t_width"`
-	ShiftRightSigned    string      `json:"shift_right_signed"`
-	DivRounding         DivRounding `json:"div_rounding"`
-	LongAlign           int         `json:"long_align"`
-	DoubleSize          int         `json:"double_size"`
-	DoubleAlign         int         `json:"double_align"`
-	LongDoubleSize      int         `json:"long_double_size"`
-	LongDoubleAlign     int         `json:"long_double_align"`
-	PointerAlign        int         `json:"pointer_align"`
-	MaxAlign            int         `json:"max_align"`
-	ByteOrder           string      `json:"byte_order"`
-	FloatAvailable      bool        `json:"float_available"`
-	FloatNote           string      `json:"float_note,omitempty"` // the lane's link error when it has no floating-point library
-	FloatBinary32       bool        `json:"float_ieee754_binary32"`
-	DoubleBinary64      bool        `json:"double_ieee754_binary64"`
-	ExtNameSignificance ExtNames    `json:"ext_name_significance"`
+	CharWidth        int         `json:"char_width"`
+	CharSigned       bool        `json:"char_signed"`
+	ShortWidth       int         `json:"short_width"`
+	IntWidth         int         `json:"int_width"`
+	LongWidth        int         `json:"long_width"`
+	PointerWidth     int         `json:"pointer_width"`
+	SizeTWidth       int         `json:"size_t_width"`
+	ShiftRightSigned string      `json:"shift_right_signed"`
+	DivRounding      DivRounding `json:"div_rounding"`
+	LongAlign        int         `json:"long_align"`
+	DoubleSize       int         `json:"double_size"`
+	DoubleAlign      int         `json:"double_align"`
+	LongDoubleSize   int         `json:"long_double_size"`
+	LongDoubleAlign  int         `json:"long_double_align"`
+	PointerAlign     int         `json:"pointer_align"`
+	MaxAlign         int         `json:"max_align"`
+	ByteOrder        string      `json:"byte_order"`
+	FloatAvailable   bool        `json:"float_available"`
+	FloatNote        string      `json:"float_note,omitempty"` // the lane's link error when it has no floating-point library
+	FloatBinary32    bool        `json:"float_ieee754_binary32"`
+	DoubleBinary64   bool        `json:"double_ieee754_binary64"`
+	// CP 6.10a: the measured double evaluation. FloatEval is binary64 (one
+	// binary64 rounding per operation), x87 (53-bit precision with a 15-bit
+	// exponent: subnormal products round twice) or "unsupported: ..." for any
+	// other combination of the three probe bits. MulAddUnrounded is set when
+	// a*b + c kept the product unrounded (contraction or excess precision).
+	F64AddSingleRound     bool     `json:"f64_add_single_round"`
+	F64MulSubnormalSingle bool     `json:"f64_mul_subnormal_single"`
+	F64MulAddUnrounded    bool     `json:"f64_mul_add_unrounded"`
+	FloatEval             string   `json:"float_eval"`
+	ExtNameSignificance   ExtNames `json:"ext_name_significance"`
 }
 
 // implLaneSpec is one lane the probe runs on.
@@ -201,6 +214,7 @@ func RunImplProfile(ctx context.Context) ImplProfile {
 		lane := ImplLane{Lane: spec.Lane, Gate: spec.Gate, Toolchain: spec.Toolchain, Registry: spec.Registry, FpContract: spec.FpContract}
 		if reg, ok := lanes.Get(spec.Registry); ok {
 			lane.U64Backend = reg.U64Backend
+			lane.FloatEval = reg.FloatEval
 		}
 		switch {
 		case spec.NotProbed != "":
@@ -301,6 +315,7 @@ var implKeys = []string{
 var implFloatKeys = []string{
 	"float_size", "double_size", "double_align", "long_double_size", "long_double_align",
 	"float_binary32", "double_binary64",
+	"f64_add_single_round", "f64_mul_subnormal_single", "f64_mul_add_unrounded",
 }
 
 // ParseImplTrace turns the probe's T_DIFF:key=value lines into values.
@@ -346,6 +361,12 @@ func ParseImplTrace(lines []string) (*ImplValues, error) {
 		FloatBinary32:   raw["float_binary32"] == 1 && raw["float_size"] == 4,
 		DoubleBinary64:  raw["double_binary64"] == 1,
 	}
+	if v.FloatAvailable {
+		v.F64AddSingleRound = raw["f64_add_single_round"] == 1
+		v.F64MulSubnormalSingle = raw["f64_mul_subnormal_single"] == 1
+		v.F64MulAddUnrounded = raw["f64_mul_add_unrounded"] == 1
+		v.FloatEval = floatEvalFrom(v.F64AddSingleRound, v.F64MulSubnormalSingle, v.F64MulAddUnrounded)
+	}
 	for _, a := range []int{v.LongAlign, v.PointerAlign, v.DoubleAlign, v.LongDoubleAlign} {
 		if a > v.MaxAlign {
 			v.MaxAlign = a
@@ -378,6 +399,19 @@ func ParseImplTrace(lines []string) (*ImplValues, error) {
 	}
 	v.ExtNameSignificance.CaseSensitive = raw["ext_name_31_case_distinct"] == 1
 	return v, nil
+}
+
+// floatEvalFrom names the lane's double evaluation from the three CP 6.10a
+// probe bits (see implprobe/probe_float.c).
+func floatEvalFrom(addSingle, mulSubSingle, mulAddUnrounded bool) string {
+	switch {
+	case addSingle && mulSubSingle && !mulAddUnrounded:
+		return lanes.FloatEvalBinary64
+	case addSingle && !mulSubSingle && !mulAddUnrounded:
+		return lanes.FloatEvalX87
+	}
+	return fmt.Sprintf("unsupported: add_single_round=%t mul_subnormal_single=%t mul_add_unrounded=%t",
+		addSingle, mulSubSingle, mulAddUnrounded)
 }
 
 // implItem is one documented row: its slug, what it is, the C90 (ISO/IEC
@@ -449,6 +483,12 @@ func implItems() []implItem {
 		{"double_ieee754_binary64", "double has the IEEE 754 binary64 layout", "5.2.4.2.2", func(v *ImplValues) string {
 			return floatVal(v, func() string { return yesNo(v.DoubleBinary64) })
 		}},
+		{"float_eval", "Evaluation of double operations (CP 6.10a): binary64 rounds once per operation; x87 (53-bit precision, 15-bit exponent) rounds subnormal products twice", "", func(v *ImplValues) string {
+			return floatVal(v, func() string { return v.FloatEval })
+		}},
+		{"f64_mul_add_unrounded", "a*b + c keeps the product unrounded (fused multiply-add or excess precision)", "", func(v *ImplValues) string {
+			return floatVal(v, func() string { return yesNo(v.F64MulAddUnrounded) })
+		}},
 		{"ext_name_significance", "External identifiers that differ only at character 31 stay distinct", "6.1.2", func(v *ImplValues) string {
 			if v.ExtNameSignificance.Significant < 31 {
 				return "no: fewer than 31 significant characters"
@@ -457,6 +497,17 @@ func implItems() []implItem {
 				v.ExtNameSignificance.Significant, yesNo(v.ExtNameSignificance.CaseSensitive))
 		}},
 	}
+}
+
+// contractionProbed renders the measured a*b + c behaviour (CP 6.10a).
+func contractionProbed(v *ImplValues) string {
+	switch {
+	case v == nil || !v.FloatAvailable:
+		return "n/a (no floating-point support in this lane)"
+	case v.F64MulAddUnrounded:
+		return "**a*b + c kept the product unrounded**"
+	}
+	return "a*b + c rounds the product first (no contraction, no excess precision)"
 }
 
 // ImplDocName is the generated file for a lane: docs/impl/<lane>.md.
@@ -474,7 +525,8 @@ func RenderImplDoc(l ImplLane) string {
 	b.WriteString("This is the Dir 1.1 record for this lane: every value was measured by building and running the probe through the lane's own build and run path.\n\n")
 	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n", l.Gate, l.Toolchain)
 	fmt.Fprintf(&b, "- Registry lane: `%s`; `t_u64` backend: `%s` (native needs a 64-bit `unsigned long` below, CP 6.5)\n", l.Registry, l.U64Backend)
-	fmt.Fprintf(&b, "- Float contraction (CP 6.10): %s\n\n", l.FpContract)
+	fmt.Fprintf(&b, "- Float contraction (CP 6.10): %s; probed (CP 6.10a): %s\n", l.FpContract, contractionProbed(l.Values))
+	fmt.Fprintf(&b, "- Registry `float_eval`: `%s` (selects the `core/t_f64` target; the probed `float_eval` below must agree, CP 6.10a)\n\n", l.FloatEval)
 	verdict := "the probe confirms it"
 	if l.Values == nil || l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
 		verdict = "**the probe found this lane does NOT meet it**"

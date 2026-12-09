@@ -8,6 +8,7 @@
       "registry_lane": "x86_64-gcc",
       "u64_backend": "native",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -33,6 +34,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -46,6 +51,7 @@
       "registry_lane": "x86_64-clang",
       "u64_backend": "native",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -71,6 +77,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -84,6 +94,7 @@
       "registry_lane": "x86_64-musl",
       "u64_backend": "native",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -109,6 +120,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -122,6 +137,7 @@
       "registry_lane": "win-llp64-mingw",
       "u64_backend": "pair",
       "fp_contract": "`-ffp-contract=off` (mingw-w64 gcc) and `/clang:-ffp-contract=off` (clang-cl) on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "not_probed": "compile-only lane: the image has no Windows runtime to execute the probe"
     },
     {
@@ -131,6 +147,7 @@
       "registry_lane": "dos16",
       "u64_backend": "pair",
       "fp_contract": "no FMA contraction (x87, no fused operations): Open Watcom has no contraction flag and emits no fused instruction; L4-asm-check refuses a fused op (T-L4-ASM-FUSED-OP) where a disassembly is available",
+      "float_eval": "x87",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -156,6 +173,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": false,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "x87",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -169,6 +190,7 @@
       "registry_lane": "dos32",
       "u64_backend": "pair",
       "fp_contract": "no FMA contraction (x87, no fused operations): Open Watcom has no contraction flag and emits no fused instruction; L4-asm-check refuses a fused op (T-L4-ASM-FUSED-OP) where a disassembly is available",
+      "float_eval": "x87",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -194,6 +216,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": false,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "x87",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -207,6 +233,7 @@
       "registry_lane": "leon3-bare",
       "u64_backend": "pair",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -232,6 +259,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true
@@ -245,6 +276,7 @@
       "registry_lane": "sparc-user",
       "u64_backend": "pair",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -270,6 +302,10 @@
         "float_available": true,
         "float_ieee754_binary32": true,
         "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
         "ext_name_significance": {
           "significant": 31,
           "case_sensitive": true

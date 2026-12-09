@@ -80,6 +80,18 @@ const (
 	U64Pair   = "pair"
 )
 
+// How a lane evaluates double operations (CP 6.10a, D10). binary64 lanes
+// round each operation once in binary64 (SSE2, SPARC); x87 lanes use the x87
+// at 53-bit precision, which keeps a 15-bit exponent, so a multiply or divide
+// whose exact result is below DBL_MIN rounds twice. A slice's
+// float_eval=<this> sources are compiled (core/t_f64 picks its target this
+// way); the Dir 1.1 probe measures the behaviour and TestFloatEvalProfile
+// checks the two agree.
+const (
+	FloatEvalBinary64 = "binary64"
+	FloatEvalX87      = "x87"
+)
+
 // HostLane is the lane whose generated tartarus_types.h is committed as
 // include/tartarus_types.h and that export targets by default (CP 5.12).
 const HostLane = LaneX8664GCC
@@ -123,6 +135,9 @@ type Lane struct {
 	// lane is probed; the data model where it is not).
 	U64Backend       string `json:"u64_backend"`
 	UnsignedLongBits int    `json:"unsigned_long_bits"`
+	// FloatEval is how the lane evaluates double operations (CP 6.10a):
+	// FloatEvalBinary64 or FloatEvalX87.
+	FloatEval string `json:"float_eval"`
 }
 
 // Field resolves a manifest lane predicate by its JSON record key.
@@ -152,6 +167,8 @@ func (l Lane) Field(key string) (string, bool) {
 		return l.SyncBackend, true
 	case "u64_backend":
 		return l.U64Backend, true
+	case "float_eval":
+		return l.FloatEval, true
 	default:
 		return "", false
 	}
@@ -186,14 +203,14 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       ToolchainTartarus,
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 64,
+		U64Backend:      U64Pair, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
 		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
 		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
-		U64Backend: U64Pair, UnsignedLongBits: 32,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664GCC,
@@ -206,7 +223,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664Clang,
@@ -218,7 +235,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "clang-20",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664Musl,
@@ -230,7 +247,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "musl-gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -241,7 +258,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "x86_64-w64-mingw32-gcc",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneWinLLP64ClangCL,
@@ -252,7 +269,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "clang-cl-20",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneDOS16,
@@ -266,7 +283,7 @@ var registry = []Lane{
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
 	},
 	{
 		Name:            LaneDOS32,
@@ -280,7 +297,7 @@ var registry = []Lane{
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
 	},
 	{
 		Name:            LaneLeon3Bare,
@@ -294,7 +311,7 @@ var registry = []Lane{
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneSPARCUser,
@@ -307,7 +324,7 @@ var registry = []Lane{
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
 		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
-		U64Backend: U64Pair, UnsignedLongBits: 32,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 }
 
