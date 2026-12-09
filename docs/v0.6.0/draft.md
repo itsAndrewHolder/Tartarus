@@ -14,7 +14,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
   3. C2 verifies itself and rebuilds as C3.
   4. The release requires C2 and C3 to be bit-identical (CP 4.13 reproducibility) with matching reports. The fixed point proves self-verification is stable.
 - **Self-upgrade.** From v0.6.0 the v0.5.0 upgrade path applies to Tartarus's own source, so each later release lifts Tartarus to its new bar automatically.
-- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00×). A gap is a stop-and-report item, exactly as for slices.
+- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00×, judged outside the A/A band of two pinned runs, axiom 8b). A gap is a stop-and-report item, exactly as for slices; blocking starts in v0.6.1 with the automated scoreboard.
 - **Ledger.** `go-toolchain` and `libclang-frontend` leave it.
 
 ## Rough milestones
@@ -23,18 +23,39 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5).
 3. Front end, stage 2: it replaces libclang in `tartarus-lint`, and lint output stays identical on the fixture corpus.
 4. Bootstrap fixed point, then delete the Go code, as its own commit after the fixed point holds.
-5. Microkernel PoC from the v0.4.0 blocks (`t_threads`, `t_pool`, linker-placed MMIO, riscv64-virt) plus the Tartarus-owned proof engine.
-6. Weak memory: DRF-SC plus `t_threads` confinement plus `goto-instrument --mm` and litmus lanes. GenMC stays dropped. Needs Andrew's confirmation.
+5. Microkernel PoC from the v0.4.0 blocks (`t_threads`, `t_pool`, linker-placed MMIO, riscv64-virt), verified by Zeus on the host. Zeus verifies the kernel; it is not linked into it, so the freestanding link-map criterion applies to the kernel only.
+6. Weak memory: DRF-SC plus `t_threads` confinement plus `goto-instrument --mm` and litmus lanes. GenMC stays dropped. Needs Andrew's confirmation; exit: either the litmus lanes are green on the PoC, or the slip to v0.6.x is recorded with a reason.
 
 ## Exit criteria (draft)
 
 - No Go code is left. The C89 host passes its own full suite, the fixed point holds, and every E2E fixture's report matches the last Go release.
 - `tartarus-lint` builds without libclang.
 - The microkernel PoC boots on riscv64-virt with no libc symbols in the link map.
-- Scoreboard: Tartarus is 100% Tier 0, the host is no slower than Go, and handholding does not regress.
+- Scoreboard: Tartarus is 100% Tier 0 and handholding does not regress. Host speed against Go is reported (stop-and-report on a gap outside the A/A band); it blocks from v0.6.1.
 
 ## Risks and open questions
 
 1. **Size.** About 43K Go lines likely becomes 60–90K C89 lines (a guess; measure it on the v0.5.1 pilots). The port lands in v0.6.0 and hardening in v0.6.1.
 2. Does the bootstrapped host or the last Go binary run the first upgrade? This is upgrade-path question 5.
-3. Is the front end required in v0.6.0, or can libclang stay one more release if the port runs late? Slipping a ledger target needs a recorded reason.
+3. Is the front end required in v0.6.0, or can libclang stay one more release if the port runs late? Slipping a ledger target needs a recorded reason. (This is the C++ libclang dependency, not Go: "no Go code is left" does not slip.)
+
+## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
+
+Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions: `## Open questions` in `docs/roadmap.md`.
+
+- [new] Make the export/selector port a gated prerequisite of milestone 4 (delete the Go code). Reconciled with the roadmap's open-question answer 3: the scan is re-specified over the front end in v0.5.0 milestone 2, and milestone 4 here stays blocked until the Tier 0 version produces byte-identical selection on the whole fixture corpus.  (why: both live in Go today (`internal/export`), so "no Go code is left" cannot hold unless they have been re-specified earlier in the milestone order; source: finding (a), finding (b), `docs/v0.6.0/draft.md:25`)
+- [amend] Bootstrap fixed point: C2 and C3 must be bit-identical *and* produce identical size reports and identical export symbol sets, so link selection is inside the fixed point rather than beside it.  (why: a self-hosting compiler-style bootstrap that only compares bytes proves the code, not the link set that decides what ships; source: finding (a), `docs/v0.6.0/draft.md:12-15`)
+- [new] The C89 host organises its own runtime one function per TU from C1, and the DOS/LEON3 rule is stated in the host's build: no section GC, selection by object.  (why: the host inherits the slices' link model; adopting it at C1 is free, adopting it after the port is another 43K-line sweep; source: finding (a), finding (c), `docs/v0.6.0/draft.md:38`)
+- [new] Port the container reaper with label scoping (`t_os` exec plus the job label), and add the fixture that a cleanup with a foreign job id removes nothing.  (why: the Go reaper's behaviour is the one finding (d) defect that would follow the port into the host, where it would be harder to patch; source: finding (d), `internal/docker/runner.go:56-92`)
+
+## Proposals from the Zeus and verification-cost research (2026-12-08; not locked, for the grill-me)
+
+Drafted by the frontier. Zeus is part of Tartarus, so the self-hosted Tartarus verifies itself with it.
+
+- [amend] **"Tartarus verifies itself" means Zeus verifies the host.** CBMC cannot prove a 60–90K-line host; Zeus's per-function check can. Exit: every C89 host function, Zeus included, carries an abstract and verifies with no axiomatic annotation; CBMC proves only the leaf arithmetic slices.  (why: without it the self-verification claim is lint and tests only; sequencing: needs Zeus loops (v0.5.0 Z3) and the v0.5.1 measured full-package run — the host is loop-heavy and Tiers 0–3 ban recursion, so recursion support is not on this path; acceptance: the report shows every host function with an abstract, `proved` share at or above the v0.5.0 floor, and zero axioms)
+- [amend] **Zeus verdicts join the bootstrap fixed point.** C2 and C3 must also produce identical Zeus verdict sets, so the prover that verifies the host is itself inside the fixed point.  (acceptance: the fixed-point check diffs the verdict sets and fails on any difference)
+- [new] **CBMC stays, on the last rung, with a recorded ledger reason.** After Go retirement CBMC remains the bit-precise prover for residual value properties (equivalence, arithmetic correctness); its ledger entry records why no Tier 0 replacement is planned yet, and the report shows the share of properties it settles (target: falling release over release).  (acceptance: the ledger row carries a reason, and `settled_by` counts are in the report)
+- [new] **The microkernel PoC is Zeus-verified, not only CBMC-verified.** The PoC's ownership and lifetime properties (pool handles, MMIO windows, thread stacks) are exactly Zeus's domain.  (acceptance: the PoC's functions all carry abstracts and verify)
+- [new] **The cost ladder ports as it stands.** Whatever rungs exist at v0.5.1 close (language restriction, exhaustive small domains, Zeus, projection, lemmas, per-harness SAT) are ported with `settled_by` and the cache key unchanged, so adding a rung later never means re-porting L5.
+- [new] **The declared-gap ledger survives the port.** The `not_checked` rows and their reasons carry over byte-identically through the dual-run harness; deleting the Go host must not delete the record of what is unproven.
+- [amend] The CP 6.2 proposals above gain acceptance checks: selector port — byte-identical selection on the whole fixture corpus; bootstrap size and symbol sets — the fixed-point check diffs both; one function per TU in the host — the host build lists one object per function; label-scoped reaper — a foreign-id cleanup fixture removes nothing.

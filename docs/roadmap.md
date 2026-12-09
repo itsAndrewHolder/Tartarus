@@ -7,6 +7,7 @@ This is the single place that records Andrew's direction for releases after v0.4
 1. **Compliance never costs capability**, and that includes performance (mission, `docs/v0.4.0/mission.md`).
 2. **Meet C and C++ users where they are.** Users who don't share the Tier 0 C89 view still get real value: C99–C23, GNU C ("the silly extensions" included), kernel C, ISO C++ and GNU C++. Tier 0 portable C89 is the gold path, shown and never forced (U1–U12, `docs/v0.4.0/research/c23-header-defines_decisions.md` and `cxx-tier-and-c-users_decisions.md`).
 3. **The zealotry ladder** (U9), most to least strict: Tier 0 < `c89_lp64` < ISO C by year (c99–c23) < GNU C < ISO C++ by standard < GNU C++. A slice may depend only on equally or more strict slices.
+   **The ladder is also the layering, and the ratchet descends it** (Andrew, 2026-12-08; proposed, memo `docs/research/ladder-descent-and-mechanical-precision.md`). Behaviour lives at rung 0, each higher rung is a thin shell over it, and C++ stays on top as a consumer of the generated `.hpp`. Code moves down one landed rung at a time. Each landing is proved by diff-exec parity, a ≥ 1.00× bench compass inside its A/A band, and shrink-only findings, and only then does the tier ratchet tighten. A clean-room descent re-specifies each rung from behaviour and never ports.
    **Tier -1 is assembly** (Andrew, 2026-12-08). It sits one rung below Tier 0 and is planned for after v0.4.0 (see "Research inputs" below). Tier 0 is C89 by design. Every Tier -1 slice has a Tier 0 C89 twin that serves as its spec and fallback, so Tier -1 widens the ladder downward and never replaces Tier 0. How Tier -1 fits the dependency rule (may Tier 0 code link a Tier -1 lane implementation behind its twin's header?) is an open question for the Tier -1 grill-me.
 4. **C++ story: "collapse the pieces, not the codebase"** (U12). C++ users keep their code at their standard; hot or critical kernels move into Tier 0 C89, which links into every C++ standard from C++98 to C++26 (measured 2026-12-05). "Collapse to the first C++ version" was rejected as meaningless for C++.
 5. **Recursive self-improvement rule** (2026-12-04): every release upgrade raises all C code Tartarus relies on to that release's quality bar.
@@ -18,6 +19,7 @@ This is the single place that records Andrew's direction for releases after v0.4
    - (c) **Healthy gates:** the full suite (unit, E2E, every negative fixture) runs often enough that a stale fixture or gate never reaches an agent.
    - (d) **Small failure surfaces:** small slices and one rule per checkpoint, so each failure is narrow enough for a mediocre agent to understand.
    - (e) **Escalation is a product:** when the circuit breaker trips, the report hands the human a ready decision (what failed, why no code change can fix it, the options).
+   - (f) **Mechanical precision over inference** (Andrew, 2026-12-08; proposed, memo `docs/research/ladder-descent-and-mechanical-precision.md`). Upgrading every slice to a new release, or one rung down the ladder, is done by deterministic AST codemods with golden fixtures, a fixed-point proof and parity/bench evidence. Inference is spent only on the named Class B residue. Micro-benchmarks run on the spot for changed hot symbols, beside behaviour tests.
    Tier -1 (assembly) inherits this bar.
 
 ## Release drafts and the RSI loop (2026-12-08)
@@ -66,16 +68,25 @@ The libc architecture recorded on 2026-12-07 (`tplibc-core`, `tplibc-hosted`, `t
   - (1) **Noise band for the head-to-heads.** *Rule adopted in CP 5.10 (Andrew, 2026-12-08):* every cell ≥ 1.00× in two pinned runs, and no cell below the previous kernel, measured in the same session, by more than the A/A spread of the two runs. Remaining for v0.4.1: script it into both head-to-head scripts (pre-kernel build, two runs, verdict) instead of the hand procedure in the CP 5.10 done-log row.
   - (2) ~~`L4-asm-check` follows the L2 16→32 fallback.~~ Fixed in CP 5.10: the dos16 compile error that triggers the CP 2.10a fallback is skipped when dos32 is selected, and the dos32 lane inspects the code.
   - (3) **Fixture `33_size_budget` re-tuned automatically.** Its budget (measured − 1) went stale when CP 5.7/5.8 grew the LEON3 runtime; CP 5.10 reset it by hand to 12,695. Derive it from a measured run instead of a hand-set constant.
-  - (4) **Full E2E bounded at 60 minutes in `make test-e2e`.** Go's 10-minute default kills the suite midway.
+  - (4) **Full E2E bounded at 60 minutes in `make test-e2e`.** Go's 10-minute default kills the suite midway. *Done early:* `-timeout 55m` merged to `main` by the M5 hotfix (PR #13, 8014447, 2026-12-08); what stays open is sharding and job-scoped cleanup (proposals below).
   - (5) **The full suite runs at every milestone close, not only at the gate**, so pre-existing failures surface early.
   - (6) **Bench and head-to-head scripts take the image from one place.** The pinned image lacks `opencode`; the JSON script needs the archived spec path.
   - (7) **Card Verify regexes are tested against the live tree when a card is written.** CP 5.10's "no id in source" regex matched about 60 ordinary calls.
-- Candidates from SQLite design triage (2026-12-06, lightweight doc/process hooks only — no new Go gates): (1) extend Team A+ pre-spec probe hygiene so oracle assertions and negative fixtures originate from Team A rather than solely from Team B post-implementation (guarding `v0.5.0` Zeus against tautological agent tests); (2) add a lean ~20-item manual human release checklist (`docs/release-checklist.md`) ahead of `v0.4.1`/`v0.5.0`/`v0.6.0`.
+- Candidates from the ladder-descent and mechanical-precision memo (2026-12-08, proposed, `docs/research/ladder-descent-and-mechanical-precision.md` §7), tools and docs only: one scripted bench-verdict tool, which grows candidate (1) into the descent compass and the on-the-spot tier's verdict; budgets and baselines derived from measured runs, extending candidate (3) to the `docs/bench/*.json` baselines; a "what sits on each rung" table beside the ladder in `docs/manifest.md`.
+- Candidates from SQLite design triage (2026-12-06, doc and process hooks; kept light by choice, not by a rule against gates): (1) extend Team A+ pre-spec probe hygiene so oracle assertions and negative fixtures originate from Team A rather than solely from Team B post-implementation (guarding `v0.5.0` Zeus against tautological agent tests); (2) add a lean ~20-item manual human release checklist (`docs/release-checklist.md`) ahead of `v0.4.1`/`v0.5.0`/`v0.6.0`.
 
 ## v0.5.0 — "Rubicon": Zeus
 
 - **First, before Zeus ingestion: a repeatable Tier 0 upgrade path** (Andrew, 2026-12-05). Every release step (0.5.0 → 0.5.1 → 0.6.0 → …) brings every Tier 0 slice in the project, and from v0.6.0 Tartarus itself, up to exactly the new release's standard through chained N → N+1 migrations, with a release-blocking upgrade dogfood: the recursive self-improvement rule (5) made mechanical. Preliminary plan and grill-me questions: `docs/v0.5.0/tier0-upgrade-path.md`.
+- **Codemods on the upgrade path, on both axes** (proposed, 2026-12-08, `docs/research/ladder-descent-and-mechanical-precision.md` §6–7):
+  - each Class A migration entry becomes an AST codemod record (match, rewrite, before/after fixture, fixed-point and parity proof);
+  - the same registry keyed by rung pair drives the ladder descent;
+  - `migrate` lands one rung per step (a skip needs a recorded reason) and reports a bench-compass row beside `portable_ratio`;
+  - the `--extract` re-parent leaves the C++ slice's tier ratchet untouched;
+  - `tartarus bench` generates per-symbol harnesses from `@tartarus-hot`.
 - **Ingest Zeus** (internal findings, 2026-12-05): Zeus's design (abstracts, `setup`, `.clump`, propagation) is built as Tartarus's own, carrying no reference code, in Tier 0 C89 slices behind a Tartarus-owned front end; the reference's 160 test cases are behavioural reference data only (Andrew, 2026-12-05). The features the reference never finished get built by us. No existing parser is extended; there is no `tartarus-zeus` binary built from reference sources. The reference is near-abandonware and parses only a C89 subset: internal findings (2026-12-05). The v0.4.0 M14 readiness check is the starting point.
+- **Zeus plan of attack** (2026-12-08, proposed): stages Z1–Z6, the reference's unfinished features and what Zeus does about each, the loop and recursion rules, the abstract carrier, the cost ladder and honest speed estimates live in `docs/v0.5.0/draft.md` "Zeus plan of attack"; v0.4.1 prepares it (baseline ledger, `settled_by`, claim schema), v0.5.1 caches it per function and ports abstracts-first, and v0.6.0 makes it verify the host.
+- **Zeus is a core Tartarus feature, not a Tier 0 feature** (Andrew, 2026-12-08). "Built in Tier 0 C89 slices" above describes Zeus's own implementation, not its scope: Tartarus is the front door for all C, so Zeus verifies every C that comes in: Tiers 0–3 and adopted brownfield code, unbounded loops included, and recursion where it can occur (Q22 bans it in Tiers 0–3, so only adopted code has it). Zeus completes the reference's core idea (per-function safety abstracts, discharge-or-restate propagation, p = 1 per function) and goes past it by checking `setup` preconditions rather than assuming them.
 - **Zeus for C++** (2026-12-05): kept, not dropped (internal findings, 2026-12-05). C++ gets Zeus-style verification through `t_lower` lowering into the new front end; the v0.4.0 C++ tiers (`cxx17/20/23_strict`, `gnu++17/20/23_linux`) are its groundwork.
 - **Zeus for every C user** (2026-12-05): also kept (internal findings, 2026-12-05). C99–C23, GNU C and kernel C reach Zeus-style verification through `t_lower` and the Tartarus-owned front end, since the reference parser is not extended.
 - **Zeus and CBMC** (2026-12-05): make CBMC lighter and less costly. Direction (internal findings, 2026-12-05): Zeus-style abstracts are projected to CBMC contracts, so a callee is proved once and its calls are replaced by the contract. Still to research:
@@ -92,10 +103,17 @@ The libc architecture recorded on 2026-12-07 (`tplibc-core`, `tplibc-hosted`, `t
 - Dedicated prep release between v0.5.0 (Zeus) and v0.6.0 (Ascension) making final preparations to eliminate all Go host code (`cmd/`, `internal/`), so Tartarus collapses cleanly into pure Tier 0 C89 in v0.6.0 (Andrew, 2026-12-06).
 - **High-value iteration speed & latency improvements (Andrew, 2026-12-06):** because v0.6.0 converts a large volume of Go host code into verified Tier 0 C89, v0.5.1 must invest aggressively in making the build/verify/rewrite loop dramatically faster — whatever it takes (cutting end-to-end latency, container/image rebuild overhead, gate parallelism, incremental/cached runs, and fast inner-loop feedback) so turning Go code into Tier 0 C89 runs at high velocity.
 - **Test stratification & content-digest verdict caching (SQLite lesson 4, 2026-12-06):** declare verification profiles (`verify --profile t0..t4` driven from the tier matrix) plus content-digest-keyed gate verdict caches (`slice + deps + toolchain + image`) so the `v0.6.0` Go→C89 rewrite runs fast and the cache format carries straight into the pure-C89 host.
+- **On-the-spot micro-benchmarks** (proposed, 2026-12-08, `docs/research/ladder-descent-and-mechanical-precision.md` §5):
+  - bench and per-rung verdicts join the content-digest cache, so changed hot symbols are timed in seconds (one lane, interleaved pairs, ratio against a per-symbol baseline) and unchanged code is a cache hit;
+  - the full A/A band and baseline rewrite stay at milestone close;
+  - the dual-run harness reports per-kernel banded ratios for the port.
 
 ## v0.6.0 — "Ascension": proof by building, and Tartarus becomes Tier 0
 
 - **Delete the Go host code (`cmd/`, `internal/`) and rewrite Tartarus itself as true Tier 0 C89** (Andrew, 2026-12-04; confirmed for v0.6.0 on 2026-12-05). The retirement no longer waits on a Zeus-derived front end (internal findings, 2026-12-05): the Tartarus-owned front end is the libclang replacement. The 2026-12-04 note allowed "v0.6.0 or the release after". When that release is planned, the ledger gains a `go-toolchain` replace target. This is the recursive self-improvement path: the tool that enforces Tier 0 is itself Tier 0.
+- **The host rewrite is the ladder descent's worked example** (proposed, 2026-12-08, `docs/research/ladder-descent-and-mechanical-precision.md` §7):
+  - compass, diff-exec and codemod-hit-rate rows for each ported package;
+  - codemods move onto the Tartarus-owned front end so none of them are throwaway Go.
 - Replace libclang in `tartarus-lint` with the **Tartarus-owned front end** (ledger target stays v0.6.0, Q26); it is Tartarus's own front end, not an extension of the reference parser (internal findings, 2026-12-05).
 - Build and verify a microkernel proof of concept from the v0.4.0 building blocks plus the Zeus engine (mission release arc; internal findings, 2026-12-05).
 - Weak-memory proofs, proposed direction (internal findings, 2026-12-05; needs Andrew's confirmation): GenMC stays dropped (Q26), and the lanes would be DRF-SC plus `t_threads` confinement plus CBMC `goto-instrument --mm` and litmus lanes; herd7 is used only by explicit oracle decision. The mission arc's GenMC sentence is superseded here, not silently rewritten.
@@ -106,12 +124,17 @@ Verdicts on the four 2026-12-05 ideas (abstracts→CBMC contracts, `t_lower`, C+
 
 ## Post-v0.6.0 direction (SQLite lessons, 2026-12-06)
 
-Held off intentionally until after `v0.6.0` Go retirement so new gates are written once in Tier 0 C89 (never as throwaway Go) and land after `v0.5.0` Zeus and `v0.5.1` verdict caching:
+Held off intentionally until after `v0.6.0` Go retirement so new gates are written once in Tier 0 C89 (never as throwaway Go) and land after `v0.5.0` Zeus and `v0.5.1` verdict caching. This is a pragmatic schedule, not a ban (Andrew, 2026-12-08): a gate that earns its Go cost, or is a goal in its own right (the freestanding 16-bit real-mode lane, for one), may land earlier:
 
 - **v0.6.x:** generalized N-th-failure fault sweeps (`L4-faultsweep` across `t_spill`/`t_arena`/`t_os`/`t_threads` over a shared fault-plan schema) and a dedicated `L0-reproducible` attestation gate building on CP 4.13.
 - **v0.7.0 ("Crucible" — as-deployed verification):** (1) proof-backed defensive-site classification keyed by hidden `T_ASSERT`/`T_HOT_ASSERT` site IDs (no macros, zero deviations; strict prerequisite for MC/DC floors); (2) as-deployed amalgamation MC/DC (`L4-mcdc` + `L0-export-parity`); (3) spill/VFS crash-consistency snapshot testing (`L4-crash` + secret-page-never-in-snapshot invariant); (4) compiler/optimization binary equivalence (`L4-objequiv` over `{gcc, clang} × {O0, O2, O3, Os, lto}`).
 - **v0.8.0 ("Firewall" — agent-era trust):** test provenance (`L0-test-provenance`), tautological-test detection (`T-L4-TAUTOLOGY`), independent-spec-oracle requirement for agent behavior changes, mandatory negative fixture via `repro`, and `review --adjudicate` for axiom/lock/catalogue changes.
 - **v1.0:** structured JSON-attested human release checklist (~120–200 items with a meta-check rejecting no-op `auto` items) and running Tartarus's own pure-C89 corpus through the full pipeline.
+- **Descent and bench gates, held until after Go retirement** (proposed, 2026-12-08, `docs/research/ladder-descent-and-mechanical-precision.md` §7):
+  - a shrink-only ladder-position ratchet (the rung last landed), written once in Tier 0 C89;
+  - a blocking on-the-spot bench gate;
+  - v0.7.0 Crucible reusing the per-symbol bench lane for as-deployed runs;
+  - v0.8.0 "Firewall" hosting the clean-room descent's "spec from behaviour, never ported" check.
 
 ## Research inputs, proposed and not scheduled (Andrew, 2026-12-08)
 
@@ -136,7 +159,7 @@ That means Tier 0 C89 programs serve as the assembly lint, the generators (`tart
 
 **Input: the "zero-C, maximum-assembly libc" brief (external DeepSeek chat).** It proposes shipping code as per-architecture assembly with no C. Algorithms would come from formal specs extracted to assembly, assembler-macro DSLs, build-time generators and `.rodata` dispatch tables; its examples are SPARC and CHERI. Read as a Tier -1 design, it is a useful starting point. Its strategies, mapped onto Tartarus:
 
-1. **Shared specification, per-lane assembly → the Tier 0 twin is the spec.** Every Tier -1 slice has a Tier 0 C89 twin with the same header and contract. The twin is already proven (CBMC now, Zeus from v0.5.0) and serves as the behavioural oracle: diff-exec on every lane, plus binary-level equivalence once `L4-objequiv` exists (v0.7.0). This replaces the brief's Lean 4 extraction without adding a foreign tool. Lean 4 or another proof assistant goes through the shrink-only foreign-dependency ledger like anything else; propose it only if twin-equivalence proves too weak.
+1. **Shared specification, per-lane assembly → the Tier 0 twin is the spec.** Every Tier -1 slice has a Tier 0 C89 twin with the same header and contract. The twin is already proven (CBMC now, Zeus from v0.5.0) and serves as the behavioural oracle: diff-exec on every lane, plus binary-level equivalence once `L4-objequiv` exists (v0.7.0). This replaces the brief's Lean 4 extraction without adding a foreign tool. Lean 4 or another proof assistant goes through the shrink-only foreign-dependency ledger like anything else; propose it only if twin-equivalence proves too weak. "Reference and target twins, automatic" below generalises this twin relation to lane-targeted C.
 2. **Per-architecture specialization is inherent, and optional per lane.** A Tier -1 slice declares the lanes it implements. Every other lane links the Tier 0 twin, so about eight lanes never means eight mandatory copies.
 3. **Build-time generation (strong fit).** Tables (size classes, dispatch indices, coefficients, reciprocal-multiply constants) and repetitive assembly come from `tartarus gen` generators, which are Tier 0 C89 programs. The generator is verified, the output is pinned (`generated[]` and the lock), and only the output ships.
 4. **Table-driven dispatch (fit).** Tables hold indices and constants, never pointers, which also keeps CHERI tags out of them.
@@ -159,9 +182,61 @@ Claims: function-level gains of 2–3× for strlen/memchr and small memmove, +26
 2. **Small sizes are measured.** The benchmark sweeps sizes, including the 0–320 B range where out-of-line assembly loses to compiler-inlined C, so a big-buffer win cannot hide a small-call regression.
 3. **Amdahl justification.** A Tier -1 proposal states the function's measured share of a real workload and the expected whole-program gain.
 4. **Per-lane selection at build or link time.** Variants are chosen by manifest lane selection and generated thunks, never with GNU `ifunc`. Runtime CPU dispatch, if ever wanted, is itself a Tier -1 component with its own twin.
-5. **Count instructions first.** CP 5.7–5.10 showed portable C89 beating upstream C by 1.05–1.23× (`t_sha256`) and 1.01–8× (`t_json`). Tier -1 is for what remains after that.
+5. **Count instructions first.** CP 5.7–5.10 showed portable C89 beating the reference C by 1.05–1.23× (`t_sha256`) and 1.01–8× (`t_json`). Tier -1 is for what remains after that.
+
+### Reference and target twins, automatic (Andrew, 2026-12-08)
+
+Every function may have a **reference** implementation and optional **target** implementations. The reference is Tier 0 C89, zero UB, total over all inputs, with no hardware assumption: it is the spec. A target belongs to one lane, may rely on that lane's recorded implementation-defined facts (`docs/impl/profile.json`) but never on UB, and must produce identical observable results. This generalises the Tier -1 twin rule above to lane-targeted C as well as assembly: `tplibc-core` holds the references, and a lane that ships no target links the reference. Bad hardware never weakens the spec.
+
+**Selection is per lane, through the registry, never a branch inside a body.** One file per implementation, chosen by the lane registry; CP 6.5 is the first instance (`t_u64_pair.c` or the native LP64 backend), so there is no `#ifdef` and no runtime lane test.
+
+**Equivalence is proved mechanically, and admission needs a bench win:**
+1. a generated harness feeds both implementations the same `t_nondet_*` inputs under `t_assume` and asserts equal outputs under CBMC (the CP 6.1 helpers);
+2. diff-exec compares the two on every lane that can run both;
+3. a target ships only at ≥ 1.00× against its reference on that lane; otherwise the lane links the reference.
+
+**Friendly and ideally automatic** (Andrew). Tartarus generates the equivalence harness, records which lane takes which implementation and falls back to the reference without user work. This is part of the ecosystem moat, not a per-project chore.
+
+**Limits to plan for:**
+- CBMC equivalence holds within unwind bounds, so every proof states its bound, and multiplier-heavy equivalence does not fit the formal budget (CP 6.4 found the limit near 4 symbolic bits per operand; v0.4.1 re-measures it). Twin equivalence therefore goes down the cost ladder: same-structure references, lemmas proven once, and projected contracts (v0.5.0), with any full-width residue a row in the declared-gap ledger. Whether full-width equivalence is a goal at all is a grill-me question.
+- Timing, stack and size are deliberately not behaviour: a target can be behaviourally equal and still be rejected by the bench rule.
+- Symbolic inputs for opaque types need a convention: `include/tartarus_cprover.h` cannot name a slice's struct, so a `t_u64` input is built from two `t_nondet_u32` today.
+- An A/B comparison is more than diff-exec does today (it holds every lane to one frozen `T_DIFF:` trace), so a second implementation needs a new comparison mode.
 
 ## Later or undecided
 
 - MISRA C++:2023 (TC1:2026) covers C++17 only. Buying it would allow a claim only for `cxx17_strict` and would need a new checker, so it's not planned and could be revisited after Zeus-for-C++ (2026-12-05).
 - Distro packaging: a v0.4.0 stretch goal.
+- **A freestanding 16-bit real-mode lane** (Andrew, 2026-12-08; design in `docs/research/bare-16bit-lane.md`): the program boots and runs on the bare CPU in real mode with no OS services, with Tartarus's own real-mode fault handler printing CS:IP plus the map, and no patched emulator. Today's DOS lane stays as the hosted 16-bit lane. A distant goal:
+  - **Gated on iteration speed, measured:** it starts only once incremental re-verify of an unchanged slice is under 60 s on the v0.5.1 reference measurement (`core/t_json`, x86_64, warm cache, CPUs 14–15, pinned image digest) and a full `check` of the runtime slices (`core/t_rtmath`, plus `core/t_wire` and `core/t_bits` if the v0.4.1 split lands) over every lane fits a wall-time budget set in the grill-me. A lane that owns its boot, crt0 and interrupt table is debugged by iteration, not by inspection.
+  - **Also gated on "C mastery"** (above): its boot stub, crt0 and fault table are Tier -1 assembly, so it consumes Tier -1 and never replaces Tier 0. Open decision: what replaces the CP 2.10a 16→32 fallback, since a bare image has no 32-bit exit.
+
+## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
+
+Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions and contradictions: the two subsections at the end of this section.
+
+- [new] Add to axiom 1 (compliance never costs capability, performance included) a link-granularity clause: every shared runtime helper compiles from its own translation unit, the slice's link set is chosen by a used-symbol scan, and no build or export may assume `-ffunction-sections`/`-gc-sections`.  (why: 8 wire primitives in `core/t_rtmath/t_rtmath.c` grew every slice's `.text` by 64–315 B even when unused, dos16 worst, and M6 adds bit primitives plus f64 sum on the same TU; Open Watcom DOS16 and LEON3 give no section GC, so object granularity is the only control that works on both; source: finding (a), `core/t_rtmath/t_rtmath.c:1-123`, `core/t_rtmath/tartarus.json:12-14`)
+- [amend] Roadmap v0.4.1 candidate list: replace `docs/v0.4.1/draft.md:38` "exported `t_rtmath` restamped for v2" with the concrete card in the v0.4.1 section of this memo (split into `t_rtmath`/`t_wire`/`t_bits`, one function per TU, selector from the `@tartarus-inline` scan).  (why: the restamp is already implied by the upgrade path; the split is the item that removes a real per-slice cost; source: finding (a), finding (b), `docs/v0.4.1/draft.md:38`)
+- *(applied 2026-12-08)* [amend] Candidate (4) ("Full E2E bounded at 60 minutes in `make test-e2e`") is stale: `Makefile:54` already runs `-timeout 55m`. Reword the remaining item to the real gap — the nightly job's own bound plus deterministic sharding, and the job-scoped cleanup below.  (why: leaving a satisfied candidate in the roadmap makes the gate look broken and invites a no-op change; source: `Makefile:54`, finding (d), `docs/v0.4.0/STATE.md:10`)
+- [new] Standing resource-isolation rule for local and CI Docker work: every job id labels its containers (`tartarus.job=<id>`) and every reaper — `tartarus cleanup`, the `docker-bounded.sh` exit trap, e2e — removes only containers carrying its own job label.  (why: `scripts/docker-bounded.sh:74-86` ends in `tartarus cleanup --json`, which today removes every container with `tartarus.ephemeral=true` (`internal/docker/runner.go:21,56-92`), so one job silently killed a concurrent e2e run; source: finding (d), `docs/v0.4.0/STATE.md:235`)
+- [new] Amendment-budget policy as a contract rule, not a per-slice favour: `max_amendments = 3 + 1 per source file beyond the first`, hard cap 8, and the raise happens mechanically when a slice gains a file (with the file named in the state entry). A budget raise by hand needs a recorded reason, the way a ledger slip does.  (why: `t_rtmath` needed a human raise 3→7 (`core/t_rtmath/tartarus.json:24`, `docs/v0.4.0/STATE.md:234`) purely because new primitives keep landing in one file; budgets that grow with code size stop detecting runaway amendment loops; source: finding (c))
+- *(wording fixed 2026-12-08)* [amend] Hygiene rule for these docs: name "the reference implementation", never an upstream project, and never describe provenance in release files.  (why: the two files once disagreed about what may be named; both now say "the reference")
+- [new] The RSI Scoreboard "Footprint" row gains two columns: runtime `.text` attributable to the slice's own resolved call set (target 0 unused bytes), and the symbol diff between the amalgamated export and the used-symbol scan.  (why: a shared-runtime tax currently appears as a budget raise or a fixture re-tune (roadmap:70) instead of a scoreboard row, so it is invisible until it blocks; source: finding (a), finding (b), `docs/roadmap.md:50`)
+
+
+Acceptance checks for the proposals above live with their copies in the release drafts (`docs/v0.4.1/draft.md` … `docs/v0.6.1/draft.md`); where the two differ, the draft governs.
+
+### Open questions (for the v0.4.1 grill-me; each with the recommended answer)
+
+1. **Slice or TU granularity for the runtime split?** Recommended: three slices (`t_rtmath`, `t_wire`, `t_bits`) with one function per TU — the slices give per-feature locks and budgets, and the TUs give object-granular linking on DOS16/LEON3; a single slice with 18 TUs (one per runtime function) still shares one amendment budget and one lock.
+2. **Amendment budget: formula or milestone allocation?** Recommended: the formula (`3 + 1 per extra source file`, cap 8) because it is automatic and cannot go stale; a per-milestone allocation needs a human to re-derive it every release, which is the failure mode this finding is about.
+3. **Where does the used-symbol scan live once Go is gone?** Recommended: build it once in Go for v0.4.1 (shared by export and the size report), then re-specify it over the Tartarus-owned front end in v0.5.0 milestone 2, with v0.6.0 milestone 4 (Go deletion) blocked until the Tier 0 version produces byte-identical selection on the whole fixture corpus.
+4. **How is the assert-fail `noreturn` contract expressed?** Recommended: manifest-declared (`"noreturn": [...]`) as the single source of truth, checked mechanically by the lint tool and expanded into an analyzer model header carrying `__attribute__((analyzer_noreturn))` for the analyzer pass only — Tier 0 source stays attribute-free, and the same declaration feeds the ported lint in v0.6.0.
+5. **What gates the e2e shard count and cleanup?** Recommended: shards are deterministic and generated (never hand-listed), the count is an env var with a fast-loop default of 4 and full width nightly, and every job passes a `TARTARUS_JOB_ID` that both its containers and its cleanup use, with one negative fixture (cleanup with a foreign job id removes nothing) as the release-blocking proof.
+
+### Contradictions found between the drafts (2026-12-08)
+
+- *Half resolved 2026-12-08 (Andrew: Zeus serves all C, scope fixed; only sequencing is open):* `docs/roadmap.md:88-89` (Zeus-for-C++ and Zeus-for-every-C are v0.5.0 work) vs `docs/v0.5.0/draft.md:34` (`t_lower` beyond Tier 0 may spill into v0.5.x). The grill-me decides the cut line, not the scope.
+- *Resolved 2026-12-08 (both now say done early, PR #13):* `docs/roadmap.md:71` and `docs/v0.4.1/draft.md:22` (E2E bound is an open candidate) vs `Makefile:54` (already `-timeout 55m`).
+- *Resolved 2026-12-08 (draft now says "the reference's"):* `docs/v0.5.0/draft.md:31` ("upstream's 160 cases") vs `docs/roadmap.md:87` ("the reference's 160 test cases") — same fact, one of the two violates the wording rule.
+- *Resolved 2026-12-08 (STATE now says "4 spent of a ceiling of 7"):* `docs/v0.4.0/STATE.md:234` records the `t_rtmath` budget as "4/7 after CP 6.2" while `core/t_rtmath/tartarus.json:24` carries `max_amendments: 7` — consistent only if 4 is the spend and 7 the ceiling; worth stating as `spent/ceiling` in both places so the next CP does not read 7 as remaining.

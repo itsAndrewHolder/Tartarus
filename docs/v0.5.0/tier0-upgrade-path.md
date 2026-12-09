@@ -10,8 +10,8 @@ Status: preliminary, pre-grill-me. No checkpoints, no code. Grounded in `docs/ro
 Tartarus gains **one repeatable upgrade path** for its own Tier 0 code, applied on every release
 step (0.5.0 → 0.5.1 → 0.6.0 → 0.6.1 …), not a one-shot script. This implements roadmap rule 5
 ("every release upgrade raises all C code Tartarus relies on to that release's quality bar",
-`docs/roadmap.md:11`) and is the on-ramp to v0.6.0, where Tartarus itself becomes Tier 0 C89
-(`docs/roadmap.md:34`) and must be upgraded by the same machinery it uses on others.
+`docs/roadmap.md`, axiom 5) and is the on-ramp to v0.6.0, where Tartarus itself becomes Tier 0 C89
+(`docs/roadmap.md`, "v0.6.0 — Ascension") and must be upgraded by the same machinery it uses on others.
 
 **Invariant (release-blocking):** after upgrading to release N, every Tier 0 slice passes release
 N's *full* gate set with **zero deviations**, or release N does not ship. No "we'll fix it in N+1".
@@ -26,9 +26,10 @@ no-op — and the tool it builds is a generalization of CP 3.12's `tartarus upgr
 ## 2. Inventory — what "all Tier 0 code" is
 
 Enumerated, not hand-listed, and versioned in the release:
-- `core/*` — 7 slices today: `t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock`
-  (`Makefile:71`), each with a `.tartarus-lock.json`.
-- `examples/*` — the 4 slices under `examples/`; only those whose manifest declares (or defaults
+- `core/*` — 8 slices as of CP 6.4 (`t_u64` added; the v0.4.1 runtime split would make 10), each with a
+  `.tartarus-lock.json`. The count is never hand-written into a gate: the inventory is generated from the
+  `Makefile` dogfood list, and the gate fails on a slice the inventory misses.
+- `examples/*` — the slices under `examples/` (5 as of 2026-12-08; counted by the generator, never by hand); only those whose manifest declares (or defaults
   to) `compliance: portable` are Tier 0 (`internal/contract/manifest.go:37-50,112`).
 - shared runtime/headers in `include/` and `tools/tartarus-lint`, which are stamped too.
 - **future self-hosted Tartarus** (v0.6.0): the C89 rewrite of `cmd/` + `internal/`.
@@ -99,3 +100,8 @@ blocks the release (§1). `rulebook_rev` is not bumped by migrations; it gets it
 5. Convergence for self-hosted Tartarus at v0.6.0: does the C89 rewrite get upgraded by the
    *bootstrapped* binary (self-hosting from birth) or by the last Go binary once?
 6. Do patch releases (0.5.0 → 0.5.1) take the full chain lane, or only minors?
+
+### Recommended answers (2026-12-08, for the grill-me)
+
+- Q3: `examples/*` slices whose manifest is `compliance: portable` are Tier 0 and take the full gate set.
+- Q4: no deviations, ever; an item with an expiry release is a scheduled rule change in the migration registry, not a deviation.
