@@ -23,7 +23,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 ## Explicitly not in v0.7.0 (Andrew, 2026-12-08)
 
-- **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded, and its functions carry a Tier 0 reference plus optional per-lane targets ("Reference and target twins, automatic" in `docs/roadmap.md`) from the first function. Owning a libc is an extreme goal, and it waits behind the "C mastery" gate in `docs/roadmap.md`.
+- **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded; when `tplibc` starts (behind the "C mastery" gate in `docs/roadmap.md`), its functions carry a Tier 0 reference plus optional per-lane targets ("Reference and target twins, automatic"). Architecture lanes keep growing without it (roadmap "Architecture lane plan", waves 2 and 3).
 - **No Tier -1 (assembly).** It is the next rung, also behind the "C mastery" gate.
 
 ## Rough milestones

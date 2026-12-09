@@ -22,6 +22,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `15_oob_asan` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` |
 | `61_asan_located` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` (asserts `file` = `located.c`, `line` = 8, non-empty `related[]`; CP 2.1) |
 | `67_guest_assert_located` | `verify` | `L2-dos` (also `L3-sparc-leon3`) | `T-L2-DOS-ASSERT` / `T-L3-SPARC-ASSERT`, both at `gassert.c:5` (CP 2.2) |
+| `99_dos32_int_width` | `verify` | `L2-dos` | `T-L2-DOS-ASSERT` at `intwidth.c:5`, message prefixed `[dos32] `: passes 16-bit, fails the second 32-bit run (CP 6.12a) |
 | `16_dos_canary` | `verify` | `L2-dos` | `T-L2-DOS-CANARY` |
 | `17_dos_16bit_overflow` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |

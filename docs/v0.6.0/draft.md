@@ -20,7 +20,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 ## Rough milestones
 
 1. Port the leaves (diag, contract, fix, export, gen), each report-identical through the dual-run harness.
-2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5).
+2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5). L2/L3 are ported as one table-driven bare-metal runner (QEMU machine, compiler, crt0, linker script, UART, exit, trap marker per row), so the architecture lane plan's later lanes are rows, not code (`docs/roadmap.md`, "Architecture lane plan").
 3. Front end, stage 2: it replaces libclang in `tartarus-lint`, and lint output stays identical on the fixture corpus.
 4. Bootstrap fixed point, then delete the Go code, as its own commit after the fixed point holds.
 5. Microkernel PoC from the v0.4.0 blocks (`t_threads`, `t_pool`, linker-placed MMIO, riscv64-virt), verified by Zeus on the host. Zeus verifies the kernel; it is not linked into it, so the freestanding link-map criterion applies to the kernel only.

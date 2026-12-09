@@ -388,6 +388,7 @@ var negativeFixtures = []struct {
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
 	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+	{"99_dos32_int_width", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
 	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
 	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
@@ -661,6 +662,24 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if !found {
 					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "99_dos32_int_width" {
+				// CP 6.12a: 16-bit passes, so the failure is the second (dos32) run's.
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.Gate == tc.gate && d.RuleID == tc.ruleID && strings.HasPrefix(d.Message, "[dos32] ") &&
+						d.Provenance != nil && d.Provenance.Lane == "dos32" && d.File == "intwidth.c" && d.Line == 5 {
+						found = true
+					}
+				}
+				for _, g := range rep.Gates {
+					if g.Name == tc.gate && g.Summary != "32-bit DOS/32A assertion failed" {
+						t.Fatalf("L2-dos summary %q, want the dos32 assertion", g.Summary)
+					}
+				}
+				if !found {
+					t.Fatalf("missing the dos32-tagged assertion at intwidth.c:5: %+v", rep.Diagnostics)
 				}
 			}
 			if tc.dir == "35_u64_repr" {
@@ -2608,6 +2627,7 @@ func TestImplProfileE2E(t *testing.T) {
 
 // TestDOS16FloatFixture (CP 2.10a): a slice using double arithmetic passes
 // L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
+// CP 6.12a: it then also runs (and passes) in 32-bit DOS.
 func TestDOS16FloatFixture(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
@@ -2629,7 +2649,7 @@ func TestDOS16FloatFixture(t *testing.T) {
 	}
 	for _, g := range rep.Gates {
 		if g.Name == "L2-dos" {
-			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode" {
+			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode + 32-bit DOS/32A" {
 				t.Fatalf("want L2-dos pass in 16-bit real mode, got status=%s summary=%q:\n%s", g.Status, g.Summary, raw)
 			}
 			return

@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **289 checkpoint rows (283 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **290 checkpoint rows (284 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 13 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -153,7 +153,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | | done |
 | 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | done |
 
-## M6: Runtime primitives (zero penalty) (12)
+## M6: Runtime primitives (zero penalty) (13)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -172,6 +172,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.3) | done |
 | 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | done |
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | done |
+| 6.12a | Run slice tests on 32-bit DOS too | 6.12, 2.10a | Andrew 2026-12-09 | none (found during CP 6.12) | done |
 
 ## M7: Static memory, OS adapters and the Tartarus standard library (27)
 

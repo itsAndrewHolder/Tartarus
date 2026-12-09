@@ -29,7 +29,7 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
    - the `t_wrap_add_u32` form that folds to one `add`;
    - the DOS lane's 15 s budget documented.
 3. **M4 close polish:**
-   - `check --fast` applies the tier matrix;
+   - `check --fast` applies the tier matrix and the lane tier (only `inner` lanes; see "Architecture lane plan" in `docs/roadmap.md`);
    - the compliance claim reads `L1-gnu-inventory`;
    - the MCP `triage` tool takes `compdb`.
 4. **Leftovers from CP 3.8 and 3.9:**
@@ -44,6 +44,11 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
    - `docs/bench/*.json` baselines rewritten by script;
    - the rung-layering table in `docs/manifest.md`.
 7. **Escalation reports as a product (axiom 8e).** When the breaker trips, the report names what failed, why no slice edit can fix it, and the options for the human. Acceptance: the report schema gains `blocked_reason` and `options[]`; a fixture trips the breaker and asserts both are non-empty and each option is accepted by a dry-run `check`.
+
+- **Prove the limb-multiply identity once (the lemma rung, pulled ahead of Zeus Z6; Andrew 2026-12-09).** CP 6.4 (`t_u64_mul_32x32`) and CP 6.12 (`t_q15_mul`, `t_q31_mul`) prove their multiplies only on bounded input sets, because bit-precise SAT cannot show two multiplier circuits equal (measured: over 400 s at 16 x 16 bits; a same-structure 8-bit-limb reference also times out at 600 s on Q31). The identity they rely on, that the schoolbook sum of limb products equals the product, is algebra: prove it once (a small ring-normalising checker or a recorded deductive proof), prove each limb product exhaustively (8 x 8 bits is 65536 cases), and reduce each multiply's proof to "same limb structure as the lemma", which SAT settles quickly. Done when the declared-gap rows for the three multiplies are closed and `formal_t_u64_mul.c` and `formal_t_fixed.c` prove every input.
+- **Execute 32-bit DOS in `L2-dos` for every slice** is done in v0.4.0 as CP 6.12a, not here.
+- **Lane tiers (architecture lane plan, 2026-12-09).** `Lane` gains `tier: inner|full`; `check --fast`, `--only` and the later profiles honour it; every new lane lands `full`. Done when adding a full-tier lane leaves the `check --fast` wall time and gate list unchanged (a test adds a dummy full-tier lane and compares).
+- **`L2-x86-bare32`, if the M6-close spike costs about one checkpoint.** A 32-bit Multiboot ELF under stock `qemu-system-i386 -kernel`, port-kit crt0 `.S`, full tier; the rung bare16 later falls back to. Proposed, not decided (Andrew decided the spike only, 2026-12-09); weighed by the rule below as the escape hatch of the bare 16-bit lane, which the roadmap names as a goal in its own right.
 
 ## Out of scope
 

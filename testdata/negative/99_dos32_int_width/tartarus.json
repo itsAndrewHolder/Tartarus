@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "intwidth",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 99_dos32_int_width",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "intwidth.h",
+  "sources": [
+    "intwidth.c"
+  ],
+  "tests": [
+    "test_intwidth.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}
