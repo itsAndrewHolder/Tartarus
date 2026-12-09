@@ -5,6 +5,8 @@
       "lane": "l4-gcc",
       "gate": "L4-gcc-O2",
       "toolchain": "gcc, x86_64 Linux (LP64), glibc",
+      "registry_lane": "x86_64-gcc",
+      "u64_backend": "native",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -40,6 +42,8 @@
       "lane": "l4-clang",
       "gate": "L4-clang-O2",
       "toolchain": "clang-20, x86_64 Linux (LP64), glibc",
+      "registry_lane": "x86_64-clang",
+      "u64_backend": "native",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -75,6 +79,8 @@
       "lane": "l4-musl",
       "gate": "L4-musl",
       "toolchain": "musl-gcc, x86_64 Linux (LP64), musl",
+      "registry_lane": "x86_64-musl",
+      "u64_backend": "native",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -110,12 +116,16 @@
       "lane": "l4-win-llp64",
       "gate": "L4-win-llp64",
       "toolchain": "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
+      "registry_lane": "win-llp64-mingw",
+      "u64_backend": "pair",
       "not_probed": "compile-only lane: the image has no Windows runtime to execute the probe"
     },
     {
       "lane": "l2-dos16",
       "gate": "L2-dos",
       "toolchain": "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
+      "registry_lane": "dos16",
+      "u64_backend": "pair",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -151,6 +161,8 @@
       "lane": "l2-dos32",
       "gate": "L2-dos",
       "toolchain": "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
+      "registry_lane": "dos32",
+      "u64_backend": "pair",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -186,6 +198,8 @@
       "lane": "l3-sparc-leon3",
       "gate": "L3-sparc-leon3",
       "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
+      "registry_lane": "leon3-bare",
+      "u64_backend": "pair",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -221,6 +235,8 @@
       "lane": "l3-sparc-user",
       "gate": "L3-sparc-user",
       "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
+      "registry_lane": "sparc-user",
+      "u64_backend": "pair",
       "values": {
         "char_width": 8,
         "char_signed": true,

@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -339,28 +340,33 @@ type Manifest struct {
 	Memory          string `json:"memory"`
 	// CP 3.1 (schema_version 2) fields. All omitempty: a v1 manifest, or a v2
 	// manifest that leaves them out, marshals exactly as it did before.
-	Compliance       string           `json:"compliance,omitempty"`
-	ComplianceReason string           `json:"compliance_reason,omitempty"`
-	Kind             string           `json:"kind,omitempty"`
-	Targets          []string         `json:"targets,omitempty"`
-	IncludeDirs      []string         `json:"include_dirs,omitempty"`
-	Defines          []string         `json:"defines,omitempty"`
-	ForeignDialect   string           `json:"foreign_dialect,omitempty"`
-	QuarantineCaps   *QuarantineCaps  `json:"quarantine_caps,omitempty"`
-	LegacyOracle     *LegacyOracle    `json:"legacy_oracle,omitempty"`
-	Header           string           `json:"header"`
-	Sources          []string         `json:"sources"`
-	Generated        []GeneratedEntry `json:"generated,omitempty"`
-	Tests            []string         `json:"tests"`
-	BenchOracle      *BenchOracle     `json:"bench_oracle,omitempty"`
-	Benches          []string         `json:"benches,omitempty"`
-	Deps             []string         `json:"deps,omitempty"`
-	FormalHarnesses  []string         `json:"formal_harnesses,omitempty"`
-	StaticChecks     []StaticCheck    `json:"static_checks,omitempty"`
-	SiteSalts        map[string]int   `json:"site_salts,omitempty"`
-	NegativeProbes   []NegativeProbe  `json:"negative_probes,omitempty"`
-	CleanRoom        *CleanRoomConfig `json:"clean_room,omitempty"`
-	Adopted          *AdoptedConfig   `json:"adopted,omitempty"`
+	Compliance       string          `json:"compliance,omitempty"`
+	ComplianceReason string          `json:"compliance_reason,omitempty"`
+	Kind             string          `json:"kind,omitempty"`
+	Targets          []string        `json:"targets,omitempty"`
+	IncludeDirs      []string        `json:"include_dirs,omitempty"`
+	Defines          []string        `json:"defines,omitempty"`
+	ForeignDialect   string          `json:"foreign_dialect,omitempty"`
+	QuarantineCaps   *QuarantineCaps `json:"quarantine_caps,omitempty"`
+	LegacyOracle     *LegacyOracle   `json:"legacy_oracle,omitempty"`
+	Header           string          `json:"header"`
+	Sources          []string        `json:"sources"`
+	// CP 6.5: SourceWhen gives a source a lane predicate (the static_checks
+	// "when" keys): the source is compiled only on lanes whose registry
+	// record matches every key, e.g. {"t_u64_native.c": {"u64_backend":
+	// "native"}}. Parse-only tools (lint, the lock, cppcheck) still see it.
+	SourceWhen      map[string]map[string]string `json:"source_when,omitempty"`
+	Generated       []GeneratedEntry             `json:"generated,omitempty"`
+	Tests           []string                     `json:"tests"`
+	BenchOracle     *BenchOracle                 `json:"bench_oracle,omitempty"`
+	Benches         []string                     `json:"benches,omitempty"`
+	Deps            []string                     `json:"deps,omitempty"`
+	FormalHarnesses []string                     `json:"formal_harnesses,omitempty"`
+	StaticChecks    []StaticCheck                `json:"static_checks,omitempty"`
+	SiteSalts       map[string]int               `json:"site_salts,omitempty"`
+	NegativeProbes  []NegativeProbe              `json:"negative_probes,omitempty"`
+	CleanRoom       *CleanRoomConfig             `json:"clean_room,omitempty"`
+	Adopted         *AdoptedConfig               `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
 	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
 	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
@@ -489,6 +495,9 @@ func (m *Manifest) Validate(sliceDir string) error {
 }
 
 func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
+	if err := m.validateSourceWhen(); err != nil {
+		return err
+	}
 	for i, check := range m.StaticChecks {
 		if !validStaticCheckExpression(check.Expr) {
 			return fmt.Errorf("static_checks[%d].expr must be a nonempty single-line expression with balanced delimiters", i)
@@ -525,6 +534,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
 			{"exec_oracle", m.ExecOracle != nil},
 			{"size_budget", m.SizeBudget != nil},
+			{"source_when", len(m.SourceWhen) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -1492,6 +1502,90 @@ func (m *Manifest) AllSources() []string {
 				seen[key] = true
 				out = append(out, o)
 			}
+		}
+	}
+	return out
+}
+
+// validateSourceWhen checks source_when (CP 6.5): every key is a listed C
+// source, every predicate is nonempty and names registry fields only, and
+// every conditional source is compiled on at least one executing lane (a
+// predicate no lane matches would silently drop the file).
+func (m *Manifest) validateSourceWhen() error {
+	listed := make(map[string]bool, len(m.Sources))
+	for _, s := range m.Sources {
+		listed[filepath.ToSlash(filepath.Clean(s))] = true
+	}
+	keys := make([]string, 0, len(m.SourceWhen))
+	for src := range m.SourceWhen {
+		keys = append(keys, src)
+	}
+	sort.Strings(keys)
+	for _, src := range keys {
+		when := m.SourceWhen[src]
+		if !listed[filepath.ToSlash(filepath.Clean(src))] {
+			return fmt.Errorf("source_when: %q is not listed in sources", src)
+		}
+		if IsAsmSource(src) {
+			return fmt.Errorf("source_when: %q is assembly; assembly is already selected per lane by its extension", src)
+		}
+		if len(when) == 0 {
+			return fmt.Errorf("source_when[%q] must name at least one lane field", src)
+		}
+		for key := range when {
+			if _, ok := (lanes.Lane{}).Field(key); !ok {
+				return fmt.Errorf("source_when[%q]: unknown lane field %q", src, key)
+			}
+		}
+		selected := false
+		for _, l := range lanes.All() {
+			if l.Name != lanes.LaneAnalysis && l.Matches(when) {
+				selected = true
+				break
+			}
+		}
+		if !selected {
+			return fmt.Errorf("source_when[%q]: no lane matches %v", src, when)
+		}
+	}
+	return nil
+}
+
+// SourceOnLane reports whether source s (as listed in sources) is compiled on
+// lane (CP 6.5). A source without a source_when predicate is on every lane;
+// lane "" means every source (parse-only consumers); an unknown lane gets
+// only the unconditional sources.
+func (m *Manifest) SourceOnLane(s, lane string) bool {
+	if lane == "" || len(m.SourceWhen) == 0 {
+		return true
+	}
+	when, conditional := m.SourceCondition(s)
+	if !conditional {
+		return true
+	}
+	l, ok := lanes.Get(lane)
+	return ok && l.Matches(when)
+}
+
+// SourceCondition returns the source_when predicate of source s, if any.
+func (m *Manifest) SourceCondition(s string) (map[string]string, bool) {
+	key := filepath.ToSlash(filepath.Clean(s))
+	for src, when := range m.SourceWhen {
+		if filepath.ToSlash(filepath.Clean(src)) == key {
+			return when, true
+		}
+	}
+	return nil, false
+}
+
+// SourcesForLane returns AllSources() without the sources whose source_when
+// predicate does not match lane (lane "" keeps them all).
+func (m *Manifest) SourcesForLane(lane string) []string {
+	all := m.AllSources()
+	out := make([]string, 0, len(all))
+	for _, s := range all {
+		if m.SourceOnLane(s, lane) {
+			out = append(out, s)
 		}
 	}
 	return out

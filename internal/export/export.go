@@ -742,7 +742,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 			depSrcBuf.WriteString(makeStaticProtos(ph.ProtoSection))
 			depSrcBuf.WriteString("\n\n")
 		}
-		for _, sf := range d.Manifest.AllSources() {
+		for _, sf := range d.Manifest.SourcesForLane(opts.Lane) {
 			raw, rerr := opts.readSource(d.Dir, d.Name, sf)
 			if rerr != nil {
 				return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -757,7 +757,8 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	}
 
 	var sliceCodeBuf strings.Builder
-	for _, sf := range m.AllSources() {
+	// CP 6.5: only the backend sources the target lane selects (source_when).
+	for _, sf := range m.SourcesForLane(opts.Lane) {
 		raw, rerr := opts.readSource(opts.SliceDir, m.Name, sf)
 		if rerr != nil {
 			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -995,7 +996,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		if err := writeFile(hdrName, string(hRaw)); err != nil {
 			return err
 		}
-		for _, sf := range sm.AllSources() {
+		for _, sf := range sm.SourcesForLane(opts.Lane) {
 			cName := filepath.Base(sf)
 			cRaw, err := opts.readSource(dir, sm.Name, sf)
 			if err != nil {

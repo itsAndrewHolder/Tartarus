@@ -145,9 +145,9 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		runtimeAssertSourcePath(),
 	)
 	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
-	args = append(args, sliceSourcePaths(sliceDir, m)...)
+	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
-	args = append(args, depSourcePaths(m)...)
+	args = append(args, depSourcePaths(m, lanes.LaneLeon3Bare)...)
 	args = append(args, rtMathSourcePath(m)...)
 	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
 	if asmFail != nil {
@@ -287,9 +287,9 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
 	}
 	args = append(args, incArgs...)
-	args = append(args, sliceSourcePaths(sliceDir, m)...)
+	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
-	args = append(args, depSourcePaths(m)...)
+	args = append(args, depSourcePaths(m, lanes.LaneSPARCUser)...)
 	args = append(args, rtMathSourcePath(m)...)
 	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
 	if asmFail != nil {

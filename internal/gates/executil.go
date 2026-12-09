@@ -157,7 +157,9 @@ func depIncludeArgs(m *contract.Manifest) []string {
 	return args
 }
 
-func depSourcePaths(m *contract.Manifest) []string {
+// depSourcePaths returns the dependencies' C sources compiled on lane (CP 6.5:
+// a dependency's source_when predicates apply; lane "" keeps every source).
+func depSourcePaths(m *contract.Manifest, lane string) []string {
 	if m == nil || len(m.ResolvedDeps) == 0 {
 		return nil
 	}
@@ -166,7 +168,7 @@ func depSourcePaths(m *contract.Manifest) []string {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.AllSources() {
+		for _, s := range d.Manifest.SourcesForLane(lane) {
 			if contract.IsAsmSource(s) {
 				continue // assembled per lane by sliceAsmPaths (CP 3.4)
 			}
@@ -329,9 +331,11 @@ func clangClStdArgs(m *contract.Manifest) []string {
 
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
-// add it per lane through sliceAsmPaths.
-func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
-	all := m.AllSources()
+// add it per lane through sliceAsmPaths. lane selects the sources a build for
+// that lane compiles (CP 6.5 source_when: one t_u64 backend per lane); lane ""
+// is for parse-only gates, which see every source.
+func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string {
+	all := m.SourcesForLane(lane)
 	out := make([]string, 0, len(all))
 	for _, s := range all {
 		if contract.IsAsmSource(s) {

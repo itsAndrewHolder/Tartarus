@@ -69,6 +69,8 @@ func printUsage(sub string) {
 		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
 	case "check":
 		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+	case "diff":
+		fmt.Println(diffUsage)
 	case "amend":
 		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
 	case "triage":
@@ -111,6 +113,7 @@ Commands:
   doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
   init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
   check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
+  diff        Compare a slice's test traces across native, DOS and SPARC (L4-diff-exec)
   bench       Build and time locked slice benchmarks on one CPU
   amend       Record a justified Layer 0 contract update against amendment budget
   triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
@@ -1027,6 +1030,33 @@ func runBench(dir, image string, lintOnly, aa bool) gates.BenchReport {
 		return fail(fmt.Errorf("decode benchmark report: %w", err))
 	}
 	return report
+}
+
+const diffUsage = "usage: tartarus diff <dir> [--no-cache] [--image tartarus:dev] [--json]"
+
+// cmdDiff (CP 6.5) runs the slice's tests on every executing lane it builds
+// for (native gcc/clang/musl, DOS 16/32, SPARC) and reports only the
+// L4-diff-exec verdict: exit codes and the ordered T_DIFF trace lines must be
+// identical everywhere. It is `check <dir> --only L4-diff-exec` under its own
+// name, so it never consumes a retry or touches the ratchet.
+func cmdDiff(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true})
+	if len(pos) != 1 {
+		fmt.Fprintln(os.Stderr, diffUsage)
+		return 2
+	}
+	for _, a := range flagArgs {
+		switch {
+		case a == "--json", a == "--no-cache", a == "-json", a == "-no-cache",
+			a == "--image", a == "-image", strings.HasPrefix(a, "--image="), strings.HasPrefix(a, "-image="):
+		case len(a) > 0 && a[0] != '-':
+			// the value of --image
+		default:
+			fmt.Fprintf(os.Stderr, "unknown flag %q\n%s\n", a, diffUsage)
+			return 2
+		}
+	}
+	return cmdCheck(append([]string{pos[0], "--only", "L4-diff-exec"}, flagArgs...))
 }
 
 func cmdCheck(args []string) int {
@@ -3041,6 +3071,8 @@ func runCLI(args []string) int {
 		return cmdInit(args[1:])
 	case "check":
 		return cmdCheck(args[1:])
+	case "diff":
+		return cmdDiff(args[1:])
 	case "bench":
 		return cmdBench(args[1:])
 	case "amend":

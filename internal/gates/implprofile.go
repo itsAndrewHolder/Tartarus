@@ -38,12 +38,17 @@ type ImplProfile struct {
 // ImplLane is one lane's result: Values when the probe ran, NotProbed with
 // a reason otherwise. Error is set when a lane that should run failed.
 type ImplLane struct {
-	Lane      string      `json:"lane"`
-	Gate      string      `json:"gate"`
-	Toolchain string      `json:"toolchain"`
-	Values    *ImplValues `json:"values,omitempty"`
-	NotProbed string      `json:"not_probed,omitempty"`
-	Error     string      `json:"error,omitempty"`
+	Lane      string `json:"lane"`
+	Gate      string `json:"gate"`
+	Toolchain string `json:"toolchain"`
+	// Registry is the internal/lanes lane this profile describes and
+	// U64Backend its t_u64 backend record (CP 6.5): a native backend is
+	// allowed only where Values.LongWidth is 64 (TestU64BackendProfile).
+	Registry   string      `json:"registry_lane"`
+	U64Backend string      `json:"u64_backend"`
+	Values     *ImplValues `json:"values,omitempty"`
+	NotProbed  string      `json:"not_probed,omitempty"`
+	Error      string      `json:"error,omitempty"`
 }
 
 // DivRounding is the measured result of -7 / 2 and -7 % 2.
@@ -89,6 +94,7 @@ type ImplValues struct {
 // implLaneSpec is one lane the probe runs on.
 type implLaneSpec struct {
 	Lane      string
+	Registry  string // internal/lanes name
 	Gate      string
 	Toolchain string
 	NotProbed string // fixed reason when the lane never executes code
@@ -134,7 +140,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 			return gateOutput{}, TraceResult{Gate: gate}
 		}
 		defer os.RemoveAll(tmp)
-		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
+		inputs := append(sliceSourcePaths(dir, m, lanes.ForGate(gate, false)[0]), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
 		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m, lanes.ForGate(gate, false)[0]), inputs, *prof)
@@ -143,27 +149,27 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 
 func implLanes() []implLaneSpec {
 	return []implLaneSpec{
-		{Lane: "l4-gcc", Gate: "L4-gcc-O2", Toolchain: "gcc, x86_64 Linux (LP64), glibc", run: implL4("L4-gcc-O2")},
-		{Lane: "l4-clang", Gate: "L4-clang-O2", Toolchain: "clang-20, x86_64 Linux (LP64), glibc", run: implL4("L4-clang-O2")},
-		{Lane: "l4-musl", Gate: "L4-musl", Toolchain: "musl-gcc, x86_64 Linux (LP64), musl", run: implL4("L4-musl")},
-		{Lane: "l4-win-llp64", Gate: "L4-win-llp64", Toolchain: "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
+		{Lane: "l4-gcc", Registry: lanes.LaneX8664GCC, Gate: "L4-gcc-O2", Toolchain: "gcc, x86_64 Linux (LP64), glibc", run: implL4("L4-gcc-O2")},
+		{Lane: "l4-clang", Registry: lanes.LaneX8664Clang, Gate: "L4-clang-O2", Toolchain: "clang-20, x86_64 Linux (LP64), glibc", run: implL4("L4-clang-O2")},
+		{Lane: "l4-musl", Registry: lanes.LaneX8664Musl, Gate: "L4-musl", Toolchain: "musl-gcc, x86_64 Linux (LP64), musl", run: implL4("L4-musl")},
+		{Lane: "l4-win-llp64", Registry: lanes.LaneWinLLP64MinGW, Gate: "L4-win-llp64", Toolchain: "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
 			NotProbed: "compile-only lane: the image has no Windows runtime to execute the probe"},
-		{Lane: "l2-dos16", Gate: "L2-dos", Arch: "dos16", FloatOptional: true,
+		{Lane: "l2-dos16", Registry: lanes.LaneDOS16, Gate: "L2-dos", Arch: "dos16", FloatOptional: true,
 			Toolchain: "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runLayer2DOS(ctx, dir, m, dosModeOnly16, nil)
 			}},
-		{Lane: "l2-dos32", Gate: "L2-dos", Arch: "dos32", FloatOptional: true,
+		{Lane: "l2-dos32", Registry: lanes.LaneDOS32, Gate: "L2-dos", Arch: "dos32", FloatOptional: true,
 			Toolchain: "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runLayer2DOS(ctx, dir, m, dosModeOnly32, nil)
 			}},
-		{Lane: "l3-sparc-leon3", Gate: "L3-sparc-leon3", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
+		{Lane: "l3-sparc-leon3", Registry: lanes.LaneLeon3Bare, Gate: "L3-sparc-leon3", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				m.Env = "freestanding"
 				return runSPARCLeon3(ctx, dir, m, nil)
 			}},
-		{Lane: "l3-sparc-user", Gate: "L3-sparc-user", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
+		{Lane: "l3-sparc-user", Registry: lanes.LaneSPARCUser, Gate: "L3-sparc-user", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runSPARCUser(ctx, dir, m, nil)
 			}},
@@ -179,7 +185,10 @@ func RunImplProfile(ctx context.Context) ImplProfile {
 		err = writeImplProbe(dir)
 	}
 	for _, spec := range implLanes() {
-		lane := ImplLane{Lane: spec.Lane, Gate: spec.Gate, Toolchain: spec.Toolchain}
+		lane := ImplLane{Lane: spec.Lane, Gate: spec.Gate, Toolchain: spec.Toolchain, Registry: spec.Registry}
+		if reg, ok := lanes.Get(spec.Registry); ok {
+			lane.U64Backend = reg.U64Backend
+		}
 		switch {
 		case spec.NotProbed != "":
 			lane.NotProbed = spec.NotProbed
@@ -450,7 +459,8 @@ func RenderImplDoc(l ImplLane) string {
 	fmt.Fprintf(&b, "# Implementation-defined profile: %s\n\n", l.Lane)
 	b.WriteString("Generated by `tartarus doctor --impl-profile --write-docs docs/impl` from a live probe (`internal/gates/implprobe`); do not edit by hand. ")
 	b.WriteString("This is the Dir 1.1 record for this lane: every value was measured by building and running the probe through the lane's own build and run path.\n\n")
-	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n\n", l.Gate, l.Toolchain)
+	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n", l.Gate, l.Toolchain)
+	fmt.Fprintf(&b, "- Registry lane: `%s`; `t_u64` backend: `%s` (native needs a 64-bit `unsigned long` below, CP 6.5)\n\n", l.Registry, l.U64Backend)
 	verdict := "the probe confirms it"
 	if l.Values == nil || l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
 		verdict = "**the probe found this lane does NOT meet it**"

@@ -322,7 +322,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		return nil
 	}
 
-	for i, s := range sliceSourcePaths(sliceDir, m) {
+	for i, s := range sliceSourcePaths(sliceDir, m, dosLane) {
 		if err := compileOne(s, fmt.Sprintf("s%d.obj", i), nil, baseFlags); err != nil {
 			return err
 		}
@@ -332,7 +332,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 			return err
 		}
 	}
-	for i, ds := range depSourcePaths(m) {
+	for i, ds := range depSourcePaths(m, dosLane) {
 		if err := compileOne(ds, fmt.Sprintf("dep%d.obj", i), nil, baseFlags); err != nil {
 			return err
 		}

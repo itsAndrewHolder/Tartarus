@@ -13,6 +13,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 // tier0ExternCMessage is the exact L0 and L1 diagnostic for a Tier 0 header
@@ -159,7 +160,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	binPath := filepath.Join(tmpDir, "contract_test_bin")
 	var compRes cmdResult
 	compTool := "gcc"
-	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+	extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 	extraC89 = append(extraC89, syncBackendInputs(m, "x86_64-gcc")...)
 	if m.Triage == "foreign_quarantine" {
 		objDir := filepath.Join(tmpDir, "q_objs")
@@ -168,7 +169,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			"gcc", m.EffectiveForeignDialect(), "c89",
 			[]string{"-Wall", "-Wextra", "-Werror"},
 			incArgs,
-			sliceSourcePaths(sliceDir, m),
+			sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
 			sliceTestPaths(sliceDir, m),
 			extraC89,
 		)
@@ -180,14 +181,14 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			"gcc", dialect, dialect,
 			[]string{"-Wall", "-Wextra", "-Werror"},
 			incArgs,
-			sliceSourcePaths(sliceDir, m),
+			sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
 			sliceTestPaths(sliceDir, m),
 			extraC89,
 		)
 	} else {
 		compArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
 		compArgs = append(compArgs, incArgs...)
-		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m)...)
+		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
 		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)
 		compArgs = append(compArgs, extraC89...)
 		// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
@@ -228,7 +229,7 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		oracleBin := filepath.Join(tmpDir, "legacy_oracle_bin")
 		oracleObjDir := filepath.Join(tmpDir, "oracle_objs")
 		oracleIncArgs := append(append([]string{}, incArgs...), sliceOracleIncludeArgs(sliceDir, m)...)
-		extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+		extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 		extraC89 = append(extraC89, syncBackendInputs(m, "x86_64-gcc")...)
 		oComp, oTool := compileAndLinkDialect(
 			ctx, sliceDir, oracleObjDir, oracleBin,

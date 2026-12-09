@@ -142,11 +142,11 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 
 	common := append(cStdArgs(m), "-O2", "-Wall", "-Wextra", "-Werror")
 	common = append(common, cIncludeRuntimeArgsForLane(slice, m, lanes.LaneX8664GCC)...)
-	common = append(common, depSourcePaths(m)...)
+	common = append(common, depSourcePaths(m, lanes.LaneX8664GCC)...)
 	common = append(common, rtMathSourcePath(m)...)
 	common = append(common, hostedRuntimeInputs(m, "x86_64")...)
 	common = append(common, filepath.Join(includeDir(), benchHarnessFile))
-	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m)...)
+	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m, lanes.LaneX8664GCC)...)
 	candidate = append(candidate, sliceAsmPaths(slice, m, "x86_64")...)
 	var samples [2][3]float64
 	compared := false

@@ -32,7 +32,7 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 	if m.Triage == "foreign_quarantine" {
 		return runLayer1Quarantine(ctx, sliceDir, m)
 	}
-	srcs := sliceSourcePaths(sliceDir, m)
+	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
 	allC := append(append([]string{}, srcs...), tests...)
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
@@ -305,7 +305,43 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	return gateOutput{Gate: g, Diags: ds}
 }
 
+// runL1Cppcheck runs Cppcheck and its MISRA addon on files. A slice with
+// backend sources (CP 6.5 source_when) is checked once per backend variant:
+// the addon's whole-program rules (8.6: one external definition) must see
+// one backend at a time, as every build does. Diagnostics are merged.
 func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
+	variants := backendVariants(m)
+	if len(variants) == 1 && variants[0].label == "" {
+		return runL1CppcheckOnce(ctx, sliceDir, m, files)
+	}
+	merged := gateOutput{Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass}}
+	seen := map[string]bool{}
+	labels := make([]string, 0, len(variants))
+	for _, variant := range variants {
+		labels = append(labels, variant.label)
+		out := runL1CppcheckOnce(ctx, sliceDir, m, sliceSourcePaths(sliceDir, m, variant.lane))
+		merged.Gate.DurationMs += out.Gate.DurationMs
+		if out.Gate.Status == diag.StatusFail {
+			merged.Gate.Status = diag.StatusFail
+			if merged.Gate.Summary == "" {
+				merged.Gate.Summary = out.Gate.Summary
+			}
+		}
+		for _, d := range out.Diags {
+			key := fmt.Sprintf("%s|%s|%d|%s", d.RuleID, d.File, d.Line, d.Message)
+			if !seen[key] {
+				seen[key] = true
+				merged.Diags = append(merged.Diags, d)
+			}
+		}
+	}
+	if merged.Gate.Status == diag.StatusPass {
+		merged.Gate.Summary = fmt.Sprintf("%d backends [%s]", len(variants), strings.Join(labels, ", "))
+	}
+	return merged
+}
+
+func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
 	cbDir, err := os.MkdirTemp("", "tartarus-cppcheck-*")
 	if err != nil {
 		return gateOutput{
@@ -496,7 +532,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	srcs := sliceSourcePaths(sliceDir, m)
+	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
 	resDir := clangResourceDir(ctx)

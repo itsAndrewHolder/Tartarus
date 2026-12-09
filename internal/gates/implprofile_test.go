@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 // TestImplProfile (CP 2.10): docs/impl holds the probed profile
@@ -106,5 +108,49 @@ func TestImplProfile(t *testing.T) {
 		"T_DIFF:ext_name_31_distinct=1", "T_DIFF:ext_name_31_case_distinct=1")
 	if _, err := ParseImplTrace(withFloat); err == nil {
 		t.Error("float_available=1 without the float keys must be refused")
+	}
+}
+
+// TestU64BackendProfile (CP 6.5): the committed Dir 1.1 profile names each
+// probed lane's registry lane and t_u64 backend as the registry does, and a
+// lane may select the native backend only where the live probe recorded a
+// 64-bit unsigned long. A registry lane that is not probed (analysis, i386,
+// the clang-cl SDK lane) may never claim native.
+func TestU64BackendProfile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "impl", "profile.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prof ImplProfile
+	if err := json.Unmarshal(b, &prof); err != nil {
+		t.Fatal(err)
+	}
+	probed64 := map[string]bool{}
+	specs := implLanes()
+	for i, l := range prof.Lanes {
+		if i < len(specs) && l.Registry != specs[i].Registry {
+			t.Errorf("%s: registry_lane %q, lane table %q", l.Lane, l.Registry, specs[i].Registry)
+		}
+		reg, ok := lanes.Get(l.Registry)
+		if !ok {
+			t.Errorf("%s: registry_lane %q is not a lane", l.Lane, l.Registry)
+			continue
+		}
+		if l.U64Backend != reg.U64Backend {
+			t.Errorf("%s: profile u64_backend %q, registry %q", l.Lane, l.U64Backend, reg.U64Backend)
+		}
+		if l.Values != nil {
+			if l.Values.LongWidth != reg.UnsignedLongBits {
+				t.Errorf("%s: probed long_width %d, registry unsigned_long_bits %d", l.Lane, l.Values.LongWidth, reg.UnsignedLongBits)
+			}
+			if l.Values.LongWidth == 64 {
+				probed64[l.Registry] = true
+			}
+		}
+	}
+	for _, l := range lanes.All() {
+		if l.U64Backend == lanes.U64Native && !probed64[l.Name] {
+			t.Errorf("lane %s selects the native t_u64 backend without a probe-recorded 64-bit unsigned long", l.Name)
+		}
 	}
 }

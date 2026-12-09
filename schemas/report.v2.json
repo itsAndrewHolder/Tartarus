@@ -137,6 +137,11 @@
           "type": "object",
           "additionalProperties": {"type": "array", "items": {"type": "string"}}
         },
+        "asm_ops": {
+          "description": "Working instructions (moves, returns and padding excluded) per hot function by lane.",
+          "type": "object",
+          "additionalProperties": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+        },
         "sizes": {
           "description": "Linked section and memory region sizes in bytes by lane.",
           "type": "array",

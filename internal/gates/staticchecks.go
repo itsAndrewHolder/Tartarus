@@ -55,14 +55,7 @@ func staticCheckProbe(sliceDir string, m *contract.Manifest, lane lanes.Lane) (s
 	var probe strings.Builder
 	fmt.Fprintf(&probe, "#include %q\n", filepath.ToSlash(filepath.Join(sliceDir, m.Header)))
 	for i, check := range m.StaticChecks {
-		matches := true
-		for key, want := range check.When {
-			if got, ok := lane.Field(key); !ok || got != want {
-				matches = false
-				break
-			}
-		}
-		if !matches {
+		if !lane.Matches(check.When) {
 			continue
 		}
 		indices = append(indices, i)

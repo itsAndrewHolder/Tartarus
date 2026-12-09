@@ -489,7 +489,9 @@ func sortedResolvedDeps(m *contract.Manifest) []contract.ResolvedDep {
 	return deps
 }
 
-func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch string) []buildSourceUnit {
+// collectBuildUnits lists the slice and dependency sources the build for lane
+// compiles (CP 6.5 source_when: one backend per lane; lane "" keeps all).
+func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch, lane string) []buildSourceUnit {
 	used := map[string]int{}
 	uniqueStem := func(raw string) string {
 		s := strings.TrimSuffix(filepath.Base(raw), filepath.Ext(raw))
@@ -511,7 +513,7 @@ func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch string) []
 	}
 
 	var units []buildSourceUnit
-	for _, src := range m.AllSources() {
+	for _, src := range m.SourcesForLane(lane) {
 		if contract.IsAsmSource(src) {
 			if asmArch != "" && contract.AsmArch(src) == asmArch {
 				units = append(units, buildSourceUnit{
@@ -535,7 +537,7 @@ func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch string) []
 		if d.Manifest == nil {
 			continue
 		}
-		for _, src := range d.Manifest.AllSources() {
+		for _, src := range d.Manifest.SourcesForLane(lane) {
 			if contract.IsAsmSource(src) {
 				if asmArch != "" && contract.AsmArch(src) == asmArch {
 					units = append(units, buildSourceUnit{
@@ -653,7 +655,7 @@ func buildNativeTarget(
 	flags = append(flags, reproFlags...)
 	flags = append(flags, cIncludeRuntimeArgsForLane(sliceDir, m, ln.Name)...)
 
-	units := collectBuildUnits(sliceDir, m, "x86_64")
+	units := collectBuildUnits(sliceDir, m, "x86_64", ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, fmt.Errorf("slice %q has no source files to build", m.Name)
 	}
@@ -778,7 +780,7 @@ func compileDOSTarget(
 		"epoch-mtime-before-wlib",
 	}
 
-	units := collectBuildUnits(sliceDir, m, asmArch)
+	units := collectBuildUnits(sliceDir, m, asmArch, ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("slice %q has no source files to build", m.Name)
 	}
@@ -867,7 +869,7 @@ func buildSPARCTarget(
 	flags = append(flags, reproFlags...)
 	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m, ln.Name)...)
 
-	units := collectBuildUnits(sliceDir, m, "sparc")
+	units := collectBuildUnits(sliceDir, m, "sparc", ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, fmt.Errorf("slice %q has no source files to build", m.Name)
 	}

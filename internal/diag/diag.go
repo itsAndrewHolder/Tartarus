@@ -160,9 +160,13 @@ type GateResult struct {
 	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
 	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
 	// ran, with the class it expected and the class the run decoded.
-	NegativeProbes   []NegativeProbeRun        `json:"negative_probes,omitempty"`
-	Sizes            []LaneSize                `json:"sizes,omitempty"`
-	AsmCalls         map[string][]string       `json:"asm_calls,omitempty"`
+	NegativeProbes []NegativeProbeRun  `json:"negative_probes,omitempty"`
+	Sizes          []LaneSize          `json:"sizes,omitempty"`
+	AsmCalls       map[string][]string `json:"asm_calls,omitempty"`
+	// AsmOps (CP 6.5) counts, per lane and hot function, the instructions
+	// that do work: moves, returns, end-branch markers and padding are left
+	// out, so a native t_u64_add that is one add (or lea) reports 1.
+	AsmOps           map[string]map[string]int `json:"asm_ops,omitempty"`
 	AssertProperties map[string]AssertProperty `json:"assert_properties,omitempty"`
 }
 

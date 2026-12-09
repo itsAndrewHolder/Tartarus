@@ -97,8 +97,6 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		"--unwind", fmt.Sprintf("%d", m.EffectiveCBMCUnwind()),
 		"--unwinding-assertions",
 	)
-	args = append(args, sliceSourcePaths(sliceDir, m)...)
-	args = append(args, depSourcePaths(m)...)
 	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
@@ -106,6 +104,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	runtimeInputs := append(rtMathSourcePath(m), verifyInputs...)
 	// CP 5.12: a concurrent slice links the analysis lane's sync backend.
 	runtimeInputs = append(runtimeInputs, syncBackendInputs(m, lanes.LaneAnalysis)...)
+	var runtimeArgs []string
 	for _, input := range runtimeInputs {
 		if m.EffectiveCompliance() == contract.CompliancePortable {
 			input, err = rewriteCBMCRuntime(ctx, tmpDir, input, m)
@@ -113,25 +112,52 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 				return cbmcSetupFailure(v.Name(), err)
 			}
 		}
-		args = append(args, input)
+		runtimeArgs = append(runtimeArgs, input)
 	}
 
 	stagedHarnesses, harnessIncludes, err := cbmcHarnessInputs(tmpDir, harnesses)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
 	}
-	args = append(args, harnessIncludes...)
 
-	if len(m.FormalHarnesses) <= 1 {
-		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, stagedHarnesses...), m)
+	// CP 6.5: a slice whose sources carry source_when predicates is proved
+	// once per backend variant (each distinct per-lane source selection), so
+	// every backend meets the same harness properties.
+	variants := backendVariants(m)
+	type program struct {
+		label string
+		args  []string
+	}
+	var programs []program
+	for _, variant := range variants {
+		vargs := slices.Clone(args)
+		vargs = append(vargs, sliceSourcePaths(sliceDir, m, variant.lane)...)
+		vargs = append(vargs, depSourcePaths(m, variant.lane)...)
+		vargs = append(vargs, runtimeArgs...)
+		vargs = append(vargs, harnessIncludes...)
+		if len(m.FormalHarnesses) <= 1 {
+			programs = append(programs, program{label: variant.label, args: append(vargs, stagedHarnesses...)})
+			continue
+		}
+		// Each declared formal harness supplies its own entry point.
+		for i, harness := range harnesses {
+			label := filepath.Base(harness)
+			if variant.label != "" {
+				label = variant.label + " " + label
+			}
+			programs = append(programs, program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i])})
+		}
+	}
+	if len(programs) == 1 {
+		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
 	}
 
-	// Each declared formal harness supplies its own entry point. Run all of
-	// them and sum their property instances without collapsing a failure.
+	// Run every program and sum their property instances without collapsing
+	// a failure.
 	result := gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusPass}}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
-	for i, harness := range harnesses {
-		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(slices.Clone(args), stagedHarnesses[i]), m)
+	for _, prog := range programs {
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, prog.args, m)
 		result.Gate.DurationMs += out.Gate.DurationMs
 		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
 			result.Gate.Status = out.Gate.Status
@@ -151,7 +177,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 		for _, diagnostic := range out.Diags {
-			diagnostic.Message = filepath.Base(harness) + ": " + diagnostic.Message
+			diagnostic.Message = prog.label + ": " + diagnostic.Message
 			result.Diags = append(result.Diags, diagnostic)
 		}
 	}
@@ -161,9 +187,75 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 	}
+	harnessCount := len(harnesses)
+	if len(m.FormalHarnesses) <= 1 {
+		harnessCount = 1
+	}
+	if len(variants) > 1 {
+		labels := make([]string, 0, len(variants))
+		for _, variant := range variants {
+			labels = append(labels, variant.label)
+		}
+		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
+			result.Gate.Status, harnessCount, len(variants), strings.Join(labels, ", "), stdLabel, m.EffectiveCBMCUnwind())
+		return result
+	}
 	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		result.Gate.Status, len(harnesses), stdLabel, m.EffectiveCBMCUnwind())
+		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
 	return result
+}
+
+// backendVariant is one backend selection that L5-cbmc proves and
+// L1-cppcheck-misra checks as a whole program: the sources lane compiles,
+// labelled by its conditional sources ("" when there are none).
+type backendVariant struct {
+	lane  string
+	label string
+}
+
+// backendVariants returns one variant per distinct source selection over
+// the executing lanes (CP 6.5 source_when, slice and dependencies), in
+// registry order. A slice without source_when has the single analysis
+// variant, exactly the pre-6.5 run.
+func backendVariants(m *contract.Manifest) []backendVariant {
+	conditional := func(mf *contract.Manifest, lane string) []string {
+		var out []string
+		for _, s := range mf.SourcesForLane(lane) {
+			if _, ok := mf.SourceCondition(s); ok {
+				out = append(out, filepath.Base(s))
+			}
+		}
+		return out
+	}
+	has := len(m.SourceWhen) > 0
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && len(d.Manifest.SourceWhen) > 0 {
+			has = true
+		}
+	}
+	if !has {
+		return []backendVariant{{lane: lanes.LaneAnalysis}}
+	}
+	seen := map[string]bool{}
+	var out []backendVariant
+	for _, l := range lanes.All() {
+		if l.Name == lanes.LaneAnalysis {
+			continue
+		}
+		sel := conditional(m, l.Name)
+		for _, d := range m.ResolvedDeps {
+			if d.Manifest != nil {
+				sel = append(sel, conditional(d.Manifest, l.Name)...)
+			}
+		}
+		label := strings.Join(sel, "+")
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, backendVariant{lane: l.Name, label: label})
+	}
+	return out
 }
 
 func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {

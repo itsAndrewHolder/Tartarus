@@ -658,7 +658,7 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Preprocessor directive or macro body outside the Tier 0 allow-list.",
 		Rationale:         "Tier 0 preprocessor use is #include, one whole-file include guard per header and object-like constants whose bodies are literals, other constants, casts and parentheses (Q44, Q39b). Conditional directives, #error, #warning, #pragma, _Pragma, #undef, #line, #ident and extension directives make one source mean different programs on different lanes; each has a real mechanism instead (tartarus guide: \"Why Tier 0 has no preprocessor variants\").",
-		Hint:              "Replace the variant with its mechanism: lane types from tartarus gen lanetypes, the sync backend from the lane registry, CBMC hooks from the injected tartarus_cprover.h, C++ linkage from the export .hpp, compile-time checks from manifest static_checks.",
+		Hint:              "Replace the variant with its mechanism: lane types from tartarus gen lanetypes, the sync backend from the lane registry, per-lane implementations from manifest source_when (one backend source per lane), CBMC hooks from the injected tartarus_cprover.h, C++ linkage from the export .hpp, compile-time checks from manifest static_checks.",
 		Example:           "Bad:  #ifdef __CPROVER__ ... #endif\nGood: L5 injects tartarus_cprover.h and tartarus_runtime_verify.c into its private copy",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "each banned directive maps to a different mechanism the author must choose",

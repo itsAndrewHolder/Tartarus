@@ -161,7 +161,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.2 | Add the wire primitives | 5.4 | — | 6.2 | done |
 | 6.3 | Add the bit primitives | 5.4 | — | 6.3 | done |
 | 6.4 | Add the opaque `t_u64` API with the 32-bit pair backend | 5.4 | Q15 | 6.4 (replaced, part 1/3) | done |
-| 6.5 | Add the native LP64 `t_u64` backend, selected per lane | 6.4, 2.10, 3.3, 5.9 | Q15 | 6.4 (split, part 2/3) | todo |
+| 6.5 | Add the native LP64 `t_u64` backend, selected per lane | 6.4, 2.10, 3.3, 5.9 | Q15 | 6.4 (split, part 2/3) | done |
 | 6.6 | Forbid dependence on the `t_u64` representation | 6.5 | Q15 | 6.4 (split, part 3/3) | todo |
 | 6.7 | Add the non-aliasing promise: entry non-overlap assert plus opt-in export `restrict` | 5.4, 5.10, 5.11 | Q14, Q44 (no `T_RESTRICT` macro; opt-in `export --std c99 --restrict` inserts `restrict` on `@tartarus-restrict` parameters, labelled a non-Tier-0 consumer build, Rule 8.14) | 6.5 (split, part 1/2; modified in Rev 8.1) | todo |
 | 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | todo |

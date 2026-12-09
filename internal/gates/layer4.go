@@ -54,9 +54,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
 	cInputs := make([]string, 0, len(m.AllSources())+len(m.Tests)+len(m.ResolvedDeps)+2)
-	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m)...)
+	// Every layer4Profiles lane (gcc, clang, musl) is x86_64 LP64 and selects
+	// the same sources as x86_64-gcc (TestL4ProfilesShareSources).
+	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
 	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
-	cInputs = append(cInputs, depSourcePaths(m)...)
+	cInputs = append(cInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
@@ -138,8 +140,8 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	if len(m.NegativeProbes) > 0 {
 		// CP 3.7: probes build with the slice sources but never its tests.
 		probeInputs := make([]string, 0, len(cInputs))
-		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m)...)
-		probeInputs = append(probeInputs, depSourcePaths(m)...)
+		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
+		probeInputs = append(probeInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
 		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
 		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
@@ -417,7 +419,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	var mingwObjs, msvcObjs []string
 
 	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
-	mingwFiles := sliceSourcePaths(sliceDir, m)
+	mingwFiles := sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)
 	if m.Concurrency != "concurrent" {
 		mingwFiles = append(mingwFiles, sliceTestPaths(sliceDir, m)...)
 	}
@@ -469,7 +471,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	summary := "mingw-w64 + clang-msvc"
 	if _, err := os.Stat(crtInc); err == nil {
 		summary = "mingw-w64 + clang-cl UCRT"
-		msvcFiles := sliceSourcePaths(sliceDir, m)
+		msvcFiles := sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL)
 		for i, src := range msvcFiles {
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
 			clArgs := append([]string{
@@ -519,7 +521,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	} else {
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
-		for _, src := range sliceSourcePaths(sliceDir, m) {
+		for _, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
 			clMsvcArgs := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
 			clMsvcArgs = append(clMsvcArgs,
 				"-Wall", "-Wextra", "-Werror",
@@ -589,9 +591,9 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	defer os.RemoveAll(tmpDir)
 
 	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneX8664GCC)
-	srcs := sliceSourcePaths(sliceDir, m)
+	srcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
 	tests := sliceTestPaths(sliceDir, m)
-	extraC89 := append(depSourcePaths(m), rtMathSourcePath(m)...)
+	extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 	extraC89 = append(extraC89, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 	dialect := m.EffectiveForeignDialect()
 
@@ -955,7 +957,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		}
 	}
 
-	prodSrcs := sliceSourcePaths(sliceDir, m)
+	prodSrcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664Clang)
 	covArgs := []string{"export", "--summary-only", "-instr-profile=" + profdataPath, binPath}
 	covArgs = append(covArgs, prodSrcs...)
 	covRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", covArgs...)
@@ -1023,7 +1025,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 // implementation-defined profile probe reuses these exact flags.
 // runL4GCCAnalyzer runs GCC -fanalyzer with -Werror=analyzer-* for Tier 3 GNU slices (CP 4.5).
 func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string) gateOutput {
-	files := append(sliceSourcePaths(sliceDir, m), sliceTestPaths(sliceDir, m)...)
+	files := append(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m)...)
 	baseArgs := append(cStdArgs(m),
 		"-fanalyzer",
 		"-Werror=analyzer-double-free",
