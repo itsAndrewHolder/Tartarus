@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "urok",
+  "locked_at": "2026-12-09T11:39:16Z",
+  "manifest_hash": "9b4f19c8e02242f9ba95d0c08acbe13cb52e3538bf08da3cc0d98b2693d6ffe8",
+  "header_file": "urok.h",
+  "header_hash": "8d4fc7afde2d0e256c4af3ba68dae51e276280e6bfa3279b1f7051ef286f77ac",
+  "test_hashes": {
+    "test_urok.c": "73ff3c27bf9e1d38e526d4fdac2fb5078bd3f5f1b0f9264682b2219711f0baea"
+  },
+  "dep_locks": {
+    "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
+  },
+  "compliance": "portable",
+  "lock_digest": "d7bde7d0cf02c01af0e3a1a28e6e8a8ba468cf4acbdfed851c8ec076df86a3f8"
+}

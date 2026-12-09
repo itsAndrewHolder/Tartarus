@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "urok",
+  "purpose": "CP 6.6 passing fixture: a Tier 0 consumer that uses t_u64 only through its API (whole values, pointers to handles, t_u64_* calls)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "deps": ["../../core/t_u64"],
+  "header": "urok.h",
+  "sources": ["urok.c"],
+  "tests": ["test_urok.c"],
+  "formal_harnesses": []
+}

@@ -70,6 +70,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
 | `33_size_budget` | `verify` | `L4-size` | `T-L4-SIZE-BUDGET` |
+| `35_u64_repr` | `verify` | `L1-tartarus-lint` | `T-L1-U64-OPAQUE`: one `t_u64` representation dependence per file, each at line 7: member `a.lo` (`u64_member.c`), pointer cast `*(const t_u32 *)&a` (`u64_cast.c`), operator `a + b` (`u64_op.c`, also a compile error in C), `sizeof(t_u64)` (`u64_sizeof.c`). `t_u64.h` copies only the handle typedef (CP 6.6); the passing twin is `testdata/u64_repr_ok` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |

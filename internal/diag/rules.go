@@ -723,6 +723,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "field-by-field comparison needs knowledge of padding and field semantics",
 	},
+	"T-L1-U64-OPAQUE": {
+		ID:         "T-L1-U64-OPAQUE",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof).",
+		Rationale:         "t_u64 is opaque (Q15): the pair and native backends are proved equal only through the t_u64_* API, so code that reads its fields, casts it, applies operators to it or measures it can work on one lane and break on another.",
+		Hint:              "use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values.",
+		Example:           "t_u64 s = t_u64_add(a, b); t_u32 low = t_u64_lo(s);",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the replacement API call depends on what the representation-dependent expression computes",
+	},
 	"T-L1-CTYPE-CAST": {
 		ID:         "T-L1-CTYPE-CAST",
 		FaultClass: FaultStatic, Layer: "L1",

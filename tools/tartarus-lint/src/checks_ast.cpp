@@ -7,6 +7,7 @@ extern "C" {
 
 #include "clang/AST/Attr.h"
 #include "clang/AST/Expr.h"
+#include "clang/AST/ExprCXX.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/Stmt.h"
@@ -228,6 +229,64 @@ void collectModifiedVars(const clang::Stmt *S,
         collectModifiedVars(Child, ModVars, ModFields);
     }
 }
+
+// T-L1-U64-OPAQUE (CP 6.6): the opaque handle is the record t_u64_s or any
+// type spelled through the typedef name t_u64 (the sugar walk also catches a
+// t_u64 typedef'd to a native integer, whose operators would compile).
+bool isU64Type(clang::QualType QT) {
+    if (QT.isNull()) {
+        return false;
+    }
+    clang::QualType Cur = QT;
+    while (const auto *TT = Cur->getAs<clang::TypedefType>()) {
+        if (TT->getDecl()->getName() == "t_u64") {
+            return true;
+        }
+        Cur = TT->desugar();
+    }
+    const auto *RT = QT.getCanonicalType()->getAs<clang::RecordType>();
+    if (!RT) {
+        return false;
+    }
+    const clang::RecordDecl *RD = RT->getDecl();
+    if (RD->getName() == "t_u64_s") {
+        return true;
+    }
+    const clang::TypedefNameDecl *TD = RD->getTypedefNameForAnonDecl();
+    return TD && TD->getName() == "t_u64";
+}
+
+// True when QT is t_u64 or a pointer to / array of (pointers to) t_u64.
+bool involvesU64(clang::QualType QT) {
+    for (unsigned depth = 0U; depth < 16U && !QT.isNull(); ++depth) {
+        if (isU64Type(QT)) {
+            return true;
+        }
+        if (QT->isPointerType()) {
+            QT = QT->getPointeeType();
+        } else if (const auto *AT = QT->getAsArrayTypeUnsafe()) {
+            QT = AT->getElementType();
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
+clang::QualType stripArrays(clang::QualType QT) {
+    for (unsigned depth = 0U; depth < 16U && !QT.isNull(); ++depth) {
+        const auto *AT = QT->getAsArrayTypeUnsafe();
+        if (!AT) {
+            break;
+        }
+        QT = AT->getElementType();
+    }
+    return QT;
+}
+
+const char *const kU64OpaqueHint =
+    "Use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, "
+    "t_u64_hi); only pass, return and assign whole t_u64 values or pointers to them.";
 
 } // namespace
 
@@ -1017,6 +1076,9 @@ bool TartarusASTVisitor::VisitCStyleCastExpr(clang::CStyleCastExpr *CE) {
 }
 
 bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
+    if (BO) {
+        checkU64Binary(BO);
+    }
     if (Cfg_.quarantine || !BO || !locInSlice(BO->getOperatorLoc(), true)) {
         return true;
     }
@@ -1039,6 +1101,207 @@ bool TartarusASTVisitor::VisitBinaryOperator(clang::BinaryOperator *BO) {
             }
         }
     }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// T-L1-U64-OPAQUE (CP 6.6, Q15): outside the slice named t_u64, code may only
+// pass, return and assign whole t_u64 values (and take or follow pointers to
+// them). Member access, offsetof, non-zero brace initializers, casts that
+// change a t_u64 type, operators and sizeof/alignof all depend on the
+// representation. Test files and formal harnesses are checked too: the rule
+// covers all code outside core/t_u64. Quarantine slices are not exempt.
+// ---------------------------------------------------------------------------
+bool TartarusASTVisitor::u64RuleApplies(clang::SourceLocation Loc) const {
+    return Cfg_.slice_name != "t_u64" && Loc.isValid() && locInSlice(Loc, false);
+}
+
+void TartarusASTVisitor::addU64Diag(clang::SourceLocation Loc, const std::string &Msg) {
+    addDiag("T-L1-U64-OPAQUE", Loc, Msg, kU64OpaqueHint);
+}
+
+void TartarusASTVisitor::checkU64Binary(const clang::BinaryOperator *BO) {
+    if (BO->getOpcode() == clang::BO_Assign || BO->getOpcode() == clang::BO_Comma) {
+        return;
+    }
+    if (!isU64Type(BO->getLHS()->getType()) && !isU64Type(BO->getRHS()->getType())) {
+        return;
+    }
+    if (!u64RuleApplies(BO->getOperatorLoc())) {
+        return;
+    }
+    addU64Diag(BO->getOperatorLoc(),
+               "Operator '" + BO->getOpcodeStr().str() +
+                   "' applied to a t_u64 value outside core/t_u64; t_u64 is opaque.");
+}
+
+bool TartarusASTVisitor::VisitMemberExpr(clang::MemberExpr *ME) {
+    if (!ME) {
+        return true;
+    }
+    clang::QualType Base = ME->getBase()->getType();
+    if (ME->isArrow() && Base->isPointerType()) {
+        Base = Base->getPointeeType();
+    }
+    if (!isU64Type(Base) || !u64RuleApplies(ME->getMemberLoc())) {
+        return true;
+    }
+    addU64Diag(ME->getMemberLoc(),
+               "Member '" + ME->getMemberDecl()->getNameAsString() +
+                   "' of t_u64 accessed outside core/t_u64; its fields are private.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitOffsetOfExpr(clang::OffsetOfExpr *OE) {
+    if (!OE || !OE->getTypeSourceInfo() || !isU64Type(OE->getTypeSourceInfo()->getType()) ||
+        !u64RuleApplies(OE->getBeginLoc())) {
+        return true;
+    }
+    addU64Diag(OE->getBeginLoc(), "offsetof on t_u64 outside core/t_u64; its fields are private.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitInitListExpr(clang::InitListExpr *IL) {
+    if (!IL || !IL->isSyntacticForm() || !isU64Type(IL->getType())) {
+        return true;
+    }
+    bool allZero = true;
+    for (unsigned i = 0U; i < IL->getNumInits(); ++i) {
+        const clang::Expr *Init = IL->getInit(i);
+        clang::Expr::EvalResult Eval;
+        if (!Init || llvm::isa<clang::DesignatedInitExpr>(Init) ||
+            Init->isValueDependent() || !Init->EvaluateAsInt(Eval, Ctx_) ||
+            !Eval.Val.isInt() || !Eval.Val.getInt().isZero()) {
+            allZero = false;
+            break;
+        }
+    }
+    if (allZero || !u64RuleApplies(IL->getLBraceLoc())) {
+        return true;
+    }
+    addU64Diag(IL->getLBraceLoc(),
+               "Brace initializer sets t_u64 fields outside core/t_u64; only {0} is layout-free.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitExplicitCastExpr(clang::ExplicitCastExpr *CE) {
+    if (!CE) {
+        return true;
+    }
+    clang::QualType Dest = CE->getType();
+    clang::QualType Src = CE->getSubExpr()->getType();
+    if (Dest->isVoidType()) {
+        return true;
+    }
+    // A null pointer constant carries no representation: (t_u64 *)0 is allowed.
+    if (Dest->isPointerType() &&
+        CE->getSubExpr()->isNullPointerConstant(Ctx_, clang::Expr::NPC_ValueDependentIsNull) !=
+            clang::Expr::NPCK_NotNull) {
+        return true;
+    }
+    const bool destU64 = involvesU64(Dest);
+    const bool srcU64 = involvesU64(Src);
+    if (!destU64 && !srcU64) {
+        return true;
+    }
+    if (destU64 && srcU64) {
+        clang::QualType D = Dest.getCanonicalType();
+        clang::QualType S = Src.getCanonicalType();
+        if (D->isPointerType() && S->isPointerType()) {
+            D = D->getPointeeType();
+            S = S->getPointeeType();
+        }
+        if (D.getUnqualifiedType() == S.getUnqualifiedType()) {
+            return true;  // qualifier-only cast of the same handle type
+        }
+    }
+    if (!u64RuleApplies(CE->getBeginLoc())) {
+        return true;
+    }
+    addU64Diag(CE->getBeginLoc(),
+               std::string("Cast ") + (destU64 ? "to" : "from") +
+                   " a t_u64 type outside core/t_u64 depends on its representation.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitUnaryOperator(clang::UnaryOperator *UO) {
+    if (!UO || UO->getOpcode() == clang::UO_AddrOf || UO->getOpcode() == clang::UO_Deref ||
+        !isU64Type(UO->getSubExpr()->getType()) || !u64RuleApplies(UO->getOperatorLoc())) {
+        return true;
+    }
+    addU64Diag(UO->getOperatorLoc(),
+               "Operator '" + std::string(clang::UnaryOperator::getOpcodeStr(UO->getOpcode())) +
+                   "' applied to a t_u64 value outside core/t_u64; t_u64 is opaque.");
+    return true;
+}
+
+// In C, clang rejects arithmetic, comparison and logical operators on a
+// struct (and a struct used as a condition) and keeps the operands in a
+// RecoveryExpr; report it here so the
+// agent gets the API hint instead of only "invalid operands". Calls are left
+// to the compiler (a callee operand is a function).
+bool TartarusASTVisitor::VisitRecoveryExpr(clang::RecoveryExpr *RE) {
+    if (!RE) {
+        return true;
+    }
+    bool hasU64 = false;
+    for (const clang::Expr *Sub : RE->subExpressions()) {
+        if (!Sub) {
+            continue;
+        }
+        const clang::Expr *E = stripExpr(Sub);
+        if (E->getType()->isFunctionType() || E->getType()->isFunctionPointerType() ||
+            llvm::isa<clang::OverloadExpr>(E) || llvm::isa<clang::CallExpr>(E)) {
+            return true;
+        }
+        if (const auto *DRE = llvm::dyn_cast<clang::DeclRefExpr>(E)) {
+            if (llvm::isa<clang::FunctionDecl>(DRE->getDecl())) {
+                return true;
+            }
+        }
+        hasU64 = hasU64 || isU64Type(E->getType());
+    }
+    if (!hasU64 || !u64RuleApplies(RE->getBeginLoc())) {
+        return true;
+    }
+    addU64Diag(RE->getBeginLoc(),
+               "t_u64 value used as an operand or scalar (operator, comparison or condition) "
+               "outside core/t_u64; t_u64 is opaque.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitCXXOperatorCallExpr(clang::CXXOperatorCallExpr *OC) {
+    if (!OC || OC->getOperator() == clang::OO_Equal || OC->getOperator() == clang::OO_Comma ||
+        OC->getOperator() == clang::OO_Amp) {
+        return true;
+    }
+    bool hasU64 = false;
+    for (unsigned i = 0U; i < OC->getNumArgs(); ++i) {
+        hasU64 = hasU64 || isU64Type(OC->getArg(i)->getType());
+    }
+    if (!hasU64 || !u64RuleApplies(OC->getOperatorLoc())) {
+        return true;
+    }
+    addU64Diag(OC->getOperatorLoc(),
+               std::string("Operator '") + clang::getOperatorSpelling(OC->getOperator()) +
+                   "' applied to a t_u64 value outside core/t_u64; t_u64 is opaque.");
+    return true;
+}
+
+bool TartarusASTVisitor::VisitUnaryExprOrTypeTraitExpr(clang::UnaryExprOrTypeTraitExpr *E) {
+    if (!E) {
+        return true;
+    }
+    const clang::UnaryExprOrTypeTrait K = E->getKind();
+    if (K != clang::UETT_SizeOf && K != clang::UETT_AlignOf && K != clang::UETT_PreferredAlignOf) {
+        return true;
+    }
+    if (!isU64Type(stripArrays(E->getTypeOfArgument())) || !u64RuleApplies(E->getBeginLoc())) {
+        return true;
+    }
+    addU64Diag(E->getBeginLoc(),
+               std::string(K == clang::UETT_SizeOf ? "sizeof" : "alignof") +
+                   " of t_u64 outside core/t_u64 depends on its representation.");
     return true;
 }
 

@@ -345,6 +345,7 @@ var negativeFixtures = []struct {
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
+	{"35_u64_repr", "L1-tartarus-lint", "T-L1-U64-OPAQUE"},
 	{"33_size_budget", "L4-size", "T-L4-SIZE-BUDGET"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
@@ -659,6 +660,25 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if !found {
 					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "35_u64_repr" {
+				// CP 6.6: each violation kind (one file each) at its file:line.
+				for _, want := range []string{"u64_member.c:7", "u64_cast.c:7", "u64_op.c:7", "u64_sizeof.c:7"} {
+					found := false
+					for _, d := range rep.Diagnostics {
+						if d.RuleID == tc.ruleID && fmt.Sprintf("%s:%d", d.File, d.Line) == want && d.Fingerprint != "" {
+							found = true
+						}
+					}
+					if !found {
+						t.Fatalf("missing %s at %s: %+v", tc.ruleID, want, rep.Diagnostics)
+					}
+				}
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && (d.File == "t_u64.h" || d.File == "test_urepr.c") {
+						t.Fatalf("%s fired on API-only file %s:%d", tc.ruleID, d.File, d.Line)
+					}
 				}
 			}
 			if tc.dir == "33_size_budget" {
