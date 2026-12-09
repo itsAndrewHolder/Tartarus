@@ -1131,6 +1131,11 @@ func findCompiler(candidates ...string) string {
 	return ""
 }
 
+// ExportFpContractFlag is the float policy of the export's own consumer build
+// (CP 6.10, D10): no fused multiply-add contraction, as on every GCC and Clang
+// gate lane, so the exported code's scalar float results match the gates'.
+const ExportFpContractFlag = "-ffp-contract=off"
+
 func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, concurrent bool, std, cxxStd string) (string, error) {
 	cc := findCompiler("gcc", "clang", "clang-20")
 	if cc == "" {
@@ -1150,13 +1155,13 @@ func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, co
 	for i, cf := range cFiles {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("obj_%d.o", i))
 		compiler := cc
-		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
 		if strings.HasSuffix(cf, ".cpp") {
 			if cxx == "" {
 				return "", &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: fmt.Errorf("no C++ compiler (g++/clang++) found in PATH to verify %s", cf)}
 			}
 			compiler = cxx
-			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
 		}
 		if concurrent {
 			args = append(args, "-pthread")

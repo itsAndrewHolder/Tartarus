@@ -101,6 +101,11 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 					fmt.Sprintf("%s disassembly failed: %s", name, asmToolError(res)))
 				continue
 			}
+			// CP 6.10: no lane may fuse a multiply and an add (D10).
+			for _, f := range parseAsmFusedOps(res.Stdout, lane.Disassembler == "wdis") {
+				add(file, lane.Disassembler, "T-L4-ASM-FUSED-OP", 0,
+					fmt.Sprintf("%s uses fused op %s on lane %s", f.Symbol, f.Op, name))
+			}
 			calls := parseAsmCalls(res.Stdout, lane.Disassembler == "wdis")
 			bodies := parseAsmOps(res.Stdout, lane.Disassembler == "wdis")
 			if out.Gate.AsmCalls != nil {
@@ -295,7 +300,7 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 	}
 	args := append(cStdArgs(m), cIncludeRuntimeArgsForLane(sliceDir, m, lane.Name)...)
 	args = append(args, asmLanguageArgs(src, m)...)
-	args = append(args, "-O2", "-fkeep-static-functions", "-fkeep-inline-functions")
+	args = append(args, fpContractOff, "-O2", "-fkeep-static-functions", "-fkeep-inline-functions")
 	if m.Env == "freestanding" || m.Env == "kernel" {
 		args = append(args, "-ffreestanding")
 	}
@@ -484,4 +489,50 @@ func parseAsmCalls(text string, omf bool) map[string][]string {
 		}
 	}
 	return result
+}
+
+// asmFusedPrefixes are the fused multiply-add mnemonics of the lanes'
+// instruction sets and their neighbours: x86 FMA3/FMA4 (vfmadd231sd,
+// vfnmsubps, vfmaddsd, ...), SPARC FMAF and POWER (fmaddd, fnmsub, ...), and
+// ARM/AArch64 (vfma.f64, fmla, fmls).
+// x87, SSE2 and SPARC V8 have none, so a hit means a flag or an fma() call
+// let one in (CP 6.10).
+var asmFusedPrefixes = []string{"vfma", "vfms", "vfnma", "vfnms", "fmadd", "fmsub", "fnmadd", "fnmsub", "fmla", "fmls"}
+
+// asmFusedOp reports whether mnemonic is a fused multiply-add instruction.
+func asmFusedOp(mnemonic string) bool {
+	op := strings.ToLower(mnemonic)
+	for _, p := range asmFusedPrefixes {
+		if strings.HasPrefix(op, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// asmFused is one fused instruction found in a disassembly.
+type asmFused struct {
+	Symbol string
+	Op     string
+}
+
+// parseAsmFusedOps lists the fused multiply-add instructions of every symbol
+// in a disassembly, in listing order (CP 6.10).
+func parseAsmFusedOps(text string, omf bool) []asmFused {
+	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
+	if omf {
+		symbolRE, insnRE = omfAsmSymbol, omfAsmInsn
+	}
+	var out []asmFused
+	symbol := "?"
+	for _, line := range strings.Split(text, "\n") {
+		if m := symbolRE.FindStringSubmatch(line); m != nil {
+			symbol = m[1]
+			continue
+		}
+		if m := insnRE.FindStringSubmatch(line); m != nil && asmFusedOp(m[1]) {
+			out = append(out, asmFused{Symbol: symbol, Op: strings.ToLower(m[1])})
+		}
+	}
+	return out
 }

@@ -113,13 +113,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	args = []string{
-		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-		"-O2", "-g", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
-		"-I" + laneIncludeDir(lanes.LaneLeon3Bare),
-		"-I" + includeDir(),
-		"-I" + sliceDir,
-	}
+	args = append(leon3CFlags(),
+		"-I"+laneIncludeDir(lanes.LaneLeon3Bare),
+		"-I"+includeDir(),
+		"-I"+sliceDir,
+	)
 	args = append(args, depIncludeArgs(m)...)
 	// CP 3.5: the runtime's isolated assembly (t_rt_write, t_rt_trap) is
 	// assembled like crt0.S; the shared assert printer is plain C.
@@ -144,6 +142,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		rtC,
 		runtimeAssertSourcePath(),
 	)
+	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
 	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
@@ -283,9 +282,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 
 	binPath := filepath.Join(tmpDir, "sparc32_test")
 	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneSPARCUser)
-	args := []string{
-		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2",
-	}
+	args := sparcUserCFlags()
 	args = append(args, incArgs...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)
@@ -297,6 +294,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 	}
 	args = append(args, asmObjs...)
 	args = append(args, hostedRuntimeInputs(m, "sparc")...)
+	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneSPARCUser))...)
 	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -365,4 +363,21 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 			Summary:    "qemu-sparc32plus glibc",
 		},
 	}, trace
+}
+
+// leon3CFlags are the C flags of the bare-metal LEON3 build (L3-sparc-leon3),
+// before include paths; fpContractOff is the CP 6.10 float policy.
+func leon3CFlags() []string {
+	return []string{
+		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+		"-O2", "-g", fpContractOff, "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+	}
+}
+
+// sparcUserCFlags are the C flags of the 32-bit SPARC glibc build
+// (L3-sparc-user), before include paths; fpContractOff is the CP 6.10 policy.
+func sparcUserCFlags() []string {
+	return []string{
+		"-m32", "-mcpu=v8", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", fpContractOff,
+	}
 }

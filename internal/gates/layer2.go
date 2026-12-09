@@ -356,6 +356,14 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(runtimeAssertSourcePath(), "rtassert.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 6.10: t_emit_f64_bits only when the slice calls it, so a program
+	// without doubles never links the x87 emulator.
+	f64Callers := append(sliceSourcePaths(sliceDir, m, dosLane), sliceTestPaths(sliceDir, m)...)
+	if f64RuntimeNeeded(append(f64Callers, depSourcePaths(m, dosLane)...)) {
+		if err := compileOne(runtimeF64SourcePath(), "rtf64.obj", nil, rtFlags); err != nil {
+			return err
+		}
+	}
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
 	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
 		return err

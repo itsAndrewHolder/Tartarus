@@ -166,7 +166,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.7 | Add the non-aliasing promise: entry non-overlap assert plus opt-in export `restrict` | 5.4, 5.10, 5.11 | Q14, Q44 (no `T_RESTRICT` macro; opt-in `export --std c99 --restrict` inserts `restrict` on `@tartarus-restrict` parameters, labelled a non-Tier-0 consumer build, Rule 8.14) | 6.5 (split, part 1/2; modified in Rev 8.1) | done |
 | 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | done |
 | 6.9 | Add word-wise `t_secure_zero_u32` | 5.4 | — | 6.6 (split, part 1/2) | done |
-| 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | todo |
+| 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | done |
 | 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | todo |
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | todo |
 

@@ -646,7 +646,7 @@ func buildNativeTarget(
 	reproFlags = append(reproFlags, "-Wl,--build-id=none")
 
 	flags := append([]string{}, cStdArgs(m)...)
-	flags = append(flags, "-Wall", "-Wextra", "-Werror", "-O2")
+	flags = append(flags, fpContractOff, "-Wall", "-Wextra", "-Werror", "-O2")
 	if tier == contract.ComplianceGNU11Kernel || m.Env == "kernel" {
 		flags = append(flags, "-ffreestanding", "-fno-common", "-mno-red-zone")
 	} else if m.Env == "freestanding" {

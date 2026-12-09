@@ -7,6 +7,7 @@
       "toolchain": "gcc, x86_64 Linux (LP64), glibc",
       "registry_lane": "x86_64-gcc",
       "u64_backend": "native",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -44,6 +45,7 @@
       "toolchain": "clang-20, x86_64 Linux (LP64), glibc",
       "registry_lane": "x86_64-clang",
       "u64_backend": "native",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -81,6 +83,7 @@
       "toolchain": "musl-gcc, x86_64 Linux (LP64), musl",
       "registry_lane": "x86_64-musl",
       "u64_backend": "native",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -118,6 +121,7 @@
       "toolchain": "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
       "registry_lane": "win-llp64-mingw",
       "u64_backend": "pair",
+      "fp_contract": "`-ffp-contract=off` (mingw-w64 gcc) and `/clang:-ffp-contract=off` (clang-cl) on every compile: no fused multiply-add contraction",
       "not_probed": "compile-only lane: the image has no Windows runtime to execute the probe"
     },
     {
@@ -126,6 +130,7 @@
       "toolchain": "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
       "registry_lane": "dos16",
       "u64_backend": "pair",
+      "fp_contract": "no FMA contraction (x87, no fused operations): Open Watcom has no contraction flag and emits no fused instruction; L4-asm-check refuses a fused op (T-L4-ASM-FUSED-OP) where a disassembly is available",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -163,6 +168,7 @@
       "toolchain": "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
       "registry_lane": "dos32",
       "u64_backend": "pair",
+      "fp_contract": "no FMA contraction (x87, no fused operations): Open Watcom has no contraction flag and emits no fused instruction; L4-asm-check refuses a fused op (T-L4-ASM-FUSED-OP) where a disassembly is available",
       "values": {
         "char_width": 8,
         "char_signed": false,
@@ -200,6 +206,7 @@
       "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
       "registry_lane": "leon3-bare",
       "u64_backend": "pair",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "values": {
         "char_width": 8,
         "char_signed": true,
@@ -237,6 +244,7 @@
       "toolchain": "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
       "registry_lane": "sparc-user",
       "u64_backend": "pair",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "values": {
         "char_width": 8,
         "char_signed": true,

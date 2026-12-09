@@ -2637,6 +2637,48 @@ func TestDOS16FloatFixture(t *testing.T) {
 	t.Fatalf("no L2-dos gate in report:\n%s", raw)
 }
 
+// TestF64BitsDiffExecE2E (CP 6.10): the float trace of testdata/f64_bits_ok
+// (known patterns, NaN, a sum a double-rounding lane gets wrong, a multiply-add
+// a fusing lane gets wrong) is identical on every L4-diff-exec lane: native
+// gcc and clang, DOS, LEON3 and SPARC user. TestEmitF64Bits pins the exact
+// host bytes of the same shared printer, so identity means every lane prints
+// the known patterns.
+func TestF64BitsDiffExecE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "f64_bits_ok"), workDir)
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--no-cache", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("want f64_bits_ok L4-diff-exec to pass, got code=%d:\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L4-diff-exec" {
+			if g.Status != diag.StatusPass {
+				t.Fatalf("L4-diff-exec %s:\n%s", g.Status, raw)
+			}
+			t.Logf("L4-diff-exec: %s", g.Summary)
+			for _, lane := range []string{"dos", "leon3"} {
+				if !strings.Contains(strings.ToLower(g.Summary), lane) {
+					t.Errorf("L4-diff-exec summary %q does not name a %s trace", g.Summary, lane)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("no L4-diff-exec gate in report:\n%s", raw)
+}
+
 // TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit
 // lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
 func TestDOS16LinkFailFixture(t *testing.T) {

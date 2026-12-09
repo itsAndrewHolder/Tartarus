@@ -31,6 +31,22 @@ void t_emit_u32(const char *tag, t_u32 val);
 /* Emit a deterministic 32-bit signed trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_i32(const char *tag, t_i32 val);
 
+/*
+ * Emit the exact bit pattern of a double ("T_DIFF:<tag>=<16 hex digits>",
+ * most significant first: 0.1 is 3fb999999999999a) for L4-diff-exec
+ * (CP 6.10). Every NaN prints "nan" (Q35: NaN payloads differ by lane). D10:
+ * scalar float results are bit-exact across lanes, so every GCC and Clang
+ * lane builds with -ffp-contract=off (no fused multiply-add) and Open
+ * Watcom never fuses (x87 has no fused operation). x87 extended-precision
+ * lanes (DOS) hold intermediates in 80-bit registers: store each result in
+ * a double object between operations so it is rounded to double before the
+ * next one; the f64_bits_ok fixture traces a sum that a lane rounding twice
+ * (to 64 bits, then to 53) gets wrong. Defined in include/tartarus_rt_f64.c,
+ * which the DOS lanes link only when a slice calls this function (a double
+ * in any Watcom object pulls in the x87 emulator).
+ */
+void t_emit_f64_bits(const char *tag, double v);
+
 /* Return a symbolic 32-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u32 t_nondet_u32(void);
 

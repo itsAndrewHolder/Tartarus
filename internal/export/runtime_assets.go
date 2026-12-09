@@ -117,6 +117,22 @@ void t_emit_u32(const char *tag, t_u32 val);
 /* Emit a deterministic 32-bit signed trace event ("T_DIFF:<tag>=<val>") for L4-diff-exec. */
 void t_emit_i32(const char *tag, t_i32 val);
 
+/*
+ * Emit the exact bit pattern of a double ("T_DIFF:<tag>=<16 hex digits>",
+ * most significant first: 0.1 is 3fb999999999999a) for L4-diff-exec
+ * (CP 6.10). Every NaN prints "nan" (Q35: NaN payloads differ by lane). D10:
+ * scalar float results are bit-exact across lanes, so every GCC and Clang
+ * lane builds with -ffp-contract=off (no fused multiply-add) and Open
+ * Watcom never fuses (x87 has no fused operation). x87 extended-precision
+ * lanes (DOS) hold intermediates in 80-bit registers: store each result in
+ * a double object between operations so it is rounded to double before the
+ * next one; the f64_bits_ok fixture traces a sum that a lane rounding twice
+ * (to 64 bits, then to 53) gets wrong. Defined in include/tartarus_rt_f64.c,
+ * which the DOS lanes link only when a slice calls this function (a double
+ * in any Watcom object pulls in the x87 emulator).
+ */
+void t_emit_f64_bits(const char *tag, double v);
+
 /* Return a symbolic 32-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u32 t_nondet_u32(void);
 
@@ -749,6 +765,41 @@ void t_emit_i32(const char *tag, t_i32 val)
 {
     const char *safe_tag = (tag != NULL) ? tag : "anon";
     (void)printf("T_DIFF:%s=%ld\n", safe_tag, (long)val);
+    (void)fflush(stdout);
+}
+
+/* CP 6.10: the bit pattern of v as 16 hex digits, most significant first,
+ * read through an unsigned char view with a run-time byte-order probe;
+ * "nan" for every NaN (Q35). Same rules as include/tartarus_rt_f64.c. */
+void t_emit_f64_bits(const char *tag, double v)
+{
+    const char *safe_tag = (tag != NULL) ? tag : "anon";
+    /* SAFETY: read-only byte view of v's object representation. */
+    const unsigned char *src = (const unsigned char *)&v;
+    t_u32 probe = (t_u32)0x01020304UL;
+    /* SAFETY: read-only byte view of probe; only order[0] is read. */
+    const unsigned char *order = (const unsigned char *)&probe;
+    unsigned char le[8];
+    char hex[17];
+    unsigned int frac;
+    unsigned int i;
+    for (i = 0U; i < 8U; ++i) {
+        le[i] = src[(order[0] == 4U) ? i : (7U - i)];
+    }
+    frac = (unsigned int)le[6] & 0x0FU;
+    for (i = 0U; i < 6U; ++i) {
+        frac |= (unsigned int)le[i];
+    }
+    if (((le[7] & 0x7FU) == 0x7FU) && ((le[6] & 0xF0U) == 0xF0U) && (frac != 0U)) {
+        (void)printf("T_DIFF:%s=nan\n", safe_tag);
+    } else {
+        for (i = 0U; i < 8U; ++i) {
+            hex[2U * i] = "0123456789abcdef"[(le[7U - i] >> 4U) & 15U];
+            hex[(2U * i) + 1U] = "0123456789abcdef"[le[7U - i] & 15U];
+        }
+        hex[16] = '\0';
+        (void)printf("T_DIFF:%s=%s\n", safe_tag, hex);
+    }
     (void)fflush(stdout);
 }
 

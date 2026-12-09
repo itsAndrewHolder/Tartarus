@@ -179,14 +179,14 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		compRes, compTool = compileAndLinkDialect(
 			ctx, sliceDir, objDir, binPath,
 			"gcc", dialect, dialect,
-			[]string{"-Wall", "-Wextra", "-Werror"},
+			[]string{fpContractOff, "-Wall", "-Wextra", "-Werror"},
 			incArgs,
 			sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
 			sliceTestPaths(sliceDir, m),
 			extraC89,
 		)
 	} else {
-		compArgs := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
+		compArgs := append(cStdArgs(m), fpContractOff, "-Wall", "-Wextra", "-Werror")
 		compArgs = append(compArgs, incArgs...)
 		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
 		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)
@@ -194,6 +194,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
 		compArgs = append(compArgs, sliceAsmPaths(sliceDir, m, "x86_64")...)
 		compArgs = append(compArgs, hostedRuntimeInputs(nil, "x86_64")...)
+		compArgs = append(compArgs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m), extraC89)...)
 		compArgs = append(compArgs, "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", compArgs...)
 	}

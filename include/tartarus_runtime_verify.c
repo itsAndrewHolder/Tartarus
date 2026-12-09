@@ -62,3 +62,9 @@ t_bool t_same_object(const void *first, const void *second)
     }
     return same;
 }
+
+void t_emit_f64_bits(const char *tag, double v)
+{
+    (void)tag;
+    (void)v;
+}

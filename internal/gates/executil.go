@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -251,6 +252,14 @@ func cStdArgs(m *contract.Manifest) []string {
 	return args
 }
 
+// fpContractOff is the float policy flag of every GCC and Clang build that
+// compiles slice or runtime code (CP 6.10, D10): fused multiply-add
+// contraction differs by lane and would break bit-exact scalar floats, so it
+// is forbidden. Open Watcom has no such flag and no fused operation; its
+// lanes record that in the Dir 1.1 profile (fpContractRecordWatcom). It is not in
+// cStdArgs, which also feeds goto-cc and analysis tools.
+const fpContractOff = "-ffp-contract=off"
+
 // stdFlagLabel returns the short "std=<dialect>" label for gate summaries.
 func stdFlagLabel(m *contract.Manifest) string {
 	flag, _ := contract.StdFlag(m)
@@ -399,6 +408,45 @@ func runtimeAssertSourcePath() string {
 	return filepath.Join(includeDir(), "tartarus_rt_assert.c")
 }
 
+// runtimeF64SourcePath is t_emit_f64_bits (CP 6.10). Every lane links it
+// only when the slice calls it (f64RuntimeFor), so a program that never
+// prints a double pays nothing: Open Watcom pulls its x87 emulator into any
+// object with a double (~20 KB on dos16), and the GCC/Clang lanes would grow
+// by 150-700 bytes.
+func runtimeF64SourcePath() string {
+	return filepath.Join(includeDir(), "tartarus_rt_f64.c")
+}
+
+// emitF64Call matches a call of t_emit_f64_bits (call-shaped, so a longer
+// name that starts with it does not count).
+var emitF64Call = regexp.MustCompile(`\bt_emit_f64_bits\s*\(`)
+
+// f64RuntimeNeeded reports whether any of files calls t_emit_f64_bits; an
+// unreadable file counts as a caller, so the link never loses the definition.
+// Pass source paths only, never compiler flags.
+func f64RuntimeNeeded(files []string) bool {
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil || emitF64Call.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// f64RuntimeFor returns runtimeF64SourcePath() when any of the file lists
+// calls t_emit_f64_bits, else nothing.
+func f64RuntimeFor(fileLists ...[]string) []string {
+	var all []string
+	for _, l := range fileLists {
+		all = append(all, l...)
+	}
+	if f64RuntimeNeeded(all) {
+		return []string{runtimeF64SourcePath()}
+	}
+	return nil
+}
+
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
 // and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
 // variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
@@ -527,6 +575,7 @@ func compileAndLinkDialect(
 		args = append(args, cTests...)
 		args = append(args, extraC89...)
 		args = append(args, hostedRuntimeInputs(nil, "x86_64")...)
+		args = append(args, f64RuntimeFor(sources, tests, extraC89)...)
 		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
@@ -540,6 +589,7 @@ func compileAndLinkDialect(
 	cRuntime := make([]string, 0, len(extraC89)+3)
 	cRuntime = append(cRuntime, extraC89...)
 	cRuntime = append(cRuntime, hostedRuntimeInputs(nil, "x86_64")...)
+	cRuntime = append(cRuntime, f64RuntimeFor(sources, tests, extraC89)...)
 	for i, cf := range cRuntime {
 		obj := filepath.Join(objDir, fmt.Sprintf("rt_%d.o", i))
 		cArgs := cStdArgs(nil)

@@ -398,7 +398,7 @@ int main(void) {
 `), 0644)
 	elfPath := filepath.Join(ldir, "trap_probe.elf")
 	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
 		"-I"+laneIncludeDir(lanes.LaneLeon3Bare), "-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
 		crt0Obj, rtAsmObj, cycleSourcePath(lanes.LaneLeon3Bare), filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
 	if rComp.ExitCode != 0 {
@@ -442,7 +442,7 @@ int main(void) {
 `), 0644)
 
 	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
 		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail

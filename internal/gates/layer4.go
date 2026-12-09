@@ -61,6 +61,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	cInputs = append(cInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
 	cInputs = append(cInputs, rtMathSourcePath(m)...)
 	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+	cInputs = append(cInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneX8664GCC))...)
 	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 
 	profiles := layer4ProfilesFor(m)
@@ -99,7 +100,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}
 
 	if m.Concurrency == "concurrent" {
-		tsanArgs := append(cStdArgs(m),
+		tsanArgs := append(cStdArgs(m), fpContractOff,
 			"-O1", "-g", "-fno-omit-frame-pointer",
 			"-fsanitize=thread",
 		)
@@ -144,6 +145,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		probeInputs = append(probeInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
 		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
 		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+		probeInputs = append(probeInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
 		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 		go func() {
 			defer wg.Done()
@@ -430,7 +432,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	}
 	for i, src := range mingwFiles {
 		obj := filepath.Join(winTmp, fmt.Sprintf("mgw_%d.o", i))
-		mgwArgs := append(cStdArgs(m),
+		mgwArgs := append(cStdArgs(m), fpContractOff,
 			"-Wall", "-Wextra", "-Werror",
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
 			"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
@@ -476,7 +478,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
 			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
-				"-D_CRT_SECURE_NO_WARNINGS",
+				"-D_CRT_SECURE_NO_WARNINGS", "/clang:" + fpContractOff,
 			}, clangClStdArgs(m)...)
 			clArgs = append(clArgs,
 				"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
@@ -523,7 +525,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		for _, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
 			clMsvcArgs := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
-			clMsvcArgs = append(clMsvcArgs,
+			clMsvcArgs = append(clMsvcArgs, fpContractOff,
 				"-Wall", "-Wextra", "-Werror",
 				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
 				"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
@@ -606,17 +608,17 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		Sanitizer string
 	}
 	profs := []qProfile{
-		{Gate: "L4-gcc-O0", Family: "gcc", RuleID: "T-L4-GCC-O0", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
-		{Gate: "L4-gcc-O2", Family: "gcc", RuleID: "T-L4-GCC-O2", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O2"}},
-		{Gate: "L4-clang-O0", Family: "clang", RuleID: "T-L4-CLANG-O0", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
-		{Gate: "L4-clang-O2", Family: "clang", RuleID: "T-L4-CLANG-O2", Flags: []string{"-Wall", "-Wextra", "-Werror", "-O2"}},
+		{Gate: "L4-gcc-O0", Family: "gcc", RuleID: "T-L4-GCC-O0", Flags: []string{fpContractOff, "-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
+		{Gate: "L4-gcc-O2", Family: "gcc", RuleID: "T-L4-GCC-O2", Flags: []string{fpContractOff, "-Wall", "-Wextra", "-Werror", "-O2"}},
+		{Gate: "L4-clang-O0", Family: "clang", RuleID: "T-L4-CLANG-O0", Flags: []string{fpContractOff, "-Wall", "-Wextra", "-Werror", "-O0", "-g"}},
+		{Gate: "L4-clang-O2", Family: "clang", RuleID: "T-L4-CLANG-O2", Flags: []string{fpContractOff, "-Wall", "-Wextra", "-Werror", "-O2"}},
 		{
 			Gate:      "L4-asan-ubsan",
 			Family:    "clang",
 			RuleID:    "T-L4-ASAN-UBSAN",
 			Sanitizer: "asan_ubsan",
 			Flags: []string{
-				"-O1", "-g", "-fno-omit-frame-pointer",
+				fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer",
 				"-fsanitize=address,undefined,unsigned-integer-overflow",
 				"-fno-sanitize-recover=all",
 			},
@@ -632,7 +634,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			Family:    "clang",
 			RuleID:    "T-L4-TSAN",
 			Sanitizer: "tsan",
-			Flags:     []string{"-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=thread"},
+			Flags:     []string{fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=thread"},
 			RunEnv:    []string{"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1"},
 		})
 	}
@@ -865,12 +867,12 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			bin := "clang-20"
 			if isCppPath(src) {
 				bin = "clang++-20"
-				args = append(cStdArgs(m), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
 				args = append(args, incArgs...)
 			} else if strings.HasSuffix(src, ".S") {
 				args = []string{"-c"}
 			} else {
-				args = append(cStdArgs(nil), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(cStdArgs(nil), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
 				args = append(args, incArgs...)
 			}
 			if !strings.HasSuffix(src, ".S") {
@@ -898,7 +900,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			compRes.Duration += totalDur
 		}
 	} else {
-		compArgs := append(cStdArgs(m), "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+		compArgs := append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
 		compArgs = append(compArgs, incArgs...)
 		compArgs = append(compArgs, cInputs...)
 		compArgs = append(compArgs, "-o", binPath)
@@ -1026,7 +1028,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 // runL4GCCAnalyzer runs GCC -fanalyzer with -Werror=analyzer-* for Tier 3 GNU slices (CP 4.5).
 func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string) gateOutput {
 	files := append(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m)...)
-	baseArgs := append(cStdArgs(m),
+	baseArgs := append(cStdArgs(m), fpContractOff,
 		"-fanalyzer",
 		"-Werror=analyzer-double-free",
 		"-Werror=analyzer-use-after-free",
@@ -1084,8 +1086,9 @@ func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
 	gccBin := driverForCompliance("gcc", comp)
 	clangBin := driverForCompliance("clang", comp)
 	withStd := func(rest ...string) []string {
-		out := make([]string, 0, len(std)+len(rest))
+		out := make([]string, 0, len(std)+len(rest)+1)
 		out = append(out, std...)
+		out = append(out, fpContractOff)
 		return append(out, rest...)
 	}
 	return []buildProfile{

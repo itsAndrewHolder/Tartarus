@@ -1583,6 +1583,15 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "replacing the helper needs lane-specific arithmetic and range reasoning",
 	},
+	"T-L4-ASM-FUSED-OP": {
+		ID: "T-L4-ASM-FUSED-OP", Layer: "L4", FaultClass: FaultContract,
+		Summary:           "A disassembled function contains a fused multiply-add instruction.",
+		Rationale:         "Fused multiply-add rounds once where separate operations round twice, so scalar float results differ by lane (CP 6.10, D10).",
+		Hint:              "Build with -ffp-contract=off and never call fma(); keep the multiply and the add as separate rounded operations.",
+		Example:           "Store a * b in a double before adding c when the bit-exact result matters.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a fused instruction comes from compiler flags or an explicit fma call that only the author can change",
+	},
 	"T-L4-ASM-INSPECT": {
 		ID: "T-L4-ASM-INSPECT", Layer: "L4", FaultClass: FaultInfrastructure,
 		Summary:           "A hot function could not be inspected on a verification lane.",

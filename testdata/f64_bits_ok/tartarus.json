@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "f64_bits_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.10 fixture: a float trace through t_emit_f64_bits (known patterns, NaN, a double-rounding sum, a multiply-add contraction would change) must be bit-identical on every L4-diff-exec lane",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "f64b.h",
+  "sources": [
+    "f64b.c"
+  ],
+  "tests": [
+    "test_f64b.c"
+  ],
+  "unverified_boundary": "Float inputs are finite or infinite IEEE 754 binary64 values chosen by the test",
+  "max_retries": 10,
+  "max_amendments": 3
+}
