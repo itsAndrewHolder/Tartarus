@@ -39,6 +39,7 @@ func TestRTMathSingleDefinition(t *testing.T) {
 		"t_u32 t_wrap_mul_u32(t_u32 a, t_u32 b)",
 		"t_u32 t_rotl_u32(t_u32 x, t_u32 n)",
 		"t_u32 t_rotr_u32(t_u32 x, t_u32 n)",
+		"t_u32 t_popcnt_u32(t_u32 x)",
 	} {
 		if !strings.Contains(string(hdr), sig+";") {
 			t.Errorf("tartarus.h lacks the prototype %s;", sig)
@@ -101,6 +102,53 @@ func TestWireSingleDeclaration(t *testing.T) {
 		i := strings.Index(core, "\n"+sig+"\n{")
 		if !strings.HasSuffix(core[:i], "\n/* @tartarus-inline */\n/* @tartarus-hot */") {
 			t.Errorf("%s is not preceded by the @tartarus-inline and @tartarus-hot markers", sig)
+		}
+	}
+}
+
+// CP 6.3: the five bit primitives are declared once in include/tartarus.h
+// and once in the slice header t_rtmath.h, defined once in
+// core/t_rtmath/t_rtmath.c and all marked @tartarus-hot. Only t_popcnt_u32
+// is also @tartarus-inline: the other four hold a t_assert, and the C99/C++
+// export copies inline bodies raw into the consumer header, where the
+// slice-private assertion runtime is not declared.
+func TestBitSingleDeclaration(t *testing.T) {
+	read := func(parts ...string) string {
+		raw, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, parts...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	core := read("core", "t_rtmath", "t_rtmath.c")
+	hdr := read("include", "tartarus.h")
+	slice := read("core", "t_rtmath", "t_rtmath.h")
+	for _, c := range []struct {
+		sig    string
+		inline bool
+	}{
+		{"t_u32 t_bits_get_u32(t_u32 x, t_u32 lsb, t_u32 width)", false},
+		{"t_u32 t_bits_set_u32(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v)", false},
+		{"t_u32 t_clz_u32(t_u32 x)", false},
+		{"t_u32 t_ctz_u32(t_u32 x)", false},
+		{"t_u32 t_popcnt_u32(t_u32 x)", true},
+	} {
+		if n := strings.Count(hdr, c.sig+";"); n != 1 {
+			t.Errorf("tartarus.h declares %s %d times, want 1", c.sig, n)
+		}
+		if n := strings.Count(slice, c.sig+";"); n != 1 {
+			t.Errorf("t_rtmath.h declares %s %d times, want 1", c.sig, n)
+		}
+		if n := strings.Count(core, "\n"+c.sig+"\n{"); n != 1 {
+			t.Fatalf("t_rtmath.c defines %s %d times, want 1", c.sig, n)
+		}
+		before := core[:strings.Index(core, "\n"+c.sig+"\n{")]
+		want := "\n/* @tartarus-hot */"
+		if c.inline {
+			want = "\n/* @tartarus-inline */" + want
+		}
+		if !strings.HasSuffix(before, want) || (!c.inline && strings.HasSuffix(before, "/* @tartarus-inline */\n/* @tartarus-hot */")) {
+			t.Errorf("%s: markers before the definition are wrong (want inline=%v, hot)", c.sig, c.inline)
 		}
 	}
 }

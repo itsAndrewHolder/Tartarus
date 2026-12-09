@@ -6,8 +6,8 @@
  *
  * Provides portable assertions, constant-time/volatile memory zeroing,
  * cross-architecture Differential Execution trace emitters, CBMC symbolic
- * nondeterminism hooks, audited modular 32-bit wrapping/rotation math, and
- * the endian-exact wire primitives of tartarus_wire.h.
+ * nondeterminism hooks, audited modular 32-bit wrapping/rotation math, the
+ * bit primitives, and the endian-exact wire primitives of tartarus_wire.h.
  */
 
 #include <stddef.h>
@@ -89,5 +89,28 @@ t_u32 t_rotl_u32(t_u32 x, t_u32 n);
 
 /* Rotate 32-bit unsigned word x right by (n & 31) bits. */
 t_u32 t_rotr_u32(t_u32 x, t_u32 n);
+
+/*
+ * Bit primitives (CP 6.3), defined in core/t_rtmath/t_rtmath.c. The field
+ * helpers need width in 1..32 and lsb + width <= 32: out of range is a
+ * t_assert failure (a trap on every lane), and where an assert does not
+ * stop execution the helper returns x unchanged. Each is @tartarus-hot (no
+ * out-of-line call, checked by L4-asm-check) and CBMC-proven equal to a
+ * bitwise loop reference (core/t_rtmath/formal_t_rtmath.c).
+ */
+/* Return bits lsb..lsb+width-1 of x, shifted down to bit 0. */
+t_u32 t_bits_get_u32(t_u32 x, t_u32 lsb, t_u32 width);
+
+/* Return x with bits lsb..lsb+width-1 replaced by the low width bits of v. */
+t_u32 t_bits_set_u32(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v);
+
+/* Count leading zero bits of x; t_clz_u32(0) is 32. */
+t_u32 t_clz_u32(t_u32 x);
+
+/* Count trailing zero bits of x; t_ctz_u32(0) is 32. */
+t_u32 t_ctz_u32(t_u32 x);
+
+/* Count the set bits of x. */
+t_u32 t_popcnt_u32(t_u32 x);
 
 #endif /* TARTARUS_H */

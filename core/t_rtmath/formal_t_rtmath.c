@@ -116,6 +116,106 @@ static void prove_wire32(void)
     t_assert(wire_same(buf, orig) == T_TRUE);
 }
 
+/*
+ * Bit primitives (CP 6.3): for every x, v and every valid (lsb, width) the
+ * five functions equal a one-bit-at-a-time loop reference; set then get
+ * returns the low width bits of v and set leaves every bit outside the
+ * field unchanged.
+ */
+static t_u32 bit_of(t_u32 x, t_u32 i)
+{
+    return (x >> i) & (t_u32)1U;
+}
+
+static t_u32 ref_clz(t_u32 x)
+{
+    t_u32 n = (t_u32)0U;
+    t_u32 i;
+    t_bool seen = T_FALSE;
+    for (i = (t_u32)0U; i < (t_u32)32U; ++i) {
+        if (bit_of(x, (t_u32)31U - i) != (t_u32)0U) {
+            seen = T_TRUE;
+        }
+        if (seen == T_FALSE) {
+            n += (t_u32)1U;
+        }
+    }
+    return n;
+}
+
+static t_u32 ref_ctz(t_u32 x)
+{
+    t_u32 n = (t_u32)0U;
+    t_u32 i;
+    t_bool seen = T_FALSE;
+    for (i = (t_u32)0U; i < (t_u32)32U; ++i) {
+        if (bit_of(x, i) != (t_u32)0U) {
+            seen = T_TRUE;
+        }
+        if (seen == T_FALSE) {
+            n += (t_u32)1U;
+        }
+    }
+    return n;
+}
+
+static t_u32 ref_popcnt(t_u32 x)
+{
+    t_u32 n = (t_u32)0U;
+    t_u32 i;
+    for (i = (t_u32)0U; i < (t_u32)32U; ++i) {
+        n += bit_of(x, i);
+    }
+    return n;
+}
+
+static t_u32 ref_get(t_u32 x, t_u32 lsb, t_u32 width)
+{
+    t_u32 r = (t_u32)0U;
+    t_u32 i;
+    for (i = (t_u32)0U; i < (t_u32)32U; ++i) {
+        if ((i < width) && (bit_of(x, lsb + i) != (t_u32)0U)) {
+            r |= (t_u32)1U << i;
+        }
+    }
+    return r;
+}
+
+static t_u32 ref_set(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v)
+{
+    t_u32 r = (t_u32)0U;
+    t_u32 i;
+    t_u32 b;
+    for (i = (t_u32)0U; i < (t_u32)32U; ++i) {
+        if ((i >= lsb) && ((i - lsb) < width)) {
+            b = bit_of(v, i - lsb);
+        } else {
+            b = bit_of(x, i);
+        }
+        r |= b << i;
+    }
+    return r;
+}
+
+static void prove_bits(void)
+{
+    t_u32 x = t_nondet_u32();
+    t_u32 v = t_nondet_u32();
+    t_u32 width = (t_nondet_u32() & (t_u32)31U) + (t_u32)1U;
+    t_u32 lsb = t_nondet_u32() % (((t_u32)32U - width) + (t_u32)1U);
+    t_u32 low = ref_get((t_u32)0xFFFFFFFFUL, (t_u32)0U, width);
+    t_u32 field = ref_set((t_u32)0U, lsb, width, (t_u32)0xFFFFFFFFUL);
+    t_u32 y = t_bits_set_u32(x, lsb, width, v);
+
+    t_assert(t_clz_u32(x) == ref_clz(x));
+    t_assert(t_ctz_u32(x) == ref_ctz(x));
+    t_assert(t_popcnt_u32(x) == ref_popcnt(x));
+    t_assert(t_bits_get_u32(x, lsb, width) == ref_get(x, lsb, width));
+    t_assert(y == ref_set(x, lsb, width, v));
+    t_assert(t_bits_get_u32(y, lsb, width) == (v & low));
+    t_assert((y & ~field) == (x & ~field));
+}
+
 int main(void)
 {
     t_u32 a = t_nondet_u32();
@@ -141,5 +241,6 @@ int main(void)
 
     prove_wire16();
     prove_wire32();
+    prove_bits();
     return 0;
 }

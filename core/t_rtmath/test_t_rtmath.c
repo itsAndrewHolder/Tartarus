@@ -108,10 +108,52 @@ static void test_wire_ops(void)
     t_emit_u32("wire_be16", (t_u32)t_be16_read(&buf[1]));
 }
 
+/* Edge vectors for the bit primitives (CP 6.3). */
+static void test_bit_ops(void)
+{
+    t_assert(t_clz_u32((t_u32)0U) == (t_u32)32U);
+    t_assert(t_clz_u32((t_u32)1U) == (t_u32)31U);
+    t_assert(t_clz_u32((t_u32)0x80000000UL) == (t_u32)0U);
+    t_assert(t_clz_u32((t_u32)0xFFFFFFFFUL) == (t_u32)0U);
+
+    t_assert(t_ctz_u32((t_u32)0U) == (t_u32)32U);
+    t_assert(t_ctz_u32((t_u32)1U) == (t_u32)0U);
+    t_assert(t_ctz_u32((t_u32)0x80000000UL) == (t_u32)31U);
+    t_assert(t_ctz_u32((t_u32)0xFFFFFFFFUL) == (t_u32)0U);
+
+    t_assert(t_popcnt_u32((t_u32)0U) == (t_u32)0U);
+    t_assert(t_popcnt_u32((t_u32)1U) == (t_u32)1U);
+    t_assert(t_popcnt_u32((t_u32)0x80000000UL) == (t_u32)1U);
+    t_assert(t_popcnt_u32((t_u32)0xFFFFFFFFUL) == (t_u32)32U);
+
+    t_assert(t_bits_get_u32((t_u32)0U, (t_u32)0U, (t_u32)32U) == (t_u32)0U);
+    t_assert(t_bits_get_u32((t_u32)1U, (t_u32)0U, (t_u32)1U) == (t_u32)1U);
+    t_assert(t_bits_get_u32((t_u32)0x80000000UL, (t_u32)31U, (t_u32)1U) == (t_u32)1U);
+    t_assert(t_bits_get_u32((t_u32)0xFFFFFFFFUL, (t_u32)0U, (t_u32)32U) == (t_u32)0xFFFFFFFFUL);
+    t_assert(t_bits_get_u32((t_u32)0xFFFFFFFFUL, (t_u32)20U, (t_u32)12U) == (t_u32)0xFFFU);
+
+    t_assert(t_bits_set_u32((t_u32)0U, (t_u32)0U, (t_u32)32U, (t_u32)0xFFFFFFFFUL) ==
+             (t_u32)0xFFFFFFFFUL);
+    t_assert(t_bits_set_u32((t_u32)0U, (t_u32)31U, (t_u32)1U, (t_u32)1U) == (t_u32)0x80000000UL);
+    t_assert(t_bits_set_u32((t_u32)0xFFFFFFFFUL, (t_u32)0U, (t_u32)1U, (t_u32)0U) ==
+             (t_u32)0xFFFFFFFEUL);
+    t_assert(t_bits_set_u32((t_u32)1U, (t_u32)0U, (t_u32)20U, (t_u32)0xFFFFFFFFUL) ==
+             (t_u32)0x000FFFFFUL);
+    t_assert(t_bits_set_u32((t_u32)0x80000000UL, (t_u32)20U, (t_u32)12U, (t_u32)0x123U) ==
+             (t_u32)0x12300000UL);
+
+    t_emit_u32("bits_clz", t_clz_u32((t_u32)0x00012345UL));
+    t_emit_u32("bits_ctz", t_ctz_u32((t_u32)0x00012340UL));
+    t_emit_u32("bits_pop", t_popcnt_u32((t_u32)0xA55A1234UL));
+    t_emit_u32("bits_set",
+               t_bits_set_u32((t_u32)0xA55A1234UL, (t_u32)20U, (t_u32)12U, (t_u32)0x0C3U));
+}
+
 int main(void)
 {
     test_wrap_ops();
     test_rotate_ops();
     test_wire_ops();
+    test_bit_ops();
     return 0;
 }
