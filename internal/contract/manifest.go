@@ -376,6 +376,10 @@ type Manifest struct {
 	MaxAmendments      int           `json:"max_amendments"`
 	ResolvedDeps       []ResolvedDep `json:"-"`
 	AssertSites        *sites.Table  `json:"-"`
+	// Dir is the slice directory the manifest was loaded from (CP 6.11:
+	// lets a build link t_rtmath_f64.c only for a slice that calls
+	// t_f64_sum). Not serialised, so it is not part of the canonical hash.
+	Dir string `json:"-"`
 }
 
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
@@ -413,6 +417,7 @@ func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
 	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
 		return nil, err
 	}
+	m.Dir = sliceDir
 	return &m, nil
 }
 

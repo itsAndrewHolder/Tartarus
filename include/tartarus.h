@@ -142,4 +142,15 @@ t_u32 t_popcnt_u32(t_u32 x);
  */
 t_bool t_ranges_disjoint(t_u32 a_off, t_u32 a_len, t_u32 b_off, t_u32 b_len);
 
+/*
+ * Compensated summation (CP 6.11), defined in core/t_rtmath/t_rtmath_f64.c,
+ * which a build links only when the program calls one of the two. The
+ * order (W lanes of Neumaier steps, combined in lane order) is documented
+ * line by line in core/t_rtmath/t_rtmath.h, so a SIMD kernel with the same
+ * lane width returns the same bits. lanes is 1, 2, 4 or 8; t_f64_sum uses 4.
+ * x points to n doubles (NULL only when n == 0); n == 0 returns +0.0.
+ */
+double t_f64_sum_lanes(const double *x, t_u32 n, t_u32 lanes);
+double t_f64_sum(const double *x, t_u32 n);
+
 #endif /* TARTARUS_H */

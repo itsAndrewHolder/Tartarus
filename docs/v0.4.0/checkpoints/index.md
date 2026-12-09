@@ -170,7 +170,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.3) | done |
 | 6.10b | Add the `t_f64` reference divide and route Tier 0 multiply and divide through `t_f64` | 6.10a | D10 | new (Rev 8.3) | done |
 | 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.3) | done |
-| 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | todo |
+| 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | done |
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | todo |
 
 ## M7: Static memory, OS adapters and the Tartarus standard library (27)

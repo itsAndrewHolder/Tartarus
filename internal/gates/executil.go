@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -184,10 +185,60 @@ func rtMathSourcePath(m *contract.Manifest) []string {
 		return nil
 	}
 	p := filepath.Join(includeDir(), "t_rtmath.c")
-	if _, err := os.Stat(p); err == nil {
-		return []string{p}
+	if _, err := os.Stat(p); err != nil {
+		return nil
 	}
-	return nil
+	out := []string{p}
+	// CP 6.11: the slice's floating point (t_f64_sum) is a separate file,
+	// linked only for a program that calls it, so others link no floating
+	// point (the DOS lanes would pull in the x87 emulator).
+	if f := filepath.Join(includeDir(), "t_rtmath_f64.c"); m != nil && rtMathF64Needed(m) {
+		if _, err := os.Stat(f); err == nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// sumF64Call matches a call of t_f64_sum or t_f64_sum_lanes.
+var sumF64Call = regexp.MustCompile(`\bt_f64_sum(_lanes)?\s*\(`)
+
+// rtMathF64Needed reports whether the slice or one of its dependencies has
+// a .c file, at any depth, that calls t_f64_sum or t_f64_sum_lanes. A
+// manifest with no known directory, or a tree that cannot be walked or read,
+// counts as a caller, so the link never loses the definition.
+func rtMathF64Needed(m *contract.Manifest) bool {
+	if m.Dir == "" {
+		return true
+	}
+	dirs := []string{m.Dir}
+	for _, d := range m.ResolvedDeps {
+		dirs = append(dirs, d.Dir)
+	}
+	found := false
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || filepath.Ext(path) != ".c" {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if sumF64Call.Match(b) {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil || found {
+			return true
+		}
+	}
+	return false
 }
 
 // laneIncludeDir is the lane's generated include directory (CP 5.12): its

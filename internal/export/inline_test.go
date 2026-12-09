@@ -322,20 +322,30 @@ func TestInlineParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The slice test uses the runtime's t_assert and t_emit_u32, which the
-		// standalone export does not ship: a minimal C89 shim provides them.
+		// CP 6.11: the amalgamated t_rtmath.c carries both slice sources,
+		// t_rtmath_f64.c (t_f64_sum) included.
+		if rt, _ := os.ReadFile(filepath.Join(out, "t_rtmath.c")); !strings.Contains(string(rt), "\ndouble t_f64_sum_lanes(") {
+			t.Fatal("the amalgamated t_rtmath.c does not define t_f64_sum_lanes")
+		}
+		// The slice test uses the runtime's t_assert, t_emit_u32 and
+		// t_emit_f64_bits, which the standalone export does not ship: a
+		// minimal C89 shim provides them.
 		writeFiles(t, out, map[string]string{
 			"test_t_rtmath.c": string(test),
-			"shim.h":          "void t_assert(int ok);\nvoid t_emit_u32(const char *tag, unsigned int val);\n",
+			"shim.h": "void t_assert(int ok);\nvoid t_emit_u32(const char *tag, unsigned int val);\n" +
+				"void t_emit_f64_bits(const char *tag, double v);\n",
 			"shim.c": "#include <stdio.h>\n#include <stdlib.h>\n" +
 				"void t_assert(int ok) { if (!ok) { exit(3); } }\n" +
-				"void t_emit_u32(const char *tag, unsigned int val) { printf(\"T_DIFF:%s=%u\\n\", tag, val); }\n",
+				"void t_emit_u32(const char *tag, unsigned int val) { printf(\"T_DIFF:%s=%u\\n\", tag, val); }\n" +
+				"void t_emit_f64_bits(const char *tag, double v) { const unsigned char *p = (const unsigned char *)&v; unsigned int i;" +
+				" printf(\"T_DIFF:%s=\", tag); for (i = 0U; i < sizeof v; ++i) { printf(\"%02x\", p[i]); } printf(\"\\n\"); }\n",
 		})
-		cc := "clang-20 -std=c89 -pedantic-errors -Wall -Wextra -Werror -O2"
+		cc := "clang-20 -std=c89 -pedantic-errors -Wall -Wextra -Werror -O2 -ffp-contract=off"
 		got := sandboxTool(t, image, out, "sh", "-c",
 			cc+" -c t_rtmath.c -o /tmp/r.o && "+cc+" -include shim.h -c test_t_rtmath.c -o /tmp/t.o && "+
 				cc+" -c shim.c -o /tmp/s.o && clang-20 /tmp/r.o /tmp/t.o /tmp/s.o -o /tmp/test && /tmp/test && echo SLICE-TEST-PASS")
-		if !strings.Contains(got, "SLICE-TEST-PASS") || !strings.Contains(got, "T_DIFF:rtm_mul=") {
+		if !strings.Contains(got, "SLICE-TEST-PASS") || !strings.Contains(got, "T_DIFF:rtm_mul=") ||
+			!strings.Contains(got, "T_DIFF:sum_cancel=") {
 			t.Fatalf("C89 export did not pass the slice test:\n%s", got)
 		}
 	})

@@ -369,6 +369,9 @@ func makeStaticProtos(protoSection string) string {
 var secureZeroByteCall = regexp.MustCompile(`\bt_secure_zero\s*\(`)
 var secureZeroU32Call = regexp.MustCompile(`\bt_secure_zero_u32\s*\(`)
 
+// sumF64Call matches a call of t_f64_sum or t_f64_sum_lanes (CP 6.11).
+var sumF64Call = regexp.MustCompile(`\bt_f64_sum(_lanes)?\s*\(`)
+
 func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSecs int) string {
 	usesSecureZero := secureZeroByteCall.MatchString(combinedCode)
 	usesSecureZeroU32 := secureZeroU32Call.MatchString(combinedCode)
@@ -1106,6 +1109,24 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	}
 	if err := copySliceFiles(opts.SliceDir, m); err != nil {
 		return nil, nil, err
+	}
+	// CP 6.11: t_f64_sum lives in its own file, shipped only when the
+	// exported code calls it (no floating point in other exports).
+	if m.Name != "t_rtmath" {
+		callsSum := false
+		for _, name := range cFiles {
+			raw, err := os.ReadFile(filepath.Join(opts.OutDir, name))
+			if err != nil || sumF64Call.Match(raw) {
+				callsSum = true
+			}
+		}
+		if callsSum {
+			body := strings.ReplaceAll(TRtMathF64C, `#include "t_rtmath.h"`, `#include "tartarus.h"`)
+			if err := writeFile("t_rtmath_f64.c", body); err != nil {
+				return nil, nil, err
+			}
+			cFiles = append(cFiles, "t_rtmath_f64.c")
+		}
 	}
 	if !cxx {
 		banner := fmt.Sprintf("/* @tartarus-export version=%s slice=%s lock=%s */\n", ver, m.Name, lf.LockDigest)

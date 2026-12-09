@@ -67,6 +67,13 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 	if string(rtmathRaw) != TRtMathC {
 		t.Fatalf("TRtMathC in runtime_assets.go drifted from core/t_rtmath/t_rtmath.c")
 	}
+	rtmathF64Raw, err := os.ReadFile(filepath.Join("..", "..", "core", "t_rtmath", "t_rtmath_f64.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(rtmathF64Raw) != TRtMathF64C {
+		t.Fatalf("TRtMathF64C in runtime_assets.go drifted from core/t_rtmath/t_rtmath_f64.c")
+	}
 }
 
 // exportTestOverlay runs the same sandbox open-coding command as the CLI.

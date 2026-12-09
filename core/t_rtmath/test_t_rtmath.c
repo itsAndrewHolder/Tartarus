@@ -181,6 +181,60 @@ static void test_vec_ops(void)
     t_emit_u32("vec_a1", a[1]);
 }
 
+/* T_TRUE when a and b have the same binary64 bit pattern (no float ==). */
+static t_bool sum_same_bits(double a, double b)
+{
+    const unsigned char *pa = (const unsigned char *)&a;
+    const unsigned char *pb = (const unsigned char *)&b;
+    t_u32 i;
+    t_bool same = T_TRUE;
+    for (i = (t_u32)0U; i < (t_u32)sizeof(double); ++i) {
+        if (pa[i] != pb[i]) {
+            same = T_FALSE;
+        }
+    }
+    return same;
+}
+
+/* t_f64_sum_lanes over every lane width returns want's exact bits. */
+static void sum_expect_all_lanes(const double *x, t_u32 n, double want)
+{
+    t_assert(sum_same_bits(t_f64_sum_lanes(x, n, (t_u32)1U), want));
+    t_assert(sum_same_bits(t_f64_sum_lanes(x, n, (t_u32)2U), want));
+    t_assert(sum_same_bits(t_f64_sum_lanes(x, n, (t_u32)4U), want));
+    t_assert(sum_same_bits(t_f64_sum_lanes(x, n, (t_u32)8U), want));
+    t_assert(sum_same_bits(t_f64_sum(x, n), want));
+}
+
+/*
+ * Compensated summation (CP 6.11). Cancellation: 1e16 + 1 rounds back to
+ * 1e16 (the spacing there is 2), so the plain left-to-right sum of
+ * (1e16, 1, -1e16) is 0 while every lane width returns exactly 1;
+ * (1, 1e100, 1, -1e100) returns exactly 2. The mixed vector's sums are
+ * traced bit for bit for L4-diff-exec on every lane.
+ */
+static void test_sum_ops(void)
+{
+    static const double cancel[3] = {1.0e16, 1.0, -1.0e16};
+    static const double big[4] = {1.0, 1.0e100, 1.0, -1.0e100};
+    static const double mixed[13] = {0.1, 0.2, 0.3, 1.0e-3, -0.7, 3.14159, 2.5e-17,
+                                     1.0e10, -1.0e10, 0.125, 7.0e-5, 0.33, -1.0e-300};
+    double naive = (cancel[0] + cancel[1]) + cancel[2];
+
+    t_assert(sum_same_bits(naive, 0.0));
+    sum_expect_all_lanes(cancel, (t_u32)3U, 1.0);
+    sum_expect_all_lanes(big, (t_u32)4U, 2.0);
+    sum_expect_all_lanes(NULL, (t_u32)0U, 0.0);
+    sum_expect_all_lanes(mixed, (t_u32)1U, 0.1);
+
+    t_emit_f64_bits("sum_cancel", t_f64_sum(cancel, (t_u32)3U));
+    t_emit_f64_bits("sum_big", t_f64_sum(big, (t_u32)4U));
+    t_emit_f64_bits("sum_mixed_l1", t_f64_sum_lanes(mixed, (t_u32)13U, (t_u32)1U));
+    t_emit_f64_bits("sum_mixed_l2", t_f64_sum_lanes(mixed, (t_u32)13U, (t_u32)2U));
+    t_emit_f64_bits("sum_mixed_l4", t_f64_sum_lanes(mixed, (t_u32)13U, (t_u32)4U));
+    t_emit_f64_bits("sum_mixed_l8", t_f64_sum_lanes(mixed, (t_u32)13U, (t_u32)8U));
+}
+
 int main(void)
 {
     test_wrap_ops();
@@ -188,5 +242,6 @@ int main(void)
     test_wire_ops();
     test_bit_ops();
     test_vec_ops();
+    test_sum_ops();
     return 0;
 }

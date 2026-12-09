@@ -97,4 +97,39 @@ void t_rtmath_vec_add_u32(t_u32 * /* @tartarus-restrict */ dst,
                           const t_u32 * /* @tartarus-restrict */ src,
                           t_u32 dst_off, t_u32 src_off, t_u32 n);
 
+/*
+ * Compensated summation (CP 6.11), declared for consumers in tartarus.h and
+ * repeated here for the 8.7 header-API scope; defined in core/t_rtmath/t_rtmath_f64.c
+ * (a separate file, so a program that never sums doubles links no floating
+ * point: the DOS lanes would otherwise pull in the x87 emulator).
+ *
+ * t_f64_sum_lanes(x, n, lanes) sums x[0..n-1] in this exact order, every
+ * operation one IEEE 754 binary64 add or subtract (round to nearest, ties
+ * to even; no fused multiply-add, no wider intermediate):
+ *   1. lanes must be 1, 2, 4 or 8 (call it W). Lane j (0 <= j < W) owns the
+ *      elements x[i] with i % W == j, taken in increasing i.
+ *   2. Every lane starts at s_j = +0.0, c_j = +0.0 and adds each of its
+ *      elements v with one Neumaier step:
+ *        t = s_j + v;
+ *        if |s_j| >= |v|: c_j = c_j + ((s_j - t) + v);
+ *        else:            c_j = c_j + ((v - t) + s_j);
+ *        s_j = t;
+ *   3. The lanes are combined in lane order: S = s_0, C = c_0; then for
+ *      j = 1 .. W-1, one Neumaier step adds s_j into (S, C) as in step 2,
+ *      then C = C + c_j.
+ *   4. The result is S + C.
+ * A SIMD kernel whose vector lane j holds (s_j, c_j) and runs steps 2 to 4
+ * in this order with the same W returns the same bits (M12 proves it).
+ * n == 0 returns +0.0. lanes == 1 is the plain Neumaier sum. Infinities and
+ * NaNs propagate as IEEE arithmetic gives them (an infinite partial sum
+ * makes the compensation NaN, so the result is NaN). x must point to n
+ * doubles (x may be NULL only when n == 0); lanes outside {1, 2, 4, 8} or a
+ * NULL x with n > 0 is a t_assert failure (a trap on every lane), and where
+ * an assert does not stop execution the result is +0.0.
+ */
+double t_f64_sum_lanes(const double *x, t_u32 n, t_u32 lanes);
+
+/* Return t_f64_sum_lanes(x, n, 4): the default lane width W = 4. */
+double t_f64_sum(const double *x, t_u32 n);
+
 #endif /* T_RTMATH_H */
