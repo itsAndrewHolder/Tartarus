@@ -1,0 +1,29 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_u64",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Opaque portable C89 unsigned 64-bit arithmetic on a pair of 32-bit halves: add, sub, 32x32 multiply, shifts, compare and division by a 32-bit divisor, with no compiler 64-bit helper calls.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_u64.h",
+  "sources": [
+    "t_u64_pair.c"
+  ],
+  "tests": [
+    "test_t_u64.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_u64.c",
+    "formal_t_u64_mul.c",
+    "formal_t_u64_div.c",
+    "formal_t_u64_wide.c"
+  ],
+  "cbmc_unwind": 66,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

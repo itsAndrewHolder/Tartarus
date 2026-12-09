@@ -23,7 +23,7 @@ Coding agents naturally take shortcuts when verification is weak: weakening asse
 - **Anti-gaming contract locks:** SHA-256 lockfiles freeze `tartarus.json`, Tier 0 headers, characterization tests, formal harnesses, and pinned `"deps"` digests before implementation starts, backed by retry/amendment circuit-breakers.
 - **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks, while audited modular primitives (`t_wrap_*_u32`, `t_rotl_u32`, `t_rotr_u32` via `core/t_rtmath/`) support intentional wraparound without disabling UBSan checks.
 - **Brownfield incremental adoption & C++ slices:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), C++ tiers (`cxx17_strict`/`cxx20_strict`/`cxx23_strict`, `gnu++17/20/23_linux` — full Tartarus QC with `claim: none (MISRA C:2025 does not cover C++)`), explicit opt-in `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite. Tier 0 portable C89 is the gold path offered, never forced: collapse the pieces, not the codebase — keep your C++ where it is, and move hot or critical kernels into Tier 0 C89 slices that link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05; see `tartarus migrate --extract`).
-- **7 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` Tier 0 C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), and [`core/t_pcheck/`](core/t_pcheck)) verify across all Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
+- **8 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` Tier 0 C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), [`core/t_pcheck/`](core/t_pcheck), and [`core/t_u64/`](core/t_u64)) verify across all Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
 - **Agent-Native Interface & Host Safety:** Every sandbox enforces `--init`, `--cpus=2`, `--memory=2g`, `--pids-limit=256`, `--ulimit core=1:1`, a `180s` watchdog, and `tartarus cleanup`; reports emit Diagnostic v2 JSON (`fingerprint`, `repro`, `--max-diagnostics`), `--format sarif`, mechanical `tartarus fix`, single-gate `--only <gate>`, `tartarus mcp` over stdio, `tartarus guide`, `tartarus explain [--tiers|--misra]`, and standalone `tartarus export`.
 
 ## Verification Architecture
@@ -116,10 +116,10 @@ make build          # or `make build-docker` if Go is not installed on the host
 # (Requires explicit license acceptance; never redistributed inside git or Docker images)
 ./bin/tartarus setup-msvc --accept-ms-eula
 
-# Run Tartarus's own 22-gate self-verification across all 7 core/* slices
+# Run Tartarus's own 22-gate self-verification across all 8 core/* slices
 make dogfood
 
-# Run formatting/vet checks, unit tests, doctor, 7-core dogfood, and full E2E suite
+# Run formatting/vet checks, unit tests, doctor, 8-core dogfood, and full E2E suite
 make check-all
 ```
 
