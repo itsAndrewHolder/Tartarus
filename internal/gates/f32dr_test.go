@@ -32,8 +32,8 @@ func TestF32DoubleRounding(t *testing.T) {
 			args := append(append([]string{"-m32"}, flags...), "-O2", fpContractOff,
 				filepath.Join("testdata", "f32dr_harness.c"), "-o", bin)
 			if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {
-				if strings.Contains(string(out), "cannot find") || strings.Contains(string(out), "bits/") {
-					t.Skipf("host gcc cannot link -m32: %s", out)
+				if hostLacksM32(out) {
+					t.Skipf("host gcc cannot build -m32: %s", out)
 				}
 				t.Fatalf("build %s: %v\n%s", name, err, out)
 			}
