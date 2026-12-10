@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -68,7 +69,7 @@ func printUsage(sub string) {
 	case "bench":
 		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
 	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 	case "diff":
 		fmt.Println(diffUsage)
 	case "amend":
@@ -385,6 +386,7 @@ func cmdDoctor(args []string) int {
 	}
 	// CP 2.6: host-side, never inside the image; always passes.
 	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
+	rep.Gates = append(rep.Gates, sandboxDoctorGate())
 	if wsRoot := cleanroom.DefaultWorkspaceRoot(); wsRoot != "" {
 		if violations := cleanroom.CheckVisibility(wsRoot, nil); len(violations) > 0 {
 			rep.Gates = append(rep.Gates, diag.GateResult{
@@ -1069,6 +1071,7 @@ func cmdCheck(args []string) int {
 	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
+	noFormal := fs.Bool("no-formal", false, "Edit-loop mode: run every gate but L5-cbmc, which is deferred; never a pass, never cached, no retry consumed")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1078,7 +1081,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -1102,8 +1105,13 @@ func cmdCheck(args []string) int {
 			return 2
 		}
 	}
-	// --fast and --only are previews: no attempt, breaker or ratchet writes.
-	noCount := *fast || *only != ""
+	if *noFormal && (*phase != diag.PhaseVerify || *only != "" || *fast) {
+		fmt.Fprintln(os.Stderr, "--no-formal is only valid with --phase verify, without --fast or --only (L5-cbmc included)")
+		return 2
+	}
+	// --fast, --only and --no-formal are previews: no attempt, breaker,
+	// ratchet or cache writes.
+	noCount := *fast || *only != "" || *noFormal
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
@@ -1170,7 +1178,7 @@ func cmdCheck(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
-	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
 		return outputCheckReport(dir, m, imagePullReport(*phase, m.Name, err), *asJSON)
 	}
 
@@ -1284,8 +1292,12 @@ func cmdCheck(args []string) int {
 	}
 	if *only != "" {
 		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
+	} else if *noFormal {
+		// CP 7.12a: the flag is part of the runner args, so of any cache
+		// key; noCount already bypasses the cache entirely.
+		runnerArgs = append(runnerArgs, "--no-formal")
 	}
-	rep, err := runCheckGates(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+	rep, err := runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1316,8 +1328,9 @@ func cmdCheck(args []string) int {
 	}
 
 	// --only reruns one gate: the ratchet compares whole reports, so it is
-	// skipped rather than judged on a one-gate subset.
-	if *only == "" && m.Mode == "brownfield" && contract.RatchetExists(dir) {
+	// skipped rather than judged on a one-gate subset; --no-formal has no
+	// L5 verdict to judge.
+	if *only == "" && !*noFormal && m.Mode == "brownfield" && contract.RatchetExists(dir) {
 		rf, rerr := contract.LoadRatchet(dir)
 		if rerr != nil {
 			rep.Status = diag.StatusFail
@@ -1373,6 +1386,16 @@ func cmdCheck(args []string) int {
 		}
 	}
 
+	res := envcfg.SandboxResources()
+	rep.Sandbox = &diag.SandboxInfo{CPUs: res.CPUs, MemoryBytes: res.MemoryBytes, L5JobsMax: envcfg.L5Jobs(1<<20, res)}
+
+	// CP 7.12a: a run with L5 deferred is never a pass, whatever the other
+	// gates say (status skipped, exit code 1).
+	if *noFormal {
+		deferNoFormal(&rep)
+		fmt.Fprintln(os.Stderr, "L5 deferred: run a full check before commit")
+	}
+
 	// After the ratchet verdict, so a gate it turned green gets no repro.
 	stampRepro(&rep, dir, *image)
 
@@ -1406,11 +1429,53 @@ func cmdCheck(args []string) int {
 	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
+// sandboxDoctorGate reports the resolved check-container size (CP 7.12a):
+// host-side, always passes, since a value above the host is clamped.
+func sandboxDoctorGate() diag.GateResult {
+	host, res := envcfg.HostResources(), envcfg.SandboxResources()
+	return diag.GateResult{
+		Name:   "doc-sandbox-resources",
+		Status: diag.StatusPass,
+		Summary: fmt.Sprintf("check container: %d CPUs, %s memory, up to %d L5 programs at once (host: %d CPUs, %d MiB; %s, %s, %s)",
+			res.CPUs, envcfg.FormatMemory(res.MemoryBytes), envcfg.L5Jobs(1<<20, res), host.CPUs, host.MemoryBytes>>20,
+			envcfg.SandboxCPUsEnv, envcfg.SandboxMemoryEnv, envcfg.L5JobsEnv),
+	}
+}
+
+// Test seams for cmdCheck's sandbox steps.
+var (
+	ensureImage     = docker.EnsureImage
+	runCheckGatesFn = runCheckGates
+)
+
+// deferNoFormal makes a --no-formal report unmistakable: L5-cbmc is
+// skipped as deferred (added if the runner left it out) and a report that
+// would pass is skipped instead.
+func deferNoFormal(rep *diag.Report) {
+	found := false
+	for i := range rep.Gates {
+		if rep.Gates[i].Name == "L5-cbmc" {
+			found = true
+			rep.Gates[i].Status = diag.StatusSkipped
+			rep.Gates[i].Summary = gates.NoFormalSummary
+			rep.Gates[i].AssertProperties = nil
+			rep.Gates[i].ProvenAsserts = nil
+		}
+	}
+	if !found {
+		rep.Gates = append(rep.Gates, diag.GateResult{Name: "L5-cbmc", Status: diag.StatusSkipped, Summary: gates.NoFormalSummary})
+	}
+	if rep.Status == diag.StatusPass {
+		rep.Status = diag.StatusSkipped
+	}
+}
+
 // runCheckGates keeps the persistent cache on the host. The sandbox never
 // gets a writable mount to cached verification evidence.
 func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
 	defer func() {
-		if runErr == nil && report.AssertSites != nil && args[0] == "verify" {
+		// --no-formal is an edit loop: it writes nothing into the slice.
+		if runErr == nil && report.AssertSites != nil && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
 			runErr = report.AssertSites.Write(dir)
 		}
 	}()
@@ -1438,7 +1503,10 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			dependencies[dep.Name] = tree
 		}
-		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String())
+		// CP 7.12a: a run with the reachability skip off is its own entry,
+		// so an audit run never replays a skip-mode report.
+		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String(),
+			fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
 		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
 		if err != nil {
 			return gates.CacheInput{}, err

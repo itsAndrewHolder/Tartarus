@@ -194,11 +194,13 @@ func main() {
 		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
-		var cacheInput bool
+		var cacheInput, noFormal bool
 		if sub == "verify" {
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
+			fs.BoolVar(&noFormal, "no-formal", false, "defer L5-cbmc (check --no-formal, CP 7.12a)")
 		}
 		_ = fs.Parse(os.Args[2:])
+		verifyOpts := gates.VerifyOptions{NoFormal: noFormal}
 
 		m, err := contract.LoadManifestInSandbox(*sliceDir)
 		if err != nil {
@@ -320,11 +322,11 @@ func main() {
 			raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxCacheInput+1))
 			if err != nil || len(raw) > maxCacheInput || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
 				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
-				response := gates.RunVerifyInvocations(ctx, *sliceDir, m, nil)
+				response := gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts)
 				response.Uncacheable = true
 				os.Exit(emitVerifyCacheResponse(response))
 			}
-			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocations(ctx, *sliceDir, m, inputs)))
+			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, inputs, verifyOpts)))
 		}
 
 		var rep diag.Report
@@ -342,7 +344,7 @@ func main() {
 			}
 			rep = gates.RunVerifyOnly(ctx, *sliceDir, m, *onlyGate)
 		default:
-			rep = gates.RunVerify(ctx, *sliceDir, m)
+			rep = gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts).Report
 		}
 		os.Exit(emitReport(rep))
 

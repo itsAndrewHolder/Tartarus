@@ -1776,6 +1776,17 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "making harness bounds concrete requires formal-modelling choices by the verifier",
 	},
 
+	"T-L5-OOM": {
+		ID:         "T-L5-OOM",
+		FaultClass: FaultInfrastructure, Layer: "L5",
+		Summary:           "A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory.",
+		Rationale:         "A program the kernel killed proved nothing; it is a resource failure of the sandbox, never a counterexample.",
+		Hint:              "Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again.",
+		Example:           "TARTARUS_L5_JOBS=1 tartarus check core/t_str",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the sandbox's memory budget is a host setting, not a source change",
+	},
+
 	// --- Doctor / Cleanup / Ratchet / Export ---
 	"T-DOCTOR-SANDBOX": {
 		ID:         "T-DOCTOR-SANDBOX",

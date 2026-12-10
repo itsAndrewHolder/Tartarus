@@ -280,6 +280,17 @@ type Report struct {
 	Coverage *FloorCoverage `json:"coverage,omitempty"`
 	// GNUInventory (CP 4.5, U7): GNU extension counts and locations for Tier 3.
 	GNUInventory []GNUInventoryEntry `json:"gnu_inventory,omitempty"`
+	// Sandbox (CP 7.12a): the check container's resolved size.
+	Sandbox *SandboxInfo `json:"sandbox,omitempty"`
+}
+
+// SandboxInfo is the check container size (TARTARUS_SANDBOX_CPUS and
+// TARTARUS_SANDBOX_MEMORY, clamped to the host) and the most L5 programs that
+// run at once (TARTARUS_L5_JOBS or its default).
+type SandboxInfo struct {
+	CPUs        int   `json:"cpus"`
+	MemoryBytes int64 `json:"memory_bytes"`
+	L5JobsMax   int   `json:"l5_jobs_max"`
 }
 
 // GNUInventoryEntry records one GNU extension kind counted by L1-gnu-inventory.
@@ -697,6 +708,10 @@ func (r *Report) FormatHuman() string {
 	b.WriteByte('\n')
 	if c := r.ComplianceReport; c != nil && !c.Loud() {
 		fmt.Fprintf(&b, "  portable_ratio=%d%%\n", c.RatioPercent())
+	}
+	if r.Sandbox != nil {
+		fmt.Fprintf(&b, "  sandbox: %d CPUs, %d MiB, up to %d L5 programs at once\n",
+			r.Sandbox.CPUs, r.Sandbox.MemoryBytes>>20, r.Sandbox.L5JobsMax)
 	}
 	if r.Ratchet != nil {
 		fmt.Fprintf(&b, "  Ratchet: debt %d -> %d (shrunk_by=%d, suppressed=%d, cleared=%v)\n",

@@ -84,9 +84,21 @@
     "gnu_inventory": {
       "type": "array",
       "items": {"$ref": "#/$defs/gnuInventoryEntry"}
-    }
+    },
+    "sandbox": {"$ref": "#/$defs/sandbox"}
   },
   "$defs": {
+    "sandbox": {
+      "description": "CP 7.12a: the check container size (TARTARUS_SANDBOX_CPUS and TARTARUS_SANDBOX_MEMORY, clamped to the host) and the most L5 programs that run at once.",
+      "type": "object",
+      "required": ["cpus", "memory_bytes", "l5_jobs_max"],
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {"type": "integer", "minimum": 1},
+        "memory_bytes": {"type": "integer", "minimum": 1},
+        "l5_jobs_max": {"type": "integer", "minimum": 1}
+      }
+    },
     "status": {
       "type": "string",
       "enum": ["pass", "fail", "skipped", "abort_and_escalate"]

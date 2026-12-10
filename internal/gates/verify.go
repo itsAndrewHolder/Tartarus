@@ -28,8 +28,24 @@ func skippedInvocation(name, reason string) VerifyInvocation {
 	return optionalInvocation(gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: reason}}, true)
 }
 
+// NoFormalSummary is L5-cbmc's summary under check --no-formal (CP 7.12a).
+const NoFormalSummary = "deferred (--no-formal): not a pass"
+
+// VerifyOptions changes what a verify run does.
+type VerifyOptions struct {
+	// NoFormal defers L5-cbmc (check --no-formal): the gate is skipped as
+	// deferred, its invocation is never cached or replayed, and the report
+	// never passes.
+	NoFormal bool
+}
+
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
 func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
+	return RunVerifyInvocationsWith(ctx, sliceDir, m, inputs, VerifyOptions{})
+}
+
+// RunVerifyInvocationsWith is RunVerifyInvocations with options.
+func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations, opts VerifyOptions) VerifyCacheResponse {
 	lockedDir, original := sliceDir, m
 	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
@@ -86,6 +102,11 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 			return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
 		},
 		cacheLayer5: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			if opts.NoFormal {
+				v := skippedInvocation("L5-cbmc", NoFormalSummary)
+				v.Deferred = true
+				return v
+			}
 			gs, ds := RunLayer5(ctx, lockedDir, original)
 			return VerifyInvocation{Gates: gs, Diags: ds}
 		},
@@ -98,7 +119,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if cached, ok := inputs[verifyInvocationNames[i]]; ok && cached.cacheable() {
+			if cached, ok := inputs[verifyInvocationNames[i]]; ok && cached.cacheable() && !(opts.NoFormal && i == cacheLayer5) {
 				results[i], hits[i] = cached, true
 				return
 			}
@@ -203,6 +224,9 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 	}
 
 	applyFloorAndClaim(&rep, m)
+	if opts.NoFormal && rep.Status == diag.StatusPass {
+		rep.Status = diag.StatusSkipped
+	}
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(reportCtx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 

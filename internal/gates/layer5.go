@@ -11,9 +11,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -120,28 +124,25 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	// once per backend variant (each distinct per-lane source selection), so
 	// every backend meets the same harness properties.
 	variants := backendVariants(m)
-	type program struct {
-		label string
-		args  []string
-	}
-	var programs []program
-	var variantArgs [][]string
-	for _, variant := range variants {
+	var programs []l5Program
+	var variantArgs, variantInputs [][]string
+	for vi, variant := range variants {
 		vargs := slices.Clone(args)
-		vargs = append(vargs, sliceSourcePaths(sliceDir, m, variant.lane)...)
-		vargs = append(vargs, depSourcePaths(m, variant.lane)...)
-		vargs = append(vargs, runtimeArgs...)
+		inputs := append(sliceSourcePaths(sliceDir, m, variant.lane), depSourcePaths(m, variant.lane)...)
+		inputs = append(inputs, runtimeArgs...)
 		// CP 7.12: a variant that links core/t_os's posix backend proves
 		// against the nondeterministic OS.
-		osModel, err := osModelInputs(tmpDir, variant.lane, vargs)
+		osModel, err := osModelInputs(tmpDir, variant.lane, inputs)
 		if err != nil {
 			return cbmcSetupFailure(v.Name(), err)
 		}
-		vargs = append(vargs, osModel...)
+		inputs = append(inputs, osModel...)
+		variantInputs = append(variantInputs, slices.Clone(inputs))
+		vargs = append(vargs, inputs...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
 		if len(m.FormalHarnesses) <= 1 {
-			programs = append(programs, program{label: variant.label, args: append(vargs, stagedHarnesses...)})
+			programs = append(programs, l5Program{label: variant.label, args: append(vargs, stagedHarnesses...), variant: vi})
 			continue
 		}
 		// Each declared formal harness supplies its own entry point.
@@ -150,22 +151,159 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			if variant.label != "" {
 				label = variant.label + " " + label
 			}
-			programs = append(programs, program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i])})
+			programs = append(programs, l5Program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i]), variant: vi, group: i})
 		}
 	}
-	if len(programs) == 1 {
+	total := len(programs)
+	var skipped []string
+	if len(variants) > 1 && envcfg.L5SkipUnreached() {
+		// CP 7.12a: a harness whose program reaches no variant-dependent
+		// function runs once, on the first variant.
+		groups := [][]string{harnesses}
+		if len(m.FormalHarnesses) > 1 {
+			groups = make([][]string, len(harnesses))
+			for i, h := range harnesses {
+				groups[i] = []string{h}
+			}
+		}
+		var includeDirs []string
+		for _, a := range append(slices.Clone(args), harnessIncludes...) {
+			if strings.HasPrefix(a, "-I") {
+				includeDirs = append(includeDirs, strings.TrimPrefix(a, "-I"))
+			}
+		}
+		reaches, doubt := l5Reaching(groups, variantInputs, includeDirs)
+		if doubt == "" {
+			var kept []l5Program
+			kept, skipped = skipUnreached(programs, reaches)
+			programs = kept
+		}
+	}
+	if total == 1 {
 		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
 		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
 		return out
 	}
 
-	// Run every program and sum their property instances without collapsing
-	// a failure.
-	result := gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusPass}}
+	// Run the programs (at most L5Jobs at once, each in its own work
+	// directory) and merge them in program order without collapsing a
+	// failure; the merge is the serial one whatever the completion order.
+	start := time.Now()
+	result := v.runPrograms(ctx, sliceDir, tmpDir, stdLabel, programs, m, envcfg.L5Jobs(len(programs), envcfg.SandboxResources()))
+	result.Gate.DurationMs = time.Since(start).Milliseconds()
+	result.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, result.Gate)
+	harnessCount := len(harnesses)
+	if len(m.FormalHarnesses) <= 1 {
+		harnessCount = 1
+	}
+	if len(variants) > 1 {
+		labels := make([]string, 0, len(variants))
+		for _, variant := range variants {
+			labels = append(labels, variant.label)
+		}
+		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
+			result.Gate.Status, harnessCount, len(variants), strings.Join(labels, ", "), stdLabel, m.EffectiveCBMCUnwind())
+		if len(skipped) > 0 {
+			result.Gate.Summary += fmt.Sprintf("; %d programs, %d skipped as unreachable [%s]",
+				total, len(skipped), strings.Join(skipped, ", "))
+		}
+		return result
+	}
+	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
+		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
+	return result
+}
+
+// skipUnreached drops the programs of later backend variants whose harness
+// group reaches no variant-dependent function, but keeps the first program
+// of every variant (Andrew, 2026-12-10): CBMC lists the assertions of a
+// variant's own sources only in that variant's programs, so each variant
+// keeps the property list the serial run had.
+func skipUnreached(programs []l5Program, reaches []bool) ([]l5Program, []string) {
+	keep := make([]bool, len(programs))
+	hasKept := map[int]bool{}
+	for i, p := range programs {
+		keep[i] = p.variant == 0 || reaches[p.group]
+		hasKept[p.variant] = hasKept[p.variant] || keep[i]
+	}
+	for i, p := range programs {
+		if !hasKept[p.variant] {
+			keep[i], hasKept[p.variant] = true, true
+		}
+	}
+	var kept []l5Program
+	var skipped []string
+	for i, p := range programs {
+		if keep[i] {
+			kept = append(kept, p)
+		} else {
+			skipped = append(skipped, p.label)
+		}
+	}
+	return kept, skipped
+}
+
+// l5Program is one CBMC program of L5: a harness (or every harness, when
+// the slice declares at most one) on one backend variant.
+type l5Program struct {
+	label   string
+	args    []string
+	variant int
+	group   int
+}
+
+// runPrograms proves programs, at most jobs at once, each in its own work
+// directory under tmpDir (goto binaries have fixed names), and merges them
+// in program order.
+func (v *CBMCVerifier) runPrograms(ctx context.Context, sliceDir, tmpDir, stdLabel string, programs []l5Program, m *contract.Manifest, jobs int) gateOutput {
+	outs := runL5Programs(len(programs), jobs, func(i int) gateOutput {
+		work := filepath.Join(tmpDir, fmt.Sprintf("prog-%d", i))
+		if err := os.MkdirAll(work, 0o700); err != nil {
+			return cbmcSetupFailure(v.Name(), err)
+		}
+		return v.verifyProgram(ctx, sliceDir, work, stdLabel, programs[i].args, m)
+	})
+	labels := make([]string, len(programs))
+	for i, p := range programs {
+		labels[i] = p.label
+	}
+	return mergeL5Programs(v.Name(), labels, outs)
+}
+
+// runL5Programs runs programs 0..n-1 with at most jobs at once and returns
+// their outputs by program index (CP 7.12a). jobs 1 is the serial path.
+func runL5Programs(n, jobs int, run func(i int) gateOutput) []gateOutput {
+	outs := make([]gateOutput, n)
+	jobs = max(1, min(jobs, n))
+	if jobs == 1 {
+		for i := range n {
+			outs[i] = run(i)
+		}
+		return outs
+	}
+	sem := make(chan struct{}, jobs)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			outs[i] = run(i)
+		}()
+	}
+	wg.Wait()
+	return outs
+}
+
+// mergeL5Programs folds program outputs in index order: the status, every
+// site's instances, and the diagnostics prefixed by the program's label. A
+// site is pass only when every program that instantiated it passed it and
+// the gate passed.
+func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput {
+	result := gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusPass}}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
-	for _, prog := range programs {
-		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, prog.args, m)
-		result.Gate.DurationMs += out.Gate.DurationMs
+	for i, out := range outs {
 		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
 			result.Gate.Status = out.Gate.Status
 		}
@@ -184,7 +322,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 		for _, diagnostic := range out.Diags {
-			diagnostic.Message = prog.label + ": " + diagnostic.Message
+			diagnostic.Message = labels[i] + ": " + diagnostic.Message
 			result.Diags = append(result.Diags, diagnostic)
 		}
 	}
@@ -194,22 +332,6 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 	}
-	result.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, result.Gate)
-	harnessCount := len(harnesses)
-	if len(m.FormalHarnesses) <= 1 {
-		harnessCount = 1
-	}
-	if len(variants) > 1 {
-		labels := make([]string, 0, len(variants))
-		for _, variant := range variants {
-			labels = append(labels, variant.label)
-		}
-		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
-			result.Gate.Status, harnessCount, len(variants), strings.Join(labels, ", "), stdLabel, m.EffectiveCBMCUnwind())
-		return result
-	}
-	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
 	return result
 }
 
@@ -292,6 +414,17 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		}
 	}
 
+	if res.Signaled && res.Signal == int(syscall.SIGKILL) {
+		// CP 7.12a: only the kernel's OOM killer sends an untimed SIGKILL
+		// here; a killed program proved nothing and found nothing.
+		return gateOutput{
+			Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusFail, DurationMs: durMs, Summary: "killed (out of memory)"},
+			Diags: []diag.Diagnostic{{
+				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-OOM", Severity: "error",
+				Message: "CBMC was killed by SIGKILL without a timeout: the check container ran out of memory.",
+			}},
+		}
+	}
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind())
 	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)

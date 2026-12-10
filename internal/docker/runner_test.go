@@ -4,15 +4,26 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 )
 
 func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 	sliceDir := t.TempDir()
 	depDir := t.TempDir()
+	// CP 7.12a: a request above the host is clamped before it reaches Docker.
+	t.Setenv(envcfg.SandboxCPUsEnv, "100000")
+	t.Setenv(envcfg.SandboxMemoryEnv, "100000g")
+	t.Setenv(envcfg.L5JobsEnv, "3")
+	res := envcfg.SandboxResources()
+	if host := envcfg.HostResources(); res.CPUs > host.CPUs || host.MemoryBytes > 0 && res.MemoryBytes > host.MemoryBytes/2 {
+		t.Fatalf("resources %+v not clamped to host %+v", res, host)
+	}
 
 	args, err := buildSandboxArgs(
 		"tartarus-run-test-1",
@@ -33,9 +44,12 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 		"--label " + EphemeralLabel,
 		"--network=none",
 		"--read-only",
-		"--cpus=" + DefaultSandboxCPUs,
-		"--memory=" + DefaultSandboxMemory,
-		"--memory-swap=" + DefaultSandboxMemory,
+		"--cpus=" + strconv.Itoa(res.CPUs),
+		"--memory=" + strconv.FormatInt(res.MemoryBytes, 10),
+		"--memory-swap=" + strconv.FormatInt(res.MemoryBytes, 10),
+		"-e " + envcfg.SandboxCPUsEnv + "=" + strconv.Itoa(res.CPUs),
+		"-e " + envcfg.SandboxMemoryEnv + "=" + strconv.FormatInt(res.MemoryBytes, 10),
+		"-e " + envcfg.L5JobsEnv + "=3",
 		"--pids-limit=" + DefaultSandboxPidsLimit,
 		"--ulimit " + NoCoreDumpUlimit,
 		":/workspace/src:ro",

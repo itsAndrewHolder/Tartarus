@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -20,9 +21,10 @@ import (
 const (
 	EphemeralLabel          = "tartarus.ephemeral=true"
 	DefaultSandboxTimeout   = 180 * time.Second
-	DefaultSandboxCPUs      = "2"
-	DefaultSandboxMemory    = "2g"
 	DefaultSandboxPidsLimit = "256"
+	// The one-off MSVC SDK download keeps the pre-7.12a fixed size.
+	msvcSetupCPUs   = "2"
+	msvcSetupMemory = "2g"
 )
 
 var (
@@ -129,6 +131,9 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		image = DefaultImage()
 	}
 
+	// CP 7.12a: the resolved size, clamped to the host, never a raw value.
+	res := envcfg.SandboxResources()
+	mem := strconv.FormatInt(res.MemoryBytes, 10)
 	args := []string{
 		"run", "--rm", "--init",
 		"--name", containerName,
@@ -138,9 +143,9 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		"--cap-drop=ALL",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=no-new-privileges",
-		"--cpus=" + DefaultSandboxCPUs,
-		"--memory=" + DefaultSandboxMemory,
-		"--memory-swap=" + DefaultSandboxMemory,
+		"--cpus=" + strconv.Itoa(res.CPUs),
+		"--memory=" + mem,
+		"--memory-swap=" + mem,
 		"--pids-limit=" + DefaultSandboxPidsLimit,
 		// RLIMIT_CORE=1 makes the kernel skip core dumps even when the host
 		// pipes them to systemd-coredump (a 0 limit does not stop a pipe):
@@ -172,6 +177,15 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 
 	if v := os.Getenv(envcfg.FormalTimeoutEnv); v != "" {
 		args = append(args, "-e", envcfg.FormalTimeoutEnv+"="+v)
+	}
+	// The runner sizes the L5 fan-out from the container it really got.
+	args = append(args,
+		"-e", envcfg.SandboxCPUsEnv+"="+strconv.Itoa(res.CPUs),
+		"-e", envcfg.SandboxMemoryEnv+"="+mem)
+	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv} {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+			args = append(args, "-e", name+"="+v)
+		}
 	}
 
 	if sdkDir, err := HostMSVCSDKDir(); err == nil {
@@ -315,9 +329,9 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		"run", "--rm", "--init",
 		"--name", cname,
 		"--label", EphemeralLabel,
-		"--cpus=" + DefaultSandboxCPUs,
-		"--memory=" + DefaultSandboxMemory,
-		"--memory-swap=" + DefaultSandboxMemory,
+		"--cpus=" + msvcSetupCPUs,
+		"--memory=" + msvcSetupMemory,
+		"--memory-swap=" + msvcSetupMemory,
 		"--ulimit", NoCoreDumpUlimit,
 	}
 	if uid >= 0 && gid >= 0 {

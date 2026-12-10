@@ -256,11 +256,13 @@ func (c GateCache) Put(key string, report diag.Report) {
 // Traces and sizes are needed to recompute diff-exec and size-budget verdicts.
 type VerifyInvocation struct {
 	Interrupted bool
-	Gates       []diag.GateResult
-	Diags       []diag.Diagnostic
-	Traces      []TraceResult
-	Sizes       []diag.LaneSize
-	SizeDiags   []diag.Diagnostic
+	// Deferred marks L5 under check --no-formal (CP 7.12a): never cached.
+	Deferred  bool
+	Gates     []diag.GateResult
+	Diags     []diag.Diagnostic
+	Traces    []TraceResult
+	Sizes     []diag.LaneSize
+	SizeDiags []diag.Diagnostic
 }
 
 type VerifyInvocations map[string]VerifyInvocation
@@ -278,7 +280,7 @@ const (
 var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer4: "layer4", cacheLayer5: "layer5"}
 
 func (v VerifyInvocation) cacheable() bool {
-	if v.Interrupted || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {
+	if v.Interrupted || v.Deferred || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {
 		return false
 	}
 	for _, gate := range v.Gates {
