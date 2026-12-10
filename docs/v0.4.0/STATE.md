@@ -4,10 +4,10 @@
 
 | Field | Value |
 | :- | :- |
-| Plan revision | Rev 8.2 (Rev 8.1 + enforced clean-room Q1–Q9, 289 rows / 283 active checkpoints), signed off by Andrew 2026-12-06; CP 6.12a added by Andrew 2026-12-09 (now 290 rows / 284 active) |
+| Plan revision | Rev 8.2 (Rev 8.1 + enforced clean-room Q1–Q9, 289 rows / 283 active checkpoints), signed off by Andrew 2026-12-06; CP 6.12a added by Andrew 2026-12-09 (now 290 rows / 284 active); CP 7.12a added by Andrew 2026-12-10 (now 291 rows / 285 active) |
 | Milestone | M7 on local branch `0.4.0-m7` (from `main` at 7bc9473). M6 (runtime primitives, zero penalty) closed 2026-12-09: tag `v0.4.0-m6` on 2849501, PR #15 merged (7bc9473). M5 (performance proof, scale and the preprocessor-free Tier 0) closed 2026-12-08: tag `v0.4.0-m5` on 4456583, PR #10 merged (8248502). M4 (the front door) closed 2026-12-07: tag `v0.4.0-m4` on ac6ab56, PR #7 merged (f852a9a), follow-up fixes PR #8 and #9 (e73f1f2). M3 closed 2026-12-06: tag `v0.4.0-m3` on 64e0c5a, PR #6 (1f9e884). M2: `v0.4.0-m2` on 60f291e, PR #5. M1: `v0.4.0-m1` on 9a7fc98, PR #4. M0: `v0.4.0-m0` at ea79b19 |
 | **Current** | **CP 7.12 done (2026-12-10)**: new Tier 0 core `core/t_os` (file-descriptor I/O, an owner-only temporary file unlinked at creation, and a halt) over a caller-owned `t_os_t` handle table (generation-tagged handles, 13 slots), one backend per lane from the registry's new `os_backend` field (`posix` on the five hosted Linux lanes incl. `sparc-user`, `uart` on `dos16`/`dos32`/`leon3-bare`, `none` on `analysis` and the Windows lanes). Doctor probe `doc-os-decls` (rule `T-DOCTOR-OS-DECLS`) and committed tables `arch/<lane>/os_decls.json` (all eight functions `libc` on every posix lane). `check core/t_os` PASS (L5 8 s for 3 backends, coverage 30/30 functions, 90.7% lines); SPARC user and the real halt on every guest via `TestOsFixturesE2E`. Local branch `0.4.0-m7`. M6 closed 2026-12-09 (tag `v0.4.0-m6` on 2849501, PR #15 merged 7bc9473) |
-| **Next** | **CP 7.13: Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations** on `0.4.0-m7` (M7 go-ahead (D1) for local commits stands; pushes and tags need Andrew's yes). Run gates with `TARTARUS_IMAGE=tartarus:dev TARTARUS_FORMAL_TIMEOUT=120`. Read "Found during CP 7.12" first: no posix lane needs a thunk today (the doctor requires all-`libc` tables), `source_when` rejects `.S`, and the card's per-lane `.S` selection, `--lane-profile` and aarch64/riscv64 rows have no seam in the code; prep with options and a recommendation in `~/Work/.subagent-drafts/future/cp7.13-prep-refresh.md` (older `cp7.13-prep.md`). |
+| **Next** | **CP 7.12a: Cut L5-cbmc wall time with no loss of assurance** on `0.4.0-m7` (Andrew's ruling 2026-12-10, "Andrew's ruling on L5 speed" below; M7 go-ahead (D1) for local commits stands; pushes and tags need Andrew's yes). Run gates with `TARTARUS_IMAGE=tartarus:dev TARTARUS_FORMAL_TIMEOUT=120`. Card in `checkpoints/M7.md`; evidence `~/Work/.subagent-drafts/future/l5-ab-2026-12-10.md`, seam map `l5-speed-seams.md` (DeepSeek, verify each pointer). After it: CP 7.13 (read "Found during CP 7.12" first). |
 | Milestone go-ahead (D1) | M7: local commits on `0.4.0-m7` once Andrew pastes the CP 7.1 goal (it carries the go-ahead); pushes and tags need his yes. M6's go-ahead (2026-12-08) is spent |
 | Branch | `0.4.0-m7` (local, from `main` at 7bc9473; pushed once at the end of M7) |
 | Last tag | `v0.4.0-m6` (2849501); release.yml stops on it by design (tag != v$(VERSION)), as for M0-M5 (run 48446081022); `publish-image` 48446080894 green |
@@ -263,6 +263,24 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 
 - **CP 7.2 follow-ups (2026-12-10).** (a) No manifest field names a fuzz harness yet; `fuzz_t_arena.c` is invisible to `check` until CP 10.10 (`L4-fuzz`) reads one; that card should read `core/t_arena/fuzz_t_arena.c` first (it already exports `LLVMFuzzerTestOneInput`). (b) The CBMC size cap (8192) is a CBMC 6.6 flattening limit, not a design bound; the arithmetic is relative to used and size. (c) `t_arena` blocks are aligned relative to `buf` only; containers in 7.4+ that need address alignment must take their storage from a union-aligned static buffer.
 - **CP 7.1 follow-ups (2026-12-10).** (a) No heap value for tiers above Tier 0: Q39's ban is Tier 0, but `memory` now accepts only `no_alloc`/`static`/`paged` for every greenfield and brownfield tier, so GNU/C++ heap fixtures (`cbmc_cxx_ok`, negatives 42/53) declare `no_alloc`; whether Tiers 1–3 get a heap policy is Andrew's call at the next plan revision. (b) tartarus-lint has no C++ `new`/`delete` check under any memory policy (pre-existing; `T-L1-NO-MALLOC` covers the C malloc family only). (c) `tartarus upgrade` does not rewrite formal-harness stamps (the re-pin forbids any harness change); harmless today because L1 lints only sources and tests, but a legacy `mem=` can survive there.
+
+### Andrew's ruling on L5 speed (2026-12-10, after the CP 7.12 report)
+
+- **Problem.** L5-cbmc time was intolerable for iteration. Measured at the CP 7.12 close:
+  - L5 was 1207 s of a 1303 s cold `make dogfood`.
+  - `t_str` L5 ran 213, 220 and 258 s on the same build, 12 s under the 270 s sandbox.
+  - Each `check` gets one container with 2 CPUs and 2 GB.
+  - L5 programs run serially, and backend variants double harnesses that never reach the dependency.
+  - An A/B against the pre-7.12 verify runtime (220 s) showed that CP 7.12 added no time.
+  - Mutation records across M7: L5 alone caught about 4 of about 30 mutants; unit tests and fuzz models caught the rest. Its value is the all-input proof at the close, not the edit loop.
+- **Ruling: Path 1.** Insert CP 7.12a before CP 7.13, with sandbox resources, bounded parallel L5 programs, a conservative reachability skip and `check --no-formal`, under the hard condition of **no assurance loss anywhere in the 0.4.0 process** (the card's Do 5 equivalence and Do 6 mutants prove it). Per-program proof caching stays a v0.4.1 item (`docs/v0.4.1/draft.md`, per-harness cache grain): a cache hit must replay the API-boundary assert records, or proven sites drop to not-checked. Zeus (v0.5.0) remains the long-term fix.
+- **Gate scope per checkpoint (from CP 7.12a on; no assurance loss).**
+  - **Full `make dogfood`:** when a checkpoint changes gate or harness Go code, `include/`, `arch/`, the image, the Makefile or the lane registry.
+  - **Slice-only change:** run `check` on the changed slice and every slice that depends on it, directly or through others (a slice change cannot reach any other slice).
+  - **`make test-e2e`:** when e2e fixtures, the e2e tests or gate code change.
+  - **Milestone close:** full dogfood and full e2e, as before; Andrew accepts that cost.
+  - **Image rebuilds:** at most one per checkpoint, because a rebuild invalidates every cached gate.
+  - **`check --no-formal`:** for edit loops only. A checkpoint closes on full checks.
 
 ### Found during CP 7.12 (2026-12-10)
 
