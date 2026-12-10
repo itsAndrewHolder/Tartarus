@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_fmt",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Varargs-free number formatting for C89 in place of the number conversions of sprintf and snprintf: u32, i32 and u64 (through t_u64) in decimal and u32 and u64 in lower-case zero-padded hex, into a fixed digits buffer, with no format string and no division in t_fmt's own digit extraction. Pure and static; core/t_sb builds strings from it.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_fmt.h",
+  "sources": [
+    "t_fmt.c"
+  ],
+  "tests": [
+    "test_t_fmt.c"
+  ],
+  "benches": [
+    "bench_t_fmt.c"
+  ],
+  "deps": [
+    "../t_u64"
+  ],
+  "formal_harnesses": [
+    "formal_t_fmt.c"
+  ],
+  "cbmc_unwind": 11,
+  "unverified_boundary": "CBMC proves the digit routines against a reference read-back within these bounds: u32 decimal for v < 2^16, for the 65536 values at and around each of 10^7, 10^8 and 10^9, and for the top 65536 values; i32 decimal for |v| < 2^16 and the 65536 values at each end of the range; u32 hex for every value at widths 0..11 and 33; u64 hex for every value at widths 0..3 and 33 (so zero padding is proved only when the high half is 0); u64 decimal only through the unit vectors and core/t_sb's fuzz model. Widths 12..32 are covered by the unit vectors (width 32 fills T_FMT_WIDTH_MAX). Decimal formatting outside the windows rests on the loop-free place extraction being the same code for every value, which the windows exercise at every digit count.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

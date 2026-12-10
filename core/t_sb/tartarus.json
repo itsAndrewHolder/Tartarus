@@ -1,0 +1,45 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_sb",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Varargs-free string builder for C89 in place of strbuilder, open_memstream, sprintf, snprintf, strcpy and strcat: the generated t_sb instance appends bytes, C strings, chars and numbers (through core/t_fmt) with an all-or-nothing append and a sticky failure status, over a caller's static char buffer (fixed mode, NUL kept after the content, view) or typed char pages in a resident t_page space (paged mode, read back with copy_out).",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_sb.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_sb.h",
+        "t_sb.c"
+      ],
+      "command": "tartarus gen container --kind sb --type char --name t_sb --resident-cap 2 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_t_sb.c"
+  ],
+  "benches": [
+    "bench_t_sb.c"
+  ],
+  "deps": [
+    "../t_fmt",
+    "../t_page"
+  ],
+  "formal_harnesses": [
+    "formal_t_sb_fixed.c",
+    "formal_t_sb_paged.c"
+  ],
+  "cbmc_unwind": 11,
+  "unverified_boundary": "CBMC proves every builder call against a model within these bounds. Fixed mode: capacities 1..8, three symbolic appends of up to 4 chars (bytes, NULL bytes, char, str) and then one number append with 10-bit values, then view and clear. Paged mode: a 1- or 2-page space of 16-char pages, two appends of up to 9 chars (bytes, NULL bytes, char), which reach the capacity of one page and the boundary between two, then one symbolic copy_out range and view. The digits of number appends are core/t_fmt's, proved there. PAGE_FAULT (a foreign frame, the pin limit), longer append sequences and number appends in paged mode are covered by the unit tests, the 64 KB paged-equals-fixed gate test and the fuzz model, not by CBMC.",
+  "max_retries": 10,
+  "max_amendments": 3
+}
