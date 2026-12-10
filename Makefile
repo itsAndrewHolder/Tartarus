@@ -72,7 +72,7 @@ dogfood: build
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --image $(IMAGE) || exit 1; \
-		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena; do \
+		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page; do \
 			echo "=== Dogfood verifying core/$$s (22 gates) ==="; \
 			cp -a "core/$$s" "$$TMPD/core/$$s"; \
 			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \

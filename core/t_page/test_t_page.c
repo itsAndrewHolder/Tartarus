@@ -1,0 +1,443 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
+#include "t_page.h"
+
+/*
+ * Unit tests for the resident page space (CP 7.4): argument checks, frames
+ * handed out in pin order, hits and misses, DIRTY on write pins, the
+ * reference bit and access stamps, pin limits, a table corrupted behind the
+ * space's back, the epoch and its limit, saturating counters, and the pure
+ * eviction rule on hand-built tables. Tables are static locals of at most
+ * 8 entries, so the file fits the DOS 16-bit budget, and every checked
+ * value is also traced so L4-diff-exec compares the lanes.
+ */
+
+/* Trace a status code and require it to equal want. */
+static void status_is(const char *tag, t_page_status_t got, t_u32 want)
+{
+    t_emit_u32(tag, (t_u32)got);
+    t_assert(((t_u32)got == want) ? T_TRUE : T_FALSE);
+}
+
+/* Trace a value and require it to equal want. */
+static void u32_is(const char *tag, t_u32 got, t_u32 want)
+{
+    t_emit_u32(tag, got);
+    t_assert((got == want) ? T_TRUE : T_FALSE);
+}
+
+/* The state bits of an entry. */
+static t_u32 state_of(const t_page_entry_t *e)
+{
+    return t_bits_get_u32(e->flags, (t_u32)T_PAGE_STATE_LSB, (t_u32)T_PAGE_STATE_WIDTH);
+}
+
+/* The reference bit of an entry. */
+static t_u32 ref_of(const t_page_entry_t *e)
+{
+    return t_bits_get_u32(e->flags, (t_u32)T_PAGE_REF_BIT, 1U);
+}
+
+/* Fill an entry for the victim tests: state, reference bit, pins, access. */
+static void entry_set(t_page_entry_t *e, t_u32 state, t_u32 ref, t_u32 pins, t_u32 access)
+{
+    e->flags = t_bits_set_u32(state, (t_u32)T_PAGE_REF_BIT, 1U, ref);
+    e->frame = 0U;
+    e->pins = pins;
+    e->access = access;
+}
+
+/*
+ * A foreign backend's load, never called. Its content differs from
+ * T_PAGE_OPS_NONE, so no linker can merge the two tables.
+ */
+static t_page_status_t other_load(t_u32 page, t_u32 frame)
+{
+    (void)page;
+    (void)frame;
+    return T_PAGE_BACKEND_FAULT;
+}
+
+/* Init refuses bad arguments and NEEDS_BACKEND; a failed init changes nothing. */
+static void test_init_args(void)
+{
+    static const t_page_ops_t other = { other_load, NULL };
+    static t_page_entry_t table[4];
+    static t_page_space_t sp;
+
+    status_is("i_nsp", t_page_space_init(NULL, 2U, table, 1U, &T_PAGE_OPS_NONE), 7U);
+    status_is("i_ntb", t_page_space_init(&sp, 2U, NULL, 1U, &T_PAGE_OPS_NONE), 7U);
+    status_is("i_nop", t_page_space_init(&sp, 2U, table, 1U, NULL), 7U);
+    status_is("i_np0", t_page_space_init(&sp, 2U, table, 0U, &T_PAGE_OPS_NONE), 7U);
+    status_is("i_nf0", t_page_space_init(&sp, 0U, table, 1U, &T_PAGE_OPS_NONE), 7U);
+    status_is("i_oth", t_page_space_init(&sp, 3U, table, 3U, &other), 7U);
+    status_is("i_nb", t_page_space_init(&sp, 3U, table, 4U, &T_PAGE_OPS_NONE), 6U);
+    status_is("i_ok", t_page_space_init(&sp, 3U, table, 3U, &T_PAGE_OPS_NONE), 0U);
+    status_is("i_bp", t_page_epoch_bump(&sp), 0U);
+    status_is("i_fl", t_page_space_init(&sp, 2U, table, 3U, &T_PAGE_OPS_NONE), 6U);
+    status_is("i_fl2", t_page_space_init(&sp, 2U, table, 1U, &other), 7U);
+    u32_is("i_fnp", sp.n_pages, 3U);
+    u32_is("i_fnf", sp.n_frames, 3U);
+    u32_is("i_fep", t_page_epoch(&sp), 1U);
+    /* Exactly as many pages as frames is fine. */
+    status_is("i_eq", t_page_space_init(&sp, 4U, table, 4U, &T_PAGE_OPS_NONE), 0U);
+    status_is("i_less", t_page_space_init(&sp, 4U, table, 1U, &T_PAGE_OPS_NONE), 0U);
+}
+
+/* Init clears a table full of junk and zeroes the counters. */
+static void test_init_clear(void)
+{
+    static t_page_entry_t table[3];
+    t_page_space_t sp;
+    t_page_stats_t st;
+    t_u32 i;
+    t_u32 sum = 0U;
+
+    for (i = 0U; i < 3U; ++i) {
+        table[i].flags = (t_u32)0xFFFFFFFFUL;
+        table[i].frame = (t_u32)0xFFFFFFFFUL;
+        table[i].pins = (t_u32)0xFFFFFFFFUL;
+        table[i].access = (t_u32)0xFFFFFFFFUL;
+    }
+    status_is("c_ok", t_page_space_init(&sp, 3U, table, 3U, &T_PAGE_OPS_NONE), 0U);
+    for (i = 0U; i < 3U; ++i) {
+        t_assert((table[i].flags == 0U) ? T_TRUE : T_FALSE);
+        t_assert((table[i].frame == 0U) ? T_TRUE : T_FALSE);
+        t_assert((table[i].pins == 0U) ? T_TRUE : T_FALSE);
+        t_assert((table[i].access == 0U) ? T_TRUE : T_FALSE);
+        sum = sum + table[i].flags + table[i].frame + table[i].pins + table[i].access;
+    }
+    u32_is("c_sum", sum, 0U);
+    u32_is("c_used", sp.n_used, 0U);
+    u32_is("c_tick", sp.tick, 0U);
+    u32_is("c_ep", t_page_epoch(&sp), 0U);
+    status_is("c_st", t_page_stats(&sp, &st), 0U);
+    u32_is("c_h", st.hits, 0U);
+    u32_is("c_m", st.misses, 0U);
+    u32_is("c_e", st.evictions, 0U);
+}
+
+/* First pins hand out frames in pin order; a repeat pin is a hit. */
+static void test_frames(void)
+{
+    static t_page_entry_t table[3];
+    t_page_space_t sp;
+    t_page_stats_t st;
+    t_u32 frame = 99U;
+
+    status_is("f_ok", t_page_space_init(&sp, 4U, table, 3U, &T_PAGE_OPS_NONE), 0U);
+    status_is("f_p2a", t_page_pin(&sp, 2U, T_FALSE, &frame), 0U);
+    u32_is("f_f2a", frame, 0U);
+    status_is("f_p0a", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    u32_is("f_f0a", frame, 1U);
+    status_is("f_p2h", t_page_pin(&sp, 2U, T_FALSE, &frame), 0U);
+    u32_is("f_f2h", frame, 0U);
+    status_is("f_p1a", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    u32_is("f_f1a", frame, 2U);
+    u32_is("f_used", sp.n_used, 3U);
+    status_is("f_st", t_page_stats(&sp, &st), 0U);
+    u32_is("f_h", st.hits, 1U);
+    u32_is("f_m", st.misses, 3U);
+    u32_is("f_e", st.evictions, 0U);
+    u32_is("f_a2", table[2].access, 2U);
+    u32_is("f_a0", table[0].access, 1U);
+    u32_is("f_a1", table[1].access, 3U);
+    u32_is("f_pin2", table[2].pins, 2U);
+    u32_is("f_tick", sp.tick, 4U);
+    /* Unpinning keeps the frame: the next pin of page 2 is a hit on frame 0. */
+    status_is("f_u2", t_page_unpin(&sp, 2U), 0U);
+    status_is("f_u2b", t_page_unpin(&sp, 2U), 0U);
+    status_is("f_p2c", t_page_pin(&sp, 2U, T_FALSE, &frame), 0U);
+    u32_is("f_f2c", frame, 0U);
+    u32_is("f_used2", sp.n_used, 3U);
+}
+
+/* Write pins make a page DIRTY, read pins keep its state, every pin sets the reference bit. */
+static void test_write_state(void)
+{
+    static t_page_entry_t table[2];
+    t_page_space_t sp;
+    t_u32 frame = 99U;
+
+    status_is("w_ok", t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE), 0U);
+    u32_is("w_s0a", state_of(&table[0]), 0U);
+    u32_is("w_r0a", ref_of(&table[0]), 0U);
+    status_is("w_p0", t_page_pin(&sp, 0U, T_TRUE, &frame), 0U);
+    u32_is("w_s0b", state_of(&table[0]), 2U);
+    u32_is("w_r0b", ref_of(&table[0]), 1U);
+    status_is("w_p0r", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    u32_is("w_s0c", state_of(&table[0]), 2U);
+    status_is("w_p1", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    u32_is("w_s1a", state_of(&table[1]), 1U);
+    u32_is("w_r1a", ref_of(&table[1]), 1U);
+    u32_is("w_fl1", table[1].flags, 5U);
+    status_is("w_p1w", t_page_pin(&sp, 1U, T_TRUE, &frame), 0U);
+    u32_is("w_s1b", state_of(&table[1]), 2U);
+    u32_is("w_fl1b", table[1].flags, 6U);
+}
+
+/* BAD_PAGE, NOT_PINNED and a NULL frame; no failure writes *frame. */
+static void test_bad_args(void)
+{
+    static t_page_entry_t table[2];
+    t_page_space_t sp;
+    t_u32 frame = 99U;
+
+    status_is("b_ok", t_page_space_init(&sp, 3U, table, 2U, &T_PAGE_OPS_NONE), 0U);
+    status_is("b_pn", t_page_pin(&sp, 2U, T_FALSE, &frame), 1U);
+    status_is("b_pmax", t_page_pin(&sp, (t_u32)0xFFFFFFFFUL, T_TRUE, &frame), 1U);
+    status_is("b_un", t_page_unpin(&sp, 2U), 1U);
+    status_is("b_umax", t_page_unpin(&sp, (t_u32)0xFFFFFFFFUL), 1U);
+    status_is("b_np", t_page_unpin(&sp, 0U), 3U);
+    status_is("b_null", t_page_pin(&sp, 0U, T_FALSE, NULL), 7U);
+    u32_is("b_fr", frame, 99U);
+    u32_is("b_used", sp.n_used, 0U);
+    u32_is("b_tick", sp.tick, 0U);
+    status_is("b_p0", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    status_is("b_u0", t_page_unpin(&sp, 0U), 0U);
+    status_is("b_u0b", t_page_unpin(&sp, 0U), 3U);
+    u32_is("b_pins", table[0].pins, 0U);
+}
+
+/* A page at T_PAGE_PIN_MAX pins refuses one more and changes nothing. */
+static void test_pin_limit(void)
+{
+    static t_page_entry_t table[2];
+    t_page_space_t sp;
+    t_page_stats_t st;
+    t_u32 frame = 99U;
+
+    status_is("l_ok", t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE), 0U);
+    status_is("l_p1", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    table[1].pins = (t_u32)T_PAGE_PIN_MAX;
+    frame = 99U;
+    status_is("l_lim", t_page_pin(&sp, 1U, T_TRUE, &frame), 2U);
+    u32_is("l_fr", frame, 99U);
+    u32_is("l_pins", table[1].pins, (t_u32)T_PAGE_PIN_MAX);
+    u32_is("l_st1", state_of(&table[1]), 1U);
+    u32_is("l_tick", sp.tick, 1U);
+    status_is("l_st", t_page_stats(&sp, &st), 0U);
+    u32_is("l_h", st.hits, 0U);
+    u32_is("l_m", st.misses, 1U);
+    status_is("l_un", t_page_unpin(&sp, 1U), 0U);
+    status_is("l_p1b", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    u32_is("l_pins2", table[1].pins, (t_u32)T_PAGE_PIN_MAX);
+    u32_is("l_fr2", frame, 0U);
+}
+
+/* A miss with every frame taken (table written behind the space's back) is ERR_ARG. */
+static void test_corrupt(void)
+{
+    static t_page_entry_t table[2];
+    t_page_space_t sp;
+    t_u32 frame = 99U;
+
+    status_is("x_ok", t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE), 0U);
+    status_is("x_p0", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    status_is("x_p1", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    table[1].flags = 3U;
+    frame = 99U;
+    status_is("x_bad", t_page_pin(&sp, 1U, T_FALSE, &frame), 7U);
+    u32_is("x_fr", frame, 99U);
+    u32_is("x_used", sp.n_used, 2U);
+    u32_is("x_pins", table[1].pins, 1U);
+    /* A space whose counts are inconsistent is refused everywhere. */
+    sp.n_used = 3U;
+    status_is("x_inv", t_page_pin(&sp, 0U, T_FALSE, &frame), 7U);
+    sp.n_used = 2U;
+    sp.n_frames = 1U;
+    status_is("x_inv2", t_page_unpin(&sp, 0U), 7U);
+}
+
+/* Every call on a space that was never initialised is refused. */
+static void test_uninit(void)
+{
+    static t_page_space_t sp;
+    t_page_stats_t st;
+    t_u32 frame = 99U;
+
+    status_is("z_pin", t_page_pin(&sp, 0U, T_FALSE, &frame), 7U);
+    status_is("z_un", t_page_unpin(&sp, 0U), 7U);
+    status_is("z_bump", t_page_epoch_bump(&sp), 7U);
+    status_is("z_chk", t_page_check_epoch(&sp, 0U), 7U);
+    status_is("z_st", t_page_stats(&sp, &st), 7U);
+    u32_is("z_ep", t_page_epoch(&sp), 0U);
+    u32_is("z_fr", frame, 99U);
+    status_is("z_nbump", t_page_epoch_bump(NULL), 7U);
+    status_is("z_nchk", t_page_check_epoch(NULL, 0U), 7U);
+    u32_is("z_nep", t_page_epoch(NULL), 0U);
+}
+
+/* The epoch invalidates older values on every bump and refuses to pass 0xFFFFFFFF. */
+static void test_epoch(void)
+{
+    static t_page_entry_t table[1];
+    t_page_space_t sp;
+
+    status_is("e_ok", t_page_space_init(&sp, 1U, table, 1U, &T_PAGE_OPS_NONE), 0U);
+    u32_is("e_0", t_page_epoch(&sp), 0U);
+    status_is("e_c0", t_page_check_epoch(&sp, 0U), 0U);
+    status_is("e_b1", t_page_epoch_bump(&sp), 0U);
+    u32_is("e_1", t_page_epoch(&sp), 1U);
+    status_is("e_c0b", t_page_check_epoch(&sp, 0U), 4U);
+    status_is("e_c1", t_page_check_epoch(&sp, 1U), 0U);
+    status_is("e_c2", t_page_check_epoch(&sp, 2U), 4U);
+    sp.epoch = (t_u32)0xFFFFFFFEUL;
+    status_is("e_bm", t_page_epoch_bump(&sp), 0U);
+    u32_is("e_max", t_page_epoch(&sp), (t_u32)0xFFFFFFFFUL);
+    status_is("e_lim", t_page_epoch_bump(&sp), 8U);
+    u32_is("e_max2", t_page_epoch(&sp), (t_u32)0xFFFFFFFFUL);
+    status_is("e_cm", t_page_check_epoch(&sp, (t_u32)0xFFFFFFFFUL), 0U);
+}
+
+/* The access counter and the statistics stop at 0xFFFFFFFF. */
+static void test_saturate(void)
+{
+    static t_page_entry_t table[2];
+    t_page_space_t sp;
+    t_page_stats_t st;
+    t_u32 frame = 99U;
+
+    status_is("s_ok", t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE), 0U);
+    status_is("s_p0", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    sp.tick = (t_u32)0xFFFFFFFFUL;
+    sp.stats.hits = (t_u32)0xFFFFFFFFUL;
+    sp.stats.misses = (t_u32)0xFFFFFFFFUL;
+    status_is("s_p0b", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    status_is("s_p1", t_page_pin(&sp, 1U, T_FALSE, &frame), 0U);
+    u32_is("s_a0", table[0].access, (t_u32)0xFFFFFFFFUL);
+    u32_is("s_a1", table[1].access, (t_u32)0xFFFFFFFFUL);
+    u32_is("s_tick", sp.tick, (t_u32)0xFFFFFFFFUL);
+    status_is("s_st", t_page_stats(&sp, &st), 0U);
+    u32_is("s_h", st.hits, (t_u32)0xFFFFFFFFUL);
+    u32_is("s_m", st.misses, (t_u32)0xFFFFFFFFUL);
+    status_is("s_null", t_page_stats(&sp, NULL), 7U);
+}
+
+/* Bad arguments and tables with no candidate. */
+static void test_victim_args(void)
+{
+    static t_page_entry_t t[4];
+    t_u32 v = 99U;
+    t_u32 i;
+
+    for (i = 0U; i < 4U; ++i) {
+        entry_set(&t[i], 0U, 0U, 0U, 0U);
+    }
+    status_is("v_nt", t_page_pick_victim(NULL, 4U, &v), 7U);
+    status_is("v_nv", t_page_pick_victim(t, 4U, NULL), 7U);
+    status_is("v_n0", t_page_pick_victim(t, 0U, &v), 7U);
+    status_is("v_abs", t_page_pick_victim(t, 4U, &v), 2U);
+    u32_is("v_v0", v, 99U);
+    for (i = 0U; i < 4U; ++i) {
+        entry_set(&t[i], 1U + (i % 2U), i % 2U, 1U + i, i);
+    }
+    status_is("v_pin", t_page_pick_victim(t, 4U, &v), 2U);
+    u32_is("v_v1", v, 99U);
+    /* State 3 (corrupt) is never a candidate, even unpinned and oldest. */
+    entry_set(&t[0], 3U, 0U, 0U, 0U);
+    status_is("v_s3", t_page_pick_victim(t, 4U, &v), 2U);
+    u32_is("v_v2", v, 99U);
+    entry_set(&t[1], 1U, 1U, 0U, 5U);
+    status_is("v_s3b", t_page_pick_victim(t, 4U, &v), 0U);
+    u32_is("v_v3", v, 1U);
+}
+
+/* The eviction order: reference bit, then access stamp, then lowest index. */
+static void test_victim_order(void)
+{
+    static t_page_entry_t t[8];
+    static t_page_entry_t copy[8];
+    t_u32 v = 99U;
+    t_u32 v2 = 98U;
+    t_u32 i;
+    t_u32 same = 0U;
+
+    /* Page 1 referenced at stamp 1; page 5 unreferenced at stamp 9: 5 wins. */
+    for (i = 0U; i < 8U; ++i) {
+        entry_set(&t[i], 0U, 0U, 0U, 0U);
+    }
+    entry_set(&t[1], 1U, 1U, 0U, 1U);
+    entry_set(&t[5], 1U, 0U, 0U, 9U);
+    status_is("o_ref", t_page_pick_victim(t, 8U, &v), 0U);
+    u32_is("o_vref", v, 5U);
+    /* Both referenced: the older stamp (page 1) wins. */
+    entry_set(&t[5], 2U, 1U, 0U, 9U);
+    status_is("o_old", t_page_pick_victim(t, 8U, &v), 0U);
+    u32_is("o_vold", v, 1U);
+    /* The older stamp wins from a higher index too (page 7, stamp 0). */
+    entry_set(&t[7], 1U, 1U, 0U, 0U);
+    status_is("o_old7", t_page_pick_victim(t, 8U, &v), 0U);
+    u32_is("o_vold7", v, 7U);
+    entry_set(&t[7], 0U, 0U, 0U, 0U);
+    /* Equal keys: the lowest index wins (DIRTY page 3 against RESIDENT 6). */
+    entry_set(&t[1], 0U, 0U, 0U, 0U);
+    entry_set(&t[3], 2U, 0U, 0U, 4U);
+    entry_set(&t[6], 1U, 0U, 0U, 4U);
+    status_is("o_tie", t_page_pick_victim(t, 8U, &v), 0U);
+    u32_is("o_vtie", v, 3U);
+    /* A pinned page is skipped even when it is first in order. */
+    entry_set(&t[2], 1U, 0U, 1U, 0U);
+    status_is("o_pin", t_page_pick_victim(t, 8U, &v), 0U);
+    u32_is("o_vpin", v, 3U);
+    /* n_pages below the table size ignores the later entries. */
+    status_is("o_n4", t_page_pick_victim(t, 4U, &v), 0U);
+    u32_is("o_v4", v, 3U);
+    v = 99U;
+    status_is("o_n3", t_page_pick_victim(t, 3U, &v), 2U);
+    u32_is("o_v3", v, 99U);
+    /* Pure: the table is unchanged and a second call agrees. */
+    for (i = 0U; i < 8U; ++i) {
+        copy[i] = t[i];
+    }
+    status_is("o_a", t_page_pick_victim(t, 8U, &v), 0U);
+    status_is("o_b", t_page_pick_victim(t, 8U, &v2), 0U);
+    u32_is("o_same", (v == v2) ? 1U : 0U, 1U);
+    for (i = 0U; i < 8U; ++i) {
+        if ((t[i].flags == copy[i].flags) && (t[i].frame == copy[i].frame)
+            && (t[i].pins == copy[i].pins) && (t[i].access == copy[i].access)) {
+            same = same + 1U;
+        }
+    }
+    u32_is("o_tbl", same, 8U);
+}
+
+/* A space's own table, after real pins, gives the victim the rule predicts. */
+static void test_victim_space(void)
+{
+    static t_page_entry_t table[4];
+    t_page_space_t sp;
+    t_u32 frame = 99U;
+    t_u32 v = 99U;
+
+    status_is("p_ok", t_page_space_init(&sp, 4U, table, 4U, &T_PAGE_OPS_NONE), 0U);
+    status_is("p_none", t_page_pick_victim(table, 4U, &v), 2U);
+    status_is("p_p0", t_page_pin(&sp, 0U, T_FALSE, &frame), 0U);
+    status_is("p_p2", t_page_pin(&sp, 2U, T_TRUE, &frame), 0U);
+    status_is("p_p3", t_page_pin(&sp, 3U, T_FALSE, &frame), 0U);
+    status_is("p_all", t_page_pick_victim(table, 4U, &v), 2U);
+    status_is("p_u2", t_page_unpin(&sp, 2U), 0U);
+    status_is("p_u3", t_page_unpin(&sp, 3U), 0U);
+    status_is("p_v", t_page_pick_victim(table, 4U, &v), 0U);
+    u32_is("p_vv", v, 2U);
+    status_is("p_u0", t_page_unpin(&sp, 0U), 0U);
+    status_is("p_v2", t_page_pick_victim(table, 4U, &v), 0U);
+    u32_is("p_vv2", v, 0U);
+}
+
+int main(void)
+{
+    test_init_args();
+    test_init_clear();
+    test_frames();
+    test_write_state();
+    test_bad_args();
+    test_pin_limit();
+    test_corrupt();
+    test_uninit();
+    test_epoch();
+    test_saturate();
+    test_victim_args();
+    test_victim_order();
+    test_victim_space();
+    return 0;
+}
