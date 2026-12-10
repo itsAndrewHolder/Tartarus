@@ -45,7 +45,7 @@ func signalContext() (context.Context, context.CancelFunc) {
 
 const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
 
-const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
+const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
 	"       tartarus gen check <slice> [--json]\n" +
 	"       tartarus gen check --all [--json]\n" +
 	"       tartarus gen lanetypes [--force] [--json]\n" +
@@ -4447,6 +4447,7 @@ func cmdGenContainer(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"kind":         true,
 		"type":         true,
+		"type-header":  true,
 		"name":         true,
 		"resident-cap": true,
 		"codec":        true,
@@ -4457,6 +4458,7 @@ func cmdGenContainer(args []string) int {
 	fs.SetOutput(io.Discard)
 	kind := fs.String("kind", "", "registered template kind")
 	elemType := fs.String("type", "", "C89 element type")
+	typeHeader := fs.String("type-header", "", "header that declares --type (emitted as #include)")
 	name := fs.String("name", "", "C89 identifier prefix and base filename")
 	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
 	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
@@ -4486,6 +4488,7 @@ func cmdGenContainer(args []string) int {
 	req := gen.ContainerRequest{
 		Kind:        *kind,
 		ElemType:    *elemType,
+		TypeHeader:  *typeHeader,
 		Name:        *name,
 		ResidentCap: *residentCap,
 		Codec:       *codec,

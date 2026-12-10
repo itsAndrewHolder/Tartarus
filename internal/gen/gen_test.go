@@ -320,14 +320,14 @@ func TestGenFramework(t *testing.T) {
 	t.Run("rejects_unknown_kind_and_bad_args", func(t *testing.T) {
 		outDir := t.TempDir()
 		if _, err := GenerateContainer(DefaultRegistry, ContainerRequest{
-			Kind:        "vec",
+			Kind:        "map",
 			ElemType:    "t_u32",
 			Name:        "my_vec",
 			ResidentCap: 4,
 			Codec:       "none",
 			OutDir:      outDir,
 		}, outDir); !errors.Is(err, ErrUsage) {
-			t.Fatalf("expected ErrUsage for unregistered M7 kind vec, got %v", err)
+			t.Fatalf("expected ErrUsage for unregistered M7 kind map, got %v", err)
 		}
 		if _, err := ValidateContainerRequest(ContainerRequest{
 			Kind:        "stub",

@@ -46,6 +46,8 @@ var (
 	reKind  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	reIdent = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 	reType  = regexp.MustCompile(`^[A-Za-z0-9_ \t*]+$`)
+	// reTypeHeader: the header --type-header names, emitted as #include "<it>".
+	reTypeHeader = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*\.h$`)
 )
 
 // cKeywords covers C89 and C23 keywords so generated identifiers stay valid
@@ -69,6 +71,7 @@ var cKeywords = map[string]bool{
 type ContainerRequest struct {
 	Kind        string `json:"kind"`
 	ElemType    string `json:"type"`
+	TypeHeader  string `json:"type_header,omitempty"`
 	Name        string `json:"name"`
 	ResidentCap int    `json:"resident_cap"`
 	Codec       string `json:"codec"`
@@ -206,6 +209,11 @@ func ValidateContainerRequest(req ContainerRequest) (ContainerRequest, error) {
 		strings.Contains(req.ElemType, "/*") || strings.Contains(req.ElemType, "*/") || strings.Contains(req.ElemType, "//") {
 		return req, fmt.Errorf("%w: --type %q must be a plain C89 type spelling (<= 64 chars)", ErrUsage, req.ElemType)
 	}
+	req.TypeHeader = strings.TrimSpace(req.TypeHeader)
+	if req.TypeHeader != "" && (len(req.TypeHeader) > 64 || !reTypeHeader.MatchString(req.TypeHeader) ||
+		strings.Contains(req.TypeHeader, "..") || strings.Contains(req.TypeHeader, "//")) {
+		return req, fmt.Errorf("%w: --type-header %q must be a relative path to a .h file such as frame.h or sub/frame.h (letters, digits, '_', '.', '/', '-'; <= 64 chars; no '..' or '//')", ErrUsage, req.TypeHeader)
+	}
 	req.Name = strings.TrimSpace(req.Name)
 	if err := validateC89Ident(req.Name, "--name", 24); err != nil {
 		return req, err
@@ -255,6 +263,15 @@ func validateC89Ident(s, label string, maxLen int) error {
 	return nil
 }
 
+// typeHeaderInclude is the include line for --type-header (empty when the
+// element type needs none, as for the t_* scalars from tartarus.h).
+func typeHeaderInclude(req ContainerRequest) string {
+	if req.TypeHeader == "" {
+		return ""
+	}
+	return "#include \"" + req.TypeHeader + "\"\n"
+}
+
 // FormatContainerCommand builds the canonical deterministic command recorded
 // in tartarus.json and in every generated file's banner comment.
 func FormatContainerCommand(req ContainerRequest, outRel string) string {
@@ -263,11 +280,16 @@ func FormatContainerCommand(req ContainerRequest, outRel string) string {
 		"tartarus", "gen", "container",
 		"--kind", shellQuoteToken(req.Kind),
 		"--type", shellQuoteToken(req.ElemType),
+	}
+	if req.TypeHeader != "" {
+		parts = append(parts, "--type-header", shellQuoteToken(req.TypeHeader))
+	}
+	parts = append(parts,
 		"--name", shellQuoteToken(req.Name),
 		"--resident-cap", strconv.Itoa(req.ResidentCap),
 		"--codec", shellQuoteToken(req.Codec),
 		"--out", shellQuoteToken(outRel),
-	}
+	)
 	return strings.Join(parts, " ")
 }
 
@@ -400,6 +422,12 @@ func ParseContainerArgs(args []string) (ContainerRequest, error) {
 				return req, err
 			}
 			req.ElemType = v
+		case "type-header":
+			v, err := needVal()
+			if err != nil {
+				return req, err
+			}
+			req.TypeHeader = v
 		case "name":
 			v, err := needVal()
 			if err != nil {

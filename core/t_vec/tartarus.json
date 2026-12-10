@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_vec",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Generated typed vector of fixed-size elements over a caller's resident t_page space: static capacity that never reallocates (push on a full vector is FULL), push, pop, get and set by value, pinned access, len, cap, clear, reserve and epoch-checked iteration; push and pop make it the LIFO worklist that replaces recursion.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_vec.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_vec.h",
+        "t_vec.c"
+      ],
+      "command": "tartarus gen container --kind vec --type t_u32 --name t_vec --resident-cap 2 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_t_vec.c"
+  ],
+  "benches": [
+    "bench_t_vec.c"
+  ],
+  "deps": [
+    "../t_page"
+  ],
+  "formal_harnesses": [
+    "formal_t_vec.c"
+  ],
+  "cbmc_unwind": 6,
+  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the short-space capacity, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

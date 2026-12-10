@@ -51,6 +51,7 @@ func generatePoolTemplate(req ContainerRequest) ([]OutputFile, error) {
 			ErrUsage, req.Name, strings.ToUpper(req.Name), "_ITER_INVALIDATED", 31-poolLongestSuffix)
 	}
 	r := strings.NewReplacer(
+		"@TYPEINC@", typeHeaderInclude(req),
 		"@ZERO@", poolZeroInit(req.ElemType),
 		"@N@", req.Name,
 		"@U@", strings.ToUpper(req.Name),
@@ -94,7 +95,7 @@ func poolZeroInit(elemType string) string {
 const poolHeaderBody = `
 #include "tartarus.h"
 #include "t_page.h"
-
+@TYPEINC@
 /*
  * Pool of @R@ records over a resident page space (CP 7.5; Q19, Q39).
  * A record is named by a packed t_u32 handle, never by a pointer, so a
