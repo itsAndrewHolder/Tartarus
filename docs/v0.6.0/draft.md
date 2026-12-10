@@ -39,6 +39,12 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 2. Does the bootstrapped host or the last Go binary run the first upgrade? This is upgrade-path question 5.
 3. Is the front end required in v0.6.0, or can libclang stay one more release if the port runs late? Slipping a ledger target needs a recorded reason. (This is the C++ libclang dependency, not Go: "no Go code is left" does not slip.)
 
+## Proposals from the owned-compiler ruling (2026-12-10; not locked, for the grill-me)
+
+Roadmap axiom 10 (Andrew, 2026-12-10): on a long enough timeframe Tartarus owns its C89 compiler as well as its libc, portable to every place C89 exists. The compiler itself comes after the C mastery gate, but v0.6.0's front end is its seed, so cheap choices now avoid a rewrite later.
+- [new] **The front end ends at a target-neutral boundary.** It produces a typed AST, or an IR, that a code generator could consume later; `tartarus-lint` is its first client, not its only one.  (acceptance: the front end's output types name no host or lint concept, and one fixture dumps that output)
+- [new] **The data model is a parameter, never a constant.** Type widths, `CHAR_BIT` (at least 8, axiom 9), signedness and byte order come from a target row, the same registry the lanes use, so a 16-bit-byte reach target such as TI C2000 is one row.  (acceptance: a test runs the front end's constant folding and `sizeof` under `CHAR_BIT = 16` and under 8)
+
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 
 Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions: `## Open questions` in `docs/roadmap.md`.

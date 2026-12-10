@@ -25,6 +25,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 - **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded; when `tplibc` starts (behind the "C mastery" gate in `docs/roadmap.md`), its functions carry a Tier 0 reference plus optional per-lane targets ("Reference and target twins, automatic"). Architecture lanes keep growing without it (roadmap "Architecture lane plan", waves 2 and 3).
 - **No Tier -1 (assembly).** It is the next rung, also behind the "C mastery" gate.
+- **No owned compiler.** Roadmap axiom 10 (Andrew, 2026-12-10) makes an owned C89 compiler a long-term goal beside `tplibc`, behind the same mastery gate. Its reach targets (every place C89 exists, including 16-bit-byte parts such as TI C2000) are a separate domain from the verification lanes.
 
 ## Rough milestones
 
