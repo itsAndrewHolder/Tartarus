@@ -14,21 +14,29 @@ import (
 // f64Repo is the repository root seen from this package's tests.
 var f64Repo = filepath.Join("..", "..")
 
+// skipIfHostLacksM32 skips the test when a failed host `gcc -m32` build
+// failed only because the 32-bit multilib is not installed: the linker cannot
+// find the 32-bit libraries, or the preprocessor cannot find the 32-bit libc
+// headers. Under CI (CI=true, as GitHub Actions sets) it fails instead: ci.yml installs gcc-multilib,
+// so the runner must prove these claims, not skip them. Any other build
+// error stays a failure for the caller.
+func skipIfHostLacksM32(t *testing.T, out []byte) {
+	t.Helper()
+	s := string(out)
+	if !strings.Contains(s, "cannot find") &&
+		!strings.Contains(s, "fatal error: bits/libc-header-start.h: No such file or directory") &&
+		!strings.Contains(s, "fatal error: gnu/stubs-32.h: No such file or directory") {
+		return
+	}
+	if os.Getenv("CI") == "true" {
+		t.Fatalf("CI host gcc cannot build -m32 (is gcc-multilib installed?): %s", out)
+	}
+	t.Skipf("host gcc cannot build -m32: %s", out)
+}
+
 // runF64Harness builds testdata/f64mul_harness.c with the core/t_f64
 // reference, one target and the pair t_u64 backend, runs it, and returns its
 // vectors/differences/raw_differences counts.
-// hostLacksM32 reports whether a failed host `gcc -m32` build failed only
-// because the 32-bit multilib is not installed: the linker cannot find the
-// 32-bit libraries, or the preprocessor cannot find the 32-bit libc headers
-// (a GitHub runner without gcc-multilib). Any other build error stays a
-// failure.
-func hostLacksM32(out []byte) bool {
-	s := string(out)
-	return strings.Contains(s, "cannot find") ||
-		strings.Contains(s, "fatal error: bits/libc-header-start.h: No such file or directory") ||
-		strings.Contains(s, "fatal error: gnu/stubs-32.h: No such file or directory")
-}
-
 func runF64Harness(t *testing.T, target string, laneInc string, flags ...string) (vectors, diffs, raw int) {
 	t.Helper()
 	gcc, err := exec.LookPath("gcc")
@@ -47,8 +55,8 @@ func runF64Harness(t *testing.T, target string, laneInc string, flags ...string)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {
-		if strings.Contains(strings.Join(flags, " "), "-m32") && hostLacksM32(out) {
-			t.Skipf("host gcc cannot build -m32: %s", out)
+		if strings.Contains(strings.Join(flags, " "), "-m32") {
+			skipIfHostLacksM32(t, out)
 		}
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -164,8 +172,8 @@ func f64BareOperator(t *testing.T, fn string) {
 			"-I"+filepath.Join(f64Repo, "include"), "-I"+filepath.Join(f64Repo, "include", "lanes", lane.inc),
 			filepath.Join(f64Repo, "core", "t_f64", "t_f64_binary64.c"), "-o", tobj)
 		if out, err := exec.Command(gcc, targs...).CombinedOutput(); err != nil {
-			if strings.Contains(string(out), "cannot find") || strings.Contains(string(out), "bits/") {
-				t.Skipf("%s: %s", lane.inc, out)
+			if lane.flags != nil {
+				skipIfHostLacksM32(t, out)
 			}
 			t.Fatalf("%s target: %v\n%s", lane.inc, err, out)
 		}
