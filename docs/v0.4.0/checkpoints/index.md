@@ -189,7 +189,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.9 | Add `t_str` views and the cursor reader | 7.1 | Q30 | 7.7 (split, part 1/2) | done |
 | 7.10 | Add `t_str` number parsing | 7.9, 6.4 | Q15 | 7.7 (split, part 2/2) | done |
 | 7.11 | Build the `t_sb` string builder on static or paged storage | 7.4, 7.9 | Q21, Q39 | 7.8 (modified) | done |
-| 7.12 | Add the `t_os` core adapter for I/O and exit status (POSIX and UART backends) | 3.4, 2.10 | Q39, Q39b (Win32 backend accepted under Wine in M12) | new in Rev 8 | todo |
+| 7.12 | Add the `t_os` core adapter for I/O and exit status (POSIX and UART backends) | 3.4, 2.10 | Q39, Q39b (Win32 backend accepted under Wine in M12) | new in Rev 8 | done |
 | 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | todo |
 | 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | todo |

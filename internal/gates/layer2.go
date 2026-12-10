@@ -412,6 +412,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 			return err
 		}
 	}
+	// CP 7.12: t_rt_halt only when a selected source calls it (t_os uart).
+	for i, src := range rtHaltRuntimeFor("dos", f64Callers, depSourcePaths(m, dosLane)) {
+		if err := compileOne(src, fmt.Sprintf("rthalt%d.obj", i), nil, rtFlags); err != nil {
+			return err
+		}
+	}
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
 	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, faultFlags); err != nil {
 		return err

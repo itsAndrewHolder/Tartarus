@@ -1,0 +1,73 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#include "t_os_backend.h"
+
+/*
+ * The none backend of core/t_os (CP 7.12; os_backend=none): lanes with no
+ * OS backend yet (Windows until M12). Every call is unsupported and the
+ * program end returns, so t_os_halt ends in the lane's trap.
+ */
+
+/* The program end of a lane without one: it returns. */
+static void os_none_exit(int code)
+{
+    (void)code;
+}
+
+/* The program end: returns, so t_os_halt traps. */
+void (*const t_os_be_exit)(int code) = os_none_exit;
+
+/* An UNSUPPORTED result. */
+static t_os_be_res_t os_none_unsupported(void)
+{
+    t_os_be_res_t res;
+
+    res.st = T_OS_UNSUPPORTED;
+    res.val = 0U;
+    return res;
+}
+
+t_os_backend_t t_os_be_kind(void)
+{
+    return T_OS_BACKEND_NONE;
+}
+
+t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
+{
+    (void)path;
+    (void)flags;
+    return os_none_unsupported();
+}
+
+t_os_be_res_t t_os_be_temp(t_u32 seq)
+{
+    (void)seq;
+    return os_none_unsupported();
+}
+
+t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf)
+{
+    (void)bfd;
+    (void)buf;
+    return os_none_unsupported();
+}
+
+t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf)
+{
+    (void)bfd;
+    (void)buf;
+    return os_none_unsupported();
+}
+
+t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
+{
+    (void)bfd;
+    (void)off;
+    (void)whence;
+    return os_none_unsupported();
+}
+
+t_os_status_t t_os_be_close(t_u32 bfd)
+{
+    (void)bfd;
+    return T_OS_UNSUPPORTED;
+}

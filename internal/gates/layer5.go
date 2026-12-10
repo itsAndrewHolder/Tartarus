@@ -131,6 +131,13 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		vargs = append(vargs, sliceSourcePaths(sliceDir, m, variant.lane)...)
 		vargs = append(vargs, depSourcePaths(m, variant.lane)...)
 		vargs = append(vargs, runtimeArgs...)
+		// CP 7.12: a variant that links core/t_os's posix backend proves
+		// against the nondeterministic OS.
+		osModel, err := osModelInputs(tmpDir, variant.lane, vargs)
+		if err != nil {
+			return cbmcSetupFailure(v.Name(), err)
+		}
+		vargs = append(vargs, osModel...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
 		if len(m.FormalHarnesses) <= 1 {
@@ -692,6 +699,37 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 		return nil, err
 	}
 	return []string{staged, stagedVerify}, nil
+}
+
+// osModelInputs stages the nondeterministic OS of L5 (CP 7.12,
+// include/tartarus_cbmc_os.c, tartarus_cprover.h injected) for a variant
+// whose lane has os_backend=posix and whose inputs link core/t_os's posix
+// backend (t_os_posix.c, in the slice or a dependency): that backend then
+// proves against an OS that may answer anything instead of CBMC's library
+// models. Every other variant keeps CBMC's models and gets nothing.
+func osModelInputs(tmpDir, lane string, inputs []string) ([]string, error) {
+	l, ok := lanes.Get(lane)
+	if !ok || l.OSBackend != lanes.OSPosix {
+		return nil, nil
+	}
+	if !slices.ContainsFunc(inputs, func(p string) bool {
+		return filepath.Base(p) == "t_os_posix.c"
+	}) {
+		return nil, nil
+	}
+	body, err := os.ReadFile(filepath.Join(includeDir(), "tartarus_cbmc_os.c"))
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(tmpDir, "cbmc-os")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	staged := filepath.Join(dir, "tartarus_cbmc_os.c")
+	if err := os.WriteFile(staged, []byte(cproverIncludeLine()+string(body)), 0o600); err != nil {
+		return nil, err
+	}
+	return []string{staged}, nil
 }
 
 // cproverHeaderPath is the toolchain-injected CBMC verification header.

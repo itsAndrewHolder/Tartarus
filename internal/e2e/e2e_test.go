@@ -2961,3 +2961,65 @@ func TestRecursionAdoptedE2E(t *testing.T) {
 		t.Fatalf("adopted code reported %d recursion findings:\n%s", n, out)
 	}
 }
+
+// TestOsFixturesE2E (CP 7.12): core/t_os on the lanes `check core/t_os` does
+// not reach (a freestanding slice runs LEON3, never SPARC user) and the real
+// halt on every guest. testdata/os_hosted_ok round-trips a temporary file on
+// SPARC user (posix backend) and ends through _exit; on DOS the uart backend
+// refuses files and ends through t_rt_halt. testdata/os_bare_ok does the same
+// on bare-metal LEON3. Each test returns 1 if t_os_halt(&os, 0) ever came
+// back, so a pass means the halt ended the program with status 0. The
+// fixtures are run one lane gate at a time: the halt ends the program before
+// a coverage profile is written, so L4-coverage cannot be asked of them.
+func TestOsFixturesE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	cases := []struct{ fixture, gate string }{
+		{"os_hosted_ok", "L3-sparc-user"},
+		{"os_hosted_ok", "L2-dos"},
+		{"os_bare_ok", "L3-sparc-leon3"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.fixture+"/"+tc.gate, func(t *testing.T) {
+			// Mirror the repository layout so ../../core/t_os resolves.
+			tmp := t.TempDir()
+			workDir := filepath.Join(tmp, "testdata", tc.fixture)
+			copyDir(t, filepath.Join(root, "testdata", tc.fixture), workDir)
+			depDir := filepath.Join(tmp, "core", "t_os")
+			copyDir(t, filepath.Join(root, "core", "t_os"), depDir)
+			// copyDir skips lock files; the dependency needs its committed lock.
+			lock, err := os.ReadFile(filepath.Join(root, "core", "t_os", contract.LockFilename))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(depDir, contract.LockFilename), lock, 0644); err != nil {
+				t.Fatal(err)
+			}
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf, err := contract.ComputeLock(workDir, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := contract.WriteLock(workDir, lf); err != nil {
+				t.Fatal(err)
+			}
+			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
+				"--only", tc.gate, "--no-cache", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("want %s %s to pass, got code=%d:\n%s", tc.fixture, tc.gate, code, raw)
+			}
+			for _, g := range rep.Gates {
+				if g.Name == tc.gate {
+					if g.Status != diag.StatusPass {
+						t.Fatalf("%s %s:\n%s", tc.gate, g.Status, raw)
+					}
+					t.Logf("%s: %s", tc.gate, g.Summary)
+					return
+				}
+			}
+			t.Fatalf("no %s gate in report:\n%s", tc.gate, raw)
+		})
+	}
+}

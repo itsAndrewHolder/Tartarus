@@ -504,6 +504,26 @@ func f64RuntimeFor(fileLists ...[]string) []string {
 	return nil
 }
 
+// rtHaltCall matches a use of t_rt_halt: a call or, as core/t_os's uart
+// backend has it, the function named as the value of a pointer.
+var rtHaltCall = regexp.MustCompile(`\bt_rt_halt\b`)
+
+// rtHaltRuntimeFor returns the UART lane's t_rt_halt source,
+// arch/<dir>/t_os_uart.c (dir "dos" or "leon3"; CP 7.12), when any of the
+// file lists uses t_rt_halt (core/t_os's uart backend), else nothing. An
+// unreadable file counts as a caller, as for f64RuntimeNeeded.
+func rtHaltRuntimeFor(dir string, fileLists ...[]string) []string {
+	for _, l := range fileLists {
+		for _, f := range l {
+			b, err := os.ReadFile(f)
+			if err != nil || rtHaltCall.Match(b) {
+				return []string{filepath.Join(archDir(), dir, "t_os_uart.c")}
+			}
+		}
+	}
+	return nil
+}
+
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
 // and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
 // variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.

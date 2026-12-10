@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_os",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix calls the C library directly where the doc-os-decls probe found its strict-C89 declaration, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "t_os.h",
+  "sources": [
+    "t_os.c",
+    "t_os_posix.c",
+    "t_os_uart.c",
+    "t_os_none.c"
+  ],
+  "source_when": {
+    "t_os_posix.c": {
+      "os_backend": "posix"
+    },
+    "t_os_uart.c": {
+      "os_backend": "uart"
+    },
+    "t_os_none.c": {
+      "os_backend": "none"
+    }
+  },
+  "tests": [
+    "test_t_os.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_os.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "The C library behind the posix backend (open, read, write, close, lseek, unlink, getpid, _exit) and the lane consoles behind the uart backend are outside the proof: L5 lets them answer anything (include/tartarus_cbmc_os.c), and the tests run them for real on the native, DOS and LEON3 lanes, with SPARC user and the halt on every guest covered by testdata/os_hosted_ok and testdata/os_bare_ok. The open-file limit (T_OS_OPEN_MAX handles) and generation wrap-around are not reached in 4 symbolic steps; the unit tests reach the limit.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

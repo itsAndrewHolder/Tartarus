@@ -244,6 +244,14 @@ int main(void) {
 	rep.Gates = append(rep.Gates, runDoctorCScan(ctx, tmpDir, &rep))
 	rep.Gates = append(rep.Gates, runDoctorCore(ctx, tmpDir, &rep))
 
+	// 8b. CP 7.12: the strict-C89 declaration probe of every posix lane.
+	osGate, osDiags := runDoctorOSDecls(ctx)
+	rep.Gates = append(rep.Gates, osGate)
+	if osGate.Status != diag.StatusPass {
+		rep.Diagnostics = append(rep.Diagnostics, osDiags...)
+		rep.Status = diag.StatusFail
+	}
+
 	// 9. Host MSVC SDK mount check
 	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))
 

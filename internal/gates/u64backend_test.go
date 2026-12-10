@@ -56,7 +56,7 @@ func TestL4ProfilesShareSources(t *testing.T) {
 	for _, p := range layer4Profiles() {
 		for _, name := range lanes.ForGate(p.Gate, false) {
 			l, _ := lanes.Get(name)
-			for _, key := range []string{"u64_backend", "data_model", "arch", "endian", "sync_backend"} {
+			for _, key := range []string{"u64_backend", "os_backend", "data_model", "arch", "endian", "sync_backend"} {
 				a, _ := ref.Field(key)
 				b, _ := l.Field(key)
 				if a != b {

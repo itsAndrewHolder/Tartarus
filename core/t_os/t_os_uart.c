@@ -1,0 +1,84 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#include "t_os_backend.h"
+#include "tartarus_rt_asm.h"
+
+/*
+ * The UART backend of core/t_os (CP 7.12; os_backend=uart): bare guest
+ * lanes whose console is a UART. A write goes through t_rt_write, the
+ * lane's one console loop (DOS COM1 in arch/dos/t_rt_asm.asm, LEON3
+ * APBUART in arch/leon3/leon3_runtime.c), which sends '\n' as "\r\n" and
+ * ignores the descriptor; the program end is t_rt_halt
+ * (arch/dos/t_os_uart.c, arch/leon3/t_os_uart.c). There is no file
+ * system: open, read, seek and the temporary file are unsupported, so only
+ * the standard handles exist.
+ */
+
+/* The program end: the lane's exit marker, then the halt. */
+void (*const t_os_be_exit)(int code) = t_rt_halt;
+
+/* An UNSUPPORTED result. */
+static t_os_be_res_t os_uart_unsupported(void)
+{
+    t_os_be_res_t res;
+
+    res.st = T_OS_UNSUPPORTED;
+    res.val = 0U;
+    return res;
+}
+
+t_os_backend_t t_os_be_kind(void)
+{
+    return T_OS_BACKEND_UART;
+}
+
+t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
+{
+    (void)path;
+    (void)flags;
+    return os_uart_unsupported();
+}
+
+t_os_be_res_t t_os_be_temp(t_u32 seq)
+{
+    (void)seq;
+    return os_uart_unsupported();
+}
+
+t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf)
+{
+    (void)bfd;
+    (void)buf;
+    return os_uart_unsupported();
+}
+
+t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf)
+{
+    t_os_be_res_t res;
+    long r;
+
+    res.st = T_OS_ERR_IO;
+    res.val = 0U;
+    /* No file handle exists here, so only stdout and stderr reach a write. */
+    t_assert(((bfd == (t_u32)T_OS_STDOUT) || (bfd == (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
+    /* SAFETY: char view of the caller's buf.len-byte buffer (character type exception). */
+    r = t_rt_write((int)bfd, (const char *)buf.ptr, (unsigned long)buf.len);
+    if ((r >= 0L) && ((unsigned long)r <= (unsigned long)buf.len)) {
+        res.st = T_OS_OK;
+        res.val = (t_u32)r;
+    }
+    return res;
+}
+
+t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
+{
+    (void)bfd;
+    (void)off;
+    (void)whence;
+    return os_uart_unsupported();
+}
+
+t_os_status_t t_os_be_close(t_u32 bfd)
+{
+    (void)bfd;
+    return T_OS_UNSUPPORTED;
+}

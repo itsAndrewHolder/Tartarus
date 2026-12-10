@@ -126,6 +126,8 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = append(args, cycleSourcePaths(lanes.LaneLeon3Bare)...)
 	args = append(args, rtC, runtimeAssertSourcePath())
 	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
+	// CP 7.12: t_rt_halt only when a selected source calls it (t_os uart).
+	args = append(args, rtHaltRuntimeFor("leon3", sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
 	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceTestPaths(sliceDir, m)...)

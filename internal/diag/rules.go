@@ -1807,6 +1807,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "container /tmp permissions require host or daemon intervention, not code edits",
 	},
+	"T-DOCTOR-OS-DECLS": {
+		ID:         "T-DOCTOR-OS-DECLS",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "A posix lane's strict-C89 OS declaration table does not match the lane's headers (CP 7.12).",
+		Rationale:         "core/t_os calls the C library directly only where a strict C89 compile with no feature-test macro declares the function; arch/<lane>/os_decls.json records that per function and must equal a fresh probe of the image's headers.",
+		Hint:              "Re-derive the table with TARTARUS_UPDATE_OSDECLS=1 go test ./internal/gates -run TestOsDeclsProbeFixture; a function the headers lack needs the CP 7.13 .S fallback before a posix lane can use it.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the table follows the image's system headers; a header change needs a toolchain decision, not a source edit",
+	},
 	"T-DOCTOR-MISRA": {
 		ID:         "T-DOCTOR-MISRA",
 		FaultClass: FaultInfrastructure, Layer: "Doctor",

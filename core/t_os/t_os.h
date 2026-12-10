@@ -1,0 +1,178 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#ifndef T_OS_H
+#define T_OS_H
+
+#include "tartarus.h"
+
+/*
+ * The OS boundary of Tier 0 (CP 7.12; Q39, Q39b): file-descriptor I/O, a
+ * secure unnamed temporary file and a halt with an exit status, in place
+ * of <stdio.h> and <stdlib.h>. One backend is compiled per lane, chosen by
+ * the lane registry's os_backend (never by a lane macro):
+ *
+ *   posix  hosted Linux lanes: the C library's open, read, write, close,
+ *          lseek, unlink, getpid and _exit, called through the lane's own
+ *          headers under strict C89 with no feature-test macro (the
+ *          doctor probe doc-os-decls records that each one is declared).
+ *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
+ *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
+ *          read, seek and the temporary file are T_OS_UNSUPPORTED.
+ *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
+ *          the halt ends in the lane's trap.
+ *
+ * State. All state is in a caller-owned t_os_t (no hidden globals), set
+ * up by t_os_init before any other use. One t_os_t serves one thread.
+ *
+ * Handles. A t_os_fd_t is a handle of one t_os_t, not an OS descriptor.
+ * T_OS_STDIN (read only), T_OS_STDOUT and T_OS_STDERR (write only) are
+ * always open and cannot be closed or seeked. Other handles come from
+ * t_os_open or t_os_temp_open: at most T_OS_OPEN_MAX at once, each naming
+ * one table slot and that slot's generation, so a closed handle stays
+ * invalid even after its slot is reused (T_OS_ERR_BADF, the backend is
+ * not called). A handle is closed exactly once: t_os_close releases the
+ * slot whatever the backend reports.
+ *
+ * Every function returns t_os_status_t and writes results through out
+ * pointers (Q29). A refused call (ERR_ARG, ERR_BADF, ERR_MODE, ERR_FULL)
+ * does not reach the backend; no failed call writes an out pointer except
+ * *done, which is 0 after any read or write that transferred nothing.
+ */
+
+/* Status codes. */
+typedef enum t_os_status_e {
+    T_OS_OK = 0,
+    T_OS_ERR_ARG = 1,
+    T_OS_ERR_BADF = 2,
+    T_OS_ERR_MODE = 3,
+    T_OS_ERR_FULL = 4,
+    T_OS_ERR_IO = 5,
+    T_OS_ERR_RANGE = 6,
+    T_OS_UNSUPPORTED = 7
+} t_os_status_t;
+
+/* A handle (see above). */
+typedef t_u32 t_os_fd_t;
+
+/* The standard handles, the open-file limit and the longest path. */
+enum {
+    T_OS_STDIN = 0,
+    T_OS_STDOUT = 1,
+    T_OS_STDERR = 2,
+    T_OS_OPEN_MAX = 13,
+    T_OS_PATH_MAX = 255
+};
+
+/*
+ * Open flags, OR-ed into a t_u32. READ, WRITE or both is required. CREATE
+ * (create when missing, owner-only: mode 0600), TRUNC and APPEND need
+ * WRITE; EXCL (fail when the path exists) needs CREATE.
+ */
+typedef enum t_os_flag_e {
+    T_OS_READ = 1,
+    T_OS_WRITE = 2,
+    T_OS_CREATE = 4,
+    T_OS_TRUNC = 8,
+    T_OS_EXCL = 16,
+    T_OS_APPEND = 32
+} t_os_flag_t;
+
+/* Seek origins. */
+typedef enum t_os_whence_e {
+    T_OS_SEEK_SET = 0,
+    T_OS_SEEK_CUR = 1,
+    T_OS_SEEK_END = 2
+} t_os_whence_t;
+
+/* The backend this lane compiled (os_backend in the lane registry). */
+typedef enum t_os_backend_e {
+    T_OS_BACKEND_NONE = 0,
+    T_OS_BACKEND_POSIX = 1,
+    T_OS_BACKEND_UART = 2
+} t_os_backend_t;
+
+/* One file slot of a t_os_t. Treat the fields as private. */
+typedef struct t_os_slot_s {
+    t_u32 gen;
+    t_u32 bfd;
+    t_u32 flags;
+    t_bool open;
+} t_os_slot_t;
+
+/*
+ * The state of t_os: the file slots and the temporary-name sequence.
+ * Treat the fields as private.
+ */
+typedef struct t_os_s {
+    t_os_slot_t slot[T_OS_OPEN_MAX];
+    t_u32 seq;
+} t_os_t;
+
+/* Set up os with every file slot closed. ERR_ARG: NULL os. */
+t_os_status_t t_os_init(t_os_t *os);
+
+/* The lane's backend; tests use it to pick their expectations. */
+t_os_backend_t t_os_backend(void);
+
+/*
+ * Open path (a view of 1 .. T_OS_PATH_MAX bytes with no NUL byte; it is
+ * copied, never kept) with flags; on success *fd is a new handle.
+ * ERR_ARG: NULL os or fd, an invalid view, a bad length, a NUL byte, an
+ * unknown flag bit or a flag combination refused above. ERR_FULL:
+ * T_OS_OPEN_MAX handles are open. ERR_IO: the backend refused (missing
+ * file, no permission, ...). UNSUPPORTED: uart and none.
+ */
+t_os_status_t t_os_open(t_os_t *os, t_bytes_t path, t_u32 flags, t_os_fd_t *fd);
+
+/*
+ * Create a temporary file for reading and writing, owner-only, that has
+ * no name: on POSIX it is created with a fresh name under /tmp (O_EXCL,
+ * mode 0600, 8 names tried) and unlinked before this call returns, so it
+ * disappears with its last handle. Errors as for t_os_open.
+ */
+t_os_status_t t_os_temp_open(t_os_t *os, t_os_fd_t *fd);
+
+/*
+ * Read at most n bytes into buf[0 .. n-1] with one backend call; *done is
+ * the count read, 0 .. n (0 with T_OS_OK at end of file, a short count
+ * near it; n == 0 is OK without a backend call). ERR_ARG: NULL os or
+ * done, or NULL buf with n > 0. ERR_BADF: fd is not open. ERR_MODE: fd was
+ * not opened for reading.
+ */
+t_os_status_t t_os_read(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n, t_u32 *done);
+
+/*
+ * Write at most n bytes of buf[0 .. n-1] with one backend call; *done is
+ * the count written, 0 .. n; call again with the rest when it is short.
+ * Errors as for t_os_read (ERR_MODE: not opened for writing).
+ */
+t_os_status_t t_os_write(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 n, t_u32 *done);
+
+/*
+ * Move fd's file position to off from whence; *pos is the new position.
+ * ERR_ARG: NULL os or pos, an unknown whence, or a standard handle.
+ * ERR_BADF: fd is not open. ERR_RANGE: the new position does not fit a
+ * t_u32; the backend has moved there all the same and *pos is not set, so
+ * seek again with T_OS_SEEK_SET to go back. ERR_IO: the backend refused (a
+ * position before the start, or past what the lane's file offset holds).
+ */
+t_os_status_t t_os_seek(const t_os_t *os, t_os_fd_t fd, t_i32 off, t_os_whence_t whence,
+                        t_u32 *pos);
+
+/*
+ * Close fd. The handle is released even when the backend reports ERR_IO.
+ * ERR_ARG: NULL os or a standard handle. ERR_BADF: fd is not open (also a
+ * second close).
+ */
+t_os_status_t t_os_close(t_os_t *os, t_os_fd_t fd);
+
+/*
+ * Close every open handle of os, then end the program with exit status
+ * code; it does not return then. posix: _exit, without flushing anything
+ * (Tier 0 buffers nothing). uart: the lane's exit marker on the console
+ * with code, then the lane halts (DOS "T_DOS_EXIT:<code>" and the QEMU
+ * exit port; LEON3 "T_LEON3_EXIT:<code>"). none: the lane's trap after
+ * "T_OS_HALT code=<code>". ERR_ARG (and no halt): NULL os.
+ */
+t_os_status_t t_os_halt(t_os_t *os, t_u8 code);
+
+#endif /* T_OS_H */

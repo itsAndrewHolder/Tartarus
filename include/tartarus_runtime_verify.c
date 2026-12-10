@@ -6,6 +6,7 @@
  * injected. It is never part of a slice, a native build or an export.
  */
 #include "tartarus.h"
+#include "tartarus_rt_asm.h"
 
 void t_assert_fail(t_u32 site)
 {
@@ -67,4 +68,48 @@ void t_emit_f64_bits(const char *tag, double v)
 {
     (void)tag;
     (void)v;
+}
+
+/*
+ * CP 7.12: the lane console and program ends that core/t_os reaches (its
+ * uart backend writes through t_rt_write and ends with t_rt_halt;
+ * t_os_halt reports through t_rt_report_site when a backend's end
+ * returns). A write reads buf[0 .. n-1] (so the bounds checks see the
+ * whole buffer) and consumes any count up to n, or fails; the ends never
+ * return, so no path continues past one.
+ */
+long t_rt_write(int fd, const char *buf, unsigned long n)
+{
+    unsigned long k = (unsigned long)nondet_uint();
+    long r = -1L;
+
+    (void)fd;
+    if (n > 0UL) {
+        char first = buf[0];
+        char last = buf[n - 1UL];
+        (void)first;
+        (void)last;
+    }
+    if ((nondet_uchar() != 0U) && (k <= n) && (k <= 0x7FFFFFFFUL)) {
+        r = (long)k;
+    }
+    return r;
+}
+
+void t_rt_trap(void)
+{
+    __CPROVER_assume(0);
+}
+
+void t_rt_halt(int code)
+{
+    (void)code;
+    __CPROVER_assume(0);
+}
+
+void t_rt_report_site(const char *marker, t_u32 site)
+{
+    (void)marker;
+    (void)site;
+    __CPROVER_assume(0);
 }

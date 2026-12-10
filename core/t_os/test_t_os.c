@@ -1,0 +1,345 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#include "t_os_backend.h"
+
+/*
+ * Unit tests for t_os (CP 7.12) on every lane. Refused arguments, modes
+ * and handles behave the same on every backend; the expectations for a
+ * valid call come from the lane's backend: posix reads and writes a
+ * temporary file (short read at end of file, seek, slot reuse, the
+ * open-file limit, /dev/null, two t_os_t states side by side), uart and
+ * none answer UNSUPPORTED. The backend functions are also called directly.
+ * The line "T_DIFF:os_console=1" is written through t_os_write on posix
+ * and uart, so it appears on the DOS and LEON3 guest consoles. Each
+ * section traces its count of failed checks (0), so L4-diff-exec compares
+ * the lanes. t_os_halt is checked here only for its refusal (it ends the
+ * program); TestOsHalt and the hosted fixture run the real halt.
+ */
+
+/* The two access flags, as t_u32. */
+static const t_u32 g_rd = (t_u32)T_OS_READ;
+static const t_u32 g_wr = (t_u32)T_OS_WRITE;
+/* Failed checks in the current section. */
+static t_u32 g_fail = 0U;
+/* A path longer than T_OS_PATH_MAX. */
+static t_u8 g_long_path[T_OS_PATH_MAX + 1];
+/* The state under test, and a second one. */
+
+/* Count a failed check when got differs from want. */
+static void os_is(t_os_status_t got, t_os_status_t want)
+{
+    if (got != want) {
+        g_fail = g_fail + 1U;
+    }
+    t_assert((got == want) ? T_TRUE : T_FALSE);
+}
+/* Count a failed check when got differs from want. */
+static void u32_is(t_u32 got, t_u32 want)
+{
+    if (got != want) {
+        g_fail = g_fail + 1U;
+    }
+    t_assert((got == want) ? T_TRUE : T_FALSE);
+}
+/* Trace the section's failures under tag and start the next section. */
+static void section_end(const char *tag)
+{
+    t_emit_u32(tag, g_fail);
+    g_fail = 0U;
+}
+/* The view of the C string s, which has n chars. */
+static t_bytes_t view_of(const char *s, t_u32 n)
+{
+    t_bytes_t v;
+
+    /* SAFETY: byte view of a string literal of n chars (character type exception). */
+    v.ptr = (const t_u8 *)s;
+    v.len = n;
+    return v;
+}
+
+/* Refused arguments: the same on every backend. */
+static void test_args(t_os_t *os)
+{
+    t_os_fd_t fd = 77U;
+    t_bytes_t bad;
+    t_u32 done = 9U;
+    t_u32 pos = 9U;
+    t_u8 b[2];
+    t_u32 k;
+
+    os_is(t_os_init(NULL), T_OS_ERR_ARG);
+    os_is(t_os_halt(NULL, 3U), T_OS_ERR_ARG);
+    os_is(t_os_open(NULL, view_of("x", 1U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_temp_open(NULL, &fd), T_OS_ERR_ARG);
+    os_is(t_os_read(NULL, T_OS_STDIN, b, 1U, &done), T_OS_ERR_ARG);
+    u32_is(done, 0U);
+    done = 9U;
+    os_is(t_os_write(NULL, T_OS_STDOUT, b, 1U, &done), T_OS_ERR_ARG);
+    u32_is(done, 0U);
+    os_is(t_os_seek(NULL, 99U, 0, T_OS_SEEK_SET, &pos), T_OS_ERR_ARG);
+    os_is(t_os_close(NULL, 99U), T_OS_ERR_ARG);
+    bad.ptr = NULL;
+    bad.len = 3U;
+    for (k = 0U; k < (t_u32)(T_OS_PATH_MAX + 1); ++k) {
+        g_long_path[k] = (t_u8)'a';
+    }
+    os_is(t_os_open(os, bad, (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, NULL), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("", 0U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("a\0b", 3U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    bad.ptr = g_long_path;
+    bad.len = (t_u32)T_OS_PATH_MAX + 1U;
+    os_is(t_os_open(os, bad, (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("x", 1U), 0U, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("x", 1U), 64U, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("x", 1U), g_rd | (t_u32)T_OS_CREATE, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("x", 1U), g_rd | (t_u32)T_OS_APPEND, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("x", 1U), g_wr | (t_u32)T_OS_EXCL, &fd), T_OS_ERR_ARG);
+    os_is(t_os_temp_open(os, NULL), T_OS_ERR_ARG);
+    u32_is(fd, 77U);
+    u32_is(pos, 9U);
+    section_end("os_args");
+}
+
+/* Modes and handles: the standard handles and handles never opened. */
+static void test_handles(t_os_t *os)
+{
+    t_u8 b[4];
+    t_u32 done = 9U;
+    t_u32 pos = 9U;
+
+    os_is(t_os_read(os, T_OS_STDIN, b, 4U, NULL), T_OS_ERR_ARG);
+    os_is(t_os_read(os, T_OS_STDIN, NULL, 4U, &done), T_OS_ERR_ARG);
+    u32_is(done, 0U);
+    done = 9U;
+    os_is(t_os_read(os, T_OS_STDOUT, b, 4U, &done), T_OS_ERR_MODE);
+    u32_is(done, 0U);
+    os_is(t_os_write(os, T_OS_STDIN, b, 4U, &done), T_OS_ERR_MODE);
+    os_is(t_os_write(os, 999U, b, 4U, &done), T_OS_ERR_BADF);
+    os_is(t_os_read(os, 16U, b, 4U, &done), T_OS_ERR_BADF);
+    os_is(t_os_read(os, 15U, b, 4U, &done), T_OS_ERR_BADF);
+    os_is(t_os_close(os, T_OS_STDOUT), T_OS_ERR_ARG);
+    os_is(t_os_close(os, 999U), T_OS_ERR_BADF);
+    os_is(t_os_seek(os, T_OS_STDOUT, 0, T_OS_SEEK_SET, &pos), T_OS_ERR_ARG);
+    os_is(t_os_seek(os, 999U, 0, T_OS_SEEK_SET, NULL), T_OS_ERR_ARG);
+    os_is(t_os_seek(os, 999U, 0, (t_os_whence_t)3, &pos), T_OS_ERR_ARG);
+    os_is(t_os_seek(os, 999U, 0, T_OS_SEEK_END, &pos), T_OS_ERR_BADF);
+    u32_is(pos, 9U);
+    /* A zero-byte read or write is accepted without calling the backend. */
+    os_is(t_os_write(os, T_OS_STDOUT, b, 0U, &done), T_OS_OK);
+    u32_is(done, 0U);
+    os_is(t_os_read(os, T_OS_STDIN, NULL, 0U, &done), T_OS_OK);
+    u32_is(done, 0U);
+    section_end("os_handles");
+}
+
+/* The console line, through the backend's write. */
+static void test_console(const t_os_t *os)
+{
+    static const char line[] = "T_DIFF:os_console=1\n";
+    t_u32 done = 0U;
+    t_os_status_t want = (t_os_backend() == T_OS_BACKEND_NONE) ? T_OS_UNSUPPORTED : T_OS_OK;
+
+    /* SAFETY: byte view of the string literal (character type exception). */
+    os_is(t_os_write(os, T_OS_STDOUT, (const t_u8 *)line, 20U, &done), want);
+    u32_is(done, (want == T_OS_OK) ? 20U : 0U);
+    if (want != T_OS_OK) {
+        /* No console here: trace the line the other lanes print. */
+        t_emit_u32("os_console", 1U);
+    }
+    section_end("os_console_checks");
+}
+
+/* uart and none: every valid call that needs a file system is unsupported,
+ * through t_os and directly. */
+static void test_unsupported(t_os_t *os)
+{
+    t_os_fd_t fd = 77U;
+    t_bytes_mut_t mv;
+    t_u8 b[2];
+    t_u32 done = 9U;
+
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &fd), T_OS_UNSUPPORTED);
+    os_is(t_os_temp_open(os, &fd), T_OS_UNSUPPORTED);
+    os_is(t_os_read(os, T_OS_STDIN, b, 2U, &done), T_OS_UNSUPPORTED);
+    u32_is(done, 0U);
+    u32_is(fd, 77U);
+    mv.ptr = b;
+    mv.len = 2U;
+    os_is(t_os_be_open(view_of("x", 1U), (t_u32)T_OS_READ).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_temp(0U).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_read(0U, mv).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_seek(3U, 0, T_OS_SEEK_SET).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_close(3U), T_OS_UNSUPPORTED);
+    if (t_os_backend() == T_OS_BACKEND_NONE) {
+        os_is(t_os_be_write(1U, view_of("x", 1U)).st, T_OS_UNSUPPORTED);
+    } else {
+        os_is(t_os_be_write(2U, view_of("\n", 1U)).st, T_OS_OK);
+    }
+}
+
+/* posix: write a temporary file, read it back short at end of file, seek. */
+static void test_temp_file(t_os_t *os, const t_os_t *os2)
+{
+    static const char text[] = "hello, t_os";
+    t_os_fd_t fd = 0U;
+    t_os_fd_t fd2 = 0U;
+    t_u8 b[16];
+    t_u32 done = 0U;
+    t_u32 pos = 0U;
+    t_u32 k;
+
+    os_is(t_os_temp_open(os, &fd), T_OS_OK);
+    u32_is((fd > (t_u32)T_OS_STDERR) ? 1U : 0U, 1U);
+    /* SAFETY: byte view of the string literal (character type exception). */
+    os_is(t_os_write(os, fd, (const t_u8 *)text, 11U, &done), T_OS_OK);
+    u32_is(done, 11U);
+    os_is(t_os_seek(os, fd, 0, T_OS_SEEK_SET, &pos), T_OS_OK);
+    u32_is(pos, 0U);
+    os_is(t_os_read(os, fd, b, 16U, &done), T_OS_OK);
+    u32_is(done, 11U);
+    for (k = 0U; k < 11U; ++k) {
+        u32_is((t_u32)b[k], (t_u32)(t_u8)text[k]);
+    }
+    os_is(t_os_read(os, fd, b, 16U, &done), T_OS_OK);
+    u32_is(done, 0U);
+    os_is(t_os_seek(os, fd, 0, T_OS_SEEK_END, &pos), T_OS_OK);
+    u32_is(pos, 11U);
+    os_is(t_os_seek(os, fd, -3, T_OS_SEEK_CUR, &pos), T_OS_OK);
+    u32_is(pos, 8U);
+    os_is(t_os_read(os, fd, b, 16U, &done), T_OS_OK);
+    u32_is(done, 3U);
+    pos = 5U;
+    os_is(t_os_seek(os, fd, -1, T_OS_SEEK_SET, &pos), T_OS_ERR_IO);
+    u32_is(pos, 5U);
+    /* Another state does not know this handle. */
+    os_is(t_os_read(os2, fd, b, 1U, &done), T_OS_ERR_BADF);
+    os_is(t_os_close(os, fd), T_OS_OK);
+    os_is(t_os_write(os, fd, b, 1U, &done), T_OS_ERR_BADF);
+    os_is(t_os_read(os, fd, b, 1U, &done), T_OS_ERR_BADF);
+    os_is(t_os_close(os, fd), T_OS_ERR_BADF);
+    /* The slot is reused under a new generation: the old handle stays dead. */
+    os_is(t_os_temp_open(os, &fd2), T_OS_OK);
+    u32_is((fd2 != fd) ? 1U : 0U, 1U);
+    u32_is(((fd2 & 15U) == (fd & 15U)) ? 1U : 0U, 1U);
+    os_is(t_os_read(os, fd, b, 1U, &done), T_OS_ERR_BADF);
+    os_is(t_os_close(os, fd2), T_OS_OK);
+}
+
+/* posix: /dev/null, a missing path, EXCL on an existing path, the limit,
+ * and the backend called directly on a descriptor that is not open. */
+/*
+ * A position past 0xFFFFFFFF on a sparse temporary file (nothing is
+ * written): ERR_RANGE with a 64-bit file offset, ERR_IO already at the
+ * second seek with a 32-bit one. Either way *pos keeps its last value.
+ */
+static void test_seek_range(t_os_t *os)
+{
+    t_os_fd_t fd = 0U;
+    t_u32 pos = 0U;
+    t_os_status_t st;
+
+    os_is(t_os_temp_open(os, &fd), T_OS_OK);
+    os_is(t_os_seek(os, fd, (t_i32)0x7FFFFFFFL, T_OS_SEEK_SET, &pos), T_OS_OK);
+    u32_is(pos, (t_u32)0x7FFFFFFFUL);
+    st = t_os_seek(os, fd, (t_i32)0x7FFFFFFFL, T_OS_SEEK_CUR, &pos);
+    if (st == T_OS_OK) {
+        u32_is(pos, (t_u32)0xFFFFFFFEUL);
+        os_is(t_os_seek(os, fd, 2, T_OS_SEEK_CUR, &pos), T_OS_ERR_RANGE);
+        u32_is(pos, (t_u32)0xFFFFFFFEUL);
+        /* The position moved all the same; SEEK_SET brings it back. */
+        os_is(t_os_seek(os, fd, 0, T_OS_SEEK_SET, &pos), T_OS_OK);
+        u32_is(pos, 0U);
+    } else {
+        os_is(st, T_OS_ERR_IO);
+        u32_is(pos, (t_u32)0x7FFFFFFFUL);
+    }
+    os_is(t_os_close(os, fd), T_OS_OK);
+}
+
+static void test_paths_and_limit(t_os_t *os, t_os_t *os2)
+{
+    t_os_fd_t fds[T_OS_OPEN_MAX];
+    t_os_fd_t fd = 0U;
+    t_os_fd_t extra = 77U;
+    t_os_be_res_t res;
+    t_bytes_mut_t mv;
+    t_u8 b[4] = { 1U, 2U, 3U, 4U };
+    t_u32 done = 9U;
+    t_u32 k;
+
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &fd), T_OS_OK);
+    os_is(t_os_read(os, fd, b, 4U, &done), T_OS_OK);
+    u32_is(done, 0U);
+    os_is(t_os_write(os, fd, b, 4U, &done), T_OS_ERR_MODE);
+    os_is(t_os_close(os, fd), T_OS_OK);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), g_wr | (t_u32)T_OS_APPEND, &fd), T_OS_OK);
+    os_is(t_os_write(os, fd, b, 4U, &done), T_OS_OK);
+    u32_is(done, 4U);
+    os_is(t_os_close(os, fd), T_OS_OK);
+    os_is(t_os_open(os, view_of("/nonexistent-t_os/x", 19U), g_rd, &fd), T_OS_ERR_IO);
+    os_is(t_os_open(os, view_of("/dev/null", 9U),
+                    g_wr | (t_u32)T_OS_CREATE | (t_u32)T_OS_EXCL, &fd),
+          T_OS_ERR_IO);
+    os_is(t_os_open(os, view_of("/nonexistent-t_os/y", 19U),
+                    g_rd | g_wr | (t_u32)T_OS_CREATE | (t_u32)T_OS_TRUNC, &fd),
+          T_OS_ERR_IO);
+    for (k = 0U; k < (t_u32)T_OS_OPEN_MAX; ++k) {
+        os_is(t_os_temp_open(os, &fds[k]), T_OS_OK);
+    }
+    os_is(t_os_temp_open(os, &extra), T_OS_ERR_FULL);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &extra), T_OS_ERR_FULL);
+    u32_is(extra, 77U);
+    /* A second state has its own table. */
+    os_is(t_os_temp_open(os2, &extra), T_OS_OK);
+    os_is(t_os_close(os2, extra), T_OS_OK);
+    for (k = 0U; k < (t_u32)T_OS_OPEN_MAX; ++k) {
+        os_is(t_os_close(os, fds[k]), T_OS_OK);
+    }
+    /* The backend on a descriptor that is not open: the OS refuses. */
+    mv.ptr = b;
+    mv.len = 4U;
+    os_is(t_os_be_read(4000U, mv).st, T_OS_ERR_IO);
+    os_is(t_os_be_write(4000U, view_of("x", 1U)).st, T_OS_ERR_IO);
+    os_is(t_os_be_seek(4000U, 0, T_OS_SEEK_CUR).st, T_OS_ERR_IO);
+    os_is(t_os_be_close(4000U), T_OS_ERR_IO);
+    /* The backend's own path check. */
+    os_is(t_os_be_open(view_of("", 0U), (t_u32)T_OS_READ).st, T_OS_ERR_ARG);
+    os_is(t_os_be_open(view_of(NULL, 3U), (t_u32)T_OS_READ).st, T_OS_ERR_ARG);
+    os_is(t_os_be_open(view_of("x", (t_u32)T_OS_PATH_MAX + 1U), (t_u32)T_OS_READ).st,
+          T_OS_ERR_ARG);
+    res = t_os_be_open(view_of("/dev/null", 9U), (t_u32)T_OS_READ);
+    os_is(res.st, T_OS_OK);
+    os_is(t_os_be_close(res.val), T_OS_OK);
+    res = t_os_be_temp(4096U);
+    os_is(res.st, T_OS_OK);
+    os_is(t_os_be_close(res.val), T_OS_OK);
+}
+
+int main(void)
+{
+    /* Locals, not statics: TypeSanitizer mis-types a static struct that
+     * holds an array (clang 20), and the tests own their state anyway. */
+    t_os_t os;
+    t_os_t os2;
+    t_os_backend_t kind = t_os_backend();
+
+    u32_is(((kind == T_OS_BACKEND_NONE) || (kind == T_OS_BACKEND_POSIX) ||
+            (kind == T_OS_BACKEND_UART)) ? 1U : 0U, 1U);
+    u32_is((t_os_be_kind() == kind) ? 1U : 0U, 1U);
+    os_is(t_os_init(&os), T_OS_OK);
+    os_is(t_os_init(&os2), T_OS_OK);
+    section_end("os_kind");
+    test_args(&os);
+    test_handles(&os);
+    test_console(&os);
+    if (kind == T_OS_BACKEND_POSIX) {
+        test_temp_file(&os, &os2);
+        test_paths_and_limit(&os, &os2);
+        test_seek_range(&os);
+    } else {
+        test_unsupported(&os);
+    }
+    section_end("os_files");
+    return 0;
+}

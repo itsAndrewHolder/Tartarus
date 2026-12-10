@@ -1,0 +1,58 @@
+/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#ifndef T_OS_BACKEND_H
+#define T_OS_BACKEND_H
+
+#include "t_os.h"
+
+/*
+ * The backend interface of core/t_os (CP 7.12). Exactly one of
+ * t_os_posix.c, t_os_uart.c and t_os_none.c is compiled on a lane
+ * (source_when os_backend). t_os.c checks every argument and handle first
+ * and calls these only with valid ones: bfd is a descriptor the backend
+ * returned (or 0, 1, 2 for the standard handles), path has 1 ..
+ * T_OS_PATH_MAX bytes and no NUL byte, flags passed t_os's checks, a
+ * buffer view is valid and not empty. The tests also call them directly.
+ */
+
+/* A backend result: st, and on T_OS_OK the value (a descriptor, a byte
+ * count <= the request, or a file position). */
+typedef struct t_os_be_res_s {
+    t_os_status_t st;
+    t_u32 val;
+} t_os_be_res_t;
+
+/* The backend's kind (t_os_backend returns it). */
+t_os_backend_t t_os_be_kind(void);
+
+/* Open path with flags; val is the new descriptor. ERR_IO when the OS
+ * refuses; UNSUPPORTED without a file system. */
+t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags);
+
+/* Create, open and unlink an owner-only temporary file; seq makes its
+ * names (8 tried per call). Errors as for t_os_be_open. */
+t_os_be_res_t t_os_be_temp(t_u32 seq);
+
+/* Read into buf with one OS call; val is the count, at most buf.len.
+ * ERR_IO when the OS refuses (a bad descriptor). */
+t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf);
+
+/* Write buf with one OS call; val is the count, at most buf.len. Errors as
+ * for t_os_be_read. */
+t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf);
+
+/* Seek; val is the new position. ERR_RANGE when it does not fit a t_u32,
+ * ERR_IO when the OS refuses. */
+t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence);
+
+/* Close bfd. ERR_IO when the OS refuses. */
+t_os_status_t t_os_be_close(t_u32 bfd);
+
+/*
+ * The backend's program end, called by t_os_halt with the exit status:
+ * the C library's _exit (posix), t_rt_halt (uart) or a function that
+ * returns (none). It is an object, not a function of the slice, because
+ * no test can run a call that ends the program and still report.
+ */
+extern void (*const t_os_be_exit)(int code);
+
+#endif /* T_OS_BACKEND_H */

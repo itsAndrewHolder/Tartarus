@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "os_bare_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 7.12 fixture: core/t_os on bare-metal LEON3 (uart backend: t_rt_halt); a temporary-file round trip where the backend has files, then t_os_halt(0) must end the program",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "osb.h",
+  "sources": [
+    "osb.c"
+  ],
+  "deps": [
+    "../../core/t_os"
+  ],
+  "tests": [
+    "test_osb.c"
+  ],
+  "unverified_boundary": "The operating system or guest console behind core/t_os; the fixture checks only what its test prints and how the program ends",
+  "max_retries": 10,
+  "max_amendments": 3
+}

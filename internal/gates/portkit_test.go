@@ -127,6 +127,11 @@ func TestPortKit(t *testing.T) {
 			t.Fatalf("found only %d runtime C files", len(files))
 		}
 		for _, f := range files {
+			// CP 7.12: the L5 OS model defines open, read, write, ... and
+			// _exit for CBMC only; it never runs on a lane.
+			if filepath.Base(f) == "tartarus_cbmc_os.c" {
+				continue
+			}
 			raw, err := os.ReadFile(f)
 			if err != nil {
 				t.Fatal(err)

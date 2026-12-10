@@ -60,3 +60,38 @@ func TestU64BackendRecord(t *testing.T) {
 		t.Error("no lane selects the native t_u64 backend")
 	}
 }
+
+// TestOSBackendRecord (CP 7.12): every lane names a core/t_os backend;
+// uart only on the bare guest lanes whose console is a UART (DOS COM1,
+// LEON3 APBUART), posix only on the hosted Linux lanes, and Field resolves
+// the os_backend predicate key.
+func TestOSBackendRecord(t *testing.T) {
+	want := map[string]string{
+		LaneAnalysis: OSNone, LaneI386: OSPosix, LaneX8664GCC: OSPosix, LaneX8664Clang: OSPosix,
+		LaneX8664Musl: OSPosix, LaneWinLLP64MinGW: OSNone, LaneWinLLP64ClangCL: OSNone,
+		LaneDOS16: OSUart, LaneDOS32: OSUart, LaneLeon3Bare: OSUart, LaneSPARCUser: OSPosix,
+	}
+	seen := map[string]int{}
+	for _, l := range All() {
+		switch l.OSBackend {
+		case OSPosix, OSUart, OSNone:
+		default:
+			t.Errorf("lane %s has unknown os_backend %q", l.Name, l.OSBackend)
+		}
+		seen[l.OSBackend]++
+		if w, ok := want[l.Name]; !ok || w != l.OSBackend {
+			t.Errorf("lane %s: os_backend %q, want %q", l.Name, l.OSBackend, w)
+		}
+		if got, ok := l.Field("os_backend"); !ok || got != l.OSBackend {
+			t.Errorf("lane %s: Field(os_backend) = %q, record %q", l.Name, got, l.OSBackend)
+		}
+	}
+	if len(want) != len(All()) {
+		t.Errorf("want table has %d lanes, registry %d", len(want), len(All()))
+	}
+	for _, b := range []string{OSPosix, OSUart, OSNone} {
+		if seen[b] == 0 {
+			t.Errorf("no lane selects os_backend %s", b)
+		}
+	}
+}

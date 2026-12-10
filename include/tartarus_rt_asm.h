@@ -21,6 +21,15 @@ long t_rt_write(int fd, const char *buf, unsigned long n);
  * (SIGILL); DOS: QEMU exit port 0xF4 with code 0x13; LEON3: _leon3_halt. */
 void t_rt_trap(void);
 
+/* Ends the program with exit status code on a UART lane (CP 7.12, the
+ * core/t_os uart backend's halt); never returns. It prints the lane's own
+ * exit marker, as a return from main does, then stops: DOS
+ * "T_DOS_EXIT:<code>" and the QEMU exit port (arch/dos/t_os_uart.c),
+ * LEON3 "T_LEON3_EXIT:<code>" and _leon3_halt (arch/leon3/t_os_uart.c).
+ * Linked only into a program that calls it; the Linux lanes have none
+ * (their halt is the C library's _exit). */
+void t_rt_halt(int code);
+
 /* The printers built on these two, t_rt_print_line and t_rt_report_site,
  * are declared in tartarus.h. */
 

@@ -13,7 +13,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
       "name": "i386-gcc",
@@ -29,7 +30,8 @@
       "mutex_align": 4,
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
       "name": "x86_64-gcc",
@@ -48,7 +50,8 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
       "name": "x86_64-clang",
@@ -66,7 +69,8 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
       "name": "x86_64-musl",
@@ -84,7 +88,8 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
       "name": "win-llp64-mingw",
@@ -97,7 +102,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
       "name": "win-llp64-clang-cl",
@@ -110,7 +116,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
       "name": "dos16",
@@ -129,7 +136,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "x87"
+      "float_eval": "x87",
+      "os_backend": "uart"
     },
     {
       "name": "dos32",
@@ -148,7 +156,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "x87"
+      "float_eval": "x87",
+      "os_backend": "uart"
     },
     {
       "name": "leon3-bare",
@@ -166,7 +175,8 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "uart"
     },
     {
       "name": "sparc-user",
@@ -183,7 +193,8 @@
       "mutex_align": 4,
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     }
   ]
 }
