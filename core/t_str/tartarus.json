@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_str",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Bounded byte-string views for C89 over t_bytes_t (equality, ordering, byte and substring find, split, trim, prefix and suffix tests, a capped C-string view) and a cursor reader that reads bytes and endian-exact 16/32-bit values from a buffer in place of fmemopen: every read bounds-checked, results through out-pointers, no NUL scan without a cap, no <string.h>.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "t_str.h",
+  "sources": [
+    "t_str.c"
+  ],
+  "tests": [
+    "test_t_str.c"
+  ],
+  "benches": [
+    "bench_t_str.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_str.c",
+    "formal_t_str_split.c",
+    "formal_t_str_cur.c"
+  ],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "CBMC covers views up to 6 bytes (needles up to 3), split inputs up to 4 bytes and cursor buffers up to 6 bytes with 4 symbolic operations; longer inputs are covered by the unit tests and the fuzz model only.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

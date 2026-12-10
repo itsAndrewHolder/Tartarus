@@ -37,6 +37,21 @@ extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
 extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];
 
 /*
+ * Byte-string views (CP 7.9, Q30): len bytes starting at ptr, not
+ * NUL-terminated and not owned. A view is valid when ptr is not NULL or len
+ * is 0. core/t_str reads t_bytes_t; t_bytes_mut_t is the writable form.
+ */
+typedef struct {
+    const t_u8 *ptr;
+    t_u32 len;
+} t_bytes_t;
+
+typedef struct {
+    t_u8 *ptr;
+    t_u32 len;
+} t_bytes_mut_t;
+
+/*
  * Mutex storage with the size (24) and alignment (4) of this lane's native
  * pthread_mutex_t. Only the pthreads sync backend views it as that type.
  */
