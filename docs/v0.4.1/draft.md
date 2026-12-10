@@ -78,6 +78,7 @@ Andrew asked whether microcontroller lanes with true 16-bit pointers fit the pla
 - [question] Land `I16P16` with AVR, or earlier, so that a `wcc -ms` (near-pointer) DOS16 variant can also use it?  (acceptance: the `I16P16` data-model row exists and the impl probe reports it on the first lane that uses it)
 - [question] A slice that overflows 64 KB on AVR has no fallback rung: skip with a recorded reason, or fail?  (acceptance: the rule is written down and pinned by a fixture)
 - [question] Does `core/t_f64` survive a lane whose `double` is 32 bits, or does it need a binary32 arm first?
+- [question] C2000 (`CHAR_BIT == 16`): does Tier 0 promise `CHAR_BIT >= 8`, with bytes masked, or exactly 8? If it is at least 8, which path comes first: a byte-width lint rule, CBMC with a 16-bit char, an opt-in `cl2000` compile-only lane fetched by the user (the MSVC pattern), or an owned C28x simulator? The brainstorm is in the research file.  (acceptance: the promise is written in the Tier 0 rules, and the chosen first path is pinned by one fixture that fails on an 8-bit-char assumption)
 
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 
