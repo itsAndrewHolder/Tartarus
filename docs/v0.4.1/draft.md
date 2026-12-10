@@ -67,6 +67,17 @@ Zeus code, anything assembly or libc. New gates and lanes are not banned (Andrew
 2. Should TartarusBench agent runs gate the release, or only report?
 3. What cadence keeps gates healthy: every milestone close, or nightly?
 
+## Proposals from the MCU 16-bit pointer side quest (2026-12-10; not locked, for the grill-me)
+
+Andrew asked whether microcontroller lanes with true 16-bit pointers fit the plans. They do: `L3-avr` is already in wave 2 of the roadmap's lane plan. DeepSeek's research is in `~/Work/.research/arch-lanes/07-mcu-16bit-pointer-lanes.md`.
+
+- *Decided (Andrew, 2026-12-10):* stock QEMU is a preference, not a rule. Simulator lanes and a QEMU port of a missing target are admissible on cost; AVR needs neither, because mainline QEMU has an AVR target.
+- *Decided (Andrew, 2026-12-10):* the Harvard-constant `PROGMEM` macro is an unknown to explore, not a blocker. Macro-free candidates: constants left in RAM, `__flash`, or a part whose flash is mapped into the data space. The zero-macro Tier 0 rule stands.
+- [question] Move `L3-avr` from wave 2 to wave 1? It is the cheapest lane with 16-bit pointers.  (acceptance: one Tier 0 slice runs its tests under `qemu-system-avr` with `sizeof(void *) == 2` recorded by the impl profile)
+- [question] Land `I16P16` with AVR, or earlier, so that a `wcc -ms` (near-pointer) DOS16 variant can also use it?  (acceptance: the `I16P16` data-model row exists and the impl probe reports it on the first lane that uses it)
+- [question] A slice that overflows 64 KB on AVR has no fallback rung: skip with a recorded reason, or fail?  (acceptance: the rule is written down and pinned by a fixture)
+- [question] Does `core/t_f64` survive a lane whose `double` is 32 bits, or does it need a binary32 arm first?
+
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 
 Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions: `## Open questions` in `docs/roadmap.md`.
