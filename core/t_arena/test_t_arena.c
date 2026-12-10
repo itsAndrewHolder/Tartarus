@@ -2,7 +2,7 @@
 #include "t_arena.h"
 
 /*
- * Unit tests for the bump allocator (CP 7.2). Every expected offset is
+ * Unit tests for the bump allocator (CP 7.2) and its chunk chain (CP 7.3). Every expected offset is
  * derived from t_arena_used / t_arena_remaining arithmetic and checked
  * against the returned pointer by comparing it with &store[k] for the
  * expected k; no pointer is converted to an integer and no two pointers are
@@ -226,6 +226,12 @@ static void test_bad_args(void)
     zero.buf = NULL;
     zero.size = 0U;
     zero.used = 0U;
+    zero.chunks = NULL;
+    zero.max_chunks = 1U;
+    zero.n_chunks = 1U;
+    zero.cur = 0U;
+    zero.base = 0U;
+    zero.total = 0U;
     status_is("g_nia", t_arena_alloc(&a, (t_u32)1U, &out), 0U);
     status_is("g_zst", t_arena_alloc(&zero, (t_u32)1U, &out), 2U);
     t_emit_u32("g_zu", t_arena_used(&zero));
@@ -411,10 +417,22 @@ static void test_corrupt(void)
     t_arena_mark_t m;
     t_u8 *out = (t_u8 *)0;
 
+    /*
+     * Every field is set so that the single-chunk shape test passes: chunks
+     * NULL, max_chunks 1, n_chunks 1, cur 0, base 0 and total == size. Only
+     * used is out of range, so used 33 > size 32 is the one fault refused.
+     */
+    m.chunk = 0U;
     m.used = 0U;
     bad.buf = store;
     bad.size = 32U;
     bad.used = 33U;
+    bad.chunks = NULL;
+    bad.max_chunks = 1U;
+    bad.n_chunks = 1U;
+    bad.cur = 0U;
+    bad.base = 0U;
+    bad.total = 32U;
     status_is("c_ai", t_arena_alloc(&bad, (t_u32)1U, &out), 2U);
     status_is("c_az", t_arena_alloc_zero(&bad, (t_u32)1U, &out), 2U);
     status_is("c_al", t_arena_alloc_aligned(&bad, (t_u32)1U, (t_u32)4U, &out), 2U);
@@ -428,6 +446,272 @@ static void test_corrupt(void)
     t_assert((t_arena_remaining(&bad) == 0U) ? T_TRUE : T_FALSE);
     t_assert((bad.used == 33U) ? T_TRUE : T_FALSE);
     t_assert((bad.size == 32U) ? T_TRUE : T_FALSE);
+}
+
+/* init_chain rejects bad arguments; an empty chain allocates nothing. */
+static void test_chain_init_args(void)
+{
+    static t_u8 store[8];
+    static t_arena_chunk_t tbl[3];
+    t_arena_t a;
+    t_arena_t before;
+    t_arena_mark_t m;
+    t_u8 *out = (t_u8 *)0;
+
+    status_is("ci_a0", t_arena_init_chain(NULL, tbl, (t_u32)3U), 2U);
+    status_is("ci_b0", t_arena_init_chain(&a, NULL, (t_u32)3U), 2U);
+    status_is("ci_m0", t_arena_init_chain(&a, tbl, 0U), 2U);
+    status_is("ci_ok", t_arena_init_chain(&a, tbl, (t_u32)3U), 0U);
+    /* A refused init_chain leaves the arena alone. */
+    before = a;
+    status_is("ci_a1", t_arena_init_chain(NULL, tbl, (t_u32)3U), 2U);
+    status_is("ci_b1", t_arena_init_chain(&a, NULL, (t_u32)3U), 2U);
+    status_is("ci_m1", t_arena_init_chain(&a, tbl, 0U), 2U);
+    t_emit_u32("ci_nc", a.n_chunks);
+    t_emit_u32("ci_tl", a.total);
+    t_emit_u32("ci_mx", a.max_chunks);
+    t_assert((a.n_chunks == 0U) ? T_TRUE : T_FALSE);
+    t_assert((a.total == 0U) ? T_TRUE : T_FALSE);
+    t_assert((a.max_chunks == before.max_chunks) ? T_TRUE : T_FALSE);
+    t_assert((a.chunks == before.chunks) ? T_TRUE : T_FALSE);
+    t_emit_u32("ci_uo", t_arena_used(&a));
+    t_emit_u32("ci_ro", t_arena_remaining(&a));
+    t_assert((t_arena_used(&a) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 0U) ? T_TRUE : T_FALSE);
+    /* No chunk yet: 1 byte is NOMEM, and *out is cleared. */
+    out = &store[1];
+    status_is("ci_al", t_arena_alloc(&a, (t_u32)1U, &out), 1U);
+    t_emit_u32("ci_on", (out == NULL) ? 1U : 0U);
+    t_assert((out == NULL) ? T_TRUE : T_FALSE);
+    status_is("ci_mk", t_arena_mark(&a, &m), 0U);
+    t_emit_u32("ci_mc", m.chunk);
+    t_emit_u32("ci_mu", m.used);
+    t_assert((m.chunk == 0U) ? T_TRUE : T_FALSE);
+    t_assert((m.used == 0U) ? T_TRUE : T_FALSE);
+    status_is("ci_rw", t_arena_rewind(&a, m), 0U);
+    status_is("ci_rs", t_arena_reset(&a), 0U);
+    t_emit_u32("ci_u2", t_arena_used(&a));
+    t_emit_u32("ci_r2", t_arena_remaining(&a));
+    t_assert((t_arena_used(&a) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 0U) ? T_TRUE : T_FALSE);
+}
+
+/* add_chunk: NULL buffer, a full table and a total past 0xFFFFFFFF. */
+static void test_chain_add(void)
+{
+    static t_u8 b1[16];
+    static t_u8 b2[8];
+    static t_u8 b3[32];
+    static t_u8 tiny[1];
+    static t_u8 single[8];
+    static t_arena_chunk_t tbl[3];
+    t_arena_t a;
+    t_arena_t one;
+
+    status_is("ca_ini", t_arena_init_chain(&a, tbl, (t_u32)3U), 0U);
+    status_is("ca_nb", t_arena_add_chunk(&a, NULL, (t_u32)16U), 2U);
+    status_is("ca_a1", t_arena_add_chunk(&a, b1, (t_u32)16U), 0U);
+    status_is("ca_a2", t_arena_add_chunk(&a, b2, (t_u32)8U), 0U);
+    /* total is 24, so 0xFFFFFFFF is past 0xFFFFFFFF - total: refused, no change. */
+    status_is("ca_ov", t_arena_add_chunk(&a, tiny, (t_u32)0xFFFFFFFFUL), 2U);
+    t_emit_u32("ca_t1", a.total);
+    t_emit_u32("ca_n1", a.n_chunks);
+    t_assert((a.total == 24U) ? T_TRUE : T_FALSE);
+    t_assert((a.n_chunks == 2U) ? T_TRUE : T_FALSE);
+    status_is("ca_a3", t_arena_add_chunk(&a, b3, (t_u32)32U), 0U);
+    t_emit_u32("ca_t2", a.total);
+    t_emit_u32("ca_r2", t_arena_remaining(&a));
+    t_assert((a.total == 56U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 56U) ? T_TRUE : T_FALSE);
+    /* Fourth descriptor: the NULL check comes first, then the full table. */
+    status_is("ca_4n", t_arena_add_chunk(&a, NULL, (t_u32)16U), 2U);
+    status_is("ca_4f", t_arena_add_chunk(&a, b1, (t_u32)16U), 3U);
+    t_emit_u32("ca_t3", a.total);
+    t_emit_u32("ca_n3", a.n_chunks);
+    t_emit_u32("ca_u3", t_arena_used(&a));
+    t_emit_u32("ca_r3", t_arena_remaining(&a));
+    t_assert((a.total == 56U) ? T_TRUE : T_FALSE);
+    t_assert((a.n_chunks == 3U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 56U) ? T_TRUE : T_FALSE);
+    /* A single-chunk arena's table is full from init: NOCHUNKS. */
+    status_is("ca_si", t_arena_init(&one, single, (t_u32)8U), 0U);
+    status_is("ca_sc", t_arena_add_chunk(&one, b1, (t_u32)16U), 3U);
+    t_emit_u32("ca_st", one.total);
+    t_emit_u32("ca_sn", one.n_chunks);
+    t_emit_u32("ca_su", t_arena_used(&one));
+    t_emit_u32("ca_sr", t_arena_remaining(&one));
+    t_assert((one.total == 8U) ? T_TRUE : T_FALSE);
+    t_assert((one.n_chunks == 1U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&one) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&one) == 8U) ? T_TRUE : T_FALSE);
+}
+
+/* Chunks of 16, 8 and 32: fill, then skip a chunk that is too small. */
+static void test_chain_spill(void)
+{
+    static t_u8 c16[16];
+    static t_u8 c8[8];
+    static t_u8 c32[32];
+    static t_u8 d8a[8];
+    static t_u8 d8b[8];
+    static t_arena_chunk_t tbl[3];
+    static t_arena_chunk_t pair[2];
+    t_arena_t a;
+    t_arena_t two;
+    t_u8 *out = (t_u8 *)0;
+
+    status_is("cs_ini", t_arena_init_chain(&a, tbl, (t_u32)3U), 0U);
+    status_is("cs_c1", t_arena_add_chunk(&a, c16, (t_u32)16U), 0U);
+    status_is("cs_c2", t_arena_add_chunk(&a, c8, (t_u32)8U), 0U);
+    status_is("cs_c3", t_arena_add_chunk(&a, c32, (t_u32)32U), 0U);
+    /* Two 8-byte blocks fit in chunk 0 and stay in it, at 0 and 8. */
+    status_is("cs_a1", t_arena_alloc(&a, (t_u32)8U, &out), 0U);
+    t_assert(at_offset(c16, out, 0U));
+    status_is("cs_a2", t_arena_alloc(&a, (t_u32)8U, &out), 0U);
+    t_assert(at_offset(c16, out, 8U));
+    t_emit_u32("cs_u2", t_arena_used(&a));
+    t_assert((t_arena_used(&a) == 16U) ? T_TRUE : T_FALSE);
+    /* 20 fits neither in the full chunk 0 nor in the 8-byte chunk 1: chunk 2. */
+    status_is("cs_a3", t_arena_alloc(&a, (t_u32)20U, &out), 0U);
+    t_emit_u32("cs_u3", t_arena_used(&a));
+    t_emit_u32("cs_r3", t_arena_remaining(&a));
+    t_emit_u32("cs_c3i", a.cur);
+    t_assert(at_offset(c32, out, 0U));
+    t_assert((a.cur == 2U) ? T_TRUE : T_FALSE);
+    /* used = 16 (chunk 0) + 8 (chunk 1, tail counted whole) + 20 = 44. */
+    t_assert((t_arena_used(&a) == 44U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 12U) ? T_TRUE : T_FALSE);
+    /* 16 more: 12 left in chunk 2, 4 of them padding, nothing after it. */
+    out = &c32[1];
+    status_is("cs_a4", t_arena_alloc(&a, (t_u32)16U, &out), 1U);
+    t_emit_u32("cs_u4", t_arena_used(&a));
+    t_emit_u32("cs_o4", (out == NULL) ? 1U : 0U);
+    t_assert((out == NULL) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 44U) ? T_TRUE : T_FALSE);
+    /* Two 8-byte chunks: 8 after a 4-byte block does not straddle the seam. */
+    status_is("cs_si", t_arena_init_chain(&two, pair, (t_u32)2U), 0U);
+    status_is("cs_s1", t_arena_add_chunk(&two, d8a, (t_u32)8U), 0U);
+    status_is("cs_s2", t_arena_add_chunk(&two, d8b, (t_u32)8U), 0U);
+    status_is("cs_b1", t_arena_alloc(&two, (t_u32)4U, &out), 0U);
+    t_assert(at_offset(d8a, out, 0U));
+    status_is("cs_b2", t_arena_alloc(&two, (t_u32)8U, &out), 0U);
+    t_emit_u32("cs_ub", t_arena_used(&two));
+    t_emit_u32("cs_rb", t_arena_remaining(&two));
+    t_assert(at_offset(d8b, out, 0U));
+    t_assert((t_arena_used(&two) == 16U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&two) == 0U) ? T_TRUE : T_FALSE);
+}
+
+/* A request larger than every chunk is NOMEM and moves nothing. */
+static void test_chain_too_large(void)
+{
+    static t_u8 c16[16];
+    static t_u8 c8[8];
+    static t_u8 c32[32];
+    static t_arena_chunk_t tbl[3];
+    t_arena_t a;
+    t_u8 *out = (t_u8 *)0;
+
+    status_is("cl_ini", t_arena_init_chain(&a, tbl, (t_u32)3U), 0U);
+    status_is("cl_c1", t_arena_add_chunk(&a, c16, (t_u32)16U), 0U);
+    status_is("cl_c2", t_arena_add_chunk(&a, c8, (t_u32)8U), 0U);
+    status_is("cl_c3", t_arena_add_chunk(&a, c32, (t_u32)32U), 0U);
+    status_is("cl_a1", t_arena_alloc(&a, (t_u32)8U, &out), 0U);
+    t_assert(at_offset(c16, out, 0U));
+    /* 33 is larger than 16, 8 and 32: no chunk is entered. */
+    out = &c32[1];
+    status_is("cl_big", t_arena_alloc(&a, (t_u32)33U, &out), 1U);
+    t_emit_u32("cl_u1", t_arena_used(&a));
+    t_emit_u32("cl_r1", t_arena_remaining(&a));
+    t_emit_u32("cl_cu", a.cur);
+    t_emit_u32("cl_us", a.used);
+    t_emit_u32("cl_on", (out == NULL) ? 1U : 0U);
+    t_assert((out == NULL) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 8U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 48U) ? T_TRUE : T_FALSE);
+    t_assert((a.cur == 0U) ? T_TRUE : T_FALSE);
+    t_assert((a.used == 8U) ? T_TRUE : T_FALSE);
+    /* alloc_aligned takes the same path (align 1 adds no padding). */
+    status_is("cl_al", t_arena_alloc_aligned(&a, (t_u32)33U, (t_u32)1U, &out), 1U);
+    t_emit_u32("cl_u2", t_arena_used(&a));
+    t_assert((out == NULL) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 8U) ? T_TRUE : T_FALSE);
+}
+
+/* mark in chunk 0, spill past chunk 1, rewind, and refuse marks ahead. */
+static void test_chain_mark_rewind(void)
+{
+    static t_u8 c16[16];
+    static t_u8 c8[8];
+    static t_u8 c32[32];
+    static t_arena_chunk_t tbl[3];
+    t_arena_t a;
+    t_arena_mark_t m;
+    t_arena_mark_t ahead;
+    t_arena_mark_t high;
+    t_arena_mark_t deep;
+    t_u8 *p0 = (t_u8 *)0;
+    t_u8 *spill = (t_u8 *)0;
+    t_u8 *again = (t_u8 *)0;
+
+    status_is("cm_ini", t_arena_init_chain(&a, tbl, (t_u32)3U), 0U);
+    status_is("cm_c1", t_arena_add_chunk(&a, c16, (t_u32)16U), 0U);
+    status_is("cm_c2", t_arena_add_chunk(&a, c8, (t_u32)8U), 0U);
+    status_is("cm_c3", t_arena_add_chunk(&a, c32, (t_u32)32U), 0U);
+    status_is("cm_a1", t_arena_alloc(&a, (t_u32)8U, &p0), 0U);
+    t_assert(at_offset(c16, p0, 0U));
+    status_is("cm_mk", t_arena_mark(&a, &m), 0U);
+    t_emit_u32("cm_mc", m.chunk);
+    t_emit_u32("cm_mu", m.used);
+    t_assert((m.chunk == 0U) ? T_TRUE : T_FALSE);
+    t_assert((m.used == 8U) ? T_TRUE : T_FALSE);
+    /* Spill: 20 skips the 8-byte chunk 1 and lands at chunk 2 offset 0. */
+    status_is("cm_a2", t_arena_alloc(&a, (t_u32)20U, &spill), 0U);
+    t_emit_u32("cm_u2", t_arena_used(&a));
+    t_emit_u32("cm_c2i", a.cur);
+    t_assert(at_offset(c32, spill, 0U));
+    t_assert((a.cur == 2U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 44U) ? T_TRUE : T_FALSE);
+    /* Same chunk past used, a chunk past cur, and too deep for its chunk. */
+    ahead.chunk = 2U;
+    ahead.used = 21U;
+    status_is("cm_ah", t_arena_rewind(&a, ahead), 2U);
+    high.chunk = 3U;
+    high.used = 0U;
+    status_is("cm_hi", t_arena_rewind(&a, high), 2U);
+    deep.chunk = 1U;
+    deep.used = 9U;
+    status_is("cm_dp", t_arena_rewind(&a, deep), 2U);
+    t_emit_u32("cm_u3", t_arena_used(&a));
+    t_assert((t_arena_used(&a) == 44U) ? T_TRUE : T_FALSE);
+    /* Back to chunk 0 at 8: base and used return to the marked ones. */
+    status_is("cm_rw", t_arena_rewind(&a, m), 0U);
+    t_emit_u32("cm_u4", t_arena_used(&a));
+    t_emit_u32("cm_r4", t_arena_remaining(&a));
+    t_emit_u32("cm_c4i", a.cur);
+    t_emit_u32("cm_b4", a.base);
+    t_assert((a.cur == 0U) ? T_TRUE : T_FALSE);
+    t_assert((a.base == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 8U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 48U) ? T_TRUE : T_FALSE);
+    /* The same 20 bytes come back at the same address. */
+    status_is("cm_a3", t_arena_alloc(&a, (t_u32)20U, &again), 0U);
+    t_emit_u32("cm_sm", (spill == again) ? 1U : 0U);
+    t_emit_u32("cm_u5", t_arena_used(&a));
+    t_assert((spill == again) ? T_TRUE : T_FALSE);
+    t_assert(at_offset(c32, again, 0U));
+    t_assert((t_arena_used(&a) == 44U) ? T_TRUE : T_FALSE);
+    /* reset returns to chunk 0 offset 0 over the whole chain. */
+    status_is("cm_rs", t_arena_reset(&a), 0U);
+    t_emit_u32("cm_u6", t_arena_used(&a));
+    t_emit_u32("cm_r6", t_arena_remaining(&a));
+    t_emit_u32("cm_c6i", a.cur);
+    t_emit_u32("cm_c6u", a.used);
+    t_assert((a.cur == 0U) ? T_TRUE : T_FALSE);
+    t_assert((a.used == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_used(&a) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_arena_remaining(&a) == 56U) ? T_TRUE : T_FALSE);
 }
 
 int main(void)
@@ -445,5 +729,10 @@ int main(void)
     test_mark_rewind();
     test_reset_and_intro();
     test_corrupt();
+    test_chain_init_args();
+    test_chain_add();
+    test_chain_spill();
+    test_chain_too_large();
+    test_chain_mark_rewind();
     return 0;
 }
