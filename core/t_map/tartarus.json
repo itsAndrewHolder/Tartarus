@@ -1,0 +1,58 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_map",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Generated open-addressing hash maps over a caller's resident t_page space, one keyed by byte strings (t_map) and one by t_u32 (t_map_u32), with t_u32 values: static capacity, linear probing over twice as many slots as entries, tombstone delete with an order-preserving compaction, and deterministic iteration in insertion order on every lane.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_map.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_map.h",
+        "t_map.c"
+      ],
+      "command": "tartarus gen container --kind map --type t_u32 --key bytes --name t_map --resident-cap 1 --codec none --out ."
+    },
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_map_u32.h",
+        "t_map_u32.c"
+      ],
+      "command": "tartarus gen container --kind map --type t_u32 --key u32 --name t_map_u32 --resident-cap 1 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_t_map.c"
+  ],
+  "benches": [
+    "bench_t_map.c"
+  ],
+  "deps": [
+    "../t_page"
+  ],
+  "formal_harnesses": [
+    "formal_t_map_put.c",
+    "formal_t_map_del.c",
+    "formal_t_map_iter.c",
+    "formal_t_map_u32_put.c",
+    "formal_t_map_u32_del.c",
+    "formal_t_map_u32_iter.c"
+  ],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "Caller owns the page table and the space and touches the maps' pages only through t_map calls. CBMC proves six bounded programs (unwind 4): put and get, delete, and iteration for each map, with two symbolic keys, byte keys 1 byte long and t_u32 keys below 256 (a longer key or the full 32-bit key domain exceeds the L5 time and memory budget), on the reference geometry of one page per region. Longer keys, full maps, compaction, FULL on key bytes, EPOCH_LIMIT and PAGE_FAULT are covered by test_t_map.c, the fuzz model and TestMapStress only.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

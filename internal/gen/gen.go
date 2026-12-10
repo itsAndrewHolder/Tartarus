@@ -72,6 +72,7 @@ type ContainerRequest struct {
 	Kind        string `json:"kind"`
 	ElemType    string `json:"type"`
 	TypeHeader  string `json:"type_header,omitempty"`
+	Key         string `json:"key,omitempty"`
 	Name        string `json:"name"`
 	ResidentCap int    `json:"resident_cap"`
 	Codec       string `json:"codec"`
@@ -214,6 +215,13 @@ func ValidateContainerRequest(req ContainerRequest) (ContainerRequest, error) {
 		strings.Contains(req.TypeHeader, "..") || strings.Contains(req.TypeHeader, "//")) {
 		return req, fmt.Errorf("%w: --type-header %q must be a relative path to a .h file such as frame.h or sub/frame.h (letters, digits, '_', '.', '/', '-'; <= 64 chars; no '..' or '//')", ErrUsage, req.TypeHeader)
 	}
+	req.Key = strings.TrimSpace(req.Key)
+	if req.Key != "" && req.Kind != MapKind {
+		return req, fmt.Errorf("%w: --key applies only to --kind %s", ErrUsage, MapKind)
+	}
+	if req.Kind == MapKind && req.Key != MapKeyBytes && req.Key != MapKeyU32 {
+		return req, fmt.Errorf("%w: --kind %s needs --key %s or --key %s (got %q)", ErrUsage, MapKind, MapKeyBytes, MapKeyU32, req.Key)
+	}
 	req.Name = strings.TrimSpace(req.Name)
 	if err := validateC89Ident(req.Name, "--name", 24); err != nil {
 		return req, err
@@ -283,6 +291,9 @@ func FormatContainerCommand(req ContainerRequest, outRel string) string {
 	}
 	if req.TypeHeader != "" {
 		parts = append(parts, "--type-header", shellQuoteToken(req.TypeHeader))
+	}
+	if req.Key != "" {
+		parts = append(parts, "--key", shellQuoteToken(req.Key))
 	}
 	parts = append(parts,
 		"--name", shellQuoteToken(req.Name),
@@ -428,6 +439,12 @@ func ParseContainerArgs(args []string) (ContainerRequest, error) {
 				return req, err
 			}
 			req.TypeHeader = v
+		case "key":
+			v, err := needVal()
+			if err != nil {
+				return req, err
+			}
+			req.Key = v
 		case "name":
 			v, err := needVal()
 			if err != nil {

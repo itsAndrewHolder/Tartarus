@@ -185,7 +185,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.5 | Build `t_pool` on paged storage with packed handles | 7.4 | Q19, Q39 | 7.4 (modified) | done |
 | 7.6 | Build `t_vec`, the sanctioned worklist | 7.4 | Q21, Q22, Q39b | 7.5 (modified) | done |
 | 7.7 | Enforce the Rule 17.2 recursion ban in Tiers 1–3 with a `t_vec` worklist fix hint | 4.3, 7.6 | Q22 (banned in Tiers 0–3, allowed only in adopted code; one fixture per tier) | new in Rev 8 | done |
-| 7.8 | Build `t_map` with byte-string and `u32` keys | 7.6 | Q21, Q39b | 7.6 (modified) | todo |
+| 7.8 | Build `t_map` with byte-string and `u32` keys | 7.6 | Q21, Q39b | 7.6 (modified) | done |
 | 7.9 | Add `t_str` views and the cursor reader | 7.1 | Q30 | 7.7 (split, part 1/2) | todo |
 | 7.10 | Add `t_str` number parsing | 7.9, 6.4 | Q15 | 7.7 (split, part 2/2) | todo |
 | 7.11 | Build the `t_sb` string builder on static or paged storage | 7.4, 7.9 | Q21, Q39 | 7.8 (modified) | todo |

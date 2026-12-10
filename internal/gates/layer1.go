@@ -386,7 +386,11 @@ func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifes
 	for _, dep := range m.ResolvedDeps {
 		depDirs = append(depDirs, dep.Dir)
 	}
-	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, m.Header, res.Stderr, depDirs...)
+	// The 8.7 disapplication covers every public header of the slice: the
+	// manifest header and the headers its generated entries emit (CP 7.8: a
+	// slice may hold several generated instances, each with its own header).
+	publicHeaders := strings.Join(append([]string{m.Header}, m.GeneratedHeaders()...), ",")
+	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, publicHeaders, res.Stderr, depDirs...)
 	if err != nil {
 		g.Status = diag.StatusFail
 		return gateOutput{
