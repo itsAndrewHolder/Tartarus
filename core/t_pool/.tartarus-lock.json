@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_pool",
+  "locked_at": "2026-12-10T05:34:23Z",
+  "manifest_hash": "e88129d1d466dbbea51673f8e52bab6030339aeb532835e02a73d90eaf8850ae",
+  "header_file": "t_pool.h",
+  "header_hash": "e5e6cbae33d1407e6f5d61d5e20668f20aa3aa610743448b7c07167407e3c466",
+  "test_hashes": {
+    "test_t_pool.c": "20d1a5299c62a8468132c60d54881d1e0c98e9cfc37382d427975ca5c45bb55d"
+  },
+  "formal_hashes": {
+    "formal_t_pool.c": "afd97b1da5e18282d93f9fadd71109b1ba9ba334d315798c316bd51c685f09f2"
+  },
+  "bench_hashes": {
+    "bench_t_pool.c": "9d4647dbf4fd0d2a4e81dc85d3a44d22ce7bf3faf41ba9134171724eaf2e3ec2"
+  },
+  "dep_locks": {
+    "t_page": "8ef46d0d36724190ac5151d230eb8b5107e046e272740f9f4337b42e80ffde18"
+  },
+  "generated_output_hashes": {
+    "t_pool.c": "66f4cf07dfc2377cbd6c76f68c0973d91252271b7afdd13d44a63e86cf6228e3",
+    "t_pool.h": "e5e6cbae33d1407e6f5d61d5e20668f20aa3aa610743448b7c07167407e3c466"
+  },
+  "compliance": "portable",
+  "memory": "paged",
+  "lock_digest": "4df4318b5a0e13e4fe6fba198eca73a1560c3dcee48b9af5081abc729d4e9940"
+}

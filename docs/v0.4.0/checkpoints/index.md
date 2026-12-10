@@ -182,7 +182,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.2 | Build `t_arena` over caller-supplied storage | 7.1 | Q20, Q39 | 7.2 (modified) | done |
 | 7.3 | Add `t_arena_add_chunk` | 7.2 | Q20 | 7.3 | done |
 | 7.4 | Build the resident paged-storage core | 7.1, 6.3, 4.15 | Q39b, Q19 | new in Rev 8 | done |
-| 7.5 | Build `t_pool` on paged storage with packed handles | 7.4 | Q19, Q39 | 7.4 (modified) | todo |
+| 7.5 | Build `t_pool` on paged storage with packed handles | 7.4 | Q19, Q39 | 7.4 (modified) | done |
 | 7.6 | Build `t_vec`, the sanctioned worklist | 7.4 | Q21, Q22, Q39b | 7.5 (modified) | todo |
 | 7.7 | Enforce the Rule 17.2 recursion ban in Tiers 1–3 with a `t_vec` worklist fix hint | 4.3, 7.6 | Q22 (banned in Tiers 0–3, allowed only in adopted code; one fixture per tier) | new in Rev 8 | todo |
 | 7.8 | Build `t_map` with byte-string and `u32` keys | 7.6 | Q21, Q39b | 7.6 (modified) | todo |

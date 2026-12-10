@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_pool",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Generated typed pool of fixed-size records over a caller's resident t_page space, addressed by packed generational t_u32 handles (20-bit slot, 12-bit generation, 0 = null): alloc, free, pinned and by-value access, is_live and epoch-checked iteration, with stale handles and double frees refused.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_pool.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_pool.h",
+        "t_pool.c"
+      ],
+      "command": "tartarus gen container --kind pool --type t_u32 --name t_pool --resident-cap 2 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_t_pool.c"
+  ],
+  "benches": [
+    "bench_t_pool.c"
+  ],
+  "deps": [
+    "../t_page"
+  ],
+  "formal_harnesses": [
+    "formal_t_pool.c"
+  ],
+  "cbmc_unwind": 6,
+  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the pool's pages only through t_pool calls (one release per successful get). CBMC covers a space with T_POOL_PAGES frames; the short-space FULL path, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only.",
+  "max_retries": 10,
+  "max_amendments": 3
+}
