@@ -135,11 +135,15 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 	useCore := hasCoreBin()
 	var diags []diag.Diagnostic
 	compared := 0
+	// arches names every compared run, reference first (CP 6.5: the summary
+	// shows which lanes, and so which t_u64 backends, agreed).
+	arches := []string{ref.Arch + " (reference)"}
 	for _, tr := range traces {
 		if !tr.Ran || tr.Gate == ref.Gate {
 			continue
 		}
 		compared++
+		arches = append(arches, tr.Arch)
 		if useCore {
 			if d, ok := compareTracesWithCore(*ref, tr); ok {
 				if d != nil {
@@ -196,7 +200,7 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 		Gate: diag.GateResult{
 			Name:    "L4-diff-exec",
 			Status:  diag.StatusPass,
-			Summary: fmt.Sprintf("matched across %d arch targets (%d diff events)", compared+1, len(ref.DiffLines)),
+			Summary: fmt.Sprintf("matched across %d arch targets (%d diff events): %s", compared+1, len(ref.DiffLines), strings.Join(arches, ", ")),
 		},
 	}
 }

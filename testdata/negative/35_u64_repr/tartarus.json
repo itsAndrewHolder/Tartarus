@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "urepr",
+  "purpose": "Negative fixture 35_u64_repr: one t_u64 representation dependence per file (member, cast, operator, sizeof)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "urepr.h",
+  "sources": ["u64_member.c", "u64_cast.c", "u64_op.c", "u64_sizeof.c"],
+  "tests": ["test_urepr.c"],
+  "formal_harnesses": []
+}

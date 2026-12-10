@@ -19,7 +19,8 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
-const gateCacheVersion = 2
+// gateCacheVersion 3: CP 6.12a, L2-dos runs dos16 then dos32 and returns two traces.
+const gateCacheVersion = 3
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.

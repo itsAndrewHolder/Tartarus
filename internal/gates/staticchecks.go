@@ -55,14 +55,7 @@ func staticCheckProbe(sliceDir string, m *contract.Manifest, lane lanes.Lane) (s
 	var probe strings.Builder
 	fmt.Fprintf(&probe, "#include %q\n", filepath.ToSlash(filepath.Join(sliceDir, m.Header)))
 	for i, check := range m.StaticChecks {
-		matches := true
-		for key, want := range check.When {
-			if got, ok := lane.Field(key); !ok || got != want {
-				matches = false
-				break
-			}
-		}
-		if !matches {
+		if !lane.Matches(check.When) {
 			continue
 		}
 		indices = append(indices, i)
@@ -118,7 +111,7 @@ func staticCheckCommand(sliceDir, src string, lane lanes.Lane, m *contract.Manif
 	args := append(cStdArgs(m), "-Werror", "-Wvla", "-fsyntax-only")
 	switch lane.Name {
 	case lanes.LaneI386:
-		args = append(args, "-m32")
+		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
 	}

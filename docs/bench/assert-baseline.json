@@ -142,7 +142,7 @@
       "t_cscan": 28224,
       "t_diff": 5088,
       "t_json": 17952,
-      "t_lock": 21472,
+      "t_lock": 21928,
       "t_pcheck": 12928,
       "t_rtmath": 2928,
       "t_sha256": 14736

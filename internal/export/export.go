@@ -34,25 +34,48 @@ type Options struct {
 	// Lane is the registry lane the export targets (CP 5.12): it picks the
 	// generated tartarus_types.h and the sync backend. Empty means the host
 	// lane.
-	Lane          string
-	OpenCode      func() (opencode.Overlay, error)
-	InlineScan    func() ([]InlineFunc, error)
-	assertOverlay opencode.Overlay
+	Lane string
+	// Restrict (CP 6.7, only with Std "c99") writes the C99 restrict
+	// qualifier on every parameter annotated /* @tartarus-restrict */ in the
+	// exported <slice>.c and labels the export a C99 consumer build, not a
+	// Tier 0 artifact (Rule 8.14). The source and every other export keep
+	// only the comment.
+	Restrict bool
+	// ReleaseHotpath (CP 6.8) deletes from the exported copy every
+	// t_hot_assert statement that HotProofs (a fresh L5-cbmc run on this
+	// exact input) records as proven under a matching key, unless deletion
+	// would leave a declaration unused; every other site is kept.
+	ReleaseHotpath bool
+	HotProofs      func() ([]diag.ProvenAssert, error)
+	HotpathOverlay func(del []string) (opencode.Overlay, error)
+	// PreconditionsOut, when set with ReleaseHotpath, also writes the
+	// precondition table there (docs/zeus/preconditions.json).
+	PreconditionsOut string
+	OpenCode         func() (opencode.Overlay, error)
+	InlineScan       func() ([]InlineFunc, error)
+	assertOverlay    opencode.Overlay
 }
 
 // Result reports the exported files, pinned lock digest, and standalone compile check status.
 type Result struct {
-	Slice      string   `json:"slice"`
-	Mode       string   `json:"mode"`
-	Std        string   `json:"std"`
-	Lane       string   `json:"lane"`
-	OutDir     string   `json:"out_dir"`
-	LockDigest string   `json:"lock_digest"`
-	Deps       []string `json:"deps,omitempty"`
-	Files      []string `json:"files"`
-	Evidence   []string `json:"evidence,omitempty"`
-	Verified   bool     `json:"verified"`
-	VerifyLog  string   `json:"verify_log,omitempty"`
+	// Status is "pass" on a successful export (CP 6.8).
+	Status   string `json:"status"`
+	Slice    string `json:"slice"`
+	Mode     string `json:"mode"`
+	Std      string `json:"std"`
+	Restrict bool   `json:"restrict,omitempty"`
+	// CP 6.8 --release-hotpath outcome.
+	ReleaseHotpath bool          `json:"release_hotpath,omitempty"`
+	RemovedSites   []RemovedSite `json:"removed_sites,omitempty"`
+	KeptSites      []KeptSite    `json:"kept_sites,omitempty"`
+	Lane           string        `json:"lane"`
+	OutDir         string        `json:"out_dir"`
+	LockDigest     string        `json:"lock_digest"`
+	Deps           []string      `json:"deps,omitempty"`
+	Files          []string      `json:"files"`
+	Evidence       []string      `json:"evidence,omitempty"`
+	Verified       bool          `json:"verified"`
+	VerifyLog      string        `json:"verify_log,omitempty"`
 }
 
 // ExportError tags export failures with a registered T-EXPORT-* rule ID.
@@ -341,9 +364,18 @@ func makeStaticProtos(protoSection string) string {
 	return strings.Join(out, "\n")
 }
 
+// secureZeroByteCall matches the byte-wise t_secure_zero but not
+// t_secure_zero_u32 (CP 6.9), so an export copies only the wipes it calls.
+var secureZeroByteCall = regexp.MustCompile(`\bt_secure_zero\s*\(`)
+var secureZeroU32Call = regexp.MustCompile(`\bt_secure_zero_u32\s*\(`)
+
+// sumF64Call matches a call of t_f64_sum or t_f64_sum_lanes (CP 6.11).
+var sumF64Call = regexp.MustCompile(`\bt_f64_sum(_lanes)?\s*\(`)
+
 func buildRuntimeSection(combinedCode string, sliceName string, secIdx, totalSecs int) string {
-	usesSecureZero := strings.Contains(combinedCode, "t_secure_zero")
-	usesAssert := usesSecureZero || strings.Contains(combinedCode, "t_assert(") ||
+	usesSecureZero := secureZeroByteCall.MatchString(combinedCode)
+	usesSecureZeroU32 := secureZeroU32Call.MatchString(combinedCode)
+	usesAssert := usesSecureZero || usesSecureZeroU32 || strings.Contains(combinedCode, "t_assert(") ||
 		strings.Contains(combinedCode, "t_hot_assert(") ||
 		strings.Contains(combinedCode, "t_assert_fail(")
 	usesWrapMul := strings.Contains(combinedCode, "t_wrap_mul_u32")
@@ -371,6 +403,23 @@ static void t_secure_zero(void *ptr, size_t len)
     }
     p = (volatile unsigned char *)ptr;
     for (i = 0U; i < len; ++i) {
+        p[i] = 0U;
+    }
+}
+`)
+	}
+	if usesSecureZeroU32 {
+		b.WriteString(`
+static void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
+{
+    t_u32 i;
+
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    t_assert((p != NULL) || (n_words == 0U));
+    if (p == NULL) {
+        return;
+    }
+    for (i = 0U; i < n_words; ++i) {
         p[i] = 0U;
     }
 }
@@ -464,6 +513,9 @@ func Export(opts Options) (Result, error) {
 	if _, ok := lanes.Get(opts.Lane); !ok {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-LANE", Err: fmt.Errorf("--lane %q is not a registry lane (valid lanes: %s)", opts.Lane, strings.Join(lanes.Names(), ", "))}
 	}
+	if opts.Restrict && opts.Std != "c99" {
+		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--restrict needs --std c99 (C89 has no restrict qualifier)")}
+	}
 	if opts.Std == "c99" && opts.Modular {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std c99 applies to the amalgamated export; drop --modular")}
 	}
@@ -500,7 +552,15 @@ func Export(opts Options) (Result, error) {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-ASM", Err: fmt.Errorf("export emits C only and cannot carry isolated assembly (.S/.asm) yet: %s", strings.Join(asmSlices, ", "))}
 	}
 
-	if err := opts.openCodeAssertions(m, deps); err != nil {
+	var hot *hotpathOutcome
+	if opts.ReleaseHotpath {
+		// Fixed order (CP 6.8): fresh L5 on this input -> delete proven
+		// statements -> open-code the survivors -> emit -> re-gate.
+		opts.Verify = true
+		if hot, err = opts.planHotpath(m, deps); err != nil {
+			return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+	} else if err := opts.openCodeAssertions(m, deps); err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	// CP 5.11 (U5): a C++ slice's .hpp already is its public API; it is
@@ -570,6 +630,20 @@ func Export(opts Options) (Result, error) {
 		Deps:       depNames,
 		Files:      emittedFiles,
 		Evidence:   []string{tableFile},
+		Restrict:   opts.Restrict,
+	}
+	if opts.Restrict {
+		res.Evidence = append(res.Evidence, filepath.Join("evidence", RestrictEvidenceFile))
+	}
+	if hot != nil {
+		res.ReleaseHotpath = true
+		res.RemovedSites = hot.removed
+		res.KeptSites = hot.kept
+		pre, perr := opts.writePreconditions(hot.preconditions)
+		if perr != nil {
+			return Result{}, &ExportError{RuleID: "T-EXPORT-IO", Err: perr}
+		}
+		res.Evidence = append(res.Evidence, pre)
 	}
 
 	if opts.Verify && !laneBuildsOnHost(opts.Lane) {
@@ -594,6 +668,7 @@ func Export(opts Options) (Result, error) {
 		res.Verified = true
 	}
 
+	res.Status = diag.StatusPass
 	return res, nil
 }
 
@@ -609,6 +684,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		"tartarus.h":            true,
 		"tartarus_types.h":      true,
 		"tartarus_sync.h":       true,
+		"tartarus_wire.h":       true,
 		filepath.Base(m.Header): true,
 	}
 	for _, d := range deps {
@@ -741,7 +817,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 			depSrcBuf.WriteString(makeStaticProtos(ph.ProtoSection))
 			depSrcBuf.WriteString("\n\n")
 		}
-		for _, sf := range d.Manifest.AllSources() {
+		for _, sf := range d.Manifest.SourcesForLane(opts.Lane) {
 			raw, rerr := opts.readSource(d.Dir, d.Name, sf)
 			if rerr != nil {
 				return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -756,7 +832,8 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	}
 
 	var sliceCodeBuf strings.Builder
-	for _, sf := range m.AllSources() {
+	// CP 6.5: only the backend sources the target lane selects (source_when).
+	for _, sf := range m.SourcesForLane(opts.Lane) {
 		raw, rerr := opts.readSource(opts.SliceDir, m.Name, sf)
 		if rerr != nil {
 			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: rerr}
@@ -804,7 +881,24 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	if err := os.WriteFile(outH, []byte(hb.String()), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
-	if err := os.WriteFile(outC, []byte(pruneUnusedStatics(cb.String())), 0644); err != nil {
+	cText := pruneUnusedStatics(cb.String())
+	if opts.Restrict {
+		for _, f := range own {
+			if len(f.RestrictParams) > 0 {
+				return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: fmt.Errorf(
+					"%s: @tartarus-restrict on @tartarus-inline function %s: its definition goes to the header, which the C++ .hpp includes; drop one marker", f.File, f.Name)}
+			}
+		}
+		var sites []RestrictedParam
+		cText, sites, err = applyRestrict(cText)
+		if err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-INLINE", Err: err}
+		}
+		if _, err := writeRestrictEvidence(opts.OutDir, m.Name, sites); err != nil {
+			return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+		}
+	}
+	if err := os.WriteFile(outC, []byte(cText), 0644); err != nil {
 		return nil, nil, &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	if err := os.WriteFile(filepath.Join(opts.OutDir, m.Name+".hpp"), []byte(hpp), 0644); err != nil {
@@ -946,6 +1040,9 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
 		return nil, nil, err
 	}
+	if err := writeFile("tartarus_wire.h", TartarusWireH); err != nil {
+		return nil, nil, err
+	}
 	if err := writeFile("tartarus_cycles.h", TartarusCyclesH); err != nil {
 		return nil, nil, err
 	}
@@ -991,7 +1088,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		if err := writeFile(hdrName, string(hRaw)); err != nil {
 			return err
 		}
-		for _, sf := range sm.AllSources() {
+		for _, sf := range sm.SourcesForLane(opts.Lane) {
 			cName := filepath.Base(sf)
 			cRaw, err := opts.readSource(dir, sm.Name, sf)
 			if err != nil {
@@ -1012,6 +1109,24 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	}
 	if err := copySliceFiles(opts.SliceDir, m); err != nil {
 		return nil, nil, err
+	}
+	// CP 6.11: t_f64_sum lives in its own file, shipped only when the
+	// exported code calls it (no floating point in other exports).
+	if m.Name != "t_rtmath" {
+		callsSum := false
+		for _, name := range cFiles {
+			raw, err := os.ReadFile(filepath.Join(opts.OutDir, name))
+			if err != nil || sumF64Call.Match(raw) {
+				callsSum = true
+			}
+		}
+		if callsSum {
+			body := strings.ReplaceAll(TRtMathF64C, `#include "t_rtmath.h"`, `#include "tartarus.h"`)
+			if err := writeFile("t_rtmath_f64.c", body); err != nil {
+				return nil, nil, err
+			}
+			cFiles = append(cFiles, "t_rtmath_f64.c")
+		}
 	}
 	if !cxx {
 		banner := fmt.Sprintf("/* @tartarus-export version=%s slice=%s lock=%s */\n", ver, m.Name, lf.LockDigest)
@@ -1037,6 +1152,11 @@ func findCompiler(candidates ...string) string {
 	return ""
 }
 
+// ExportFpContractFlag is the float policy of the export's own consumer build
+// (CP 6.10, D10): no fused multiply-add contraction, as on every GCC and Clang
+// gate lane, so the exported code's scalar float results match the gates'.
+const ExportFpContractFlag = "-ffp-contract=off"
+
 func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, concurrent bool, std, cxxStd string) (string, error) {
 	cc := findCompiler("gcc", "clang", "clang-20")
 	if cc == "" {
@@ -1056,13 +1176,13 @@ func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, co
 	for i, cf := range cFiles {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("obj_%d.o", i))
 		compiler := cc
-		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
 		if strings.HasSuffix(cf, ".cpp") {
 			if cxx == "" {
 				return "", &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: fmt.Errorf("no C++ compiler (g++/clang++) found in PATH to verify %s", cf)}
 			}
 			compiler = cxx
-			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + outDir}
+			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
 		}
 		if concurrent {
 			args = append(args, "-pthread")

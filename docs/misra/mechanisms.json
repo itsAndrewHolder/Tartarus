@@ -61,6 +61,7 @@
   "mechanism": "Each register block is an extern volatile struct whose address a per-slice linker script places, and a device found only at run time is reached through a fixmap window object that the HAL fills in once. C code names objects, never computed addresses.",
   "compliance_reasoning": "The address of a register block is produced by the linker, so no integer is turned into a pointer anywhere in C and the conversion guideline holds as written. Volatile qualification on a named object makes every register access visible in the source, and the object's layout is fixed by the struct declaration. A dedicated lint rule keeps such access inside HAL slices, so code with no device behind it cannot borrow the pattern.",
   "built_by_checkpoint": [
+      "6.10c",
    "12.14",
    "12.15",
    "12.21"
@@ -85,6 +86,7 @@
   "mechanism": "Assembly exists only in .S files inside directories whose sole purpose is that assembly, each stamped with the @tartarus-asm header, and every routine is reached through a C prototype declared in a header. Signal entry is an .S trampoline and the floating-point environment is set through t_os, so the standard signal interface is not used.",
   "compliance_reasoning": "Every line of assembly lives in a file that contains nothing else, and the C prototype in front of it is the only way a caller can reach it, so the assembly is both isolated and enumerated. Compiler-specific extensions outside those files are limited to what the generator emits, which keeps the extension set small and listed. Signal entry never touches the standard signal interface, so that guideline holds at every call site.",
   "built_by_checkpoint": [
+      "6.10c",
    "3.4",
    "7.15",
    "7.16",

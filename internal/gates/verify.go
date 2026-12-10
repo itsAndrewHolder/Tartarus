@@ -63,9 +63,9 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 			if c := Classify("L2-dos", compliance); compliance != contract.CompliancePortable && c.Mode == ModeSkip {
 				return skippedInvocation("L2-dos", c.Reason)
 			}
-			out, trace := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
+			out, traces := runLayer2DOSBoth(ctx, sliceDir, m, sizes)
 			v := optionalInvocation(out, true)
-			v.Traces = []TraceResult{trace}
+			v.Traces = traces
 			return v
 		},
 		cacheLayer3: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {

@@ -201,6 +201,7 @@ COPY --from=xwin-extractor /out/xwin /usr/local/bin/xwin
 COPY include/ /opt/tartarus/include/
 RUN mkdir -p /opt/tartarus/include_lp64 && mv /opt/tartarus/include/tartarus_u64opt.h /opt/tartarus/include_lp64/tartarus_u64opt.h
 COPY core/t_rtmath/t_rtmath.c /opt/tartarus/include/t_rtmath.c
+COPY core/t_rtmath/t_rtmath_f64.c /opt/tartarus/include/t_rtmath_f64.c
 COPY core/t_rtmath/t_rtmath.h /opt/tartarus/include/t_rtmath.h
 COPY arch/ /opt/tartarus/arch/
 COPY docker/clang-tidy.yaml /opt/tartarus/clang-tidy.yaml

@@ -21,8 +21,44 @@ var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 // with mechanical fallback to 32-bit DOS32A ONLY on >64KB segment/object overflow
 // or explicit 64-bit integer usage), then boots headless FreeDOS 1.4 in QEMU
 // with COM1 capture and JPL Rule 10 canary guards.
-func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, TraceResult) {
-	return runLayer2DOS(ctx, sliceDir, m, dosModeAuto, nil)
+//
+// CP 6.12a: after a passing 16-bit run the same tests also run in 32-bit DOS
+// (wcc386 + DOS/32A) inside the same gate, so both DOS lanes execute; a slice
+// that already fell back to 32-bit runs once. One trace per executed mode.
+func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, []TraceResult) {
+	return runLayer2DOSBoth(ctx, sliceDir, m, nil)
+}
+
+// dosBothSummary is the L2-dos summary when a slice ran in both modes.
+const dosBothSummary = "16-bit real mode + 32-bit DOS/32A"
+
+func runLayer2DOSBoth(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
+	out16, tr16 := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
+	if out16.Gate.Status != diag.StatusPass || tr16.Arch != lanes.LaneDOS16 {
+		return out16, []TraceResult{tr16}
+	}
+	// The 32-bit run records no sizes on purpose: L4-size keeps one DOS row per
+	// slice (the mode the 16-bit-first rule picked), so size_budget is not
+	// applied to a second DOS binary (a v0.4.1 decision, STATE.md CP 6.12a).
+	out32, tr32 := runLayer2DOS(ctx, sliceDir, m, dosModeSecond32, nil)
+	traces := []TraceResult{tr16, tr32}
+	if out32.Gate.Status != diag.StatusPass {
+		out32.Gate.DurationMs += out16.Gate.DurationMs
+		for i := range out32.Diags {
+			d := &out32.Diags[i]
+			if !strings.HasPrefix(d.Message, "[dos32] ") {
+				d.Message = "[dos32] " + d.Message
+			}
+			if d.Provenance == nil {
+				d.Provenance = &diag.ProvenanceEntry{Toolchain: "wcc386", ToolchainSource: "pinned_image"}
+			}
+			d.Provenance.Lane = lanes.LaneDOS32
+		}
+		return out32, traces
+	}
+	out16.Gate.Summary = dosBothSummary
+	out16.Gate.DurationMs += out32.Gate.DurationMs
+	return out16, traces
 }
 
 // DOS lane modes: auto is the gate's behaviour (16-bit, falling back to
@@ -32,10 +68,13 @@ const (
 	dosModeAuto = iota
 	dosModeOnly16
 	dosModeOnly32
+	// dosModeSecond32 is dosModeOnly32 run after a passing 16-bit build
+	// (CP 6.12a); it differs only in its label.
+	dosModeSecond32
 )
 
 func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun) (gateOutput, TraceResult) {
-	force32 := mode == dosModeOnly32
+	force32 := mode == dosModeOnly32 || mode == dosModeSecond32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
 			Gate: diag.GateResult{
@@ -87,8 +126,11 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			Diags: []diag.Diagnostic{compErr.Diag},
 		}, TraceResult{Gate: "L2-dos", Arch: "dos32"}
 	}
-	if force32 {
+	if mode == dosModeOnly32 {
 		modeLabel = "32-bit extended fallback"
+	}
+	if mode == dosModeSecond32 {
+		modeLabel = "32-bit DOS/32A"
 	}
 	if compErr != nil {
 		if is16BitOverflowOr64BitErr(compErr.Message) {
@@ -110,7 +152,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	}
 
 	archTag := "dos16"
-	if modeLabel == "32-bit extended fallback" {
+	if force32 || modeLabel == "32-bit extended fallback" {
 		archTag = "dos32"
 	}
 
@@ -275,14 +317,20 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// -d1 adds OMF line records only (codegen is byte-identical, checked
 	// with wdis); CP 2.4 reads them back with dmpobj to locate a fault.
 	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-d1"}
-	rtFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
+	// CP 6.10c: the runtime reaches the hardware only through the declared
+	// port kit (arch/dos/t_rt_asm.asm), so it compiles with -za (no Watcom
+	// extensions); only the 16-bit fault handler file keeps them
+	// (__interrupt), with faultFlags.
+	rtFlags := []string{"-ml", "-za", "-wx", "-zq", "-bt=dos", "-d1"}
+	faultFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
 	faultRT := "t_dos_fault16.c"
 	if use32 {
 		cc = "wcc386"
 		sysName = "dos32a"
 		// No -d1: the 32-bit lane has no fault handler, so no line lookup.
 		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
-		rtFlags = []string{"-wx", "-zq", "-bt=dos"}
+		rtFlags = []string{"-za", "-wx", "-zq", "-bt=dos"}
+		faultFlags = rtFlags
 		faultRT = "t_dos_fault32.c"
 	}
 
@@ -322,7 +370,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		return nil
 	}
 
-	for i, s := range sliceSourcePaths(sliceDir, m) {
+	for i, s := range sliceSourcePaths(sliceDir, m, dosLane) {
 		if err := compileOne(s, fmt.Sprintf("s%d.obj", i), nil, baseFlags); err != nil {
 			return err
 		}
@@ -332,7 +380,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 			return err
 		}
 	}
-	for i, ds := range depSourcePaths(m) {
+	for i, ds := range depSourcePaths(m, dosLane) {
 		if err := compileOne(ds, fmt.Sprintf("dep%d.obj", i), nil, baseFlags); err != nil {
 			return err
 		}
@@ -356,9 +404,28 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(runtimeAssertSourcePath(), "rtassert.obj", nil, rtFlags); err != nil {
 		return err
 	}
+	// CP 6.10: t_emit_f64_bits only when the slice calls it, so a program
+	// without doubles never links the x87 emulator.
+	f64Callers := append(sliceSourcePaths(sliceDir, m, dosLane), sliceTestPaths(sliceDir, m)...)
+	if f64RuntimeNeeded(append(f64Callers, depSourcePaths(m, dosLane)...)) {
+		if err := compileOne(runtimeF64SourcePath(), "rtf64.obj", nil, rtFlags); err != nil {
+			return err
+		}
+	}
 	// CP 2.4: the lane picks the fault handler file (no #if in the runtime).
-	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, rtFlags); err != nil {
+	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, faultFlags); err != nil {
 		return err
+	}
+	// CP 6.10c: the registry's cycle sources: assembly below, C here.
+	lane := lanes.LaneDOS16
+	if use32 {
+		lane = lanes.LaneDOS32
+	}
+	cycleAsm, cycleC := splitAsmC(cycleSourcePaths(lane))
+	for i, src := range cycleC {
+		if err := compileOne(src, fmt.Sprintf("cycles%d.obj", i), nil, rtFlags); err != nil {
+			return err
+		}
 	}
 	// CP 3.4: isolated `.asm` sources are assembled with Open Watcom wasm.
 	asmFlags := []string{"-ml", "-zq", "-we", "-bt=dos"}
@@ -367,11 +434,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 	// CP 3.5: runtime assembly comes first; the 32-bit lane
 	// selects the flat-model half with -dT_RT_FLAT.
-	lane := lanes.LaneDOS16
-	if use32 {
-		lane = lanes.LaneDOS32
-	}
-	runtimeAsm := []string{runtimeAsmPath("dos", ""), cycleSourcePath(lane)}
+	runtimeAsm := append([]string{runtimeAsmPath("dos", "")}, cycleAsm...)
 	asmSrcs := append(runtimeAsm, sliceAsmPaths(sliceDir, m, "dos")...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))

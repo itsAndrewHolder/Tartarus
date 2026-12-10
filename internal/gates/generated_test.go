@@ -27,7 +27,7 @@ func TestGeneratedQuarantineDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadManifest(%s): %v", fixtureDir, err)
 	}
-	srcs := sliceSourcePaths(fixtureDir, m)
+	srcs := sliceSourcePaths(fixtureDir, m, "")
 	foundParser := false
 	for _, s := range srcs {
 		if filepath.Base(s) == "parser.c" {

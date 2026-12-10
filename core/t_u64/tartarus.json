@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_u64",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Opaque portable C89 unsigned 64-bit arithmetic: add, sub, 32x32 multiply, shifts, compare and division by a 32-bit divisor, with no compiler 64-bit helper calls; a native unsigned long backend on LP64 lanes and a pair-of-32-bit-halves backend everywhere else, selected per lane by the registry.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_u64.h",
+  "sources": [
+    "t_u64_pair.c",
+    "t_u64_native.c"
+  ],
+  "source_when": {
+    "t_u64_pair.c": {
+      "u64_backend": "pair"
+    },
+    "t_u64_native.c": {
+      "u64_backend": "native"
+    }
+  },
+  "tests": [
+    "test_t_u64.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_u64.c",
+    "formal_t_u64_mul.c",
+    "formal_t_u64_div.c",
+    "formal_t_u64_wide.c"
+  ],
+  "static_checks": [
+    {
+      "expr": "sizeof(unsigned long) == 8U",
+      "why": "native t_u64 backend needs an LP64 lane",
+      "when": {
+        "u64_backend": "native"
+      }
+    }
+  ],
+  "cbmc_unwind": 66,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

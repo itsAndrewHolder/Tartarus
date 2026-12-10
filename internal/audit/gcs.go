@@ -176,11 +176,15 @@ func Build(in Inputs) GCS {
 			if id == "4.2" {
 				seen := make(map[string]bool)
 				for _, lane := range lanes.All() {
-					if lane.CycleSource == "" || seen[lane.CycleSource] {
-						continue
+					for _, src := range lane.CycleSources {
+						// Only assembly needs Dir 4.2 review; C cycle
+						// sources are checked like any runtime C.
+						if seen[src] || !(strings.HasSuffix(src, ".S") || strings.HasSuffix(src, ".s") || strings.HasSuffix(src, ".asm")) {
+							continue
+						}
+						seen[src] = true
+						r.Evidence = append(r.Evidence, "runtime assembly for review: arch/"+src)
 					}
-					seen[lane.CycleSource] = true
-					r.Evidence = append(r.Evidence, "runtime assembly for review: arch/"+lane.CycleSource)
 				}
 			}
 		case hasDir && drow.Status == misra.StatusUnenforced:

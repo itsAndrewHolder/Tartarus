@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/hotproof"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +44,7 @@ var (
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
+	origDir, origM := sliceDir, m
 	sliceDir, m, cleanup, err := stageAssertionMode(ctx, sliceDir, m, true)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
@@ -86,19 +88,11 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
+	args = append(args, hotproof.PropertyFlags...)
 	args = append(args,
-		"--object-bits", "12",
-		"--bounds-check",
-		"--pointer-check",
-		"--div-by-zero-check",
-		"--signed-overflow-check",
-		"--unsigned-overflow-check",
-		"--pointer-overflow-check",
 		"--unwind", fmt.Sprintf("%d", m.EffectiveCBMCUnwind()),
 		"--unwinding-assertions",
 	)
-	args = append(args, sliceSourcePaths(sliceDir, m)...)
-	args = append(args, depSourcePaths(m)...)
 	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
@@ -106,6 +100,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	runtimeInputs := append(rtMathSourcePath(m), verifyInputs...)
 	// CP 5.12: a concurrent slice links the analysis lane's sync backend.
 	runtimeInputs = append(runtimeInputs, syncBackendInputs(m, lanes.LaneAnalysis)...)
+	var runtimeArgs []string
 	for _, input := range runtimeInputs {
 		if m.EffectiveCompliance() == contract.CompliancePortable {
 			input, err = rewriteCBMCRuntime(ctx, tmpDir, input, m)
@@ -113,19 +108,56 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 				return cbmcSetupFailure(v.Name(), err)
 			}
 		}
-		args = append(args, input)
+		runtimeArgs = append(runtimeArgs, input)
 	}
 
-	if len(m.FormalHarnesses) <= 1 {
-		return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(args, harnesses...), m)
+	stagedHarnesses, harnessIncludes, err := cbmcHarnessInputs(tmpDir, harnesses)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err)
 	}
 
-	// Each declared formal harness supplies its own entry point. Run all of
-	// them and sum their property instances without collapsing a failure.
+	// CP 6.5: a slice whose sources carry source_when predicates is proved
+	// once per backend variant (each distinct per-lane source selection), so
+	// every backend meets the same harness properties.
+	variants := backendVariants(m)
+	type program struct {
+		label string
+		args  []string
+	}
+	var programs []program
+	var variantArgs [][]string
+	for _, variant := range variants {
+		vargs := slices.Clone(args)
+		vargs = append(vargs, sliceSourcePaths(sliceDir, m, variant.lane)...)
+		vargs = append(vargs, depSourcePaths(m, variant.lane)...)
+		vargs = append(vargs, runtimeArgs...)
+		variantArgs = append(variantArgs, slices.Clone(vargs))
+		vargs = append(vargs, harnessIncludes...)
+		if len(m.FormalHarnesses) <= 1 {
+			programs = append(programs, program{label: variant.label, args: append(vargs, stagedHarnesses...)})
+			continue
+		}
+		// Each declared formal harness supplies its own entry point.
+		for i, harness := range harnesses {
+			label := filepath.Base(harness)
+			if variant.label != "" {
+				label = variant.label + " " + label
+			}
+			programs = append(programs, program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i])})
+		}
+	}
+	if len(programs) == 1 {
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
+		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
+		return out
+	}
+
+	// Run every program and sum their property instances without collapsing
+	// a failure.
 	result := gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusPass}}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
-	for _, harness := range harnesses {
-		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, append(slices.Clone(args), harness), m)
+	for _, prog := range programs {
+		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, prog.args, m)
 		result.Gate.DurationMs += out.Gate.DurationMs
 		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
 			result.Gate.Status = out.Gate.Status
@@ -145,7 +177,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 		for _, diagnostic := range out.Diags {
-			diagnostic.Message = filepath.Base(harness) + ": " + diagnostic.Message
+			diagnostic.Message = prog.label + ": " + diagnostic.Message
 			result.Diags = append(result.Diags, diagnostic)
 		}
 	}
@@ -155,9 +187,76 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			result.Gate.AssertProperties[id] = row
 		}
 	}
+	result.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, result.Gate)
+	harnessCount := len(harnesses)
+	if len(m.FormalHarnesses) <= 1 {
+		harnessCount = 1
+	}
+	if len(variants) > 1 {
+		labels := make([]string, 0, len(variants))
+		for _, variant := range variants {
+			labels = append(labels, variant.label)
+		}
+		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
+			result.Gate.Status, harnessCount, len(variants), strings.Join(labels, ", "), stdLabel, m.EffectiveCBMCUnwind())
+		return result
+	}
 	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		result.Gate.Status, len(harnesses), stdLabel, m.EffectiveCBMCUnwind())
+		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
 	return result
+}
+
+// backendVariant is one backend selection that L5-cbmc proves and
+// L1-cppcheck-misra checks as a whole program: the sources lane compiles,
+// labelled by its conditional sources ("" when there are none).
+type backendVariant struct {
+	lane  string
+	label string
+}
+
+// backendVariants returns one variant per distinct source selection over
+// the executing lanes (CP 6.5 source_when, slice and dependencies), in
+// registry order. A slice without source_when has the single analysis
+// variant, exactly the pre-6.5 run.
+func backendVariants(m *contract.Manifest) []backendVariant {
+	conditional := func(mf *contract.Manifest, lane string) []string {
+		var out []string
+		for _, s := range mf.SourcesForLane(lane) {
+			if _, ok := mf.SourceCondition(s); ok {
+				out = append(out, filepath.Base(s))
+			}
+		}
+		return out
+	}
+	has := len(m.SourceWhen) > 0
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && len(d.Manifest.SourceWhen) > 0 {
+			has = true
+		}
+	}
+	if !has {
+		return []backendVariant{{lane: lanes.LaneAnalysis}}
+	}
+	seen := map[string]bool{}
+	var out []backendVariant
+	for _, l := range lanes.All() {
+		if l.Name == lanes.LaneAnalysis {
+			continue
+		}
+		sel := conditional(m, l.Name)
+		for _, d := range m.ResolvedDeps {
+			if d.Manifest != nil {
+				sel = append(sel, conditional(d.Manifest, l.Name)...)
+			}
+		}
+		label := strings.Join(sel, "+")
+		if seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, backendVariant{lane: l.Name, label: label})
+	}
+	return out
 }
 
 func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {
@@ -588,11 +687,56 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 		return nil, err
 	}
 	stagedVerify := filepath.Join(dir, "tartarus_runtime_verify.c")
-	injected := "#include \"" + filepath.ToSlash(filepath.Join(includeDir(), "tartarus_cprover.h")) + "\"\n" + string(verify)
+	injected := cproverIncludeLine() + string(verify)
 	if err := os.WriteFile(stagedVerify, []byte(injected), 0o600); err != nil {
 		return nil, err
 	}
 	return []string{staged, stagedVerify}, nil
+}
+
+// cproverHeaderPath is the toolchain-injected CBMC verification header.
+func cproverHeaderPath() string {
+	return filepath.Join(includeDir(), "tartarus_cprover.h")
+}
+
+func cproverIncludeLine() string {
+	return "#include \"" + filepath.ToSlash(cproverHeaderPath()) + "\"\n"
+}
+
+// cbmcHarnessInputs stages L5's private copy of every C formal harness with
+// tartarus_cprover.h injected (CP 6.1), so harnesses get the nondet and
+// assume helpers without naming the header. A #line directive keeps CBMC's
+// file and line reports on the original harness. Other harnesses (C++) are
+// passed through unchanged. The returned -I flags name each staged
+// harness's original directory, so its quoted includes of sibling headers
+// still resolve from the private copy.
+func cbmcHarnessInputs(tmpDir string, harnesses []string) ([]string, []string, error) {
+	dir := filepath.Join(tmpDir, "cbmc-harness")
+	out := make([]string, 0, len(harnesses))
+	var incs []string
+	for i, harness := range harnesses {
+		if filepath.Ext(harness) != ".c" {
+			out = append(out, harness)
+			continue
+		}
+		body, err := os.ReadFile(harness)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, nil, err
+		}
+		if inc := "-I" + filepath.Dir(harness); !slices.Contains(incs, inc) {
+			incs = append(incs, inc)
+		}
+		staged := filepath.Join(dir, fmt.Sprintf("%d-%s", i, filepath.Base(harness)))
+		injected := cproverIncludeLine() + "#line 1 " + strconv.Quote(filepath.ToSlash(harness)) + "\n" + string(body)
+		if err := os.WriteFile(staged, []byte(injected), 0o600); err != nil {
+			return nil, nil, err
+		}
+		out = append(out, staged)
+	}
+	return out, incs, nil
 }
 
 // stripCFunctionDefs removes each named function definition from src. A

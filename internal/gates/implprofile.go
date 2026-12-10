@@ -38,9 +38,21 @@ type ImplProfile struct {
 // ImplLane is one lane's result: Values when the probe ran, NotProbed with
 // a reason otherwise. Error is set when a lane that should run failed.
 type ImplLane struct {
-	Lane      string      `json:"lane"`
-	Gate      string      `json:"gate"`
-	Toolchain string      `json:"toolchain"`
+	Lane      string `json:"lane"`
+	Gate      string `json:"gate"`
+	Toolchain string `json:"toolchain"`
+	// Registry is the internal/lanes lane this profile describes and
+	// U64Backend its t_u64 backend record (CP 6.5): a native backend is
+	// allowed only where Values.LongWidth is 64 (TestU64BackendProfile).
+	Registry   string `json:"registry_lane"`
+	U64Backend string `json:"u64_backend"`
+	// FpContract is the lane's float-contraction mechanism (CP 6.10, D10):
+	// the GCC/Clang flag, or Open Watcom's record that it never fuses.
+	FpContract string `json:"fp_contract"`
+	// FloatEval is the registry's float_eval record (CP 6.10a): binary64 or
+	// x87. TestFloatEvalProfile checks it against Values.FloatEval, which the
+	// probe measures.
+	FloatEval string      `json:"float_eval"`
 	Values    *ImplValues `json:"values,omitempty"`
 	NotProbed string      `json:"not_probed,omitempty"`
 	Error     string      `json:"error,omitempty"`
@@ -62,33 +74,43 @@ type ExtNames struct {
 // ImplValues are the probed values; widths are in bits, sizes and
 // alignments in bytes.
 type ImplValues struct {
-	CharWidth           int         `json:"char_width"`
-	CharSigned          bool        `json:"char_signed"`
-	ShortWidth          int         `json:"short_width"`
-	IntWidth            int         `json:"int_width"`
-	LongWidth           int         `json:"long_width"`
-	PointerWidth        int         `json:"pointer_width"`
-	SizeTWidth          int         `json:"size_t_width"`
-	ShiftRightSigned    string      `json:"shift_right_signed"`
-	DivRounding         DivRounding `json:"div_rounding"`
-	LongAlign           int         `json:"long_align"`
-	DoubleSize          int         `json:"double_size"`
-	DoubleAlign         int         `json:"double_align"`
-	LongDoubleSize      int         `json:"long_double_size"`
-	LongDoubleAlign     int         `json:"long_double_align"`
-	PointerAlign        int         `json:"pointer_align"`
-	MaxAlign            int         `json:"max_align"`
-	ByteOrder           string      `json:"byte_order"`
-	FloatAvailable      bool        `json:"float_available"`
-	FloatNote           string      `json:"float_note,omitempty"` // the lane's link error when it has no floating-point library
-	FloatBinary32       bool        `json:"float_ieee754_binary32"`
-	DoubleBinary64      bool        `json:"double_ieee754_binary64"`
-	ExtNameSignificance ExtNames    `json:"ext_name_significance"`
+	CharWidth        int         `json:"char_width"`
+	CharSigned       bool        `json:"char_signed"`
+	ShortWidth       int         `json:"short_width"`
+	IntWidth         int         `json:"int_width"`
+	LongWidth        int         `json:"long_width"`
+	PointerWidth     int         `json:"pointer_width"`
+	SizeTWidth       int         `json:"size_t_width"`
+	ShiftRightSigned string      `json:"shift_right_signed"`
+	DivRounding      DivRounding `json:"div_rounding"`
+	LongAlign        int         `json:"long_align"`
+	DoubleSize       int         `json:"double_size"`
+	DoubleAlign      int         `json:"double_align"`
+	LongDoubleSize   int         `json:"long_double_size"`
+	LongDoubleAlign  int         `json:"long_double_align"`
+	PointerAlign     int         `json:"pointer_align"`
+	MaxAlign         int         `json:"max_align"`
+	ByteOrder        string      `json:"byte_order"`
+	FloatAvailable   bool        `json:"float_available"`
+	FloatNote        string      `json:"float_note,omitempty"` // the lane's link error when it has no floating-point library
+	FloatBinary32    bool        `json:"float_ieee754_binary32"`
+	DoubleBinary64   bool        `json:"double_ieee754_binary64"`
+	// CP 6.10a: the measured double evaluation. FloatEval is binary64 (one
+	// binary64 rounding per operation), x87 (53-bit precision with a 15-bit
+	// exponent: subnormal products round twice) or "unsupported: ..." for any
+	// other combination of the three probe bits. MulAddUnrounded is set when
+	// a*b + c kept the product unrounded (contraction or excess precision).
+	F64AddSingleRound     bool     `json:"f64_add_single_round"`
+	F64MulSubnormalSingle bool     `json:"f64_mul_subnormal_single"`
+	F64MulAddUnrounded    bool     `json:"f64_mul_add_unrounded"`
+	FloatEval             string   `json:"float_eval"`
+	ExtNameSignificance   ExtNames `json:"ext_name_significance"`
 }
 
 // implLaneSpec is one lane the probe runs on.
 type implLaneSpec struct {
 	Lane      string
+	Registry  string // internal/lanes name
 	Gate      string
 	Toolchain string
 	NotProbed string // fixed reason when the lane never executes code
@@ -96,7 +118,9 @@ type implLaneSpec struct {
 	// FloatOptional lanes are re-probed without probe_float.c when the full
 	// probe fails to link for want of a floating-point library.
 	FloatOptional bool
-	run           func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult)
+	// FpContract is the lane's float-contraction record (CP 6.10).
+	FpContract string
+	run        func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult)
 }
 
 func implManifest(env string, float bool) *contract.Manifest {
@@ -134,36 +158,44 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 			return gateOutput{}, TraceResult{Gate: gate}
 		}
 		defer os.RemoveAll(tmp)
-		inputs := append(sliceSourcePaths(dir, m), sliceTestPaths(dir, m)...)
+		inputs := append(sliceSourcePaths(dir, m, lanes.ForGate(gate, false)[0]), sliceTestPaths(dir, m)...)
 		inputs = append(inputs, rtMathSourcePath(m)...)
 		inputs = append(inputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		return runProfile(ctx, dir, tmp, cIncludeRuntimeArgs(dir, m, lanes.ForGate(gate, false)[0]), inputs, *prof)
 	}
 }
 
+// The CP 6.10 float-contraction records of the Dir 1.1 profile: which
+// mechanism keeps each lane from fusing a multiply and an add.
+const (
+	fpContractRecordFlag   = "`-ffp-contract=off` on every compile: no fused multiply-add contraction"
+	fpContractRecordWin    = "`-ffp-contract=off` (mingw-w64 gcc) and `/clang:-ffp-contract=off` (clang-cl) on every compile: no fused multiply-add contraction"
+	fpContractRecordWatcom = "no FMA contraction (x87, no fused operations): Open Watcom has no contraction flag and emits no fused instruction; L4-asm-check refuses a fused op (T-L4-ASM-FUSED-OP) where a disassembly is available"
+)
+
 func implLanes() []implLaneSpec {
 	return []implLaneSpec{
-		{Lane: "l4-gcc", Gate: "L4-gcc-O2", Toolchain: "gcc, x86_64 Linux (LP64), glibc", run: implL4("L4-gcc-O2")},
-		{Lane: "l4-clang", Gate: "L4-clang-O2", Toolchain: "clang-20, x86_64 Linux (LP64), glibc", run: implL4("L4-clang-O2")},
-		{Lane: "l4-musl", Gate: "L4-musl", Toolchain: "musl-gcc, x86_64 Linux (LP64), musl", run: implL4("L4-musl")},
-		{Lane: "l4-win-llp64", Gate: "L4-win-llp64", Toolchain: "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
+		{Lane: "l4-gcc", Registry: lanes.LaneX8664GCC, Gate: "L4-gcc-O2", FpContract: fpContractRecordFlag, Toolchain: "gcc, x86_64 Linux (LP64), glibc", run: implL4("L4-gcc-O2")},
+		{Lane: "l4-clang", Registry: lanes.LaneX8664Clang, Gate: "L4-clang-O2", FpContract: fpContractRecordFlag, Toolchain: "clang-20, x86_64 Linux (LP64), glibc", run: implL4("L4-clang-O2")},
+		{Lane: "l4-musl", Registry: lanes.LaneX8664Musl, Gate: "L4-musl", FpContract: fpContractRecordFlag, Toolchain: "musl-gcc, x86_64 Linux (LP64), musl", run: implL4("L4-musl")},
+		{Lane: "l4-win-llp64", Registry: lanes.LaneWinLLP64MinGW, Gate: "L4-win-llp64", FpContract: fpContractRecordWin, Toolchain: "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
 			NotProbed: "compile-only lane: the image has no Windows runtime to execute the probe"},
-		{Lane: "l2-dos16", Gate: "L2-dos", Arch: "dos16", FloatOptional: true,
+		{Lane: "l2-dos16", Registry: lanes.LaneDOS16, Gate: "L2-dos", Arch: "dos16", FloatOptional: true, FpContract: fpContractRecordWatcom,
 			Toolchain: "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runLayer2DOS(ctx, dir, m, dosModeOnly16, nil)
 			}},
-		{Lane: "l2-dos32", Gate: "L2-dos", Arch: "dos32", FloatOptional: true,
+		{Lane: "l2-dos32", Registry: lanes.LaneDOS32, Gate: "L2-dos", Arch: "dos32", FloatOptional: true, FpContract: fpContractRecordWatcom,
 			Toolchain: "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runLayer2DOS(ctx, dir, m, dosModeOnly32, nil)
 			}},
-		{Lane: "l3-sparc-leon3", Gate: "L3-sparc-leon3", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
+		{Lane: "l3-sparc-leon3", Registry: lanes.LaneLeon3Bare, Gate: "L3-sparc-leon3", FpContract: fpContractRecordFlag, Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				m.Env = "freestanding"
 				return runSPARCLeon3(ctx, dir, m, nil)
 			}},
-		{Lane: "l3-sparc-user", Gate: "L3-sparc-user", Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
+		{Lane: "l3-sparc-user", Registry: lanes.LaneSPARCUser, Gate: "L3-sparc-user", FpContract: fpContractRecordFlag, Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runSPARCUser(ctx, dir, m, nil)
 			}},
@@ -179,7 +211,11 @@ func RunImplProfile(ctx context.Context) ImplProfile {
 		err = writeImplProbe(dir)
 	}
 	for _, spec := range implLanes() {
-		lane := ImplLane{Lane: spec.Lane, Gate: spec.Gate, Toolchain: spec.Toolchain}
+		lane := ImplLane{Lane: spec.Lane, Gate: spec.Gate, Toolchain: spec.Toolchain, Registry: spec.Registry, FpContract: spec.FpContract}
+		if reg, ok := lanes.Get(spec.Registry); ok {
+			lane.U64Backend = reg.U64Backend
+			lane.FloatEval = reg.FloatEval
+		}
 		switch {
 		case spec.NotProbed != "":
 			lane.NotProbed = spec.NotProbed
@@ -279,6 +315,7 @@ var implKeys = []string{
 var implFloatKeys = []string{
 	"float_size", "double_size", "double_align", "long_double_size", "long_double_align",
 	"float_binary32", "double_binary64",
+	"f64_add_single_round", "f64_mul_subnormal_single", "f64_mul_add_unrounded",
 }
 
 // ParseImplTrace turns the probe's T_DIFF:key=value lines into values.
@@ -324,6 +361,12 @@ func ParseImplTrace(lines []string) (*ImplValues, error) {
 		FloatBinary32:   raw["float_binary32"] == 1 && raw["float_size"] == 4,
 		DoubleBinary64:  raw["double_binary64"] == 1,
 	}
+	if v.FloatAvailable {
+		v.F64AddSingleRound = raw["f64_add_single_round"] == 1
+		v.F64MulSubnormalSingle = raw["f64_mul_subnormal_single"] == 1
+		v.F64MulAddUnrounded = raw["f64_mul_add_unrounded"] == 1
+		v.FloatEval = floatEvalFrom(v.F64AddSingleRound, v.F64MulSubnormalSingle, v.F64MulAddUnrounded)
+	}
 	for _, a := range []int{v.LongAlign, v.PointerAlign, v.DoubleAlign, v.LongDoubleAlign} {
 		if a > v.MaxAlign {
 			v.MaxAlign = a
@@ -356,6 +399,19 @@ func ParseImplTrace(lines []string) (*ImplValues, error) {
 	}
 	v.ExtNameSignificance.CaseSensitive = raw["ext_name_31_case_distinct"] == 1
 	return v, nil
+}
+
+// floatEvalFrom names the lane's double evaluation from the three CP 6.10a
+// probe bits (see implprobe/probe_float.c).
+func floatEvalFrom(addSingle, mulSubSingle, mulAddUnrounded bool) string {
+	switch {
+	case addSingle && mulSubSingle && !mulAddUnrounded:
+		return lanes.FloatEvalBinary64
+	case addSingle && !mulSubSingle && !mulAddUnrounded:
+		return lanes.FloatEvalX87
+	}
+	return fmt.Sprintf("unsupported: add_single_round=%t mul_subnormal_single=%t mul_add_unrounded=%t",
+		addSingle, mulSubSingle, mulAddUnrounded)
 }
 
 // implItem is one documented row: its slug, what it is, the C90 (ISO/IEC
@@ -427,6 +483,12 @@ func implItems() []implItem {
 		{"double_ieee754_binary64", "double has the IEEE 754 binary64 layout", "5.2.4.2.2", func(v *ImplValues) string {
 			return floatVal(v, func() string { return yesNo(v.DoubleBinary64) })
 		}},
+		{"float_eval", "Evaluation of double operations (CP 6.10a): binary64 rounds once per operation; x87 (53-bit precision, 15-bit exponent) rounds subnormal products twice", "", func(v *ImplValues) string {
+			return floatVal(v, func() string { return v.FloatEval })
+		}},
+		{"f64_mul_add_unrounded", "a*b + c keeps the product unrounded (fused multiply-add or excess precision)", "", func(v *ImplValues) string {
+			return floatVal(v, func() string { return yesNo(v.F64MulAddUnrounded) })
+		}},
 		{"ext_name_significance", "External identifiers that differ only at character 31 stay distinct", "6.1.2", func(v *ImplValues) string {
 			if v.ExtNameSignificance.Significant < 31 {
 				return "no: fewer than 31 significant characters"
@@ -435,6 +497,17 @@ func implItems() []implItem {
 				v.ExtNameSignificance.Significant, yesNo(v.ExtNameSignificance.CaseSensitive))
 		}},
 	}
+}
+
+// contractionProbed renders the measured a*b + c behaviour (CP 6.10a).
+func contractionProbed(v *ImplValues) string {
+	switch {
+	case v == nil || !v.FloatAvailable:
+		return "n/a (no floating-point support in this lane)"
+	case v.F64MulAddUnrounded:
+		return "**a*b + c kept the product unrounded**"
+	}
+	return "a*b + c rounds the product first (no contraction, no excess precision)"
 }
 
 // ImplDocName is the generated file for a lane: docs/impl/<lane>.md.
@@ -450,7 +523,10 @@ func RenderImplDoc(l ImplLane) string {
 	fmt.Fprintf(&b, "# Implementation-defined profile: %s\n\n", l.Lane)
 	b.WriteString("Generated by `tartarus doctor --impl-profile --write-docs docs/impl` from a live probe (`internal/gates/implprobe`); do not edit by hand. ")
 	b.WriteString("This is the Dir 1.1 record for this lane: every value was measured by building and running the probe through the lane's own build and run path.\n\n")
-	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n\n", l.Gate, l.Toolchain)
+	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n", l.Gate, l.Toolchain)
+	fmt.Fprintf(&b, "- Registry lane: `%s`; `t_u64` backend: `%s` (native needs a 64-bit `unsigned long` below, CP 6.5)\n", l.Registry, l.U64Backend)
+	fmt.Fprintf(&b, "- Float contraction (CP 6.10): %s; probed (CP 6.10a): %s\n", l.FpContract, contractionProbed(l.Values))
+	fmt.Fprintf(&b, "- Registry `float_eval`: `%s` (selects the `core/t_f64` target; the probed `float_eval` below must agree, CP 6.10a)\n\n", l.FloatEval)
 	verdict := "the probe confirms it"
 	if l.Values == nil || l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
 		verdict = "**the probe found this lane does NOT meet it**"

@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_fixed",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Saturating Q15 and Q31 fixed point for C89: add, sub, multiply (round to nearest, ties away from zero), shift left and arithmetic shift right, each the exact result clamped to the type range, with no signed overflow, no long long, no float and no compiler helper call on any lane.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_fixed.h",
+  "sources": [
+    "t_fixed.c"
+  ],
+  "tests": [
+    "test_t_fixed.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_fixed.c"
+  ],
+  "cbmc_unwind": 34,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

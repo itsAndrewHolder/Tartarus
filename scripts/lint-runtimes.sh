@@ -11,9 +11,10 @@
 # startup file and trap table, is the one named exception).
 #
 # Usage: scripts/lint-runtimes.sh [--dir DIR] [--image IMAGE]
-#   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_sync_single.c
+#   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c
 #                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
-#                  arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c
+#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c
+#                  arch/leon3/cycles.c
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
 # file, line, guideline (MISRA C:2025, or the tartarus-lint rule ID) and tool.
@@ -39,7 +40,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/leon3/leon3_runtime.c"
+	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 
@@ -55,7 +56,7 @@ for f in $files; do
 	# meant to expand there, not here.
 	# shellcheck disable=SC2016
 	# One file per tartarus-lint run, as a pure/freestanding/no_alloc unit; the
-	# conio.h/dos.h stub dir only satisfies the DOS runtime's Watcom includes;
+	# dos.h stub dir only satisfies the DOS fault handler's Watcom include;
 	# -D__interrupt= -D__far= strip the two Watcom keywords for the host parse.
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 		--network=none --read-only --label tartarus.ephemeral=true \
@@ -74,7 +75,7 @@ for f in $files; do
 	fi
 	[ -s "$tmp/out.json" ] || continue
 	# Keep only findings in the linted file: the shared include/ headers are
-	# linted with every slice by L1, and the conio.h stub is never shipped.
+	# linted with every slice by L1, and the dos.h stub is never shipped.
 	python3 -I -c '
 import json, sys
 want = sys.argv[2]
@@ -113,7 +114,11 @@ if [ -z "$dir" ]; then
 			printf 'lint-runtimes: %s: cppcheck internalError (addon did not run)\n' "$f" >&2
 			exit 2
 		fi
-		"$tartarus" misra-findings --root "$root" --header include/tartarus.h <"$tmp/cppcheck.xml" |
+		# 8.7 is disapplied for the exports of the public headers the runtimes
+		# implement (CP 6.10c: t_rt_write/t_rt_trap and the cycle counter are
+		# C on some lanes, called from other translation units).
+		"$tartarus" misra-findings --root "$root" \
+			--header include/tartarus.h,include/tartarus_rt_asm.h,include/tartarus_cycles.h <"$tmp/cppcheck.xml" |
 			awk -F'|' -v f="$f" '$1 == f || $1 ~ /^include\/.*\.h$/ { print $1 "|" $2 "|" $3 "|cppcheck" }' \
 			>>"$tmp/misra"
 	done

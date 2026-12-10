@@ -160,10 +160,29 @@ type GateResult struct {
 	Provenance []ProvenanceEntry `json:"provenance,omitempty"`
 	// NegativeProbes (CP 3.7) lists every negative probe the L4-negprobe gate
 	// ran, with the class it expected and the class the run decoded.
-	NegativeProbes   []NegativeProbeRun        `json:"negative_probes,omitempty"`
-	Sizes            []LaneSize                `json:"sizes,omitempty"`
-	AsmCalls         map[string][]string       `json:"asm_calls,omitempty"`
+	NegativeProbes []NegativeProbeRun  `json:"negative_probes,omitempty"`
+	Sizes          []LaneSize          `json:"sizes,omitempty"`
+	AsmCalls       map[string][]string `json:"asm_calls,omitempty"`
+	// AsmOps (CP 6.5) counts, per lane and hot function, the instructions
+	// that do work: moves, returns, end-branch markers and padding are left
+	// out, so a native t_u64_add that is one add (or lea) reports 1.
+	AsmOps           map[string]map[string]int `json:"asm_ops,omitempty"`
 	AssertProperties map[string]AssertProperty `json:"assert_properties,omitempty"`
+	// ProvenAsserts (CP 6.8) holds one record per t_hot_assert site of the
+	// slice: L5-cbmc's proof status under a key that binds the site to its
+	// exact inputs, harnesses and CBMC options.
+	ProvenAsserts []ProvenAssert `json:"proven_asserts,omitempty"`
+}
+
+// ProvenAssert is one t_hot_assert site's L5 proof record (CP 6.8). Status is
+// proven, failed or not_checked; only a proven record whose key matches the
+// export input lets `tartarus export --release-hotpath` delete the site.
+type ProvenAssert struct {
+	Site     string `json:"site"`
+	CondText string `json:"cond_text"`
+	Key      string `json:"key"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 type AssertProperty struct {
@@ -1086,13 +1105,17 @@ func isHeaderExport(sliceDir, header, relFile string, line, col int, fileLines m
 	if name == "" {
 		return false
 	}
-	hb, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(header)))
-	if err != nil {
-		return false
-	}
-	for _, tok := range cIdentifiers(string(hb)) {
-		if tok == name {
-			return true
+	// header may list several public headers, comma-separated (CP 6.10c:
+	// scripts/lint-runtimes.sh passes every header the runtimes implement).
+	for _, h := range strings.Split(header, ",") {
+		hb, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(h)))
+		if err != nil {
+			continue
+		}
+		for _, tok := range cIdentifiers(string(hb)) {
+			if tok == name {
+				return true
+			}
 		}
 	}
 	return false

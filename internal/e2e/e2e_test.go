@@ -345,6 +345,7 @@ var negativeFixtures = []struct {
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
+	{"35_u64_repr", "L1-tartarus-lint", "T-L1-U64-OPAQUE"},
 	{"33_size_budget", "L4-size", "T-L4-SIZE-BUDGET"},
 	{"41_dialect_c99_as_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 	{"42_gnu_analyzer_double_free", "L4-gcc-analyzer", "T-L4-GCC-ANALYZER"},
@@ -355,6 +356,7 @@ var negativeFixtures = []struct {
 	{"95_pp_conditional_in_tier0", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
 	{"96_pp_fn_like_constant_body", "L1-tartarus-lint", "T-L1-PP-ALLOWLIST"},
 	{"97_obj_macro_int_constant", "L1-tartarus-lint", "T-L1-OBJ-MACRO-ENUM"},
+	{"98_f64_bare_mul", "L1-tartarus-lint", "T-L1-F64-OP"},
 	{"05_backward_goto", "L1-tartarus-lint", "T-L1-GOTO-POLICY"},
 	{"06_no_assert", "L1-tartarus-lint", "T-L1-ASSERT-DENSITY"},
 	{"07_unbounded_loop", "L1-tartarus-lint", "T-L1-BOUNDED-LOOP"},
@@ -386,6 +388,7 @@ var negativeFixtures = []struct {
 	{"62_leon3_trap_located", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"68_dos_div_located", "L2-dos", "T-L2-DOS-FAULT"},
 	{"74_dos16_undef_extern", "L2-dos", "T-L2-DOS16-LINK"},
+	{"99_dos32_int_width", "L2-dos", "T-L2-DOS-ASSERT"},
 	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
 	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
 	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
@@ -659,6 +662,43 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if !found {
 					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "99_dos32_int_width" {
+				// CP 6.12a: 16-bit passes, so the failure is the second (dos32) run's.
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.Gate == tc.gate && d.RuleID == tc.ruleID && strings.HasPrefix(d.Message, "[dos32] ") &&
+						d.Provenance != nil && d.Provenance.Lane == "dos32" && d.File == "intwidth.c" && d.Line == 5 {
+						found = true
+					}
+				}
+				for _, g := range rep.Gates {
+					if g.Name == tc.gate && g.Summary != "32-bit DOS/32A assertion failed" {
+						t.Fatalf("L2-dos summary %q, want the dos32 assertion", g.Summary)
+					}
+				}
+				if !found {
+					t.Fatalf("missing the dos32-tagged assertion at intwidth.c:5: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "35_u64_repr" {
+				// CP 6.6: each violation kind (one file each) at its file:line.
+				for _, want := range []string{"u64_member.c:7", "u64_cast.c:7", "u64_op.c:7", "u64_sizeof.c:7"} {
+					found := false
+					for _, d := range rep.Diagnostics {
+						if d.RuleID == tc.ruleID && fmt.Sprintf("%s:%d", d.File, d.Line) == want && d.Fingerprint != "" {
+							found = true
+						}
+					}
+					if !found {
+						t.Fatalf("missing %s at %s: %+v", tc.ruleID, want, rep.Diagnostics)
+					}
+				}
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && (d.File == "t_u64.h" || d.File == "test_urepr.c") {
+						t.Fatalf("%s fired on API-only file %s:%d", tc.ruleID, d.File, d.Line)
+					}
 				}
 			}
 			if tc.dir == "33_size_budget" {
@@ -2587,6 +2627,7 @@ func TestImplProfileE2E(t *testing.T) {
 
 // TestDOS16FloatFixture (CP 2.10a): a slice using double arithmetic passes
 // L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
+// CP 6.12a: it then also runs (and passes) in 32-bit DOS.
 func TestDOS16FloatFixture(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
@@ -2608,13 +2649,70 @@ func TestDOS16FloatFixture(t *testing.T) {
 	}
 	for _, g := range rep.Gates {
 		if g.Name == "L2-dos" {
-			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode" {
+			if g.Status != diag.StatusPass || g.Summary != "16-bit real mode + 32-bit DOS/32A" {
 				t.Fatalf("want L2-dos pass in 16-bit real mode, got status=%s summary=%q:\n%s", g.Status, g.Summary, raw)
 			}
 			return
 		}
 	}
 	t.Fatalf("no L2-dos gate in report:\n%s", raw)
+}
+
+// TestF64BitsDiffExecE2E (CP 6.10): the float trace of testdata/f64_bits_ok
+// (known patterns, NaN, a sum a double-rounding lane gets wrong, a multiply-add
+// a fusing lane gets wrong) is identical on every L4-diff-exec lane: native
+// gcc and clang, DOS, LEON3 and SPARC user. TestEmitF64Bits pins the exact
+// host bytes of the same shared printer, so identity means every lane prints
+// the known patterns.
+func TestF64BitsDiffExecE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	// The fixture depends on ../../core/t_f64 (CP 6.10a), which depends on
+	// ../t_u64: mirror the repository layout so both paths resolve.
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", "f64_bits_ok")
+	copyDir(t, filepath.Join(root, "testdata", "f64_bits_ok"), workDir)
+	copyDir(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	copyDir(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	for _, dep := range []string{"t_f64", "t_u64"} {
+		// copyDir skips lock files; a dependency needs its committed lock.
+		lock, err := os.ReadFile(filepath.Join(root, "core", dep, contract.LockFilename))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "core", dep, contract.LockFilename), lock, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--no-cache", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("want f64_bits_ok L4-diff-exec to pass, got code=%d:\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L4-diff-exec" {
+			if g.Status != diag.StatusPass {
+				t.Fatalf("L4-diff-exec %s:\n%s", g.Status, raw)
+			}
+			t.Logf("L4-diff-exec: %s", g.Summary)
+			for _, lane := range []string{"dos", "leon3"} {
+				if !strings.Contains(strings.ToLower(g.Summary), lane) {
+					t.Errorf("L4-diff-exec summary %q does not name a %s trace", g.Summary, lane)
+				}
+			}
+			return
+		}
+	}
+	t.Fatalf("no L4-diff-exec gate in report:\n%s", raw)
 }
 
 // TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit

@@ -40,6 +40,15 @@ jobs:
       - name: Every rule is agent-native (CP 1.6)
         run: go test ./internal/diag -run 'TestEveryRuleIsAgentNative|TestAgentNativeDetectsMissingReason' -count=1 -v
 
+      # The x87 and i386 harness tests (CP 6.10a/b, CP 6.12) build with host
+      # gcc -m32; without the 32-bit libc they would skip, and CI would not
+      # prove them.
+      - name: Install the 32-bit gcc multilib
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib
+
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
 

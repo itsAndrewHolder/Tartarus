@@ -19,7 +19,7 @@ Throughput and conformance benchmark for `t_sha256` (Tartarus Tier 0 C89 FIPS 18
   spread between the two runs (A/A noise).
 - `t_sha256` keeps mandatory secret teardown on the measured path: the rolling
   schedule window is wiped after each compressing call and the entire context
-  is wiped in `t_sha256_final` via `t_secure_zero` (byte-wise volatile stores).
+  is wiped in `t_sha256_final` via `t_secure_zero_u32` (word-wise volatile stores, CP 6.9; the results below predate the switch).
   The reference implementation performs no wipes.
 
 ## Results

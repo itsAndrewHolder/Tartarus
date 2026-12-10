@@ -13,6 +13,7 @@
 package lanes
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -69,6 +70,28 @@ const (
 	SyncSingle   = "single"
 )
 
+// t_u64 backends a lane may declare (CP 6.5). native compiles a slice's
+// u64_backend=native sources (one unsigned long per value); pair compiles its
+// u64_backend=pair sources (two 32-bit halves). A lane may say native only
+// when its Dir 1.1 profile records a 64-bit unsigned long (UnsignedLongBits,
+// cross-checked against docs/impl/profile.json by TestU64BackendProfile).
+const (
+	U64Native = "native"
+	U64Pair   = "pair"
+)
+
+// How a lane evaluates double operations (CP 6.10a, D10). binary64 lanes
+// round each operation once in binary64 (SSE2, SPARC); x87 lanes use the x87
+// at 53-bit precision, which keeps a 15-bit exponent, so a multiply or divide
+// whose exact result is below DBL_MIN rounds twice. A slice's
+// float_eval=<this> sources are compiled (core/t_f64 picks its target this
+// way); the Dir 1.1 probe measures the behaviour and TestFloatEvalProfile
+// checks the two agree.
+const (
+	FloatEvalBinary64 = "binary64"
+	FloatEvalX87      = "x87"
+)
+
 // HostLane is the lane whose generated tartarus_types.h is committed as
 // include/tartarus_types.h and that export targets by default (CP 5.12).
 const HostLane = LaneX8664GCC
@@ -86,16 +109,16 @@ const GateWinLLP64 = "L4-win-llp64"
 // Lane is one execution lane. Toolchain and Emulator name the binaries probed
 // with --version; Emulator is empty when the lane needs none.
 type Lane struct {
-	Name            string `json:"name"`
-	DataModel       string `json:"data_model"`
-	Endian          string `json:"endian"`
-	AlignFaults     string `json:"align_faults"`
-	ToolchainSource string `json:"toolchain_source"`
-	Arch            string `json:"arch"`
-	Toolchain       string `json:"toolchain"`
-	Disassembler    string `json:"disassembler,omitempty"`
-	Emulator        string `json:"emulator,omitempty"`
-	CycleSource     string `json:"cycle_source,omitempty"` // assembly path relative to arch/
+	Name            string   `json:"name"`
+	DataModel       string   `json:"data_model"`
+	Endian          string   `json:"endian"`
+	AlignFaults     string   `json:"align_faults"`
+	ToolchainSource string   `json:"toolchain_source"`
+	Arch            string   `json:"arch"`
+	Toolchain       string   `json:"toolchain"`
+	Disassembler    string   `json:"disassembler,omitempty"`
+	Emulator        string   `json:"emulator,omitempty"`
+	CycleSources    []string `json:"cycle_sources,omitempty"` // cycle-counter sources relative to arch/ (assembly only where C has no syntax for the instruction, CP 6.10c)
 	// SyncBackend is the lane's sync adapter record (CP 5.12): "pthreads"
 	// links include/tartarus_sync_pthreads.c, "single" links
 	// include/tartarus_sync_single.c. For pthreads, MutexSize and MutexAlign
@@ -105,6 +128,16 @@ type Lane struct {
 	SyncBackend string `json:"sync_backend"`
 	MutexSize   int    `json:"mutex_size,omitempty"`
 	MutexAlign  int    `json:"mutex_align,omitempty"`
+	// U64Backend is the lane's t_u64 backend (CP 6.5): the build compiles a
+	// slice source whose manifest source_when says u64_backend=<this> and
+	// skips the other backend's source. UnsignedLongBits is the width of
+	// unsigned long on the lane (the Dir 1.1 profile's long_width where the
+	// lane is probed; the data model where it is not).
+	U64Backend       string `json:"u64_backend"`
+	UnsignedLongBits int    `json:"unsigned_long_bits"`
+	// FloatEval is how the lane evaluates double operations (CP 6.10a):
+	// FloatEvalBinary64 or FloatEvalX87.
+	FloatEval string `json:"float_eval"`
 }
 
 // Field resolves a manifest lane predicate by its JSON record key.
@@ -128,18 +161,29 @@ func (l Lane) Field(key string) (string, bool) {
 		return l.Disassembler, true
 	case "emulator":
 		return l.Emulator, true
-	case "cycle_source":
-		return l.CycleSource, true
+	case "cycle_sources":
+		return strings.Join(l.CycleSources, ","), true
 	case "sync_backend":
 		return l.SyncBackend, true
 	case "u64_backend":
-		if l.DataModel == DataModelLP64 {
-			return "native", true
-		}
-		return "pair", true
+		return l.U64Backend, true
+	case "float_eval":
+		return l.FloatEval, true
 	default:
 		return "", false
 	}
+}
+
+// Matches reports whether the lane satisfies every key of a manifest lane
+// predicate (static_checks "when", source_when); an unknown key never matches.
+func (l Lane) Matches(when map[string]string) bool {
+	for key, want := range when {
+		got, ok := l.Field(key)
+		if !ok || got != want {
+			return false
+		}
+	}
+	return true
 }
 
 // registry is the closed set of lanes, in All()/Names() order. The order is
@@ -147,7 +191,9 @@ func (l Lane) Field(key string) (string, bool) {
 var registry = []Lane{
 	// analysis runs no slice code: the model fields describe the host the probes
 	// run on. Its default tool is Tartarus's own lint, so gates that use cppcheck,
-	// cbmc or clang-tidy ask ToolFor for their own tool.
+	// cbmc or clang-tidy ask ToolFor for their own tool. It is never probed, so
+	// it may not claim the native t_u64 backend; L5-cbmc proves every backend
+	// variant of a slice instead of the analysis lane's one (CP 6.5).
 	{
 		Name:            LaneAnalysis,
 		DataModel:       DataModelLP64,
@@ -157,17 +203,19 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       ToolchainTartarus,
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
 		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
 		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664GCC,
 		Disassembler:    "objdump",
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -175,10 +223,11 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664Clang,
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -186,10 +235,11 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "clang-20",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneX8664Musl,
-		CycleSource:     "native/cycles.x86_64.S",
+		CycleSources:    []string{"native/cycles.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -197,6 +247,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "musl-gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -207,6 +258,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "x86_64-w64-mingw32-gcc",
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneWinLLP64ClangCL,
@@ -217,11 +269,12 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "clang-cl-20",
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneDOS16,
 		Disassembler:    "wdis",
-		CycleSource:     "dos/cycles.asm",
+		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -230,11 +283,12 @@ var registry = []Lane{
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
 	},
 	{
 		Name:            LaneDOS32,
 		Disassembler:    "wdis",
-		CycleSource:     "dos/cycles.asm",
+		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -243,11 +297,12 @@ var registry = []Lane{
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
 	},
 	{
 		Name:            LaneLeon3Bare,
 		Disassembler:    "sparc64-linux-gnu-objdump",
-		CycleSource:     "leon3/cycles.sparc.S",
+		CycleSources:    []string{"leon3/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianBig,
 		AlignFaults:     AlignFaultsTrap,
@@ -256,6 +311,7 @@ var registry = []Lane{
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc",
 		SyncBackend:     SyncSingle,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 	{
 		Name:            LaneSPARCUser,
@@ -268,6 +324,7 @@ var registry = []Lane{
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
 		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
 	},
 }
 
@@ -421,4 +478,32 @@ var gateTools = map[string]string{
 // already applies.
 func ToolFor(gate string) string {
 	return gateTools[gate]
+}
+
+// RegistryFile is the committed JSON form of the registry (CP 6.5), relative
+// to the repository root. TestRegistryFileInSync keeps it equal to JSON();
+// regenerate it with TARTARUS_UPDATE_LANES=1 go test ./internal/lanes.
+const RegistryFile = "arch/lanes.json"
+
+// registryDoc is the shape of RegistryFile.
+type registryDoc struct {
+	Schema  int    `json:"schema"`
+	Comment string `json:"comment"`
+	Lanes   []Lane `json:"lanes"`
+}
+
+// JSON returns the registry as the committed RegistryFile bytes: every lane in
+// registry order with its record fields, u64_backend and unsigned_long_bits
+// included, so shell checks (jq) can read the registry without Go.
+func JSON() ([]byte, error) {
+	doc := registryDoc{
+		Schema:  1,
+		Comment: "Generated from internal/lanes/lanes.go; do not edit (TARTARUS_UPDATE_LANES=1 go test ./internal/lanes).",
+		Lanes:   All(),
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
 }

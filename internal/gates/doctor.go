@@ -277,7 +277,7 @@ int main(void) {
 		"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-dmain=t_dos_user_main",
 		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objUser, probeC)
 	r2 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-wx", "-zq", "-bt=dos",
+		"-ml", "-za", "-wx", "-zq", "-bt=dos",
 		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objRT,
 		filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
 	// CP 2.4: the runtime installs a divide-fault handler from its own file.
@@ -290,21 +290,35 @@ int main(void) {
 	// isolated t_rt_write/t_rt_trap assembly, as the L2-dos lane links them.
 	objAssert := filepath.Join(dosDir, "rtassert.obj")
 	r2a := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-wx", "-zq", "-bt=dos",
+		"-ml", "-za", "-wx", "-zq", "-bt=dos",
 		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objAssert, runtimeAssertSourcePath())
 	objAsm := filepath.Join(dosDir, "rtasm.obj")
 	r2s := runCmd(ctx, CompileTimeout, nil, dosDir, "wasm",
 		"-ml", "-zq", "-we", "-bt=dos", "-fo="+objAsm, runtimeAsmPath("dos", ""))
-	objCycles := filepath.Join(dosDir, "cycles.obj")
-	r2c := runCmd(ctx, CompileTimeout, nil, dosDir, "wasm",
-		"-ml", "-zq", "-we", "-bt=dos", "-fo="+objCycles, cycleSourcePath(lanes.LaneDOS16))
-	r3 := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink",
-		"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT, "file", objFault,
-		"file", objAssert, "file", objAsm, "file", objCycles)
-	if r1.ExitCode != 0 || r2.ExitCode != 0 || r2f.ExitCode != 0 || r2a.ExitCode != 0 || r2s.ExitCode != 0 || r2c.ExitCode != 0 || r3.ExitCode != 0 {
+	// CP 6.10c: the registry's cycle sources, assembly by wasm and C by wcc.
+	cycAsm, cycC := splitAsmC(cycleSourcePaths(lanes.LaneDOS16))
+	linkArgs := []string{"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT, "file", objFault,
+		"file", objAssert, "file", objAsm}
+	cycMsg := ""
+	cycFailed := false
+	for i, src := range append(cycAsm, cycC...) {
+		obj := filepath.Join(dosDir, fmt.Sprintf("cycles%d.obj", i))
+		var rc cmdResult
+		if i < len(cycAsm) {
+			rc = runCmd(ctx, CompileTimeout, nil, dosDir, "wasm", "-ml", "-zq", "-we", "-bt=dos", "-fo="+obj, src)
+		} else {
+			rc = runCmd(ctx, CompileTimeout, nil, dosDir, "wcc", "-ml", "-za", "-wx", "-zq", "-bt=dos",
+				"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+obj, src)
+		}
+		cycMsg += rc.Stdout + rc.Stderr
+		cycFailed = cycFailed || rc.ExitCode != 0
+		linkArgs = append(linkArgs, "file", obj)
+	}
+	r3 := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink", linkArgs...)
+	if r1.ExitCode != 0 || r2.ExitCode != 0 || r2f.ExitCode != 0 || r2a.ExitCode != 0 || r2s.ExitCode != 0 || cycFailed || r3.ExitCode != 0 {
 		rep.Status = diag.StatusFail
 		msg := strings.TrimSpace(r1.Stdout + r1.Stderr + r2.Stdout + r2.Stderr + r2f.Stdout + r2f.Stderr +
-			r2a.Stdout + r2a.Stderr + r2s.Stdout + r2s.Stderr + r2c.Stdout + r2c.Stderr + r3.Stdout + r3.Stderr)
+			r2a.Stdout + r2a.Stderr + r2s.Stdout + r2s.Stderr + cycMsg + r3.Stdout + r3.Stderr)
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 			Gate: gateName, Tool: "wcc", RuleID: "T-DOCTOR-DOS-BUILD", Severity: "error", Message: msg,
 		})
@@ -363,18 +377,6 @@ func runDoctorLEON3(ctx context.Context, tmpDir string, rep *diag.Report) diag.G
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 	}
 
-	// CP 3.5: t_rt_write/t_rt_trap live in the lane's isolated assembly.
-	rtAsmObj := filepath.Join(ldir, "t_rt_asm.o")
-	rRt := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", "-fno-pie", "-c", runtimeAsmPath("leon3", "sparc"), "-o", rtAsmObj)
-	if rRt.ExitCode != 0 {
-		rep.Status = diag.StatusFail
-		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-LEON3-ASM", Severity: "error", Message: rRt.Stderr,
-		})
-		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
-	}
-
 	helperC := filepath.Join(ldir, "u_helper.c")
 	_ = os.WriteFile(helperC, []byte(`#include "tartarus.h"
 t_u32 doc_read_u32(const void *p) {
@@ -397,10 +399,13 @@ int main(void) {
 }
 `), 0644)
 	elfPath := filepath.Join(ldir, "trap_probe.elf")
-	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
-		"-I"+laneIncludeDir(lanes.LaneLeon3Bare), "-I"+includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"),
-		crt0Obj, rtAsmObj, cycleSourcePath(lanes.LaneLeon3Bare), filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
+	// CP 6.10c: crt0.S is the lane's only assembly; the runtime and cycle
+	// counter are C.
+	leonArgs := []string{"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+		"-I" + laneIncludeDir(lanes.LaneLeon3Bare), "-I" + includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"), crt0Obj}
+	leonArgs = append(leonArgs, cycleSourcePaths(lanes.LaneLeon3Bare)...)
+	leonArgs = append(leonArgs, filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
+	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc", leonArgs...)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
@@ -442,7 +447,7 @@ int main(void) {
 `), 0644)
 
 	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
+		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
 		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail

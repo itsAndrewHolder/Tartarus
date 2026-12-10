@@ -4,22 +4,25 @@
   "name": "t_rtmath",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Pure C89 modular 32-bit wrapping arithmetic and bit-rotation runtime primitives.",
+  "purpose": "Pure C89 modular 32-bit wrapping arithmetic, bit-rotation and endian-exact wire read/write runtime primitives, and compensated double summation in a fixed lane order.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "no_alloc",
   "header": "t_rtmath.h",
   "sources": [
-    "t_rtmath.c"
+    "t_rtmath.c",
+    "t_rtmath_f64.c"
   ],
   "tests": [
     "test_t_rtmath.c"
   ],
   "formal_harnesses": [
-    "formal_t_rtmath.c"
+    "formal_t_rtmath.c",
+    "formal_t_rtmath_sum.c",
+    "formal_t_rtmath_sum_lanes.c"
   ],
   "cbmc_unwind": 40,
   "unverified_boundary": "none",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 7
 }

@@ -44,6 +44,7 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	}
 	for i, src := range asmCheckInputs(sliceDir, m) {
 		file, _ := filepath.Rel(sliceDir, src)
+		onLane := func(lane string) bool { return sourcePathOnLane(sliceDir, m, src, lane) }
 		data, err := os.ReadFile(src)
 		if err != nil {
 			add(file, "tartarus-runner", "T-L4-ASM-INSPECT", 0, err.Error())
@@ -69,6 +70,9 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			continue
 		}
 		for _, name := range selected {
+			if !onLane(name) {
+				continue // the other backend's source (CP 6.5 source_when)
+			}
 			lane, _ := lanes.Get(name)
 			obj := filepath.Join(tmpDir, fmt.Sprintf("asm-%d-%s.o", i, name))
 			input := src
@@ -97,7 +101,13 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 					fmt.Sprintf("%s disassembly failed: %s", name, asmToolError(res)))
 				continue
 			}
+			// CP 6.10: no lane may fuse a multiply and an add (D10).
+			for _, f := range parseAsmFusedOps(res.Stdout, lane.Disassembler == "wdis") {
+				add(file, lane.Disassembler, "T-L4-ASM-FUSED-OP", 0,
+					fmt.Sprintf("%s uses fused op %s on lane %s", f.Symbol, f.Op, name))
+			}
 			calls := parseAsmCalls(res.Stdout, lane.Disassembler == "wdis")
+			bodies := parseAsmOps(res.Stdout, lane.Disassembler == "wdis")
 			if out.Gate.AsmCalls != nil {
 				if out.Gate.AsmCalls[name] == nil {
 					out.Gate.AsmCalls[name] = []string{}
@@ -121,6 +131,15 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 					continue
 				}
 				checked[name]++
+				if ops, found := hotAsmOps(bodies, fn.Symbol, lane.Disassembler == "wdis"); found {
+					if out.Gate.AsmOps == nil {
+						out.Gate.AsmOps = make(map[string]map[string]int)
+					}
+					if out.Gate.AsmOps[name] == nil {
+						out.Gate.AsmOps[name] = make(map[string]int)
+					}
+					out.Gate.AsmOps[name][fn.Name] = ops
+				}
 				for _, callee := range callees {
 					add(file, lane.Disassembler, "T-L4-ASM-CALL-CLIFF", fn.Line,
 						fmt.Sprintf("hot function %s calls %s on lane %s", fn.Name, callee, name))
@@ -182,7 +201,9 @@ func asmToolError(res cmdResult) string {
 }
 
 func asmCheckInputs(sliceDir string, m *contract.Manifest) []string {
-	inputs := append(sliceSourcePaths(sliceDir, m), depSourcePaths(m)...)
+	// Every backend's source; the lane loop skips the ones a lane does not
+	// compile (sourcePathOnLane).
+	inputs := append(sliceSourcePaths(sliceDir, m, ""), depSourcePaths(m, "")...)
 	addHeaders := func(dir string, manifest *contract.Manifest) {
 		for _, header := range append([]string{manifest.Header}, manifest.GeneratedHeaders()...) {
 			if header != "" {
@@ -279,13 +300,13 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 	}
 	args := append(cStdArgs(m), cIncludeRuntimeArgsForLane(sliceDir, m, lane.Name)...)
 	args = append(args, asmLanguageArgs(src, m)...)
-	args = append(args, "-O2", "-fkeep-static-functions", "-fkeep-inline-functions")
+	args = append(args, fpContractOff, "-O2", "-fkeep-static-functions", "-fkeep-inline-functions")
 	if m.Env == "freestanding" || m.Env == "kernel" {
 		args = append(args, "-ffreestanding")
 	}
 	switch lane.Name {
 	case lanes.LaneI386:
-		args = append(args, "-m32")
+		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
 	}
@@ -345,6 +366,82 @@ func asmAssertCall(symbol string) bool {
 	}
 }
 
+// sourcePathOnLane reports whether the slice or dependency source at path is
+// compiled on lane (CP 6.5 source_when); headers and unknown paths are.
+func sourcePathOnLane(sliceDir string, m *contract.Manifest, path, lane string) bool {
+	if rel, err := filepath.Rel(sliceDir, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return m.SourceOnLane(rel, lane)
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest == nil {
+			continue
+		}
+		if rel, err := filepath.Rel(d.Dir, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return d.Manifest.SourceOnLane(rel, lane)
+		}
+	}
+	return true
+}
+
+// asmIdleOp reports whether a mnemonic does no work for AsmOps: data moves
+// (every mov* form, so sign/zero extensions and string moves too: AsmOps
+// measures arithmetic and control, not data movement), returns, end-branch
+// markers, nops and the prefixes objdump prints for alignment padding.
+func asmIdleOp(mnemonic string) bool {
+	op := strings.ToLower(mnemonic)
+	switch {
+	case strings.HasPrefix(op, "mov"), strings.HasPrefix(op, "ret"), strings.HasPrefix(op, "nop"),
+		strings.HasPrefix(op, "endbr"), op == "data16", op == "cs", op == "xchg", op == "retl":
+		return true
+	}
+	return false
+}
+
+// parseAsmOps counts the working instructions (asmIdleOp excluded; relocation
+// lines are not instructions) of every symbol in a disassembly.
+func parseAsmOps(text string, omf bool) map[string]int {
+	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
+	if omf {
+		symbolRE, insnRE = omfAsmSymbol, omfAsmInsn
+	}
+	result := make(map[string]int)
+	var symbol string
+	for _, line := range strings.Split(text, "\n") {
+		if m := symbolRE.FindStringSubmatch(line); m != nil {
+			if omf && strings.HasPrefix(m[1], "L$") {
+				continue
+			}
+			symbol = m[1]
+			if _, exists := result[symbol]; !exists {
+				result[symbol] = 0
+			}
+			continue
+		}
+		if omf && (strings.HasPrefix(line, "Routine Size:") || strings.HasPrefix(line, "Segment:")) {
+			symbol = ""
+		}
+		m := insnRE.FindStringSubmatch(line)
+		if symbol == "" || m == nil || strings.HasPrefix(m[1], "R_") || asmIdleOp(m[1]) {
+			continue
+		}
+		result[symbol]++
+	}
+	return result
+}
+
+// hotAsmOps sums parseAsmOps over the symbol variants hotAsmCallees accepts.
+func hotAsmOps(ops map[string]int, symbol string, omf bool) (int, bool) {
+	total, found := 0, false
+	for name, n := range ops {
+		if name == symbol || strings.HasPrefix(name, symbol+".") ||
+			(omf && (name == symbol+"_" || name == "_"+symbol)) {
+			total += n
+			found = true
+		}
+	}
+	return total, found
+}
+
 func parseAsmCalls(text string, omf bool) map[string][]string {
 	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
 	if omf {
@@ -392,4 +489,50 @@ func parseAsmCalls(text string, omf bool) map[string][]string {
 		}
 	}
 	return result
+}
+
+// asmFusedPrefixes are the fused multiply-add mnemonics of the lanes'
+// instruction sets and their neighbours: x86 FMA3/FMA4 (vfmadd231sd,
+// vfnmsubps, vfmaddsd, ...), SPARC FMAF and POWER (fmaddd, fnmsub, ...), and
+// ARM/AArch64 (vfma.f64, fmla, fmls).
+// x87, SSE2 and SPARC V8 have none, so a hit means a flag or an fma() call
+// let one in (CP 6.10).
+var asmFusedPrefixes = []string{"vfma", "vfms", "vfnma", "vfnms", "fmadd", "fmsub", "fnmadd", "fnmsub", "fmla", "fmls"}
+
+// asmFusedOp reports whether mnemonic is a fused multiply-add instruction.
+func asmFusedOp(mnemonic string) bool {
+	op := strings.ToLower(mnemonic)
+	for _, p := range asmFusedPrefixes {
+		if strings.HasPrefix(op, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// asmFused is one fused instruction found in a disassembly.
+type asmFused struct {
+	Symbol string
+	Op     string
+}
+
+// parseAsmFusedOps lists the fused multiply-add instructions of every symbol
+// in a disassembly, in listing order (CP 6.10).
+func parseAsmFusedOps(text string, omf bool) []asmFused {
+	symbolRE, insnRE := elfAsmSymbol, elfAsmInsn
+	if omf {
+		symbolRE, insnRE = omfAsmSymbol, omfAsmInsn
+	}
+	var out []asmFused
+	symbol := "?"
+	for _, line := range strings.Split(text, "\n") {
+		if m := symbolRE.FindStringSubmatch(line); m != nil {
+			symbol = m[1]
+			continue
+		}
+		if m := insnRE.FindStringSubmatch(line); m != nil && asmFusedOp(m[1]) {
+			out = append(out, asmFused{Symbol: symbol, Op: strings.ToLower(m[1])})
+		}
+	}
+	return out
 }

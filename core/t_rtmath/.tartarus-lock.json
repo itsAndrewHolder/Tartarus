@@ -3,15 +3,17 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_rtmath",
-  "locked_at": "2026-12-08T16:46:36Z",
-  "manifest_hash": "d3fe761c504470dcfbe55aed1fe9175ec9d25fb109324a41f6880050dcced29b",
+  "locked_at": "2026-12-09T20:22:07Z",
+  "manifest_hash": "ef51f9a2340afe8c1f7980f93bd71a7b5a0d90faa547e096dc4616105932af5a",
   "header_file": "t_rtmath.h",
-  "header_hash": "8f2ffda13d647698010b76e639d1ea4279829ac461722ec371b253cba96b5181",
+  "header_hash": "8b4529c0cb3382e97f3f1c87186c1cdfd5679e9f351c172c945eebfa1da46644",
   "test_hashes": {
-    "test_t_rtmath.c": "8462e4bf1751eed88652c0627d3a50bf5fafe01200dbdfe0efbd28f8a78c6e2d"
+    "test_t_rtmath.c": "56e79cea9bc30e424d81aca8552c7a60f90624ffffb503dfd959c77a788a072d"
   },
   "formal_hashes": {
-    "formal_t_rtmath.c": "25da4947361d6e94de564a2587487804c65978c9cdece5779139efe1eecc53a4"
+    "formal_t_rtmath.c": "b2a85a2c05bdeaa04175977dee20215af0f534822a5fc8cd809f3c0438f798fc",
+    "formal_t_rtmath_sum.c": "f8c6aee6a35a2b27c5c5000025f7c9c046caf9a113332888bca3c2c2d3178cde",
+    "formal_t_rtmath_sum_lanes.c": "4084b1f16b80482f40eb1cdd53cbf2afda59ed6ffd913c09564c8b6066997f2f"
   },
-  "lock_digest": "351c1b385bf2c67f6a66e87c20816beb40860aba079524635511289f148e4c13"
+  "lock_digest": "2050f03bda6c56c07f521107c9a30853d51dbe44e487bc3a11e074ab61694c12"
 }

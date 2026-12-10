@@ -22,6 +22,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `15_oob_asan` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` |
 | `61_asan_located` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` (asserts `file` = `located.c`, `line` = 8, non-empty `related[]`; CP 2.1) |
 | `67_guest_assert_located` | `verify` | `L2-dos` (also `L3-sparc-leon3`) | `T-L2-DOS-ASSERT` / `T-L3-SPARC-ASSERT`, both at `gassert.c:5` (CP 2.2) |
+| `99_dos32_int_width` | `verify` | `L2-dos` | `T-L2-DOS-ASSERT` at `intwidth.c:5`, message prefixed `[dos32] `: passes 16-bit, fails the second 32-bit run (CP 6.12a) |
 | `16_dos_canary` | `verify` | `L2-dos` | `T-L2-DOS-CANARY` |
 | `17_dos_16bit_overflow` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `18_sparc_unaligned` | `verify` | `L3-sparc-leon3` | `T-L3-SPARC-TRAP` |
@@ -53,6 +54,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `95_pp_conditional_in_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST` at the `#endif` closing the guard early (`ppcond.h:10`) and the `#ifdef` after it (`ppcond.h:11`) (CP 5.12) |
 | `96_pp_fn_like_constant_body` | `verify` | `L1-tartarus-lint` | `T-L1-PP-ALLOWLIST`: object-like macro `T_BUF` whose body calls `t_alloc_buffer()`, `ppbody.c:7` (CP 5.12) |
 | `97_obj_macro_int_constant` | `verify` | `L1-tartarus-lint` | `T-L1-OBJ-MACRO-ENUM`: object-like constant macro `#define K_SENT 0x1234U`, `objmac.h:8`; the fix is `enum { K_SENT = 0x1234 };` (CP 5.12a) |
+| `98_f64_bare_mul` | `verify` | `L1-tartarus-lint` | `T-L1-F64-OP`: bare double product `w * h` in a Tier 0 slice, `f64bad.c:7`; the fix is `t_f64_mul(w, h)` from `core/t_f64` (CP 6.10b) |
 | `71_negprobe_blind` | `verify` | `L4-negprobe` | `T-L4-NEGPROBE-PASSED` (run by `TestNegProbeBlindE2E`, not the table: the probe stays in bounds, so L4-asan-ubsan passes it and the gate is reported blind; CP 3.7) |
 | `19_endian_divergence` | `verify` | `L4-diff-exec` | `T-L4-DIFF-DIVERGENCE` |
 | `20_win_llp64_long` | `verify` | `L4-win-llp64` | `T-L4-WIN-LLP64` |
@@ -70,6 +72,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `31_tier0_u64opt` | `verify` | `L1-tartarus-lint` | `T-L1-TIER0-U64OPT` |
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
 | `33_size_budget` | `verify` | `L4-size` | `T-L4-SIZE-BUDGET` |
+| `35_u64_repr` | `verify` | `L1-tartarus-lint` | `T-L1-U64-OPAQUE`: one `t_u64` representation dependence per file, each at line 7: member `a.lo` (`u64_member.c`), pointer cast `*(const t_u32 *)&a` (`u64_cast.c`), operator `a + b` (`u64_op.c`, also a compile error in C), `sizeof(t_u64)` (`u64_sizeof.c`). `t_u64.h` copies only the handle typedef (CP 6.6); the passing twin is `testdata/u64_repr_ok` |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |

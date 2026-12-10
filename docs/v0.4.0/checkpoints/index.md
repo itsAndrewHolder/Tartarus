@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **289 checkpoint rows (283 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 12 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **290 checkpoint rows (284 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 13 · M7 27 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -153,22 +153,26 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | | done |
 | 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | done |
 
-## M6: Runtime primitives (zero penalty) (12)
+## M6: Runtime primitives (zero penalty) (13)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 6.1 | Add the CBMC nondet helpers to the toolchain-injected verification header | 5.12 | Q44 | 6.1 (modified in Rev 8.1) | todo |
-| 6.2 | Add the wire primitives | 5.4 | — | 6.2 | todo |
-| 6.3 | Add the bit primitives | 5.4 | — | 6.3 | todo |
-| 6.4 | Add the opaque `t_u64` API with the 32-bit pair backend | 5.4 | Q15 | 6.4 (replaced, part 1/3) | todo |
-| 6.5 | Add the native LP64 `t_u64` backend, selected per lane | 6.4, 2.10, 3.3, 5.9 | Q15 | 6.4 (split, part 2/3) | todo |
-| 6.6 | Forbid dependence on the `t_u64` representation | 6.5 | Q15 | 6.4 (split, part 3/3) | todo |
-| 6.7 | Add the non-aliasing promise: entry non-overlap assert plus opt-in export `restrict` | 5.4, 5.10, 5.11 | Q14, Q44 (no `T_RESTRICT` macro; opt-in `export --std c99 --restrict` inserts `restrict` on `@tartarus-restrict` parameters, labelled a non-Tier-0 consumer build, Rule 8.14) | 6.5 (split, part 1/2; modified in Rev 8.1) | todo |
-| 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | todo |
-| 6.9 | Add word-wise `t_secure_zero_u32` | 5.4 | — | 6.6 (split, part 1/2) | todo |
-| 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | todo |
-| 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | todo |
-| 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | todo |
+| 6.1 | Add the CBMC nondet helpers to the toolchain-injected verification header | 5.12 | Q44 | 6.1 (modified in Rev 8.1) | done |
+| 6.2 | Add the wire primitives | 5.4 | — | 6.2 | done |
+| 6.3 | Add the bit primitives | 5.4 | — | 6.3 | done |
+| 6.4 | Add the opaque `t_u64` API with the 32-bit pair backend | 5.4 | Q15 | 6.4 (replaced, part 1/3) | done |
+| 6.5 | Add the native LP64 `t_u64` backend, selected per lane | 6.4, 2.10, 3.3, 5.9 | Q15 | 6.4 (split, part 2/3) | done |
+| 6.6 | Forbid dependence on the `t_u64` representation | 6.5 | Q15 | 6.4 (split, part 3/3) | done |
+| 6.7 | Add the non-aliasing promise: entry non-overlap assert plus opt-in export `restrict` | 5.4, 5.10, 5.11 | Q14, Q44 (no `T_RESTRICT` macro; opt-in `export --std c99 --restrict` inserts `restrict` on `@tartarus-restrict` parameters, labelled a non-Tier-0 consumer build, Rule 8.14) | 6.5 (split, part 1/2; modified in Rev 8.1) | done |
+| 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | done |
+| 6.9 | Add word-wise `t_secure_zero_u32` | 5.4 | — | 6.6 (split, part 1/2) | done |
+| 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | done |
+| 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.3) | done |
+| 6.10b | Add the `t_f64` reference divide and route Tier 0 multiply and divide through `t_f64` | 6.10a | D10 | new (Rev 8.3) | done |
+| 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.3) | done |
+| 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | done |
+| 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | done |
+| 6.12a | Run slice tests on 32-bit DOS too | 6.12, 2.10a | Andrew 2026-12-09 | none (found during CP 6.12) | done |
 
 ## M7: Static memory, OS adapters and the Tartarus standard library (27)
 

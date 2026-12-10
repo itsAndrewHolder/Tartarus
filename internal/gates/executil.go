@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -157,7 +159,9 @@ func depIncludeArgs(m *contract.Manifest) []string {
 	return args
 }
 
-func depSourcePaths(m *contract.Manifest) []string {
+// depSourcePaths returns the dependencies' C sources compiled on lane (CP 6.5:
+// a dependency's source_when predicates apply; lane "" keeps every source).
+func depSourcePaths(m *contract.Manifest, lane string) []string {
 	if m == nil || len(m.ResolvedDeps) == 0 {
 		return nil
 	}
@@ -166,7 +170,7 @@ func depSourcePaths(m *contract.Manifest) []string {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.AllSources() {
+		for _, s := range d.Manifest.SourcesForLane(lane) {
 			if contract.IsAsmSource(s) {
 				continue // assembled per lane by sliceAsmPaths (CP 3.4)
 			}
@@ -181,10 +185,60 @@ func rtMathSourcePath(m *contract.Manifest) []string {
 		return nil
 	}
 	p := filepath.Join(includeDir(), "t_rtmath.c")
-	if _, err := os.Stat(p); err == nil {
-		return []string{p}
+	if _, err := os.Stat(p); err != nil {
+		return nil
 	}
-	return nil
+	out := []string{p}
+	// CP 6.11: the slice's floating point (t_f64_sum) is a separate file,
+	// linked only for a program that calls it, so others link no floating
+	// point (the DOS lanes would pull in the x87 emulator).
+	if f := filepath.Join(includeDir(), "t_rtmath_f64.c"); m != nil && rtMathF64Needed(m) {
+		if _, err := os.Stat(f); err == nil {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// sumF64Call matches a call of t_f64_sum or t_f64_sum_lanes.
+var sumF64Call = regexp.MustCompile(`\bt_f64_sum(_lanes)?\s*\(`)
+
+// rtMathF64Needed reports whether the slice or one of its dependencies has
+// a .c file, at any depth, that calls t_f64_sum or t_f64_sum_lanes. A
+// manifest with no known directory, or a tree that cannot be walked or read,
+// counts as a caller, so the link never loses the definition.
+func rtMathF64Needed(m *contract.Manifest) bool {
+	if m.Dir == "" {
+		return true
+	}
+	dirs := []string{m.Dir}
+	for _, d := range m.ResolvedDeps {
+		dirs = append(dirs, d.Dir)
+	}
+	found := false
+	for _, dir := range dirs {
+		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || filepath.Ext(path) != ".c" {
+				return nil
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if sumF64Call.Match(b) {
+				found = true
+				return fs.SkipAll
+			}
+			return nil
+		})
+		if err != nil || found {
+			return true
+		}
+	}
+	return false
 }
 
 // laneIncludeDir is the lane's generated include directory (CP 5.12): its
@@ -248,6 +302,20 @@ func cStdArgs(m *contract.Manifest) []string {
 	}
 	return args
 }
+
+// fpContractOff is the float policy flag of every GCC and Clang build that
+// compiles slice or runtime code (CP 6.10, D10): fused multiply-add
+// contraction differs by lane and would break bit-exact scalar floats, so it
+// is forbidden. Open Watcom has no such flag and no fused operation; its
+// lanes record that in the Dir 1.1 profile (fpContractRecordWatcom). It is not in
+// cStdArgs, which also feeds goto-cc and analysis tools.
+const fpContractOff = "-ffp-contract=off"
+
+// i386FloatArgs make the i386-gcc lane evaluate doubles in SSE2 (CP 6.10a):
+// its registry record says float_eval=binary64, and GCC's i386 default (x87
+// at 64-bit precision, FLT_EVAL_METHOD 2) would round normal-range results
+// twice. The lane's cycle counter already requires SSE2.
+var i386FloatArgs = []string{"-msse2", "-mfpmath=sse"}
 
 // stdFlagLabel returns the short "std=<dialect>" label for gate summaries.
 func stdFlagLabel(m *contract.Manifest) string {
@@ -329,9 +397,11 @@ func clangClStdArgs(m *contract.Manifest) []string {
 
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
-// add it per lane through sliceAsmPaths.
-func sliceSourcePaths(sliceDir string, m *contract.Manifest) []string {
-	all := m.AllSources()
+// add it per lane through sliceAsmPaths. lane selects the sources a build for
+// that lane compiles (CP 6.5 source_when: one t_u64 backend per lane); lane ""
+// is for parse-only gates, which see every source.
+func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string {
+	all := m.SourcesForLane(lane)
 	out := make([]string, 0, len(all))
 	for _, s := range all {
 		if contract.IsAsmSource(s) {
@@ -395,6 +465,45 @@ func runtimeAssertSourcePath() string {
 	return filepath.Join(includeDir(), "tartarus_rt_assert.c")
 }
 
+// runtimeF64SourcePath is t_emit_f64_bits (CP 6.10). Every lane links it
+// only when the slice calls it (f64RuntimeFor), so a program that never
+// prints a double pays nothing: Open Watcom pulls its x87 emulator into any
+// object with a double (~20 KB on dos16), and the GCC/Clang lanes would grow
+// by 150-700 bytes.
+func runtimeF64SourcePath() string {
+	return filepath.Join(includeDir(), "tartarus_rt_f64.c")
+}
+
+// emitF64Call matches a call of t_emit_f64_bits (call-shaped, so a longer
+// name that starts with it does not count).
+var emitF64Call = regexp.MustCompile(`\bt_emit_f64_bits\s*\(`)
+
+// f64RuntimeNeeded reports whether any of files calls t_emit_f64_bits; an
+// unreadable file counts as a caller, so the link never loses the definition.
+// Pass source paths only, never compiler flags.
+func f64RuntimeNeeded(files []string) bool {
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil || emitF64Call.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// f64RuntimeFor returns runtimeF64SourcePath() when any of the file lists
+// calls t_emit_f64_bits, else nothing.
+func f64RuntimeFor(fileLists ...[]string) []string {
+	var all []string
+	for _, l := range fileLists {
+		all = append(all, l...)
+	}
+	if f64RuntimeNeeded(all) {
+		return []string{runtimeF64SourcePath()}
+	}
+	return nil
+}
+
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
 // and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
 // variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
@@ -413,14 +522,33 @@ func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	lane := lanes.LaneSPARCUser
 	if arch == "x86_64" {
 		lane = lanes.LaneX8664GCC
-		inputs = append(inputs, cycleSourcePath(lanes.LaneX8664GCC))
+		inputs = append(inputs, cycleSourcePaths(lanes.LaneX8664GCC)...)
 	}
 	return append(inputs, syncBackendInputs(m, lane)...)
 }
 
-func cycleSourcePath(lane string) string {
+// cycleSourcePaths returns the lane's cycle-counter sources (the registry's
+// cycle_sources): assembly and C, in registry order.
+func cycleSourcePaths(lane string) []string {
 	profile, _ := lanes.Get(lane)
-	return filepath.Join(archDir(), profile.CycleSource)
+	var out []string
+	for _, src := range profile.CycleSources {
+		out = append(out, filepath.Join(archDir(), src))
+	}
+	return out
+}
+
+// splitAsmC separates assembly sources (.S, .s, .asm) from C sources.
+func splitAsmC(paths []string) (asm, c []string) {
+	for _, p := range paths {
+		switch filepath.Ext(p) {
+		case ".S", ".s", ".asm":
+			asm = append(asm, p)
+		default:
+			c = append(c, p)
+		}
+	}
+	return asm, c
 }
 
 func isCppPath(p string) bool {
@@ -523,6 +651,7 @@ func compileAndLinkDialect(
 		args = append(args, cTests...)
 		args = append(args, extraC89...)
 		args = append(args, hostedRuntimeInputs(nil, "x86_64")...)
+		args = append(args, f64RuntimeFor(sources, tests, extraC89)...)
 		args = append(args, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
@@ -536,6 +665,7 @@ func compileAndLinkDialect(
 	cRuntime := make([]string, 0, len(extraC89)+3)
 	cRuntime = append(cRuntime, extraC89...)
 	cRuntime = append(cRuntime, hostedRuntimeInputs(nil, "x86_64")...)
+	cRuntime = append(cRuntime, f64RuntimeFor(sources, tests, extraC89)...)
 	for i, cf := range cRuntime {
 		obj := filepath.Join(objDir, fmt.Sprintf("rt_%d.o", i))
 		cArgs := cStdArgs(nil)

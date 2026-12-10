@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "hot_assert",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.8 fixture: t_hot_assert sites that are proven, unproven, uninstantiated and covered only by a hand harness.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "hot_assert.h",
+  "sources": [
+    "hot_assert.c"
+  ],
+  "tests": [
+    "test_hot_assert.c"
+  ],
+  "formal_harnesses": [],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "none"
+}

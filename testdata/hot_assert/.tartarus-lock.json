@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "hot_assert",
+  "locked_at": "2026-12-09T13:22:24Z",
+  "manifest_hash": "dfcc516f441dfeae88aac85bcc56bdc4592198885ad0ab0d1f4682564e6a36b6",
+  "header_file": "hot_assert.h",
+  "header_hash": "6403d7e53fc7e09a3e80c882b91e74dfff3d8a3d7fd6dd9d3bd29e9ad6802cc1",
+  "test_hashes": {
+    "test_hot_assert.c": "ccf81ccabfb9103c06db28e08d0835cacee45a243db0f9fec71ec1f94e6cca15"
+  },
+  "lock_digest": "1641089f4eb6e8c95204f0287f131648e5a27df7ce27a396b48ece31c4fac505"
+}

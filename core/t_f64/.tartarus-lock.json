@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_f64",
+  "locked_at": "2026-12-09T18:30:07Z",
+  "manifest_hash": "60cc2dbd231c9c3c188d4d10c71c9b3f660aa45828fa2613f5af9e48c54af1ce",
+  "header_file": "t_f64.h",
+  "header_hash": "eca22a1047b4a164a06e0bdcda319a0950be85de018898208d3c764d616bede6",
+  "test_hashes": {
+    "test_t_f64.c": "04e92955815c5db49aeb87b04bc1591511370bcc65f22d16c85aba17225c33ba"
+  },
+  "formal_hashes": {
+    "formal_t_f64_div.c": "1d379b8a5d36c34af1d9bf887825a08f477ce1f54fc1877f7fe1e9ca8bca76bf",
+    "formal_t_f64_mul.c": "c23a6a9702eec15519cbf62e0110c3a403e60af913cf45f0c46e056a9cb83b3d",
+    "formal_t_f64_special.c": "3dfede50f04cbdc32bff99af7b608174f1bb946e9decae31ca0e59887b13eb88"
+  },
+  "dep_locks": {
+    "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
+  },
+  "compliance": "portable",
+  "lock_digest": "a6aa1fb670e35f7dec0cff0583b2b64868e9b4912cb7823162a48c2cd4949c43"
+}

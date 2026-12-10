@@ -141,8 +141,8 @@ func TestCollectBuildUnitsDeterministicAndArchFiltered(t *testing.T) {
 		},
 	}
 
-	uA := collectBuildUnits("/src", mA, "x86_64")
-	uB := collectBuildUnits("/src", mB, "x86_64")
+	uA := collectBuildUnits("/src", mA, "x86_64", "")
+	uB := collectBuildUnits("/src", mB, "x86_64", "")
 	if len(uA) != 5 || len(uA) != len(uB) {
 		t.Fatalf("expected 5 units for x86_64 (2 C + 1 x86_64 asm + 2 deps), got %d vs %d", len(uA), len(uB))
 	}
@@ -161,7 +161,7 @@ func TestCollectBuildUnitsDeterministicAndArchFiltered(t *testing.T) {
 		t.Fatalf("expected deps sorted alpha then zeta, got %q, %q", uA[3].DisplayPath, uA[4].DisplayPath)
 	}
 
-	uDOS := collectBuildUnits("/src", mA, "dos")
+	uDOS := collectBuildUnits("/src", mA, "dos", "")
 	if len(uDOS) != 5 || uDOS[2].RelPath != "fast.asm" || !uDOS[2].IsAsm {
 		t.Fatalf("expected dos asm unit at index 2, got %+v", uDOS)
 	}

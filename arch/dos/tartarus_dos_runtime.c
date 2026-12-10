@@ -1,12 +1,14 @@
-/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
+/* @tartarus-file version=0.4.0 schema=1 env=hosted mem=no_alloc */
 /*
- * Tartarus Layer 2 Bare-DOS Runtime (Open Watcom 16-bit & 32-bit)
- * Compiled without -za so <conio.h> port I/O works cleanly while user
- * slices compile strictly with -za -wx -we -dmain=t_dos_user_main.
+ * Tartarus Layer 2 DOS Runtime (Open Watcom 16-bit & 32-bit).
+ * env=hosted: it runs on Watcom's startup code (main, _psp) and on DOS
+ * itself (program exit, interrupt vectors), so it is not freestanding; a
+ * truly freestanding 16-bit lane is the bare-lane work in
+ * docs/research/bare-16bit-lane.md. It calls no Watcom library function:
+ * every port access, the exit and the vector set go through the declared
+ * port kit in arch/dos/t_rt_asm.asm (CP 6.10c), so it compiles with -za
+ * like the slices (-za -wx -we -dmain=t_dos_user_main).
  */
-#include <conio.h>
-#include <stdlib.h>
-
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
 
@@ -35,39 +37,26 @@ static void com1_init(void)
     if (g_com_ready != 0) {
         return;
     }
-    outp(COM1_IER, 0x00);
-    outp(COM1_LCR, 0x80);
-    outp(COM1_DATA, 0x01); /* 115200 baud */
-    outp(COM1_IER, 0x00);
-    outp(COM1_LCR, 0x03); /* 8N1 */
-    outp(COM1_MCR, 0x03); /* DTR + RTS */
+    t_port_out8(COM1_IER, 0x00U);
+    t_port_out8(COM1_LCR, 0x80U);
+    t_port_out8(COM1_DATA, 0x01U); /* 115200 baud */
+    t_port_out8(COM1_IER, 0x00U);
+    t_port_out8(COM1_LCR, 0x03U); /* 8N1 */
+    t_port_out8(COM1_MCR, 0x03U); /* DTR + RTS */
     g_com_ready = 1;
     /* The divisor latch is closed again (8N1 written last). */
-    t_assert((inp(COM1_LCR) & 0x80U) == 0U);
+    t_assert((t_port_in8(COM1_LCR) & 0x80U) == 0U);
 }
 
-/* Write one byte to COM1 after a bounded wait for the transmit holding register. */
-static void com1_raw(char c)
-{
-    unsigned long spin;
-    for (spin = 0UL; spin < 100000UL; ++spin) {
-        if ((inp(COM1_LSR) & 0x20) != 0) {
-            break;
-        }
-    }
-    outp(COM1_DATA, (unsigned char)c);
-}
-
-/* Iterative (Rule 17.2): '\n' is sent as "\r\n" through com1_raw, never by recursion. */
+/* One byte through t_rt_write, the lane's one COM1 loop (CP 6.10c): it
+ * waits for the transmit holding register and sends '\n' as "\r\n". */
 static void com1_putc(char c)
 {
+    char one = c;
     if (g_com_ready == 0) {
         com1_init();
     }
-    if (c == '\n') {
-        com1_raw('\r');
-    }
-    com1_raw(c);
+    (void)t_rt_write(1, &one, 1UL);
 }
 
 static void com1_puts(const char *s)
@@ -117,8 +106,8 @@ static void com1_put_i32(long v)
 
 static void qemu_halt_code(int exit_val)
 {
-    outp(QEMU_EXIT_PORT, exit_val);
-    exit(exit_val);
+    t_port_out8(QEMU_EXIT_PORT, (unsigned int)exit_val);
+    t_dos_exit(exit_val);
 }
 
 static void init_canaries(void)
@@ -262,4 +251,24 @@ void t_dos_report_fault(unsigned int cs, unsigned int ip, unsigned int base)
     com1_put_hex4(base);
     com1_putc('\n');
     qemu_halt_code(0x12);
+}
+
+/*
+ * Zero n_words whole words at p (CP 6.9). Every store goes through the
+ * volatile-qualified p, so the compiler must keep each one: no dead-store
+ * elimination and no memset call. This is the one volatile access to ordinary
+ * data in the runtime, kept here on purpose (secrets are wiped word by word).
+ */
+void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
+{
+    t_u32 i;
+
+    /* A NULL buffer is only valid when there is nothing to zero. */
+    t_assert((p != NULL) || (n_words == 0U));
+    if (p == NULL) {
+        return;
+    }
+    for (i = 0U; i < n_words; ++i) {
+        p[i] = 0U;
+    }
 }

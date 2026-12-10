@@ -382,7 +382,7 @@ type declaration struct {
 var localDeclHints = []string{
 	"const", "static", "volatile", "register", "struct", "enum", "union",
 	"t_u8", "t_u16", "t_u32", "t_u64", "t_i8", "t_i16", "t_i32", "t_i64",
-	"t_bool", "t_size", "t_ptr", "int", "unsigned", "signed", "char", "short",
+	"t_bool", "t_size", "t_ptr", "t_q15", "t_q31", "int", "unsigned", "signed", "char", "short",
 	"long", "float", "double", "void", "size_t", "uint8_t", "uint16_t",
 	"uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "bool",
 }

@@ -23,7 +23,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 ## Explicitly not in v0.7.0 (Andrew, 2026-12-08)
 
-- **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded. Owning a libc is an extreme goal, and it waits behind the "C mastery" gate in `docs/roadmap.md`.
+- **No owned libc.** The 2026-12-07 `tplibc-core`/`tplibc-hosted`/`tglibc` architecture stays recorded; when `tplibc` starts (behind the "C mastery" gate in `docs/roadmap.md`), its functions carry a Tier 0 reference plus optional per-lane targets ("Reference and target twins, automatic"). Architecture lanes keep growing without it (roadmap "Architecture lane plan", waves 2 and 3).
 - **No Tier -1 (assembly).** It is the next rung, also behind the "C mastery" gate.
 
 ## Rough milestones
@@ -49,3 +49,16 @@ Hardening and measurement of the Crucible gates: false-positive rate, run cost a
 1. MC/DC floor values per tier.
 2. Is `lto` in the objequiv matrix from the start, or added later?
 3. Which crash model applies: power loss at every write, or at sampled points?
+
+## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
+
+Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions: `## Open questions` in `docs/roadmap.md`.
+
+- [amend] `L0-export-parity` also compares the exported symbol set with the used-symbol scan, so a missing runtime helper is a parity failure rather than a user's link error.  (why: v0.7.0's Crucible gates measure what ships; this turns the v0.4.1 generator fix into a permanent gate once the post-v0.6.0 new-gate hold has lifted; source: finding (b), `docs/v0.7.0/draft.md:12`)
+- [amend] `L4-objequiv` and `L4-size` report per symbol with the split slices as the unit, so the comparator names the diverging TU across `{gcc, clang} × {O0, O2, O3, Os, lto}`.  (why: per-slice totals hide a single-function difference, and the split gives a natural attribution unit; source: finding (a), `docs/v0.7.0/draft.md:14`)
+- [amend] MC/DC floors are measured per TU (one function per TU), so a floor breach names a function and not a slice.  (why: attributable floors are what makes a mediocre agent able to act on the verdict; source: finding (a), `docs/v0.7.0/draft.md:11`)
+
+## Spot check against the Zeus plan (2026-12-08; not locked)
+
+- [amend] **Item 1 consumes Zeus verdicts.** Proof-backed defensive-site classification reads the per-site verdicts Zeus and the cost ladder record (`settled_by`); a site counts as proved-unreachable only on `proved`, never on `not_checked`.
+- [amend] **Item 4 is judged behaviourally.** `L4-objequiv` compares binaries by differential execution and the shared test corpus, not by full-width SAT equivalence, which CP 6.4 showed out of reach for multiplier-heavy code; any property it cannot settle is a declared-gap row.

@@ -424,7 +424,7 @@ var errNoInlineScan = errors.New("the @tartarus-inline AST scan requires a Tarta
 func (opts Options) scanInline(m *contract.Manifest, deps []contract.ResolvedDep) ([]InlineFunc, error) {
 	slices := append([]contract.ResolvedDep{{Name: m.Name, Dir: opts.SliceDir, Manifest: m}}, deps...)
 	for _, slice := range slices {
-		for _, file := range slice.Manifest.AllSources() {
+		for _, file := range slice.Manifest.SourcesForLane(opts.Lane) {
 			body, err := os.ReadFile(filepath.Join(slice.Dir, file))
 			if err != nil {
 				return nil, err

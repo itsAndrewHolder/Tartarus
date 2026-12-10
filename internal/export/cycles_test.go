@@ -49,9 +49,10 @@ func TestCycleSourcesInAttestationList(t *testing.T) {
 		if row.ID != "Dir 4.2" {
 			continue
 		}
-		for _, path := range []string{"arch/native/cycles.x86_64.S", "arch/dos/cycles.asm", "arch/leon3/cycles.sparc.S"} {
-			if !slices.Contains(row.Evidence, "runtime assembly for review: "+path) {
-				t.Errorf("Dir 4.2 does not list %s", path)
+		for _, path := range []string{"arch/native/cycles.x86_64.S", "arch/dos/cycles.asm", "arch/dos/cycles.c", "arch/leon3/cycles.c"} {
+			isAsm := strings.HasSuffix(path, ".S") || strings.HasSuffix(path, ".asm")
+			if slices.Contains(row.Evidence, "runtime assembly for review: "+path) != isAsm {
+				t.Errorf("Dir 4.2 lists %s: %v, want %v (only assembly is listed)", path, !isAsm, isAsm)
 			}
 			raw, err := os.ReadFile(filepath.Join(root, path))
 			if err != nil {

@@ -36,6 +36,15 @@ public:
     bool VisitForStmt(clang::ForStmt *FS);
     bool VisitWhileStmt(clang::WhileStmt *WS);
     bool VisitDoStmt(clang::DoStmt *DS);
+    // T-L1-U64-OPAQUE (CP 6.6)
+    bool VisitMemberExpr(clang::MemberExpr *ME);
+    bool VisitOffsetOfExpr(clang::OffsetOfExpr *OE);
+    bool VisitExplicitCastExpr(clang::ExplicitCastExpr *CE);
+    bool VisitUnaryOperator(clang::UnaryOperator *UO);
+    bool VisitRecoveryExpr(clang::RecoveryExpr *RE);
+    bool VisitCXXOperatorCallExpr(clang::CXXOperatorCallExpr *OC);
+    bool VisitUnaryExprOrTypeTraitExpr(clang::UnaryExprOrTypeTraitExpr *E);
+    bool VisitInitListExpr(clang::InitListExpr *IL);
 
     void finalizeTranslationUnit();
 
@@ -71,6 +80,10 @@ private:
     bool hasDocCommentAbove(clang::SourceLocation Loc) const;
     bool isDeclaredInTartarusRuntime(const clang::FunctionDecl *FD) const;
     void checkGotoPolicy(const clang::FunctionDecl *FD);
+    bool u64RuleApplies(clang::SourceLocation Loc) const;
+    void addU64Diag(clang::SourceLocation Loc, const std::string &Msg);
+    void checkU64Binary(const clang::BinaryOperator *BO);
+    void checkF64Binary(const clang::BinaryOperator *BO);
     void checkLoopBounds(const clang::Stmt *LoopStmt,
                          const clang::Expr *Cond,
                          const clang::Stmt *Inc,

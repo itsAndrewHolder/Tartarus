@@ -22,6 +22,18 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 }
 
 func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, formal bool) (string, *contract.Manifest, func(), error) {
+	return stageAssertionModeHotpath(ctx, dir, m, formal, nil)
+}
+
+// hotpathRequest (CP 6.8) asks the native lowering to delete the listed
+// t_hot_assert sites of the slice itself; refused ones land in kept.
+type hotpathRequest struct {
+	del     map[uint32]bool
+	removed map[string]sites.Site
+	kept    map[string]opencode.KeptSite
+}
+
+func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Manifest, formal bool, hp *hotpathRequest) (string, *contract.Manifest, func(), error) {
 	noop := func() {}
 	staged := *m
 	staged.AssertSites = sites.NewTable(m.Name)
@@ -46,7 +58,8 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 	rewrite := opencode.OpenCodeAssertFile
 	if formal {
 		rewrite = opencode.FormalAssertFile
-		flags = append(flags, "-D__CPROVER__")
+		// CP 6.1: formal harnesses see the L5-injected helper prototypes.
+		flags = append(flags, "-D__CPROVER__", "-include", cproverHeaderPath())
 		for _, arg := range cbmcStdArgs(m) {
 			if len(arg) >= 2 && arg[:2] == "-D" {
 				flags = append(flags, arg)
@@ -123,8 +136,31 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 			if len(sites) == 0 {
 				continue
 			}
+			var accepted map[uint32]bool
+			if hp != nil && !formal && i == 0 && slices.Contains(manifest.AllSources(), file) {
+				accepted, err = hotpathDeletions(ctx, path, rel, body, output, sites, clangFlags, manifest.SiteSalts, hp)
+				if err != nil {
+					return "", nil, noop, err
+				}
+				if len(accepted) > 0 {
+					output, sites, err = opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted)
+					if err != nil {
+						return "", nil, noop, err
+					}
+					survivors := sites[:0]
+					for _, site := range sites {
+						if site.Kind == "removed" {
+							site.Kind = "hot"
+							hp.removed[fmt.Sprintf("%08x", site.ID)] = site
+							continue
+						}
+						survivors = append(survivors, site)
+					}
+					sites = survivors
+				}
+			}
 			if !formal {
-				repeated, _, err := rewrite(ctx, path, rel, body, clangFlags, manifest.SiteSalts)
+				repeated, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted)
 				if err != nil || !bytes.Equal(repeated, output) {
 					return "", nil, noop, fmt.Errorf("assertion rewrite could not be reproduced for %s: %v", rel, err)
 				}
@@ -248,7 +284,11 @@ func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, f
 // AssertionOverlay exposes edited exported sources without moving any
 // temporary tree, locked metadata, or host paths out of the sandbox.
 func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (opencode.Overlay, error) {
-	stage, manifest, cleanup, err := stageAssertions(ctx, dir, m)
+	return assertionOverlay(ctx, dir, m, nil)
+}
+
+func assertionOverlay(ctx context.Context, dir string, m *contract.Manifest, hp *hotpathRequest) (opencode.Overlay, error) {
+	stage, manifest, cleanup, err := stageAssertionModeHotpath(ctx, dir, m, false, hp)
 	if err != nil {
 		return opencode.Overlay{}, err
 	}

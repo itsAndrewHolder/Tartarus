@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "hr_pair",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 6.8 fixture: two proven hot sites each keep parameter n used; deleting both would leave n unused, so exactly one goes.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "hr_pair.h",
+  "sources": [
+    "hr_pair.c"
+  ],
+  "tests": [
+    "test_hr_pair.c"
+  ],
+  "formal_harnesses": [],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none"
+}

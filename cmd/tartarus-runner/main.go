@@ -13,6 +13,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
 type stringListFlag []string
@@ -192,6 +193,7 @@ func main() {
 		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
 		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
+		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
 		var cacheInput bool
 		if sub == "verify" {
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
@@ -260,7 +262,13 @@ func main() {
 		}
 
 		if sub == "opencode" {
-			overlay, err := gates.AssertionOverlay(ctx, *sliceDir, m)
+			var overlay opencode.Overlay
+			var err error
+			if *deleteSites != "" {
+				overlay, err = gates.HotpathOverlay(ctx, *sliceDir, m, strings.Split(*deleteSites, ","))
+			} else {
+				overlay, err = gates.AssertionOverlay(ctx, *sliceDir, m)
+			}
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)

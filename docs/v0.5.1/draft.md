@@ -8,12 +8,13 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 
 ## RSI thread
 
-- **Speed is the RSI multiplier.** Every second taken out of the verify loop pays back thousands of times during the rewrite. The work:
+- **Speed is the RSI multiplier.** The rewrite runs the verify loop many thousands of times, so loop latency dominates its cost; milestone 2 measures the split before anything is cut. The work:
   - verification profiles (`verify --profile t0..t4` from the tier matrix);
   - content-digest verdict caches, keyed by slice, deps, toolchain and image;
   - gate parallelism;
   - cheaper image rebuilds;
-  - incremental re-verify in under 60 s.
+  - incremental re-verify in under 60 s;
+  - on-the-spot micro-benchmarks: bench verdicts in the same cache, changed hot symbols timed in seconds (`docs/research/ladder-descent-and-mechanical-precision.md` §5).
 - **Tartarus is the oracle for its own replacement.** A dual-run harness runs the Go host and a candidate C89 host on the same inputs and requires byte-identical JSON reports (status, gates, diagnostics, fingerprints).
 - **Handholding the port.** The rewrite is done by agents, so Tartarus guides it:
   - a port order (leaves first);
@@ -31,13 +32,48 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 
 ## Exit criteria (draft)
 
-- Incremental re-verify of an unchanged slice takes under 60 s (the number is set in the grill-me).
+- Incremental re-verify of an unchanged slice takes under 60 s, on one named reference measurement: `core/t_json`, x86_64 lane, warm cache, CPUs 14–15, the pinned image digest, one job at a time. The roadmap's freestanding 16-bit lane entry is gated on this same measurement.
 - The dual-run harness passes on the pilot packages across the full corpus.
 - The port inventory has no gap without a planned Tier 0 mechanism.
-- Scoreboard: verify wall time is down against v0.5.0, and handholding does not regress.
+- Scoreboard: verify wall time is down against v0.5.0 by more than the A/A band of two pinned runs (reports; blocks from v0.6.1), and handholding does not regress.
+- Zeus verifies every pilot package with no axiomatic annotation, and the per-function cache hit is shown in the inner loop.
+- Zeus's measured run over one full mid-size package is within the inner-loop target (gates v0.6.0 self-verification).
+- Total L5 wall time of all cores is at least 40% below `docs/bench/l5-baseline.json` (proposed; the grill-me confirms).
+- Loop latency is recorded per lane, including the 16-bit DOS lane's boot-versus-work split (today one 15 s budget hides it), so a later freestanding 16-bit lane (roadmap, "Later or undecided") starts from measured numbers.
 
 ## Open questions
 
 1. Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
 2. Does the C89 host shell out to `docker`, or speak the API over a socket through `t_os`?
 3. Can goroutine-based gate parallelism map onto the `t_threads` parked pool with zero deviations?
+
+## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
+
+Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-written export helpers, amendment budgets, e2e timeout and cleanup reaping, the analyzer and `t_assert`); citations spot-checked by the frontier. Open questions: `## Open questions` in `docs/roadmap.md`.
+
+- [new] Shard the e2e suite deterministically for the fast loop: a generated shard list from the suite registry, `TARTARUS_SHARD=i/n`, one job label per shard, and a nightly run at full width.  (why: the suite already exceeds Go's default timeout and only grows with the port work; v0.5.1 is the release whose mandate is loop speed and gate parallelism; source: finding (d), `docs/v0.5.1/draft.md:14`)
+- [amend] The content-digest verdict cache key includes the resolved used-symbol/TU set, so a selector change or a runtime split invalidates the affected verdicts.  (why: a cache keyed only by slice, deps, toolchain and image would return PASS across a link-set change, which is exactly the class of defect finding (a) introduces; source: finding (a), `docs/v0.5.1/draft.md:13`, `docs/v0.5.1/draft.md:26`)
+- [new] The dual-run harness compares size reports and export symbol sets byte-identically, not only the JSON reports.  (why: the host port is the worked example of the link design, and byte-identical `.text` per symbol is the cheapest proof that the selector behaves the same on both sides; source: finding (a), finding (b), `docs/v0.5.1/draft.md:18`)
+- [new] Add an incremental size check to the inner loop (target: under 60 s on an unchanged slice, using the per-symbol baselines, measured on the same reference slice and lane as the re-verify target but as its own number), measured before it is promised.  (why: the split multiplies the number of TUs, and a per-symbol size regression must be visible in seconds or agents will batch it into the milestone close; source: finding (a), `docs/v0.5.1/draft.md:35`)
+- [amend] The port inventory records link granularity per package: which Go package becomes which TU, which TU becomes which slice, and whether the slice belongs to the shared runtime.  (why: the inventory's gap list decides the C89 host's footprint, and a package that quietly maps into a shared runtime would recreate finding (a) in the host; source: finding (a), `docs/v0.5.1/draft.md:28`)
+- [new] The dual-run harness and the reference/target twin comparator are one tool: both run two implementations of one API on the same inputs and require identical reports. Build the comparator once so the host port and every lane twin share it.  (why: the twin rule in `docs/roadmap.md` needs an A/B comparison that diff-exec does not do today, and the port already owes a byte-identical comparison; source: `docs/roadmap.md` "Reference and target twins, automatic", `docs/v0.5.1/draft.md` dual-run harness; acceptance: one comparator driven by two fixture corpora (the host port and one slice's twin pair), no forked copy)
+
+## Proposals from the Zeus and verification-cost research (2026-12-08; not locked, for the grill-me)
+
+Drafted by the frontier. Zeus (v0.5.0) is a core feature for all C; v0.5.1 is the release that makes the rewrite loop fast, and Zeus's modularity is the biggest available speed lever.
+
+- [amend] **Function-granular verdicts, produced in v0.5.0, used here.** v0.5.0 produces Zeus's per-function verdicts and fixes their key; v0.5.1 keys more gates by that grain and adds no fields. The unit: a function's verdict is keyed by its abstract, its body and its callees' abstracts, so an edit that keeps an abstract re-checks one function and no caller. Slice-level keys stay for the non-modular gates.  (why: this is where the reference's core idea pays for speed — interfaces stop change propagation; acceptance: editing one body in a core re-runs Zeus on exactly one function, shown in the report)
+- [new] **The port is written abstracts-first.** The Go→C89 port guidance makes every ported function start from its abstract (derivation-first), so C1 is Zeus-verified from its first commit instead of annotated afterwards. The Go idiom map gains an abstract per mapped mechanism (`t_vec`, `t_map`, `t_json`, `t_os`, `t_threads`).  (why: annotating ~60–90K lines after the fact repeats the post-hoc proof cost this research rejects; acceptance: every pilot package ports with abstracts and zero unverified functions)
+- [new] **Zeus scales before the host depends on it.** Measure Zeus on the pilot packages: wall time per function and per package, and the fraction settled without user invariants. Set the v0.6.0 self-verification budget from these numbers.  (acceptance: a recorded per-function median and worst case on the pilots, plus a measured Zeus run over one full mid-size package — `internal/gates` layer L1 as ported — within the inner-loop target; v0.6.0's self-verification exit is gated on that measurement, not on a projection)
+- [amend] Exit criteria: add "Zeus verifies every pilot package with no axiomatic annotation" and "the per-function cache hit is shown in the inner loop".
+
+### Reconciliation after the adversarial review (2026-12-08)
+
+- [amend] **One cache key, defined once.** The two key proposals above (used-symbol/TU set; function-granular Zeus verdicts) and the per-harness L5 key (v0.4.1) are one shape: content digests of everything the verdict reads (sources reached, abstracts of callees, harness), plus engine and gate version, options (unwind, profile), toolchain, image, used-symbol set and lemma-library digest. The shape is fixed in v0.5.0 when per-function verdicts first exist; v0.5.1 adds grains, never fields, so the format the C89 host inherits does not change under it. A stale verdict is a false pass, so a key test proves each field invalidates.
+- [new] **The harness-structure wins, scheduled.** The research estimate puts harness structure and caching (30–50% of L5 wall time) ahead of the engine (10–25%). v0.4.1 lands per-harness unwind; v0.5.1 adds harness concurrency on the bounded runner and concrete-prefix splitting of wide symbolic inputs. Each lands with its before/after row in `docs/bench/l5-baseline.json`.
+- [amend] **The port inventory includes the prover path.** Zeus and the front end are already Tier 0 C89 (v0.5.0) and need no port; the inventory states it, and lists what does: the L5 driver that launches `cbmc`, `goto-cc` and `goto-instrument`, solver timeouts, and the container control it needs. Open question 2 (shell out to `docker` or speak the socket API) gets a milestone here, because v0.6.0 self-verification depends on it.
+- [new] **Measure Zeus's share.** Report the L5 wall-time drop per rung against the v0.4.1 baseline, so the 10–25% estimate is confirmed or corrected before v0.6.0 plans on it.
+- [amend] Exit criteria: "verify wall time is down against v0.5.0" becomes "down by more than the A/A band of two pinned runs"; it reports rather than blocks until v0.6.1 (roadmap, RSI scoreboard).
+- Note: the abstracts-first port is a method, not a new gate, so it does not conflict with holding claim and derivation gates until after v0.6.0.
+- [amend] The CP 6.2 proposals above gain acceptance checks: shards — `TARTARUS_SHARD=i/n` partitions the suite exactly (every test in one shard) and full width runs nightly; cache key includes the used-symbol set — a selector change invalidates the affected verdicts in a key test; dual-run compares size reports and symbol sets byte for byte on the pilots; incremental size check — under 60 s on the reference measurement; port inventory — every package row names its TU, slice and runtime membership.
+- [amend] **The 40% speed target lands here.** After harness concurrency and prefix splitting, total L5 wall time of all cores is at least 40% below `docs/bench/l5-baseline.json` (proposed; the grill-me confirms), outside the A/A band, with each rung's share reported.

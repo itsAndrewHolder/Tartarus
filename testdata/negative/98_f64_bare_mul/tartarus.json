@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "f64bad",
+  "purpose": "Negative fixture: Tier 0 portable slice multiplies doubles with the bare operator instead of t_f64_mul",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "f64bad.h",
+  "sources": ["f64bad.c"],
+  "tests": ["test_f64bad.c"],
+  "formal_harnesses": []
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_f64",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Correctly rounded binary64 multiplication and division on every lane: an integer-only C89 reference that is the spec for every input, and lane targets selected by the registry's float_eval (the bare operator on binary64 lanes, the hardware result plus a complete subnormal and overflow trigger on x87 lanes) proven equal to it.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_f64.h",
+  "sources": [
+    "t_f64_ref.c",
+    "t_f64_binary64.c",
+    "t_f64_x87.c"
+  ],
+  "source_when": {
+    "t_f64_binary64.c": {
+      "float_eval": "binary64"
+    },
+    "t_f64_x87.c": {
+      "float_eval": "x87"
+    }
+  },
+  "deps": [
+    "../t_u64"
+  ],
+  "tests": [
+    "test_t_f64.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_f64_special.c",
+    "formal_t_f64_mul.c",
+    "formal_t_f64_div.c"
+  ],
+  "static_checks": [
+    {
+      "expr": "sizeof(double) == 8U",
+      "why": "the reference reads and writes binary64 doubles as 8 bytes"
+    }
+  ],
+  "cbmc_unwind": 66,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

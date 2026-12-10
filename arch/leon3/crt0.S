@@ -114,18 +114,7 @@ _start_entry:
     sub %sp, 96, %sp
     mov %sp, %fp
 
-    /* Zero .bss */
-    set __bss_start, %g2
-    set __bss_end, %g3
-1:
-    cmp %g2, %g3
-    bgeu 2f
-    nop
-    st  %g0, [%g2]
-    add %g2, 4, %g2
-    ba  1b
-    nop
-2:
+    /* .bss is zeroed in C at the start of t_leon3_start (CP 6.10c). */
 
     /* Enable traps (ET=1 -> bit 5 = 0x20) */
     rd  %psr, %g1
@@ -135,12 +124,7 @@ _start_entry:
     nop
     nop
 
-    /* Timer 1: start a full-width free-running countdown with IRQ disabled. */
-    set _gptimer_tick_value, %g1
-    mov -1, %g2
-    st  %g2, [%g1 + 4]      /* Reload value */
-    mov 7, %g2
-    st  %g2, [%g1 + 8]      /* Enable, restart, load */
+    /* Timer 1 is started in C (leon3_board_init, arch/leon3/leon3_runtime.c). */
 
     call t_leon3_start
     nop
