@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "project": "recursion_adopted",
+  "oracle_exit": 0,
+  "leak_count": 0,
+  "rule_counts": {}
+}

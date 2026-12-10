@@ -342,6 +342,14 @@ var negativeFixtures = []struct {
 	ruleID string
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	// CP 7.7 (Q22): one recursion fixture per tier, the C23 sibling of
+	// Tier 2 and a quarantine shell; none is exempt (only mode: adopted is).
+	{"36_recursion_tier0", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"37_recursion_tier1", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"38_recursion_tier2", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"100_recursion_c23", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"39_recursion_tier3", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"43_recursion_quarantine", "L1-quarantine-shell", "T-L1-NO-RECURSION"},
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
@@ -652,6 +660,9 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if strings.Contains(tc.dir, "_recursion_") {
+				assertRecursionDiags(t, rep, tc.gate)
+			}
 			if tc.dir == "34_asm_call_cliff" {
 				found := false
 				for _, d := range rep.Diagnostics {
@@ -2897,5 +2908,56 @@ func TestDeviationFixture(t *testing.T) {
 			t.Fatalf("%s: expected failure:\n%s", phase, raw)
 		}
 		assertHasDiag(t, rep, "L0-manifest", "T-L0-DEVIATION-FORBIDDEN")
+	}
+}
+
+// assertRecursionDiags (CP 7.7) checks a recursion fixture's report: the direct
+// case and both halves of the mutual case are reported on gate, each with the
+// t_vec worklist hint.
+func assertRecursionDiags(t *testing.T, rep diag.Report, gate string) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, d := range rep.Diagnostics {
+		if d.Gate != gate || d.RuleID != "T-L1-NO-RECURSION" {
+			continue
+		}
+		if !strings.Contains(d.Hint, "t_vec") || !strings.Contains(d.Hint, "--type-header") {
+			t.Errorf("recursion hint does not name the t_vec worklist: %q", d.Hint)
+		}
+		for _, fn := range []string{"rec_sum", "rec_even", "rec_odd", "qrec_depth", "qrec_even", "qrec_odd"} {
+			if strings.Contains(d.Message, "'"+fn+"'") {
+				seen[strings.TrimPrefix(fn, "q")] = true
+			}
+		}
+	}
+	direct := seen["rec_sum"] || seen["rec_depth"]
+	if !direct || !seen["rec_even"] || !seen["rec_odd"] {
+		t.Fatalf("missing direct or mutual recursion diagnostic (seen %v): %+v", seen, rep.Diagnostics)
+	}
+}
+
+// TestRecursionAdoptedE2E (CP 7.7, Q22): adopted code is the one exemption
+// from the recursion ban, so an adopted C project with direct and mutual
+// recursion passes `tartarus adopt` (check refuses mode: adopted by design).
+func TestRecursionAdoptedE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	work := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "recursion_adopted"), work)
+	out, err := exec.Command(bin, "adopt", work, "--image", image, "--json").Output()
+	if err != nil {
+		t.Fatalf("adopt failed: %v\n%s", err, out)
+	}
+	var rep struct {
+		Status     string         `json:"status"`
+		RuleCounts map[string]int `json:"rule_counts"`
+	}
+	if err := json.Unmarshal(out, &rep); err != nil {
+		t.Fatalf("unmarshal adopt report: %v\n%s", err, out)
+	}
+	if rep.Status != diag.StatusPass {
+		t.Fatalf("adopted recursion fixture did not pass:\n%s", out)
+	}
+	if n := rep.RuleCounts["T-L1-NO-RECURSION"]; n != 0 {
+		t.Fatalf("adopted code reported %d recursion findings:\n%s", n, out)
 	}
 }

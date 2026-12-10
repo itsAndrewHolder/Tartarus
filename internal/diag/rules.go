@@ -38,6 +38,15 @@ const (
 // hashes rule_id|gate|file|normalized message (no line or column).
 var fpStd = []string{"rule", "gate", "file", "message"}
 
+// RecursionHint is the T-L1-NO-RECURSION fix hint (CP 7.7, Q22). tartarus-lint
+// emits the same text (checks_ast.cpp), so a diagnostic and `tartarus explain`
+// agree; TestRecursionHintNamesVec pins both. The hint is not a fingerprint
+// input, so changing it moves no fingerprint.
+const RecursionHint = "Replace the recursion with an explicit worklist on t_vec (core/t_vec): put the locals of one call in a frame struct, " +
+	"generate a vec instance for it (tartarus gen container --kind vec --type <frame_t> --type-header <file.h>), " +
+	"then loop while the worklist is not empty: pop a frame, and to descend push that frame back with its next step before pushing the child " +
+	"(see the worklist comment in the generated t_vec.h). A full worklist returns FULL instead of overflowing the stack."
+
 // validFingerprintInputs is the fixed vocabulary for FingerprintInputs.
 var validFingerprintInputs = map[string]bool{"rule": true, "gate": true, "file": true, "message": true, "symbol": true}
 
@@ -962,12 +971,26 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-RECURSION": {
 		ID:         "T-L1-NO-RECURSION",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Direct or mutual recursion detected.",
-		Rationale:         "NASA JPL Rule 1: recursion risks unbounded stack growth on 16-bit DOS and embedded targets.",
-		Hint:              "Rewrite using an explicit bounded loop and fixed-size stack array if needed.",
-		Example:           "Replace recursive descent with an explicit iterative state/stack loop.",
+		Summary: "Direct or mutual recursion detected.",
+		Rationale: "MISRA C:2025 Rule 17.2 and NASA JPL Rule 1: recursion risks unbounded stack growth on 16-bit DOS and embedded targets. " +
+			"Q22: banned in Tiers 0-3 (portable, c89_lp64, the strict C99-C23 tiers, the GNU tiers) and in foreign_quarantine shells; " +
+			"only mode: adopted code is exempt, and there is no bounded-recursion exception. " +
+			"A C23 slice gets the same t_vec worklist hint written in C89 terms: the hint teaches a design, and core/t_vec is a Tartarus library every C tier can depend on.",
+		Hint: RecursionHint,
+		Example: "/* visit(n) { use(n); for each child c: visit(c); } becomes a worklist of walk_frame_t { t_u32 node; t_u32 next; }\n" +
+			"   on a vec generated with: tartarus gen container --kind vec --type walk_frame_t --type-header walk.h --name walk_vec */\n" +
+			"f.node = root; f.next = 0U; st = walk_vec_push(&wl, &f);\n" +
+			"while ((st == WALK_VEC_OK) && (walk_vec_len(&wl) > 0U)) {\n" +
+			"    st = walk_vec_pop(&wl, &f);\n" +
+			"    if ((st == WALK_VEC_OK) && (f.next == 0U)) { use(f.node); }\n" +
+			"    if ((st == WALK_VEC_OK) && (f.next < child_count(f.node))) {\n" +
+			"        c.node = child(f.node, f.next); c.next = 0U; f.next = f.next + 1U;\n" +
+			"        st = walk_vec_push(&wl, &f);                          /* frame back first */\n" +
+			"        if (st == WALK_VEC_OK) { st = walk_vec_push(&wl, &c); } /* then the child */\n" +
+			"    }\n" +
+			"}   /* ends OK when complete, FULL when deeper than the worklist holds */",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "rewriting recursion iteratively requires an explicit stack design chosen by hand",
+		NoMechanicalFix: "needs a frame struct for the locals",
 	},
 	"T-L1-PURE-GLOBALS": {
 		ID:         "T-L1-PURE-GLOBALS",

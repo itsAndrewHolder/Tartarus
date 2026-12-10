@@ -1,0 +1,12 @@
+[
+  {
+    "directory": ".",
+    "file": "tree.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "tree.c", "-o", "tree.o"]
+  },
+  {
+    "directory": ".",
+    "file": "test_tree.c",
+    "arguments": ["gcc", "-std=c99", "-Wall", "-I.", "-c", "test_tree.c", "-o", "test_tree.o"]
+  }
+]

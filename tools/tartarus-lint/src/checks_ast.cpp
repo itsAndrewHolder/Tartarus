@@ -1633,7 +1633,12 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
         }
     }
 
-    // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION
+    // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION. Q22 (CP 7.7): it
+    // runs for every tier and for foreign_quarantine shells (the call graph is
+    // collected before the quarantine early return); only adopted C, which
+    // never reaches tartarus-lint, is exempt. The hint matches
+    // diag.RecursionHint (internal/diag/rules.go); the message is a
+    // fingerprint input and must not change.
     std::map<const clang::FunctionDecl *, int> indexMap;
     std::map<const clang::FunctionDecl *, int> lowLink;
     std::set<const clang::FunctionDecl *> onStack;
@@ -1684,7 +1689,13 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
                             addDiag("T-L1-NO-RECURSION", fn->getLocation(),
                                     "Recursion detected involving function '" +
                                         fn->getNameAsString() + "'.",
-                                    "Rewrite recursive calls as an explicit bounded iterative loop.");
+                                    "Replace the recursion with an explicit worklist on t_vec (core/t_vec): "
+                                    "put the locals of one call in a frame struct, generate a vec instance "
+                                    "for it (tartarus gen container --kind vec --type <frame_t> "
+                                    "--type-header <file.h>), then loop while the worklist is not empty: "
+                                    "pop a frame, and to descend push that frame back with its next step "
+                                    "before pushing the child (see the worklist comment in the generated "
+                                    "t_vec.h). A full worklist returns FULL instead of overflowing the stack.");
                         }
                     }
                 }

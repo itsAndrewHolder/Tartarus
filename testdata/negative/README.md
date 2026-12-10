@@ -8,6 +8,12 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `02_contract_drift` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` |
 | `57_negprobe_tamper` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` (locked, then the negative probe file is weakened; the message names probe `stack-oob`; CP 3.7) |
 | `03_recursion` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` |
+| `36_recursion_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (portable; direct and mutual recursion, hint names `t_vec`; CP 7.7) |
+| `37_recursion_tier1` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c89_lp64`; CP 7.7) |
+| `38_recursion_tier2` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c99_strict`; CP 7.7) |
+| `100_recursion_c23` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c23_strict`, Tier 2, with `nullptr`/`constexpr`; CP 7.7) |
+| `39_recursion_tier3` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`gnu11_linux`; CP 7.7) |
+| `43_recursion_quarantine` | `verify` | `L1-quarantine-shell` | `T-L1-NO-RECURSION` (`foreign_quarantine` is no exemption; only `mode: adopted` is, see `testdata/recursion_adopted`; CP 7.7) |
 | `04_fn_macro` | `verify` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` |
 | `05_backward_goto` | `verify` | `L1-tartarus-lint` | `T-L1-GOTO-POLICY` |
 | `06_no_assert` | `verify` | `L1-tartarus-lint` | `T-L1-ASSERT-DENSITY` |

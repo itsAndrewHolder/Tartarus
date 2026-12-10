@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "recursion_quarantine",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "purpose": "Negative fixture 43_recursion_quarantine: a foreign_quarantine shell with direct and mutual recursion must still fail T-L1-NO-RECURSION (CP 7.7, Q22)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "foreign_dialect": "gnu11",
+  "header": "qrec.h",
+  "sources": ["qrec.c"],
+  "tests": ["test_qrec.c"],
+  "unverified_boundary": "POSIX host process id lookup",
+  "max_retries": 10,
+  "max_amendments": 3
+}
