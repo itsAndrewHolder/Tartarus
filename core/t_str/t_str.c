@@ -2,11 +2,11 @@
 #include "t_str.h"
 
 /*
- * Bounded byte-string views and the cursor reader (CP 7.9); the contract is
- * in t_str.h. Every index formed is below the length of the view it reads,
- * and every length test compares before it adds, so nothing can wrap: a
- * range start .. start + n is in a view of length len exactly when
- * start <= len and n <= len - start.
+ * Bounded byte-string views and the cursor reader (CP 7.9) and number
+ * parsing (CP 7.10); the contract is in t_str.h. Every index formed is
+ * below the length of the view it reads, and every length test compares
+ * before it adds, so nothing can wrap: a range start .. start + n is in a
+ * view of length len exactly when start <= len and n <= len - start.
  */
 
 /* T_TRUE when v is a valid view: ptr not NULL, or len 0. */
@@ -500,6 +500,275 @@ t_str_status_t t_str_cur_read_bytes(t_str_cursor_t *c, t_u32 n, t_bytes_t *out)
             str_sub(&c->src, c->pos, n, out);
             c->pos += n;
             t_assert((c->pos <= c->src.len) ? T_TRUE : T_FALSE);
+        }
+    }
+    return st;
+}
+
+/*
+ * Number parsing (CP 7.10). Every step compares the accumulator with
+ * limit / base before it multiplies, so no value wraps. The 64-bit step
+ * uses only the loop-free t_u64 operations (from_u32, add, shl, cmp, lo,
+ * hi): t_u64_mul_32x32 and t_u64_divmod_u32 loop up to 64 times on the pair
+ * backend, which would not fit t_str's CBMC unwind. Instead limit / base is
+ * a long division of the constant 2^64 - 1 in 32- and 16-bit pieces, and
+ * acc * base is formed from 16-bit pieces of acc, each product of which
+ * fits a t_u32 because base <= 16.
+ */
+
+/* T_TRUE when base is 2 to 16. */
+static t_bool str_base_ok(t_u32 base)
+{
+    t_bool ok = T_FALSE;
+
+    if ((base >= 2U) && (base <= 16U)) {
+        ok = T_TRUE;
+    }
+    return ok;
+}
+
+/*
+ * *d = the value of digit c in base (base checked). T_FALSE when c is not
+ * 0-9, a-f or A-F, or its value is not below base.
+ */
+static t_bool str_digit_value(t_u8 c, t_u32 base, t_u32 *d)
+{
+    t_u32 val = 16U;
+    t_bool ok = T_FALSE;
+
+    t_assert(str_base_ok(base));
+    if ((c >= 0x30U) && (c <= 0x39U)) {
+        val = (t_u32)c - 0x30U;
+    } else if ((c >= 0x61U) && (c <= 0x66U)) {
+        val = ((t_u32)c - 0x61U) + 10U;
+    } else if ((c >= 0x41U) && (c <= 0x46U)) {
+        val = ((t_u32)c - 0x41U) + 10U;
+    } else {
+        val = 16U;
+    }
+    if (val < base) {
+        *d = val;
+        ok = T_TRUE;
+    }
+    return ok;
+}
+
+/*
+ * *out = acc * base + the value of c, given q = 0xFFFFFFFF / base and
+ * r = 0xFFFFFFFF % base (base checked). BAD_DIGIT or OVERFLOW as in t_str.h.
+ */
+static t_str_status_t str_step_u32(t_u32 acc, t_u8 c, t_u32 base, t_u32 q, t_u32 r, t_u32 *out)
+{
+    t_str_status_t st = T_STR_BAD_DIGIT;
+    t_u32 d = 0U;
+
+    if (str_digit_value(c, base, &d) == T_TRUE) {
+        if ((acc > q) || ((acc == q) && (d > r))) {
+            st = T_STR_OVERFLOW;
+        } else {
+            /* acc <= q, so acc * base <= 2^32 - 1 - r and d fits above it. */
+            t_assert(d < base);
+            *out = (acc * base) + d;
+            st = T_STR_OK;
+        }
+    }
+    return st;
+}
+
+t_str_status_t t_str_digit_u32(t_u32 acc, t_u8 c, t_u32 base, t_u32 *out)
+{
+    t_str_status_t st = T_STR_ERR_ARG;
+
+    if ((out != NULL) && (str_base_ok(base) == T_TRUE)) {
+        st = str_step_u32(acc, c, base, 0xFFFFFFFFU / base, 0xFFFFFFFFU % base, out);
+    }
+    return st;
+}
+
+/*
+ * *q = (2^64 - 1) / base and *r = (2^64 - 1) % base (base checked), by long
+ * division of the words 0xFFFFFFFF, 0xFFFF and 0xFFFF: every partial
+ * dividend is below base * 2^16, so it fits a t_u32 and its quotient fits
+ * 16 bits.
+ */
+static void str_u64_limit(t_u32 base, t_u64 *q, t_u32 *r)
+{
+    t_u32 q_hi = 0xFFFFFFFFU / base;
+    t_u32 rem = 0xFFFFFFFFU % base;
+    t_u32 part = (rem << 16U) | 0xFFFFU;
+    t_u32 q_mid = part / base;
+    t_u32 q_low = 0U;
+
+    t_assert(str_base_ok(base));
+    rem = part % base;
+    part = (rem << 16U) | 0xFFFFU;
+    q_low = part / base;
+    rem = part % base;
+    t_assert((q_mid <= 0xFFFFU) && (q_low <= 0xFFFFU));
+    *q = t_u64_add(t_u64_shl(t_u64_from_u32(q_hi), 32U), t_u64_from_u32((q_mid << 16U) | q_low));
+    *r = rem;
+}
+
+/* As str_step_u32 for t_u64, given q and r from str_u64_limit. */
+static t_str_status_t str_step_u64(t_u64 acc, t_u8 c, t_u32 base, t_u64 q, t_u32 r, t_u64 *out)
+{
+    t_str_status_t st = T_STR_BAD_DIGIT;
+    t_u32 d = 0U;
+
+    if (str_digit_value(c, base, &d) == T_TRUE) {
+        t_i32 order = t_u64_cmp(acc, q);
+
+        if ((order > 0) || ((order == 0) && (d > r))) {
+            st = T_STR_OVERFLOW;
+        } else {
+            /* acc <= q: hi * base fits 32 bits, and the sum fits 64. */
+            t_u32 hi = t_u64_hi(acc);
+            t_u32 lo = t_u64_lo(acc);
+            t_u64 sum = t_u64_shl(t_u64_from_u32(hi * base), 32U);
+
+            t_assert(hi <= t_u64_hi(q));
+            sum = t_u64_add(sum, t_u64_shl(t_u64_from_u32((lo >> 16U) * base), 16U));
+            sum = t_u64_add(sum, t_u64_from_u32((lo & 0xFFFFU) * base));
+            *out = t_u64_add(sum, t_u64_from_u32(d));
+            st = T_STR_OK;
+        }
+    }
+    return st;
+}
+
+t_str_status_t t_str_digit_u64(t_u64 acc, t_u8 c, t_u32 base, t_u64 *out)
+{
+    t_str_status_t st = T_STR_ERR_ARG;
+    t_u64 q;
+    t_u32 r = 0U;
+
+    if ((out != NULL) && (str_base_ok(base) == T_TRUE)) {
+        str_u64_limit(base, &q, &r);
+        st = str_step_u64(acc, c, base, q, r, out);
+    }
+    return st;
+}
+
+/*
+ * Accumulate the digits of v from offset start into *mag (a 32-bit value
+ * no greater than limit). EMPTY/BAD_DIGIT/OVERFLOW/TRAILING as in t_str.h;
+ * *mag is written only on OK. v is valid and base checked.
+ */
+static t_str_status_t str_parse_mag32(t_bytes_t v, t_u32 start, t_u32 base, t_u32 limit, t_u32 *mag)
+{
+    t_str_status_t st = T_STR_OK;
+    t_u32 acc = 0U;
+    t_u32 i = start;
+    t_u32 q = 0xFFFFFFFFU / base;
+    t_u32 r = 0xFFFFFFFFU % base;
+
+    t_assert(start <= v.len);
+    if (start == v.len) {
+        st = T_STR_BAD_DIGIT;
+    }
+    while ((st == T_STR_OK) && (i < v.len)) {
+        t_u32 next = 0U;
+        t_str_status_t ds = str_step_u32(acc, v.ptr[i], base, q, r, &next);
+
+        if (ds == T_STR_BAD_DIGIT) {
+            st = (i == start) ? T_STR_BAD_DIGIT : T_STR_TRAILING;
+        } else if ((ds != T_STR_OK) || (next > limit)) {
+            st = T_STR_OVERFLOW;
+        } else {
+            acc = next;
+        }
+        i++;
+    }
+    if (st == T_STR_OK) {
+        *mag = acc;
+    }
+    return st;
+}
+
+t_str_status_t t_str_parse_u32(t_bytes_t v, t_u32 base, t_u32 *out)
+{
+    t_str_status_t st = T_STR_ERR_ARG;
+    t_u32 mag = 0U;
+
+    if ((out != NULL) && (str_view_ok(v) == T_TRUE) && (str_base_ok(base) == T_TRUE)) {
+        if (v.len == 0U) {
+            st = T_STR_EMPTY;
+        } else {
+            /* A valid view with bytes has a pointer. */
+            t_assert((v.ptr != NULL) ? T_TRUE : T_FALSE);
+            st = str_parse_mag32(v, 0U, base, 0xFFFFFFFFU, &mag);
+            if (st == T_STR_OK) {
+                *out = mag;
+            }
+        }
+    }
+    return st;
+}
+
+t_str_status_t t_str_parse_i32(t_bytes_t v, t_u32 base, t_i32 *out)
+{
+    t_str_status_t st = T_STR_ERR_ARG;
+    t_u32 mag = 0U;
+
+    if ((out != NULL) && (str_view_ok(v) == T_TRUE) && (str_base_ok(base) == T_TRUE)) {
+        if (v.len == 0U) {
+            st = T_STR_EMPTY;
+        } else if (v.ptr[0] == 0x2DU) {
+            /* After '-' the magnitude may reach 2^31. */
+            st = str_parse_mag32(v, 1U, base, 0x80000000U, &mag);
+            if (st == T_STR_OK) {
+                if (mag == 0x80000000U) {
+                    *out = (-(t_i32)0x7FFFFFFFL) - (t_i32)1;
+                } else {
+                    t_i32 pos = (t_i32)mag;
+
+                    t_assert((mag < 0x80000000U) ? T_TRUE : T_FALSE);
+                    *out = -pos;
+                }
+            }
+        } else {
+            st = str_parse_mag32(v, 0U, base, 0x7FFFFFFFU, &mag);
+            if (st == T_STR_OK) {
+                *out = (t_i32)mag;
+            }
+        }
+    }
+    return st;
+}
+
+t_str_status_t t_str_parse_u64(t_bytes_t v, t_u32 base, t_u64 *out)
+{
+    t_str_status_t st = T_STR_ERR_ARG;
+    t_u64 acc = t_u64_from_u32(0U);
+    t_u64 q = acc;
+    t_u32 r = 0U;
+
+    if ((out != NULL) && (str_view_ok(v) == T_TRUE) && (str_base_ok(base) == T_TRUE)) {
+        t_u32 i = 0U;
+
+        str_u64_limit(base, &q, &r);
+        st = T_STR_OK;
+        if (v.len == 0U) {
+            st = T_STR_EMPTY;
+        } else {
+            /* A valid view with bytes has a pointer. */
+            t_assert((v.ptr != NULL) ? T_TRUE : T_FALSE);
+        }
+        while ((st == T_STR_OK) && (i < v.len)) {
+            t_u64 next = acc;
+            t_str_status_t ds = str_step_u64(acc, v.ptr[i], base, q, r, &next);
+
+            if (ds == T_STR_BAD_DIGIT) {
+                st = (i == 0U) ? T_STR_BAD_DIGIT : T_STR_TRAILING;
+            } else if (ds != T_STR_OK) {
+                st = T_STR_OVERFLOW;
+            } else {
+                acc = next;
+            }
+            i++;
+        }
+        if (st == T_STR_OK) {
+            *out = acc;
         }
     }
     return st;

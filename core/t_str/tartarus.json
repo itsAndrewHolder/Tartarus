@@ -5,7 +5,7 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "Bounded byte-string views for C89 over t_bytes_t (equality, ordering, byte and substring find, split, trim, prefix and suffix tests, a capped C-string view) and a cursor reader that reads bytes and endian-exact 16/32-bit values from a buffer in place of fmemopen: every read bounds-checked, results through out-pointers, no NUL scan without a cap, no <string.h>.",
+  "purpose": "Bounded byte-string views for C89 over t_bytes_t (equality, ordering, byte and substring find, split, trim, prefix and suffix tests, a capped C-string view), a cursor reader that reads bytes and endian-exact 16/32-bit values from a buffer in place of fmemopen, and checked number parsers (u32, i32, and u64 through t_u64, base 2 to 16, full consumption and overflow detection) in place of strtol/atoi: every read bounds-checked, results through out-pointers, no NUL scan without a cap, no <string.h>.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "static",
@@ -13,6 +13,9 @@
   "header": "t_str.h",
   "sources": [
     "t_str.c"
+  ],
+  "deps": [
+    "../t_u64"
   ],
   "tests": [
     "test_t_str.c"
@@ -23,10 +26,12 @@
   "formal_harnesses": [
     "formal_t_str.c",
     "formal_t_str_split.c",
-    "formal_t_str_cur.c"
+    "formal_t_str_cur.c",
+    "formal_t_str_num.c",
+    "formal_t_str_num64.c"
   ],
   "cbmc_unwind": 8,
-  "unverified_boundary": "CBMC covers views up to 6 bytes (needles up to 3), split inputs up to 4 bytes and cursor buffers up to 6 bytes with 4 symbolic operations; longer inputs are covered by the unit tests and the fuzz model only.",
+  "unverified_boundary": "CBMC covers views up to 6 bytes (needles up to 3), split inputs up to 4 bytes, cursor buffers up to 6 bytes with 4 symbolic operations, and one parse call on up to 6 bytes in any base; the per-digit overflow step is proved for every accumulator, so the range limits are exact, but parse inputs long enough to reach them (and the i32 magnitude limit inside a parse) are covered by the unit tests, TestParseBoundaries and the fuzz model only.",
   "max_retries": 10,
   "max_amendments": 3
 }

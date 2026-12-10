@@ -3,10 +3,11 @@
 
 /*
  * Unit tests for the bounded byte-string views and the cursor reader
- * (CP 7.9; Q30). Every view returned through an out pointer is checked
- * against &buf[k] for the expected k by pointer comparison; no pointer is
- * converted to an integer and no two pointers are subtracted. All buffers
- * are static locals of at most 64 bytes so the whole file stays inside the
+ * (CP 7.9; Q30) and the number parsers (CP 7.10). Every view returned
+ * through an out pointer is checked against &buf[k] for the expected k by
+ * pointer comparison; no pointer is converted to an integer and no two
+ * pointers are subtracted. All buffers are static locals of at most 64
+ * bytes (string literals included) so the whole file stays inside the
  * DOS 16-bit budget, every loop has a fixed bound, and every checked value is
  * also traced so L4-diff-exec compares the lanes.
  */
@@ -69,6 +70,62 @@ static void put_bytes(t_u8 *dst, t_u32 *at, t_bytes_t v)
         dst[*at] = v.ptr[i];
         *at = *at + 1U;
     }
+}
+
+/* The view of the C string s (at most 63 bytes), checked. */
+static t_bytes_t cv(const char *s)
+{
+    t_bytes_t v;
+
+    v.ptr = NULL;
+    v.len = 0U;
+    t_assert((t_str_from_cstr(s, 64U, &v) == T_STR_OK) ? T_TRUE : T_FALSE);
+    return v;
+}
+
+/* The t_u64 hi:lo. */
+static t_u64 mk_u64(t_u32 hi, t_u32 lo)
+{
+    return t_u64_add(t_u64_shl(t_u64_from_u32(hi), 32U), t_u64_from_u32(lo));
+}
+
+/* Trace a t_u64 as two halves and require it to equal hi:lo. */
+static void u64_is(const char *tag, t_u64 got, t_u32 hi, t_u32 lo)
+{
+    t_emit_u32(tag, t_u64_hi(got));
+    t_emit_u32(tag, t_u64_lo(got));
+    t_assert(t_u64_eq(got, mk_u64(hi, lo)));
+}
+
+/*
+ * Parse s in base with t_str_parse_u32: the status must be st and the
+ * value want on OK; on failure out keeps its poison 0xA5A5A5A5.
+ */
+static void u32_parse_is(const char *tag, const char *s, t_u32 base, t_str_status_t st, t_u32 want)
+{
+    t_u32 out = 0xA5A5A5A5UL;
+
+    status_is(tag, t_str_parse_u32(cv(s), base, &out), (t_u32)st);
+    u32_is(tag, out, (st == T_STR_OK) ? want : 0xA5A5A5A5UL);
+}
+
+/* As u32_parse_is for t_str_parse_i32 (poison -0x5A5A5A5B, the bits 0xA5A5A5A5). */
+static void i32_parse_is(const char *tag, const char *s, t_u32 base, t_str_status_t st, t_i32 want)
+{
+    t_i32 out = (t_i32)-0x5A5A5A5BL;
+
+    status_is(tag, t_str_parse_i32(cv(s), base, &out), (t_u32)st);
+    i32_is(tag, out, (st == T_STR_OK) ? want : (t_i32)-0x5A5A5A5BL);
+}
+
+/* As u32_parse_is for t_str_parse_u64; want is hi:lo (poison in both halves). */
+static void u64_parse_is(const char *tag, const char *s, t_u32 base, t_str_status_t st,
+                         t_u32 hi, t_u32 lo)
+{
+    t_u64 out = mk_u64(0xA5A5A5A5UL, 0xA5A5A5A5UL);
+
+    status_is(tag, t_str_parse_u64(cv(s), base, &out), (t_u32)st);
+    u64_is(tag, out, hi, lo);
 }
 
 /* view: NULL with len > 0 is refused; a NULL pointer with len 0 is fine. */
@@ -728,6 +785,156 @@ static void test_bad_args(void)
     t_assert((b == 0U) ? T_TRUE : T_FALSE);
 }
 
+/* parse_u32: boundaries in bases 10, 16, 2 and 8; every failure status. */
+static void test_parse_u32(void)
+{
+    u32_parse_is("p4_zero", "0", 10U, T_STR_OK, 0U);
+    u32_parse_is("p4_lead", "00012", 10U, T_STR_OK, 12U);
+    u32_parse_is("p4_max", "4294967295", 10U, T_STR_OK, 0xFFFFFFFFUL);
+    u32_parse_is("p4_max1", "4294967296", 10U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_dmx0", "4294967300", 10U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_long", "42949672950", 10U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_ovt", "99999999999x", 10U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_hmax", "ffffffff", 16U, T_STR_OK, 0xFFFFFFFFUL);
+    u32_parse_is("p4_hupr", "FFFFFFFF", 16U, T_STR_OK, 0xFFFFFFFFUL);
+    u32_parse_is("p4_hmix", "DeadBeef", 16U, T_STR_OK, 0xDEADBEEFUL);
+    u32_parse_is("p4_hmx1", "100000000", 16U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_bmax", "11111111111111111111111111111111", 2U, T_STR_OK, 0xFFFFFFFFUL);
+    u32_parse_is("p4_bmx1", "100000000000000000000000000000000", 2U, T_STR_OVERFLOW, 0U);
+    u32_parse_is("p4_oct", "777", 8U, T_STR_OK, 511U);
+    u32_parse_is("p4_o8", "8", 8U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_b2", "102", 2U, T_STR_TRAILING, 0U);
+    u32_parse_is("p4_9b9", "9", 9U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_ab10", "a", 10U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_emp", "", 10U, T_STR_EMPTY, 0U);
+    u32_parse_is("p4_neg0", "-0", 10U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_plus", "+1", 10U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_sp", " 1", 10U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_trl", "12x", 10U, T_STR_TRAILING, 0U);
+    u32_parse_is("p4_trsp", "1 ", 10U, T_STR_TRAILING, 0U);
+    u32_parse_is("p4_0x", "0x10", 16U, T_STR_TRAILING, 0U);
+    /* The bytes just outside each digit range. */
+    u32_parse_is("p4_slsh", "/", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_coln", ":", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_at", "@", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_G", "G", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_bq", "`", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_g", "g", 16U, T_STR_BAD_DIGIT, 0U);
+    u32_parse_is("p4_fF", "fF", 16U, T_STR_OK, 255U);
+}
+
+/* parse_i32: both ends of the range, -0, and a sign with no digits. */
+static void test_parse_i32(void)
+{
+    i32_parse_is("p5_max", "2147483647", 10U, T_STR_OK, 0x7FFFFFFFL);
+    i32_parse_is("p5_max1", "2147483648", 10U, T_STR_OVERFLOW, 0);
+    i32_parse_is("p5_min", "-2147483648", 10U, T_STR_OK, (-0x7FFFFFFFL) - 1L);
+    i32_parse_is("p5_min1", "-2147483649", 10U, T_STR_OVERFLOW, 0);
+    i32_parse_is("p5_u32o", "-4294967296", 10U, T_STR_OVERFLOW, 0);
+    i32_parse_is("p5_neg0", "-0", 10U, T_STR_OK, 0);
+    i32_parse_is("p5_neg", "-00012", 10U, T_STR_OK, -12);
+    i32_parse_is("p5_lead", "00012", 10U, T_STR_OK, 12);
+    i32_parse_is("p5_hmax", "7fffffff", 16U, T_STR_OK, 0x7FFFFFFFL);
+    i32_parse_is("p5_hmx1", "80000000", 16U, T_STR_OVERFLOW, 0);
+    i32_parse_is("p5_hmin", "-80000000", 16U, T_STR_OK, (-0x7FFFFFFFL) - 1L);
+    i32_parse_is("p5_hmn1", "-80000001", 16U, T_STR_OVERFLOW, 0);
+    i32_parse_is("p5_hneg", "-7fffffff", 16U, T_STR_OK, -0x7FFFFFFFL);
+    i32_parse_is("p5_dash", "-", 10U, T_STR_BAD_DIGIT, 0);
+    i32_parse_is("p5_dd", "--1", 10U, T_STR_BAD_DIGIT, 0);
+    i32_parse_is("p5_plus", "+1", 10U, T_STR_BAD_DIGIT, 0);
+    i32_parse_is("p5_emp", "", 10U, T_STR_EMPTY, 0);
+    i32_parse_is("p5_trl", "-12a", 10U, T_STR_TRAILING, 0);
+    i32_parse_is("p5_ntrl", "-1-", 10U, T_STR_TRAILING, 0);
+}
+
+/* parse_u64: the t_u64 maximum in bases 10, 16, 3 and 7, and one past it. */
+static void test_parse_u64(void)
+{
+    u64_parse_is("p6_max", "18446744073709551615", 10U, T_STR_OK, 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    u64_parse_is("p6_max1", "18446744073709551616", 10U, T_STR_OVERFLOW, 0xA5A5A5A5UL,
+                 0xA5A5A5A5UL);
+    u64_parse_is("p6_dmx0", "18446744073709551620", 10U, T_STR_OVERFLOW, 0xA5A5A5A5UL,
+                 0xA5A5A5A5UL);
+    u64_parse_is("p6_hmax", "ffffffffffffffff", 16U, T_STR_OK, 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    u64_parse_is("p6_hmx1", "10000000000000000", 16U, T_STR_OVERFLOW, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    u64_parse_is("p6_32", "4294967296", 10U, T_STR_OK, 0x00000001UL, 0x00000000UL);
+    u64_parse_is("p6_mid", "12345678901234567890", 10U, T_STR_OK, 0xAB54A98CUL, 0xEB1F0AD2UL);
+    u64_parse_is("p6_3max", "11112220022122120101211020120210210211220", 3U, T_STR_OK,
+                 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    u64_parse_is("p6_3mx1", "11112220022122120101211020120210210211221", 3U, T_STR_OVERFLOW,
+                 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    u64_parse_is("p6_7max", "45012021522523134134601", 7U, T_STR_OK, 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    u64_parse_is("p6_zero", "00000", 10U, T_STR_OK, 0U, 0U);
+    u64_parse_is("p6_lead", "00012", 10U, T_STR_OK, 0U, 12U);
+    u64_parse_is("p6_trmx", "18446744073709551615x", 10U, T_STR_TRAILING, 0xA5A5A5A5UL,
+                 0xA5A5A5A5UL);
+    u64_parse_is("p6_ovt", "18446744073709551616x", 10U, T_STR_OVERFLOW, 0xA5A5A5A5UL,
+                 0xA5A5A5A5UL);
+    u64_parse_is("p6_trl", "123 ", 10U, T_STR_TRAILING, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    u64_parse_is("p6_bad", "x1", 10U, T_STR_BAD_DIGIT, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    u64_parse_is("p6_neg", "-1", 10U, T_STR_BAD_DIGIT, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    u64_parse_is("p6_emp", "", 10U, T_STR_EMPTY, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+}
+
+/* digit_u32 / digit_u64: one step each side of the limit; bad args write nothing. */
+static void test_digit(void)
+{
+    t_u32 o = 0xA5A5A5A5UL;
+    t_u64 w = mk_u64(0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    t_bytes_t bad;
+
+    status_is("dg_m5", t_str_digit_u32(429496729UL, 0x35U, 10U, &o), T_STR_OK);
+    u32_is("dg_m5v", o, 0xFFFFFFFFUL);
+    o = 0xA5A5A5A5UL;
+    status_is("dg_m6", t_str_digit_u32(429496729UL, 0x36U, 10U, &o), T_STR_OVERFLOW);
+    status_is("dg_q1", t_str_digit_u32(429496730UL, 0x30U, 10U, &o), T_STR_OVERFLOW);
+    status_is("dg_hf", t_str_digit_u32(0x0FFFFFFFUL, 0x46U, 16U, &o), T_STR_OK);
+    u32_is("dg_hfv", o, 0xFFFFFFFFUL);
+    o = 0xA5A5A5A5UL;
+    status_is("dg_h0", t_str_digit_u32(0x10000000UL, 0x30U, 16U, &o), T_STR_OVERFLOW);
+    status_is("dg_bd", t_str_digit_u32(1U, 0x32U, 2U, &o), T_STR_BAD_DIGIT);
+    u32_is("dg_keep", o, 0xA5A5A5A5UL);
+    status_is("dg_6m5", t_str_digit_u64(mk_u64(0x19999999UL, 0x99999999UL), 0x35U, 10U, &w),
+              T_STR_OK);
+    u64_is("dg_6m5v", w, 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    w = mk_u64(0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    status_is("dg_6m6", t_str_digit_u64(mk_u64(0x19999999UL, 0x99999999UL), 0x36U, 10U, &w),
+              T_STR_OVERFLOW);
+    status_is("dg_6q1", t_str_digit_u64(mk_u64(0x19999999UL, 0x9999999AUL), 0x30U, 10U, &w),
+              T_STR_OVERFLOW);
+    status_is("dg_6hf", t_str_digit_u64(mk_u64(0x0FFFFFFFUL, 0xFFFFFFFFUL), 0x66U, 16U, &w),
+              T_STR_OK);
+    u64_is("dg_6hfv", w, 0xFFFFFFFFUL, 0xFFFFFFFFUL);
+    w = mk_u64(0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    status_is("dg_6h0", t_str_digit_u64(mk_u64(0x10000000UL, 0U), 0x30U, 16U, &w), T_STR_OVERFLOW);
+    status_is("dg_6bd", t_str_digit_u64(mk_u64(0U, 1U), 0x67U, 16U, &w), T_STR_BAD_DIGIT);
+    u64_is("dg_6kp", w, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    /* A carry from the low half into the high half. */
+    status_is("dg_6cy", t_str_digit_u64(mk_u64(0U, 0xFFFFFFFFUL), 0x39U, 10U, &w), T_STR_OK);
+    u64_is("dg_6cyv", w, 9U, 0xFFFFFFFFUL);
+    /* Bad base, NULL out and an invalid view are ERR_ARG and write nothing. */
+    bad.ptr = NULL;
+    bad.len = 2U;
+    o = 0xA5A5A5A5UL;
+    status_is("dg_b1", t_str_digit_u32(1U, 0x30U, 1U, &o), T_STR_ERR_ARG);
+    status_is("dg_b17", t_str_digit_u32(1U, 0x30U, 17U, &o), T_STR_ERR_ARG);
+    status_is("dg_bn", t_str_digit_u32(1U, 0x30U, 10U, NULL), T_STR_ERR_ARG);
+    status_is("dg_6b0", t_str_digit_u64(w, 0x30U, 0U, &w), T_STR_ERR_ARG);
+    status_is("dg_6bn", t_str_digit_u64(w, 0x30U, 10U, NULL), T_STR_ERR_ARG);
+    status_is("pa_4b1", t_str_parse_u32(cv("1"), 1U, &o), T_STR_ERR_ARG);
+    status_is("pa_4b17", t_str_parse_u32(cv("1"), 17U, &o), T_STR_ERR_ARG);
+    status_is("pa_4n", t_str_parse_u32(cv("1"), 10U, NULL), T_STR_ERR_ARG);
+    status_is("pa_4v", t_str_parse_u32(bad, 10U, &o), T_STR_ERR_ARG);
+    u32_is("pa_4keep", o, 0xA5A5A5A5UL);
+    i32_parse_is("pa_5b1", "1", 1U, T_STR_ERR_ARG, 0);
+    status_is("pa_5n", t_str_parse_i32(cv("1"), 10U, NULL), T_STR_ERR_ARG);
+    status_is("pa_5v", t_str_parse_i32(bad, 10U, NULL), T_STR_ERR_ARG);
+    u64_parse_is("pa_6b17", "1", 17U, T_STR_ERR_ARG, 0xA5A5A5A5UL, 0xA5A5A5A5UL);
+    status_is("pa_6n", t_str_parse_u64(cv("1"), 10U, NULL), T_STR_ERR_ARG);
+    status_is("pa_6v", t_str_parse_u64(bad, 10U, &w), T_STR_ERR_ARG);
+    u64_is("pa_6keep", w, 9U, 0xFFFFFFFFUL);
+}
+
 int main(void)
 {
     test_view();
@@ -745,5 +952,9 @@ int main(void)
     test_cur_bytes();
     test_records();
     test_bad_args();
+    test_parse_u32();
+    test_parse_i32();
+    test_parse_u64();
+    test_digit();
     return 0;
 }

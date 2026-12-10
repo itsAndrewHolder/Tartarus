@@ -3,6 +3,7 @@
 #define T_STR_H
 
 #include "tartarus.h"
+#include "t_u64.h"
 
 /*
  * Bounded byte-string views and a cursor reader (CP 7.9; Q30). Replaces the
@@ -32,7 +33,11 @@ typedef enum t_str_status_e {
     T_STR_NOT_FOUND = 1,
     T_STR_END = 2,
     T_STR_RANGE = 3,
-    T_STR_ERR_ARG = 4
+    T_STR_ERR_ARG = 4,
+    T_STR_EMPTY = 5,
+    T_STR_BAD_DIGIT = 6,
+    T_STR_OVERFLOW = 7,
+    T_STR_TRAILING = 8
 } t_str_status_t;
 
 /*
@@ -160,5 +165,54 @@ t_str_status_t t_str_cur_read_be32(t_str_cursor_t *c, t_u32 *out);
  * t_str_cur_pos, never from the pointer.
  */
 t_str_status_t t_str_cur_read_bytes(t_str_cursor_t *c, t_u32 n, t_bytes_t *out);
+
+/*
+ * Number parsing (CP 7.10), the checked replacement for the banned strtol
+ * and atoi family (Rule 21.7). base is 2 to 16 (anything else is ERR_ARG).
+ * A digit is 0-9, then a-f or A-F for 10 to 15, and counts as a digit only
+ * when its value is below base. There is no leading '+', no white space
+ * skipping (trim first), no 0x or 0b prefix (the base is explicit) and no
+ * locale. Leading zeros are fine ("00012" is 12).
+ *
+ * The parsers read the view from its first byte to its last and report the
+ * first problem they meet:
+ *   EMPTY      the view is empty;
+ *   BAD_DIGIT  the first byte is not a digit of base (for i32, the first
+ *              byte after a leading '-', or a lone "-");
+ *   OVERFLOW   the digits read so far already exceed the type's range;
+ *   TRAILING   one or more digits, then a byte that is not a digit of base
+ *              (the input is not fully consumed).
+ * Overflow is detected before the multiply-add that would exceed the range
+ * (the accumulator is compared with limit / base), so no value ever wraps.
+ * A failed call writes nothing through out.
+ */
+
+/* Parse v as an unsigned value 0 .. 4294967295 in base. */
+t_str_status_t t_str_parse_u32(t_bytes_t v, t_u32 base, t_u32 *out);
+
+/*
+ * Parse v as a signed value -2147483648 .. 2147483647 in base: digits with
+ * an optional leading '-' ("-0" is 0). The magnitude is checked against
+ * 2147483648 after a '-' and 2147483647 without one.
+ */
+t_str_status_t t_str_parse_i32(t_bytes_t v, t_u32 base, t_i32 *out);
+
+/*
+ * Parse v as an unsigned 64-bit value 0 .. 2^64 - 1 in base, built with
+ * t_u64 operations only (Q15; no native 64-bit operator).
+ */
+t_str_status_t t_str_parse_u64(t_bytes_t v, t_u32 base, t_u64 *out);
+
+/*
+ * One step of the parsers above, for callers that read digits one byte at
+ * a time (a number split across buffers): *out = acc * base + the value of
+ * digit c. BAD_DIGIT when c is not a digit of base, OVERFLOW when the
+ * result would exceed 4294967295; in both cases *out is not written.
+ * ERR_ARG for a base outside 2 to 16 or a NULL out.
+ */
+t_str_status_t t_str_digit_u32(t_u32 acc, t_u8 c, t_u32 base, t_u32 *out);
+
+/* As t_str_digit_u32 for a t_u64 accumulator: OVERFLOW past 2^64 - 1. */
+t_str_status_t t_str_digit_u64(t_u64 acc, t_u8 c, t_u32 base, t_u64 *out);
 
 #endif /* T_STR_H */

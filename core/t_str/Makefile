@@ -1,4 +1,4 @@
-# Host driver for the t_str fuzz harness (CP 7.9): builds fuzz_t_str.c
+# Host driver for the t_str fuzz harness (CP 7.9, parsers CP 7.10): builds fuzz_t_str.c
 # with the hosted x86_64 runtime and fuzz_main_t_str.c, under ASan and
 # UBSan, and runs STEPS random operations against the harness's reference
 # model. Usage: make -C core/t_str fuzz-model STEPS=10000 [SEED=1]
@@ -8,7 +8,7 @@ ROOT := ../..
 CC ?= cc
 STEPS ?= 10000
 SEED ?= 1
-FUZZ_SRCS := fuzz_t_str.c fuzz_main_t_str.c t_str.c \
+FUZZ_SRCS := fuzz_t_str.c fuzz_main_t_str.c t_str.c $(ROOT)/core/t_u64/t_u64_native.c \
 	$(ROOT)/core/t_rtmath/t_rtmath.c \
 	$(ROOT)/include/tartarus_runtime.c $(ROOT)/include/tartarus_rt_assert.c \
 	$(ROOT)/arch/linux/t_rt_asm.x86_64.S
@@ -19,7 +19,7 @@ fuzz-model:
 	@T=$$(mktemp -d); trap 'rm -f "$$T/fuzz_model"; rmdir "$$T"' EXIT; \
 		$(CC) -std=c89 -pedantic-errors -Wall -Wextra -Werror -O1 -g \
 			-fsanitize=address,undefined -fno-sanitize-recover=all \
-			-I$(ROOT)/include/lanes/x86_64-gcc -I$(ROOT)/include -I. \
+			-I$(ROOT)/include/lanes/x86_64-gcc -I$(ROOT)/include -I$(ROOT)/core/t_u64 -I. \
 			-o "$$T/fuzz_model" $(FUZZ_SRCS) || { echo "fuzz-model build FAILED"; exit 1; }; \
 		"$$T/fuzz_model" $(STEPS) $(SEED) || { echo "fuzz-model run FAILED"; exit 1; }; \
 		echo "fuzz-model: $(STEPS) steps, seed $(SEED), 0 mismatches"

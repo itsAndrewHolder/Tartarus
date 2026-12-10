@@ -3,7 +3,7 @@
 
 /*
  * Reference-model comparison harness for the bounded byte-string views and
- * the cursor reader (CP 7.9; Q30). Every check has a plain reference
+ * the cursor reader (CP 7.9; Q30) and the number parsers (CP 7.10). Every check has a plain reference
  * function (ref_*) that never calls t_str_*, so a bug in the slice cannot
  * hide in the model. One step builds a random hay in a static buffer, runs
  * the whole view API against the reference and counts mismatches; a cursor
@@ -455,6 +455,240 @@ static t_u32 fz_check_cursor(t_bytes_t hay, t_u32 *x)
     return bad;
 }
 
+/* Longest number text the model builds (past the 20 digits of 2^64 - 1). */
+enum { FZ_NUM_MAX = 26 };
+
+/* Reference digit value of b in base (case folded): T_FALSE for a non-digit. */
+static t_bool ref_digit(t_u8 b, t_u32 base, t_u32 *d)
+{
+    t_u32 c = (t_u32)b;
+    t_u32 val = 99U;
+
+    if ((c >= 0x41U) && (c <= 0x5AU)) {
+        c = c + 0x20U;
+    }
+    if ((c >= 0x30U) && (c <= 0x39U)) {
+        val = c - 0x30U;
+    } else if ((c >= 0x61U) && (c <= 0x66U)) {
+        val = c - 0x57U;
+    } else {
+        val = 99U;
+    }
+    *d = val;
+    return (val < base) ? T_TRUE : T_FALSE;
+}
+
+/* T_TRUE when the 16-bit limbs m (lowest first) exceed the limbs lim. */
+static t_bool ref_above(const t_u32 *m, const t_u32 *lim)
+{
+    t_bool above = T_FALSE;
+    t_bool decided = T_FALSE;
+    t_u32 k = 4U;
+
+    while ((k > 0U) && (decided == T_FALSE)) {
+        --k;
+        if (m[k] != lim[k]) {
+            above = (m[k] > lim[k]) ? T_TRUE : T_FALSE;
+            decided = T_TRUE;
+        }
+    }
+    return above;
+}
+
+/*
+ * Reference parse of v[start ..] in base (2..16) against the limit lim:
+ * the magnitude in 16-bit limbs m, multiplied column by column, and the
+ * status of the first problem met (t_str.h). An empty v is EMPTY.
+ */
+static t_str_status_t ref_parse(t_bytes_t v, t_u32 start, t_u32 base, const t_u32 *lim, t_u32 *m)
+{
+    t_str_status_t st = T_STR_OK;
+    t_u32 i = start;
+    t_u32 k;
+
+    for (k = 0U; k < 4U; ++k) {
+        m[k] = 0U;
+    }
+    if (v.len == 0U) {
+        st = T_STR_EMPTY;
+    } else if (start >= v.len) {
+        st = T_STR_BAD_DIGIT;
+    } else {
+        st = T_STR_OK;
+    }
+    while ((st == T_STR_OK) && (i < v.len)) {
+        t_u32 carry = 0U;
+
+        if (ref_digit(v.ptr[i], base, &carry) == T_FALSE) {
+            st = (i == start) ? T_STR_BAD_DIGIT : T_STR_TRAILING;
+        } else {
+            for (k = 0U; k < 4U; ++k) {
+                t_u32 p = (m[k] * base) + carry;
+
+                m[k] = p & 0xFFFFU;
+                carry = p >> 16;
+            }
+            if ((carry != 0U) || (ref_above(m, lim) == T_TRUE)) {
+                st = T_STR_OVERFLOW;
+            }
+        }
+        ++i;
+    }
+    return st;
+}
+
+/* Compare the three parsers with the reference on v in base. */
+static t_u32 fz_check_parse_view(t_bytes_t v, t_u32 base)
+{
+    static const t_u32 lim_u32[4] = { 0xFFFFU, 0xFFFFU, 0U, 0U };
+    static const t_u32 lim_pos[4] = { 0xFFFFU, 0x7FFFU, 0U, 0U };
+    static const t_u32 lim_neg[4] = { 0U, 0x8000U, 0U, 0U };
+    static const t_u32 lim_u64[4] = { 0xFFFFU, 0xFFFFU, 0xFFFFU, 0xFFFFU };
+    t_u32 m[4];
+    t_u32 bad = 0U;
+    t_u32 u = 0xA5A5A5A5U;
+    t_i32 si = 7;
+    t_u64 w = t_u64_from_u32(0xA5A5A5A5U);
+    t_bool neg = ((v.len > 0U) && (v.ptr[0] == 0x2DU)) ? T_TRUE : T_FALSE;
+    t_bool base_ok = ((base >= 2U) && (base <= 16U)) ? T_TRUE : T_FALSE;
+    t_str_status_t want;
+    t_str_status_t st;
+
+    /* u32. */
+    st = t_str_parse_u32(v, base, &u);
+    want = (base_ok == T_TRUE) ? ref_parse(v, 0U, base, lim_u32, m) : T_STR_ERR_ARG;
+    bad = fz_bad_add(bad, fz_miss((st == want) ? T_TRUE : T_FALSE));
+    if (st == T_STR_OK) {
+        bad = fz_bad_add(bad, fz_miss((u == ((m[1] << 16) | m[0])) ? T_TRUE : T_FALSE));
+    } else {
+        bad = fz_bad_add(bad, fz_miss((u == 0xA5A5A5A5U) ? T_TRUE : T_FALSE));
+    }
+    /* i32: '-' moves the start and the limit. */
+    st = t_str_parse_i32(v, base, &si);
+    if (base_ok == T_FALSE) {
+        want = T_STR_ERR_ARG;
+    } else if (neg == T_TRUE) {
+        want = ref_parse(v, 1U, base, lim_neg, m);
+    } else {
+        want = ref_parse(v, 0U, base, lim_pos, m);
+    }
+    bad = fz_bad_add(bad, fz_miss((st == want) ? T_TRUE : T_FALSE));
+    if (st == T_STR_OK) {
+        t_u32 mag = (m[1] << 16) | m[0];
+        t_u32 bits = (neg == T_TRUE) ? ((0xFFFFFFFFU - mag) + 1U) & 0xFFFFFFFFU : mag;
+
+        bad = fz_bad_add(bad, fz_miss(((t_u32)si == bits) ? T_TRUE : T_FALSE));
+    } else {
+        bad = fz_bad_add(bad, fz_miss((si == 7) ? T_TRUE : T_FALSE));
+    }
+    /* u64. */
+    st = t_str_parse_u64(v, base, &w);
+    want = (base_ok == T_TRUE) ? ref_parse(v, 0U, base, lim_u64, m) : T_STR_ERR_ARG;
+    bad = fz_bad_add(bad, fz_miss((st == want) ? T_TRUE : T_FALSE));
+    if (st == T_STR_OK) {
+        bad = fz_bad_add(bad, fz_miss(((t_u64_lo(w) == ((m[1] << 16) | m[0]))
+                                       && (t_u64_hi(w) == ((m[3] << 16) | m[2]))) ? T_TRUE : T_FALSE));
+    } else {
+        bad = fz_bad_add(bad, fz_miss(((t_u64_lo(w) == 0xA5A5A5A5U) && (t_u64_hi(w) == 0U)) ? T_TRUE : T_FALSE));
+    }
+    return bad;
+}
+
+/*
+ * Write into buf one of the range-limit texts (the u32, i32 and t_u64
+ * limits in base 10 or 16, '-' for the i32 minimum), its base into *base,
+ * and return its length; one time in two the last digit is moved by -1 or
+ * +1 (staying a digit), so both sides of every limit are reached. Random
+ * digits almost never land on a limit exactly.
+ */
+static t_u32 fz_seed_limit(t_u8 *buf, t_u32 r, t_u32 *base, t_u32 *x)
+{
+    static const char *const lim[8] = {
+        "4294967295", "2147483647", "-2147483648", "18446744073709551615",
+        "ffffffff", "7FFFFFFF", "-80000000", "ffffffffffffffff"
+    };
+    const char *t = lim[r & 7U];
+    t_u32 n = 0U;
+    t_u32 last;
+
+    *base = ((r & 7U) < 4U) ? 10U : 16U;
+    while ((n < (t_u32)FZ_NUM_MAX) && (t[n] != '\0')) {
+        buf[n] = (t_u8)t[n];
+        ++n;
+    }
+    *x = fz_next(*x);
+    last = (t_u32)buf[n - 1U];
+    if ((((*x >> 24) & 1U) == 1U) && (last != 0x30U) && (last != 0x39U) && (last != 0x66U) && (last != 0x46U)) {
+        buf[n - 1U] = (t_u8)((((*x >> 23) & 1U) == 1U) ? (last + 1U) : (last - 1U));
+    } else if (((*x >> 24) & 1U) == 1U) {
+        /* An edge digit (0, 9, f, F): step inward only. */
+        buf[n - 1U] = (t_u8)(((last == 0x30U)) ? (last + 1U) : (last - 1U));
+    } else {
+        /* The limit itself. */
+    }
+    return n;
+}
+
+/*
+ * One number text from LCG state *x: up to FZ_NUM_MAX digits of a mostly
+ * common base (either letter case), sometimes after a '-' and sometimes with
+ * one byte replaced by a byte from the edges of the digit ranges ('/', ':',
+ * '@', 'G', '`', 'g'), a sign, white space, 0x00 or 0xFF, and sometimes a
+ * range-limit text (fz_seed_limit); the base is sometimes 0, 1, 17 or
+ * 0xFFFFFFFF.
+ */
+static t_u32 fz_check_parse(t_u32 *x)
+{
+    static const t_u8 odd[12] = { 0x2FU, 0x3AU, 0x40U, 0x47U, 0x60U, 0x67U,
+                                  0x2DU, 0x2BU, 0x20U, 0x00U, 0xFFU, 0x09U };
+    static const t_u32 bases[8] = { 10U, 16U, 2U, 8U, 10U, 16U, 3U, 7U };
+    static const t_u32 wild[4] = { 0U, 1U, 17U, 0xFFFFFFFFU };
+    static const t_u8 hexd[16] = { 0x30U, 0x31U, 0x32U, 0x33U, 0x34U, 0x35U, 0x36U, 0x37U,
+                                   0x38U, 0x39U, 0x61U, 0x62U, 0x63U, 0x64U, 0x65U, 0x66U };
+    static t_u8 buf[FZ_NUM_MAX];
+    t_u32 r;
+    t_u32 base;
+    t_u32 len;
+    t_u32 i;
+    t_bytes_t v;
+
+    *x = fz_next(*x);
+    r = (*x >> 24) & 0xFFU;
+    if (r < 16U) {
+        base = wild[r & 3U];
+    } else if (r < 64U) {
+        base = 2U + (r % 15U);
+    } else {
+        base = bases[r & 7U];
+    }
+    *x = fz_next(*x);
+    len = ((*x >> 24) & 0xFFU) % ((t_u32)FZ_NUM_MAX + 1U);
+    for (i = 0U; i < len; ++i) {
+        t_u32 d;
+
+        *x = fz_next(*x);
+        d = ((*x >> 24) & 0xFFU) % (((base >= 2U) && (base <= 16U)) ? base : 16U);
+        buf[i] = hexd[d];
+        if ((d >= 10U) && (((*x >> 16) & 1U) == 1U)) {
+            buf[i] = (t_u8)(buf[i] - 0x20U);
+        }
+    }
+    *x = fz_next(*x);
+    r = (*x >> 24) & 0xFFU;
+    if (r < 48U) {
+        len = fz_seed_limit(buf, r, &base, x);
+    } else if ((len > 0U) && (r < 96U)) {
+        buf[0] = 0x2DU;
+    } else if ((len > 0U) && (r < 176U)) {
+        buf[((*x >> 16) & 0xFFU) % len] = odd[((*x >> 8) & 0xFFU) % 12U];
+    } else {
+        /* All digits. */
+    }
+    v.ptr = (len == 0U) ? NULL : buf;
+    v.len = len;
+    return fz_check_parse_view(v, base);
+}
+
 /* Every check on one hay, needle, delimiter and slice range. */
 static t_u32 fz_check_all(t_bytes_t hay, t_bytes_t nd, t_u8 delim, t_u32 start, t_u32 len, t_u32 *x)
 {
@@ -464,6 +698,8 @@ static t_u32 fz_check_all(t_bytes_t hay, t_bytes_t nd, t_u8 delim, t_u32 start, 
     bad = fz_bad_add(bad, fz_check_trim_slice(hay, start, len));
     bad = fz_bad_add(bad, fz_check_split(hay, delim));
     bad = fz_bad_add(bad, fz_check_cursor(hay, x));
+    bad = fz_bad_add(bad, fz_check_parse_view(hay, 2U + (start % 15U)));
+    bad = fz_bad_add(bad, fz_check_parse(x));
     return bad;
 }
 
