@@ -3,16 +3,17 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "cbmc_cxx_ok",
-  "locked_at": "2026-12-08T12:48:43Z",
-  "manifest_hash": "a8e8efcdb2789388983aa5a4d6c814525275c8a58ff5bec805e38a056cdcac37",
+  "locked_at": "2026-12-10T01:26:30Z",
+  "manifest_hash": "99577baa04c91f05dc2776f6183eda89b46252942499c4e92dcfae6182794ab9",
   "header_file": "cbmc_cxx.hpp",
-  "header_hash": "52aea8683388b2246b1c1bf7e06eda00b9074545b43d74a564a2df9d55f27a3b",
+  "header_hash": "5d4be51e7c37607a60c0ef6e47182b514350ceebefa9fb19a96a9ef64b6f51d5",
   "test_hashes": {
-    "test_cbmc_cxx.cpp": "260722be6d2069a9196df236c18c251eccb124e54d56af7a1c0786d8dc1ea6db"
+    "test_cbmc_cxx.cpp": "b2a7cf4af411951c6c4c5210d7490bbe85ab436f92275a2fb390550542b27d5e"
   },
   "formal_hashes": {
-    "formal_cbmc_cxx.cpp": "a1aadb9b3c87f6414af8e668e10bdaf9490c8be534766d50d2db952741a31123"
+    "formal_cbmc_cxx.cpp": "8d8bd5a0cfc0357b84c5368a0df116bb55ffb341a7f684ddf6ee6a7723bdd0b9"
   },
   "compliance": "cxx17_strict",
-  "lock_digest": "1e687f3ee91b2410ade96f05ecefff2bf1b5c349000c5f1ccbc68477466c9f12"
+  "memory": "no_alloc",
+  "lock_digest": "78878d5e511e2adde5ef8874d588f94b3138789c3469512aad3ef272a45a5fc0"
 }

@@ -64,7 +64,7 @@ func printUsage(sub string) {
 	case "mcp":
 		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
 	case "init":
-		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|static|paged]")
 	case "bench":
 		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
 	case "check":
@@ -543,7 +543,7 @@ func cmdInit(args []string) int {
 	name := fs.String("name", "", "Slice name")
 	env := fs.String("env", "freestanding", "freestanding or hosted")
 	conc := fs.String("concurrency", "pure", "pure or concurrent")
-	mem := fs.String("memory", "no_alloc", "no_alloc or explicit_allocator")
+	mem := fs.String("memory", "no_alloc", "no_alloc, static or paged")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -551,7 +551,7 @@ func cmdInit(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|static|paged]")
 		return 2
 	}
 	dir := pos[0]
@@ -568,10 +568,8 @@ func cmdInit(args []string) int {
 		fmt.Fprintf(os.Stderr, "invalid --concurrency %q (expected pure or concurrent)\n", *conc)
 		return 2
 	}
-	switch *mem {
-	case "no_alloc", "explicit_allocator":
-	default:
-		fmt.Fprintf(os.Stderr, "invalid --memory %q (expected no_alloc or explicit_allocator)\n", *mem)
+	if err := contract.ValidateMemoryPolicy(*mem); err != nil {
+		fmt.Fprintf(os.Stderr, "invalid --memory: %v\n", err)
 		return 2
 	}
 
@@ -742,7 +740,7 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 				file = filepath.ToSlash(filepath.Join(rel, contract.ManifestFilename))
 			}
 			ds = append(ds, diag.Diagnostic{
-				Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-TIER-CONTAGION", Severity: "error",
+				Gate: "L0-deps", Tool: "tartarus", RuleID: e.RuleID(), Severity: "error",
 				File: file, Message: e.Message(), Hint: e.Hint(),
 			})
 		}

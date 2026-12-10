@@ -1,6 +1,6 @@
 // Package upgrade migrates a slice to a newer Tartarus release (CP 3.12, D15).
 // Only the step to 0.4.0 exists (from a v0.3 slice): manifest v1 -> v2, stamps v1 -> v2,
-// lock re-pin through contract.Repin. Dry-run by default, idempotent, and it
+// a removed storage policy to static (CP 7.1), lock re-pin through contract.Repin. Dry-run by default, idempotent, and it
 // never launders a contract edit: locked files change only by the stamp line.
 package upgrade
 
@@ -56,7 +56,7 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 	if to != Target {
 		return nil, fmt.Errorf("unsupported target %q: this tool upgrades only to %s", to, Target)
 	}
-	m, err := contract.LoadManifest(dir)
+	m, err := contract.LoadManifestLegacy(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -69,10 +69,18 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	memory := m.Memory
+	// Adopted projects keep explicit_allocator (no compliance claim); every
+	// other removed policy is rewritten.
+	if !(m.IsAdopted() && m.Memory == contract.MemoryExplicitAllocator) {
+		if newRaw, memory, err = migrateMemory(newRaw, m.Memory); err != nil {
+			return nil, err
+		}
+	}
 	if string(newRaw) != string(raw) {
 		p.Steps = append(p.Steps, Step{Kind: "manifest", File: contract.ManifestFilename,
-			Before: fmt.Sprintf("schema_version %d, tartarus_version %q, compliance %q", m.SchemaVersion, m.TartarusVersion, m.Compliance),
-			After:  fmt.Sprintf("schema_version 2, tartarus_version %q, compliance %q", Target, m.EffectiveCompliance())})
+			Before: fmt.Sprintf("schema_version %d, tartarus_version %q, compliance %q, memory %q", m.SchemaVersion, m.TartarusVersion, m.Compliance, m.Memory),
+			After:  fmt.Sprintf("schema_version 2, tartarus_version %q, compliance %q, memory %q", Target, m.EffectiveCompliance(), memory)})
 		p.changes = append(p.changes, contract.FileChange{Path: contract.ManifestFilename, New: newRaw})
 	}
 	var table []Rename
@@ -113,6 +121,12 @@ func Build(dir, to string, renames bool) (*Plan, error) {
 		}
 		if next != string(b) {
 			p.changes = append(p.changes, contract.FileChange{Path: f, New: []byte(next)})
+		}
+		// CP 7.1: never leave a stamp that disagrees with the upgraded
+		// manifest (T-L1-PROVENANCE-STAMP would fail on the next check).
+		stampLine, _, _ := strings.Cut(next, "\n")
+		if err := contract.CheckStampMem(stampLine, memory); err != nil {
+			return nil, fmt.Errorf("%s: %v; cannot fix it mechanically, edit line 1 to mem=%s", filepath.ToSlash(f), err, memory)
 		}
 	}
 	if len(p.changes) == 0 {
@@ -188,6 +202,23 @@ func migrateManifest(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("cannot migrate %s mechanically: keep one key per line, each followed by a comma (schema_version, tartarus_version), as tartarus init writes it", contract.ManifestFilename)
 	}
 	return []byte(s), nil
+}
+
+var memoryRe = regexp.MustCompile(`(?m)^(\s*"memory"\s*:\s*)"([^"]*)"`)
+
+// migrateMemory rewrites a removed storage policy (CP 7.1: explicit_allocator,
+// arena, pool) to its replacement, static, in place; any other value is kept.
+func migrateMemory(raw []byte, declared string) ([]byte, string, error) {
+	next, legacy := contract.UpgradeMemoryPolicy(declared)
+	if !legacy {
+		return raw, declared, nil
+	}
+	s := string(raw)
+	loc := memoryRe.FindStringSubmatchIndex(s)
+	if loc == nil || s[loc[4]:loc[5]] != declared {
+		return nil, "", fmt.Errorf("cannot migrate memory %q mechanically: keep \"memory\" on one line, as tartarus init writes it", declared)
+	}
+	return []byte(s[:loc[4]] + next + s[loc[5]:]), next, nil
 }
 
 // Diff renders the plan's changes as a minimal unified-style diff.

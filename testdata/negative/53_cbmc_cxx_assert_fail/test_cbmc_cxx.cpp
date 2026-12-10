@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=2 env=hosted mem=explicit_allocator compliance=cxx17_strict */
+/* @tartarus-file version=0.3.0 schema=2 env=hosted mem=no_alloc compliance=cxx17_strict */
 #include "cbmc_cxx.hpp"
 
 int main(void) {

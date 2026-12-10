@@ -992,6 +992,13 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
             addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
                     "Dynamic allocation '" + cname + "' is forbidden in no_alloc mode.",
                     "Pass caller-owned bounded buffers instead of heap allocation.");
+        } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
+            // CP 7.1 (Q39): no heap under any storage policy; containers live
+            // on caller-supplied or static storage.
+            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
+                    "Dynamic allocation '" + cname + "' is forbidden in " + Cfg_.memory + " mode.",
+                    "Use t_arena or a typed static-capacity container over caller-supplied storage "
+                    "(compliant-mechanism catalogue mech-static-containers).");
         } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
             addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
                     "Direct libc heap call '" + cname + "' is forbidden in explicit_allocator mode.",

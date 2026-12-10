@@ -252,7 +252,7 @@ func main() {
 		for _, rd := range m.ResolvedDeps {
 			for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
 				tierDiags = append(tierDiags, diag.Diagnostic{
-					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
+					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
 					Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
 				})
 			}
@@ -445,7 +445,7 @@ func runBuildCommand(ctx context.Context, args []string) int {
 	for _, rd := range m.ResolvedDeps {
 		for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
 			tierDiags = append(tierDiags, diag.Diagnostic{
-				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
+				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
 				Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
 			})
 		}

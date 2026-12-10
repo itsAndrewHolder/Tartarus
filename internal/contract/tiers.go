@@ -53,6 +53,20 @@ type ContagionEdge struct {
 	Why                                  string
 	Quarantine                           bool // the Q10 quarantine rule is among the reasons
 	Adopted                              bool // the Q10 adopted-mode rule is among the reasons
+	// Memory: the CP 7.1 storage rule is the edge's only reason (a no_alloc
+	// slice depends on a static or paged one, which would hide containers).
+	Memory     bool
+	FromMemory string
+	ToMemory   string
+}
+
+// RuleID is T-L0-MEMORY-POLICY for an edge broken only by the storage rule
+// (CP 7.1), else T-L0-TIER-CONTAGION.
+func (ed ContagionEdge) RuleID() string {
+	if ed.Memory {
+		return "T-L0-MEMORY-POLICY"
+	}
+	return "T-L0-TIER-CONTAGION"
 }
 
 // TierContagionError lists every offending edge (T-L0-TIER-CONTAGION).
@@ -81,11 +95,24 @@ func (ed ContagionEdge) Message() string {
 		from += ", triage " + ed.FromTriage
 		to += ", triage " + ed.ToTriage
 	}
+	if ed.Memory {
+		from, to = "memory "+ed.FromMemory, "memory "+ed.ToMemory
+	}
 	return fmt.Sprintf("slice %q (%s) depends on slice %q (%s): %s", ed.From, from, ed.To, to, ed.Why)
 }
 
 // Hint is the fix for this edge: no tier change fixes a quarantine or adopted edge.
 func (ed ContagionEdge) Hint() string {
+	if ed.Memory {
+		return "Declare the dependent's memory as " + ed.ToMemory + " (it uses containers through the dependency), or depend on a no_alloc slice instead (compliant-mechanism catalogue " + MemoryMechanism + ")."
+	}
+	if ed.FromMemory != "" {
+		return ed.tierHint() + " The storage policies conflict too: declare the dependent's memory as " + ed.ToMemory + ", or depend on a no_alloc slice."
+	}
+	return ed.tierHint()
+}
+
+func (ed ContagionEdge) tierHint() string {
 	if ed.Adopted {
 		return "Replace the adopted dependency with a verified slice of the dependent's tier or lower, or isolate it behind a foreign_quarantine shell (adopted projects are never Tier 0)."
 	}
@@ -144,6 +171,15 @@ func checkTierContagion(edges []depEdge) []ContagionEdge {
 		if e.to.Triage == triageQuarantine && e.from.Triage != triageQuarantine && e.from.Mode != modeAdopted {
 			edge.Quarantine = true
 			whys = append(whys, "only a foreign_quarantine shell or adopted-mode project may depend on quarantine code")
+		}
+		// CP 7.1: a no_alloc slice promises no containers, so it may not
+		// depend on a static or paged slice that would hide them. Adopted
+		// projects make no storage claim.
+		if e.from.Mode != modeAdopted && e.to.Mode != modeAdopted &&
+			e.from.Memory == MemoryNoAlloc && IsContainerMemory(e.to.Memory) {
+			edge.FromMemory, edge.ToMemory = e.from.Memory, e.to.Memory
+			edge.Memory = len(whys) == 0
+			whys = append(whys, fmt.Sprintf("a no_alloc slice may not depend on a %s slice, which would hide containers", e.to.Memory))
 		}
 		if len(whys) > 0 {
 			edge.Why = strings.Join(whys, "; ")

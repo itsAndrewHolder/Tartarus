@@ -425,8 +425,9 @@ bool blankText(const std::string &s) {
 
 // checkStampV2 (CP 3.8) checks line 1 of a file in a schema_version 2 slice.
 // A missing, malformed or schema=1 stamp is T-L1-PROVENANCE-STAMP; a stamp
-// whose compliance disagrees with the manifest, or a non-portable stamp with
-// an empty reason, is T-STAMP-TIER-MISMATCH. Returns true when the stamp
+// whose mem= differs from the manifest's memory is T-L1-PROVENANCE-STAMP
+// (CP 7.1); one whose compliance disagrees with the manifest, or a
+// non-portable stamp with an empty reason, is T-STAMP-TIER-MISMATCH. Returns true when the stamp
 // parsed (whatever its verdict).
 bool TartarusPPCallbacks::checkStampV2(const std::string &content, const std::string &RelPath) {
     const bool manifestPortable = (Cfg_.compliance == "portable");
@@ -459,6 +460,15 @@ bool TartarusPPCallbacks::checkStampV2(const std::string &content, const std::st
         Diags_.push_back(d);
         // Not a v2 stamp, so it gets no line-length exemption.
         return false;
+    }
+    // CP 7.1: the stamp's mem= must name the manifest's storage policy.
+    if (spanText(content, st.mem) != Cfg_.memory) {
+        LintDiagnostic md = d;
+        md.rule_id = "T-L1-PROVENANCE-STAMP";
+        md.message = "Provenance stamp declares mem=" + spanText(content, st.mem) +
+                     ", but tartarus.json declares memory " + Cfg_.memory + ".";
+        md.hint = "Write line 1 as: " + want + " (or run 'tartarus fix --apply').";
+        Diags_.push_back(md);
     }
     const bool stampPortable = (st.kind == static_cast<t_u32>(T_PCHECK_STAMP_KIND_PORTABLE));
     // Every applicable verdict is reported in one message, so an author

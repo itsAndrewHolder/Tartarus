@@ -17,7 +17,7 @@ optional fields, so upgrading is a one-line change.
 | `purpose` | One sentence stating the slice's exact responsibility. |
 | `env` | `freestanding` or `hosted`. |
 | `concurrency` | `pure` or `concurrent`. |
-| `memory` | `no_alloc` or `explicit_allocator`. |
+| `memory` | Storage policy (CP 7.1, Q39: no heap, no permits): `no_alloc` (fixed arrays only, no containers), `static` (typed static-capacity containers and `t_arena` over caller-supplied storage, resident only) or `paged` (`static` plus page spaces that may spill on hosted lanes under the lane policy). Stamp v2 repeats it as `mem=`, the lock pins it, and a `no_alloc` slice may not depend on a `static` or `paged` one (`T-L0-MEMORY-POLICY`). The removed `explicit_allocator`, `arena` and `pool` are refused with a pointer to [`mech-static-containers`](misra/mechanisms.md#mech-static-containers); `tartarus upgrade <dir> --to 0.4.0` rewrites them to `static`. Adopted projects (no compliance claim) may still declare `explicit_allocator`. |
 | `header` | The single public `.h`, relative to the slice. |
 | `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). |
 | `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |

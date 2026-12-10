@@ -2106,6 +2106,31 @@ func TestStampSchema1OnV2E2E(t *testing.T) {
 	}
 }
 
+// TestStampMemMismatchE2E (CP 7.1): a schema=2 stamp whose mem= differs
+// from the manifest's memory is T-L1-PROVENANCE-STAMP on L1-tartarus-lint,
+// pointing at the mis-stamped file, and is not a tier mismatch.
+func TestStampMemMismatchE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=2 env=freestanding mem=static compliance=portable */")
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-L1-PROVENANCE-STAMP" {
+			if !strings.HasSuffix(d.File, "np.c") || !strings.Contains(d.Message, "mem=static") || !strings.Contains(d.Message, "memory no_alloc") {
+				t.Fatalf("mem mismatch must point at np.c and name both values: %+v", d)
+			}
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("a mem= mismatch is not a tier mismatch: %+v", d)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
 // TestFixWritesV2StampE2E (CP 3.8): fix --apply writes the schema=2 stamp
 // from the manifest for a missing one: compliance=portable in a portable
 // slice, compliance=non_portable profile=<tier> reason=<compliance_reason>

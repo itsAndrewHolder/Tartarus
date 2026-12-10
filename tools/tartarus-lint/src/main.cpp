@@ -50,7 +50,7 @@ llvm::cl::opt<std::string> OptEnv(
 
 llvm::cl::opt<std::string> OptMemory(
     "memory",
-    llvm::cl::desc("Memory policy: no_alloc or explicit_allocator"),
+    llvm::cl::desc("Memory policy: no_alloc, static or paged (explicit_allocator: adopted only)"),
     llvm::cl::init("no_alloc"),
     llvm::cl::cat(TartarusLintCat));
 

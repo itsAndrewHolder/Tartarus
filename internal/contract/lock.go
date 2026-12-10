@@ -62,6 +62,11 @@ type Lockfile struct {
 	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
 	// digest they already have; it sits beside the digest, never inside it.
 	Compliance string `json:"compliance,omitempty"`
+	// Memory pins the declared storage policy (CP 7.1: no_alloc, static or
+	// paged), like Compliance: v2 manifests only, beside the digest, so v1
+	// locks and core/t_lock's digest recipe are unchanged. A lock written
+	// before CP 7.1 has no pin; manifest_hash still covers the field.
+	Memory     string `json:"memory,omitempty"`
 	LockDigest string `json:"lock_digest"`
 }
 
@@ -356,13 +361,14 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 	}
 
 	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
-	compliance := ""
+	compliance, memory := "", ""
 	if m.SchemaVersion >= ManifestSchemaV2 {
 		if m.Triage == "foreign_quarantine" {
 			compliance = "quarantine"
 		} else {
 			compliance = m.EffectiveCompliance()
 		}
+		memory = m.Memory
 	}
 
 	return &Lockfile{
@@ -388,6 +394,7 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		GeneratedOutputHashes:  genOutHashes,
 		ExecOracleCorpusHashes: execCorpusHashes,
 		Compliance:             compliance,
+		Memory:                 memory,
 		LockDigest:             hex.EncodeToString(h.Sum(nil)),
 	}, nil
 }
@@ -441,6 +448,11 @@ func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error 
 			prev = CompliancePortable
 		}
 		return fmt.Errorf("tartarus.json changed since contract lock: compliance %s -> %s", prev, cur.Compliance)
+	}
+	// CP 7.1: the storage policy, by name, for the same reason. A lock from
+	// before the pin existed has none and falls through to manifest_hash.
+	if lf.Memory != "" && lf.Memory != cur.Memory {
+		return fmt.Errorf("tartarus.json changed since contract lock: memory %s -> %s", lf.Memory, cur.Memory)
 	}
 	// CP 3.7: probes are checked before the manifest hash (which also covers
 	// the probe list) so the error names the probe.

@@ -382,9 +382,71 @@ type Manifest struct {
 	Dir string `json:"-"`
 }
 
+// Storage policies (CP 7.1, Q39: no permits, no heap). no_alloc: fixed
+// arrays only, no containers. static: typed static-capacity containers and
+// t_arena over caller-supplied storage, resident only. paged: static plus
+// paged page spaces (CP 7.4), which may spill on hosted lanes under the lane
+// policy. None of them needs a permit.
+const (
+	MemoryNoAlloc = "no_alloc"
+	MemoryStatic  = "static"
+	MemoryPaged   = "paged"
+	// MemoryExplicitAllocator is the pre-Q39 heap policy. Greenfield slices
+	// reject it; adopted projects (no compliance claim) keep it.
+	MemoryExplicitAllocator = "explicit_allocator"
+	// MemoryMechanism is the compliant-mechanism catalogue entry (CP 2.14)
+	// that replaces every heap policy.
+	MemoryMechanism = "mech-static-containers"
+)
+
+// legacyMemory maps each removed storage policy to the value tartarus
+// upgrade writes in its place: all of them become static, whose containers
+// and t_arena replace the heap (mech-static-containers).
+var legacyMemory = map[string]string{
+	MemoryExplicitAllocator: MemoryStatic,
+	"arena":                 MemoryStatic,
+	"pool":                  MemoryStatic,
+}
+
+// UpgradeMemoryPolicy returns the storage policy tartarus upgrade writes in
+// place of a removed one, and false for a value that needs no change.
+func UpgradeMemoryPolicy(mem string) (string, bool) {
+	next, ok := legacyMemory[mem]
+	return next, ok
+}
+
+// IsContainerMemory reports a storage policy that admits containers.
+func IsContainerMemory(mem string) bool {
+	return mem == MemoryStatic || mem == MemoryPaged
+}
+
+// ValidateMemoryPolicy accepts exactly no_alloc, static and paged. A removed
+// policy is refused with the compliant mechanism that replaces it and the
+// upgrade command that rewrites it.
+func ValidateMemoryPolicy(mem string) error {
+	switch mem {
+	case MemoryNoAlloc, MemoryStatic, MemoryPaged:
+		return nil
+	}
+	if next, ok := legacyMemory[mem]; ok {
+		return fmt.Errorf("memory %q was removed (Q39: no heap, no permits): use %q, whose typed static-capacity containers and t_arena over caller-supplied storage replace it (compliant-mechanism catalogue %s, docs/misra/mechanisms.md#%s); run 'tartarus upgrade <dir> --to 0.4.0' to rewrite the manifest and stamps",
+			mem, next, MemoryMechanism, MemoryMechanism)
+	}
+	return fmt.Errorf("invalid memory %q (expected no_alloc, static or paged)", mem)
+}
+
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
 func LoadManifest(sliceDir string) (*Manifest, error) {
-	return loadManifest(sliceDir, true)
+	return loadManifest(sliceDir, true, false)
+}
+
+// LoadManifestLegacy is LoadManifest for tartarus upgrade and the mechanical
+// re-pin (CP 7.1): a greenfield manifest that still declares a removed
+// storage policy (explicit_allocator, arena, pool) is validated as the
+// policy upgrade will write, but keeps its declared value, so the lock it
+// was pinned under still verifies.
+func LoadManifestLegacy(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, true, true)
 }
 
 // LoadManifestInSandbox is LoadManifest for tartarus-runner, where only the
@@ -392,10 +454,10 @@ func LoadManifest(sliceDir string) (*Manifest, error) {
 // repository-level docs outside the mount, so they are checked for shape only.
 // The host CLI resolves them against the repository (L0-cleanroom-spec).
 func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
-	return loadManifest(sliceDir, false)
+	return loadManifest(sliceDir, false, false)
 }
 
-func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
+func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -414,9 +476,16 @@ func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
 	if m.MaxAmendments == 0 {
 		m.MaxAmendments = DefaultMaxAmendments
 	}
+	declared := m.Memory
+	if legacyMemory && !(m.Mode == ModeAdopted && declared == MemoryExplicitAllocator) {
+		if next, ok := UpgradeMemoryPolicy(declared); ok {
+			m.Memory = next
+		}
+	}
 	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
 		return nil, err
 	}
+	m.Memory = declared
 	m.Dir = sliceDir
 	return &m, nil
 }
@@ -582,10 +651,8 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	default:
 		return fmt.Errorf("invalid concurrency %q (expected pure or concurrent)", m.Concurrency)
 	}
-	switch m.Memory {
-	case "no_alloc", "explicit_allocator":
-	default:
-		return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+	if err := ValidateMemoryPolicy(m.Memory); err != nil {
+		return err
 	}
 	// CP 3.1: declare a compliance tier (default portable), justify it when it is
 	// not portable, and validate the v2-only contract fields.
@@ -913,10 +980,12 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		}
 	}
 	if m.Memory != "" {
-		switch m.Memory {
-		case "no_alloc", "explicit_allocator":
-		default:
-			return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+		// Adopted code carries no compliance claim (Q8), so its legacy heap
+		// policy stays valid; the Q39 storage policies are accepted too.
+		if m.Memory != MemoryExplicitAllocator {
+			if err := ValidateMemoryPolicy(m.Memory); err != nil {
+				return err
+			}
 		}
 	}
 	if m.Compliance != "" {

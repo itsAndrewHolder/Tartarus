@@ -92,7 +92,14 @@ func (e *ExportError) Unwrap() error { return e.Err }
 func depRuleError(fallback string, err error) error {
 	var tc *contract.TierContagionError
 	if errors.As(err, &tc) {
-		return &ExportError{RuleID: "T-L0-TIER-CONTAGION", Err: err}
+		rule := "T-L0-MEMORY-POLICY"
+		for _, e := range tc.Edges {
+			if e.RuleID() != rule {
+				rule = e.RuleID()
+				break
+			}
+		}
+		return &ExportError{RuleID: rule, Err: err}
 	}
 	return &ExportError{RuleID: fallback, Err: err}
 }

@@ -178,7 +178,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 7.1 | Declare the storage policy without allocation | 3.1, 3.8, 2.14 | Q39, Q20, Q21 | 7.1 (modified) | todo |
+| 7.1 | Declare the storage policy without allocation | 3.1, 3.8, 2.14 | Q39, Q20, Q21 | 7.1 (modified) | done |
 | 7.2 | Build `t_arena` over caller-supplied storage | 7.1 | Q20, Q39 | 7.2 (modified) | todo |
 | 7.3 | Add `t_arena_add_chunk` | 7.2 | Q20 | 7.3 | todo |
 | 7.4 | Build the resident paged-storage core | 7.1, 6.3, 4.15 | Q39b, Q19 | new in Rev 8 | todo |

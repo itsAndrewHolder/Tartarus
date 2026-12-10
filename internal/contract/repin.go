@@ -28,12 +28,13 @@ var MechanicalManifestKeys = []string{"schema_version", "tartarus_version", "com
 //	    tests, harnesses hash exactly as locked), or nothing is written;
 //	(b)/(c) a locked header or test may change only by the stamp-only
 //	    substitution (line 1 v1 stamp -> v2 stamp, every other byte equal);
-//	    the manifest only in MechanicalManifestKeys; formal harnesses and
+//	    the manifest only in MechanicalManifestKeys (and a removed memory
+//	    policy to its replacement, CP 7.1); formal harnesses and
 //	    negative probes not at all; every check runs before any write;
 //	(d) the files are written (each atomically), the lock is recomputed, and
 //	    an Amendment with Mechanical: true is logged.
 func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
-	m, err := LoadManifest(dir)
+	m, err := LoadManifestLegacy(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +209,16 @@ func mechanicalManifestChange(cur, next []byte) error {
 		delete(a, k)
 		delete(b, k)
 	}
+	// CP 7.1: a removed storage policy may become exactly the policy that
+	// replaces it, and nothing else.
+	if from, ok := a["memory"].(string); ok {
+		if want, legacy := UpgradeMemoryPolicy(from); legacy && b["memory"] == want {
+			delete(a, "memory")
+			delete(b, "memory")
+		}
+	}
 	if !reflect.DeepEqual(a, b) {
-		return fmt.Errorf("manifest would change beyond %v, refusing (nothing written)", MechanicalManifestKeys)
+		return fmt.Errorf("manifest would change beyond %v (and a removed memory policy to static), refusing (nothing written)", MechanicalManifestKeys)
 	}
 	return nil
 }

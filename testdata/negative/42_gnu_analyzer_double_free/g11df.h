@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.3.0 schema=2 env=hosted mem=explicit_allocator compliance=non_portable profile=gnu11_linux reason="Tier 3 gnu11_linux negative fixture for -fanalyzer double-free" */
+/* @tartarus-file version=0.3.0 schema=2 env=hosted mem=no_alloc compliance=non_portable profile=gnu11_linux reason="Tier 3 gnu11_linux negative fixture for -fanalyzer double-free" */
 #ifndef G11DF_H
 #define G11DF_H
 
