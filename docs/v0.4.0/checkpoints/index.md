@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **291 checkpoint rows (285 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 13 · M7 28 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **292 checkpoint rows (286 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 13 · M7 29 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -191,7 +191,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.11 | Build the `t_sb` string builder on static or paged storage | 7.4, 7.9 | Q21, Q39 | 7.8 (modified) | done |
 | 7.12 | Add the `t_os` core adapter for I/O and exit status (POSIX and UART backends) | 3.4, 2.10 | Q39, Q39b (Win32 backend accepted under Wine in M12) | new in Rev 8 | done |
 | 7.12a | Cut L5-cbmc wall time with no loss of assurance | 7.12, 7.10, 6.12a | Andrew 2026-12-10 | none (found during CP 7.12) | done |
-| 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | todo |
+| 7.13a | Fold per-lane implementation selection into one selection model | 7.12, 6.5, 3.4 | Andrew 2026-12-10 | none (found while starting CP 7.13) | todo |
+| 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.13a, 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | todo |
 | 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
