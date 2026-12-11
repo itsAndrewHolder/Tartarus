@@ -21,6 +21,18 @@ var (
 	bin040Err  error
 )
 
+// TestMain removes the 0.4.0 CLI build directory after the package's tests:
+// it was left in the system temp dir (RAM-backed on many hosts) by every
+// e2e run, about 10 MB each (found 2026-12-11).
+func TestMain(m *testing.M) {
+	code := m.Run()
+	// Only the directory tartarus040() created (its MkdirTemp prefix).
+	if dir := filepath.Dir(bin040Path); bin040Path != "" && strings.HasPrefix(filepath.Base(dir), "tartarus040-") {
+		_ = os.RemoveAll(dir)
+	}
+	os.Exit(code)
+}
+
 // tartarus040 builds a 0.4.0-labelled CLI once (CP 3.12: version skew is
 // judged against the ldflags-aware main.Version).
 func tartarus040(t *testing.T, root string) string {

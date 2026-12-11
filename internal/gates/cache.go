@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -200,6 +201,10 @@ func (c GateCache) read(key string, dest any) bool {
 		json.Unmarshal(entry.Report, dest) != nil {
 		return false
 	}
+	// A hit refreshes the entry, so the age-based sweep (tidy.go) keeps
+	// entries in use and evicts only those no run has read for a while.
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
 	return true
 }
 

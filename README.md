@@ -92,7 +92,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 ./bin/tartarus explain T-L1-PUBLIC-DOC
 ./bin/tartarus check ./examples/cxx_ringbuf --json   # C++17 strict reference slice (full QC, claim: none)
 ./bin/tartarus audit examples/ringbuf --gcs          # Guideline Compliance Summary (add --strict to fail on gaps)
-./bin/tartarus cleanup --json
+./bin/tartarus cleanup --json   # orphaned containers, stale temp dirs, gate-cache entries unused for 14 days
 ```
 
 ### 3. Brownfield Triage, Oracle & Shrink-Only Ratchet

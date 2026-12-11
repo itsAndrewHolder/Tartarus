@@ -1545,6 +1545,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 		}
 		return keyInput, nil
 	}
+	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
 	return gates.RunVerifyCached(ctx, gates.DefaultGateCache(), input, args[0],
 		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
 			if invocations == nil {
@@ -2777,6 +2778,11 @@ func cmdCleanup(args []string) int {
 			}},
 		}, *asJSON)
 	}
+	// The container gate stays first: scripts/docker-bounded.sh and every card's
+	// Verify block read gates[0]. The tidy gates are best-effort and always pass.
+	now := time.Now()
+	tmp := gates.SweepTempDirs(os.TempDir(), gates.TempMaxIdle, now)
+	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
@@ -2784,6 +2790,16 @@ func cmdCleanup(args []string) int {
 			Name:    "docker-cleanup",
 			Status:  diag.StatusPass,
 			Summary: fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed),
+		}, {
+			Name:   "temp-cleanup",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s",
+				tmp.Removed, float64(tmp.Bytes)/1e6, gates.TempMaxIdle, os.TempDir()),
+		}, {
+			Name:   "cache-cleanup",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s",
+				cache.Removed, float64(cache.Bytes)/1e6, gates.GateCacheMaxAge),
 		}},
 	}, *asJSON)
 }

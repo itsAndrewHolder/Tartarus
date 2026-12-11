@@ -161,6 +161,10 @@ require_line "$log" "build did not run through the bounded builder with --load" 
 	"timeout" " 3600 " "docker buildx build --builder tartarus-bounded" "--load"
 require_line "$log" "cleanup binary was not invoked after a build" \
 	"tartarus cleanup --json"
+require_line "$log" "a successful build did not prune dangling Tartarus images" \
+	"docker image prune -f --filter label=org.tartarus.verify-cache-protocol"
+require_line "$log" "a successful build did not trim the builder cache" \
+	"docker buildx prune --builder tartarus-bounded --max-used-space 20gb -f"
 
 # ------------------------------------------------- 3. DOCKER_TIMEOUT override
 log="$WORK/timeout.log"

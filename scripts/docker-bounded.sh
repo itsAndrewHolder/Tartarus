@@ -105,7 +105,8 @@ fallback_build() {
 	warn "WARNING: that scope bounds the docker CLI client process only -- not the build daemon or the containers it starts."
 	timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
 		systemd-run --user --scope -p CPUQuota=200% -p MemoryMax=6G -p TasksMax=2048 \
-		docker build "$@"
+		docker build "$@" || return
+	tidy_after_build
 }
 
 do_build() {
@@ -131,8 +132,31 @@ do_build() {
 	if ! args_emit_output "$@"; then
 		build_args+=(--load)
 	fi
+	local rc=0
 	timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-		docker buildx build --builder "$BUILDER" ${build_args[@]+"${build_args[@]}"}
+		docker buildx build --builder "$BUILDER" ${build_args[@]+"${build_args[@]}"} || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		tidy_after_build
+	fi
+	return "$rc"
+}
+
+# Every build leaves the image it replaced untagged and grows the builder's
+# cache (2026-12-11: 225 dangling images, 61 GB, and 86 GB of BuildKit cache
+# after ten days of M7). After a successful build, remove the dangling images
+# that carry Tartarus's label (an image a container still uses is kept by
+# docker) and trim the builder's cache to its newest
+# TARTARUS_BUILD_CACHE_MAX (default 20gb), so the next build still hits the
+# cache. TARTARUS_BUILD_TIDY=0 turns it off. A failure only warns.
+tidy_after_build() {
+	[ "${TARTARUS_BUILD_TIDY:-1}" = "1" ] || return 0
+	timeout --kill-after="$KILL_AFTER" 300 \
+		docker image prune -f --filter label=org.tartarus.verify-cache-protocol >/dev/null ||
+		warn "pruning dangling Tartarus images failed (ignored)"
+	builder_exists || return 0 # the fallback path builds without our builder
+	timeout --kill-after="$KILL_AFTER" 600 \
+		docker buildx prune --builder "$BUILDER" --max-used-space "${TARTARUS_BUILD_CACHE_MAX:-20gb}" -f >/dev/null ||
+		warn "trimming the build cache of '$BUILDER' failed (ignored)"
 }
 
 main() {
