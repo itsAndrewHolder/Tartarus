@@ -199,6 +199,10 @@ func implLanes() []implLaneSpec {
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				return runSPARCUser(ctx, dir, m, nil, soleProgram(dir, m), "")
 			}},
+		{Lane: "l3-sparc64-user", Registry: lanes.LaneSPARC64User, Gate: sparc64UserGate, FpContract: fpContractRecordFlag, Toolchain: "sparc64-linux-gnu-gcc -m64, 64-bit SPARC glibc (LP64, big-endian) under qemu-sparc64",
+			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
+				return runSPARC64User(ctx, dir, m, nil, soleProgram(dir, m), "")
+			}},
 	}
 }
 

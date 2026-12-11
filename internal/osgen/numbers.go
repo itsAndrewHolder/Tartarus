@@ -17,6 +17,9 @@ var UAPIHeaders = map[string]string{
 	"x86_64": "/usr/include/x86_64-linux-gnu/asm/unistd_64.h",
 	"i386":   "/usr/include/i386-linux-gnu/asm/unistd_32.h",
 	"sparc":  "/usr/include/sparc64-linux-gnu/asm/unistd_32.h",
+	// CP 7.13e: the native 64-bit SPARC numbers (a second table of the
+	// same kernel; most numbers agree with the 32-bit one, not all).
+	"sparc64": "/usr/include/sparc64-linux-gnu/asm/unistd_64.h",
 }
 
 // numbersComment is the generated-file note of NumbersPath.

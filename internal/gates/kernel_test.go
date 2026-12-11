@@ -154,6 +154,17 @@ func kernelRows(t *testing.T) (sparc, i386 lanes.Lane) {
 	return s, i
 }
 
+// kernelRow64 returns the sparc64-kernel row (CP 7.13e): the native 64-bit
+// ABI of the kernel sparc-kernel boots.
+func kernelRow64(t *testing.T) lanes.Lane {
+	t.Helper()
+	r, ok := lanes.Get(lanes.LaneSPARC64Kernel)
+	if !ok || r.Kernel == nil {
+		t.Fatal("the registry lacks the sparc64-kernel row")
+	}
+	return r
+}
+
 // TestKernelLaneSelection (CP 7.13d): L3-kernel runs a slice exactly when
 // its build for a row links OS-calling code (a selected source, test or
 // tree source whose source_when names os_backend posix, its own or a
@@ -170,9 +181,11 @@ func TestKernelLaneSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sparc, i386 := kernelRows(t)
+	if len(lanes.KernelLanes()) != 3 {
+		t.Fatalf("%d kernel rows, want sparc-kernel, i386-kernel and sparc64-kernel", len(lanes.KernelLanes()))
+	}
 
-	for _, row := range []lanes.Lane{sparc, i386} {
+	for _, row := range lanes.KernelLanes() {
 		l := selectionLane(row.Name)
 		if !linksPosixOSCode(tos, l) {
 			t.Errorf("%s: core/t_os links no OS-calling code", row.Name)
@@ -218,7 +231,7 @@ func TestKernelLaneSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []lanes.Lane{sparc, i386} {
+	for _, row := range lanes.KernelLanes() {
 		l := selectionLane(row.Name)
 		trees := tos.TreeSourcesOnLaneFacts(l)
 		if len(trees) != len(lanes.OSDeclFuncs) {
@@ -273,8 +286,8 @@ func TestKernelBootPlan(t *testing.T) {
 	sparc, i386 := kernelRows(t)
 	// The shipped rows cover both shapes: sun4u shares its console, the PC
 	// has a second port.
-	if !kernelSharedConsole(sparc) || kernelSharedConsole(i386) {
-		t.Fatalf("expected sparc-kernel on a shared console and i386-kernel on a second port")
+	if !kernelSharedConsole(sparc) || kernelSharedConsole(i386) || !kernelSharedConsole(kernelRow64(t)) {
+		t.Fatalf("expected sparc-kernel and sparc64-kernel on a shared console and i386-kernel on a second port")
 	}
 	progs := []testProgram{
 		{label: "test_t_os.c", tests: []string{"/s/test_t_os.c"}},
@@ -295,7 +308,7 @@ func TestKernelBootPlan(t *testing.T) {
 		t.Errorf("guest names repeat: %v", got)
 	}
 
-	for _, row := range []lanes.Lane{sparc, i386} {
+	for _, row := range lanes.KernelLanes() {
 		boot := []kernelProgram{{guest: "/t/a"}, {guest: "/t/b"}}
 		args := kernelQEMUArgs(row, "/k/img", "/tmp/i.cpio", "/tmp/c.log", "/tmp/o.log", "0123456789abcdef", boot)
 		line := strings.Join(args, " ")
@@ -537,6 +550,9 @@ func TestKernelJudge(t *testing.T) {
 		{sparc, 10, diag.FaultSignalBus}, {i386, 7, diag.FaultSignalBus},
 		{sparc, 7, diag.FaultSignalOther}, {i386, 10, diag.FaultSignalOther},
 		{sparc, 4, diag.FaultSignalIll}, {i386, 6, diag.FaultSignalAbrt}, {i386, 8, diag.FaultSignalFpe},
+		// CP 7.13e: 64-bit SPARC Linux numbers its signals like 32-bit SPARC.
+		{kernelRow64(t), 10, diag.FaultSignalBus}, {kernelRow64(t), 7, diag.FaultSignalOther},
+		{kernelRow64(t), 4, diag.FaultSignalIll}, {kernelRow64(t), 11, diag.FaultSignalSegv},
 	} {
 		if got := kernelSignalClass(tc.row, tc.sig); got != tc.want {
 			t.Errorf("%s signal %d: class %q, want %q", tc.row.Name, tc.sig, got, tc.want)
@@ -560,6 +576,15 @@ func TestKernelJudge(t *testing.T) {
 	if got := mergeKernelRows(rows, []gateOutput{pass, skip}); got.Gate.Status != diag.StatusPass ||
 		got.Gate.Summary != "sparc-kernel: ok; i386-kernel: skipped (no i386 variant)" {
 		t.Errorf("pass and skip: %+v", got.Gate)
+	}
+	if got := mergeKernelRows(lanes.KernelLanes(), []gateOutput{pass, pass, pass}); got.Gate.Status != diag.StatusPass ||
+		got.Gate.Summary != "sparc-kernel: ok; i386-kernel: ok; sparc64-kernel: ok" || got.Gate.DurationMs != 15 {
+		t.Errorf("three passes: %+v", got.Gate)
+	}
+	// The 64-bit row's runs carry its own trace arch into L4-diff-exec.
+	if out, tr := judgeKernelProgram(m, kernelRow64(t), declared, kernelProgResult{exit: 3, output: "T_DIFF:a=1"}); out.Gate.Status != diag.StatusPass ||
+		tr.Arch != "sparc64-linux" || tr.Arch == sparc.Kernel.TraceArch || tr.ExitCode != 3 {
+		t.Errorf("sparc64-kernel declared status met: %+v, trace %+v", out.Gate, tr)
 	}
 	if got := mergeKernelRows(rows, []gateOutput{skip, skip}); got.Gate.Status != diag.StatusSkipped {
 		t.Errorf("two skips: %+v", got.Gate)
@@ -638,7 +663,7 @@ printf '\nT_KERNEL_DONE %s\n' "$token" >>"$out"
 // timeout; a missing kernel image is an infrastructure fault before
 // anything runs. Nothing is left in the boot directory's parent.
 func TestKernelBootWith(t *testing.T) {
-	sparc, i386 := kernelRows(t)
+	sparc, _ := kernelRows(t)
 	dir := t.TempDir()
 	emu := filepath.Join(dir, "qemu-fake")
 	if err := os.WriteFile(emu, []byte(kernelFakeEmulator), 0o755); err != nil {
@@ -651,7 +676,7 @@ func TestKernelBootWith(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, shipped := range []lanes.Lane{sparc, i386} {
+	for _, shipped := range lanes.KernelLanes() {
 		row := shipped
 		k := *shipped.Kernel
 		k.BootBudgetS = 2

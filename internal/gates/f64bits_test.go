@@ -198,6 +198,7 @@ func TestFpContractPerLane(t *testing.T) {
 		for name, args := range map[string][]string{
 			"L3-sparc-leon3": leon3CFlags(),
 			"L3-sparc-user":  sparcUserCFlags(),
+			sparc64UserGate:  sparc64UserCFlags(),
 		} {
 			if !has(args) {
 				t.Errorf("%s: no %s in %v", name, fpContractOff, args)
@@ -224,7 +225,7 @@ func TestFpContractPerLane(t *testing.T) {
 			// compile for it evaluates doubles in SSE2.
 			"internal/gates/staticchecks.go": {`args = append(append(args, "-m32"), i386FloatArgs...)`},
 			"internal/gates/layer0.go":       {`compArgs := append(cStdArgs(m), fpContractOff, "-Wall"`},
-			"internal/gates/doctor.go":       {`"-O2", fpContractOff, "-ffreestanding"`, `"-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser)`},
+			"internal/gates/doctor.go":       {`"-O2", fpContractOff, "-ffreestanding"`, `cStdArgs(nil)[0], "-O2", fpContractOff, "-I"+laneIncludeDir(t.lane)`},
 			"internal/export/export.go":      {`"-O2", ExportFpContractFlag, "-I" + outDir}`},
 		} {
 			b, err := os.ReadFile(filepath.Join(root, file))

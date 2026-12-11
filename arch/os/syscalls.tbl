@@ -52,3 +52,12 @@ linux  sparc   lseek   syscall  lseek       lseek
 linux  sparc   unlink  syscall  unlink      unlink
 linux  sparc   getpid  syscall  getpid      getpid
 linux  sparc   _exit   syscall  exit_group  exit_group
+
+linux  sparc64 open    syscall  open        open
+linux  sparc64 read    syscall  read        read
+linux  sparc64 write   syscall  write       write
+linux  sparc64 close   syscall  close       close
+linux  sparc64 lseek   syscall  lseek       lseek
+linux  sparc64 unlink  syscall  unlink      unlink
+linux  sparc64 getpid  syscall  getpid      getpid
+linux  sparc64 _exit   syscall  exit_group  exit_group

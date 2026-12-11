@@ -63,6 +63,11 @@
       "checkpoint": "7.13d",
       "bytes": 147500608,
       "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.13d (afd4cb0df9d1; total 3685281091 minus the image before the card, 3537780483). Two new components, both in docs/foreign-deps.json and both decided in the CP 7.13 risk review (Q6, Q7): the Linux 6.18.67 kernels of the real-kernel lanes (linux-kernel: one layer of 32612352 bytes) and the 32-bit GCC runtime files that let gcc link -m32 (gcc-multilib-i386: the apt layer grew by 69308416 bytes, which includes a Debian point update of the C library). The rest is the runner (+659456 bytes in its layer), arch/ and include/ growth, and the difference between this total and the sum of the layers, which also grew. Possible later saving: copy only the 32-bit libgcc and start files instead of the package's dependencies."
+    },
+    {
+      "checkpoint": "7.13e",
+      "bytes": 99804,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.13e (12dd60655c96; total 3685380895 minus the previous allowance 3685281091): Go runner growth (the sparc64-user and sparc64-kernel lanes, gate L3-sparc64-user, the sparc64 thunk emitter and doctor probe), nine new files under arch/linux (eight generated 64-bit SPARC thunks and the hosted runtime), two os_decls.json tables and two lane header directories. The 64-bit SPARC compiler, C library and emulator were already in the image. Code growth only; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0

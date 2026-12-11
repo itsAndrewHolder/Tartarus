@@ -328,7 +328,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -1214,8 +1214,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
-			t.Fatalf("expected full 27-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+			t.Fatalf("expected full 28-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1327,8 +1327,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
-			t.Fatalf("wraptest full 27-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+			t.Fatalf("wraptest full 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1350,8 +1350,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
-			t.Fatalf("t_lock multi-dep 27-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+			t.Fatalf("t_lock multi-dep 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -2430,8 +2430,8 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		}
 	}
 
-	// L3-sparc-user runs only for hosted slices: the same fixture, made
-	// hosted, must locate the assert there too.
+	// L3-sparc-user and L3-sparc64-user (CP 7.13e) run only for hosted
+	// slices: the same fixture, made hosted, must locate the assert on both.
 	hosted := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), hosted)
 	mp := filepath.Join(hosted, "tartarus.json")
@@ -2453,15 +2453,17 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 	if err := contract.WriteLock(hosted, lf); err != nil {
 		t.Fatalf("write lock: %v", err)
 	}
-	_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", "L3-sparc-user", "--image", image, "--json")
-	located := false
-	for _, d := range hrep.Diagnostics {
-		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
-			located = true
+	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
+		_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", userGate, "--image", image, "--json")
+		located := false
+		for _, d := range hrep.Diagnostics {
+			if d.Gate == userGate && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
+				located = true
+			}
 		}
-	}
-	if !located {
-		t.Errorf("L3-sparc-user did not locate gassert.c:5 with fault_class assert:\n%s", hraw)
+		if !located {
+			t.Errorf("%s did not locate gassert.c:5 with fault_class assert:\n%s", userGate, hraw)
+		}
 	}
 
 	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
@@ -2502,7 +2504,7 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		t.Fatalf("write lock: %v", err)
 	}
 	_, brep, braw := runTartarusJSON(t, bin, "check", big, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
-	located = false
+	located := false
 	for _, d := range brep.Diagnostics {
 		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS-ASSERT" && d.File == "gassert.c" && d.Line == 5 &&
 			strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
@@ -2643,10 +2645,14 @@ func TestImplProfileE2E(t *testing.T) {
 			t.Errorf("%s: external names are not 31-significant and case-sensitive", l.Lane)
 		}
 	}
-	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32} {
+	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32, "l3-sparc64-user": 64} {
 		if v := byLane[lane]; v == nil || v.LongWidth != want {
 			t.Errorf("%s: long width %v, want %d", lane, v, want)
 		}
+	}
+	// CP 7.13e: the first lane that is both LP64 and big-endian.
+	if v := byLane["l3-sparc64-user"]; v == nil || v.ByteOrder != "big-endian" || v.PointerWidth != 64 {
+		t.Errorf("l3-sparc64-user must probe big-endian with 64-bit pointers: %+v", v)
 	}
 	if v := byLane["l3-sparc-leon3"]; v == nil || v.ByteOrder != "big-endian" {
 		t.Error("l3-sparc-leon3 must probe big-endian")
@@ -2980,6 +2986,10 @@ func TestOsFixturesE2E(t *testing.T) {
 	cases := []struct{ fixture, gate, profile string }{
 		{"os_hosted_ok", "L3-sparc-user", ""},
 		{"os_hosted_ok", "L3-sparc-user", "lane_nodecl_write"},
+		// CP 7.13e: the same on 64-bit SPARC under qemu-sparc64, the
+		// profile case through arch/linux/t_os_sys_write.sparc64.S.
+		{"os_hosted_ok", "L3-sparc64-user", ""},
+		{"os_hosted_ok", "L3-sparc64-user", "lane_nodecl_write"},
 		{"os_hosted_ok", "L2-dos", ""},
 		{"os_bare_ok", "L3-sparc-leon3", ""},
 	}
@@ -3049,8 +3059,15 @@ func TestOsFixturesE2E(t *testing.T) {
 // does not run); the copy here is declared hosted and locked afresh, which
 // moves its SPARC gate to the posix sparc-user lane. The profile run
 // consumes no attempt and leaves the state file and assert_sites.json
-// untouched.
+// untouched. CP 7.13e: the same on L3-sparc64-user with the eight sparc64
+// thunks (arch/linux/t_os_sys_<fn>.sparc64.S) under qemu-sparc64.
 func TestOsThunksSparcE2E(t *testing.T) {
+	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
+		t.Run(userGate, func(t *testing.T) { osThunksSparcE2E(t, userGate) })
+	}
+}
+
+func osThunksSparcE2E(t *testing.T, userGate string) {
 	bin, image, root := requireE2E(t)
 	dir := filepath.Join(t.TempDir(), "t_os")
 	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
@@ -3096,10 +3113,10 @@ func TestOsThunksSparcE2E(t *testing.T) {
 	}
 	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
 	sitesBefore, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json"))
-	code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L3-sparc-user",
+	code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", userGate,
 		"--no-cache", "--image", image, "--lane-profile", profile, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
-		t.Fatalf("want L3-sparc-user to pass with every function a thunk, got code=%d:\n%s", code, out)
+		t.Fatalf("want %s to pass with every function a thunk, got code=%d:\n%s", userGate, code, out)
 	}
 	for _, f := range lanes.OSDeclFuncs {
 		if !strings.Contains(rep.LaneProfile, lanes.OSDeclFactPrefix+f.Name+"=thunk") {
@@ -3108,17 +3125,17 @@ func TestOsThunksSparcE2E(t *testing.T) {
 	}
 	found := false
 	for _, g := range rep.Gates {
-		if g.Name != "L3-sparc-user" {
+		if g.Name != userGate {
 			continue
 		}
 		found = true
 		if g.Status != diag.StatusPass || !strings.Contains(g.Summary, "test_t_os_trace.c") {
-			t.Fatalf("L3-sparc-user %s, summary %q: want a pass that ran the trace program", g.Status, g.Summary)
+			t.Fatalf("%s %s, summary %q: want a pass that ran the trace program", userGate, g.Status, g.Summary)
 		}
-		t.Logf("L3-sparc-user: %s", g.Summary)
+		t.Logf("%s: %s", userGate, g.Summary)
 	}
 	if !found {
-		t.Fatalf("no L3-sparc-user gate in report:\n%s", out)
+		t.Fatalf("no %s gate in report:\n%s", userGate, out)
 	}
 	if after, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename)); string(after) != string(stateBefore) {
 		t.Fatal("a --lane-profile run changed the state file")
@@ -3203,7 +3220,7 @@ func TestTestProgramsE2E(t *testing.T) {
 			t.Fatalf("test_programs_ok verify failed (exit=%d):\n%s", code, raw)
 		}
 		g := gatesOf(rep)
-		for _, name := range []string{"L4-coverage", "L4-diff-exec", "L2-dos", "L3-sparc-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+		for _, name := range []string{"L4-coverage", "L4-diff-exec", "L2-dos", "L3-sparc-user", "L3-sparc64-user", "L4-gcc-O2", "L4-asan-ubsan"} {
 			t.Logf("%s: %s %s", name, g[name].Status, g[name].Summary)
 		}
 		if cov := g["L4-coverage"]; cov.Status != diag.StatusPass || !strings.HasPrefix(cov.Summary, "functions 2/2 (100.0%)") {
@@ -3212,13 +3229,14 @@ func TestTestProgramsE2E(t *testing.T) {
 		de := g["L4-diff-exec"].Summary
 		halt := de[strings.Index(de, "test_tp_halt.c:"):]
 		if !strings.Contains(de, "test_tp.c:") || !strings.Contains(de, "test_tp_halt.c:") ||
-			!strings.Contains(de, "dos16") || strings.Contains(halt, "dos") || !strings.Contains(halt, "sparc") {
+			!strings.Contains(de, "dos16") || strings.Contains(halt, "dos") || !strings.Contains(halt, "sparc") ||
+			strings.Count(de, "sparc64-glibc") != 2 {
 			t.Errorf("L4-diff-exec must compare each program on its own lanes: %q", de)
 		}
 		if dos := g["L2-dos"]; dos.Status != diag.StatusPass || !strings.HasPrefix(dos.Summary, "test_tp.c: ") {
 			t.Errorf("L2-dos must run test_tp.c only: %+v", dos)
 		}
-		for _, name := range []string{"L3-sparc-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O2", "L4-asan-ubsan"} {
 			if s := g[name]; s.Status != diag.StatusPass || !strings.HasPrefix(s.Summary, "2 test programs: ") {
 				t.Errorf("%s must run both programs: %+v", name, s)
 			}
@@ -3242,7 +3260,7 @@ func TestTestProgramsE2E(t *testing.T) {
 			byGate[d.Gate] = true
 		}
 		t.Logf("T-TEST-EXIT on: %v", byGate)
-		for _, name := range []string{"L3-sparc-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
 			if !byGate[name] {
 				t.Errorf("no T-TEST-EXIT on %s", name)
 			}
@@ -3458,9 +3476,10 @@ func TestThunkSanitizerE2E(t *testing.T) {
 // TestKernelLanesE2E (CP 7.13d, in the image): gate L3-kernel runs a
 // slice's selected test programs on the real Linux kernels the image builds
 // from source, one row per kernel ABI per CPU family: sparc-kernel (a
-// sparc64 kernel on sun4u running our 32-bit SPARC programs) and
-// i386-kernel. core/t_os calls the OS, so a freshly locked copy passes on
-// both rows, test_t_os_trace.c included, which ends with t_os_sys_exit(3)
+// sparc64 kernel on sun4u running our 32-bit SPARC programs), i386-kernel
+// and (CP 7.13e) sparc64-kernel, the same sun4u kernel running native
+// 64-bit SPARC programs. core/t_os calls the OS, so a freshly locked copy
+// passes on every row, test_t_os_trace.c included, which ends with t_os_sys_exit(3)
 // and its declared test_exit. The all-thunk profile runs our generated
 // thunks on the real kernels, and the rows' traces join L4-diff-exec. A
 // declared test_exit the program does not meet is T-TEST-EXIT on each row.
@@ -3468,8 +3487,13 @@ func TestThunkSanitizerE2E(t *testing.T) {
 func TestKernelLanesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	rows := lanes.KernelLanes()
-	if len(rows) != 2 || rows[0].Name != lanes.LaneSPARCKernel || rows[1].Name != lanes.LaneI386Kernel {
-		t.Fatalf("expected the sparc-kernel and i386-kernel rows, got %d", len(rows))
+	if len(rows) != 3 || rows[0].Name != lanes.LaneSPARCKernel || rows[1].Name != lanes.LaneI386Kernel ||
+		rows[2].Name != lanes.LaneSPARC64Kernel {
+		t.Fatalf("expected the sparc-kernel, i386-kernel and sparc64-kernel rows, got %d", len(rows))
+	}
+	// CP 7.13e: no second sparc64 kernel; the two SPARC rows boot one image.
+	if rows[2].Kernel.Image != rows[0].Kernel.Image || rows[2].Kernel.TraceArch == rows[0].Kernel.TraceArch {
+		t.Fatalf("sparc64-kernel must boot sparc-kernel's image under its own trace arch: %+v", rows[2].Kernel)
 	}
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
 

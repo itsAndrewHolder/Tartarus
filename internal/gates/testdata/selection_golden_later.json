@@ -1,0 +1,2390 @@
+{
+ "core/t_arena": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_arena/t_arena.c"
+    ],
+    "all_kinds": [
+     "t_arena.c"
+    ]
+   }
+  }
+ },
+ "core/t_cscan": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_cscan/t_cscan_lex.c",
+     "core/t_cscan/t_cscan_classify.c"
+    ],
+    "all_kinds": [
+     "t_cscan_lex.c",
+     "t_cscan_classify.c"
+    ]
+   }
+  }
+ },
+ "core/t_diff": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_diff/t_diff.c"
+    ],
+    "all_kinds": [
+     "t_diff.c"
+    ]
+   }
+  }
+ },
+ "core/t_f64": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_f64_ref.c",
+     "t_f64_binary64.c"
+    ],
+    "on_lane_off": [
+     "t_f64_x87.c"
+    ]
+   }
+  }
+ },
+ "core/t_fixed": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_fixed/t_fixed.c"
+    ],
+    "all_kinds": [
+     "t_fixed.c"
+    ]
+   }
+  }
+ },
+ "core/t_fmt": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_fmt/t_fmt.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_fmt.c"
+    ]
+   }
+  }
+ },
+ "core/t_json": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_json/t_json.c"
+    ],
+    "all_kinds": [
+     "t_json.c"
+    ]
+   }
+  }
+ },
+ "core/t_lock": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_lock/t_lock.c"
+    ],
+    "deps": [
+     "core/t_json/t_json.c",
+     "core/t_sha256/t_sha256.c"
+    ],
+    "all_kinds": [
+     "t_lock.c"
+    ]
+   }
+  }
+ },
+ "core/t_map": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_map/t_map.c",
+     "core/t_map/t_map_u32.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c"
+    ],
+    "all_kinds": [
+     "t_map.c",
+     "t_map_u32.c"
+    ]
+   }
+  }
+ },
+ "core/t_os": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "t_os.c",
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
+    ],
+    "on_lane_off": [
+     "t_os_uart.c",
+     "t_os_none.c"
+    ]
+   }
+  }
+ },
+ "core/t_page": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_page/t_page.c"
+    ],
+    "all_kinds": [
+     "t_page.c"
+    ]
+   }
+  }
+ },
+ "core/t_pcheck": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_pcheck/t_pcheck.c"
+    ],
+    "all_kinds": [
+     "t_pcheck.c"
+    ]
+   }
+  }
+ },
+ "core/t_pool": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_pool/t_pool.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c"
+    ],
+    "all_kinds": [
+     "t_pool.c"
+    ]
+   }
+  }
+ },
+ "core/t_rtmath": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_rtmath/t_rtmath.c",
+     "core/t_rtmath/t_rtmath_f64.c"
+    ],
+    "all_kinds": [
+     "t_rtmath.c",
+     "t_rtmath_f64.c"
+    ]
+   }
+  }
+ },
+ "core/t_sb": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_sb/t_sb.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_fmt/t_fmt.c",
+     "core/t_page/t_page.c"
+    ],
+    "all_kinds": [
+     "t_sb.c"
+    ]
+   }
+  }
+ },
+ "core/t_sha256": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_sha256/t_sha256.c"
+    ],
+    "all_kinds": [
+     "t_sha256.c"
+    ]
+   }
+  }
+ },
+ "core/t_str": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_str/t_str.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_str.c"
+    ]
+   }
+  }
+ },
+ "core/t_u64": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_u64_native.c"
+    ],
+    "on_lane_off": [
+     "t_u64_pair.c"
+    ]
+   }
+  }
+ },
+ "core/t_vec": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_vec/t_vec.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c"
+    ],
+    "all_kinds": [
+     "t_vec.c"
+    ]
+   }
+  }
+ },
+ "examples/brownfield_legacy_crc": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/brownfield_legacy_crc/crc32.c"
+    ],
+    "all_kinds": [
+     "crc32.c"
+    ]
+   }
+  }
+ },
+ "examples/concurrent_counter": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/concurrent_counter/counter.c"
+    ],
+    "all_kinds": [
+     "counter.c"
+    ]
+   }
+  }
+ },
+ "examples/cxx_ringbuf": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/cxx_ringbuf/ringbuf.cpp"
+    ],
+    "all_kinds": [
+     "ringbuf.cpp"
+    ]
+   }
+  }
+ },
+ "examples/quarantine_iconv": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/quarantine_iconv/q_iconv.c"
+    ],
+    "all_kinds": [
+     "q_iconv.c"
+    ]
+   }
+  }
+ },
+ "examples/ringbuf": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/ringbuf/ringbuf.c"
+    ],
+    "all_kinds": [
+     "ringbuf.c"
+    ]
+   }
+  }
+ },
+ "synthetic/mixed": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "synthetic/mixed/mixed.c",
+     "synthetic/mixed/m_native.c"
+    ],
+    "all_kinds": [
+     "mixed.c",
+     "m_native.c",
+     "m.x86_64.S",
+     "m.sparc.S",
+     "m.aarch64.S",
+     "m.riscv64.S",
+     "m.thumb.S",
+     "m.asm"
+    ],
+    "on_lane_off": [
+     "m_pair.c",
+     "m_x87.c"
+    ]
+   }
+  }
+ },
+ "synthetic/mixed64": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "synthetic/mixed64/mixed64.c",
+     "synthetic/mixed64/m_native.c"
+    ],
+    "asm": [
+     "synthetic/mixed64/m.sparc64.S"
+    ],
+    "all_kinds": [
+     "mixed64.c",
+     "m_native.c",
+     "m.x86_64.S",
+     "m.sparc.S",
+     "m.sparc64.S",
+     "m.asm"
+    ],
+    "on_lane_off": [
+     "m_pair.c"
+    ]
+   }
+  }
+ },
+ "testdata/adopted_fuzz": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {}
+  }
+ },
+ "testdata/adopted_kv": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {}
+  }
+ },
+ "testdata/adopted_mixed": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {}
+  }
+ },
+ "testdata/adopted_newleak": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {}
+  }
+ },
+ "testdata/asm_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/asm_ok/asm_ok.c"
+    ],
+    "all_kinds": [
+     "asm_ok.c",
+     "asm_add.x86_64.S"
+    ]
+   }
+  }
+ },
+ "testdata/bench_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/bench_ok/u64add.c"
+    ],
+    "all_kinds": [
+     "u64add.c"
+    ]
+   }
+  }
+ },
+ "testdata/cbmc_cxx_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/cbmc_cxx_ok/cbmc_cxx.cpp"
+    ],
+    "all_kinds": [
+     "cbmc_cxx.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/cleanroom_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/cleanroom_ok/cleanroom_ok.c"
+    ],
+    "all_kinds": [
+     "cleanroom_ok.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_17.3": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_17.3/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_17.4": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_17.4/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_20.13": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_20.13/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_20.14": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_20.14/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_20.3": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_20.3/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_3.1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_3.1/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_7.4": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_7.4/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_8.1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_8.1/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_8.2": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_8.2/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/compiler_evidence/rule_8.4": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/compiler_evidence/rule_8.4/ev.c"
+    ],
+    "all_kinds": [
+     "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/contagion_ok/c23_app": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/contagion_ok/c23_app/cgok_c23.c"
+    ],
+    "deps": [
+     "testdata/contagion_ok/dep/cgok_dep.c"
+    ],
+    "all_kinds": [
+     "cgok_c23.c"
+    ]
+   }
+  }
+ },
+ "testdata/contagion_ok/dep": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/contagion_ok/dep/cgok_dep.c"
+    ],
+    "all_kinds": [
+     "cgok_dep.c"
+    ]
+   }
+  }
+ },
+ "testdata/contagion_ok/gnu_app": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/contagion_ok/gnu_app/cgok_gnu.c"
+    ],
+    "deps": [
+     "testdata/contagion_ok/dep/cgok_dep.c"
+    ],
+    "all_kinds": [
+     "cgok_gnu.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_c11": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_c11/d11.c"
+    ],
+    "all_kinds": [
+     "d11.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_c17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_c17/d17.c"
+    ],
+    "all_kinds": [
+     "d17.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_c23": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_c23/d23.c"
+    ],
+    "all_kinds": [
+     "d23.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_c99": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_c99/d99.c"
+    ],
+    "all_kinds": [
+     "d99.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_cxx17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_cxx17/dcxx17.cpp"
+    ],
+    "all_kinds": [
+     "dcxx17.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_gnu11": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_gnu11/g11.c"
+    ],
+    "all_kinds": [
+     "g11.c"
+    ]
+   }
+  }
+ },
+ "testdata/dialect_gnuxx17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dialect_gnuxx17/dgnuxx17.cpp"
+    ],
+    "all_kinds": [
+     "dgnuxx17.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/dos16_float": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dos16_float/dos16f.c"
+    ],
+    "all_kinds": [
+     "dos16f.c"
+    ]
+   }
+  }
+ },
+ "testdata/dos_32bit_fallback": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/dos_32bit_fallback/bigtbl.c"
+    ],
+    "all_kinds": [
+     "bigtbl.c"
+    ]
+   }
+  }
+ },
+ "testdata/exec_oracle/diff": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/exec_oracle/diff/eo.c"
+    ],
+    "all_kinds": [
+     "eo.c"
+    ]
+   }
+  }
+ },
+ "testdata/exec_oracle/pass": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/exec_oracle/pass/eo.c"
+    ],
+    "all_kinds": [
+     "eo.c"
+    ]
+   }
+  }
+ },
+ "testdata/f64_bits_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/f64_bits_ok/f64b.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
+    ],
+    "all_kinds": [
+     "f64b.c"
+    ]
+   }
+  }
+ },
+ "testdata/floor_c11": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/floor_c11/d11.c"
+    ],
+    "all_kinds": [
+     "d11.c"
+    ]
+   }
+  }
+ },
+ "testdata/floor_c17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/floor_c17/d17.c"
+    ],
+    "all_kinds": [
+     "d17.c"
+    ]
+   }
+  }
+ },
+ "testdata/floor_c99": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/floor_c99/d99.c"
+    ],
+    "all_kinds": [
+     "d99.c"
+    ]
+   }
+  }
+ },
+ "testdata/gen_container": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/gen_container/gen_stub.c"
+    ],
+    "all_kinds": [
+     "gen_stub.c"
+    ]
+   }
+  }
+ },
+ "testdata/generated_bison": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/generated_bison/parser.c"
+    ],
+    "all_kinds": [
+     "parser.c"
+    ]
+   }
+  }
+ },
+ "testdata/hot_assert": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/hot_assert/hot_assert.c"
+    ],
+    "all_kinds": [
+     "hot_assert.c"
+    ]
+   }
+  }
+ },
+ "testdata/hot_assert_refuse/hr_fn": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/hot_assert_refuse/hr_fn/hr_fn.c"
+    ],
+    "all_kinds": [
+     "hr_fn.c"
+    ]
+   }
+  }
+ },
+ "testdata/hot_assert_refuse/hr_pair": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/hot_assert_refuse/hr_pair/hr_pair.c"
+    ],
+    "all_kinds": [
+     "hr_pair.c"
+    ]
+   }
+  }
+ },
+ "testdata/hot_assert_refuse/hr_tl": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/hot_assert_refuse/hr_tl/hr_tl.c"
+    ],
+    "all_kinds": [
+     "hr_tl.c"
+    ]
+   }
+  }
+ },
+ "testdata/hot_assert_refuse/hr_var": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/hot_assert_refuse/hr_var/hr_var.c"
+    ],
+    "all_kinds": [
+     "hr_var.c"
+    ]
+   }
+  }
+ },
+ "testdata/kernel_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/kernel_ok/kok.c"
+    ],
+    "all_kinds": [
+     "kok.c"
+    ]
+   }
+  }
+ },
+ "testdata/migrate_c99": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/migrate_c99/mc99.c"
+    ],
+    "all_kinds": [
+     "mc99.c"
+    ]
+   }
+  }
+ },
+ "testdata/migrate_cxx_extract": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/migrate_cxx_extract/mcxx.cpp"
+    ],
+    "all_kinds": [
+     "mcxx.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/negative/01_vacuous_tests": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/01_vacuous_tests/vac.c"
+    ],
+    "all_kinds": [
+     "vac.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/02_contract_drift": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/02_contract_drift/drift.c"
+    ],
+    "all_kinds": [
+     "drift.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/03_recursion": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/03_recursion/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/04_fn_macro": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/04_fn_macro/fmac.c"
+    ],
+    "all_kinds": [
+     "fmac.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/05_backward_goto": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/05_backward_goto/bgoto.c"
+    ],
+    "all_kinds": [
+     "bgoto.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/06_no_assert": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/06_no_assert/noassert.c"
+    ],
+    "all_kinds": [
+     "noassert.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/07_unbounded_loop": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/07_unbounded_loop/uloop.c"
+    ],
+    "all_kinds": [
+     "uloop.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/08_mutable_global": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/08_mutable_global/mglob.c"
+    ],
+    "all_kinds": [
+     "mglob.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/09_memcmp_struct": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/09_memcmp_struct/mcmp.c"
+    ],
+    "all_kinds": [
+     "mcmp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/100_recursion_c23": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/100_recursion_c23/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/101_test_exit_unmet": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/101_test_exit_unmet/tp.c"
+    ],
+    "deps": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "tp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/103_thunk_read_overflow": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/103_thunk_read_overflow/tro.c"
+    ],
+    "deps": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "tro.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/10_unlocked_shared": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/10_unlocked_shared/ulock.c"
+    ],
+    "all_kinds": [
+     "ulock.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/11_unsigned_wrap": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/11_unsigned_wrap/uwrap.c"
+    ],
+    "all_kinds": [
+     "uwrap.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/12_uninit_msan": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/12_uninit_msan/uninit.c"
+    ],
+    "all_kinds": [
+     "uninit.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/13_strict_alias_tysan": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/13_strict_alias_tysan/tys.c"
+    ],
+    "all_kinds": [
+     "tys.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/14_data_race_tsan": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/14_data_race_tsan/race.c"
+    ],
+    "all_kinds": [
+     "race.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/15_oob_asan": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/15_oob_asan/oob.c"
+    ],
+    "all_kinds": [
+     "oob.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/16_dos_canary": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/16_dos_canary/canary.c"
+    ],
+    "all_kinds": [
+     "canary.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/17_dos_16bit_overflow": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/17_dos_16bit_overflow/dos16.c"
+    ],
+    "all_kinds": [
+     "dos16.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/18_sparc_unaligned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/18_sparc_unaligned/ualign.c"
+    ],
+    "all_kinds": [
+     "ualign.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/19_endian_divergence": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/19_endian_divergence/ediv.c"
+    ],
+    "all_kinds": [
+     "ediv.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/20_win_llp64_long": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/20_win_llp64_long/llp64.c"
+    ],
+    "all_kinds": [
+     "llp64.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/21_cbmc_symbolic_bug": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/21_cbmc_symbolic_bug/sym.c"
+    ],
+    "all_kinds": [
+     "sym.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/22_quarantine_unjustified": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/22_quarantine_unjustified/qunj.c"
+    ],
+    "all_kinds": [
+     "qunj.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/23_quarantine_too_fat": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/23_quarantine_too_fat/qfat.c"
+    ],
+    "all_kinds": [
+     "qfat.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/24_oracle_behavior_drift": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/24_oracle_behavior_drift/calc.c"
+    ],
+    "all_kinds": [
+     "calc.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/25_ratchet_regression": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/25_ratchet_regression/ratch.c"
+    ],
+    "all_kinds": [
+     "ratch.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/27_line_length": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/27_line_length/llen.c"
+    ],
+    "all_kinds": [
+     "llen.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/28_missing_safety_comment": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/28_missing_safety_comment/safec.c"
+    ],
+    "all_kinds": [
+     "safec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/29_dos_large_stack_frame": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/29_dos_large_stack_frame/bigstk.c"
+    ],
+    "all_kinds": [
+     "bigstk.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/30_missing_provenance": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/30_missing_provenance/noprov.c"
+    ],
+    "all_kinds": [
+     "noprov.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/31_tier0_u64opt": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/31_tier0_u64opt/u64bad.c"
+    ],
+    "all_kinds": [
+     "u64bad.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/32_kernel_float_fail": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/32_kernel_float_fail/kflt.c"
+    ],
+    "all_kinds": [
+     "kflt.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/33_size_budget": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/33_size_budget/t_size.c"
+    ],
+    "all_kinds": [
+     "t_size.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/34_asm_call_cliff": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/34_asm_call_cliff/t_hot.c"
+    ],
+    "all_kinds": [
+     "t_hot.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/35_u64_repr": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/35_u64_repr/u64_member.c",
+     "testdata/negative/35_u64_repr/u64_cast.c",
+     "testdata/negative/35_u64_repr/u64_op.c",
+     "testdata/negative/35_u64_repr/u64_sizeof.c"
+    ],
+    "all_kinds": [
+     "u64_member.c",
+     "u64_cast.c",
+     "u64_op.c",
+     "u64_sizeof.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/36_recursion_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/36_recursion_tier0/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/37_recursion_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/37_recursion_tier1/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/38_recursion_tier2": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/38_recursion_tier2/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/39_recursion_tier3": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/39_recursion_tier3/rec.c"
+    ],
+    "all_kinds": [
+     "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/41_dialect_c99_as_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/41_dialect_c99_as_tier0/d99bad.c"
+    ],
+    "all_kinds": [
+     "d99bad.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/42_gnu_analyzer_double_free": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/42_gnu_analyzer_double_free/g11df.c"
+    ],
+    "all_kinds": [
+     "g11df.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/43_recursion_quarantine": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/43_recursion_quarantine/qrec.c"
+    ],
+    "all_kinds": [
+     "qrec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/53_cbmc_cxx_assert_fail": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/53_cbmc_cxx_assert_fail/cbmc_cxx.cpp"
+    ],
+    "all_kinds": [
+     "cbmc_cxx.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/negative/57_negprobe_tamper": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/57_negprobe_tamper/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/59_fix_never_touches_lock": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/59_fix_never_touches_lock/fixlock.c"
+    ],
+    "all_kinds": [
+     "fixlock.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/60_fingerprint_repeat": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/60_fingerprint_repeat/fingrep.c"
+    ],
+    "all_kinds": [
+     "fingrep.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/61_asan_located": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/61_asan_located/located.c"
+    ],
+    "all_kinds": [
+     "located.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/62_leon3_trap_located": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/62_leon3_trap_located/trapload.c"
+    ],
+    "all_kinds": [
+     "trapload.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/64_version_skew": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/64_version_skew/ringbuf.c"
+    ],
+    "all_kinds": [
+     "ringbuf.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/65_diff_uninit_res": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/65_diff_uninit_res/t_diff.c"
+    ],
+    "all_kinds": [
+     "t_diff.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/67_guest_assert_located": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/67_guest_assert_located/gassert.c"
+    ],
+    "all_kinds": [
+     "gassert.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/68_dos_div_located": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/68_dos_div_located/divz.c"
+    ],
+    "all_kinds": [
+     "divz.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/68_fn_macro_in_include/slice": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/68_fn_macro_in_include/slice/fmac.c"
+    ],
+    "all_kinds": [
+     "fmac.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/69_assert_form_hot_side_effect": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/69_assert_form_hot_side_effect/check.c"
+    ],
+    "all_kinds": [
+     "check.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/69_dos32_div_unlocated": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/69_dos32_div_unlocated/bigtbl.c"
+    ],
+    "all_kinds": [
+     "bigtbl.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/70_assert_site_collision": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/70_assert_site_collision/check.c"
+    ],
+    "all_kinds": [
+     "check.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/70_cppcheck_misra_rekey": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/70_cppcheck_misra_rekey/octal.c"
+    ],
+    "all_kinds": [
+     "octal.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/71_negprobe_blind": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/71_negprobe_blind/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/72_stamp_nonportable_in_portable": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/72_stamp_nonportable_in_portable/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/73_stamp_portable_in_nonportable": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/73_stamp_portable_in_nonportable/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/74_dos16_undef_extern": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/74_dos16_undef_extern/undefx.c"
+    ],
+    "all_kinds": [
+     "undefx.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/75_suppress_cppcheck_comment": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/75_suppress_cppcheck_comment/clamp.c"
+    ],
+    "all_kinds": [
+     "clamp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/76_suppress_gcc_pragma": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/76_suppress_gcc_pragma/clamp.c"
+    ],
+    "all_kinds": [
+     "clamp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/78_c23_keyword_ident": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/78_c23_keyword_ident/c23kw.c"
+    ],
+    "all_kinds": [
+     "c23kw.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/79_stamp_empty_reason": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/79_stamp_empty_reason/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/80_review_drift": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/80_review_drift/clamp.c"
+    ],
+    "all_kinds": [
+     "clamp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/81_review_stale": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/81_review_stale/clamp.c"
+    ],
+    "all_kinds": [
+     "clamp.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/82_asm_inline": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/82_asm_inline/ainl.c"
+    ],
+    "all_kinds": [
+     "ainl.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/83_asm_undocumented": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/83_asm_undocumented/aund.c"
+    ],
+    "all_kinds": [
+     "aund.c",
+     "aund_add.x86_64.S"
+    ]
+   }
+  }
+ },
+ "testdata/negative/84_asm_undeclared": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/84_asm_undeclared/adcl.c"
+    ],
+    "all_kinds": [
+     "adcl.c",
+     "adcl_add.x86_64.S"
+    ]
+   }
+  }
+ },
+ "testdata/negative/85_lazy_stamp": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/85_lazy_stamp/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/86_tier_contagion_portable_on_c99/dep": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/86_tier_contagion_portable_on_c99/dep/cg86_dep.c"
+    ],
+    "all_kinds": [
+     "cg86_dep.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/87_tier_contagion_lp64_on_gnu/dep": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/87_tier_contagion_lp64_on_gnu/dep/cg87_dep.c"
+    ],
+    "all_kinds": [
+     "cg87_dep.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/88_tier_contagion_quarantine/dep": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/88_tier_contagion_quarantine/dep/q_iconv.c"
+    ],
+    "all_kinds": [
+     "q_iconv.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/89_tier_contagion_c23_on_gnu/dep": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/89_tier_contagion_c23_on_gnu/dep/cg89_dep.c"
+    ],
+    "all_kinds": [
+     "cg89_dep.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/90_cleanroom_spec_code": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/90_cleanroom_spec_code/spec_code_bad.c"
+    ],
+    "all_kinds": [
+     "spec_code_bad.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/91_cleanroom_similarity_clone": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/91_cleanroom_similarity_clone/clone_bad.c"
+    ],
+    "all_kinds": [
+     "clone_bad.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/92_cleanroom_missing_evidence": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/92_cleanroom_missing_evidence/missing_evidence.c"
+    ],
+    "all_kinds": [
+     "missing_evidence.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/93_static_check_false": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/93_static_check_false/probe.c"
+    ],
+    "all_kinds": [
+     "probe.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/94_extern_c_in_tier0_header": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/94_extern_c_in_tier0_header/xc.c"
+    ],
+    "all_kinds": [
+     "xc.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/95_pp_conditional_in_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/95_pp_conditional_in_tier0/ppcond.c"
+    ],
+    "all_kinds": [
+     "ppcond.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/96_pp_fn_like_constant_body": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/96_pp_fn_like_constant_body/ppbody.c"
+    ],
+    "all_kinds": [
+     "ppbody.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/97_obj_macro_int_constant": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/97_obj_macro_int_constant/objmac.c"
+    ],
+    "all_kinds": [
+     "objmac.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/98_f64_bare_mul": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/98_f64_bare_mul/f64bad.c"
+    ],
+    "all_kinds": [
+     "f64bad.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/99_dos32_int_width": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/99_dos32_int_width/intwidth.c"
+    ],
+    "all_kinds": [
+     "intwidth.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/bench_regression": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/bench_regression/u64add.c"
+    ],
+    "all_kinds": [
+     "u64add.c"
+    ]
+   }
+  }
+ },
+ "testdata/negprobe_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negprobe_ok/np.c"
+    ],
+    "all_kinds": [
+     "np.c"
+    ]
+   }
+  }
+ },
+ "testdata/nonportable_c99": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/nonportable_c99/npc99.c"
+    ],
+    "all_kinds": [
+     "npc99.c"
+    ]
+   }
+  }
+ },
+ "testdata/os_bare_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/os_bare_ok/osb.c"
+    ],
+    "deps": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "osb.c"
+    ]
+   }
+  }
+ },
+ "testdata/os_hosted_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/os_hosted_ok/osh.c"
+    ],
+    "deps": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "osh.c"
+    ]
+   }
+  }
+ },
+ "testdata/positive/asm_inline": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/positive/asm_inline/t_hot.c"
+    ],
+    "all_kinds": [
+     "t_hot.c"
+    ]
+   }
+  }
+ },
+ "testdata/recursion_adopted": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {}
+  }
+ },
+ "testdata/site_assert_bench/t_json": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/site_assert_bench/t_json/t_json.c"
+    ],
+    "all_kinds": [
+     "t_json.c"
+    ]
+   }
+  }
+ },
+ "testdata/site_assert_bench/t_lock": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/site_assert_bench/t_lock/t_lock.c"
+    ],
+    "deps": [
+     "testdata/site_assert_bench/t_json/t_json.c",
+     "testdata/site_assert_bench/t_sha256/t_sha256.c"
+    ],
+    "all_kinds": [
+     "t_lock.c"
+    ]
+   }
+  }
+ },
+ "testdata/site_assert_bench/t_sha256": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/site_assert_bench/t_sha256/t_sha256.c"
+    ],
+    "all_kinds": [
+     "t_sha256.c"
+    ]
+   }
+  }
+ },
+ "testdata/static_checks_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/static_checks_ok/probe.c"
+    ],
+    "all_kinds": [
+     "probe.c"
+    ]
+   }
+  }
+ },
+ "testdata/test_programs_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/test_programs_ok/tp.c"
+    ],
+    "deps": [
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "all_kinds": [
+     "tp.c"
+    ]
+   }
+  }
+ },
+ "testdata/tier1_lp64_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/tier1_lp64_ok/u64add.c"
+    ],
+    "all_kinds": [
+     "u64add.c"
+    ]
+   }
+  }
+ },
+ "testdata/u64_repr_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/u64_repr_ok/urok.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "urok.c"
+    ]
+   }
+  }
+ }
+}

@@ -59,6 +59,8 @@ func osDeclProbeArgs(l lanes.Lane) (string, []string) {
 		args = append(args, "-m32")
 	case lanes.LaneSPARCUser, lanes.LaneLeon3Bare:
 		args = append(args, "-m32", "-mcpu=v8")
+	case lanes.LaneSPARC64User:
+		args = append(args, "-m64")
 	}
 	return l.Toolchain, args
 }

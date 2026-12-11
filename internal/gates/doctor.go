@@ -235,8 +235,9 @@ int main(void) {
 	// 5. Live LEON3 bare-metal QEMU probe (clean boot + unaligned trap)
 	rep.Gates = append(rep.Gates, runDoctorLEON3(ctx, tmpDir, &rep))
 
-	// 6. Live qemu-sparc user-mode probe
+	// 6. Live qemu-sparc user-mode probes: 32-bit, and 64-bit (CP 7.13e)
 	rep.Gates = append(rep.Gates, runDoctorSPARCUser(ctx, tmpDir, &rep))
+	rep.Gates = append(rep.Gates, runDoctorSPARC64User(ctx, tmpDir, &rep))
 
 	// 7. Live CBMC probe (must detect t_assert failure)
 	rep.Gates = append(rep.Gates, runDoctorCBMC(ctx, tmpDir, &rep))
@@ -461,9 +462,24 @@ int main(void) {
 }
 
 func runDoctorSPARCUser(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
-	const gateName = "doc-sparc-user"
+	return runDoctorSPARCUserOn(ctx, tmpDir, rep, sparcUser32, "doc-sparc-user", "sparcuser", 4,
+		"T-DOCTOR-SPARC32-BUILD", "T-DOCTOR-SPARC32-RUN", "32-bit big-endian SPARC glibc runtime ok")
+}
+
+// runDoctorSPARC64User is doc-sparc64-user (CP 7.13e): the same live probe
+// on the 64-bit SPARC lane, which must also be LP64.
+func runDoctorSPARC64User(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
+	return runDoctorSPARCUserOn(ctx, tmpDir, rep, sparcUser64, "doc-sparc64-user", "sparc64user", 8,
+		"T-DOCTOR-SPARC64-BUILD", "T-DOCTOR-SPARC64-RUN", "64-bit big-endian SPARC glibc runtime ok (LP64)")
+}
+
+// runDoctorSPARCUserOn builds a probe with the hosted SPARC target's
+// compiler flags, lane headers and runtime assembly, runs it under the
+// target's user-mode emulator and requires the first byte of 0x01020304 to
+// be 1 (big-endian) and unsigned long to be longBytes bytes wide.
+func runDoctorSPARCUserOn(ctx context.Context, tmpDir string, rep *diag.Report, t sparcUserTarget, gateName, sub string, longBytes int, buildRule, runRule, okSummary string) diag.GateResult {
 	start := time.Now()
-	udir := filepath.Join(tmpDir, "sparcuser")
+	udir := filepath.Join(tmpDir, sub)
 	_ = os.MkdirAll(udir, 0755)
 	cPath := filepath.Join(udir, "u.c")
 	binPath := filepath.Join(udir, "u.bin")
@@ -472,30 +488,32 @@ int main(void) {
     t_u32 x = 0x01020304UL;
     t_u8 first = *((const t_u8 *)&x);
     t_emit_u32("msb", (t_u32)first);
+    t_emit_u32("long_bytes", (t_u32)sizeof(unsigned long));
     return (first == 1U) ? 0 : 1;
 }
 `), 0644)
 
-	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc",
-		"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-I"+laneIncludeDir(lanes.LaneSPARCUser), "-I"+includeDir(),
-		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", "sparc"), "-o", binPath)
+	args := append(slices.Clone(t.machine), cStdArgs(nil)[0], "-O2", fpContractOff, "-I"+laneIncludeDir(t.lane), "-I"+includeDir(),
+		cPath, runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", t.asmArch), "-o", binPath)
+	rComp := runCmd(ctx, CompileTimeout, nil, udir, "sparc64-linux-gnu-gcc", args...)
 	if rComp.ExitCode != 0 {
 		rep.Status = diag.StatusFail
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-SPARC32-BUILD", Severity: "error", Message: rComp.Stderr,
+			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: buildRule, Severity: "error", Message: rComp.Stderr,
 		})
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 	}
-	rRun := runCmd(ctx, ArchTimeout, nil, udir, "qemu-sparc32plus", "-L", DefaultSPARC32Sysroot, binPath)
-	if rRun.ExitCode == 0 && strings.Contains(rRun.Stdout, "T_DIFF:msb=1") {
+	rRun := runCmd(ctx, ArchTimeout, nil, udir, t.emulator, "-L", t.sysroot, binPath)
+	if rRun.ExitCode == 0 && strings.Contains(rRun.Stdout, "T_DIFF:msb=1\n") &&
+		strings.Contains(rRun.Stdout, fmt.Sprintf("T_DIFF:long_bytes=%d\n", longBytes)) {
 		return diag.GateResult{
 			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "32-bit big-endian SPARC glibc runtime ok",
+			Summary: okSummary,
 		}
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-		Gate: gateName, Tool: "qemu-sparc32plus", RuleID: "T-DOCTOR-SPARC32-RUN",
+		Gate: gateName, Tool: t.emulator, RuleID: runRule,
 		Severity: "error", Message: strings.TrimSpace(rRun.Stdout + "\n" + rRun.Stderr),
 	})
 	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}

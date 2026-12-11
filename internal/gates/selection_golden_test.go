@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -49,7 +50,24 @@ var selectionAsmLanes = map[string]string{
 var selectionLaterLanes = map[string]string{
 	lanes.LaneSPARCKernel: lanes.LaneSPARCUser,
 	lanes.LaneI386Kernel:  lanes.LaneI386,
+	// CP 7.13e: the 64-bit kernel row builds what sparc64-user builds, a
+	// lane recorded in the later golden file (below), not the frozen one.
+	lanes.LaneSPARC64Kernel: lanes.LaneSPARC64User,
 }
+
+// selectionRecordedLaterLanes are the user-mode lanes added after the golden
+// file was frozen that share no frozen lane's selection facts, so they have
+// no twin (CP 7.13e: sparc64-user is the first lane whose asm_arch is
+// sparc64). Their selection is recorded in selectionLaterGoldenFile, written
+// once by the resolver of the card that added the lane
+// (TARTARUS_UPDATE_SELECTION_LATER=1) and frozen from then on:
+// TestSelectionLaterGolden compares it for every manifest. A real-kernel
+// lane may name such a lane as its twin.
+var selectionRecordedLaterLanes = []string{lanes.LaneSPARC64User}
+
+// selectionLaterGoldenFile holds, per manifest, the record of each lane in
+// selectionRecordedLaterLanes (the same record as the frozen file's).
+const selectionLaterGoldenFile = "testdata/selection_golden_later.json"
 
 type selectionLaneRecord struct {
 	Slice     []string `json:"slice,omitempty"`       // sliceSourcePaths
@@ -76,6 +94,17 @@ func selectionSynthetic() map[string]*contract.Manifest {
 				"m_native.c": {"u64_backend": "native"},
 				"m_pair.c":   {"u64_backend": "pair"},
 				"m_x87.c":    {"float_eval": "x87"},
+			},
+		},
+		// CP 7.13e: the same shape with the sparc64 token beside sparc, for
+		// the later golden file (the frozen row above is left as it was).
+		"synthetic/mixed64": {
+			Name:    "mixed64",
+			Header:  "mixed64.h",
+			Sources: []string{"mixed64.c", "m_native.c", "m_pair.c", "m.x86_64.S", "m.sparc.S", "m.sparc64.S", "m.asm"},
+			SourceWhen: map[string]map[string]string{
+				"m_native.c": {"u64_backend": "native"},
+				"m_pair.c":   {"u64_backend": "pair"},
 			},
 		},
 	}
@@ -122,19 +151,33 @@ func selectionManifests(t *testing.T, root string) map[string]*contract.Manifest
 
 func selectionCompute(t *testing.T, root string) map[string]selectionRecord {
 	t.Helper()
+	laneNames := []string{""}
+	for _, l := range lanes.All() {
+		if _, later := selectionLaterLanes[l.Name]; later {
+			continue // not in the frozen file; TestSelectionLaterLanes
+		}
+		if slices.Contains(selectionRecordedLaterLanes, l.Name) {
+			continue // not in the frozen file; TestSelectionLaterGolden
+		}
+		laneNames = append(laneNames, l.Name)
+	}
+	return selectionComputeLanes(t, root, laneNames, true)
+}
+
+// selectionComputeLanes records the selection of every manifest on the
+// named lanes ("" is the parse-only view); variants adds the backend
+// variants, which the frozen file holds.
+func selectionComputeLanes(t *testing.T, root string, laneNames []string, variants bool) map[string]selectionRecord {
+	t.Helper()
 	out := map[string]selectionRecord{}
 	for key, m := range selectionManifests(t, root) {
 		dir := filepath.Join(root, filepath.FromSlash(key))
 		rec := selectionRecord{Lanes: map[string]selectionLaneRecord{}}
 		for _, v := range backendVariants(m) {
-			rec.Variants = append(rec.Variants, v.lane+"|"+v.label)
-		}
-		laneNames := []string{""}
-		for _, l := range lanes.All() {
-			if _, later := selectionLaterLanes[l.Name]; later {
-				continue // not in the frozen file; TestSelectionLaterLanes
+			if !variants {
+				break
 			}
-			laneNames = append(laneNames, l.Name)
+			rec.Variants = append(rec.Variants, v.lane+"|"+v.label)
 		}
 		for _, lane := range laneNames {
 			lr := selectionLaneRecord{
@@ -225,14 +268,104 @@ func TestSelectionGolden(t *testing.T) {
 	}
 }
 
-// TestSelectionLaterLanes (CP 7.13d): every lane is either in the frozen
-// golden file or a later lane with a frozen twin, and a later lane picks
-// exactly the files its twin picks, for every manifest in the tree, with
-// and without the all-thunk lane profile.
+// TestSelectionLaterGolden (CP 7.13e): a later lane with no frozen twin
+// selects, for every manifest in the tree, exactly the files recorded when
+// the lane was added.
+func TestSelectionLaterGolden(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := selectionComputeLanes(t, root, selectionRecordedLaterLanes, false)
+	if os.Getenv("TARTARUS_UPDATE_SELECTION_LATER") == "1" {
+		b, err := json.MarshalIndent(got, "", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(selectionLaterGoldenFile, append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	b, err := os.ReadFile(selectionLaterGoldenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]selectionRecord
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatal(err)
+	}
+	if len(want) < 150 {
+		t.Fatalf("the later golden file holds %d manifests; expected the whole tree", len(want))
+	}
+	asm := 0
+	for k, w := range want {
+		g, ok := got[k]
+		if !ok {
+			t.Errorf("%s: in the later golden file but not loaded now", k)
+			continue
+		}
+		for _, lane := range selectionRecordedLaterLanes {
+			if _, ok := w.Lanes[lane]; !ok {
+				t.Errorf("%s: no record for lane %s", k, lane)
+			}
+			asm += len(w.Lanes[lane].Asm)
+		}
+		wb, _ := json.Marshal(w)
+		gb, _ := json.Marshal(g)
+		if string(wb) != string(gb) {
+			t.Errorf("%s: selection changed\nwant %s\n got %s", k, wb, gb)
+		}
+	}
+	if asm == 0 {
+		t.Error("no manifest links assembly on a recorded later lane; expected at least the synthetic shape")
+	}
+	for k := range got {
+		if _, ok := want[k]; !ok {
+			t.Logf("%s: new manifest, not in the later golden file (fine; it postdates the lane)", k)
+		}
+	}
+}
+
+// TestSelectionLaterLanes (CP 7.13d; second form CP 7.13e): every lane is in
+// the frozen golden file, or recorded in the later golden file, or a later
+// lane twinned to one of those; and a twinned lane picks exactly the files
+// its twin picks, for every manifest in the tree, with and without the
+// all-thunk lane profile.
 func TestSelectionLaterLanes(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
+	}
+	frozen := map[string]bool{}
+	if b, err := os.ReadFile(selectionGoldenFile); err != nil {
+		t.Fatal(err)
+	} else {
+		var doc map[string]selectionRecord
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+		for lane := range doc["core/t_json"].Lanes {
+			frozen[lane] = true
+		}
+	}
+	for _, l := range lanes.All() {
+		_, twinned := selectionLaterLanes[l.Name]
+		recorded := slices.Contains(selectionRecordedLaterLanes, l.Name)
+		n := 0
+		for _, in := range []bool{frozen[l.Name], recorded, twinned} {
+			if in {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("lane %s: frozen %v, recorded later %v, twinned %v; want exactly one", l.Name, frozen[l.Name], recorded, twinned)
+		}
+	}
+	for _, name := range selectionRecordedLaterLanes {
+		if l, ok := lanes.Get(name); !ok || l.Kernel != nil {
+			t.Errorf("%s: a recorded later lane is a user-mode lane of the registry (a real-kernel lane is twinned)", name)
+		}
 	}
 	for later, twin := range selectionLaterLanes {
 		l, ok1 := lanes.Get(later)

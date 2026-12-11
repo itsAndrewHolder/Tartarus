@@ -196,7 +196,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.13b, 7.13a, 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | done |
 | 7.13c | Make the sanitizers see the memory a thunk's system call reads and writes | 7.13, 7.13b | Andrew 2026-12-11 | none (found during CP 7.13) | done |
 | 7.13d | Run OS-calling slices on real Linux kernels: SPARC (sun4u) and native i386 | 7.13c, 7.13, 7.13b | Andrew 2026-12-11 | none (found during CP 7.13) | done |
-| 7.13e | Add the sparc64 (LP64 big-endian) lane, its thunks and its kernel row | 7.13d, 7.13c, 7.13 | Andrew 2026-12-11 | none (found during the CP 7.13 risk review) | todo |
+| 7.13e | Add the sparc64 (LP64 big-endian) lane, its thunks and its kernel row | 7.13d, 7.13c, 7.13 | Andrew 2026-12-11 | none (found during the CP 7.13 risk review) | done |
 | 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13, 7.13c, 7.13d, 7.13e | Q39b | new in Rev 8 | todo |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | todo |

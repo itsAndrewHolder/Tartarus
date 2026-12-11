@@ -311,6 +311,49 @@
           "case_sensitive": true
         }
       }
+    },
+    {
+      "lane": "l3-sparc64-user",
+      "gate": "L3-sparc64-user",
+      "toolchain": "sparc64-linux-gnu-gcc -m64, 64-bit SPARC glibc (LP64, big-endian) under qemu-sparc64",
+      "registry_lane": "sparc64-user",
+      "u64_backend": "native",
+      "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
+      "float_eval": "binary64",
+      "values": {
+        "char_width": 8,
+        "char_signed": true,
+        "short_width": 16,
+        "int_width": 32,
+        "long_width": 64,
+        "pointer_width": 64,
+        "size_t_width": 64,
+        "shift_right_signed": "arithmetic (sign-extending)",
+        "div_rounding": {
+          "mode": "toward zero",
+          "quotient": -3,
+          "remainder": -1
+        },
+        "long_align": 8,
+        "double_size": 8,
+        "double_align": 8,
+        "long_double_size": 16,
+        "long_double_align": 16,
+        "pointer_align": 8,
+        "max_align": 16,
+        "byte_order": "big-endian",
+        "float_available": true,
+        "float_ieee754_binary32": true,
+        "double_ieee754_binary64": true,
+        "f64_add_single_round": true,
+        "f64_mul_subnormal_single": true,
+        "f64_mul_add_unrounded": false,
+        "float_eval": "binary64",
+        "ext_name_significance": {
+          "significant": 31,
+          "case_sensitive": true
+        }
+      }
     }
   ]
 }

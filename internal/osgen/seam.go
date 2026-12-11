@@ -14,7 +14,9 @@ const (
 // Param is one seam parameter. Wide means the kernel reads it as a full
 // register (size_t, off_t): on x86_64 the thunk widens the 32-bit value
 // first (zero-extends a t_u32, sign-extends a t_i32), since the SysV ABI
-// leaves the upper half of a 32-bit argument undefined. Every other
+// leaves the upper half of a 32-bit argument undefined. On sparc64 the V9
+// ABI has the caller extend, and the thunk extends again (one instruction):
+// the kernel never reads a register the thunk did not fill. Every other
 // argument is an int, a mode_t or a descriptor, which the kernel's own
 // system-call entry truncates to its declared width, so it is not wide
 // (review A3: open's flags and mode).
@@ -28,7 +30,8 @@ type Param struct {
 // Func is one seam function t_os_sys_<Stem>: its os_decl name (Decl), its
 // parameters, the libc headers and call of its wrapper, and what the
 // result means. The result is long, the width of the kernel's result
-// register on every Linux CPU (32 bits on i386 and sparc, 64 on x86_64):
+// register on every Linux CPU (32 bits on i386 and sparc, 64 on x86_64
+// and sparc64):
 // below 0 means the OS refused, and nothing else is promised (a raw call
 // returns -errno, the C library -1).
 type Func struct {

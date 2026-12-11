@@ -1179,10 +1179,11 @@ func validateDefine(def string, portable bool) error {
 }
 
 // AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4;
-// i386 from CP 7.13a, the i386-gcc lane's asm_arch). The DOS lanes cannot
+// i386 from CP 7.13a, the i386-gcc lane's asm_arch; sparc64 from CP 7.13e,
+// the 64-bit SPARC lanes'). The DOS lanes cannot
 // assemble GNU `.S`, so they use `<name>.asm` for wasm. A lane links the
 // assembly whose token equals its asm_arch fact (SourceOnLaneFacts).
-var AsmArches = []string{"x86_64", "i386", "sparc", "aarch64", "riscv64", "thumb"}
+var AsmArches = []string{"x86_64", "i386", "sparc", "sparc64", "aarch64", "riscv64", "thumb"}
 
 // IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
 func IsAsmSource(rel string) bool {

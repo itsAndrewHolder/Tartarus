@@ -207,6 +207,65 @@ func thunkSPARC(f Func, nr int) (thunkBody, error) {
 		insn: "`ta 0x10` (Linux system call " + f.Decl + ")"}, nil
 }
 
+// thunkSPARC64 is the native 64-bit SPARC call (CP 7.13e): trap 0x6d with
+// the number in %g1 and the arguments in %o0..%o5, where the C caller
+// already put them. The kernel reports an error by setting the carry of the
+// 64-bit condition codes (%xcc) and leaving errno in %o0. A wide 32-bit
+// argument is extended to the full register first (srl by 0 zero-extends,
+// sra by 0 sign-extends).
+func thunkSPARC64(f Func, nr int) (thunkBody, error) {
+	if len(f.Params) > 6 {
+		return thunkBody{}, fmt.Errorf("sparc64 thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params))
+	}
+	if nr > 4095 {
+		return thunkBody{}, fmt.Errorf("sparc64 thunk for %s: call number %d does not fit mov's 13-bit immediate", f.Decl, nr)
+	}
+	var insns []string
+	var widened []string
+	for i, p := range f.Params {
+		if !p.Wide {
+			continue
+		}
+		reg := fmt.Sprintf("%%o%d", i)
+		switch p.Kind {
+		case ParamU32:
+			insns = append(insns, fmt.Sprintf("srl %s, 0, %s", reg, reg))
+			widened = append(widened, p.Name+" zero-extended in "+reg)
+		case ParamI32:
+			insns = append(insns, fmt.Sprintf("sra %s, 0, %s", reg, reg))
+			widened = append(widened, p.Name+" sign-extended in "+reg)
+		}
+	}
+	insns = append(insns, fmt.Sprintf("mov %d, %%g1", nr), "ta 0x6d")
+	if f.NoReturn {
+		insns = append(insns, "illtrap 0")
+	} else {
+		insns = append(insns, "bcc %xcc, 1f", "nop", "sub %g0, %o0, %o0", "1:", "retl", "nop")
+	}
+	runs := fmt.Sprintf("Linux SPARC64 system call %d (%s) through the trap ta 0x6d (call number in %%g1)", nr, f.Decl)
+	if len(f.Params) > 0 {
+		regs := make([]string, len(f.Params))
+		for i := range f.Params {
+			regs[i] = fmt.Sprintf("%%o%d", i)
+		}
+		runs += "; the arguments are already in " + joinList(regs)
+		if len(widened) > 0 {
+			runs += " (" + strings.Join(widened, ", ") + ")"
+		}
+	}
+	if f.NoReturn {
+		runs += "; illtrap traps if the call ever returned"
+	} else {
+		runs += "; the kernel sets the carry of the 64-bit condition codes (%xcc) on error and leaves errno in %o0, returned negated"
+	}
+	clob := "%o0 (the result), %o1, %g1 and the condition codes"
+	if len(widened) > 0 {
+		clob += ", and the argument registers it extends"
+	}
+	return thunkBody{insns: insns, runs: runs, clobbers: clob,
+		insn: "`ta 0x6d` (Linux system call " + f.Decl + ")"}, nil
+}
+
 func thunkFor(cpu string, f Func, nr int) (thunkBody, error) {
 	switch cpu {
 	case "x86_64":
@@ -215,6 +274,8 @@ func thunkFor(cpu string, f Func, nr int) (thunkBody, error) {
 		return thunkI386(f, nr)
 	case "sparc":
 		return thunkSPARC(f, nr)
+	case "sparc64":
+		return thunkSPARC64(f, nr)
 	}
 	return thunkBody{}, fmt.Errorf("no thunk emitter for cpu %q", cpu)
 }
@@ -245,7 +306,7 @@ func Thunk(r Row, nr int) ([]byte, string, error) {
 	b.WriteString(" * Why not C: C89 has no syntax for a system call. */\n")
 	b.WriteString("    .text\n")
 	switch r.CPU {
-	case "sparc":
+	case "sparc", "sparc64":
 		fmt.Fprintf(&b, "    .align 4\n    .global %s\n    .type %s, #function\n", sym, sym)
 	default:
 		fmt.Fprintf(&b, "    .globl %s\n    .type %s, @function\n", sym, sym)

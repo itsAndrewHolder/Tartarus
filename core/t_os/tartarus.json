@@ -163,6 +163,38 @@
       "os_backend": "posix",
       "os_decl._exit": "thunk"
     },
+    "arch/linux/t_os_sys_open.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.open": "thunk"
+    },
+    "arch/linux/t_os_sys_read.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.read": "thunk"
+    },
+    "arch/linux/t_os_sys_write.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.write": "thunk"
+    },
+    "arch/linux/t_os_sys_close.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.close": "thunk"
+    },
+    "arch/linux/t_os_sys_lseek.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.lseek": "thunk"
+    },
+    "arch/linux/t_os_sys_unlink.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.unlink": "thunk"
+    },
+    "arch/linux/t_os_sys_getpid.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.getpid": "thunk"
+    },
+    "arch/linux/t_os_sys_exit.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl._exit": "thunk"
+    },
     "test_t_os_trace.c": {
       "os_backend": "posix"
     }
@@ -191,7 +223,15 @@
     "arch/linux/t_os_sys_lseek.sparc.S",
     "arch/linux/t_os_sys_unlink.sparc.S",
     "arch/linux/t_os_sys_getpid.sparc.S",
-    "arch/linux/t_os_sys_exit.sparc.S"
+    "arch/linux/t_os_sys_exit.sparc.S",
+    "arch/linux/t_os_sys_open.sparc64.S",
+    "arch/linux/t_os_sys_read.sparc64.S",
+    "arch/linux/t_os_sys_write.sparc64.S",
+    "arch/linux/t_os_sys_close.sparc64.S",
+    "arch/linux/t_os_sys_lseek.sparc64.S",
+    "arch/linux/t_os_sys_unlink.sparc64.S",
+    "arch/linux/t_os_sys_getpid.sparc64.S",
+    "arch/linux/t_os_sys_exit.sparc64.S"
   ],
   "tests": [
     "test_t_os.c",

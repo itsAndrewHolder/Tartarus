@@ -1,8 +1,8 @@
 /* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
 /* Runtime output primitives (CP 3.5, Q39; CP 6.10c). t_rt_write and
  * t_rt_trap are in isolated assembly where C has no syntax for the
- * instruction (a system call or port I/O): arch/linux/t_rt_asm.x86_64.S,
- * arch/linux/t_rt_asm.sparc.S or arch/dos/t_rt_asm.asm. On the bare-metal
+ * instruction (a system call or port I/O): arch/linux/t_rt_asm.<cpu>.S
+ * (x86_64, sparc, sparc64) or arch/dos/t_rt_asm.asm. On the bare-metal
  * LEON3 lane they are C (arch/leon3/leon3_runtime.c: the APBUART is a
  * memory-mapped object). The printers in include/tartarus_rt_assert.c and
  * the DOS runtime's COM1 printer call them. */

@@ -273,6 +273,8 @@ RUN ldconfig \
     && test -s /opt/tartarus/kernels/linux-i386 \
     && qemu-system-sparc --version >/dev/null \
     && qemu-sparc32plus --version >/dev/null \
+    && qemu-sparc64 --version >/dev/null \
+    && test -e /usr/sparc64-linux-gnu/lib64/ld-linux.so.2 \
     && x86_64-w64-mingw32-gcc --version >/dev/null \
     && cbmc --version >/dev/null \
     && bison --version >/dev/null \

@@ -41,11 +41,12 @@ const (
 )
 
 // OSes and CPUs a row may name. The CPUs are the asm_arch tokens of the
-// posix lanes (x86_64-gcc/-clang/-musl, i386-gcc, sparc-user): no aarch64 or
-// riscv64 row until a lane exists (Andrew's ruling on CP 7.13).
+// posix lanes (x86_64-gcc/-clang/-musl, i386-gcc, sparc-user and, from
+// CP 7.13e, sparc64-user): no aarch64 or riscv64 row until a lane exists
+// (Andrew's ruling on CP 7.13).
 var (
 	OSes = []string{"linux"}
-	CPUs = []string{"x86_64", "i386", "sparc"}
+	CPUs = []string{"x86_64", "i386", "sparc", "sparc64"}
 )
 
 // handlerTargets are the handler bodies a handler row may name.

@@ -24,3 +24,11 @@ linux sparc lseek lseek 19
 linux sparc unlink unlink 10
 linux sparc getpid getpid 20
 linux sparc _exit exit_group 188
+linux sparc64 open open 5
+linux sparc64 read read 3
+linux sparc64 write write 4
+linux sparc64 close close 6
+linux sparc64 lseek lseek 19
+linux sparc64 unlink unlink 10
+linux sparc64 getpid getpid 20
+linux sparc64 _exit exit_group 188

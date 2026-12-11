@@ -30,7 +30,7 @@ func staticCheckLanes(m *contract.Manifest) []lanes.Lane {
 			continue
 		}
 		switch lane.Name {
-		case lanes.LaneI386, lanes.LaneDOS16, lanes.LaneDOS32, lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
+		case lanes.LaneI386, lanes.LaneDOS16, lanes.LaneDOS32, lanes.LaneLeon3Bare, lanes.LaneSPARCUser, lanes.LaneSPARC64User:
 			if !slices.Contains(crossLanes, lane.Name) {
 				continue
 			}
@@ -116,6 +116,8 @@ func staticCheckCommand(sliceDir, src string, lane lanes.Lane, m *contract.Manif
 		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
+	case lanes.LaneSPARC64User:
+		args = append(args, "-m64")
 	}
 	if m.Env == "freestanding" || m.Env == "kernel" {
 		args = append(args, "-ffreestanding")

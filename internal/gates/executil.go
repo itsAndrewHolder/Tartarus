@@ -25,6 +25,9 @@ const (
 	DefaultTidyConfig     = "/opt/tartarus/clang-tidy.yaml"
 	DefaultDOSImage       = "/opt/tartarus/dos/freedos-boot.img"
 	DefaultSPARC32Sysroot = "/opt/tartarus/sparc32-sysroot"
+	// DefaultSPARC64Sysroot (CP 7.13e) is the cross toolchain's own 64-bit
+	// SPARC glibc tree, where qemu-sparc64 finds the dynamic loader.
+	DefaultSPARC64Sysroot = "/usr/sparc64-linux-gnu"
 	DefaultMSVCSDKDir     = "/opt/tartarus/msvc-sdk"
 	DefaultCoreBin        = "/usr/local/bin/tartarus-core"
 	CompileTimeout        = 30 * time.Second
@@ -564,9 +567,12 @@ func runtimeAsmPath(lane, arch string) string {
 func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
 	lane := lanes.LaneSPARCUser
-	if arch == "x86_64" {
+	switch arch {
+	case "x86_64":
 		lane = lanes.LaneX8664GCC
 		inputs = append(inputs, cycleSourcePaths(lanes.LaneX8664GCC)...)
+	case "sparc64":
+		lane = lanes.LaneSPARC64User // CP 7.13e: the lane's own sync backend
 	}
 	return append(inputs, syncBackendInputs(m, lane)...)
 }

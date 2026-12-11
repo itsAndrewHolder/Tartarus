@@ -75,6 +75,8 @@ const (
 	LaneSPARCUser       = "sparc-user"
 	LaneSPARCKernel     = "sparc-kernel"
 	LaneI386Kernel      = "i386-kernel"
+	LaneSPARC64User     = "sparc64-user"
+	LaneSPARC64Kernel   = "sparc64-kernel"
 )
 
 // Sync backends a lane may declare (CP 5.12).
@@ -655,6 +657,50 @@ var registry = []Lane{
 			CFlags: []string{"-m32", "-msse2", "-mfpmath=sse"}, TraceArch: "i386-linux", BootBudgetS: 60,
 		},
 	},
+	// The 64-bit SPARC lanes (CP 7.13e; risk review Q9): the first lanes
+	// that are both LP64 and big-endian. sparc64-user runs hosted slices
+	// against 64-bit SPARC glibc under QEMU's user mode. Measured in the
+	// image with the lane's compiler: pthread_mutex_t is 40 bytes aligned
+	// to 8, unsigned long is 64 bits, and an unaligned load raises SIGBUS.
+	// They are appended, so the order of the earlier lanes is unchanged.
+	{
+		Name:            LaneSPARC64User,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelLP64,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v9",
+		AsmArch:         "sparc64",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+	},
+	// sparc64-kernel is the native 64-bit ABI of the same sun4u kernel
+	// image sparc-kernel boots (a second kernel ABI, so the Q2 rule admits
+	// the row; no second kernel is built): system calls enter through
+	// ta 0x6d instead of the 32-bit ta 0x10. One serial port, like
+	// sparc-kernel, so the output shares the console.
+	{
+		Name:            LaneSPARC64Kernel,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelLP64,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v9",
+		AsmArch:         "sparc64",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-system-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			Image: "linux-sparc64", Release: "6.18.67", Machine: []string{"-M", "sun4u", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS0",
+			CFlags: []string{"-m64"}, TraceArch: "sparc64-linux", BootBudgetS: 60,
+		},
+	},
 }
 
 // All returns every lane in registry order (a copy: callers may modify it).
@@ -749,8 +795,10 @@ var gateLanes = map[string][]string{
 	// Layer 3: the SPARC lanes.
 	"L3-sparc-leon3": {LaneLeon3Bare},
 	"L3-sparc-user":  {LaneSPARCUser},
+	// CP 7.13e: the hosted 64-bit SPARC lane (LP64, big-endian).
+	"L3-sparc64-user": {LaneSPARC64User},
 	// The real-kernel lanes (CP 7.13d): one gate, one lane per kernel row.
-	"L3-kernel": {LaneSPARCKernel, LaneI386Kernel},
+	"L3-kernel": {LaneSPARCKernel, LaneI386Kernel, LaneSPARC64Kernel},
 
 	// Layer 4: sanitiser, coverage and optimisation gates compile with clang-20;
 	// the -O0/-O2 and trace-diff gates pair gcc with clang on the native lanes.
@@ -764,8 +812,8 @@ var gateLanes = map[string][]string{
 	"L4-msan":         {LaneX8664Clang},
 	"L4-musl":         {LaneX8664Musl},
 	"L4-setup":        {LaneAnalysis},
-	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
-	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
+	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser, LaneSPARC64User},
+	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser, LaneSPARC64User},
 	"L4-tsan":         {LaneX8664Clang},
 	"L4-tysan":        {LaneX8664Clang},
 	"L4-negprobe":     {LaneX8664Clang},

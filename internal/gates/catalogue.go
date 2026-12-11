@@ -61,6 +61,7 @@ var gateCatalogue = []string{
 	kernelGate,
 	"L3-sparc-leon3",
 	"L3-sparc-user",
+	sparc64UserGate, // CP 7.13e
 
 	// Layer 4: optimisation, sanitizer, data-model and trace-diff gates.
 	"L4-asan-ubsan",

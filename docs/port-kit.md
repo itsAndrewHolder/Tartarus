@@ -22,6 +22,7 @@ those library routines.
 | :- | :- | :- |
 | `arch/linux/t_rt_asm.x86_64.S` | `t_rt_write`, `t_rt_trap` | `syscall` (write), `ud2` |
 | `arch/linux/t_rt_asm.sparc.S` | `t_rt_write`, `t_rt_trap` | `ta 0x10` (Linux system call), `unimp` |
+| `arch/linux/t_rt_asm.sparc64.S` | `t_rt_write`, `t_rt_trap` | `ta 0x6d` (Linux 64-bit system call), `illtrap` |
 | `arch/linux/t_rt_asm.i386.S` | `t_rt_write`, `t_rt_trap` | `int $0x80` (write), `ud2` |
 | `arch/native/cycles.x86_64.S` | `t_cycles_lo`, `t_cycles_hi` | `rdtsc`, `lfence` |
 | `arch/dos/t_rt_asm.asm` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `in`, `out` (COM1, QEMU exit port), `int 21h` (exit, set vector) |
@@ -45,10 +46,10 @@ target hook`) and `arch/os/syscall_numbers.tbl` (the numbers, derived from the i
 UAPI headers and re-checked by the doctor probe `doc-os-syscalls`);
 `TestRegenerationIsClean` fails when any of them is edited by hand. Only the
 x86_64 numbers are also checked on the host (`TestRegenerationIsClean`, where
-the host has the x86_64 UAPI header); the i386 and sparc numbers rest on the
-doctor probe alone, since a host has no sparc headers. On x86_64 a thunk
-widens only the arguments the kernel reads as a full register (`size_t`
-counts zero-extended, the `lseek` offset sign-extended); the kernel's own
+the host has the x86_64 UAPI header); the i386, sparc and sparc64 numbers rest
+on the doctor probe alone, since a host has no sparc headers. On x86_64 and
+sparc64 a thunk widens only the arguments the kernel reads as a full register
+(`size_t` counts zero-extended, the `lseek` offset sign-extended); the kernel's own
 system-call entry truncates `int` and `mode_t` arguments to their declared
 width. The posix-only test `core/t_os/test_t_os_trace.c` calls every seam
 function, `t_os_sys_exit` last, and checks each result, so every gate runs
@@ -125,6 +126,14 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_unlink.sparc.S` | `t_os_sys_unlink` | `ta 0x10` (Linux system call unlink) |
 | `arch/linux/t_os_sys_getpid.sparc.S` | `t_os_sys_getpid` | `ta 0x10` (Linux system call getpid) |
 | `arch/linux/t_os_sys_exit.sparc.S` | `t_os_sys_exit` | `ta 0x10` (Linux system call _exit) |
+| `arch/linux/t_os_sys_open.sparc64.S` | `t_os_sys_open` | `ta 0x6d` (Linux system call open) |
+| `arch/linux/t_os_sys_read.sparc64.S` | `t_os_sys_read` | `ta 0x6d` (Linux system call read) |
+| `arch/linux/t_os_sys_write.sparc64.S` | `t_os_sys_write` | `ta 0x6d` (Linux system call write) |
+| `arch/linux/t_os_sys_close.sparc64.S` | `t_os_sys_close` | `ta 0x6d` (Linux system call close) |
+| `arch/linux/t_os_sys_lseek.sparc64.S` | `t_os_sys_lseek` | `ta 0x6d` (Linux system call lseek) |
+| `arch/linux/t_os_sys_unlink.sparc64.S` | `t_os_sys_unlink` | `ta 0x6d` (Linux system call unlink) |
+| `arch/linux/t_os_sys_getpid.sparc64.S` | `t_os_sys_getpid` | `ta 0x6d` (Linux system call getpid) |
+| `arch/linux/t_os_sys_exit.sparc64.S` | `t_os_sys_exit` | `ta 0x6d` (Linux system call _exit) |
 <!-- osgen:end -->
 
 ## Real-kernel lanes (CP 7.13d)
@@ -140,6 +149,15 @@ ABI per CPU family, never one per OS function.
 | :- | :- | :- | :- |
 | `sparc-kernel` | sparc64 (`linux-sparc64`) | `qemu-system-sparc64 -M sun4u` | 32-bit SPARC V8, through the kernel's 32-bit system-call path (`ta 0x10`) |
 | `i386-kernel` | i386 (`linux-i386`) | `qemu-system-i386 -M pc` | native i386 (`int $0x80`) |
+| `sparc64-kernel` | sparc64 (`linux-sparc64`, the same image) | `qemu-system-sparc64 -M sun4u` | native 64-bit SPARC V9 (LP64, big-endian), through the kernel's own system-call path (`ta 0x6d`) |
+
+`sparc64-kernel` (CP 7.13e) is a second kernel ABI of the kernel
+`sparc-kernel` boots, not a second kernel: the registry row names the same
+image, release and machine and differs in its compiler flags (`-m64`), its
+assembly token (`sparc64`) and its trace arch. Its user-mode sibling is the
+lane `sparc64-user` (gate `L3-sparc64-user`: 64-bit SPARC glibc under
+`qemu-sparc64`), the first lane that is both LP64 and big-endian; it runs
+every hosted slice, as `sparc-user` does on 32-bit SPARC.
 
 x86_64 has no row: its programs already run on the host's real kernel. The
 kernels come from one pinned kernel.org long-term release, built in the
@@ -160,10 +178,10 @@ which ignores default-action signals) and reports on the row's output
 port (`docs/runtime-markers.md`, `T_KERNEL_*`): a second serial port,
 apart from kernel messages, where the kernel registers one (`i386-kernel`);
 else the console of a kernel booted silent with `quiet loglevel=0`
-(`sparc-kernel`: on QEMU's sun4u the kernel registers one serial port). A slice runs here when its build for the row links a source,
+(`sparc-kernel` and `sparc64-kernel`: on QEMU's sun4u the kernel registers one serial port). A slice runs here when its build for the row links a source,
 test or tree source whose `source_when` names `os_backend: posix`; `check
---lane-profile` applies, so the all-thunk profile runs the thunks on both
-kernels. The rows' traces join `L4-diff-exec`.
+--lane-profile` applies, so the all-thunk profile runs the thunks on every
+row. The rows' traces join `L4-diff-exec`.
 
 A new row is data: a lane with a kernel record in `internal/lanes`
 (image, machine arguments, console, output port, ABI flags, trace arch,

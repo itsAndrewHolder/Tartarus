@@ -88,6 +88,7 @@ func TestLaneFacts(t *testing.T) {
 		LaneX8664Musl: "x86_64", LaneWinLLP64MinGW: "", LaneWinLLP64ClangCL: "",
 		LaneDOS16: "dos", LaneDOS32: "dos", LaneLeon3Bare: "sparc", LaneSPARCUser: "sparc",
 		LaneSPARCKernel: "sparc", LaneI386Kernel: "i386",
+		LaneSPARC64User: "sparc64", LaneSPARC64Kernel: "sparc64",
 	}
 	if len(wantAsm) != len(All()) {
 		t.Errorf("asm_arch table has %d lanes, registry %d", len(wantAsm), len(All()))

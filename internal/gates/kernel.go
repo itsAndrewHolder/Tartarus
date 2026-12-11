@@ -715,10 +715,11 @@ const kernelNoExecStatus = 127
 
 // kernelSignalClass is the fault class of a guest signal. The numbers are
 // the guest's: 4 (SIGILL), 6 (SIGABRT), 8 (SIGFPE) and 11 (SIGSEGV) are the
-// same on every Linux CPU; SIGBUS is 10 on SPARC and 7 elsewhere.
+// same on every Linux CPU; SIGBUS is 10 on SPARC (32- and 64-bit) and 7
+// elsewhere.
 func kernelSignalClass(row lanes.Lane, sig int) string {
 	bus := 7
-	if row.AsmArch == "sparc" {
+	if row.AsmArch == "sparc" || row.AsmArch == "sparc64" {
 		bus = 10
 	}
 	switch sig {

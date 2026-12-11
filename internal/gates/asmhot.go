@@ -242,6 +242,10 @@ func asmCheckLanes(m *contract.Manifest) []string {
 			if m.Env != "hosted" || Classify("L3-sparc-user", compliance).Mode == ModeSkip {
 				continue
 			}
+		case lanes.LaneSPARC64User:
+			if m.Env != "hosted" || Classify(sparc64UserGate, compliance).Mode == ModeSkip {
+				continue
+			}
 		}
 		names = append(names, lane)
 	}
@@ -309,6 +313,8 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
+	case lanes.LaneSPARC64User:
+		args = append(args, "-m64")
 	}
 	compiler := lane.Toolchain
 	if compiler == "gcc" {

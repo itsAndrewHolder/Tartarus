@@ -27,6 +27,9 @@ var laneNamesInOrder = []string{
 	"sparc-user",
 	"sparc-kernel",
 	"i386-kernel",
+	// CP 7.13e: appended, so the earlier order is unchanged.
+	"sparc64-user",
+	"sparc64-kernel",
 }
 
 func TestRegistry(t *testing.T) {
@@ -154,7 +157,8 @@ func TestEveryGateHasLane(t *testing.T) {
 		"L2-dos":            {lanes.LaneDOS16, lanes.LaneDOS32},
 		"L3-sparc-leon3":    {lanes.LaneLeon3Bare},
 		"L3-sparc-user":     {lanes.LaneSPARCUser},
-		"L3-kernel":         {lanes.LaneSPARCKernel, lanes.LaneI386Kernel},
+		"L3-sparc64-user":   {lanes.LaneSPARC64User},
+		"L3-kernel":         {lanes.LaneSPARCKernel, lanes.LaneI386Kernel, lanes.LaneSPARC64Kernel},
 		"L4-musl":           {lanes.LaneX8664Musl},
 		"L4-win-llp64":      {lanes.LaneWinLLP64MinGW},
 		"L4-gcc-O0":         {lanes.LaneX8664GCC},

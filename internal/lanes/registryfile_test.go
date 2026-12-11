@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -72,6 +73,7 @@ func TestOSBackendRecord(t *testing.T) {
 		LaneX8664Musl: OSPosix, LaneWinLLP64MinGW: OSNone, LaneWinLLP64ClangCL: OSNone,
 		LaneDOS16: OSUart, LaneDOS32: OSUart, LaneLeon3Bare: OSUart, LaneSPARCUser: OSPosix,
 		LaneSPARCKernel: OSPosix, LaneI386Kernel: OSPosix,
+		LaneSPARC64User: OSPosix, LaneSPARC64Kernel: OSPosix,
 	}
 	seen := map[string]int{}
 	for _, l := range All() {
@@ -101,8 +103,10 @@ func TestOSBackendRecord(t *testing.T) {
 // TestKernelRecord (CP 7.13d): the real-kernel lanes are exactly the rows
 // with a kernel record; each record is complete, each row is a posix lane
 // with an emulator and its own trace arch, and no two rows cover the same
-// CPU family (risk review Q2: one row per kernel ABI per family). The fact
-// "kernel" is the image name, "" on every other lane.
+// CPU family (risk review Q2: one row per kernel ABI per family; CP 7.13e
+// adds the native 64-bit SPARC ABI as its own row, asm_arch sparc64, on the
+// kernel image sparc-kernel already boots). The fact "kernel" is the image
+// name, "" on every other lane.
 func TestKernelRecord(t *testing.T) {
 	var names []string
 	arch := map[string]string{}
@@ -139,7 +143,7 @@ func TestKernelRecord(t *testing.T) {
 			t.Errorf("%s: Fact(kernel) = %q, want %q", l.Name, got, k.Image)
 		}
 	}
-	if got, want := strings.Join(names, ","), LaneSPARCKernel+","+LaneI386Kernel; got != want {
+	if got, want := strings.Join(names, ","), LaneSPARCKernel+","+LaneI386Kernel+","+LaneSPARC64Kernel; got != want {
 		t.Errorf("KernelLanes() = %s, want %s", got, want)
 	}
 	for _, l := range All() {
@@ -149,5 +153,76 @@ func TestKernelRecord(t *testing.T) {
 		if got, ok := l.Fact("kernel"); !ok || got != "" {
 			t.Errorf("%s: Fact(kernel) = %q, %t; want \"\", true", l.Name, got, ok)
 		}
+	}
+}
+
+// TestSparc64Lane (CP 7.13e; risk review Q9): sparc64-user is the hosted
+// LP64 big-endian lane with its own gate, and sparc64-kernel is the native
+// 64-bit ABI as a row of L3-kernel on the kernel image sparc-kernel already
+// boots: no second kernel, the same release and machine, a shared console.
+// Both link `.sparc64.S` assembly, carry an os_decls table for every seam
+// function, and use the native t_u64 backend their 64-bit unsigned long
+// allows.
+func TestSparc64Lane(t *testing.T) {
+	user, ok := Get(LaneSPARC64User)
+	if !ok {
+		t.Fatal("no sparc64-user lane")
+	}
+	kern, ok := Get(LaneSPARC64Kernel)
+	if !ok || kern.Kernel == nil {
+		t.Fatal("no sparc64-kernel row with a kernel record")
+	}
+	for _, l := range []Lane{user, kern} {
+		want := map[string]string{
+			"data_model": DataModelLP64, "endian": EndianBig, "align_faults": AlignFaultsTrap,
+			"asm_arch": "sparc64", "arch": "sparc-v9", "toolchain": "sparc64-linux-gnu-gcc",
+			"toolchain_source": SourcePinned, "os_backend": OSPosix,
+			"u64_backend": U64Native, "unsigned_long_bits": "64", "float_eval": FloatEvalBinary64,
+			"sync_backend": SyncPthreads, "mutex_size": "40", "mutex_align": "8",
+		}
+		for key, w := range want {
+			if got, ok := l.Fact(key); !ok || got != w {
+				t.Errorf("%s: %s = %q, want %q", l.Name, key, got, w)
+			}
+		}
+		for _, f := range OSDeclFuncs {
+			if got, _ := l.Fact(OSDeclFactPrefix + f.Name); got != OSDeclLibc && got != OSDeclThunk {
+				t.Errorf("%s: os_decl.%s = %q: no committed arch/%s/os_decls.json row", l.Name, f.Name, got, l.Name)
+			}
+		}
+	}
+	if user.Emulator != "qemu-sparc64" || user.Kernel != nil {
+		t.Errorf("sparc64-user must run under qemu-sparc64 user mode with no kernel record, got %q, %+v", user.Emulator, user.Kernel)
+	}
+	if got := ForGate("L3-sparc64-user", false); len(got) != 1 || got[0] != LaneSPARC64User {
+		t.Errorf("ForGate(L3-sparc64-user) = %v", got)
+	}
+	for _, gate := range []string{"L4-asm-check", "L4-size"} {
+		if !slices.Contains(ForGate(gate, false), LaneSPARC64User) {
+			t.Errorf("%s does not cover sparc64-user", gate)
+		}
+	}
+	if !slices.Contains(ForGate("L3-kernel", false), LaneSPARC64Kernel) {
+		t.Error("L3-kernel does not cover sparc64-kernel")
+	}
+
+	// The row reuses the sun4u kernel of sparc-kernel through its other ABI.
+	s32, ok := Get(LaneSPARCKernel)
+	if !ok || s32.Kernel == nil {
+		t.Fatal("no sparc-kernel row")
+	}
+	k, k32 := kern.Kernel, s32.Kernel
+	if k.Image != k32.Image || k.Release != k32.Release || !slices.Equal(k.Machine, k32.Machine) || kern.Emulator != s32.Emulator {
+		t.Errorf("sparc64-kernel must boot sparc-kernel's kernel on its machine: %+v on %s, want image %s release %s machine %v on %s",
+			*k, kern.Emulator, k32.Image, k32.Release, k32.Machine, s32.Emulator)
+	}
+	if k.Console != k.Output {
+		t.Errorf("sun4u registers one serial port: output %q must share console %q", k.Output, k.Console)
+	}
+	if !slices.Equal(k.CFlags, []string{"-m64"}) || slices.Contains(k32.CFlags, "-m64") {
+		t.Errorf("the two SPARC rows must differ in ABI: sparc64-kernel %v, sparc-kernel %v", k.CFlags, k32.CFlags)
+	}
+	if k.TraceArch == k32.TraceArch || kern.AsmArch == s32.AsmArch {
+		t.Errorf("the two SPARC rows must have their own trace arch and asm_arch")
 	}
 }

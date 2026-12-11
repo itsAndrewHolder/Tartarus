@@ -73,9 +73,16 @@ var (
 	dosLaneGates   = []string{"L2-dos"}
 	sparcLaneGates = []string{"L3-sparc-leon3", "L3-sparc-user"}
 	// kernelLaneGates (CP 7.13d): the real-kernel rows build strict C89
-	// ILP32 programs (kernel.go), so they skip exactly where the SPARC
-	// lanes do.
+	// programs (kernel.go), two of the three as ILP32, and the gate is
+	// judged as a whole, so it skips exactly where the 32-bit SPARC lanes
+	// do. The LP64 sparc64-kernel row (CP 7.13e) could run a c89_lp64
+	// slice alone; no such slice calls the OS yet, so the gate has no
+	// per-row tier rule (STATE.md, "Found during CP 7.13e").
 	kernelLaneGates = []string{kernelGate}
+	// sparc64LaneGates (CP 7.13e): the 64-bit SPARC lane is LP64, so unlike
+	// the lanes above it runs a c89_lp64 slice; like them it compiles
+	// strict C89 only.
+	sparc64LaneGates = []string{sparc64UserGate}
 
 	// misraFloorGateList is the mandatory MISRA floor (Q6). L1-cppcheck-misra and
 	// the MISRA rules inside L1-tartarus-lint are the claim itself; L1-no-suppress
@@ -139,7 +146,7 @@ func classifyCell(gate, compliance string) Cell {
 		case containsGate(sparcLaneGates, gate):
 			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; SPARC is ILP32)"}
 		case containsGate(kernelLaneGates, gate):
-			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; the real-kernel lanes are ILP32)"}
+			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; L3-kernel is one gate and its sparc-kernel and i386-kernel rows are ILP32)"}
 		}
 	}
 	if containsGate(kernelLaneGates, gate) && dialect != dialectC89 {
@@ -149,6 +156,10 @@ func classifyCell(gate, compliance string) Cell {
 	if containsGate(sparcLaneGates, gate) && dialect != dialectC89 {
 		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
 			"The SPARC lane compiles as strict C89 (layer3.go); a %s slice is not C89 source.", compliance)}
+	}
+	if containsGate(sparc64LaneGates, gate) && dialect != dialectC89 {
+		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
+			"The 64-bit SPARC lane compiles as strict C89 (layer3.go); a %s slice is not C89 source.", compliance)}
 	}
 	// CP 4.2 (U8/U9/U10): L1-c23-forward is a Tier 0/1 forward-compatibility
 	// promise; tiers ranked 2 or above already compile in their own dialect.
