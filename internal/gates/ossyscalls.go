@@ -60,8 +60,10 @@ func osThunksMissing(archRoot string, l lanes.Lane, fns []string) []string {
 }
 
 // runDoctorOSSyscalls is the doctor gate doc-os-syscalls: it re-derives the
-// system-call number of every syscall row of arch/os/syscalls.tbl from the
-// image's kernel UAPI headers and requires the result to equal the
+// system-call number of every syscall row of arch/os/syscalls.tbl, and the
+// signal or rt_sigreturn number of every handler row (CP 7.15), from the
+// image's kernel UAPI headers, checks osgen.SARestorer against each CPU's
+// signal header, and requires the result to equal the
 // committed arch/os/syscall_numbers.tbl byte for byte (the pattern of
 // doc-os-decls: host go test has no sparc header).
 func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic) {
@@ -83,15 +85,41 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 	if err != nil {
 		return fail(err.Error())
 	}
+	readSig := func(cpu string) ([]byte, error) {
+		p, ok := osgen.SignalHeaders[cpu]
+		if !ok {
+			return nil, fmt.Errorf("no UAPI signal header known for %s", cpu)
+		}
+		return os.ReadFile(p)
+	}
 	nums, err := osgen.DeriveNumbers(rows, func(cpu string) ([]byte, error) {
 		p, ok := osgen.UAPIHeaders[cpu]
 		if !ok {
 			return nil, fmt.Errorf("no UAPI header known for %s", cpu)
 		}
 		return os.ReadFile(p)
-	})
+	}, readSig)
 	if err != nil {
 		return fail(err.Error())
+	}
+	// CP 7.15: the generated sigaction records set SA_SIGINFO (the rt frame
+	// the restorer unwinds) and SA_RESTORER where the kernel reads the
+	// restorer from the record (osgen.SASigInfo, osgen.SARestorer).
+	for _, cpu := range osgen.CPUs {
+		raw, err := readSig(cpu)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if err := osgen.CheckSARestorer(cpu, raw); err != nil {
+			return fail(err.Error())
+		}
+		generic, err := os.ReadFile(osgen.GenericSignalDefs)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if err := osgen.CheckSASigInfo(cpu, raw, generic); err != nil {
+			return fail(err.Error())
+		}
 	}
 	want := osgen.RenderNumbers(nums)
 	got, err := os.ReadFile(filepath.Join(archDir(), "os", "syscall_numbers.tbl"))
@@ -102,7 +130,7 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 		return fail(fmt.Sprintf("committed numbers differ from the image's UAPI headers; derived:\n%s", want))
 	}
 	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d syscall rows: numbers match the image's UAPI headers", len(nums))}, nil
+		Summary: fmt.Sprintf("%d syscall and handler rows: numbers match the image's UAPI headers; SA_SIGINFO and SA_RESTORER match on %d CPUs", len(nums), len(osgen.CPUs))}, nil
 }
 
 // sanitizerLinkFlags are the -fsanitize sets of the L4 sanitizer profiles

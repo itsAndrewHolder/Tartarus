@@ -14,6 +14,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 )
 
 // cpioMember is one member read back from a newc archive.
@@ -222,7 +223,8 @@ func TestKernelLaneSelection(t *testing.T) {
 	}
 
 	// The all-thunk profile reaches the kernel rows: every OS call is a
-	// thunk of the row's CPU.
+	// thunk of the row's CPU, beside the row CPU's signal handler files
+	// (CP 7.15: seven per CPU, the six flag bodies and the restorer).
 	facts, err := ReadLaneProfile(filepath.Join(root, "testdata", "lane_all_thunk"))
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +236,8 @@ func TestKernelLaneSelection(t *testing.T) {
 	for _, row := range lanes.KernelLanes() {
 		l := selectionLane(row.Name)
 		trees := tos.TreeSourcesOnLaneFacts(l)
-		if len(trees) != len(lanes.OSDeclFuncs) {
-			t.Errorf("%s under lane_all_thunk: %d thunks, want %d: %v", row.Name, len(trees), len(lanes.OSDeclFuncs), trees)
+		if want := len(lanes.OSDeclFuncs) + len(osgen.FlagSignals()) + 1; len(trees) != want {
+			t.Errorf("%s under lane_all_thunk: %d files, want %d thunks and handler files: %v", row.Name, len(trees), want, trees)
 		}
 		for _, tr := range trees {
 			if !strings.HasSuffix(tr, "."+row.AsmArch+".S") {

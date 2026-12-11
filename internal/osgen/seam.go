@@ -43,6 +43,12 @@ type Func struct {
 	Call     string
 	NoReturn bool
 	Result   string
+	// RestorerArg (CP 7.15), when above 0, is the 0-based position at which
+	// the SPARC kernels (sparc and sparc64) take the signal restorer's
+	// address less 8 as an extra argument that is not a seam argument (their
+	// rt_sigaction has five): the thunk shifts the seam arguments from that
+	// position up one register and loads the generated restorer there.
+	RestorerArg int
 }
 
 // Symbol is the seam function's name.
@@ -163,6 +169,29 @@ var Funcs = []Func{
 		},
 		Result: "0 when woken or the number notified; WAIT takes a seconds/nanoseconds pair",
 	},
+	{
+		// CP 7.15. act and old point to the kernel's rt_sigaction record
+		// (t_os_sys_sigact_t: handler, flags, restorer, 64-bit mask, the
+		// same order on every Linux CPU here); size is that mask's byte
+		// count, 8. The records are generated per CPU (t_os_sys_sigact).
+		Decl: "rt_sigaction", Stem: "rt_sigaction",
+		Params: []Param{
+			{"sig", "t_i32", ParamI32, false}, {"act", "const void *", ParamPtr, false},
+			{"old", "void *", ParamPtr, false}, {"size", "t_u32", ParamU32, true},
+		},
+		Result:      "0 after the action of sig is replaced by *act (when act is not NULL) and the previous one stored in *old (when old is not NULL)",
+		RestorerArg: 3,
+	},
+	{
+		Decl: "kill", Stem: "kill",
+		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"sig", "t_i32", ParamI32, false}},
+		Result: "0 after the kernel signal number sig is sent to process pid",
+	},
+	{
+		Decl: "pipe2", Stem: "pipe2",
+		Params: []Param{{"fds", "t_i32 *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false}},
+		Result: "0 with the read end in fds[0] and the write end in fds[1]",
+	},
 }
 
 // FuncByDecl returns the seam function of an os_decl name.
@@ -173,4 +202,95 @@ func FuncByDecl(decl string) (Func, bool) {
 		}
 	}
 	return Func{}, false
+}
+
+// Signal is one signal core/t_os can watch, ignore or raise (CP 7.15,
+// Q39b): a handler row per CPU names it, and its number on that CPU is the
+// kernel's (SPARC numbers USR1 and USR2 differently), derived from the
+// image's UAPI signal header like the system-call numbers. A Flag signal
+// has a generated handler body t_os_sys_<Stem> whose only effect is to
+// store 1 into the flag word C registered in its slot; the others can only
+// be ignored, restored to the default or raised.
+type Signal struct {
+	Stem   string
+	Kernel string
+	Flag   bool
+}
+
+// Symbol is the handler body's name (Flag signals only).
+func (s Signal) Symbol() string { return "t_os_sys_" + s.Stem }
+
+// Signals is the signal model, in t_os_signal_t order (core/t_os/t_os.h):
+// the generated number table and the C enum share it. The six Flag
+// signals come first, so slot i and record i belong to signal i.
+var Signals = []Signal{
+	{"sig_int", "SIGINT", true},
+	{"sig_term", "SIGTERM", true},
+	{"sig_hup", "SIGHUP", true},
+	{"sig_usr1", "SIGUSR1", true},
+	{"sig_usr2", "SIGUSR2", true},
+	{"sig_alrm", "SIGALRM", true},
+	{"sig_pipe", "SIGPIPE", false},
+}
+
+// The restorer (CP 7.15): the kernel returns from a handler into it, and it
+// makes the rt_sigreturn call. Its row is a handler row with target
+// restorer, and its file also holds the per-CPU signal tables.
+const (
+	RestorerStem = "sigreturn"
+	RestorerCall = "rt_sigreturn"
+)
+
+// RestorerSymbol is the restorer's name.
+func RestorerSymbol() string { return "t_os_sys_" + RestorerStem }
+
+// SARestorer is the sa_flags bit that tells the kernel to return through the
+// record's restorer field, per CPU; 0 where the kernel takes the restorer as
+// a call argument instead (SPARC, Func.RestorerArg) and has no such bit.
+// The doctor probe doc-os-syscalls checks each value against the image's
+// UAPI signal header (SA_RESTORER defined with this value, or not defined).
+var SARestorer = map[string]uint32{
+	"x86_64":  0x04000000,
+	"i386":    0x04000000,
+	"sparc":   0,
+	"sparc64": 0,
+}
+
+// SASigInfo is the sa_flags bit that makes the kernel build the rt signal
+// frame rt_sigreturn unwinds, per CPU (CP 7.15). The i386 and 32-bit SPARC
+// kernels build the old frame without it, which the restorer's
+// rt_sigreturn cannot unwind; x86_64 and sparc64 always build the rt frame,
+// and the bit is set there too for one rule. doc-os-syscalls checks each
+// value against the CPU's UAPI signal header, or asm-generic/signal-defs.h
+// where the CPU's header takes the generic value.
+var SASigInfo = map[string]uint32{
+	"x86_64":  0x4,
+	"i386":    0x4,
+	"sparc":   0x200,
+	"sparc64": 0x200,
+}
+
+// SAFlags is the sa_flags of a CPU's flag records: SA_SIGINFO, and
+// SA_RESTORER where the kernel reads the restorer from the record.
+func SAFlags(cpu string) uint32 { return SASigInfo[cpu] | SARestorer[cpu] }
+
+// FlagSignals returns the Flag signals, in Signals order.
+func FlagSignals() []Signal {
+	var out []Signal
+	for _, s := range Signals {
+		if s.Flag {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// SignalByStem returns the signal of a handler row's function name.
+func SignalByStem(stem string) (Signal, bool) {
+	for _, s := range Signals {
+		if s.Stem == stem {
+			return s, true
+		}
+	}
+	return Signal{}, false
 }

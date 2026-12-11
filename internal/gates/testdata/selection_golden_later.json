@@ -160,7 +160,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1167,7 +1177,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "tp.c"
@@ -1198,7 +1218,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "tro.c"
@@ -2251,7 +2281,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -2282,7 +2322,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -2388,7 +2438,17 @@
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc64.S"
     ],
     "all_kinds": [
      "tp.c"

@@ -357,3 +357,71 @@ t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count)
     t_assert(res.val <= count);
     return res;
 }
+
+/*
+ * Signal flags (CP 7.15, Q39b). The kernel numbers, the flag slots and the
+ * prebuilt rt_sigaction records are generated per CPU with the handler
+ * bodies (t_os_sys.h); this file only registers a flag word in its slot
+ * and passes a record. A watch fills the slot before the handler body is
+ * installed, and the slot is emptied only after the body is gone.
+ */
+t_os_status_t t_os_be_signal(t_u32 sig, t_os_be_sigact_t how, t_os_be_flag_t flag)
+{
+    t_u32 rec = (t_u32)T_OS_SYS_SIGACT_DFL;
+    volatile t_u32 *prev = NULL;
+    t_os_status_t st = T_OS_ERR_IO;
+
+    t_assert((sig < (t_u32)T_OS_SYS_SIG_COUNT) ? T_TRUE : T_FALSE);
+    if (how == T_OS_BE_SIG_WATCH) {
+        t_assert(((sig < (t_u32)T_OS_SYS_SIG_FLAGS) && (flag.word != NULL)) ? T_TRUE : T_FALSE);
+        prev = t_os_sys_sigslot[sig];
+        t_os_sys_sigslot[sig] = flag.word;
+        rec = sig;
+    } else if (how == T_OS_BE_SIG_IGNORE) {
+        rec = (t_u32)T_OS_SYS_SIGACT_IGN;
+    } else {
+        rec = (t_u32)T_OS_SYS_SIGACT_DFL;
+    }
+    if (t_os_sys_rt_sigaction(t_os_sys_signo[sig], &t_os_sys_sigact[rec], NULL,
+                              (t_u32)T_OS_SYS_SIGSET_SIZE) == 0L) {
+        st = T_OS_OK;
+        if ((how != T_OS_BE_SIG_WATCH) && (sig < (t_u32)T_OS_SYS_SIG_FLAGS)) {
+            t_os_sys_sigslot[sig] = NULL;
+        }
+    } else if (how == T_OS_BE_SIG_WATCH) {
+        t_os_sys_sigslot[sig] = prev;
+    } else {
+        st = T_OS_ERR_IO;
+    }
+    return st;
+}
+
+t_os_status_t t_os_be_raise(t_u32 sig)
+{
+    long pid = t_os_sys_getpid();
+
+    t_assert((sig < (t_u32)T_OS_SYS_SIG_COUNT) ? T_TRUE : T_FALSE);
+    if ((pid <= 0L) || (pid > 0x7FFFFFFFL)) {
+        return T_OS_ERR_IO;
+    }
+    return (t_os_sys_kill((t_i32)pid, t_os_sys_signo[sig]) == 0L) ? T_OS_OK : T_OS_ERR_IO;
+}
+
+t_os_be_pipe_t t_os_be_pipe(void)
+{
+    t_os_be_pipe_t res;
+    t_i32 fds[2];
+
+    fds[0] = -1;
+    fds[1] = -1;
+    res.st = T_OS_ERR_IO;
+    res.rd = 0U;
+    res.wr = 0U;
+    if ((t_os_sys_pipe2(fds, 0) == 0L) && (fds[0] >= 0) && (fds[1] >= 0) && (fds[0] != fds[1])) {
+        res.st = T_OS_OK;
+        res.rd = (t_u32)fds[0];
+        res.wr = (t_u32)fds[1];
+    }
+    t_assert(((res.st != T_OS_OK) || (res.rd != res.wr)) ? T_TRUE : T_FALSE);
+    return res;
+}

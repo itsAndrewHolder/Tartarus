@@ -114,6 +114,88 @@ static void tr_time(t_u32 *fails)
     tr_result("futex(wake, 1)", t_os_sys_futex(&word, 1, 1U, NULL, NULL, 0U), 0L, fails);
 }
 
+/* The handler bodies, in slot order (t_os_sys_sigact records 0 .. 5). */
+static void (*const tr_bodies[T_OS_SYS_SIG_FLAGS])(void) = {
+    t_os_sys_sig_int, t_os_sys_sig_term, t_os_sys_sig_hup,
+    t_os_sys_sig_usr1, t_os_sys_sig_usr2, t_os_sys_sig_alrm
+};
+
+/* The flag word of the signal trace. */
+static volatile t_u32 tr_flag = 0U;
+
+/*
+ * Signals through the seam (CP 7.15): the generated records name the
+ * bodies and the restorer; USR1's record is installed and read back, the
+ * process sends USR1 to itself and the body sets the registered flag (the
+ * handler ran and returned through the restorer), the body also works as
+ * a plain call, and the default action is restored. Refusals: signal 0 and
+ * a wrong mask size. kill with signal 0 only checks the process exists.
+ * Then a pipe carries three bytes.
+ */
+static void tr_signals(long pid, t_u32 *fails)
+{
+    static const t_u8 abc[3] = { 'a', 'b', 'c' };
+    /* The kernel's copy of the old action, as bytes: a record's function
+     * pointer fields are const, so the kernel never writes into one. */
+    t_u8 old[sizeof(t_os_sys_sigact_t)];
+    const t_u8 *usr1_rec = (const t_u8 *)&t_os_sys_sigact[3];
+    t_i32 fds[2];
+    t_u8 buf[4];
+    t_u32 i;
+    t_bool same = T_TRUE;
+    const t_i32 usr1 = t_os_sys_signo[3];
+
+    for (i = 0U; i < (t_u32)T_OS_SYS_SIG_FLAGS; ++i) {
+        if ((t_os_sys_sigact[i].handler != tr_bodies[i]) ||
+            (t_os_sys_sigact[i].restorer != t_os_sys_sigreturn)) {
+            same = T_FALSE;
+        }
+    }
+    tr_result("sigact records name the bodies and the restorer", (same == T_TRUE) ? 1L : -1L,
+              1L, fails);
+    t_os_sys_sigslot[3] = &tr_flag;
+    tr_result("rt_sigaction(USR1, body)", t_os_sys_rt_sigaction(usr1, &t_os_sys_sigact[3], NULL,
+              (t_u32)T_OS_SYS_SIGSET_SIZE), 0L, fails);
+    for (i = 0U; i < (t_u32)sizeof(old); ++i) {
+        old[i] = 0U;
+    }
+    tr_result("rt_sigaction(USR1, NULL, old)", t_os_sys_rt_sigaction(usr1, NULL, old,
+              (t_u32)T_OS_SYS_SIGSET_SIZE), 0L, fails);
+    same = T_TRUE;
+    for (i = 0U; i < (t_u32)sizeof(t_os_sys_sigact[3].handler); ++i) {
+        if (old[i] != usr1_rec[i]) {
+            same = T_FALSE;
+        }
+    }
+    tr_result("old handler is the USR1 body", (same == T_TRUE) ? 1L : -1L, 1L, fails);
+    tr_result("kill(pid, USR1)", t_os_sys_kill((t_i32)pid, usr1), 0L, fails);
+    tr_result("USR1 flag after kill", (long)tr_flag, 1L, fails);
+    tr_flag = 0U;
+    t_os_sys_sig_usr1();
+    tr_result("USR1 flag after a plain call of the body", (long)tr_flag, 1L, fails);
+    tr_result("rt_sigaction(USR1, default)", t_os_sys_rt_sigaction(usr1,
+              &t_os_sys_sigact[T_OS_SYS_SIGACT_DFL], NULL, (t_u32)T_OS_SYS_SIGSET_SIZE), 0L, fails);
+    t_os_sys_sigslot[3] = NULL;
+    tr_result("rt_sigaction(0, default)", t_os_sys_rt_sigaction(0,
+              &t_os_sys_sigact[T_OS_SYS_SIGACT_DFL], NULL, (t_u32)T_OS_SYS_SIGSET_SIZE),
+              TR_REFUSED, fails);
+    tr_result("rt_sigaction(USR1, NULL, old, size 4)", t_os_sys_rt_sigaction(usr1, NULL, old, 4U),
+              TR_REFUSED, fails);
+    tr_result("kill(pid, 0)", t_os_sys_kill((t_i32)pid, 0), 0L, fails);
+    fds[0] = -1;
+    fds[1] = -1;
+    for (i = 0U; i < 4U; ++i) {
+        buf[i] = 0U;
+    }
+    tr_result("pipe2(fds, 0)", t_os_sys_pipe2(fds, 0), 0L, fails);
+    tr_result("write(pipe, \"abc\", 3)", t_os_sys_write(fds[1], abc, 3U), 3L, fails);
+    tr_result("read(pipe, buf, 4)", t_os_sys_read(fds[0], buf, 4U), 3L, fails);
+    tr_result("pipe carried abc", ((buf[0] == abc[0]) && (buf[1] == abc[1]) && (buf[2] == abc[2]))
+              ? 1L : -1L, 1L, fails);
+    tr_result("close(pipe read end)", t_os_sys_close(fds[0]), 0L, fails);
+    tr_result("close(pipe write end)", t_os_sys_close(fds[1]), 0L, fails);
+}
+
 int main(void)
 {
     /* Files in the current directory, named after the pid so that two
@@ -160,6 +242,7 @@ int main(void)
     tr_result("unlink(t_os_trace.tmp)", t_os_sys_unlink(path), 0L, &fails);
     tr_result("unlink(t_os_trace.tmp) again", t_os_sys_unlink(path), TR_REFUSED, &fails);
     tr_time(&fails);
+    tr_signals(t_os_sys_getpid(), &fails);
     /* The mismatch count is the line L4-diff-exec compares across lanes.
      * Any mismatch returns 1, not the expected 3 (T-TEST-EXIT); otherwise
      * the program ends through the exit wrapper under test. */

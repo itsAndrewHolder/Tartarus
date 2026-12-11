@@ -12,7 +12,9 @@
  * and uart, so it appears on the DOS and LEON3 guest consoles. Each
  * section traces its count of failed checks (0), so L4-diff-exec compares
  * the lanes. t_os_halt is checked here only for its refusal (it ends the
- * program); TestOsHalt and the hosted fixture run the real halt.
+ * program); TestOsHalt and the hosted fixture run the real halt. Signal
+ * flags (CP 7.15) are raised for real on posix, through each lane's kernel
+ * or emulator, and are unsupported on uart and none.
  */
 
 /* The two access flags, as t_u32. */
@@ -417,6 +419,156 @@ static void test_time_args(void)
     os_is(t_os_notify(&word, 1U, NULL), T_OS_ERR_ARG);
 }
 
+/* Signal flags (CP 7.15): the take protocol and the argument checks, the
+ * same on every backend. */
+static void test_flags(void)
+{
+    volatile t_u32 flag = 0U;
+    t_bool set = T_TRUE;
+
+    os_is(t_os_flag_take(&flag, &set), T_OS_OK);
+    u32_is((t_u32)set, (t_u32)T_FALSE);
+    flag = 1U;
+    os_is(t_os_flag_take(&flag, &set), T_OS_OK);
+    u32_is((t_u32)set, (t_u32)T_TRUE);
+    u32_is(flag, 0U);
+    os_is(t_os_flag_take(&flag, &set), T_OS_OK);
+    u32_is((t_u32)set, (t_u32)T_FALSE);
+    set = T_TRUE;
+    os_is(t_os_flag_take(NULL, &set), T_OS_ERR_ARG);
+    u32_is((t_u32)set, (t_u32)T_FALSE);
+    flag = 1U;
+    os_is(t_os_flag_take(&flag, NULL), T_OS_ERR_ARG);
+    u32_is(flag, 1U);
+    os_is(t_os_signal_watch(T_OS_SIG_PIPE, &flag), T_OS_ERR_ARG);
+    os_is(t_os_signal_watch(T_OS_SIG_USR1, NULL), T_OS_ERR_ARG);
+    os_is(t_os_signal_watch((t_os_signal_t)7, &flag), T_OS_ERR_ARG);
+    os_is(t_os_signal_unwatch((t_os_signal_t)7), T_OS_ERR_ARG);
+    os_is(t_os_signal_ignore((t_os_signal_t)7), T_OS_ERR_ARG);
+    os_is(t_os_raise((t_os_signal_t)7), T_OS_ERR_ARG);
+}
+
+/* The flag word of each signal that can be watched. */
+static volatile t_u32 g_sig_flag[6];
+
+/* POSIX: each watched signal sets its own flag exactly once, two raises
+ * before a take coalesce, unwatch restores the default (only its status is
+ * checked: raising the signal then would end the test), and with PIPE
+ * ignored a write to a pipe with no reader fails instead of ending it. */
+static void test_signals_posix(t_os_t *os)
+{
+    static const t_os_signal_t watched[6] = {
+        T_OS_SIG_INT, T_OS_SIG_TERM, T_OS_SIG_HUP, T_OS_SIG_USR1, T_OS_SIG_USR2, T_OS_SIG_ALRM
+    };
+    t_bool set = T_FALSE;
+    t_u32 i;
+    t_u32 j;
+    t_u32 others;
+    t_u32 done = 9U;
+    t_u8 buf[2];
+    t_os_be_flag_t flag;
+    t_os_be_pipe_t pipe;
+    t_os_fd_t rd = 0U;
+    t_os_fd_t wr = 0U;
+
+    for (i = 0U; i < 6U; ++i) {
+        g_sig_flag[i] = 0U;
+        os_is(t_os_signal_watch(watched[i], &g_sig_flag[i]), T_OS_OK);
+    }
+    for (i = 0U; i < 6U; ++i) {
+        os_is(t_os_raise(watched[i]), T_OS_OK);
+        others = 0U;
+        for (j = 0U; j < 6U; ++j) {
+            if ((j != i) && (g_sig_flag[j] != 0U)) {
+                others = others + 1U;
+            }
+        }
+        u32_is(others, 0U);
+        os_is(t_os_flag_take(&g_sig_flag[i], &set), T_OS_OK);
+        u32_is((t_u32)set, (t_u32)T_TRUE);
+        os_is(t_os_flag_take(&g_sig_flag[i], &set), T_OS_OK);
+        u32_is((t_u32)set, (t_u32)T_FALSE);
+    }
+    os_is(t_os_raise(T_OS_SIG_USR1), T_OS_OK);
+    os_is(t_os_raise(T_OS_SIG_USR1), T_OS_OK);
+    os_is(t_os_flag_take(&g_sig_flag[3], &set), T_OS_OK);
+    u32_is((t_u32)set, (t_u32)T_TRUE);
+    os_is(t_os_flag_take(&g_sig_flag[3], &set), T_OS_OK);
+    u32_is((t_u32)set, (t_u32)T_FALSE);
+    os_is(t_os_be_raise(4U), T_OS_OK);
+    u32_is(g_sig_flag[4], 1U);
+    g_sig_flag[4] = 0U;
+    for (i = 0U; i < 6U; ++i) {
+        os_is(t_os_signal_unwatch(watched[i]), T_OS_OK);
+    }
+    /* An ignored signal is dropped: a watch it replaced sets nothing. */
+    os_is(t_os_signal_watch(T_OS_SIG_USR2, &g_sig_flag[4]), T_OS_OK);
+    os_is(t_os_signal_ignore(T_OS_SIG_USR2), T_OS_OK);
+    os_is(t_os_raise(T_OS_SIG_USR2), T_OS_OK);
+    u32_is(g_sig_flag[4], 0U);
+    os_is(t_os_signal_unwatch(T_OS_SIG_USR2), T_OS_OK);
+    /* The backend directly: a watch, then the default again. */
+    flag.word = &g_sig_flag[4];
+    os_is(t_os_be_signal(4U, T_OS_BE_SIG_WATCH, flag), T_OS_OK);
+    os_is(t_os_be_raise(4U), T_OS_OK);
+    u32_is(g_sig_flag[4], 1U);
+    g_sig_flag[4] = 0U;
+    flag.word = NULL;
+    os_is(t_os_be_signal(4U, T_OS_BE_SIG_DEFAULT, flag), T_OS_OK);
+    pipe = t_os_be_pipe();
+    os_is(pipe.st, T_OS_OK);
+    u32_is((pipe.rd != pipe.wr) ? 1U : 0U, 1U);
+    os_is(t_os_be_close(pipe.rd), T_OS_OK);
+    os_is(t_os_be_close(pipe.wr), T_OS_OK);
+    os_is(t_os_signal_ignore(T_OS_SIG_PIPE), T_OS_OK);
+    os_is(t_os_raise(T_OS_SIG_PIPE), T_OS_OK);
+    os_is(t_os_pipe(os, &rd, &rd), T_OS_ERR_ARG);
+    os_is(t_os_pipe(NULL, &rd, &wr), T_OS_ERR_ARG);
+    os_is(t_os_pipe(os, &rd, &wr), T_OS_OK);
+    u32_is((rd != wr) ? 1U : 0U, 1U);
+    /* The ends keep their modes; data crosses the pipe. */
+    buf[0] = 0x70U;
+    buf[1] = 0x71U;
+    os_is(t_os_read(os, wr, buf, 1U, &done), T_OS_ERR_MODE);
+    os_is(t_os_write(os, rd, buf, 1U, &done), T_OS_ERR_MODE);
+    os_is(t_os_write(os, wr, buf, 2U, &done), T_OS_OK);
+    u32_is(done, 2U);
+    buf[0] = 0U;
+    buf[1] = 0U;
+    os_is(t_os_read(os, rd, buf, 2U, &done), T_OS_OK);
+    u32_is(done, 2U);
+    u32_is((t_u32)buf[1], 0x71U);
+    os_is(t_os_close(os, rd), T_OS_OK);
+    os_is(t_os_write(os, wr, buf, 1U, &done), T_OS_ERR_IO);
+    u32_is(done, 0U);
+    os_is(t_os_close(os, wr), T_OS_OK);
+    os_is(t_os_signal_unwatch(T_OS_SIG_PIPE), T_OS_OK);
+}
+
+/* UART and none: no signals and no pipes; flag_take still works. */
+static void test_signals_without_os(void)
+{
+    volatile t_u32 flag = 0U;
+    t_os_be_flag_t f;
+    t_os_t os;
+    t_os_fd_t rd = 5U;
+    t_os_fd_t wr = 6U;
+
+    os_is(t_os_signal_watch(T_OS_SIG_INT, &flag), T_OS_UNSUPPORTED);
+    os_is(t_os_signal_unwatch(T_OS_SIG_INT), T_OS_UNSUPPORTED);
+    os_is(t_os_signal_ignore(T_OS_SIG_PIPE), T_OS_UNSUPPORTED);
+    os_is(t_os_raise(T_OS_SIG_USR1), T_OS_UNSUPPORTED);
+    f.word = &flag;
+    os_is(t_os_be_signal(0U, T_OS_BE_SIG_WATCH, f), T_OS_UNSUPPORTED);
+    os_is(t_os_be_raise(0U), T_OS_UNSUPPORTED);
+    os_is(t_os_be_pipe().st, T_OS_UNSUPPORTED);
+    os_is(t_os_init(&os), T_OS_OK);
+    os_is(t_os_pipe(&os, &rd, &wr), T_OS_UNSUPPORTED);
+    u32_is(rd, 5U);
+    u32_is(wr, 6U);
+    u32_is(flag, 0U);
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -450,5 +602,12 @@ int main(void)
         test_time_without_os(kind);
     }
     section_end("os_time");
+    test_flags();
+    if (kind == T_OS_BACKEND_POSIX) {
+        test_signals_posix(&os);
+    } else {
+        test_signals_without_os();
+    }
+    section_end("os_signals");
     return 0;
 }

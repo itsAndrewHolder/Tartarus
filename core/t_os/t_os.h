@@ -7,34 +7,37 @@
 
 /*
  * The OS boundary of Tier 0 (CP 7.12; Q39, Q39b): file-descriptor I/O, a
- * secure unnamed temporary file, a halt with an exit status, clocks, sleep
- * and wait/notify. One backend is compiled per lane, chosen by
+ * secure unnamed temporary file, a halt with an exit status, clocks, sleep,
+ * wait/notify and signal flags. One backend is compiled per lane, chosen by
  * the lane registry's os_backend (never by a lane macro):
  *
  *   posix  hosted Linux lanes: the C library's open, read, write, close,
  *          lseek, unlink, getpid and _exit, plus clock and futex calls.
  *          The lane's strict-C89 declaration probe selects per-call libc
- *          wrappers or generated kernel thunks.
+ *          wrappers or generated kernel thunks. Signals use generated
+ *          kernel thunks and handler bodies only (CP 7.15).
  *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
  *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
  *          read, seek and the temporary file are T_OS_UNSUPPORTED.
- *          Both clocks read the lane counter; sleep and wait/notify are
- *          T_OS_UNSUPPORTED.
+ *          Both clocks read the lane counter; sleep, wait/notify and the
+ *          signal calls are T_OS_UNSUPPORTED (t_os_flag_take works).
  *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
  *          the halt ends in the lane's trap.
  *
  * State. All state is in a caller-owned t_os_t (no hidden globals), set
  * up by t_os_init before file I/O. One t_os_t serves one thread. Clocks,
- * sleep, wait and notify use no file state.
+ * sleep, wait and notify use no file state. Signal flags are words the
+ * caller owns; which word each signal sets is process state, as the
+ * signal's action is.
  *
  * Handles. A t_os_fd_t is a handle of one t_os_t, not an OS descriptor.
  * T_OS_STDIN (read only), T_OS_STDOUT and T_OS_STDERR (write only) are
  * always open and cannot be closed or seeked. Other handles come from
- * t_os_open or t_os_temp_open: at most T_OS_OPEN_MAX at once, each naming
- * one table slot and that slot's generation, so a closed handle stays
- * invalid even after its slot is reused (T_OS_ERR_BADF, the backend is
- * not called). A handle is closed exactly once: t_os_close releases the
- * slot whatever the backend reports.
+ * t_os_open, t_os_temp_open or t_os_pipe: at most T_OS_OPEN_MAX at once,
+ * each naming one table slot and that slot's generation, so a closed
+ * handle stays invalid even after its slot is reused (T_OS_ERR_BADF, the
+ * backend is not called). A handle is closed exactly once: t_os_close
+ * releases the slot whatever the backend reports.
  *
  * Operations report status and write results through out pointers (Q29).
  * Argument, handle, mode and table-capacity checks precede backend calls.
@@ -145,6 +148,17 @@ t_os_status_t t_os_open(t_os_t *os, t_bytes_t path, t_u32 flags, t_os_fd_t *fd);
 t_os_status_t t_os_temp_open(t_os_t *os, t_os_fd_t *fd);
 
 /*
+ * Create a pipe (CP 7.15): *rd is a read-only handle of its read end and
+ * *wr a write-only handle of its write end, two handles of os. Writing
+ * after the read end is closed raises PIPE, which ends the process unless
+ * t_os_signal_ignore(T_OS_SIG_PIPE) ran first; then the write is ERR_IO.
+ * ERR_ARG: os, rd or wr NULL, or rd == wr. ERR_FULL: fewer than two free
+ * handles. ERR_IO: the OS refused. UNSUPPORTED: uart and none. The outputs
+ * change only on OK.
+ */
+t_os_status_t t_os_pipe(t_os_t *os, t_os_fd_t *rd, t_os_fd_t *wr);
+
+/*
  * Read at most n bytes into buf[0 .. n-1] with one backend call; *done is
  * the count read, 0 .. n (0 with T_OS_OK at end of file, a short count
  * near it; n == 0 is OK without a backend call). ERR_ARG: NULL os or
@@ -220,5 +234,53 @@ t_os_status_t t_os_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeou
  * A non-NULL *n is zero on failure. NULL arguments are ERR_ARG and
  * a count above the kernel's signed limit is ERR_RANGE. */
 t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n);
+
+/*
+ * Signal flags (CP 7.15, Q39b). A signal is never handled by C: a
+ * generated handler body only stores 1 into the flag word registered for
+ * the signal, and C polls it with t_os_flag_take. Values are t_os's own;
+ * the backend maps them to the OS's numbers.
+ */
+typedef enum t_os_signal_e {
+    T_OS_SIG_INT = 0,
+    T_OS_SIG_TERM = 1,
+    T_OS_SIG_HUP = 2,
+    T_OS_SIG_USR1 = 3,
+    T_OS_SIG_USR2 = 4,
+    T_OS_SIG_ALRM = 5,
+    T_OS_SIG_PIPE = 6
+} t_os_signal_t;
+
+/* Watch sig (INT .. ALRM): from now on its arrival only stores 1 into
+ * *flag, a caller-owned word that must outlive the watch. Replaces an
+ * earlier watch or ignore of sig. A blocking call a watched signal
+ * interrupts fails (ERR_IO for I/O, INTR for sleep and wait), so poll the
+ * flags after a failure. ERR_ARG: PIPE, an unknown sig or NULL flag.
+ * ERR_IO: the OS refused (the earlier action stays). UNSUPPORTED: the
+ * backend has no signals (uart, none). */
+t_os_status_t t_os_signal_watch(t_os_signal_t sig, volatile t_u32 *flag);
+
+/* Restore the default action of sig (any of the seven) and forget its
+ * flag. ERR_ARG: an unknown sig. ERR_IO: the OS refused. UNSUPPORTED as
+ * for t_os_signal_watch. */
+t_os_status_t t_os_signal_unwatch(t_os_signal_t sig);
+
+/* Ignore sig (any of the seven) and forget its flag. With PIPE ignored, a
+ * write to a pipe whose read end is closed fails with ERR_IO instead of
+ * ending the process. Errors as for t_os_signal_unwatch. */
+t_os_status_t t_os_signal_ignore(t_os_signal_t sig);
+
+/* Send sig (any of the seven) to this process, for tests. A watched or
+ * ignored signal is handled before t_os_raise returns, so its flag is
+ * already set; under the default action the process ends. Errors as for
+ * t_os_signal_unwatch. */
+t_os_status_t t_os_raise(t_os_signal_t sig);
+
+/* Take *flag: *was_set is T_TRUE when it was set (not 0), and it is 0
+ * afterwards. Sets before a take coalesce into one, and none is lost: the
+ * flag is cleared only after it was read as set, so a set that lands in
+ * between is one this take reports. No OS call; works on every backend.
+ * ERR_ARG: a NULL argument (a non-NULL *was_set is then T_FALSE). */
+t_os_status_t t_os_flag_take(volatile t_u32 *flag, t_bool *was_set);
 
 #endif /* T_OS_H */

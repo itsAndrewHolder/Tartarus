@@ -38,8 +38,11 @@ C89 (`arch/<lane>/os_decls.json`, the doctor probe `doc-os-decls`, says
 C library. Where they do not (`thunk`), the lane links the generated thunk
 below instead: one system call, no other logic, selected per function by
 `core/t_os`'s `tree_sources` and `source_when` (the one selection model of
-CP 7.13a). No shipped lane selects a thunk today (`TestNoThunkForQualifiedFunctions`);
-`check --lane-profile` builds them in every gate. `internal/osgen` writes the
+CP 7.13a). A shipped lane selects a thunk only for a function no header
+declares under strict C89 (`clock_gettime`, `nanosleep` and `futex` since
+CP 7.14; `rt_sigaction`, `kill` and `pipe2` since CP 7.15; checked by
+`TestNoThunkForQualifiedFunctions`); `check --lane-profile` builds all of
+them in every gate. `internal/osgen` writes the
 thunks, their `@tartarus-asm` headers and this table from
 `arch/os/syscalls.tbl` (keyed by OS, CPU and function; `os cpu function kind
 target hook`) and `arch/os/syscall_numbers.tbl` (the numbers, derived from the image's kernel
@@ -58,6 +61,33 @@ thunk and libc builds byte for byte on the host (x86_64 and i386). A thunk
 returns `-errno` and the C library `-1`; the seam promises only "below 0",
 so the trace compares refusals by sign, not by error number. macOS and
 Windows use their system libraries and never this path.
+
+**Signal handler rows (CP 7.15).** A `handler` row (`os cpu function
+handler target kernel-name`) is not a system call: `flag` rows emit one
+signal's handler body `t_os_sys_sig_<name>`, which loads the flag word
+pointer from its slot in `t_os_sys_sigslot` and, when it is not NULL, stores
+1 into that word, and nothing else; the `restorer` row emits
+`t_os_sys_sigreturn` (one `rt_sigreturn` system call) in a file that also
+holds the CPU's tables: `t_os_sys_signo` (kernel signal numbers, read from
+the UAPI signal header like the syscall numbers), `t_os_sys_sigslot` (six
+flag pointers, the static registration table) and `t_os_sys_sigact` (one
+prebuilt `rt_sigaction` record per body, then the default and ignore
+records). An `ignore` row (`SIGPIPE`) names a signal that can only be
+ignored or defaulted and emits no file. Each flag record sets `SA_SIGINFO`,
+so the kernel builds the rt frame `rt_sigreturn` unwinds (the i386 and
+32-bit SPARC kernels build an older frame without it), and on x86
+`SA_RESTORER` with the restorer in the record; SPARC kernels ignore the
+record's restorer and take it as `rt_sigaction`'s fourth argument, which
+the generated SPARC thunk passes as the restorer's address less 8 (the
+kernel returns to it with `retl`). The doctor probe `doc-os-syscalls`
+checks both flag values per CPU against the image's headers. The i386
+bodies find the slot table position-independently (`call`/`pop` and
+`@GOTOFF`); the SPARC lanes build without PIE and use `sethi`/`or`. No
+handler row has a sanitizer hook: the bodies are not system calls and C
+never calls the restorer. `internal/gates/testdata/os_signal_oracle.c`
+(`TestOsSignals`) checks the thunks, tables and bodies against libc on
+x86_64 and i386; the slice's tests raise every watched signal on every
+posix lane, the real-kernel rows included.
 
 **Sanitizers and thunks (CP 7.13c).** A thunk enters the kernel from
 assembly, which no sanitizer instruments: without help MemorySanitizer
@@ -113,6 +143,16 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_clock_gettime.x86_64.S` | `t_os_sys_clock_gettime` | `syscall` (clock_gettime) |
 | `arch/linux/t_os_sys_nanosleep.x86_64.S` | `t_os_sys_nanosleep` | `syscall` (nanosleep) |
 | `arch/linux/t_os_sys_futex.x86_64.S` | `t_os_sys_futex` | `syscall` (futex) |
+| `arch/linux/t_os_sys_rt_sigaction.x86_64.S` | `t_os_sys_rt_sigaction` | `syscall` (rt_sigaction) |
+| `arch/linux/t_os_sys_kill.x86_64.S` | `t_os_sys_kill` | `syscall` (kill) |
+| `arch/linux/t_os_sys_pipe2.x86_64.S` | `t_os_sys_pipe2` | `syscall` (pipe2) |
+| `arch/linux/t_os_sys_sig_int.x86_64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_term.x86_64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_hup.x86_64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr1.x86_64.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr2.x86_64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_alrm.x86_64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sigreturn.x86_64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `syscall` (rt_sigreturn) |
 | `arch/linux/t_os_sys_open.i386.S` | `t_os_sys_open` | `int $0x80` (open) |
 | `arch/linux/t_os_sys_read.i386.S` | `t_os_sys_read` | `int $0x80` (read) |
 | `arch/linux/t_os_sys_write.i386.S` | `t_os_sys_write` | `int $0x80` (write) |
@@ -124,6 +164,16 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_clock_gettime.i386.S` | `t_os_sys_clock_gettime` | `int $0x80` (clock_gettime) |
 | `arch/linux/t_os_sys_nanosleep.i386.S` | `t_os_sys_nanosleep` | `int $0x80` (nanosleep) |
 | `arch/linux/t_os_sys_futex.i386.S` | `t_os_sys_futex` | `int $0x80` (futex) |
+| `arch/linux/t_os_sys_rt_sigaction.i386.S` | `t_os_sys_rt_sigaction` | `int $0x80` (rt_sigaction) |
+| `arch/linux/t_os_sys_kill.i386.S` | `t_os_sys_kill` | `int $0x80` (kill) |
+| `arch/linux/t_os_sys_pipe2.i386.S` | `t_os_sys_pipe2` | `int $0x80` (pipe2) |
+| `arch/linux/t_os_sys_sig_int.i386.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_term.i386.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_hup.i386.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr1.i386.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr2.i386.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_alrm.i386.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sigreturn.i386.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `int $0x80` (rt_sigreturn) |
 | `arch/linux/t_os_sys_open.sparc.S` | `t_os_sys_open` | `ta 0x10` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc.S` | `t_os_sys_read` | `ta 0x10` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc.S` | `t_os_sys_write` | `ta 0x10` (Linux system call write) |
@@ -135,6 +185,16 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_clock_gettime.sparc.S` | `t_os_sys_clock_gettime` | `ta 0x10` (Linux system call clock_gettime) |
 | `arch/linux/t_os_sys_nanosleep.sparc.S` | `t_os_sys_nanosleep` | `ta 0x10` (Linux system call nanosleep) |
 | `arch/linux/t_os_sys_futex.sparc.S` | `t_os_sys_futex` | `ta 0x10` (Linux system call futex) |
+| `arch/linux/t_os_sys_rt_sigaction.sparc.S` | `t_os_sys_rt_sigaction` | `ta 0x10` (Linux system call rt_sigaction) |
+| `arch/linux/t_os_sys_kill.sparc.S` | `t_os_sys_kill` | `ta 0x10` (Linux system call kill) |
+| `arch/linux/t_os_sys_pipe2.sparc.S` | `t_os_sys_pipe2` | `ta 0x10` (Linux system call pipe2) |
+| `arch/linux/t_os_sys_sig_int.sparc.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_term.sparc.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_hup.sparc.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr1.sparc.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr2.sparc.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_alrm.sparc.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sigreturn.sparc.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x10` (Linux system call rt_sigreturn) |
 | `arch/linux/t_os_sys_open.sparc64.S` | `t_os_sys_open` | `ta 0x6d` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc64.S` | `t_os_sys_read` | `ta 0x6d` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc64.S` | `t_os_sys_write` | `ta 0x6d` (Linux system call write) |
@@ -146,6 +206,16 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_clock_gettime.sparc64.S` | `t_os_sys_clock_gettime` | `ta 0x6d` (Linux system call clock_gettime) |
 | `arch/linux/t_os_sys_nanosleep.sparc64.S` | `t_os_sys_nanosleep` | `ta 0x6d` (Linux system call nanosleep) |
 | `arch/linux/t_os_sys_futex.sparc64.S` | `t_os_sys_futex` | `ta 0x6d` (Linux system call futex) |
+| `arch/linux/t_os_sys_rt_sigaction.sparc64.S` | `t_os_sys_rt_sigaction` | `ta 0x6d` (Linux system call rt_sigaction) |
+| `arch/linux/t_os_sys_kill.sparc64.S` | `t_os_sys_kill` | `ta 0x6d` (Linux system call kill) |
+| `arch/linux/t_os_sys_pipe2.sparc64.S` | `t_os_sys_pipe2` | `ta 0x6d` (Linux system call pipe2) |
+| `arch/linux/t_os_sys_sig_int.sparc64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_term.sparc64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_hup.sparc64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr1.sparc64.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_usr2.sparc64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sig_alrm.sparc64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
+| `arch/linux/t_os_sys_sigreturn.sparc64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x6d` (Linux system call rt_sigreturn) |
 <!-- osgen:end -->
 
 ## Real-kernel lanes (CP 7.13d)

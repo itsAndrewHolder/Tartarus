@@ -11,5 +11,8 @@
   "_exit": "thunk",
   "clock_gettime": "thunk",
   "nanosleep": "thunk",
-  "futex": "thunk"
+  "futex": "thunk",
+  "rt_sigaction": "thunk",
+  "kill": "thunk",
+  "pipe2": "thunk"
 }

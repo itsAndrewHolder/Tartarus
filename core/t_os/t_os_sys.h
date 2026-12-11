@@ -54,4 +54,81 @@ long t_os_sys_nanosleep(const long *req, long *rem);
 long t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
                     const long *timeout, const volatile t_u32 *word2, t_u32 val3);
 
+/* rt_sigaction(2): 0 after the action of sig is replaced by *act (when act
+ * is not NULL) and the previous one stored in *old (when old is not NULL). */
+long t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size);
+
+/* kill(2): 0 after the kernel signal number sig is sent to process pid. */
+long t_os_sys_kill(t_i32 pid, t_i32 sig);
+
+/* pipe2(2): 0 with the read end in fds[0] and the write end in fds[1]. */
+long t_os_sys_pipe2(t_i32 *fds, t_i32 flags);
+
+/*
+ * Signal flags (CP 7.15, Q39b). Per CPU, the handler rows of the table
+ * generate arch/<os>/t_os_sys_sigreturn.<cpu>.S (the restorer and the
+ * tables below) and one handler body per flag signal; t_os_posix.c only
+ * registers flag words and passes the prebuilt records to rt_sigaction, so
+ * no kernel constant appears in C. Signals are indexed in t_os_signal_t
+ * order (core/t_os/t_os.h):
+ * SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2, SIGALRM and SIGPIPE.
+ */
+enum {
+    T_OS_SYS_SIG_COUNT = 7,
+    T_OS_SYS_SIG_FLAGS = 6,
+    T_OS_SYS_SIGACT_DFL = 6,
+    T_OS_SYS_SIGACT_IGN = 7,
+    T_OS_SYS_SIGACT_COUNT = 8,
+    T_OS_SYS_SIGSET_SIZE = 8
+};
+
+/* The kernel's rt_sigaction record, in the same order on every Linux CPU
+ * here: handler, flags (unsigned long in the kernel), restorer, and the
+ * 64-bit signal mask (T_OS_SYS_SIGSET_SIZE bytes). */
+typedef struct t_os_sys_sigact_s {
+    void (*const handler)(void);
+    long flags;
+    void (*const restorer)(void);
+    t_u32 mask[2];
+} t_os_sys_sigact_t;
+
+/* The CPU's kernel signal numbers, in t_os_signal_t order. */
+extern const t_i32 t_os_sys_signo[T_OS_SYS_SIG_COUNT];
+
+/* Slot i holds the flag word the handler body of flag signal i stores 1
+ * into, or NULL (not watched). */
+extern volatile t_u32 *volatile t_os_sys_sigslot[T_OS_SYS_SIG_FLAGS];
+
+/* Records 0 .. T_OS_SYS_SIG_FLAGS - 1 install the handler bodies, then
+ * the default action and ignore. */
+extern const t_os_sys_sigact_t t_os_sys_sigact[T_OS_SYS_SIGACT_COUNT];
+
+/* The handler body of SIGINT: stores 1 into *t_os_sys_sigslot[0] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_int(void);
+
+/* The handler body of SIGTERM: stores 1 into *t_os_sys_sigslot[1] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_term(void);
+
+/* The handler body of SIGHUP: stores 1 into *t_os_sys_sigslot[2] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_hup(void);
+
+/* The handler body of SIGUSR1: stores 1 into *t_os_sys_sigslot[3] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_usr1(void);
+
+/* The handler body of SIGUSR2: stores 1 into *t_os_sys_sigslot[4] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_usr2(void);
+
+/* The handler body of SIGALRM: stores 1 into *t_os_sys_sigslot[5] when that
+ * slot is not NULL, and nothing else. The kernel calls it; tests may. */
+void t_os_sys_sig_alrm(void);
+
+/* The restorer: the rt_sigreturn call the kernel returns into after a
+ * handler body. Never call it. */
+void t_os_sys_sigreturn(void);
+
 #endif /* T_OS_SYS_H */

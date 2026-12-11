@@ -24,6 +24,11 @@
  *   - halt: with a state it is never ERR_ARG, and no path continues past
  *     the program end (the checks after it are unreachable on every
  *     backend: _exit, t_rt_halt and the none backend's trap end the path).
+ *   - signals (CP 7.15): the signal calls refuse bad arguments on every
+ *     backend and answer only OK or ERR_IO on posix, and t_os_flag_take
+ *     reports each set exactly once with the handler body's store of 1
+ *     interleaved in any order (prove_flag_take), and t_os_pipe gives two
+ *     distinct handles with the right modes (prove_pipe).
  */
 
 /* Symbolic operations and the handles the model tracks. */
@@ -272,12 +277,122 @@ static void prove_wait_notify(void)
     }
 }
 
+/* Signal calls (CP 7.15) refuse what is not a t_os_signal_t value (PIPE
+ * cannot be watched) and a NULL flag before any backend runs; otherwise
+ * posix answers OK or ERR_IO and uart and none are UNSUPPORTED. The
+ * generated tables and rt_sigaction answer nondeterministically. */
+static void prove_signal_calls(void)
+{
+    volatile t_u32 word = 0U;
+    t_u32 raw = t_nondet_u32();
+    t_os_signal_t sig = (t_os_signal_t)(raw & 15U);
+    t_u32 op = t_nondet_u32() & 3U;
+    t_bool with_flag = t_nondet_bool();
+    t_os_backend_t kind = t_os_backend();
+    t_bool bad;
+    t_os_status_t st;
+
+    if (op == 0U) {
+        bad = (((raw & 15U) >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
+        st = t_os_signal_watch(sig, (with_flag == T_TRUE) ? &word : NULL);
+    } else {
+        bad = ((raw & 15U) >= 7U) ? T_TRUE : T_FALSE;
+        if (op == 1U) {
+            st = t_os_signal_unwatch(sig);
+        } else if (op == 2U) {
+            st = t_os_signal_ignore(sig);
+        } else {
+            st = t_os_raise(sig);
+        }
+    }
+    if (bad == T_TRUE) {
+        t_assert((st == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    } else if (kind != T_OS_BACKEND_POSIX) {
+        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert(((st == T_OS_OK) || (st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+    }
+    /* The flag word is the caller's: no call writes it. */
+    t_assert((word == 0U) ? T_TRUE : T_FALSE);
+}
+
+/* The flag protocol on every backend (CP 7.15). A handler body only ever
+ * stores 1; here that store is a step of its own, interleaved with takes
+ * in any order. Independent model: g_pending is whether a set happened
+ * since the last take that reported one. Each take reports exactly
+ * g_pending (no set is lost, none is reported twice) and leaves the flag 0.
+ * The argument checks refuse NULLs and touch nothing else. */
+static void prove_flag_take(void)
+{
+    volatile t_u32 flag = 0U;
+    t_bool pending = T_FALSE;
+    t_bool was_set = T_TRUE;
+    t_u32 step;
+
+    t_assert((t_os_flag_take(NULL, &was_set) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((was_set == T_FALSE) ? T_TRUE : T_FALSE);
+    t_assert((t_os_flag_take(&flag, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_flag_take(NULL, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
+        if (t_nondet_bool() == T_TRUE) {
+            flag = 1U;
+            pending = T_TRUE;
+        } else {
+            was_set = (t_nondet_bool() == T_TRUE) ? T_TRUE : T_FALSE;
+            t_assert((t_os_flag_take(&flag, &was_set) == T_OS_OK) ? T_TRUE : T_FALSE);
+            t_assert((was_set == pending) ? T_TRUE : T_FALSE);
+            t_assert((flag == 0U) ? T_TRUE : T_FALSE);
+            pending = T_FALSE;
+        }
+    }
+}
+
+/* t_os_pipe (CP 7.15) on a state of its own: on OK two different handles
+ * past the standard ones whose modes hold (the read end cannot be written,
+ * the write end cannot be read) and that each close once; otherwise the
+ * outputs are unchanged. uart and none are UNSUPPORTED; bad arguments are
+ * refused first. */
+static void prove_pipe(void)
+{
+    t_os_t p;
+    t_u8 b[1];
+    t_u32 done = 0U;
+    t_os_fd_t rd = 7U;
+    t_os_fd_t wr = 7U;
+    t_os_status_t st;
+
+    b[0] = 0U;
+    t_assert((t_os_init(&p) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_pipe(&p, &rd, &rd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_pipe(NULL, &rd, &wr) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    st = t_os_pipe(&p, &rd, &wr);
+    if (t_os_backend() != T_OS_BACKEND_POSIX) {
+        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert(((st == T_OS_OK) || (st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+    }
+    if (st == T_OS_OK) {
+        t_assert(((rd != wr) && (rd > (t_u32)T_OS_STDERR) && (wr > (t_u32)T_OS_STDERR)) ? T_TRUE
+                                                                                   : T_FALSE);
+        t_assert((t_os_write(&p, rd, b, 1U, &done) == T_OS_ERR_MODE) ? T_TRUE : T_FALSE);
+        t_assert((t_os_read(&p, wr, b, 1U, &done) == T_OS_ERR_MODE) ? T_TRUE : T_FALSE);
+        t_assert((t_os_close(&p, rd) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+        t_assert((t_os_close(&p, wr) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+        t_assert((t_os_close(&p, rd) == T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert(((rd == 7U) && (wr == 7U)) ? T_TRUE : T_FALSE);
+    }
+}
+
 int main(void)
 {
     t_u32 step;
 
     prove_clocks();
     prove_wait_notify();
+    prove_signal_calls();
+    prove_flag_take();
+    prove_pipe();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
         t_u32 op = t_nondet_u32();

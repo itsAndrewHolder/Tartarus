@@ -59,6 +59,41 @@ t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 tim
 /* Notify waiters. On success val is at most count, otherwise zero. */
 t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count);
 
+/* What t_os_be_signal does with a signal (CP 7.15). */
+typedef enum t_os_be_sigact_e {
+    T_OS_BE_SIG_WATCH = 0,
+    T_OS_BE_SIG_DEFAULT = 1,
+    T_OS_BE_SIG_IGNORE = 2
+} t_os_be_sigact_t;
+
+/* The flag word a watch registers, passed by value like t_bytes_t. */
+typedef struct t_os_be_flag_s {
+    volatile t_u32 *word;
+} t_os_be_flag_t;
+
+/* Set the action of signal sig (a t_os_signal_t value checked by t_os.c):
+ * WATCH registers flag.word (not NULL, sig below T_OS_SIG_PIPE) and installs
+ * the signal's handler body; DEFAULT and IGNORE install that action and
+ * forget the flag. ERR_IO when the OS refuses (a watch keeps the earlier
+ * flag); UNSUPPORTED without signals. */
+t_os_status_t t_os_be_signal(t_u32 sig, t_os_be_sigact_t how, t_os_be_flag_t flag);
+
+/* Send signal sig (checked by t_os.c) to this process. Errors as for
+ * t_os_be_signal. */
+t_os_status_t t_os_be_raise(t_u32 sig);
+
+/* A pipe the backend created: st, and on OK its read and write
+ * descriptors. */
+typedef struct t_os_be_pipe_s {
+    t_os_status_t st;
+    t_u32 rd;
+    t_u32 wr;
+} t_os_be_pipe_t;
+
+/* Create a pipe (t_os_pipe). ERR_IO when the OS refuses, UNSUPPORTED
+ * without pipes. */
+t_os_be_pipe_t t_os_be_pipe(void);
+
 /*
  * The backend's program end, called by t_os_halt with the exit status:
  * the C library's _exit (posix), t_rt_halt (uart) or a function that

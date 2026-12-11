@@ -115,3 +115,27 @@ t_os_status_t t_os_be_close(t_u32 bfd)
     (void)bfd;
     return T_OS_UNSUPPORTED;
 }
+
+t_os_status_t t_os_be_signal(t_u32 sig, t_os_be_sigact_t how, t_os_be_flag_t flag)
+{
+    (void)sig;
+    (void)how;
+    (void)flag;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_raise(t_u32 sig)
+{
+    (void)sig;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_pipe_t t_os_be_pipe(void)
+{
+    t_os_be_pipe_t res;
+
+    res.st = T_OS_UNSUPPORTED;
+    res.rd = 0U;
+    res.wr = 0U;
+    return res;
+}

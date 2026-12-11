@@ -7,8 +7,10 @@
 // the function thunk) and the thunks' rows in docs/port-kit.md. CP 7.13c:
 // it also writes, per thunk a sanitizer lane can link, the harness-side
 // wrapper arch/<os>/san/t_os_sys_<fn>_san.c that calls the thunk between
-// compiler-rt's system-call hooks (hooks.go). Output is byte-deterministic:
-// table order, no map iteration.
+// compiler-rt's system-call hooks (hooks.go). CP 7.15: handler rows add the
+// signal handler bodies, the restorer and the per-CPU signal tables
+// (handlers.go), and the seam's signal section. Output is
+// byte-deterministic: table order, no map iteration.
 //
 //go:generate go run ./gen
 package osgen
@@ -32,8 +34,9 @@ const (
 	PortKitPath    = "docs/port-kit.md"
 )
 
-// Row kinds. Only syscall rows have an emitter in CP 7.13; regop and handler
-// rows are parsed and validated so CP 7.14 to 7.16 add rows, not syntax.
+// Row kinds. Syscall rows have an emitter since CP 7.13 and handler rows
+// since CP 7.15 (handlers.go); regop rows are parsed and validated so a
+// later card adds rows, not syntax, and Generate refuses them until then.
 const (
 	KindSyscall = "syscall"
 	KindRegop   = "regop"
@@ -49,8 +52,18 @@ var (
 	CPUs = []string{"x86_64", "i386", "sparc", "sparc64"}
 )
 
+// Handler row targets (CP 7.15). flag: a generated body that stores 1 into
+// the flag word registered for the signal; ignore: no body, the signal can
+// only be ignored, restored or raised; restorer: the code the kernel returns
+// into after a handler, which also holds the CPU's signal tables.
+const (
+	TargetFlag     = "flag"
+	TargetIgnore   = "ignore"
+	TargetRestorer = "restorer"
+)
+
 // handlerTargets are the handler bodies a handler row may name.
-var handlerTargets = []string{"flag", "restorer"}
+var handlerTargets = []string{TargetFlag, TargetIgnore, TargetRestorer}
 
 var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -58,13 +71,32 @@ var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var hookNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // Row is one table row. Hook (CP 7.13c) is the compiler-rt system-call hook
-// of a syscall row (the <call> of __sanitizer_syscall_pre_<call>); regop and
-// handler rows have none.
+// of a syscall row (the <call> of __sanitizer_syscall_pre_<call>). Kernel
+// (CP 7.15) is the kernel name a handler row is numbered by: the signal
+// (SIGUSR1) of a flag or ignore row, rt_sigreturn for the restorer. regop
+// rows have neither.
 type Row struct {
 	OS, CPU, Func, Kind, Target string
 	Hook                        string
+	Kernel                      string
 	Line                        int
 }
+
+// NumberName is the kernel name arch/os/syscall_numbers.tbl numbers the row
+// by: a syscall row's target, a handler row's kernel name; "" for a row
+// with no number (regop).
+func (r Row) NumberName() string {
+	switch r.Kind {
+	case KindSyscall:
+		return r.Target
+	case KindHandler:
+		return r.Kernel
+	}
+	return ""
+}
+
+// Numbered reports whether the row has a line in the numbers file.
+func (r Row) Numbered() bool { return r.NumberName() != "" }
 
 // ParseTable reads syscalls.tbl: five fields per row and a sixth, the hook,
 // on a syscall row; '#' comments and blank lines skipped, every field
@@ -88,15 +120,17 @@ func ParseTable(src []byte) ([]Row, error) {
 				TablePath, n, f[2], f[0], f[1], f[4])
 		}
 		want := 5
-		if len(f) > 3 && f[3] == KindSyscall {
+		if len(f) > 3 && (f[3] == KindSyscall || f[3] == KindHandler) {
 			want = 6
 		}
 		if len(f) != want {
-			return nil, fmt.Errorf("%s:%d: want %d fields (os cpu function kind target, and hook on a syscall row), got %d", TablePath, n, want, len(f))
+			return nil, fmt.Errorf("%s:%d: want %d fields (os cpu function kind target, and hook on a syscall row or kernel name on a handler row), got %d", TablePath, n, want, len(f))
 		}
 		r := Row{OS: f[0], CPU: f[1], Func: f[2], Kind: f[3], Target: f[4], Line: n}
-		if want == 6 {
+		if want == 6 && r.Kind == KindSyscall {
 			r.Hook = f[5]
+		} else if want == 6 {
+			r.Kernel = f[5]
 		}
 		if err := r.check(); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", TablePath, n, err)
@@ -140,14 +174,48 @@ func (r Row) check() error {
 		if !slices.Contains(handlerTargets, r.Target) {
 			return fmt.Errorf("handler target %q (known: %s)", r.Target, strings.Join(handlerTargets, ", "))
 		}
+		return r.checkHandler()
 	default:
 		return fmt.Errorf("unknown kind %q (known: %s, %s, %s)", r.Kind, KindSyscall, KindRegop, KindHandler)
 	}
 	return nil
 }
 
-// ThunkPath is the generated thunk of a row: arch/<os>/t_os_sys_<stem>.<cpu>.S.
+// checkHandler ties a handler row to the signal model (CP 7.15): a flag or
+// ignore row names a Signal (by stem) of that kind and its kernel name, the
+// restorer row the restorer and rt_sigreturn.
+func (r Row) checkHandler() error {
+	if r.Target == TargetRestorer {
+		if r.Func != RestorerStem || r.Kernel != RestorerCall {
+			return fmt.Errorf("restorer row %s %s: want function %s and kernel name %s", r.Func, r.Kernel, RestorerStem, RestorerCall)
+		}
+		return nil
+	}
+	s, ok := SignalByStem(r.Func)
+	if !ok {
+		return fmt.Errorf("handler row for %q, which is not a signal of the model (osgen.Signals)", r.Func)
+	}
+	if s.Flag != (r.Target == TargetFlag) {
+		return fmt.Errorf("handler row %s: target %s, but the model says flag=%v", r.Func, r.Target, s.Flag)
+	}
+	if r.Kernel != s.Kernel {
+		return fmt.Errorf("handler row %s: kernel name %s, the model says %s", r.Func, r.Kernel, s.Kernel)
+	}
+	return nil
+}
+
+// HasFile reports whether the row generates an assembly file: every syscall
+// row, and the flag and restorer handler rows.
+func (r Row) HasFile() bool {
+	return r.Kind == KindSyscall || (r.Kind == KindHandler && r.Target != TargetIgnore)
+}
+
+// ThunkPath is the generated assembly of a row:
+// arch/<os>/t_os_sys_<stem>.<cpu>.S (a handler row's stem is its function).
 func (r Row) ThunkPath() string {
+	if r.Kind == KindHandler {
+		return "arch/" + r.OS + "/t_os_sys_" + r.Func + "." + r.CPU + ".S"
+	}
 	f, _ := FuncByDecl(r.Func)
 	return "arch/" + r.OS + "/" + f.Symbol() + "." + r.CPU + ".S"
 }

@@ -66,21 +66,28 @@ static t_os_status_t os_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd, t_u32
     return st;
 }
 
-/* The first closed slot of os in *slot, or ERR_FULL. */
-static t_os_status_t os_free_slot(const t_os_t *os, t_u32 *slot)
+/* The first closed slot of os at or after first in *slot, or ERR_FULL. */
+static t_os_status_t os_free_slot_from(const t_os_t *os, t_u32 first, t_u32 *slot)
 {
     t_os_status_t st = T_OS_ERR_FULL;
     t_u32 s;
 
-    for (s = 0U; s < (t_u32)T_OS_OPEN_MAX; ++s) {
+    for (s = first; s < (t_u32)T_OS_OPEN_MAX; ++s) {
         if (os->slot[s].open == T_FALSE) {
             *slot = s;
             st = T_OS_OK;
             break;
         }
     }
-    t_assert(((st != T_OS_OK) || (*slot < (t_u32)T_OS_OPEN_MAX)) ? T_TRUE : T_FALSE);
+    t_assert(((st != T_OS_OK) || ((*slot >= first) && (*slot < (t_u32)T_OS_OPEN_MAX))) ? T_TRUE
+                                                                                   : T_FALSE);
     return st;
+}
+
+/* The first closed slot of os in *slot, or ERR_FULL. */
+static t_os_status_t os_free_slot(const t_os_t *os, t_u32 *slot)
+{
+    return os_free_slot_from(os, 0U, slot);
 }
 
 /* Mark slot s of os open for backend descriptor bfd with flags; *fd is
@@ -193,6 +200,33 @@ t_os_status_t t_os_open(t_os_t *os, t_bytes_t path, t_u32 flags, t_os_fd_t *fd)
         }
     }
     t_assert(((st != T_OS_OK) || (*fd > (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_pipe(t_os_t *os, t_os_fd_t *rd, t_os_fd_t *wr)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 s_rd = 0U;
+    t_u32 s_wr = 0U;
+
+    if ((os != NULL) && (rd != NULL) && (wr != NULL) && (rd != wr)) {
+        st = os_free_slot(os, &s_rd);
+    }
+    if (st == T_OS_OK) {
+        st = os_free_slot_from(os, s_rd + 1U, &s_wr);
+    }
+    if (st == T_OS_OK) {
+        t_os_be_pipe_t res = t_os_be_pipe();
+        st = res.st;
+        if (st == T_OS_OK) {
+            os_take(os, s_rd, res.rd, (t_u32)T_OS_READ, rd);
+            os_take(os, s_wr, res.wr, (t_u32)T_OS_WRITE, wr);
+        }
+    }
+    t_assert(((st != T_OS_OK) || ((*rd > (t_u32)T_OS_STDERR) && (*wr > (t_u32)T_OS_STDERR) &&
+                                  (*rd != *wr)))
+                 ? T_TRUE
+                 : T_FALSE);
     return st;
 }
 
@@ -408,5 +442,93 @@ t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n)
         }
     }
     t_assert(((st != T_OS_OK) || (*n <= count)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+/* The number of signals, and how many of them can be watched (CP 7.15):
+ * T_OS_SIG_INT .. T_OS_SIG_ALRM can, T_OS_SIG_PIPE cannot. */
+enum { OS_SIG_COUNT = 7, OS_SIG_WATCHABLE = 6 };
+
+/* The index of sig, or OS_SIG_COUNT when it is not a t_os_signal_t value
+ * (or, with watch, not one that can be watched). */
+static t_u32 os_sig_index(t_os_signal_t sig, t_bool watch)
+{
+    t_u32 i = (t_u32)sig;
+    t_u32 limit = (watch == T_TRUE) ? (t_u32)OS_SIG_WATCHABLE : (t_u32)OS_SIG_COUNT;
+
+    return (i < limit) ? i : (t_u32)OS_SIG_COUNT;
+}
+
+/* A flag argument for the backend: no flag. */
+static t_os_be_flag_t os_no_flag(void)
+{
+    t_os_be_flag_t f;
+
+    f.word = NULL;
+    return f;
+}
+
+t_os_status_t t_os_signal_watch(t_os_signal_t sig, volatile t_u32 *flag)
+{
+    t_u32 i = os_sig_index(sig, T_TRUE);
+    t_os_be_flag_t f;
+
+    if ((flag == NULL) || (i == (t_u32)OS_SIG_COUNT)) {
+        return T_OS_ERR_ARG;
+    }
+    f.word = flag;
+    return t_os_be_signal(i, T_OS_BE_SIG_WATCH, f);
+}
+
+t_os_status_t t_os_signal_unwatch(t_os_signal_t sig)
+{
+    t_u32 i = os_sig_index(sig, T_FALSE);
+
+    if (i == (t_u32)OS_SIG_COUNT) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_signal(i, T_OS_BE_SIG_DEFAULT, os_no_flag());
+}
+
+t_os_status_t t_os_signal_ignore(t_os_signal_t sig)
+{
+    t_u32 i = os_sig_index(sig, T_FALSE);
+
+    if (i == (t_u32)OS_SIG_COUNT) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_signal(i, T_OS_BE_SIG_IGNORE, os_no_flag());
+}
+
+t_os_status_t t_os_raise(t_os_signal_t sig)
+{
+    t_u32 i = os_sig_index(sig, T_FALSE);
+
+    if (i == (t_u32)OS_SIG_COUNT) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_raise(i);
+}
+
+t_os_status_t t_os_flag_take(volatile t_u32 *flag, t_bool *was_set)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (was_set != NULL) {
+        *was_set = T_FALSE;
+        if (flag != NULL) {
+            /* One read; a handler body only ever stores 1, and this only
+             * ever stores 0 after reading a set flag, so a set that lands
+             * between the read and the clear is coalesced into this take
+             * and a set after the clear stays for the next one. */
+            t_u32 seen = *flag;
+            if (seen != 0U) {
+                *flag = 0U;
+                *was_set = T_TRUE;
+            }
+            st = T_OS_OK;
+        }
+    }
+    t_assert(((st != T_OS_OK) || ((flag != NULL) && (was_set != NULL))) ? T_TRUE : T_FALSE);
     return st;
 }

@@ -45,10 +45,30 @@ func SeamHeader(version string) []byte {
  */
 `)
 	for _, f := range Funcs {
-		fmt.Fprintf(&b, "\n/* %s(2): %s. */\n%s;\n", f.Decl, f.Result, f.Prototype())
+		fmt.Fprintf(&b, "\n%s%s;\n", seamComment(f.Decl+"(2): "+f.Result+"."), f.Prototype())
 	}
+	b.WriteString(signalSeam())
 	b.WriteString("\n#endif /* T_OS_SYS_H */\n")
 	return b.Bytes()
+}
+
+// seamComment renders text as a one-line /* */ comment, or wrapped at 76
+// columns when it does not fit the slice's 100-column limit.
+func seamComment(text string) string {
+	if len(text) <= 94 {
+		return "/* " + text + " */\n"
+	}
+	var b strings.Builder
+	line := "/*"
+	for _, w := range strings.Fields(text) {
+		if len(line)+1+len(w) > 76 && line != "/*" && line != " *" {
+			b.WriteString(line + "\n")
+			line = " *"
+		}
+		line += " " + w
+	}
+	b.WriteString(line + " */\n")
+	return b.String()
 }
 
 // LibcWrapper is core/t_os/t_os_sys_<fn>_libc.c.
@@ -198,14 +218,53 @@ func thunkI386(f Func, nr int) (thunkBody, error) {
 	return thunkBody{insns: insns, runs: runs, clobbers: clob, insn: "`int $0x80` (" + f.Decl + ")"}, nil
 }
 
+// sparcRestorerInsns shifts the seam arguments from f.RestorerArg up one
+// register and loads the restorer's address less 8 there (CP 7.15): the
+// SPARC kernels return from a handler with retl, to %o7+8, and set %o7 to
+// the address they were given. On sparc sethi and or form an absolute
+// address (the 32-bit SPARC lanes build -fno-pie); on sparc64, whose lanes
+// may build PIE, a pc-relative sethi and or plus rd %pc form it (the fifth
+// register, free in a five-argument call, holds the pc). It returns the
+// instructions and a note for the thunk's comment.
+func sparcRestorerInsns(f Func, pic bool) ([]string, string) {
+	if f.RestorerArg <= 0 {
+		return nil, ""
+	}
+	var insns []string
+	for i := len(f.Params) - 1; i >= f.RestorerArg; i-- {
+		insns = append(insns, fmt.Sprintf("mov %%o%d, %%o%d", i, i+1))
+	}
+	reg := fmt.Sprintf("%%o%d", f.RestorerArg)
+	sym := RestorerSymbol() + " - 8"
+	if pic {
+		if len(f.Params)+1 > 5 {
+			panic("osgen: a sparc64 restorer argument needs %o5 free")
+		}
+		// At P: sethi gives sym-8-P-8; or at P+4 its low bits; rd %pc at
+		// P+8 adds P+8.
+		tmp := "%o5"
+		insns = append(insns, fmt.Sprintf("sethi %%pc22(%s - 8), %s", sym, reg), fmt.Sprintf("or %s, %%pc10(%s - 4), %s", reg, sym, reg),
+			"rd %pc, "+tmp, fmt.Sprintf("add %s, %s, %s", reg, tmp, reg))
+	} else {
+		insns = append(insns, fmt.Sprintf("sethi %%hi(%s), %s", sym, reg), fmt.Sprintf("or %s, %%lo(%s), %s", reg, sym, reg))
+	}
+	return insns, fmt.Sprintf("; the kernel takes the signal restorer as argument %d, so the seam arguments from there move up one register and %s gets the address of %s less 8 (the kernel returns from a handler through retl to %%o7+8)",
+		f.RestorerArg+1, reg, RestorerSymbol())
+}
+
 func thunkSPARC(f Func, nr int) (thunkBody, error) {
-	if len(f.Params) > 6 {
-		return thunkBody{}, fmt.Errorf("sparc thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params))
+	extra := 0
+	if f.RestorerArg > 0 {
+		extra = 1
+	}
+	if len(f.Params)+extra > 6 {
+		return thunkBody{}, fmt.Errorf("sparc thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params)+extra)
 	}
 	if nr > 4095 {
 		return thunkBody{}, fmt.Errorf("sparc thunk for %s: call number %d does not fit mov's 13-bit immediate", f.Decl, nr)
 	}
-	insns := []string{fmt.Sprintf("mov %d, %%g1", nr), "ta 0x10"}
+	rest, restNote := sparcRestorerInsns(f, false)
+	insns := append(rest, fmt.Sprintf("mov %d, %%g1", nr), "ta 0x10")
 	if f.NoReturn {
 		insns = append(insns, "unimp 0")
 	} else {
@@ -219,12 +278,17 @@ func thunkSPARC(f Func, nr int) (thunkBody, error) {
 		}
 		runs += "; the arguments are already in " + joinList(regs)
 	}
+	runs += restNote
 	if f.NoReturn {
 		runs += "; unimp traps if the call ever returned"
 	} else {
 		runs += "; the kernel sets the carry flag on error and leaves errno in %o0, returned negated"
 	}
-	return thunkBody{insns: insns, runs: runs, clobbers: "%o0 (the result), %o1, %g1 and the condition codes",
+	clob := "%o0 (the result), %o1, %g1 and the condition codes"
+	if extra > 0 {
+		clob += ", and the argument registers it moves"
+	}
+	return thunkBody{insns: insns, runs: runs, clobbers: clob,
 		insn: "`ta 0x10` (Linux system call " + f.Decl + ")"}, nil
 }
 
@@ -235,8 +299,12 @@ func thunkSPARC(f Func, nr int) (thunkBody, error) {
 // argument is extended to the full register first (srl by 0 zero-extends,
 // sra by 0 sign-extends).
 func thunkSPARC64(f Func, nr int) (thunkBody, error) {
-	if len(f.Params) > 6 {
-		return thunkBody{}, fmt.Errorf("sparc64 thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params))
+	extra := 0
+	if f.RestorerArg > 0 {
+		extra = 1
+	}
+	if len(f.Params)+extra > 6 {
+		return thunkBody{}, fmt.Errorf("sparc64 thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params)+extra)
 	}
 	if nr > 4095 {
 		return thunkBody{}, fmt.Errorf("sparc64 thunk for %s: call number %d does not fit mov's 13-bit immediate", f.Decl, nr)
@@ -257,6 +325,8 @@ func thunkSPARC64(f Func, nr int) (thunkBody, error) {
 			widened = append(widened, p.Name+" sign-extended in "+reg)
 		}
 	}
+	rest, restNote := sparcRestorerInsns(f, true)
+	insns = append(insns, rest...)
 	insns = append(insns, fmt.Sprintf("mov %d, %%g1", nr), "ta 0x6d")
 	if f.NoReturn {
 		insns = append(insns, "illtrap 0")
@@ -274,6 +344,7 @@ func thunkSPARC64(f Func, nr int) (thunkBody, error) {
 			runs += " (" + strings.Join(widened, ", ") + ")"
 		}
 	}
+	runs += restNote
 	if f.NoReturn {
 		runs += "; illtrap traps if the call ever returned"
 	} else {
@@ -282,6 +353,9 @@ func thunkSPARC64(f Func, nr int) (thunkBody, error) {
 	clob := "%o0 (the result), %o1, %g1 and the condition codes"
 	if len(widened) > 0 {
 		clob += ", and the argument registers it extends"
+	}
+	if extra > 0 {
+		clob += ", and the argument registers it moves"
 	}
 	return thunkBody{insns: insns, runs: runs, clobbers: clob,
 		insn: "`ta 0x6d` (Linux system call " + f.Decl + ")"}, nil
@@ -378,11 +452,18 @@ func portKitSection(rows []Row, insns map[string]string) string {
 	b.WriteString(portKitBegin + "\n")
 	b.WriteString("| File | Symbols | Instructions C has no syntax for |\n| :- | :- | :- |\n")
 	for _, r := range rows {
-		if r.Kind != KindSyscall {
+		if !r.HasFile() {
 			continue
 		}
-		f, _ := FuncByDecl(r.Func)
-		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", r.ThunkPath(), f.Symbol(), insns[r.ThunkPath()])
+		sym := "t_os_sys_" + r.Func
+		switch {
+		case r.Kind == KindSyscall:
+			f, _ := FuncByDecl(r.Func)
+			sym = f.Symbol()
+		case r.Target == TargetRestorer:
+			sym = RestorerSymbol() + "`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact"
+		}
+		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", r.ThunkPath(), sym, insns[r.ThunkPath()])
 	}
 	b.WriteString(portKitEnd)
 	return b.String()
@@ -452,8 +533,35 @@ func Generate(root string) (map[string][]byte, error) {
 			out[f.LibcPath()] = LibcWrapper(stamp.Version, f)
 		}
 	}
+	if err := checkHandlerRows(rows); err != nil {
+		return nil, err
+	}
 	insns := map[string]string{}
 	for _, r := range rows {
+		if r.Kind == KindHandler {
+			var src []byte
+			var insn string
+			switch r.Target {
+			case TargetIgnore:
+				continue
+			case TargetFlag:
+				src, insn, err = HandlerBody(r)
+			case TargetRestorer:
+				sigNr := map[string]int{}
+				for _, s := range Signals {
+					if n, ok := nr[[3]string{r.OS, r.CPU, s.Stem}]; ok {
+						sigNr[s.Stem] = n
+					}
+				}
+				src, insn, err = SignalTables(r, nr[[3]string{r.OS, r.CPU, r.Func}], sigNr)
+			}
+			if err != nil {
+				return nil, err
+			}
+			out[r.ThunkPath()] = src
+			insns[r.ThunkPath()] = insn
+			continue
+		}
 		if r.Kind != KindSyscall {
 			return nil, fmt.Errorf("%s:%d: kind %s has no emitter yet (CP 7.14 to 7.16 add them)", TablePath, r.Line, r.Kind)
 		}

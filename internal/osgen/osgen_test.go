@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,7 +68,18 @@ func TestRegenerationIsClean(t *testing.T) {
 				x = append(x, r)
 			}
 		}
-		derived, err := DeriveNumbers(x, func(string) ([]byte, error) { return host, nil })
+		var hostSig []byte
+		for _, p := range []string{SignalHeaders["x86_64"], "/usr/include/asm/signal.h"} {
+			if b, err := os.ReadFile(p); err == nil {
+				hostSig = b
+				break
+			}
+		}
+		if hostSig == nil {
+			t.Skip("no host x86_64 UAPI signal header")
+		}
+		derived, err := DeriveNumbers(x, func(string) ([]byte, error) { return host, nil },
+			func(string) ([]byte, error) { return hostSig, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,6 +129,7 @@ func TestNoThunkForQualifiedFunctions(t *testing.T) {
 				t.Errorf("%s does not build %s", l.Name, w)
 			}
 		}
+		wantTrees = append(wantTrees, handlerTrees(t, l.AsmArch)...)
 		if got := m.TreeSourcesOnLaneFacts(l); !slices.Equal(got, wantTrees) {
 			t.Errorf("%s links thunks %v, want %v", l.Name, got, wantTrees)
 		}
@@ -147,6 +160,23 @@ unlink(t_os_trace.tmp) again -> refused
 clock_gettime(monotonic) -> 0
 nanosleep(0) -> 0
 futex(wake, 1) -> 0
+sigact records name the bodies and the restorer -> 1
+rt_sigaction(USR1, body) -> 0
+rt_sigaction(USR1, NULL, old) -> 0
+old handler is the USR1 body -> 1
+kill(pid, USR1) -> 0
+USR1 flag after kill -> 1
+USR1 flag after a plain call of the body -> 1
+rt_sigaction(USR1, default) -> 0
+rt_sigaction(0, default) -> refused
+rt_sigaction(USR1, NULL, old, size 4) -> refused
+kill(pid, 0) -> 0
+pipe2(fds, 0) -> 0
+write(pipe, "abc", 3) -> 3
+read(pipe, buf, 4) -> 3
+pipe carried abc -> 1
+close(pipe read end) -> 0
+close(pipe write end) -> 0
 T_DIFF:os_trace_mismatches=0
 exit(3)
 `
@@ -203,8 +233,8 @@ func TestThunkTraceEqualsLibcTrace(t *testing.T) {
 					if p.want != nil && !slices.Equal(trees, p.want) {
 						t.Fatalf("profile links %v, want %v", trees, p.want)
 					}
-					if p.want == nil && len(trees) != len(Funcs) {
-						t.Fatalf("profile links %d thunks, want %d: %v", len(trees), len(Funcs), trees)
+					if want := len(Funcs) + len(handlerTrees(t, tc.cpu)); p.want == nil && len(trees) != want {
+						t.Fatalf("profile links %d files, want %d thunks and handler files: %v", len(trees), want, trees)
 					}
 					out, code := traceRun(t, gcc, tc, m, l, trees)
 					if out != libcOut || code != libcCode {
@@ -234,8 +264,20 @@ func traceRun(t *testing.T, gcc string, tc struct {
 			wrappers++
 		}
 	}
-	if wrappers+len(trees) != len(Funcs) {
-		t.Fatalf("%d wrappers + %d thunks selected, want %d functions", wrappers, len(trees), len(Funcs))
+	handlers := handlerTrees(t, tc.cpu)
+	thunks := 0
+	for _, tr := range trees {
+		if !slices.Contains(handlers, tr) {
+			thunks++
+		}
+	}
+	if wrappers+thunks != len(Funcs) {
+		t.Fatalf("%d wrappers + %d thunks selected, want %d functions", wrappers, thunks, len(Funcs))
+	}
+	for _, h := range handlers {
+		if !slices.Contains(trees, h) {
+			t.Fatalf("%s not selected on every posix lane of its CPU", h)
+		}
 	}
 	for _, tr := range trees {
 		args = append(args, filepath.Join(repoRoot, filepath.FromSlash(tr)))
@@ -323,11 +365,16 @@ func TestManifestMatchesTable(t *testing.T) {
 	}
 	var want []string
 	for _, r := range mustRows(t) {
-		if r.Kind != KindSyscall {
+		if !r.HasFile() {
 			continue
 		}
 		want = append(want, r.ThunkPath())
 		pred := map[string]string{"os_backend": lanes.OSPosix, lanes.OSDeclFactPrefix + r.Func: lanes.OSDeclThunk}
+		if r.Kind == KindHandler {
+			// CP 7.15: handler files have no libc path; every posix lane of
+			// the CPU links them.
+			pred = map[string]string{"os_backend": lanes.OSPosix}
+		}
 		if got, _ := m.SourceCondition(r.ThunkPath()); !mapsEqual(got, pred) {
 			t.Errorf("source_when[%s] = %v, want %v", r.ThunkPath(), got, pred)
 		}
@@ -354,6 +401,7 @@ func TestManifestMatchesTable(t *testing.T) {
 		for _, f := range Funcs {
 			wantTrees = append(wantTrees, "arch/linux/"+f.Symbol()+"."+l.AsmArch+".S")
 		}
+		wantTrees = append(wantTrees, handlerTrees(t, l.AsmArch)...)
 		if got := m.TreeSourcesOnLaneFacts(pl); !slices.Equal(got, wantTrees) {
 			t.Errorf("%s all-thunk: tree sources %v\nwant %v", l.Name, got, wantTrees)
 		}
@@ -406,13 +454,18 @@ func TestSeamMatchesOSDecls(t *testing.T) {
 
 // TestParseTable: every kind parses, and malformed rows are refused.
 func TestParseTable(t *testing.T) {
-	good := "# c\n\nlinux x86_64 write syscall write write\nlinux i386 pause regop pause\nlinux sparc sigflag handler flag\n"
+	good := "# c\n\nlinux x86_64 write syscall write write\nlinux i386 pause regop pause\nlinux sparc sig_usr1 handler flag SIGUSR1\n" +
+		"linux sparc sig_pipe handler ignore SIGPIPE\nlinux sparc sigreturn handler restorer rt_sigreturn\n"
 	rows, err := ParseTable([]byte(good))
-	if err != nil || len(rows) != 3 {
+	if err != nil || len(rows) != 5 {
 		t.Fatalf("rows %v err %v", rows, err)
 	}
 	if rows[0].Hook != "write" || rows[1].Hook != "" || rows[2].Hook != "" {
 		t.Fatalf("hooks %q %q %q: only a syscall row has one", rows[0].Hook, rows[1].Hook, rows[2].Hook)
+	}
+	if rows[2].Kernel != "SIGUSR1" || rows[2].NumberName() != "SIGUSR1" || rows[4].NumberName() != "rt_sigreturn" ||
+		rows[1].Numbered() || !rows[0].Numbered() || rows[3].HasFile() || !rows[2].HasFile() {
+		t.Fatalf("handler rows %+v", rows[2:])
 	}
 	for _, bad := range []string{
 		"linux x86_64 write syscall",                                                     // 4 fields
@@ -424,7 +477,13 @@ func TestParseTable(t *testing.T) {
 		"linux aarch64 write syscall write write",                                        // no lane
 		"linux x86_64 write sysenter write",                                              // unknown kind
 		"linux x86_64 nosuch syscall nosuch nosuch",                                      // no seam function
-		"linux x86_64 h handler body",                                                    // unknown handler target
+		"linux x86_64 h handler body",                                                    // 5 fields on a handler row
+		"linux x86_64 sig_usr1 handler body SIGUSR1",                                     // unknown handler target
+		"linux x86_64 sig_usr1 handler flag SIGUSR2",                                     // kernel name not the model's
+		"linux x86_64 sig_pipe handler flag SIGPIPE",                                     // PIPE has no flag body
+		"linux x86_64 sig_usr1 handler ignore SIGUSR1",                                   // USR1 has one
+		"linux x86_64 sig_quit handler flag SIGQUIT",                                     // not in the model
+		"linux x86_64 sigreturn handler restorer sigreturn",                              // restorer named wrong
 		"linux x86_64 write syscall 1write write",                                        // target not an identifier
 		"linux x86_64 write syscall write write\nlinux x86_64 write syscall write write", // duplicate
 	} {
@@ -464,7 +523,7 @@ func TestDeriveNumbers(t *testing.T) {
 	rows := []Row{{OS: "linux", CPU: "x86_64", Func: "write", Kind: KindSyscall, Target: "write", Line: 1},
 		{OS: "linux", CPU: "x86_64", Func: "_exit", Kind: KindSyscall, Target: "exit_group", Line: 2}}
 	hdr := []byte("#ifndef X\n#define __NR_write 1\n#define __NR_exit_group 231\n#define __NR_x (__NR_y + 1)\n#endif\n")
-	nums, err := DeriveNumbers(rows, func(string) ([]byte, error) { return hdr, nil })
+	nums, err := DeriveNumbers(rows, func(string) ([]byte, error) { return hdr, nil }, nil)
 	if err != nil || len(nums) != 2 || nums[0].N != 1 || nums[1].N != 231 {
 		t.Fatalf("nums %v err %v", nums, err)
 	}
@@ -472,7 +531,7 @@ func TestDeriveNumbers(t *testing.T) {
 	if err != nil || !slices.Equal(back, nums) {
 		t.Fatalf("round trip %v err %v", back, err)
 	}
-	if _, err := DeriveNumbers(rows, func(string) ([]byte, error) { return []byte("#define __NR_write 1\n"), nil }); err == nil {
+	if _, err := DeriveNumbers(rows, func(string) ([]byte, error) { return []byte("#define __NR_write 1\n"), nil }, nil); err == nil {
 		t.Error("missing __NR_exit_group derived")
 	}
 	if _, err := numbersFor(rows, nums[:1]); err == nil {
@@ -525,4 +584,44 @@ func mapsEqual(a, b map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// handlerTrees is the handler files (CP 7.15) of cpu in table order: the
+// flag bodies and the restorer.
+func handlerTrees(t *testing.T, cpu string) []string {
+	t.Helper()
+	var out []string
+	for _, r := range mustRows(t) {
+		if r.CPU == cpu && r.Kind == KindHandler && r.HasFile() {
+			out = append(out, r.ThunkPath())
+		}
+	}
+	return out
+}
+
+// TestSignalEnumMatchesModel (CP 7.15, review A6): t_os.h's t_os_signal_t
+// lists the model's signals in order (T_OS_SIG_<name> = index, the generated
+// tables' order), and t_os.c's counts are the model's.
+func TestSignalEnumMatchesModel(t *testing.T) {
+	h, err := os.ReadFile(filepath.Join(repoRoot, SliceDir, "t_os.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range Signals {
+		want := fmt.Sprintf("T_OS_SIG_%s = %d", strings.TrimPrefix(s.Kernel, "SIG"), i)
+		if !strings.Contains(string(h), want) {
+			t.Errorf("t_os.h lacks %q", want)
+		}
+	}
+	if n := strings.Count(string(h), "    T_OS_SIG_"); n != len(Signals) {
+		t.Errorf("t_os.h has %d T_OS_SIG_ values, the model %d", n, len(Signals))
+	}
+	c, err := os.ReadFile(filepath.Join(repoRoot, SliceDir, "t_os.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("enum { OS_SIG_COUNT = %d, OS_SIG_WATCHABLE = %d };", len(Signals), len(FlagSignals()))
+	if !strings.Contains(string(c), want) {
+		t.Errorf("t_os.c lacks %q", want)
+	}
 }

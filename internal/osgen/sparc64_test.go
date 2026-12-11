@@ -46,7 +46,7 @@ func TestSparc64Lane(t *testing.T) {
 	}
 	byFunc := map[string]Row{}
 	for _, r := range rows {
-		if r.OS == "linux" && r.CPU == "sparc64" {
+		if r.OS == "linux" && r.CPU == "sparc64" && r.Kind != KindHandler {
 			if r.Kind != KindSyscall || r.Hook == "" {
 				t.Errorf("row %s: kind %s, hook %q; want a syscall row with its hook", r.Func, r.Kind, r.Hook)
 			}
@@ -100,6 +100,16 @@ func TestSparc64Lane(t *testing.T) {
 				t.Errorf("%s: wide parameter %s is neither t_u32 nor t_i32", f.Decl, p.Name)
 			}
 			want = append(want, fmt.Sprintf("%s %%o%d, 0, %%o%d", op, i, i))
+		}
+		if f.RestorerArg > 0 {
+			// CP 7.15: the restorer argument the SPARC kernels take.
+			for i := len(f.Params) - 1; i >= f.RestorerArg; i-- {
+				want = append(want, fmt.Sprintf("mov %%o%d, %%o%d", i, i+1))
+			}
+			reg := fmt.Sprintf("%%o%d", f.RestorerArg)
+			// Position-independent: the sparc64 lanes may build PIE.
+			want = append(want, "sethi %pc22(t_os_sys_sigreturn - 8 - 8), "+reg, "or "+reg+", %pc10(t_os_sys_sigreturn - 8 - 4), "+reg,
+				"rd %pc, %o5", "add "+reg+", %o5, "+reg)
 		}
 		want = append(want, fmt.Sprintf("mov %d, %%g1", nr), "ta 0x6d")
 		if f.NoReturn {

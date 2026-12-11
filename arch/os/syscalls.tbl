@@ -16,8 +16,15 @@
 #            header and re-checked by the doctor probe doc-os-hooks).
 #   regop    target names a fixed, documented instruction sequence (from
 #            CP 7.14 on; parsed and validated, no rows yet).
-#   handler  target is a signal handler body, flag or restorer (from CP 7.15
-#            on; parsed and validated, no rows yet).
+#   handler  (CP 7.15) a signal row, function sig_<name>, target flag (a
+#            generated body that only stores 1 into the flag word C
+#            registered for the signal) or ignore (no body: ignore, default
+#            and raise only), sixth field the kernel's signal name; or the
+#            restorer row, function sigreturn, target restorer, sixth field
+#            rt_sigreturn, whose file also holds the CPU's signal tables.
+#            Each CPU lists the signals in osgen.Signals order (t_os_signal_t
+#            order), then the restorer. The numbers come from the image's
+#            UAPI signal and unistd headers, like the system-call numbers.
 #
 # function is the os_decl.<fn> name of the lanes' arch/<lane>/os_decls.json
 # (the probe doc-os-decls). A lane links arch/<os>/t_os_sys_<fn>.<cpu>.S only
@@ -37,6 +44,17 @@ linux  x86_64  _exit   syscall  exit_group  exit_group
 linux  x86_64  clock_gettime syscall  clock_gettime clock_gettime
 linux  x86_64  nanosleep     syscall  nanosleep     nanosleep
 linux  x86_64  futex         syscall  futex         futex
+linux  x86_64  rt_sigaction  syscall  rt_sigaction  rt_sigaction
+linux  x86_64  kill          syscall  kill          kill
+linux  x86_64  pipe2         syscall  pipe2         pipe2
+linux  x86_64  sig_int       handler  flag          SIGINT
+linux  x86_64  sig_term      handler  flag          SIGTERM
+linux  x86_64  sig_hup       handler  flag          SIGHUP
+linux  x86_64  sig_usr1      handler  flag          SIGUSR1
+linux  x86_64  sig_usr2      handler  flag          SIGUSR2
+linux  x86_64  sig_alrm      handler  flag          SIGALRM
+linux  x86_64  sig_pipe      handler  ignore        SIGPIPE
+linux  x86_64  sigreturn     handler  restorer      rt_sigreturn
 
 linux  i386    open    syscall  open        open
 linux  i386    read    syscall  read        read
@@ -49,6 +67,17 @@ linux  i386    _exit   syscall  exit_group  exit_group
 linux  i386    clock_gettime syscall  clock_gettime clock_gettime
 linux  i386    nanosleep     syscall  nanosleep     nanosleep
 linux  i386    futex         syscall  futex         futex
+linux  i386    rt_sigaction  syscall  rt_sigaction  rt_sigaction
+linux  i386    kill          syscall  kill          kill
+linux  i386    pipe2         syscall  pipe2         pipe2
+linux  i386    sig_int       handler  flag          SIGINT
+linux  i386    sig_term      handler  flag          SIGTERM
+linux  i386    sig_hup       handler  flag          SIGHUP
+linux  i386    sig_usr1      handler  flag          SIGUSR1
+linux  i386    sig_usr2      handler  flag          SIGUSR2
+linux  i386    sig_alrm      handler  flag          SIGALRM
+linux  i386    sig_pipe      handler  ignore        SIGPIPE
+linux  i386    sigreturn     handler  restorer      rt_sigreturn
 
 linux  sparc   open    syscall  open        open
 linux  sparc   read    syscall  read        read
@@ -61,6 +90,17 @@ linux  sparc   _exit   syscall  exit_group  exit_group
 linux  sparc   clock_gettime syscall  clock_gettime clock_gettime
 linux  sparc   nanosleep     syscall  nanosleep     nanosleep
 linux  sparc   futex         syscall  futex         futex
+linux  sparc   rt_sigaction  syscall  rt_sigaction  rt_sigaction
+linux  sparc   kill          syscall  kill          kill
+linux  sparc   pipe2         syscall  pipe2         pipe2
+linux  sparc   sig_int       handler  flag          SIGINT
+linux  sparc   sig_term      handler  flag          SIGTERM
+linux  sparc   sig_hup       handler  flag          SIGHUP
+linux  sparc   sig_usr1      handler  flag          SIGUSR1
+linux  sparc   sig_usr2      handler  flag          SIGUSR2
+linux  sparc   sig_alrm      handler  flag          SIGALRM
+linux  sparc   sig_pipe      handler  ignore        SIGPIPE
+linux  sparc   sigreturn     handler  restorer      rt_sigreturn
 
 linux  sparc64 open    syscall  open        open
 linux  sparc64 read    syscall  read        read
@@ -73,3 +113,14 @@ linux  sparc64 _exit   syscall  exit_group  exit_group
 linux  sparc64 clock_gettime syscall  clock_gettime clock_gettime
 linux  sparc64 nanosleep     syscall  nanosleep     nanosleep
 linux  sparc64 futex         syscall  futex         futex
+linux  sparc64 rt_sigaction  syscall  rt_sigaction  rt_sigaction
+linux  sparc64 kill          syscall  kill          kill
+linux  sparc64 pipe2         syscall  pipe2         pipe2
+linux  sparc64 sig_int       handler  flag          SIGINT
+linux  sparc64 sig_term      handler  flag          SIGTERM
+linux  sparc64 sig_hup       handler  flag          SIGHUP
+linux  sparc64 sig_usr1      handler  flag          SIGUSR1
+linux  sparc64 sig_usr2      handler  flag          SIGUSR2
+linux  sparc64 sig_alrm      handler  flag          SIGALRM
+linux  sparc64 sig_pipe      handler  ignore        SIGPIPE
+linux  sparc64 sigreturn     handler  restorer      rt_sigreturn

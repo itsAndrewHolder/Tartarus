@@ -12,3 +12,6 @@ linux exit_group 1
 linux clock_gettime 2
 linux nanosleep 2
 linux futex 6
+linux rt_sigaction 4
+linux kill 2
+linux pipe2 2

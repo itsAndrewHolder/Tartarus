@@ -72,6 +72,12 @@ func run(root, numbersFrom, hooksFrom string) error {
 				return nil, fmt.Errorf("no UAPI header for %s", cpu)
 			}
 			return os.ReadFile(filepath.Join(numbersFrom, strings.TrimPrefix(p, "/")))
+		}, func(cpu string) ([]byte, error) {
+			p, ok := osgen.SignalHeaders[cpu]
+			if !ok {
+				return nil, fmt.Errorf("no UAPI signal header for %s", cpu)
+			}
+			return os.ReadFile(filepath.Join(numbersFrom, strings.TrimPrefix(p, "/")))
 		})
 		if err != nil {
 			return err

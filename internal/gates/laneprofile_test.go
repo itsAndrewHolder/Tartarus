@@ -16,7 +16,9 @@ import (
 // helper: with testdata/lane_nodecl_write, each posix lane builds the
 // write thunk for its CPU instead of the write wrapper, L5 gets a new
 // variant and havocs t_os_sys_write, and uart/none lanes are unchanged.
-// The three thunk-only time calls remain selected with and without a profile.
+// The thunk-only calls (the three time calls; CP 7.15: rt_sigaction, kill
+// and pipe2) and the signal handler files remain selected with and without
+// a profile.
 func TestLaneProfileSelection(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -29,7 +31,10 @@ func TestLaneProfileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := backendVariants(m)
-	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_futex", "t_os_sys_nanosleep"}
+	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_futex", "t_os_sys_kill", "t_os_sys_nanosleep",
+		"t_os_sys_pipe2", "t_os_sys_rt_sigaction", "t_os_sys_sig_alrm", "t_os_sys_sig_hup", "t_os_sys_sig_int",
+		"t_os_sys_sig_term", "t_os_sys_sig_usr1", "t_os_sys_sig_usr2", "t_os_sys_sigact", "t_os_sys_signo",
+		"t_os_sys_sigreturn", "t_os_sys_sigslot"}
 	if syms := asmSymbols(dir, m); !slices.Equal(syms, timeSymbols) {
 		t.Fatalf("no profile: asm symbols %v, want %v", syms, timeSymbols)
 	}
@@ -97,12 +102,16 @@ func TestLaneProfileSelection(t *testing.T) {
 	}
 }
 
+// shippedTimeThunks is what every shipped posix lane of cpu links: the
+// thunk-only calls, then (CP 7.15) the signal handler bodies and the
+// restorer, in table order.
 func shippedTimeThunks(cpu string) []string {
-	return []string{
-		"arch/linux/t_os_sys_clock_gettime." + cpu + ".S",
-		"arch/linux/t_os_sys_nanosleep." + cpu + ".S",
-		"arch/linux/t_os_sys_futex." + cpu + ".S",
+	var out []string
+	for _, stem := range []string{"clock_gettime", "nanosleep", "futex", "rt_sigaction", "kill", "pipe2",
+		"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn"} {
+		out = append(out, "arch/linux/t_os_sys_"+stem+"."+cpu+".S")
 	}
+	return out
 }
 
 // TestOSThunksMissing (CP 7.13, T-DOCTOR-OS-THUNK): a thunk function is
