@@ -1,8 +1,29 @@
 # v0.4.1 rough draft — cleanup release: trustworthy gates and the first RSI baseline
 
-> Preliminary rough draft (2026-12-08). It is not a plan and not locked; it is an input for the v0.4.1 grill-me. Canonical direction: `docs/roadmap.md`, including "After v0.4.0 ships", "RSI scoreboard" and "C mastery before the unknown".
+> Draft status (2026-12-10): the grill-me was held on that day, so this draft is scope-decided, and the plan pack is written at the M14 close. **Decided (Andrew, 2026-12-10, grill-me A1):** v0.4.1 takes everything: every Must, Should and Could row of the triage and every CP 6.5 to 7.13 item; nothing moves to v0.5.0 by default. The text this replaces read: a preliminary rough draft, not a plan and not locked. Canonical direction: `docs/roadmap.md`, including "After v0.4.0 ships", "RSI scoreboard" and "C mastery before the unknown".
 >
 > This file holds the candidate items. The decisions they need from Andrew, from this draft and from every other input, are in one list: `docs/v0.4.1/grill_me_questions.md`. Where a question there and a sentence here differ, the question list is newer.
+
+## Decided at the grill-me (2026-12-10)
+
+The grill-me was held 2026-12-10, so this draft is scope-decided; the plan pack is written at the M14 close. Log: `docs/v0.4.1/grill_me_questions_decisions.md`.
+
+- **A1:** scope is everything. Every Must, Should and Could row of the triage and every CP 6.5 to 7.13 item lands in v0.4.1.
+- **A3 (amended), B12:** ten milestones, `0.4.1-m0` to `0.4.1-m9`: m0 gate truth; m1 runtime split and export truth; m2 measurement and baselines; m3 proof cost (budgets, per-harness unwind, vacuity gate, the multiply lemma); m4 agent tools; m5 tier caps, prose budget and the remaining polish; m6 lane tiers, `L2-x86-bare32`, the `t_f64` binary32 arm and `I16P16` row, `L3-avr`, then the C2000 spike and the `cl2000` compile lane; m7 the QEMU C28x machine, the executed C2000 lane and the C3x target; m8 the CHERI-RISC-V lane; m9 release. The log's "A3 (final)" row is the authority: it also places the translation-limit rules and the constant-time gate (m5), and the port-kit startup rule and the byte-width lint rule and audit (m6).
+- **A4:** the baseline model is DeepSeek v4.1 Flash as served by OpenCode Go, recorded with every result. No freeze; a forced change is a re-baseline with a recorded reason.
+- **A5:** report TartarusBench v1 (12 detection tasks) and the write-loop benchmark (about 8 slice-authoring tasks); the write-loop number is the handholding row.
+- **A6:** no measurement fails a build here. Size attribution and the other new rows report only until the v0.6.1 scoreboard.
+- **A8:** 8(g) is locked. Axiom 3's ladder text and 8(f) are locked as direction; their gates stay held until after the Go retirement.
+- **A9:** three runtime slices, `t_rtmath`, `t_wire` and `t_bits`, one function per translation unit.
+- **A10:** budgets are 3, plus 1 per source file beyond the first, capped at 8; the spent count lives in the lock.
+- **A11:** one pair-against-native harness with two backends covers what the lemma cannot; the residue is a named declared-gap row.
+- **A12:** proof budgets: floor 10 s, k = 2, re-tuned once from the frozen L5 baseline.
+- **A13:** the vacuity gate: an unreachable site reports `not_checked`, never `pass`.
+- **A14:** caps of 60 logical lines, complexity 10 and nesting 3 in m5, measured before and after; the nesting cap is a new lint rule.
+- **A15:** the Zeus behavioural spec is written privately, off the critical path.
+- **A16:** abstracts are structured comments in the slice header; one core is the dry run.
+- **A17:** the nightly gains a per-fixture pass and flake history; a manual release checklist of about 20 items starts here.
+- Parts B and C: see the next new section and the log.
 
 ## Theme
 
@@ -50,7 +71,30 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
 - **Prove the limb-multiply identity once (the lemma rung, pulled ahead of Zeus Z6; Andrew 2026-12-09).** CP 6.4 (`t_u64_mul_32x32`) and CP 6.12 (`t_q15_mul`, `t_q31_mul`) prove their multiplies only on bounded input sets, because bit-precise SAT cannot show two multiplier circuits equal (measured: over 400 s at 16 x 16 bits; a same-structure 8-bit-limb reference also times out at 600 s on Q31). The identity they rely on, that the schoolbook sum of limb products equals the product, is algebra: prove it once (a small ring-normalising checker or a recorded deductive proof), prove each limb product exhaustively (8 x 8 bits is 65536 cases), and reduce each multiply's proof to "same limb structure as the lemma", which SAT settles quickly. Done when the declared-gap rows for the three multiplies are closed and `formal_t_u64_mul.c` and `formal_t_fixed.c` prove every input.
 - **Execute 32-bit DOS in `L2-dos` for every slice** is done in v0.4.0 as CP 6.12a, not here.
 - **Lane tiers (architecture lane plan, 2026-12-09).** `Lane` gains `tier: inner|full`; `check --fast`, `--only` and the later profiles honour it; every new lane lands `full`. Done when adding a full-tier lane leaves the `check --fast` wall time and gate list unchanged (a test adds a dummy full-tier lane and compares).
-- **`L2-x86-bare32`, if the M6-close spike costs about one checkpoint.** A 32-bit Multiboot ELF under stock `qemu-system-i386 -kernel`, port-kit crt0 `.S`, full tier; the rung bare16 later falls back to. Proposed, not decided (Andrew decided the spike only, 2026-12-09); weighed by the rule below as the escape hatch of the bare 16-bit lane, which the roadmap names as a goal in its own right.
+- **`L2-x86-bare32`, decided in v0.4.1 at full tier (Andrew, 2026-12-10, grill-me B4).** Superseded by grill-me B4: the earlier condition, if the spike costs about one checkpoint, becomes a note, because the card is costed when written and Andrew is told if it exceeds that. A 32-bit Multiboot ELF under stock `qemu-system-i386 -kernel`, port-kit crt0 `.S`, full tier; the rung bare16 later falls back to. Proposed, not decided (Andrew decided the spike only, 2026-12-09); weighed by the rule below as the escape hatch of the bare 16-bit lane, which the roadmap names as a goal in its own right.
+
+## New lanes and gates decided at the grill-me (2026-12-10)
+
+- **B1:** Tier 0 integers are minimum-width in storage and exact in value. The lane headers' size asserts become at-least asserts, and the lane types generator loses its `CHAR_BIT == 8` assert.
+- **B2 (amended):** the byte-width lint rule and the audit of every core slice stand; checking code under other byte widths becomes a Zeus feature in v0.5.0.
+- **B2a:** an opt-in, compile-only `cl2000` lane at full tier, opening with a spike, plus a `docs/foreign-deps.json` row with a replace-by target. Precondition: Andrew reads TI's licence in the installer before the lane is built.
+- **B2b:** a C28x target and board carried as our own QEMU fork in a separate repository, built in m7; the executed lane is opt-in and outside CI.
+- **B9:** a TMS320C3x lane in CI on the same fork in m7, opening with a spike on which old GCC still builds; `t_f64` gets a non-IEEE arm or a recorded skip.
+- **B9 (SHARC):** not supported in any form, and no longer named as a target.
+- **B3:** `L3-avr` lands in v0.4.1, with its `I16P16` row and a `t_f64` binary32 arm.
+- **B4:** `L2-x86-bare32` at full tier: a 32-bit Multiboot ELF under stock `qemu-system-i386 -kernel`, port-kit crt0.
+- **B5:** every lane gains `tier: inner|full` first; `check --fast` runs inner lanes only; a new lane lands full.
+- **B6:** a bare lane's crt0, trap table and linker script are port-kit files, not Tier -1 slices.
+- **B8 (LEON3 traps):** strict trap ordering is a port-kit rule for every bare lane, with a test per lane.
+- **B12:** a CHERI-RISC-V pure-capability lane at full tier in m8, opening with an image-size spike against the 4 500 000 000-byte cap.
+- **B13:** translation limits enforced at 31, 509 and 15 by two new lint rules and fixtures; the z/OS port note says build with `LONGNAME`.
+- **B15:** a constant-time gate for secret-dependent branches and array indices, on the abstract's secret marker.
+- **B7:** `memory` gains `heap`, for Tiers 1 to 3 and adopted code only.
+- **B8 (TySan):** a recorded skip rule with a fixture, re-tested at each compiler update.
+- **B8 (`size_budget`):** the 32-bit DOS binary gets its own reported row.
+- **B8 (`asm_ops`):** a declared expected instruction count per operation and lane; exceeding it fails.
+- **B8 (`t_map`):** the held-pin fast path lands in m3.
+- **Not done:** EBCDIC (B10), a small-compiler lane (B11), a separate float-environment gate (B14), `api_prefixes` (B8).
 
 ## Out of scope
 
@@ -58,7 +102,7 @@ Zeus code, anything assembly or libc. New gates and lanes are not banned (Andrew
 
 ## Exit criteria (draft)
 
-- TartarusBench v1 baseline published: model, version and numbers pinned in `tartarusbench/RESULTS.md` (the directory is created by v0.4.0 M14; it does not exist yet). It reports and does not block until the scoreboard becomes blocking in v0.6.1.
+- TartarusBench v1 baseline published: model, version and numbers pinned in `tartarusbench/RESULTS.md` (the directory is created by v0.4.0 M14; it does not exist yet). It reports and does not block until the scoreboard becomes blocking in v0.6.1. **Decided (Andrew, 2026-12-10, grill-me A5):** the write-loop benchmark (about 8 slice-authoring tasks) is reported here too, and its baseline is published with this one; it is the handholding row.
 - Rule guidance coverage at 100% (every rule has a fix, or a hint plus an example).
 - The full suite is green at the release commit, and no fixture has been failing since an earlier release.
 - Every CP 5.10 gate defect is closed, each with a regression fixture.
@@ -67,9 +111,9 @@ Zeus code, anything assembly or libc. New gates and lanes are not banned (Andrew
 
 Carried, with every later question, in `docs/v0.4.1/grill_me_questions.md`.
 
-1. Which model and version is the "mediocre agent", and is it frozen across releases so the numbers compare?
-2. Should TartarusBench agent runs gate the release, or only report?
-3. What cadence keeps gates healthy: every milestone close, or nightly?
+1. Which model and version is the "mediocre agent", and is it frozen across releases so the numbers compare? **Answered (Andrew, 2026-12-10, grill-me A4):** DeepSeek v4.1 Flash as served by OpenCode Go. No freeze is promised, because the provider decides which versions stay available; a forced change is a re-baseline with a recorded reason.
+2. Should TartarusBench agent runs gate the release, or only report? **Answered (Andrew, 2026-12-10, grill-me A5):** they report until v0.6.1. The one early blocker is the write-loop handholding row from v0.5.0, which blocks only on being no worse than v0.4.1.
+3. What cadence keeps gates healthy: every milestone close, or nightly? **Answered (Andrew, 2026-12-10, grill-me A17):** both. The nightly on `main` stays automatic and gains a per-fixture pass and flake history; the full suite runs at every milestone close; a manual release checklist of about 20 items starts with v0.4.1.
 
 ## Proposals from the MCU 16-bit pointer side quest (2026-12-10; not locked, for the grill-me)
 
@@ -77,14 +121,14 @@ Andrew asked whether microcontroller lanes with true 16-bit pointers fit the pla
 
 - *Decided (Andrew, 2026-12-10):* stock QEMU is a preference, not a rule. Simulator lanes and a QEMU port of a missing target are admissible on cost; AVR needs neither, because mainline QEMU has an AVR target.
 - *Decided (Andrew, 2026-12-10):* the Harvard-constant `PROGMEM` macro is an unknown to explore, not a blocker. Chosen: constants stay in RAM (the toolchain's default copy at startup; no source change). `__flash` and flash mapped into the data space were the alternatives. The zero-macro Tier 0 rule stands.
-- [question] What does the lane do with a slice whose constants do not fit the AVR part's SRAM (8 KB on the ATmega2560)?  (acceptance: the impl profile or the build records the slice's RAM need, and the over-budget case skips with a recorded reason, pinned by a fixture)
-- [question] Move `L3-avr` from wave 2 to wave 1? It is the cheapest lane with 16-bit pointers.  (acceptance: one Tier 0 slice runs its tests under `qemu-system-avr` with `sizeof(void *) == 2` recorded by the impl profile)
-- [question] Land `I16P16` with AVR, or earlier, so that a `wcc -ms` (near-pointer) DOS16 variant can also use it?  (acceptance: the `I16P16` data-model row exists and the impl probe reports it on the first lane that uses it)
-- [question] A slice that overflows 64 KB on AVR has no fallback rung: skip with a recorded reason, or fail?  (acceptance: the rule is written down and pinned by a fixture)
-- [question] Does `core/t_f64` survive a lane whose `double` is 32 bits, or does it need a binary32 arm first?
+- [question] What does the lane do with a slice whose constants do not fit the AVR part's SRAM (8 KB on the ATmega2560)? **Answered (Andrew, 2026-12-10, grill-me B3):** it skips with a recorded reason, already ruled; constants stay in RAM.  (acceptance: the impl profile or the build records the slice's RAM need, and the over-budget case skips with a recorded reason, pinned by a fixture)
+- **Decided (Andrew, 2026-12-10, grill-me B3):** yes, `L3-avr` moves from wave 2 to wave 1 and lands in v0.4.1 at full tier. It was a [question] because it is the cheapest lane with 16-bit pointers.  (acceptance: one Tier 0 slice runs its tests under `qemu-system-avr` with `sizeof(void *) == 2` recorded by the impl profile)
+- **Decided (Andrew, 2026-12-10, grill-me B3):** the `I16P16` data-model row lands with `L3-avr`. Formerly a [question]: land it with AVR, or earlier, so that a `wcc -ms` (near-pointer) DOS16 variant can also use it?  (acceptance: the `I16P16` data-model row exists and the impl probe reports it on the first lane that uses it)
+- [question] A slice that overflows 64 KB on AVR has no fallback rung: skip with a recorded reason, or fail? **Answered (Andrew, 2026-12-10, grill-me B3):** it is skipped with a recorded reason, already ruled.  (acceptance: the rule is written down and pinned by a fixture)
+- [question] Does `core/t_f64` survive a lane whose `double` is 32 bits, or does it need a binary32 arm first? **Answered (Andrew, 2026-12-10, grill-me B3):** it gets the binary32 arm first, together with the soft-float `FloatEval`.
 - *Decided (Andrew, 2026-12-10):* Tier 0 promises `CHAR_BIT >= 8` (roadmap axiom 9). MSP430 is dropped as a lane: AVR covers it. Long-term, Tartarus owns its compiler as well as its libc, and verification-lane targets and reach targets are separate domains (roadmap axiom 10).
 - [new] **Byte-width audit of every core slice.** Find each place that assumes an 8-bit byte (wrap at 256, `sizeof` arithmetic, unmasked shifts into `t_u8`).  (acceptance: one list per slice, every finding fixed or recorded; the fix needs no amendment beyond each slice's budget, or the grill-me rules on it)
-- [question] C2000 (`CHAR_BIT == 16`): Tier 0 now promises `CHAR_BIT >= 8`. Which enforcement path comes first: a byte-width lint rule, CBMC with a 16-bit char, an opt-in `cl2000` compile-only lane fetched by the user (the MSVC pattern), or an owned C28x simulator? The brainstorm is in the research file.  (acceptance: the promise is written in the Tier 0 rules, and the chosen first path is pinned by one fixture that fails on an 8-bit-char assumption)
+- [question] C2000 (`CHAR_BIT == 16`): Tier 0 now promises `CHAR_BIT >= 8`. **Answered (Andrew, 2026-12-10, grill-me B2 amended, B2a):** a byte-width lint rule first, then an opt-in compile-only `cl2000` lane, which is the C2000 gate. The CBMC 16-bit-char half is withdrawn, and other byte widths become a Zeus feature in v0.5.0. Which enforcement path comes first: a byte-width lint rule, CBMC with a 16-bit char, an opt-in `cl2000` compile-only lane fetched by the user (the MSVC pattern), or an owned C28x simulator? The brainstorm is in the research file.  (acceptance: the promise is written in the Tier 0 rules, and the chosen first path is pinned by one fixture that fails on an 8-bit-char assumption)
 
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 
@@ -92,7 +136,7 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 
 - [amend] Replace candidate-scope item 4's "exported `t_rtmath` restamped for v2" with: "split the shared runtime into `core/t_rtmath` (arith + rot), `core/t_wire` (the 8 endian read/write primitives) and `core/t_bits` (M6 bit primitives), one function per translation unit, each with its own `tartarus.json`, lock and budget".  (why: object granularity is the only size control that exists on Open Watcom DOS16 and LEON3; the three slices also give each feature its own amendment budget, which fixes finding (c) at the root; source: finding (a), finding (c), `docs/v0.4.1/draft.md:38`, `Makefile:75-80`; acceptance: `make dogfood` verifies the three slices, each with its own lock, and no lane's `L4-size` baseline grows)
 - [new] Generate the amalgamated export's runtime section from the `@tartarus-inline` AST scan instead of the hand-written copies: delete the `strings.Contains` detector and the literal helper bodies in `buildRuntimeSection`, emit exactly the `@tartarus-inline` definitions the slice's call set reaches, and cover every `@tartarus-inline` symbol with one golden export test. Corrected count (2026-12-08): `core/t_rtmath/t_rtmath.c` defines 18 functions (5 arith, 8 wire, 5 bit primitives), and a second hand-written copy lives in `internal/export/runtime_assets.go`, which the deletion also covers.  (why: `internal/export/export.go:344-446` hand-writes five helpers found by string search, has none of the eight wire functions, and is already flagged as a "first slice that calls one cannot link" defect; source: finding (b), `internal/export/export.go:344-446`, `docs/v0.4.0/STATE.md:233`; acceptance: the golden test asserts exactly one definition per reachable `@tartarus-inline` symbol across the whole export, and `runtime_assets.go` holds no function body)
-- [new] Add a size-attribution report (a report plus one `tartarus audit` row, not a new gate layer): per-symbol `.text` per lane for a slice and its runtime, plus the delta between the used set and the linked set, reusing the existing `L4-size` baselines.  (why: v0.4.1 is a measurement release; without attribution the 64–315 B growth cannot be assigned to a symbol and lands as a fixture re-tune; source: finding (a), `docs/roadmap.md:50`, `docs/v0.4.1/draft.md:21`; acceptance: the report lists every runtime symbol per lane and is attached to `tartarus audit`, where unused linked bytes above 0 are a failing row)
+- [new] Add a size-attribution report (a report plus one `tartarus audit` row, not a new gate layer): per-symbol `.text` per lane for a slice and its runtime, plus the delta between the used set and the linked set, reusing the existing `L4-size` baselines.  (why: v0.4.1 is a measurement release; without attribution the 64–315 B growth cannot be assigned to a symbol and lands as a fixture re-tune; source: finding (a), `docs/roadmap.md:50`, `docs/v0.4.1/draft.md:21`; acceptance: the report lists every runtime symbol per lane and is attached to `tartarus audit`, where unused linked bytes above 0 are a reported row. **Decided (Andrew, 2026-12-10, grill-me A6):** size attribution and the other new rows report only; they block with the automated scoreboard in v0.6.1.)
 - [new] Adopt the amendment-budget formula in the contract schema plus one test: a slice that gains a source file gets `max_amendments` raised mechanically and the state entry names the file; a raise on an unchanged file list needs a recorded reason.  (why: keeps the breaker meaningful and makes the `t_rtmath` 3→7 raise the last human one; source: finding (c), `core/t_rtmath/tartarus.json:24`; acceptance: a fixture slice that gains a file gets its raise mechanically, and a raise on an unchanged file list without a reason fails the schema test)
 - [amend] Reword candidate-scope item 1's "a 60-minute E2E bound" to what is actually open: pin the nightly budget (`nightly.yml` e2e step), and make every reaper label-scoped so a cleanup cannot remove a concurrent job's containers.  (why: `make test-e2e` is already `-timeout 55m` at `Makefile:54`, and the CP 6.2 failure was a live container removed by another job's cleanup; source: finding (d), `Makefile:54`, `scripts/docker-bounded.sh:74-86`; acceptance: a cleanup run with a foreign job id removes nothing (negative fixture), and the nightly e2e step carries a pinned budget)
 - [new] Close the clang-analyzer false positive with an analyzer-only `noreturn` model, never a Tier 0 attribute: declare the assert-fail contract in the slice manifest (`"noreturn": ["t_assert_fail"]`), have the lint tool check it mechanically (the body has no reachable `return`), and inject an analyzer model header carrying `__attribute__((analyzer_noreturn))` on that symbol only in the analyzer pass.  (why: Tier 0 allows no attributes and no function-like macros, so the contract must live outside the source; today `t_assert(p != NULL)` before a dereference is flagged as null-deref; source: finding (e); acceptance: the analyzer passes on the `t_assert(p != NULL)` fixture, a control without the declaration still fails, and a test asserts no `__attribute__` appears in any locked Tier 0 file or in the Tier 0 include set)
@@ -156,11 +200,13 @@ Collected on 2026-12-10 from `docs/v0.4.0/STATE.md` "Notes for later" (the "Foun
 - [new] **A CBMC float-model self-test in `tartarus doctor`** (CP 6.10b): the tool's result against hardware on a fixed vector set, since a float proof is only as good as the tool's float model. Reporting the finding upstream needs Andrew's go-ahead.
 - [new] **Lint the export** (CP 6.8): the exported copy is not a slice, so L1 never runs on it.
 - [new] **`tartarus-lint` checks C++ `new` and `delete` under the memory policy** (CP 7.1); today only the C `malloc` family is covered.
+- [new] **A lint rule for an assert on a compile-time constant** (CP 7.12): Open Watcom turns it into `W201 Unreachable code` on L2-dos, so the finding arrives one layer late. (added at the grill-me refresh, 2026-12-10)
+- [new] **Rehearsal hygiene becomes a standing rule** (CP 7.10, CP 7.3): scratch copy, named containers removed by name, and L5 timed in the rehearsal before an amendment is spent. (added at the grill-me refresh, 2026-12-10)
 
 **Proof cost**
 - [new] **Per-loop unwind bounds, or one CBMC run per proof function** (CP 7.3, CP 7.12a), so one slow loop does not set the whole slice's bound. Extends the per-harness unwind item above.
 - [new] **Symbolic inputs for pointers, structs and module state** (CP 6.8). Exports with pointer parameters make every site they reach `not_checked` today.  (v0.4.1 or Zeus)
-- [new] **The `t_u64` leftovers as one amendment** (CP 6.4, CP 6.5): a home for `t_nondet_u64`, a hardened `sym64`, the `sizeof(t_u32) == 4U` check and the native compare assert. The `T-L1-U64-OPAQUE` name-matching gaps and the merge of L5 backend variants change a gate's identity and are proposed for v0.5.0.
+- [new] **The `t_u64` leftovers as one amendment** (CP 6.4, CP 6.5): a home for `t_nondet_u64`, a hardened `sym64`, the `sizeof(t_u32) == 4U` check (every lane types header already asserts it, `include/tartarus_types.h:36`, so this is covered unless grill-me question B1 changes that assert) and the native compare assert. The `T-L1-U64-OPAQUE` name-matching gaps and the merge of L5 backend variants change a gate's identity and are proposed for v0.5.0.
 
 **Tools an agent needs (axiom 8g: friction the frontier agent met while building v0.4.0)**
 - [new] **`tartarus relock <slice>`** (CP 6.10a). Re-locking a core slice is a hand-run dance today: copy the slice, stub the sources, run the contract phase, copy the lock back. The generated-only variant (lock from a stub, then `gen --force` re-pins) is undocumented (CP 7.11).
@@ -170,6 +216,7 @@ Collected on 2026-12-10 from `docs/v0.4.0/STATE.md` "Notes for later" (the "Foun
 - [new] **The amendment count lives in the lock** (CP 6.11). `.tartarus-state.json` is git-ignored, so a fresh clone shows 0 spent.
 - [new] **A helper that re-syncs the recorded own-findings list** after line numbers move (CP 6.10c).
 - [new] **One compile-command builder per driver** (CP 6.10), so a new compile site cannot miss `-ffp-contract=off` or a lane flag.
+- [new] **`gen pool` and `gen container` take `--type-header`** (CP 7.5, CP 7.6), so a struct record type gets its header included. (added at the grill-me refresh, 2026-12-10)
 
 **The 7.13a selection model, carried through** (STATE "v0.4.1 candidates from the CP 7.13 ruling")
 - [new] The harness runtime selections (sync backend, cycle sources, runtime assembly, `t_rt_halt`, the CBMC OS model) move onto the lane facts.
@@ -183,15 +230,15 @@ Collected on 2026-12-10 from `docs/v0.4.0/STATE.md` "Notes for later" (the "Foun
 - [new] `restrict` is placed from the AST, not lexically after `*` (CP 6.7); the export's runtime section includes `t_ranges_disjoint`; the three host-compile tests take their include directory from the lane registry.
 
 **Small decisions** (each is a question in `docs/v0.4.1/grill_me_questions.md`)
-- [question] A heap `memory` value for Tiers 1–3 (CP 7.1): today every tier accepts only `no_alloc`, `static` or `paged`.
-- [question] Does `size_budget` cover the 32-bit DOS binary (CP 6.12a)?
-- [question] A LEON3 crt0 "enable traps" entry callable from C, for strict trap ordering (CP 6.10c): it grows the port kit.
-- [question] An opt-in manifest expectation for `asm_ops` (CP 6.5), so a single-instruction claim can fail a gate.
-- [question] A manifest `api_prefixes` list (CP 6.12) was proposed on 2026-12-09; Andrew's 2026-12-10 ruling (one slice, one prefix; split slices instead) probably retires it.
+- **Decided (Andrew, 2026-12-10, grill-me B7):** `memory` gains a fourth value, `heap`, allowed in Tiers 1 to 3 and for adopted code only; Tier 0 refuses it. The schema, validator and lint policy land in v0.4.1. Formerly a [question]: today every tier accepts only `no_alloc`, `static` or `paged`.
+- **Decided (Andrew, 2026-12-10, grill-me B8):** `size_budget` covers the 32-bit DOS binary as its own row, after the lane-tier rule lands, as a reported row (A6). Sizes from the opt-in `cl2000` lane are not budgeted. Formerly a [question].
+- **Decided (Andrew, 2026-12-10, grill-me B8):** strict trap ordering becomes a port-kit rule for every bare lane; LEON3's crt0 gains an "enable traps" entry callable from C, and a port-kit test checks the order per lane. Formerly a [question]: it grows the port kit.
+- **Decided (Andrew, 2026-12-10, grill-me B8):** a manifest may declare an expected instruction count per operation and lane, and exceeding it fails the gate. Opt-in, in v0.4.1; it is an author's contract, so A6's report-only rule does not apply. Formerly a [question].
+- **Decided (Andrew, 2026-12-10, grill-me B8):** dropped, not asked. There is no manifest `api_prefixes` list: one slice, one prefix, and slices are split instead. The 2026-12-09 proposal is retired.
 
 ### Triage, so v0.4.1 stays a cleanup release (2026-12-08; recommendation for the grill-me)
 
 The draft carried about 40 items when this cut was written; the CP 6.5–7.13 section above adds about 30, not yet triaged. Recommended cut:
 - **Must (trust and baselines):** the CP 5.10 gate defects; silent `skipped` fails; three-valued verdicts with `settled_by`; bounded subprocesses; label-scoped reaping; per-harness unwind, then the frozen L5 baseline; the multiplier-frontier re-measurement; the export's generated runtime section with its golden checks; TartarusBench v1 baseline.
 - **Should:** runtime split and amendment formula; size attribution in `tartarus audit`; proof budgets; per-harness cache grain; the analyzer `noreturn` contract; escalation reports; claim schema (data only); the abstract-carrier dry run; the Zeus behavioural spec (kept private).
-- **Could, else v0.5.0:** tier caps, prose budget, same-structure rule, exploratory-proof split, the remaining CP 6.x polish.
+- **Could, all in v0.4.1 now (grill-me A1):** tier caps, prose budget, same-structure rule, exploratory-proof split, the remaining CP 6.x polish. Nothing moves to v0.5.0 by default.

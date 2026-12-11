@@ -20,7 +20,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 ## Rough milestones
 
 1. Port the leaves (diag, contract, fix, export, gen), each report-identical through the dual-run harness.
-2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5). L2/L3 are ported as one table-driven bare-metal runner (QEMU machine, compiler, crt0, linker script, UART, exit, trap marker per row), so the architecture lane plan's later lanes are rows, not code (`docs/roadmap.md`, "Architecture lane plan").
+2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5). L2/L3 are ported as one table-driven bare-metal runner (QEMU machine, compiler, crt0, linker script, UART, exit, trap marker per row), so the architecture lane plan's later lanes are rows, not code [**Decided (Andrew, 2026-12-10, grill-me B2a to B12):** the lanes added in v0.4.1 are ported as table rows: `L2-x86-bare32`, `L3-avr`, the C28x and C3x machines, and CHERI-RISC-V. The row shape gains a compile-only kind for the opt-in `cl2000` lane, which runs no code and stays outside CI] (`docs/roadmap.md`, "Architecture lane plan").
 3. Front end, stage 2: it replaces libclang in `tartarus-lint`, and lint output stays identical on the fixture corpus.
 4. Bootstrap fixed point, then delete the Go code, as its own commit after the fixed point holds.
 5. Microkernel PoC from the v0.4.0 blocks (`t_threads`, `t_pool`, linker-placed MMIO, riscv64-virt), verified by Zeus on the host. Zeus verifies the kernel; it is not linked into it, so the freestanding link-map criterion applies to the kernel only.
@@ -43,7 +43,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 
 Roadmap axiom 10 (Andrew, 2026-12-10): on a long enough timeframe Tartarus owns its C89 compiler as well as its libc, portable to every place C89 exists. The compiler itself comes after the C mastery gate, but v0.6.0's front end is its seed, so cheap choices now avoid a rewrite later.
 - [new] **The front end ends at a target-neutral boundary.** It produces a typed AST, or an IR, that a code generator could consume later; `tartarus-lint` is its first client, not its only one.  (acceptance: the front end's output types name no host or lint concept, and one fixture dumps that output)
-- [new] **The data model is a parameter, never a constant.** Type widths, `CHAR_BIT` (at least 8, axiom 9), signedness and byte order come from a target row, the same registry the lanes use, so a 16-bit-byte reach target such as TI C2000 is one row.  (acceptance: a test runs the front end's constant folding and `sizeof` under `CHAR_BIT = 16` and under 8)
+- [new] **The data model is a parameter, never a constant.** Type widths, `CHAR_BIT` (at least 8, axiom 9), signedness and byte order come from a target row, the same registry the lanes use [**Decided (Andrew, 2026-12-10, grill-me B2a):** the row also carries a char-width fact, which v0.4.1 already sets for its lanes, so the front end reads it and never a constant], so a 16-bit-byte reach target such as TI C2000 is one row.  (acceptance: a test runs the front end's constant folding and `sizeof` under `CHAR_BIT = 16` and under 8)
 
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 

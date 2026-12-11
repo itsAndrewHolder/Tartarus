@@ -1,6 +1,6 @@
 # The question-and-answer session after v0.4.0 (the v0.4.1 grill-me): question list
 
-> **Status:** not held yet. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
+> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
 >
 > **This is the one list the session uses.** The release drafts hold the candidate items; this file holds the decisions only Andrew can make. Where a draft and this file differ, this file is newer.
 >
@@ -77,7 +77,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Source: `draft.md`, "Triage".
 
 **A2. Which items are promoted to "Must" because v0.5.0 cannot be judged without them?**
-- (Recommended) Promote three: the frozen L5 baseline (after per-harness unwind), three-valued verdicts with `settled_by` and the declared-gap ledger, and the per-harness L5 cache grain. Four v0.5.0 exit criteria cannot be judged without the baseline, and four places in the later drafts read the verdicts and the ledger as if they exist.
+- (Recommended) Promote three: the frozen L5 baseline (after per-harness unwind), three-valued verdicts with `settled_by` and the declared-gap ledger, and the per-harness L5 cache grain. *Refresh 2026-12-10:* the cache grain is already a v0.4.1 item by ruling (STATE "Andrew's ruling on L5 speed": a cache hit must replay the API-boundary assert records), so only the first two are a choice. None of the three exists in the tree today (no `settled_by`, no ledger, no `docs/bench/l5-baseline.json`, one manifest-wide `cbmc_unwind`). Four v0.5.0 exit criteria cannot be judged without the baseline, and four places in the later drafts read the verdicts and the ledger as if they exist.
 - Promote none and let v0.5.0 open with them.
 - Source: `docs/v0.5.0/refinement-2026-12-09.md` §4.
 
@@ -102,6 +102,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Source: `draft.md`, CP 6.2 proposals; `refinement-2026-12-09.md` Q2.
 
 **A7. Do the agent tools land in v0.4.1?** `tartarus new` (a correct first lock with zero amendments), an L1 preview before the lock, `tartarus relock`, `tartarus mutate`, first-hour errors that state the next action, and the `gen container` name check.
+- *Refresh 2026-12-10:* none of `new`, `relock` or `mutate` exists in `cmd/tartarus/main.go` today; `init` and `amend` are the nearest. A `--type-header` option for `gen pool` (CP 7.5) joins this group in the draft.
 - (Recommended) Yes, as their own milestone. They are the friction the frontier agent hit most often while building M6 and M7, and v0.5.0 and v0.6.0 write far more slices than v0.4.0 did.
 - Only `tartarus new` and `relock` now; the rest in v0.5.0.
 - Source: roadmap "Candidates from the agent-handholding audit"; `draft.md`, CP 6.5–7.13 proposals.
@@ -112,12 +113,12 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Source: `docs/roadmap.md`, axioms 3, 8(f) and 8(g).
 
 **A9. How is the shared runtime split?**
-- (Recommended) Three slices (`t_rtmath`, `t_wire`, `t_bits`), one function per translation unit, 18 units in all. Slices give each feature its own lock and budget; units give object-granular linking where DOS16 and LEON3 have no section garbage collection. `t_rtmath` has spent 7 of 7 amendments, so its next change needs this or a new budget.
+- (Recommended) Three slices (`t_rtmath`, `t_wire`, `t_bits`), one function per translation unit, 18 units in all. Slices give each feature its own lock and budget; units give object-granular linking where DOS16 and LEON3 have no section garbage collection. `t_rtmath` has spent 7 of 7 amendments, so its next change needs this or a new budget. *Refresh 2026-12-10:* confirmed (`core/t_rtmath/tartarus.json` `max_amendments: 7`, seven entries in its state file); `t_wire` and `t_bits` do not exist yet; the unit count is re-counted when the card is written.
 - One slice with 18 units: one lock, one budget.
 - Source: roadmap, CP 6.2 open question 1.
 
 **A10. Amendment budgets: a formula or hand raises? And where is the count kept?**
-- (Recommended) The formula (`3 + 1` per source file beyond the first, cap 8), with the count stored in the lock so a fresh clone cannot reset it.
+- (Recommended) The formula (`3 + 1` per source file beyond the first, cap 8), with the count stored in the lock so a fresh clone cannot reset it. *Refresh 2026-12-10:* confirmed: the count lives in `.tartarus-state.json`, which `.gitignore` excludes; the lock has no amendment field.
 - Hand raises with a recorded reason.
 - Source: roadmap, CP 6.2 open question 2; STATE "Found during CP 6.11".
 
@@ -131,12 +132,12 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - (Recommended) Floor 10 s, k = 2, as proposed; re-tune once from the frozen baseline.
 - Source: `draft.md`, verification-cost proposals.
 
-**A13. Does a vacuity gate for every assertion land in v0.4.1?** Today an assertion CBMC never reaches counts as proved.
+**A13. Does a vacuity gate for every assertion land in v0.4.1?** Today an assertion CBMC never reaches counts as proved. *Refresh 2026-12-10:* the mechanism exists for hot-assert proofs only (`internal/gates/hotproof.go`, a `--cover assertion` run; unreached sites become not-checked); `internal/gates/layer5.go` has none.
 - (Recommended) Yes. It is a new gate, but it is gate truth: without it "proved" can mean "not looked at".
 - Hold it for Zeus, where three-valued verdicts make it natural.
 - Source: STATE "Found during CP 6.8" and "CP 7.12a".
 
-**A14. Are Tier 0 function size caps tightened?** Proposed: 60 logical lines, complexity 10, nesting 3 (today 120 lines).
+**A14. Are Tier 0 function size caps tightened?** Proposed: 60 logical lines, complexity 10, nesting 3. *Refresh 2026-12-10:* today 120 lines (`T-L1-FUNC-LEN`), complexity 20 (`T-L1-COMPLEXITY`) and no nesting cap; quarantined code already has tighter caps (40 lines and complexity 8 by default).
 - (Recommended) Measure every core against the proposed caps in v0.4.1 and decide in v0.5.0 with the numbers in hand.
 - Tighten now, with each excess a named debt row.
 - Source: `draft.md`, verification-cost proposals.
@@ -151,9 +152,9 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - A sidecar file per slice.
 - Source: `docs/v0.5.0/draft.md`, "Where abstracts live".
 
-**A17. Gate-health cadence.**
+**A17. Gate-health cadence.** *Refresh 2026-12-10:* the milestone-close half is decided (§4, "L5 gate scope per checkpoint": full dogfood and full e2e at every close). Open: a nightly run with pass and flake history, and the release checklist.
 - (Recommended) The full suite at every milestone close and nightly, with pass and flake history kept; a short manual release checklist of about 20 items from v0.4.1.
-- Milestone closes only, no nightly history: less CI, and a stale fixture can sit for a whole milestone.
+- Milestone closes only, no nightly history: a stale fixture can sit for a whole milestone. (Corrected during the session: "less CI" was not a real saving. The repository is public, so Actions minutes are unmetered, and the nightly already runs on a schedule.)
 - Source: `draft.md` open question 3; roadmap SQLite triage.
 
 ### Part B: promises and rules
@@ -173,7 +174,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 **B3. Does `L3-avr` move from wave 2 (v0.6.x) to wave 1 (v0.4.1)?** It is the cheapest lane with 16-bit `int` and true 16-bit pointers, and the owned libc treats it as a design input.
 - (Recommended) No, keep it in wave 2. Before v0.6.0 a lane is written in Go and written again in the port; the lane-tier rule (B5) lands now so it can arrive cheaply later. Revisit if B4 shows a lane costs under one checkpoint.
 - Yes: earlier coverage of 16-bit pointers, paid twice.
-- With it, three follow-ups: the `I16P16` data-model row lands with the first lane that needs it; a slice that does not fit the part's 8 KB of SRAM or 64 KB of code is skipped with a recorded reason (as on DOS16), not failed; and `core/t_f64` needs a binary32 arm before a lane whose `double` is 32 bits.
+- With it, two follow-ups: the `I16P16` data-model row lands with the first lane that needs it, and `core/t_f64` needs a binary32 arm before a lane whose `double` is 32 bits. *Refresh 2026-12-10:* the third (a slice that does not fit the part is skipped with a recorded reason) is already decided, roadmap "Rulings on MCU lanes" (b).
 - Source: roadmap "Architecture lane plan", rulings on MCU lanes; `draft.md`, MCU proposals.
 
 **B4. Does `L2-x86-bare32` land in v0.4.1?** The spike at the M6 close worked: a Multiboot ELF boots under stock QEMU and exits in 80 ms, against 2.2 to 2.5 s for a FreeDOS run. The Watcom ELF needs its load address fixed.
@@ -201,8 +202,44 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Does `size_budget` cover the 32-bit DOS binary (CP 6.12a)? [Yes, as its own row, once the lane-tier rule lands.]
 - A LEON3 crt0 "enable traps" entry callable from C, for strict trap ordering (CP 6.10c). [No: only a hardware fault reaches the gap, and it still halts; it would grow the port kit.]
 - An opt-in manifest expectation for `asm_ops` (CP 6.5). [v0.5.0, where the cost ladder consumes op counts.]
-- A manifest `api_prefixes` list (CP 6.12). [Drop it: the 2026-12-10 one-slice-one-prefix ruling replaces it.]
+- ~~A manifest `api_prefixes` list (CP 6.12).~~ Not asked (refresh 2026-12-10): dropped, settled by the one-slice-one-prefix ruling in §4.
 - A held-pin fast path for `t_map` when nothing can spill (CP 7.8). [Decide in CP 7.18, which amends `t_map` anyway; otherwise v0.5.0.]
+
+**Added during the session (2026-12-10), at Andrew's request.** Asked after B6 and before B7. The research behind them is private (`~/Work/.research/arch-lanes/`, files 08 to 10).
+
+**B2a, B2b. The C2000 as a gate.** Asked and answered during the session; see the decision log.
+
+**B9. Which 32-bit-byte target is the verification gate in v0.4.1?** Andrew wants 32-bit-byte coverage in v0.4.1. A 32-bit byte adds classes a 16-bit byte does not: `sizeof(long) == 1`, and `unsigned char` no longer promotes to `int`.
+- (Recommended) TI TMS320C3x/C4x: the only candidate with nothing proprietary (an old GCC back end, a live binutils target, an open emulator core to check against), so the lane can sit in the image and run in CI. It joins the C28x in the QEMU fork (both are word-addressed). Opened by a spike: which old GCC still builds and produces correct code. The part is obsolete, so this is a gate target, not a reach target.
+- ADI SHARC, opt-in and compile-only: the 32-bit-byte family that is still sold; its compiler is proprietary, node-locked and its terms and host support are not established.
+- Both: C3x as the CI gate, SHARC as an opt-in compile lane later.
+
+**B10. Does Tier 0 promise independence from the execution character set?** Every lane is ASCII; code that assumes contiguous letters or character numbers is wrong on EBCDIC systems.
+- (Recommended) Yes, as a promise with a cheap gate: one more build of an existing GCC lane with an EBCDIC execution character set, running the unit tests; the audit of the text cores follows.
+- No: Tier 0 promises ASCII, written down as an axiom, and a lint rule only flags nothing.
+
+**B11. Does a compiler of a different lineage join the lanes?** Every lane compiles with GCC, Clang or Open Watcom.
+- (Recommended) A one-checkpoint spike in v0.4.1 on a small independent C compiler on x86_64; it becomes a full-tier lane only if the spike shows it compiles the cores and finds something.
+- Wait for the owned compiler.
+
+**B12. When is capability hardware (CHERI) a lane?** Hardware-checked bounds and pointer validity: an independent oracle for what L4 and L5 claim. The roadmap names it once, with no release.
+- (Recommended) A named item after v0.6.0, with the Cortex-M33 lane (wave 2) as the first step; it is release-sized and a second carried fork.
+- v0.4.1.
+- Not planned.
+
+**B13. Are C89's translation limits and identifier limits measured?** 31 significant characters internal, 6 case-insensitive external, 509 characters per string literal, 15 nesting levels.
+- (Recommended) Lint rules in v0.4.1: the internal limits fail, the 6-character external limit is a reported row with a rename-table answer left to the owned compiler and linker work.
+- Report only, everything.
+- Not measured.
+
+**B14. Is the floating-point environment varied?** All lanes run with subnormals on and round-to-nearest.
+- (Recommended) In v0.4.1, the tests of `t_f64` and `t_rtmath` are run once more with flush-to-zero set through a port-kit entry on x86; AVR and the 32-bit-byte lane bring soft float and a non-IEEE format.
+- Leave it to the new lanes.
+
+**B15. Where does secret-dependent timing get checked?** No gate checks that code marked constant-time has no secret-dependent branch or index.
+- (Recommended) A Zeus property, named in the v0.5.0 draft as part of the feature expansion; nothing in v0.4.1.
+- A v0.4.1 gate.
+- Not planned.
 
 ### Part C: later releases, where v0.4.1 depends on the answer
 
@@ -228,7 +265,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Why now: it decides whether v0.4.1's `settled_by` field and baseline need a per-engine column.
 - Source: `docs/v0.5.0/draft.md`, additional exit criteria; `docs/v0.5.0/refinement-2026-12-09.md` §5 item 3; private verification-cost research.
 
-**C5. What is the L5 speed target, and against which baseline?** v0.5.1's draft proposes 40% below `docs/bench/l5-baseline.json`. Since then CP 7.12a took the concurrency half of that plan inside v0.4.0 (924 s to 467 s), before the baseline is frozen.
+**C5. What is the L5 speed target, and against which baseline?** v0.5.1's draft proposes 40% below `docs/bench/l5-baseline.json`. Since then CP 7.12a took the concurrency half of that plan inside v0.4.0 (924 s to 467 s), before the baseline is frozen. *Refresh 2026-12-10:* `docs/bench/l5-baseline.json` does not exist yet and no per-harness unwind is implemented.
 - (Recommended) Freeze the baseline in v0.4.1 as planned (after per-harness unwind), record the pre-7.12a figure beside it, and set v0.5.1's target from the measured share of each remaining lever instead of carrying 40% over.
 - Keep 40% below the v0.4.1 baseline: a harder target than the one first proposed.
 - Source: `docs/v0.5.1/draft.md`, "Reconciliation"; STATE "Andrew's ruling on L5 speed".
@@ -245,6 +282,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Source: roadmap "C mastery before the unknown"; `docs/v0.5.0/refinement-2026-12-09.md` §5 item 6.
 
 **C8. How do lessons reach Ambrosia and OlympOS?** The direction: patterns that repeat across milestones and releases are distilled at each milestone close and revised when later milestones overturn them.
+- *Refresh 2026-12-10:* no milestone-close lessons file exists yet; the practice has not started.
 - (Recommended) From v0.4.1 on, each milestone close writes a short lessons file (kept with the private research), and each release's grill-me preparation reads them. v0.4.0's remaining milestone closes do the same. The v0.6.0 microkernel proof of concept doubles as the C test module that shows the C domain can carry an operating system.
 - Distill once per release.
 - Source: Andrew, 2026-12-10.

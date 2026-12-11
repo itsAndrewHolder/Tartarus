@@ -2,6 +2,14 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. It consolidates `docs/v0.5.0/vision.md`, `tier0-upgrade-path.md` and the internal findings (2026-12-05) into one release outline for the grill-me. Canonical direction: `docs/roadmap.md`, including "RSI scoreboard".
 
+## Decided inputs from the v0.4.1 grill-me (2026-12-10)
+
+Settled on 2026-12-10 and taken as inputs here, not as questions (C1).
+
+- **A16:** abstracts live as structured comments on the prototype in the slice header, under the contract lock. The sidecar-file option is rejected, and the comment grammar is part of the private Zeus behavioural spec.
+- **B2 (amended):** checking code under other byte widths is a Zeus feature in this release, where it sets Zeus apart; the v0.4.1 byte-width lint rule and the core-slice audit stay in v0.4.1.
+- **B15:** the constant-time property takes over the v0.4.1 gate here. Secrets are marked with the same marker the abstract grammar reserves, so Zeus inherits the markings unchanged.
+
 ## Theme
 
 Two rungs of recursive self-improvement in C:
@@ -40,7 +48,7 @@ Two rungs of recursive self-improvement in C:
 - The engine proves `t_hot_assert` removal on at least one named Tartarus core, with no axiom and no `not_checked` in the proof, and the zero-penalty gate holds. No core has a `t_hot_assert` site today; v0.4.0 CP 6.8 introduces them, and the grill-me names the core from those sites and the Z-stages it needs.
 - The L5 wall time of the core proofs drops by more than the A/A band of two pinned runs against `docs/bench/l5-baseline.json`, with each rung's share reported; the numeric target belongs to v0.5.1.
 - The ledger loses bison/flex, or Andrew accepts a recorded reason. Cppcheck's ledger row is resolved the same way: replaced, forked, or kept as an oracle with a recorded reason.
-- Scoreboard: handholding numbers no worse than the v0.4.1 baseline. *Proposed 2026-12-09 (grill-me):* the handholding row is measured by the write-loop benchmark (tasks passed within N retries, gate failures, amendments and clean exports per task, model and version frozen from v0.4.1), not by the 12 detection tasks.
+- Scoreboard: handholding numbers no worse than the v0.4.1 baseline. **Decided (Andrew, 2026-12-10, grill-me A5):** this row blocks from v0.5.0 on being no worse than v0.4.1; every other row reports until v0.6.1. *Proposed 2026-12-09 (grill-me):* the handholding row is measured by the write-loop benchmark (tasks passed within N retries, gate failures, amendments and clean exports per task, model and version frozen from v0.4.1), not by the 12 detection tasks.
 
 ## Risks and open questions
 
@@ -125,16 +133,16 @@ Tier 0 allows no syntax beyond C89 and no preprocessor beyond `#include` and the
 - Every function in every Tartarus core carries an abstract, with zero axiomatic annotations. Two machine-counted numbers from the report: the share of obligations `proved` (floor set in the grill-me) and the `not_checked` count, which must not exceed the declared-gap ledger.
 - Zeus reports a three-valued verdict per obligation (`proved`, `refuted`, `not_checked(reason)`), and no `t_hot_assert` removal rests on `not_checked` or an axiom (Q13).
 - At least one adopted-tier fixture with recursion and one with an unbounded loop verify end to end.
-- **What v0.5.0's exit covers for non-Tier-0 C:** the Tier 0 cores, plus adopted-code fixtures through the C89 front end. C99–C23, GNU and kernel C through `t_lower` are in Zeus's scope (fixed) with their own milestone; the grill-me sets whether that milestone is a v0.5.0 exit or v0.5.x, and the chosen line is written here.
+- **What v0.5.0's exit covers for non-Tier-0 C:** the Tier 0 cores, plus adopted-code fixtures through the C89 front end. **Decided (Andrew, 2026-12-10, grill-me C3):** `t_lower` covers every dialect in v0.5.0, Tier 0 and adopted C89, C99 to C23, GNU and kernel C, and C++. There is no v0.5.2 or v0.5.3 split, and each dialect keeps its own fixture set. C99–C23, GNU and kernel C through `t_lower` are in Zeus's scope (fixed) with their own milestone; the grill-me sets whether that milestone is a v0.5.0 exit or v0.5.x, and the chosen line is written here.
 - Zeus's claim over the reference holds: `setup` is checked on every Tartarus core (Z2), with the too-weak and over-strong fixtures green.
-- **Projected contracts are assumptions until proved.** Every abstract or lemma projected into a CBMC run enters the axiom ledger as assumed unless Zeus proved it in the same run, so a Q13 hot-assert removal can never rest on an unproved projection. When Zeus and CBMC both judge a property, a genuine CBMC counterexample (a property trace, not an unwinding-assertion failure) against a Zeus `proved` fails the gate hard; a bounded CBMC pass or an unwinding-limited result against Zeus `proved` is a report row, because a bounded run is not a disagreement with an unbounded proof.
+- **Projected contracts are assumptions until proved.** Every abstract or lemma projected into a CBMC run enters the axiom ledger as assumed unless Zeus proved it in the same run, so a Q13 hot-assert removal can never rest on an unproved projection. When Zeus and CBMC both judge a property, a genuine CBMC counterexample (a property trace, not an unwinding-assertion failure) against a Zeus `proved` fails the gate hard [**Decided (Andrew, 2026-12-10, grill-me C4):** once Zeus covers a property class, CBMC leaves the gate for that class (edit loop, checkpoint and milestone closes) and keeps running on it in the automatic nightly as an auditor. A disagreement opens a blocking finding, and at v0.5.1 the nightly record decides whether CBMC is retired for good]; a bounded CBMC pass or an unwinding-limited result against Zeus `proved` is a report row, because a bounded run is not a disagreement with an unbounded proof.
 - **Declared-gap ledger.** Every property that ends `not_checked` is a shrink-only row counted by `tartarus audit` (CP 6.4's full-width multiplier equivalence is its first row, moved out of harness comments), so a refusal is never silent.
 - **Proof boundaries are machine-checked.** An exhaustive small-domain run writes the domain it proved into the manifest, so `unverified_boundary` stops being prose.
 
 ### Open questions (proposed)
 
 1. Abstract carrier: header comments (recommended) or a sidecar file per slice? Either way the Z1 binding check must hold.
-2. Is Z3 (loops) a v0.5.0 exit or allowed to spill to v0.5.x? Recommendation: v0.5.0 exit, because v0.6.0 self-verification of a ~60–90K-line loop-heavy host is meaningless without it (see the v0.6.0 draft).
+2. Is Z3 (loops) a v0.5.0 exit or allowed to spill to v0.5.x? **Answered (Andrew, 2026-12-10, grill-me C2):** it is an exit criterion. All of stage Z3, Z3a nullness and extents and Z3b allocation state and initialisation, is an exit criterion, and v0.5.0 has no spill route for loops. Recommendation: v0.5.0 exit, because v0.6.0 self-verification of a ~60–90K-line loop-heavy host is meaningless without it (see the v0.6.0 draft).
 3. Does the Zeus behavioural spec get written in v0.4.1 (kept private, docs only, off the critical path) so v0.5.0 opens with implementation? Recommendation: yes.
 4. Ownership first or arithmetic first? The first `t_hot_assert` customer needs `while`/`do` and sound `*`/`/`/`%` (Z3, Z5) before any ownership win, while the reference's strength is ownership (Z1, Z2). Recommendation: Z1–Z2 first, because checked `setup` is what every later stage builds on, with Z5 arithmetic pulled forward only for the first hot-assert core.
 5. Speed target. Recommendation: v0.5.0's exit is a drop beyond the A/A band of two pinned runs against `docs/bench/l5-baseline.json`, with each rung's share (Zeus's included) reported, so the estimate is tested, not assumed. A numeric target (proposed: at least 40% total) belongs to v0.5.1, after the harness-structure wins it depends on have landed.

@@ -39,7 +39,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 - All four Crucible gates are green on Tartarus's own release.
 - Every new rule has a fix or a hint plus an example, and its own negative fixtures.
-- Scoreboard: no regression against v0.6.1. The "C mastery" criteria are assessed and reported, even if not yet met.
+- Scoreboard: no regression against v0.6.1. The "C mastery" criteria are assessed and reported, even if not yet met. **Decided (Andrew, 2026-12-10, grill-me C7):** superseded by grill-me C7. The C mastery gate is all five criteria, the four Crucible gates here included as criterion 5, so this release gates on them instead of only assessing them. The order is accepted as intended, not fixed.
 
 ## Handed to v0.7.1
 
