@@ -1,6 +1,8 @@
 # v0.4.1 rough draft — cleanup release: trustworthy gates and the first RSI baseline
 
-> Preliminary rough draft (2026-12-08). It is not a plan and not locked; it is an input for the v0.4.1 grill-me. Canonical direction: `docs/roadmap.md`, including "RSI scoreboard" and "C mastery before the unknown".
+> Preliminary rough draft (2026-12-08). It is not a plan and not locked; it is an input for the v0.4.1 grill-me. Canonical direction: `docs/roadmap.md`, including "After v0.4.0 ships", "RSI scoreboard" and "C mastery before the unknown".
+>
+> This file holds the candidate items. The decisions they need from Andrew, from this draft and from every other input, are in one list: `docs/v0.4.1/grill_me_questions.md`. Where a question there and a sentence here differ, the question list is newer.
 
 ## Theme
 
@@ -17,7 +19,7 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
 
 1. **Gate defects from CP 5.10:**
    - a noise band for the head-to-heads, which also report absolute throughput;
-   - `L4-asm-check` follows the 16→32 DOS fallback;
+   - ~~`L4-asm-check` follows the 16→32 DOS fallback~~ (fixed in CP 5.10);
    - fixture `33_size_budget` derives its budget from a measured run;
    - a 60-minute E2E bound (done early: `-timeout 55m` on `main`, PR #13, 8014447);
    - the full suite at every milestone close;
@@ -35,7 +37,7 @@ Without a baseline, "self-improvement" is only change. v0.4.1 adds the instrumen
 4. **Leftovers from CP 3.8 and 3.9:**
    - a `T_FEAT_C23_ONLY` bit in `t_cscan`;
    - one normalisation helper shared by stamp `reason` and `compliance_reason`;
-   - exported `t_rtmath` restamped for v2.
+   - ~~exported `t_rtmath` restamped for v2~~ (replaced by the runtime split in "Proposals from the CP 6.2 side quest" below).
 5. **Process hooks from the SQLite lessons:**
    - Team A originates oracle assertions and negative fixtures;
    - a ~20-item release checklist.
@@ -62,6 +64,8 @@ Zeus code, anything assembly or libc. New gates and lanes are not banned (Andrew
 - Every CP 5.10 gate defect is closed, each with a regression fixture.
 
 ## Open questions
+
+Carried, with every later question, in `docs/v0.4.1/grill_me_questions.md`.
 
 1. Which model and version is the "mediocre agent", and is it frozen across releases so the numbers compare?
 2. Should TartarusBench agent runs gate the release, or only report?
@@ -97,7 +101,7 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 
 ## Proposals from the CP 6.1–6.4 leftovers (2026-12-08; not locked, for the grill-me)
 
-Drafted by DeepSeek from `docs/v0.4.0/STATE.md` "Notes for later" and the CP 6.4 findings; citations spot-checked by the frontier. Every open leftover is folded here or marked covered, so the grill-me starts from one list, and each item carries its acceptance check. Already covered in the CP 6.2 section above and not repeated: the generated export runtime section and the eight-symbol wire golden check, the analyzer `noreturn` contract, the label-scoped reaper and the runtime split (CP 6.3d).
+Drafted by DeepSeek from `docs/v0.4.0/STATE.md` "Notes for later" and the CP 6.4 findings; citations spot-checked by the frontier. Every open leftover up to CP 6.4 is folded here or marked covered, and each item carries its acceptance check. Later findings are in "Proposals from the CP 6.5–7.13 findings" below. Already covered in the CP 6.2 section above and not repeated: the generated export runtime section and the eight-symbol wire golden check, the analyzer `noreturn` contract, the label-scoped reaper and the runtime split (CP 6.3d).
 
 - [new] **A silent `skipped` is a failure, not a pass** (CP 6.1). The assertion open-coding stage copies only the files the manifest lists into its private tree, so a formal harness that includes an undeclared sibling header fails to preprocess, `L5-cbmc` reports `skipped` (frontend skip) and the overall `check` still says PASS. Make a frontend skip fail `L5-cbmc` unless the manifest records an explicit skip reason, and add the negative fixture (a harness including an undeclared `formal/helper.h`).  (why: axiom 8 — a gate that reports PASS on work it did not do is the prison this release exists to remove; source: `docs/v0.4.0/STATE.md` "Found during CP 6.1"; acceptance: the new fixture fails with a rule id naming the undeclared header, and every current slice's `L5-cbmc` detail shows a real verdict or a recorded skip reason)
 - [new] **`t_nondet_u64` has no home, and the `t_u64` multiply and divide proofs are scoped** (CP 6.4). `include/tartarus_cprover.h` holds no directive besides its guard, so it cannot name the `t_u64` struct; formal harnesses build a symbolic `t_u64` from two `t_nondet_u32` (`core/t_u64/formal_t_u64.c`, `sym64`). A SAT proof that two different multiplier circuits agree does not finish in the 120 s formal budget above about 4 symbolic bits per operand, so `mul_32x32` is proven for every `a` against every 4-bit `b`, for both operands below 2^8 and for every power of two; `divmod_u32` for every `n` by the constant 3 (exact reconstruction), by every power of two, and for every `n < d`. Candidates: equivalence against the native LP64 backend of CP 6.5 (one harness, two backends), a longer nightly-only CBMC budget, or a per-type symbolic-input convention.  (why: 32×32 products and wide divisors, the case DOS and LEON3 run, rest on test vectors and diff-exec today; source: `include/tartarus_cprover.h`, `core/t_u64/formal_t_u64_mul.c`, `core/t_u64/formal_t_u64_div.c`, `docs/v0.4.0/checkpoints/M6.md` CP 6.5; acceptance: either a nightly-only run proves full 32×32 equivalence at a recorded wall time, or the pair-versus-native harness lands with a written statement of what stays unproven)
@@ -106,7 +110,7 @@ Drafted by DeepSeek from `docs/v0.4.0/STATE.md` "Notes for later" and the CP 6.4
 - [new] **Two silent completeness gaps in the export** (CP 6.2 leftovers). `stripSourceIncludes` handles quoted includes only, and no test inventories the modular export files, so a file dropped from the manifest ships unnoticed.  (why: the same class as a lost `@tartarus-inline` marker — a missing thing nobody proves present; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2", `internal/export/export.go`; acceptance: an angle-include fixture is stripped, and a golden inventory test fails when a modular export file leaves the manifest)
 - [new] **Two unit tests call the host compiler without a bound** (CP 6.3c). `bits_test.go` and `wire_test.go` invoke gcc with no timeout, so a hung compiler hangs the suite instead of failing it.  (why: axiom 8 — the suite must fail fast and honestly; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2"; acceptance: both calls carry a context timeout with a named failure)
 - [new] **The unproven out-of-range branch of the field helpers** (CP 6.3b). It is unreachable on every trapping lane and unproven, because CBMC builds only valid pairs; a proven `t_bits_args_ok` predicate would make it checkable without weakening the slice.  (why: an unreachable-and-unproven branch is where a later refactor hides a bug; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2"; acceptance: `t_bits_args_ok` is proven total, the helpers assert it, and the formal harness covers at least one invalid pair)
-- [amend] Candidate-scope item 6 also states the amendment-retry hygiene CP 6.2 learned: roll back a failed attempt's lock (`git checkout` the lock, drop the last state entry) and amend once with the finished change, so a checkpoint never spends two.  (why: `t_rtmath` stands at 5 of 7 with CP 6.7 and 6.11 still to pay; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2"; acceptance: the guidance is in the agent-facing doc and every spend in the state record names one reason)
+- [amend] Candidate-scope item 6 also states the amendment-retry hygiene CP 6.2 learned: roll back a failed attempt's lock (`git checkout` the lock, drop the last state entry) and amend once with the finished change, so a checkpoint never spends two.  (why: `t_rtmath` reached 7 of 7 with CP 6.11, so its next change needs a new budget or the split; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2"; acceptance: the guidance is in the agent-facing doc and every spend in the state record names one reason)
 - [amend] Candidate-scope item 1 also carries the other half of the CP 6.2 Docker finding: never run `make image` beside another Docker job, and tag the older image when a run needs one.  (why: label-scoped reaping fixes the cleanup, but a concurrent `make image` still replaces the tag a running job started from; source: `docs/v0.4.0/STATE.md` "Found during CP 6.2"; acceptance: one line in the bench-script docs, and a run started before an image rebuild finishes against the tag it started from)
 - [amend] Exit criteria: add "no gate reports `skipped` without a recorded reason, and no gate or test subprocess runs unbounded".  (why: the CP 6.1 and CP 6.3c defects are process-shaped, so only an exit criterion keeps them closed; acceptance: both items above closed with their fixtures)
 
@@ -129,18 +133,65 @@ Drafted by the frontier from the 2026-12-08 Zeus and verification-cost research.
 - [new] **Per-harness unwind.** `cbmc_unwind` is one number per slice today (`core/t_u64/tartarus.json` uses 66 for all four harnesses). Let each harness carry its own bound, defaulting to the slice value.  (why: the cheapest measured lever on L5 time, and a precondition for honest per-harness budgets; acceptance: the `t_u64` harnesses take their own bounds and the ledger shows the change)
 - [new] **Zeus behavioural spec written ahead, kept private.** The behavioural spec for Z1–Z6 is written during v0.4.1 and kept outside the public tree.  (why: v0.5.0 then opens with implementation instead of spec work; acceptance: one behavioural example per obligation kind, and a fresh implementation session can start from it cold)
 - [new] **Abstract carrier decided and dry-run.** Settle where abstracts live in Tier 0 (recommended: structured comments on header prototypes, under the contract lock) and add one hand-written abstract to one existing core as a lint-inert comment, proving it survives every L1 gate and the export unchanged.  (acceptance: all gates green with the comment present; exported headers carry it verbatim or strip it by a recorded rule)
-- [open] **Per-harness L5 cache grain, pulled forward?** A verdict cache already exists (`internal/gates/cache.go`), but it is keyed per slice and gate on the whole tree digest, so any edit re-runs every formal harness of the slice. Keying L5 per harness (harness file and the sources it reaches, its unwind, engine version, options, toolchain, image) makes an unchanged harness free. It is not a gate. Recommendation: yes, L5 only, keyed with the fields listed here; v0.5.0 then fixes the full key shape (adding per-function Zeus verdicts) and v0.5.1 adds grains, never fields. If declined, the per-harness grain moves to v0.5.1 with the harness concurrency work. **Update 2026-12-10:** the harness concurrency, sandbox resources, reachability skip and `check --no-formal` moved into v0.4.0 as CP 7.12a (Andrew's ruling, `docs/v0.4.0/STATE.md`). This cache item stays here. Hazard found by the CP 7.12 seam map: `hotAssertRecords` reads `AssertProperties`, so a replayed program must carry its rows, or proven sites become `not_instantiated`.
+- [open] **Per-harness L5 cache grain, pulled forward?** A verdict cache already exists (`internal/gates/cache.go`), but it is keyed per slice and gate on the whole tree digest, so any edit re-runs every formal harness of the slice. Keying L5 per harness (harness file and the sources it reaches, its unwind, engine version, options, toolchain, image) makes an unchanged harness free. It is not a gate. Recommendation: yes, L5 only, keyed with the fields listed here; v0.5.0 then fixes the full key shape (adding per-function Zeus verdicts) and v0.5.1 adds grains, never fields. If declined, the per-harness grain moves to v0.5.1 with the harness concurrency work. **Update 2026-12-10:** the harness concurrency, sandbox resources, reachability skip and `check --no-formal` moved into v0.4.0 as CP 7.12a (Andrew's ruling, `docs/v0.4.0/STATE.md`); it cut the L5 sum over the cores from 924 s to 467 s, so the baseline frozen here is measured after that win. This cache item stays here. Hazard found by the CP 7.12 seam map: `hotAssertRecords` reads `AssertProperties`, so a replayed program must carry its rows, or proven sites become `not_instantiated`.
 - [new] **Re-measure the multiplier frontier before planning on it.** CP 6.4's "about 4 symbolic bits per operand" is one afternoon's extrapolation. Run 32×k equivalence for k = 1..8 under a recorded protocol (same image, pinned CPUs, one job at a time) and record the curve.  (why: the v0.5.0 ladder and the twins design both rest on this limit; acceptance: the curve is in its own file, `docs/bench/l5-multiplier-curve.json`, so the baseline keeps one schema)
 - [new] **Per-function claim schema, data only.** The manifest gains a `claims` shape (per function: `requires`, `ensures`, `loops[]`) and a schema test; nothing reads it yet. This is the slot Zeus abstracts and the derivation-first template fill in v0.5.0.  (acceptance: the schema validates one hand-written claim on one core and rejects a malformed one; no gate changes)
 
 ### Scope reconciliation (2026-12-08)
 
 - *Decided (Andrew, 2026-12-08):* **"No new gates" was never a rule.** Holding gates back has been pragmatism, and goals such as the freestanding 16-bit real-mode lane are gates. The axiom-8 items above (silent skip, proof budget, equivalence structure, prose cap, tier caps) are in scope on their merits; the grill-me weighs each on cost and on v0.4.1's size as a cleanup release.
-- [amend] The scoreboard question (open question 2) is answered by the roadmap: from v0.6.1 a regressed row blocks; until then rows report, and v0.5.0's "handholding no worse than v0.4.1" is the one row that blocks early, because it guards the Zeus diagnostics.
+- [amend] The scoreboard question (open question 2) is answered by the roadmap: from v0.6.1 a regressed row blocks; until then rows report, and v0.5.0's "handholding no worse than v0.4.1" is the one row that blocks early, because it guards the Zeus diagnostics. Two later texts disagree and the grill-me settles it: the roadmap's handholding audit makes the write-loop benchmark a blocking row from v0.5.0, and the 2026-12-09 refinement recommends reporting until v0.6.0. The size-attribution item's "failing row" above is part of the same question.
+
+## Proposals from the CP 6.5–7.13 findings (2026-12-10; not locked, for the grill-me)
+
+Collected on 2026-12-10 from `docs/v0.4.0/STATE.md` "Notes for later" (the "Found during CP …" sections named in each item), from the 2026-12-09 refinement input, and from a DeepSeek cross-check of the notes against this draft. None of these was in the draft before. v0.4.0 is still being built, so each item is checked against the tree again when the session is prepared: some will be done or overtaken by then. Items that need a decision from Andrew are also questions in `docs/v0.4.1/grill_me_questions.md`.
+
+**Gate truth (a verdict that is wrong, or that costs an agent a retry it did not earn)**
+- [new] **A site counts as proven only where a coverage run reaches it** (CP 6.8, CP 7.12a). CBMC lists an assertion it never reaches as SUCCESS, so L5 credits ordinary `t_assert` sites from programs that cannot reach them; only hot-assert proofs run `--cover assertion` today.  (acceptance: a fixture with an unreachable site reports it `not_checked`, never `pass`)
+- [new] **An infrastructure failure does not spend a retry** (CP 7.12a). An out-of-memory kill or a setup fault counts as an attempt today.  (acceptance: a fixture whose only failing diagnostic is `infrastructure` leaves the attempt and repeat counters unchanged)
+- [new] **A killed prover says so** (CP 6.11). An out-of-memory kill in the L5 sandbox reads "VERIFICATION FAILED" with no property.  (acceptance: the report names the signal and says "killed, likely out of memory"; it is `not_checked`, not `refuted`)
+- [new] **Timing gates run in their own step** (CP 6.11). Ratio tests inside `go test ./...` flake when Docker jobs share the machine.  (acceptance: the timing tests run alone in `make` and in CI, and the plain suite no longer contains them)
+- [question] **TySan reports a false alias on a global struct that holds an array** (CP 7.12). Report it to the tool's maintainers, then skip TySan for such objects or document it.
+- [new] **The lint emits no hint; the registry fills every hint** (CP 7.7), so a hint change is one edit in one place instead of a C++ edit plus an image rebuild.
+- [new] **A CBMC float-model self-test in `tartarus doctor`** (CP 6.10b): the tool's result against hardware on a fixed vector set, since a float proof is only as good as the tool's float model. Reporting the finding upstream needs Andrew's go-ahead.
+- [new] **Lint the export** (CP 6.8): the exported copy is not a slice, so L1 never runs on it.
+- [new] **`tartarus-lint` checks C++ `new` and `delete` under the memory policy** (CP 7.1); today only the C `malloc` family is covered.
+
+**Proof cost**
+- [new] **Per-loop unwind bounds, or one CBMC run per proof function** (CP 7.3, CP 7.12a), so one slow loop does not set the whole slice's bound. Extends the per-harness unwind item above.
+- [new] **Symbolic inputs for pointers, structs and module state** (CP 6.8). Exports with pointer parameters make every site they reach `not_checked` today.  (v0.4.1 or Zeus)
+- [new] **The `t_u64` leftovers as one amendment** (CP 6.4, CP 6.5): a home for `t_nondet_u64`, a hardened `sym64`, the `sizeof(t_u32) == 4U` check and the native compare assert. The `T-L1-U64-OPAQUE` name-matching gaps and the merge of L5 backend variants change a gate's identity and are proposed for v0.5.0.
+
+**Tools an agent needs (axiom 8g: friction the frontier agent met while building v0.4.0)**
+- [new] **`tartarus relock <slice>`** (CP 6.10a). Re-locking a core slice is a hand-run dance today: copy the slice, stub the sources, run the contract phase, copy the lock back. The generated-only variant (lock from a stub, then `gen --force` re-pins) is undocumented (CP 7.11).
+- [new] **`tartarus mutate`** (CP 7.6). L5 mutation testing of a generated slice needs a scratch copy, a stub lock and one `check --only L5-cbmc --no-cache` per mutant.
+- [new] **`gen container` refuses a `--name` that does not start with the slice's name** (CP 7.11), so the one-slice-one-prefix rule is met at generation time, not at L1.
+- [new] **One shared line-wrapper and test for every generated container kind** (CP 7.8, CP 7.11): `map` and `sb` wrap to the lint's 100 columns, `vec` and `pool` do not.
+- [new] **The amendment count lives in the lock** (CP 6.11). `.tartarus-state.json` is git-ignored, so a fresh clone shows 0 spent.
+- [new] **A helper that re-syncs the recorded own-findings list** after line numbers move (CP 6.10c).
+- [new] **One compile-command builder per driver** (CP 6.10), so a new compile site cannot miss `-ffp-contract=off` or a lane flag.
+
+**The 7.13a selection model, carried through** (STATE "v0.4.1 candidates from the CP 7.13 ruling")
+- [new] The harness runtime selections (sync backend, cycle sources, runtime assembly, `t_rt_halt`, the CBMC OS model) move onto the lane facts.
+- [new] The export ships only the lane's own assembly.
+- [new] The gate-to-lane mapping may differ per function once `os_decl` facts are per lane.
+- [new] The `.S` and wrapper boilerplate for later OS functions is generated from the same table.
+
+**Fuzz and test hygiene**
+- [new] Fuzz generators seed the exact limit texts (±1) and an alphabet with every special byte class (CP 7.10, CP 7.9); small choices use the high bits of the generator, because the low bits cycle (CP 7.4, `fuzz_t_arena.c`).
+- [new] Container tests include a non-power-of-two instance (CP 7.8): a mask hid a generator bug at 13 pages.
+- [new] `restrict` is placed from the AST, not lexically after `*` (CP 6.7); the export's runtime section includes `t_ranges_disjoint`; the three host-compile tests take their include directory from the lane registry.
+
+**Small decisions** (each is a question in `docs/v0.4.1/grill_me_questions.md`)
+- [question] A heap `memory` value for Tiers 1–3 (CP 7.1): today every tier accepts only `no_alloc`, `static` or `paged`.
+- [question] Does `size_budget` cover the 32-bit DOS binary (CP 6.12a)?
+- [question] A LEON3 crt0 "enable traps" entry callable from C, for strict trap ordering (CP 6.10c): it grows the port kit.
+- [question] An opt-in manifest expectation for `asm_ops` (CP 6.5), so a single-instruction claim can fail a gate.
+- [question] A manifest `api_prefixes` list (CP 6.12) was proposed on 2026-12-09; Andrew's 2026-12-10 ruling (one slice, one prefix; split slices instead) probably retires it.
 
 ### Triage, so v0.4.1 stays a cleanup release (2026-12-08; recommendation for the grill-me)
 
-The draft now carries about 40 items. Recommended cut:
+The draft carried about 40 items when this cut was written; the CP 6.5–7.13 section above adds about 30, not yet triaged. Recommended cut:
 - **Must (trust and baselines):** the CP 5.10 gate defects; silent `skipped` fails; three-valued verdicts with `settled_by`; bounded subprocesses; label-scoped reaping; per-harness unwind, then the frozen L5 baseline; the multiplier-frontier re-measurement; the export's generated runtime section with its golden checks; TartarusBench v1 baseline.
 - **Should:** runtime split and amendment formula; size attribution in `tartarus audit`; proof budgets; per-harness cache grain; the analyzer `noreturn` contract; escalation reports; claim schema (data only); the abstract-carrier dry run; the Zeus behavioural spec (kept private).
 - **Could, else v0.5.0:** tier caps, prose budget, same-structure rule, exploratory-proof split, the remaining CP 6.x polish.

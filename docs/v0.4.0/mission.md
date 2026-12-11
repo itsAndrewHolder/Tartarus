@@ -58,6 +58,8 @@ The stored mission is **right about the destination and incomplete about the sha
 | **v0.5.0** | **Rubicon** | Ingest Zeus → `tartarus-zeus`: a Tier 0 port, faster and leak-free, which becomes Layer 5's second engine (memory and lifetime proofs next to CBMC). *(revised 2026-12-05, see internal findings (2026-12-05): Tartarus's own implementation — not an extension of the reference parser — in Tier 0 C89 slices behind a Tartarus-owned front end; no `tartarus-zeus` built from reference sources.)* |
 | **v0.6.0** | **Ascension** | Use the v0.4 blocks plus the Zeus engine to build and verify a microkernel proof of concept, and add GenMC weak-memory proofs. *(revised 2026-12-05, see internal findings (2026-12-05): GenMC stays dropped per Q26 — weak memory is DRF-SC + `t_threads` confinement + CBMC `goto-instrument --mm` / litmus lanes, herd7 only by explicit oracle decision; the Go host retires into Tier 0 here and no longer waits on the front end.)* |
 
+*Later additions (2026-12-05 to 2026-12-10):* the arc above names the X.Y.0 releases only. Each is followed by an X.Y.1 that hardens and measures it, so the order after v0.4.0 is v0.4.1, v0.5.0, v0.5.1, v0.6.0, v0.6.1, v0.7.0; the Go host retires into Tier 0 in v0.6.0. The current order of work and each release's outline are in `docs/roadmap.md` ("After v0.4.0 ships").
+
 *Change from the stored arc:* the OS building blocks (HAL quarantine, MMIO, freestanding sync, bare-metal 64-bit lanes) moved from v0.6.0 into v0.4.0 in Rev 3, and your goal confirms that. v0.6.0 therefore becomes *proof by building*, not *building blocks*.
 
 ## Corrections to stored facts

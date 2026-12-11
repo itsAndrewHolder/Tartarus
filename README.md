@@ -136,6 +136,7 @@ Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic r
 ## Roadmap (v0.4.0 → v0.6.0)
 
 Full post-v0.4.0 direction lives in [`docs/roadmap.md`](docs/roadmap.md):
-- **v0.4.0 "Foundry" (in progress, M4):** 16 compliance tiers (including C++17/20/23), performance proof gates, preprocessor-free Tier 0 (`#include` + one whole-file include guard per header only; zero function-like macros and zero user object-like `#define` constants by M5 CP 5.12a), Tier 0 standard library, native MISRA C:2025 engine, workspaces, embedded/OS/HPC/GPU/WASM/Wine lanes.
+- **v0.4.0 "Foundry" (in progress, M7 of M0–M14):** 16 compliance tiers (including C++17/20/23), performance proof gates, preprocessor-free Tier 0 (`#include` + one whole-file include guard per header only; zero function-like macros and zero user object-like `#define` constants by M5 CP 5.12a), Tier 0 standard library, native MISRA C:2025 engine, workspaces, embedded/OS/HPC/GPU/WASM/Wine lanes.
+- **v0.4.1:** Cleanup release: trustworthy gates and the first measured baselines, before v0.5.0 builds on them.
 - **v0.5.0 "Rubicon":** Repeatable chained Tier 0 upgrade path + Tartarus-owned unbounded static analysis and verification engine in Tier 0 C89 slices behind a Tartarus-owned front end (covering C and C++ via `t_lower`; see [`docs/v0.5.0/vision.md`](docs/v0.5.0/vision.md)).
 - **v0.5.1 → v0.6.0 "Ascension":** Prepare and complete retirement of all Go host code (`cmd/`, `internal/`) and `libclang`, collapsing Tartarus itself into pure Tier 0 C89 + microkernel proof of concept.

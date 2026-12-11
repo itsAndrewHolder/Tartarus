@@ -1,12 +1,12 @@
-# v0.4.0 checkpoint index (Rev 8.2)
+# v0.4.0 checkpoint index (Rev 8.2, plus the cards added since)
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **292 checkpoint rows (286 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 13 · M7 29 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **295 checkpoint rows (289 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 29 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
@@ -108,7 +108,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 3.11 | Report non-portable code loudly | 3.2, 3.8 | D2 | 3.8 (renumbered) | done |
 | 3.12 | Add `tartarus upgrade --to 0.4.0` | 3.1, 3.8 | D15 | 3.9 (renumbered) | done |
 
-## M4: The front door (any C in) (19)
+## M4: The front door (any C in) (22)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -153,7 +153,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | | done |
 | 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | done |
 
-## M6: Runtime primitives (zero penalty) (13)
+## M6: Runtime primitives (zero penalty) (16)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -174,7 +174,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | done |
 | 6.12a | Run slice tests on 32-bit DOS too | 6.12, 2.10a | Andrew 2026-12-09 | none (found during CP 6.12) | done |
 
-## M7: Static memory, OS adapters and the Tartarus standard library (27)
+## M7: Static memory, OS adapters and the Tartarus standard library (29)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -384,7 +384,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.19 | Bring `t_lock` to v0.4.0 | 13.6 | — | 13.18 (renumbered) | todo |
 | 13.20 | Bring every runtime (`arch/dos`, `arch/leon3`, `include/tartarus_runtime.c`, new lane runtimes) to Tier 0 with zero deviations | 3.5, 5.1, 12.4, 12.15, 12.16, 12.19, 12.20, 13.6 | Q39 | new in Rev 8 | todo |
 | 13.21 | Rebuild `tartarus-core` as a `kind: executable` on `t_host` | 7.20, 7.21, 13.17 | Q23, Q39 | 13.19 (modified) | todo |
-| 13.22 | Add the root workspace and `make check-all` with full fuzz (10 s/slice) and mutation (≥ 80% kill) in nightly CI | 11.9, 10.10, 10.12, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.11, 13.15, 13.16, 13.18, 13.19, 13.20, 13.21 | Q28 | 13.20 (split, part 1/3) | todo |
+| 13.22 | Add the root workspace and `make check-all` with full fuzz (10 s/slice) and mutation (≥ 80% kill) in nightly CI | 11.9, 10.10, 10.12, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.8, 13.12, 13.16, 13.18, 13.19, 13.20, 13.21 | Q28 | 13.20 (split, part 1/3) | todo |
 | 13.23 | Add the Go hygiene gate (gofmt, vet, staticcheck-class checks; fixed fixture) | 13.22 | Q26 | 13.20 (split, part 2/3) | todo |
 | 13.24 | Add the C++ hygiene gate for `tartarus-lint` (fixed warning set) | 13.22 | Q26 | 13.20 (split, part 3/3) | todo |
 

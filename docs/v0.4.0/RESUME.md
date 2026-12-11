@@ -11,7 +11,7 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 0. Check that `STATE.md` records Andrew's sign-off of the plan revision. If it doesn't, stop and ask; no checkpoint starts before sign-off.
 1. Read `STATE.md` (same folder). It names the **current** checkpoint (in progress, if any) and the **next** checkpoint.
 2. Tell Andrew in one line: **"We are on CP <id>: <title>. Next after it: CP <id>: <title>."**
-3. Open the card for that checkpoint: `checkpoints/M<n>.md`, heading `### CP <id>:`. Read **only** that card, plus the milestone header at the top of the same file.
+3. Open the card for that checkpoint: `checkpoints/M<n>.md`, heading `### CP <id>:`. Read **only** that card, plus the milestone header at the top of the same file. Then look your checkpoint id up in `STATE.md` → *Notes for later* → "Carry-forward index": notes written after the card was frozen (rulings, findings from earlier checkpoints) are listed there by checkpoint, and they override the card where they differ.
 4. If the card's *Depends on* lists a checkpoint that `STATE.md` does not show as done, stop and tell Andrew which dependency is missing.
 
 ## 2. Work the checkpoint
