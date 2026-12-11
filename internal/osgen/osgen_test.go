@@ -393,20 +393,27 @@ func TestSeamMatchesOSDecls(t *testing.T) {
 
 // TestParseTable: every kind parses, and malformed rows are refused.
 func TestParseTable(t *testing.T) {
-	good := "# c\n\nlinux x86_64 write syscall write\nlinux i386 pause regop pause\nlinux sparc sigflag handler flag\n"
+	good := "# c\n\nlinux x86_64 write syscall write write\nlinux i386 pause regop pause\nlinux sparc sigflag handler flag\n"
 	rows, err := ParseTable([]byte(good))
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("rows %v err %v", rows, err)
 	}
+	if rows[0].Hook != "write" || rows[1].Hook != "" || rows[2].Hook != "" {
+		t.Fatalf("hooks %q %q %q: only a syscall row has one", rows[0].Hook, rows[1].Hook, rows[2].Hook)
+	}
 	for _, bad := range []string{
-		"linux x86_64 write syscall",                                         // 4 fields
-		"darwin x86_64 write syscall write",                                  // unknown os
-		"linux aarch64 write syscall write",                                  // no lane
-		"linux x86_64 write sysenter write",                                  // unknown kind
-		"linux x86_64 nosuch syscall nosuch",                                 // no seam function
-		"linux x86_64 h handler body",                                        // unknown handler target
-		"linux x86_64 write syscall 1write",                                  // target not an identifier
-		"linux x86_64 write syscall write\nlinux x86_64 write syscall write", // duplicate
+		"linux x86_64 write syscall",                                                     // 4 fields
+		"linux x86_64 write syscall write",                                               // no hook (CP 7.13c)
+		"linux x86_64 write syscall write write extra",                                   // 7 fields
+		"linux x86_64 write syscall write Write",                                         // hook not a hook name
+		"linux i386 pause regop pause pause",                                             // a hook on a regop row
+		"darwin x86_64 write syscall write write",                                        // unknown os
+		"linux aarch64 write syscall write write",                                        // no lane
+		"linux x86_64 write sysenter write",                                              // unknown kind
+		"linux x86_64 nosuch syscall nosuch nosuch",                                      // no seam function
+		"linux x86_64 h handler body",                                                    // unknown handler target
+		"linux x86_64 write syscall 1write write",                                        // target not an identifier
+		"linux x86_64 write syscall write write\nlinux x86_64 write syscall write write", // duplicate
 	} {
 		if _, err := ParseTable([]byte(bad)); err == nil {
 			t.Errorf("%q parsed", bad)
@@ -418,7 +425,7 @@ func TestParseTable(t *testing.T) {
 // until CP 7.14, so Generate stops instead of skipping it.
 func TestGenerateRefusesUnemittedKinds(t *testing.T) {
 	root := t.TempDir()
-	for _, p := range []string{TablePath, NumbersPath, PortKitPath, SliceDir + "/tartarus.json"} {
+	for _, p := range []string{TablePath, NumbersPath, HooksPath, PortKitPath, SliceDir + "/tartarus.json"} {
 		raw, err := os.ReadFile(filepath.Join(repoRoot, p))
 		if err != nil {
 			t.Fatal(err)

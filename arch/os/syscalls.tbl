@@ -1,11 +1,19 @@
 # The OS-call table of core/t_os (CP 7.13), read by internal/osgen.
 #
-# One row per (OS, CPU, function):   os  cpu  function  kind  target
+# One row per (OS, CPU, function):   os  cpu  function  kind  target  [hook]
 #
 #   syscall  target is the kernel's name for the call (__NR_<target>). Its
 #            number is never typed here: arch/os/syscall_numbers.tbl holds
 #            it, derived from the image's kernel UAPI headers and re-derived
 #            and byte-compared by the doctor probe doc-os-syscalls.
+#            hook (CP 7.13c, required) is the <call> of compiler-rt's
+#            __sanitizer_syscall_pre_<call> and _post_<call>
+#            (sanitizer/linux_syscall_hooks.h), usually the target itself:
+#            the sanitizer builds call the thunk between the two, so the
+#            sanitizer sees the memory the call reads and writes. A row
+#            without a hook is refused, and so is a hook the image's header
+#            does not define (arch/os/syscall_hooks.tbl, derived from that
+#            header and re-checked by the doctor probe doc-os-hooks).
 #   regop    target names a fixed, documented instruction sequence (from
 #            CP 7.14 on; parsed and validated, no rows yet).
 #   handler  target is a signal handler body, flag or restorer (from CP 7.15
@@ -18,29 +26,29 @@
 # asm_arch tokens of the posix lanes: no row for a CPU without a lane.
 # After editing, run `go generate ./internal/osgen`.
 
-linux  x86_64  open    syscall  open
-linux  x86_64  read    syscall  read
-linux  x86_64  write   syscall  write
-linux  x86_64  close   syscall  close
-linux  x86_64  lseek   syscall  lseek
-linux  x86_64  unlink  syscall  unlink
-linux  x86_64  getpid  syscall  getpid
-linux  x86_64  _exit   syscall  exit_group
+linux  x86_64  open    syscall  open        open
+linux  x86_64  read    syscall  read        read
+linux  x86_64  write   syscall  write       write
+linux  x86_64  close   syscall  close       close
+linux  x86_64  lseek   syscall  lseek       lseek
+linux  x86_64  unlink  syscall  unlink      unlink
+linux  x86_64  getpid  syscall  getpid      getpid
+linux  x86_64  _exit   syscall  exit_group  exit_group
 
-linux  i386    open    syscall  open
-linux  i386    read    syscall  read
-linux  i386    write   syscall  write
-linux  i386    close   syscall  close
-linux  i386    lseek   syscall  lseek
-linux  i386    unlink  syscall  unlink
-linux  i386    getpid  syscall  getpid
-linux  i386    _exit   syscall  exit_group
+linux  i386    open    syscall  open        open
+linux  i386    read    syscall  read        read
+linux  i386    write   syscall  write       write
+linux  i386    close   syscall  close       close
+linux  i386    lseek   syscall  lseek       lseek
+linux  i386    unlink  syscall  unlink      unlink
+linux  i386    getpid  syscall  getpid      getpid
+linux  i386    _exit   syscall  exit_group  exit_group
 
-linux  sparc   open    syscall  open
-linux  sparc   read    syscall  read
-linux  sparc   write   syscall  write
-linux  sparc   close   syscall  close
-linux  sparc   lseek   syscall  lseek
-linux  sparc   unlink  syscall  unlink
-linux  sparc   getpid  syscall  getpid
-linux  sparc   _exit   syscall  exit_group
+linux  sparc   open    syscall  open        open
+linux  sparc   read    syscall  read        read
+linux  sparc   write   syscall  write       write
+linux  sparc   close   syscall  close       close
+linux  sparc   lseek   syscall  lseek       lseek
+linux  sparc   unlink  syscall  unlink      unlink
+linux  sparc   getpid  syscall  getpid      getpid
+linux  sparc   _exit   syscall  exit_group  exit_group

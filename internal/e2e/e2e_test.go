@@ -3280,3 +3280,177 @@ func TestCoverageContinuous(t *testing.T) {
 	}
 	t.Fatalf("no L4-coverage gate:\n%s", raw)
 }
+
+// TestThunkSanitizerE2E (CP 7.13c, in the image): with every OS function a
+// thunk (testdata/lane_all_thunk), the sanitizer gates whose runtime carries
+// compiler-rt's system-call hooks link each thunk under its _raw name
+// behind the generated wrapper arch/linux/san/t_os_sys_<fn>_san.c, pass
+// core/t_os (L4-msan failed it before: a buffer the kernel filled read as
+// uninitialised) and say which thunks they wrapped; L4-tysan, whose runtime
+// has no hooks, and every non-sanitizer gate link the thunks unchanged.
+// core/t_os is pure, so its L4-tsan does not run: a copy declared
+// concurrent and locked afresh runs it. The negative fixture
+// 103_thunk_read_overflow asks for 64 bytes into an 8-byte buffer through
+// t_os_sys_read: L4-asan-ubsan must report the overflow from inside the
+// read hook and name the test program.
+func TestThunkSanitizerE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	profile := filepath.Join(root, "testdata", "lane_all_thunk")
+	const wrapped = "wrapped 8 OS-call thunk(s) in compiler-rt's system-call hooks: "
+
+	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
+	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "t_os")
+		copyDir(t, filepath.Join(root, "core", "t_os"), dir)
+		if edit != nil {
+			mpath := filepath.Join(dir, contract.ManifestFilename)
+			raw, err := os.ReadFile(mpath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mm map[string]any
+			if err := json.Unmarshal(raw, &mm); err != nil {
+				t.Fatal(err)
+			}
+			edit(mm)
+			out, err := json.MarshalIndent(mm, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := contract.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(dir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteLock(dir, lf); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	// only runs one gate of dir, under the all-thunk profile when withProfile.
+	only := func(t *testing.T, dir, gate string, withProfile bool) (int, diag.Report, diag.GateResult, string) {
+		t.Helper()
+		args := []string{"check", dir, "--phase", "verify", "--only", gate, "--no-cache", "--image", image, "--json"}
+		if withProfile {
+			args = append(args, "--lane-profile", profile)
+		}
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		var g diag.GateResult
+		ok := false
+		for _, r := range rep.Gates {
+			if r.Name == gate {
+				g, ok = r, true
+			}
+		}
+		if !ok {
+			t.Fatalf("no %s gate in the report:\n%s", gate, raw)
+		}
+		t.Logf("%s: %s: %s", gate, g.Status, g.Summary)
+		return code, rep, g, raw
+	}
+	var thunkNames []string
+	for _, f := range lanes.OSDeclFuncs {
+		thunkNames = append(thunkNames, f.Name)
+	}
+	wantWrapped := func(t *testing.T, code int, g diag.GateResult, raw string) {
+		t.Helper()
+		if code != 0 || g.Status != diag.StatusPass {
+			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
+		}
+		// Both test programs link all eight thunks, each named once per program.
+		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 2 {
+			t.Fatalf("%s must report %q for both test programs, got %q", g.Name, want, g.Summary)
+		}
+		if !strings.Contains(g.Summary, "test_t_os_trace.c") {
+			t.Errorf("%s must run the trace program, which calls every seam function: %q", g.Name, g.Summary)
+		}
+	}
+
+	tOs := tOsCopy(t, nil)
+	for _, gate := range []string{"L4-msan", "L4-asan-ubsan"} {
+		t.Run("t_os/"+gate, func(t *testing.T) {
+			code, _, g, raw := only(t, tOs, gate, true)
+			wantWrapped(t, code, g, raw)
+		})
+	}
+	t.Run("t_os_concurrent/L4-tsan", func(t *testing.T) {
+		dir := tOsCopy(t, func(mm map[string]any) { mm["concurrency"] = "concurrent" })
+		code, _, g, raw := only(t, dir, "L4-tsan", true)
+		wantWrapped(t, code, g, raw)
+	})
+	t.Run("t_os/L4-tysan", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-tysan", true)
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "8 OS-call thunk(s) linked without system-call hooks") ||
+			strings.Contains(g.Summary, "wrapped") {
+			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 8 x86_64 .S file(s)") ||
+			strings.Contains(g.Summary, "OS-call thunk") {
+			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-msan", false)
+		if code != 0 || g.Status != diag.StatusPass || strings.Contains(g.Summary, "thunk") {
+			t.Fatalf("with no profile no thunk is linked and the report is unchanged, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+
+	t.Run("103_thunk_read_overflow", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "negative/103_thunk_read_overflow", nil)
+		for _, withProfile := range []bool{true, false} {
+			code, rep, g, raw := only(t, dir, "L4-asan-ubsan", withProfile)
+			if code == 0 || rep.Status == diag.StatusPass || g.Status != diag.StatusFail {
+				t.Fatalf("103 must fail L4-asan-ubsan (profile=%v):\n%s", withProfile, raw)
+			}
+			found := false
+			for _, d := range rep.Diagnostics {
+				if d.Gate != "L4-asan-ubsan" || d.RuleID != "T-L4-ASAN-UBSAN" {
+					continue
+				}
+				found = true
+				if !strings.Contains(d.Message, "stack-buffer-overflow") || !strings.Contains(d.Message, "test_tro_read.c") {
+					t.Errorf("profile=%v: the diagnostic must report a stack-buffer-overflow and name test_tro_read.c: %+v", withProfile, d)
+				}
+				// Under the profile the report comes from the read hook the
+				// wrapper calls, not from a C-library interceptor.
+				// The trace runs from the test's call to t_os_sys_read. Under
+				// the profile it passes through the generated wrapper and is
+				// reported by the read hook, not by a C-library interceptor.
+				inTest, inWrapper := false, false
+				for _, r := range d.Related {
+					if r.File == "test_tro_read.c" {
+						inTest = true
+					}
+					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_read_san.c") {
+						inWrapper = true
+					}
+				}
+				if !inTest {
+					t.Errorf("profile=%v: no frame in test_tro_read.c: %+v", withProfile, d.Related)
+				}
+				if inWrapper != withProfile || strings.Contains(d.File, "sanitizer_common_syscalls") != withProfile {
+					t.Errorf("profile=%v: reported through the wrapper = %v, from %s; the system-call hook must report it exactly under the profile: %+v",
+						withProfile, inWrapper, d.File, d.Related)
+				}
+			}
+			if !found {
+				t.Fatalf("no T-L4-ASAN-UBSAN diagnostic (profile=%v):\n%s", withProfile, raw)
+			}
+			if withProfile != strings.Contains(g.Summary, wrapped) {
+				t.Errorf("profile=%v: the failing gate says which thunks it wrapped only under the profile: %q", withProfile, g.Summary)
+			}
+		}
+	})
+}

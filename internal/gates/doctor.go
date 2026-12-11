@@ -259,6 +259,14 @@ int main(void) {
 		rep.Status = diag.StatusFail
 	}
 
+	// 8d. CP 7.13c: the sanitizer system-call hooks around the thunks.
+	hookGate, hookDiags := runDoctorOSHooks(ctx)
+	rep.Gates = append(rep.Gates, hookGate)
+	if hookGate.Status != diag.StatusPass {
+		rep.Diagnostics = append(rep.Diagnostics, hookDiags...)
+		rep.Status = diag.StatusFail
+	}
+
 	// 9. Host MSVC SDK mount check
 	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))
 

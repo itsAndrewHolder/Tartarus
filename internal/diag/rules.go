@@ -1871,6 +1871,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the numbers follow the image's kernel headers; a mismatch needs a toolchain decision",
 	},
+	"T-DOCTOR-OS-HOOKS": {
+		ID:         "T-DOCTOR-OS-HOOKS",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "The committed sanitizer system-call hooks do not match the image's sanitizer header or runtimes (CP 7.13c).",
+		Rationale:         "The sanitizer gates call every OS-call thunk between compiler-rt's __sanitizer_syscall_pre_<call> and _post_<call>, so the sanitizer sees the memory the call reads and writes. arch/os/syscall_hooks.tbl is derived from the image's sanitizer/linux_syscall_hooks.h and must equal a fresh derivation byte for byte, and the hooks must link under exactly the sanitizers whose gates wrap the thunks.",
+		Hint:              "Re-derive the file from the probe output (or go run ./internal/osgen/gen -hooks-from <copy of the image's root>) and run go generate ./internal/osgen.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the hooks follow the image's LLVM; a mismatch needs a toolchain decision",
+	},
 	"T-DOCTOR-MISRA": {
 		ID:         "T-DOCTOR-MISRA",
 		FaultClass: FaultInfrastructure, Layer: "Doctor",

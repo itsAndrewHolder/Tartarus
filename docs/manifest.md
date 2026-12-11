@@ -109,7 +109,9 @@ each posix lane.
 <profile-dir>` reads `<profile-dir>/os_decls.json` (the committed table form)
 and gives every posix lane those `os_decl.<fn>` facts for the run, so every
 gate builds the thunk version of each function the profile marks `thunk`
-(`testdata/lane_nodecl_write` marks `write`). The facts are applied in one
+(`testdata/lane_nodecl_write` marks `write`; `testdata/lane_all_thunk` marks
+every function, and the sanitizer gates then wrap each thunk in compiler-rt's
+system-call hooks, CP 7.13c, `docs/port-kit.md`). The facts are applied in one
 place, the gates' lane resolver; shipped lanes never change. A profile run is
 never cached, consumes no retry, writes no `assert_sites.json`, and its report
 names the profile (`lane_profile`).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -102,4 +103,107 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 	}
 	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
 		Summary: fmt.Sprintf("%d syscall rows: numbers match the image's UAPI headers", len(nums))}, nil
+}
+
+// sanitizerLinkFlags are the -fsanitize sets of the L4 sanitizer profiles
+// (layer4ProfilesFor, and RunLayer4's L4-tsan), by buildProfile.Sanitizer.
+var sanitizerLinkFlags = []struct{ sanitizer, flag string }{
+	{"asan_ubsan", "-fsanitize=address,undefined"},
+	{"msan", "-fsanitize=memory"},
+	{"tsan", "-fsanitize=thread"},
+	{"tysan", "-fsanitize=type"},
+}
+
+// hookLinkProbe is a C program that references both hooks of every h, so
+// it links only against a runtime that carries them all.
+func hookLinkProbe(hooks []osgen.Hook) []byte {
+	var b bytes.Buffer
+	b.WriteString("#include <sanitizer/linux_syscall_hooks.h>\nint main(void)\n{\n")
+	for _, h := range hooks {
+		zeros := make([]string, h.Args)
+		for i := range zeros {
+			zeros[i] = "0"
+		}
+		fmt.Fprintf(&b, "    __sanitizer_syscall_pre_%s(%s);\n", h.Name, strings.Join(zeros, ", "))
+		fmt.Fprintf(&b, "    __sanitizer_syscall_post_%s(%s);\n", h.Name, strings.Join(append([]string{"0"}, zeros...), ", "))
+	}
+	b.WriteString("    return 0;\n}\n")
+	return b.Bytes()
+}
+
+// runDoctorOSHooks is the doctor gate doc-os-hooks (CP 7.13c). It
+// re-derives the compiler-rt system-call hook of every syscall row of
+// arch/os/syscalls.tbl from the image's sanitizer/linux_syscall_hooks.h and
+// requires the result to equal the committed arch/os/syscall_hooks.tbl byte
+// for byte (the pattern of doc-os-syscalls: host go test may have no
+// clang). Then it links a program that calls every one of those hooks
+// under each L4 sanitizer: the link must succeed exactly for the
+// sanitizers whose thunks the gates wrap (thunkHookSanitizers), so a
+// runtime that gains or loses the hooks is noticed here.
+func runDoctorOSHooks(ctx context.Context) (diag.GateResult, []diag.Diagnostic) {
+	const gateName = "doc-os-hooks"
+	start := time.Now()
+	fail := func(msg string) (diag.GateResult, []diag.Diagnostic) {
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "sanitizer system-call hooks do not match the image"},
+			[]diag.Diagnostic{{
+				Gate: gateName, Tool: "tartarus", RuleID: "T-DOCTOR-OS-HOOKS", Severity: "error",
+				File: osgen.HooksPath, Message: msg,
+				Hint: "Name hooks the image's sanitizer header defines in arch/os/syscalls.tbl, commit the derived file and run go generate ./internal/osgen; a sanitizer runtime that gained or lost the hooks needs thunkHookSanitizers (internal/gates/thunksan.go) changed with it.",
+			}}
+	}
+	raw, err := os.ReadFile(filepath.Join(archDir(), "os", "syscalls.tbl"))
+	if err != nil {
+		return fail(err.Error())
+	}
+	rows, err := osgen.ParseTable(raw)
+	if err != nil {
+		return fail(err.Error())
+	}
+	header, err := os.ReadFile(osgen.HooksHeader)
+	if err != nil {
+		return fail(fmt.Sprintf("no sanitizer header in the image: %v", err))
+	}
+	hooks, err := osgen.DeriveHooks(rows, header)
+	if err != nil {
+		return fail(err.Error())
+	}
+	want := osgen.RenderHooks(hooks)
+	got, err := os.ReadFile(filepath.Join(archDir(), "os", "syscall_hooks.tbl"))
+	if err != nil {
+		return fail(fmt.Sprintf("no committed hooks (%v); derived:\n%s", err, want))
+	}
+	if !bytes.Equal(got, want) {
+		return fail(fmt.Sprintf("committed hooks differ from the image's sanitizer header; derived:\n%s", want))
+	}
+	work, err := os.MkdirTemp("", "tartarus-doc-hooks-*")
+	if err != nil {
+		return fail(err.Error())
+	}
+	defer os.RemoveAll(work)
+	probe := filepath.Join(work, "hooks.c")
+	if err := os.WriteFile(probe, hookLinkProbe(hooks), 0o644); err != nil {
+		return fail(err.Error())
+	}
+	cc := driverForCompliance("clang", "")
+	var with, without []string
+	for _, s := range sanitizerLinkFlags {
+		res := runCmd(ctx, CompileTimeout, nil, work, cc, s.flag, probe, "-o", filepath.Join(work, "hooks-"+s.sanitizer))
+		linked := res.ExitCode == 0
+		switch {
+		case linked && !thunkHookSanitizers[s.sanitizer]:
+			return fail(fmt.Sprintf("the %s runtime (%s) now links every system-call hook, but its gate links the OS-call thunks unwrapped", s.sanitizer, s.flag))
+		case !linked && thunkHookSanitizers[s.sanitizer]:
+			return fail(fmt.Sprintf("the %s runtime (%s) does not link the system-call hooks its gate wraps the OS-call thunks in:\n%s", s.sanitizer, s.flag, strings.TrimSpace(res.Stderr)))
+		case !linked && !strings.Contains(res.Stderr, "__sanitizer_syscall_"):
+			return fail(fmt.Sprintf("the %s hook probe (%s) failed for another reason than a missing hook:\n%s", s.sanitizer, s.flag, strings.TrimSpace(res.Stderr)))
+		}
+		if linked {
+			with = append(with, s.sanitizer)
+		} else {
+			without = append(without, s.sanitizer)
+		}
+	}
+	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+		Summary: fmt.Sprintf("%d hooks match the image's sanitizer header; runtimes with them: %s; without: %s",
+			len(hooks), strings.Join(with, ", "), strings.Join(without, ", "))}, nil
 }

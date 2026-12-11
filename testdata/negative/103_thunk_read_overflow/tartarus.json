@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "name": "t_tro",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 7.13c negative: test_tro_read.c asks the OS for 64 bytes into an 8-byte buffer through the seam function t_os_sys_read. L4-asan-ubsan must report the stack buffer overflow, also when the call is made by the assembly thunk (check --lane-profile testdata/lane_all_thunk), where only compiler-rt's system-call hooks around the thunk let AddressSanitizer see it",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "tro.h",
+  "sources": [
+    "tro.c"
+  ],
+  "source_when": {
+    "test_tro_read.c": {
+      "os_backend": "posix"
+    }
+  },
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "tests": [
+    "test_tro.c",
+    "test_tro_read.c"
+  ],
+  "formal_harnesses": [
+    "formal_tro.c"
+  ],
+  "unverified_boundary": "The operating system behind core/t_os's OS-call seam, which fills the buffer; the fixture checks only what its tests print and how each program ends",
+  "max_retries": 10,
+  "max_amendments": 3
+}

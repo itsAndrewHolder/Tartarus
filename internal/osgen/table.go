@@ -4,8 +4,11 @@
 // (core/t_os/t_os_sys_<fn>_libc.c, for lanes whose headers declare the
 // function under strict C89), one isolated assembly thunk per (OS, CPU,
 // function) (arch/<os>/t_os_sys_<fn>.<cpu>.S, for lanes whose table marks
-// the function thunk) and the thunks' rows in docs/port-kit.md. Output is
-// byte-deterministic: table order, no map iteration.
+// the function thunk) and the thunks' rows in docs/port-kit.md. CP 7.13c:
+// it also writes, per thunk a sanitizer lane can link, the harness-side
+// wrapper arch/<os>/san/t_os_sys_<fn>_san.c that calls the thunk between
+// compiler-rt's system-call hooks (hooks.go). Output is byte-deterministic:
+// table order, no map iteration.
 //
 //go:generate go run ./gen
 package osgen
@@ -23,6 +26,7 @@ import (
 const (
 	TablePath      = "arch/os/syscalls.tbl"
 	NumbersPath    = "arch/os/syscall_numbers.tbl"
+	HooksPath      = "arch/os/syscall_hooks.tbl"
 	SeamHeaderPath = "core/t_os/t_os_sys.h"
 	SliceDir       = "core/t_os"
 	PortKitPath    = "docs/port-kit.md"
@@ -49,15 +53,23 @@ var handlerTargets = []string{"flag", "restorer"}
 
 var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// Row is one table row.
+// hookNameRe is the shape of a hook name in the sanitizer header.
+var hookNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// Row is one table row. Hook (CP 7.13c) is the compiler-rt system-call hook
+// of a syscall row (the <call> of __sanitizer_syscall_pre_<call>); regop and
+// handler rows have none.
 type Row struct {
 	OS, CPU, Func, Kind, Target string
+	Hook                        string
 	Line                        int
 }
 
-// ParseTable reads syscalls.tbl: five fields per row, '#' comments and blank
-// lines skipped, every field checked, (os, cpu, function) unique. A syscall
-// row must name a seam function (Funcs).
+// ParseTable reads syscalls.tbl: five fields per row and a sixth, the hook,
+// on a syscall row; '#' comments and blank lines skipped, every field
+// checked, (os, cpu, function) unique. A syscall row must name a seam
+// function (Funcs) and its hook: a thunk no sanitizer can see into is
+// refused, never generated (CP 7.13c).
 func ParseTable(src []byte) ([]Row, error) {
 	var rows []Row
 	seen := map[[3]string]int{}
@@ -70,10 +82,21 @@ func ParseTable(src []byte) ([]Row, error) {
 			continue
 		}
 		f := strings.Fields(line)
-		if len(f) != 5 {
-			return nil, fmt.Errorf("%s:%d: want 5 fields (os cpu function kind target), got %d", TablePath, n, len(f))
+		if len(f) == 5 && f[3] == KindSyscall {
+			return nil, fmt.Errorf("%s:%d: function %s (%s %s) names no compiler-rt hook: a syscall row needs a sixth field, the <call> of __sanitizer_syscall_pre_<call> (usually the target, here %s), so the sanitizer builds can wrap its thunk (CP 7.13c)",
+				TablePath, n, f[2], f[0], f[1], f[4])
+		}
+		want := 5
+		if len(f) > 3 && f[3] == KindSyscall {
+			want = 6
+		}
+		if len(f) != want {
+			return nil, fmt.Errorf("%s:%d: want %d fields (os cpu function kind target, and hook on a syscall row), got %d", TablePath, n, want, len(f))
 		}
 		r := Row{OS: f[0], CPU: f[1], Func: f[2], Kind: f[3], Target: f[4], Line: n}
+		if want == 6 {
+			r.Hook = f[5]
+		}
 		if err := r.check(); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", TablePath, n, err)
 		}
@@ -107,6 +130,9 @@ func (r Row) check() error {
 	case KindSyscall:
 		if _, ok := FuncByDecl(r.Func); !ok {
 			return fmt.Errorf("syscall row for %q, which has no seam function (osgen.Funcs)", r.Func)
+		}
+		if !hookNameRe.MatchString(r.Hook) {
+			return fmt.Errorf("function %s: hook %q is not a compiler-rt system-call hook name (lower-case letters, digits, underscores)", r.Func, r.Hook)
 		}
 	case KindRegop:
 	case KindHandler:

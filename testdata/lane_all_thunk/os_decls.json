@@ -1,0 +1,12 @@
+{
+  "lane": "lane_all_thunk",
+  "comment": "Test-only lane profile (CP 7.13c), never a shipped lane: every OS function marked thunk, as on a lane whose headers declare none of them under strict C89. Used by tartarus check --lane-profile (the CP 7.13c Verify: the sanitizer gates must pass core/t_os with every OS call made through a thunk) and by TestThunkSanitizerE2E.",
+  "open": "thunk",
+  "read": "thunk",
+  "write": "thunk",
+  "close": "thunk",
+  "lseek": "thunk",
+  "unlink": "thunk",
+  "getpid": "thunk",
+  "_exit": "thunk"
+}

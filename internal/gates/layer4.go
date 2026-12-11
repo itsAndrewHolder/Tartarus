@@ -266,7 +266,12 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if isCxxCompiler(asmCompiler) {
 		asmCompiler = cCompanionCompiler(asmCompiler)
 	}
-	for i, src := range append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), p.AsmInputs...) {
+	// CP 7.13c: a sanitizer build links each selected OS-call thunk under its
+	// _raw name behind the generated hook wrapper (thunksan.go); every other
+	// profile links the thunk as assembled.
+	var wrappedThunks, unwrappedThunks []string
+	fixedAsm := append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...)
+	for i, src := range append(fixedAsm, p.AsmInputs...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s%s-asm%d.o", p.Gate, p.BinSuffix, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
@@ -281,7 +286,30 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, obj)
+		w, isThunk := thunkSanWrap(src)
+		if i < len(fixedAsm) || !isThunk || p.Sanitizer == "" {
+			continue
+		}
+		if !thunkHookSanitizers[p.Sanitizer] {
+			unwrappedThunks = append(unwrappedThunks, w.Decl)
+			continue
+		}
+		wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, asmCompiler, p.CompileArgs, incArgs)
+		asmMs += wres.Duration.Milliseconds()
+		if failed != "" {
+			return gateOutput{
+				Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "sanitizer wrapper of an OS-call thunk failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
+					Severity: "error", File: filepath.Base(src), Message: failed + ": " + strings.TrimSpace(wres.Stderr),
+				}},
+				RunClass: diag.FaultCompile,
+			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+		}
+		asmObjs = append(asmObjs, wobj)
+		wrappedThunks = append(wrappedThunks, w.Decl)
 	}
+	thunkNote := thunkWrapNote(p.Sanitizer, wrappedThunks, unwrappedThunks)
 
 	var compRes cmdResult
 	if isCxxCompiler(p.Compiler) {
@@ -421,7 +449,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Name:       p.Gate,
 				Status:     diag.StatusFail,
 				DurationMs: totalMs,
-				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
+				Summary:    joinNote(fmt.Sprintf("failed (exit %d)", runRes.ExitCode), thunkNote),
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
 				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(runRes, sanHit))},
@@ -431,7 +459,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 
 	passSummary := ""
 	if len(p.AsmInputs) > 0 {
-		passSummary = fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler)
+		passSummary = joinNote(fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler), thunkNote)
 	}
 	return gateOutput{
 		Gate: diag.GateResult{
