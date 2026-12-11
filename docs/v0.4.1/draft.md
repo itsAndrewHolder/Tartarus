@@ -242,3 +242,18 @@ The draft carried about 40 items when this cut was written; the CP 6.5–7.13 se
 - **Must (trust and baselines):** the CP 5.10 gate defects; silent `skipped` fails; three-valued verdicts with `settled_by`; bounded subprocesses; label-scoped reaping; per-harness unwind, then the frozen L5 baseline; the multiplier-frontier re-measurement; the export's generated runtime section with its golden checks; TartarusBench v1 baseline.
 - **Should:** runtime split and amendment formula; size attribution in `tartarus audit`; proof budgets; per-harness cache grain; the analyzer `noreturn` contract; escalation reports; claim schema (data only); the abstract-carrier dry run; the Zeus behavioural spec (kept private).
 - **Could, all in v0.4.1 now (grill-me A1):** tier caps, prose budget, same-structure rule, exploratory-proof split, the remaining CP 6.x polish. Nothing moves to v0.5.0 by default.
+
+## Domain-coverage gaps (Andrew's question, 2026-12-10; not locked, for the follow-up pass)
+
+Andrew asked whether Tartarus covers high-performance computing, operating-system development, filesystem development and the other hardest C domains. DeepSeek audited every planning doc (spot-checked; full text in `~/Work/.research/tartarus-domain-coverage/`). Already planned and kept: HPC (M5 performance gates, M9 threads and atomics, M12 SIMD `.S`, NEON, MPI and the GPU map lane, `examples/hpc_fir_filter`), bare-metal OS basics (12.20 RISC-V virt, 12.14–12.21 linker scripts, MMIO and fixmap windows, 9.22–9.23 ISR rules, `examples/kernel_frames`, the v0.6.0 microkernel proof of concept), crypto zeroization and the B15 constant-time gate, fuzzing (10.10, 10.11, 13.22), bit-exact DSP (12.22–12.25), sockets (7.17). Andrew chose to list the gaps here so the plan pack cannot miss them; which become cards, and in which release, is decided at the follow-up pass.
+
+- [new] **Filesystems:** no block-device layer, journal, `fsync` ordering or on-disk format work anywhere; nearest are `t_page`, `t_spill` and v0.7.0 `L4-crash` over spill and VFS state.
+- [new] **Power-fail and flash/NVM:** no torn-write model, atomic persistent-record update, wear levelling, bad blocks or brown-out in any release; v0.7.0's crash model (power loss at every write, or sampled) is still open.
+- [new] **DMA and cache coherency:** no checkpoint; `t_mmio`'s barrier sentence (12.15) has no detector, rule or negative fixture, and register endianness is never gated.
+- [new] **Real-time and certification evidence:** no WCET method or interrupt-latency budget; no DO-178C, ISO 26262 or IEC 61508 evidence path (MISRA C:2025 is the only standard; v0.7.0 MC/DC is a quality floor on host code).
+- [new] **Storage engines:** no write-ahead log, durable write ordering or ordered index (B-tree, LSM); `t_map` is a hash map with no recovery story.
+- [new] **Binary hardening:** no stack-protector, `_FORTIFY_SOURCE`, CFI, RELRO or PIE audit; no format-string misuse rule; no static signed-overflow rule beyond `T-L1-DIV-INT-MIN` (the sanitizers and CBMC catch overflow at run and proof time).
+- [new] **HPC depth:** no BLAS-class or cache-aware kernels, no parallel-scaling benchmark (bench gates are per symbol).
+- [new] **OS depth:** no MMU or page-table management beyond the Sv39 PTE codec, no scheduler, no driver model or DMA ownership protocol, no boot loader.
+- [new] **Networking depth:** no packet or PDU parser, TCP state machine or buffer-ownership contract; 7.17 stops at a loopback echo.
+- [new] **Runtimes:** no garbage collector, bytecode VM or W^X policy for generated code (the static and paged memory design makes GC unstated rather than excluded).
