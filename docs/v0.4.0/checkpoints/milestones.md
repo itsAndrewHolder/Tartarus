@@ -2,7 +2,7 @@
 
 Fifteen milestones, M0–M14 (Q2). Each ends with a pre-release tag `v0.4.0-m<n>`, a short walkthrough, and an EverOS milestone note. The milestone close is not a checkpoint: it runs after the last checkpoint of the milestone. Git writes need Andrew's go-ahead, once per milestone for its checkpoint commits (D1); tags and pushes are confirmed separately. Ids and dependencies: `checkpoints/index.md`.
 
-**Total: 295 checkpoint rows (289 active, 6 superseded)** (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a` and `7.13a` (2026-12-10); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
+**Total: 296 checkpoint rows (290 active, 6 superseded)** (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a`, `7.13a` and `7.13b` (2026-12-10); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
 
 Every exit condition also includes these: all of the milestone's checkpoints are `done` in `STATE.md`; `go test ./...` and CI are green; `tartarus cleanup --json` reports 0 orphaned containers; the image is within the cap enforced by 0.5; the foreign-dependency ledger (0.9) has not grown without a recorded entry.
 
@@ -62,7 +62,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Give Tier 0 a replacement for everything MISRA bans, with zero deviations: typed static-capacity containers with automatic deterministic paging, strings, formatting, the `t_os` adapter family, `t_host`, options, graphs, rings, lists, sort and PRNG. A ban without a replacement is friction, so this milestone comes before the rule engine.
 **Entry condition.** `v0.4.0-m6` tagged; isolated `.S` slices (3.4), the compliant-mechanism catalogue (2.14) and `t_u64` (6.4) exist.
 **Exit condition.** Every M7 core is Tier 0 with CBMC, bench and fuzz harness (D20); the recursion ban fails a fixture in each of Tiers 1–3 and its hint names the `t_vec` worklist; `L4-spill` passes with forced minimum caches and injected spill faults, matching all-resident runs; `t_host` runs a hosted fixture on the POSIX backend (and its UART backend on a guest lane) with no `<stdio.h>` or `<time.h>`; the replacement invariant test passes. (The Win32 backend is accepted in M12, under Wine.)
-**Checkpoints.** 7.1 … 7.27, plus 7.12a and 7.13a (29)
+**Checkpoints.** 7.1 … 7.27, plus 7.12a, 7.13a and 7.13b (30)
 
 ## M8: Native MISRA C:2025 engine
 
