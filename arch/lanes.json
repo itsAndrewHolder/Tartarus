@@ -206,6 +206,81 @@
       "unsigned_long_bits": 32,
       "float_eval": "binary64",
       "os_backend": "posix"
+    },
+    {
+      "name": "sparc-kernel",
+      "data_model": "ILP32",
+      "endian": "big",
+      "align_faults": "trap",
+      "toolchain_source": "pinned_image",
+      "arch": "sparc-v8",
+      "asm_arch": "sparc",
+      "toolchain": "sparc64-linux-gnu-gcc",
+      "disassembler": "sparc64-linux-gnu-objdump",
+      "emulator": "qemu-system-sparc64",
+      "sync_backend": "pthreads",
+      "mutex_size": 24,
+      "mutex_align": 4,
+      "u64_backend": "pair",
+      "unsigned_long_bits": 32,
+      "float_eval": "binary64",
+      "os_backend": "posix",
+      "kernel": {
+        "image": "linux-sparc64",
+        "release": "6.18.67",
+        "machine": [
+          "-M",
+          "sun4u",
+          "-m",
+          "512"
+        ],
+        "console": "ttyS0",
+        "output": "ttyS0",
+        "cflags": [
+          "-m32",
+          "-mcpu=v8"
+        ],
+        "trace_arch": "sparc32-linux",
+        "boot_budget_s": 60
+      }
+    },
+    {
+      "name": "i386-kernel",
+      "data_model": "ILP32",
+      "endian": "little",
+      "align_faults": "lenient",
+      "toolchain_source": "pinned_image",
+      "arch": "i386",
+      "asm_arch": "i386",
+      "toolchain": "gcc",
+      "disassembler": "objdump",
+      "emulator": "qemu-system-i386",
+      "sync_backend": "pthreads",
+      "mutex_size": 24,
+      "mutex_align": 4,
+      "u64_backend": "pair",
+      "unsigned_long_bits": 32,
+      "float_eval": "binary64",
+      "os_backend": "posix",
+      "kernel": {
+        "image": "linux-i386",
+        "release": "6.18.67",
+        "machine": [
+          "-M",
+          "pc",
+          "-m",
+          "512"
+        ],
+        "console": "ttyS0",
+        "output": "ttyS1",
+        "cflags": [
+          "-m32",
+          "-msse2",
+          "-mfpmath=sse"
+        ],
+        "trace_arch": "i386-linux",
+        "boot_budget_s": 60
+      }
     }
   ]
 }

@@ -50,6 +50,10 @@ func osDeclsFile(arch, lane string) string {
 // flags (the lane's target flags, no -D and no include path).
 func osDeclProbeArgs(l lanes.Lane) (string, []string) {
 	args := []string{"-std=c89", "-pedantic-errors", "-fsyntax-only"}
+	if l.Kernel != nil {
+		// A real-kernel lane (CP 7.13d) records its ABI flags.
+		return l.Toolchain, append(args, l.Kernel.CFlags...)
+	}
 	switch l.Name {
 	case lanes.LaneI386:
 		args = append(args, "-m32")

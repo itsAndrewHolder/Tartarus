@@ -72,6 +72,10 @@ var complianceDialect = map[string]string{
 var (
 	dosLaneGates   = []string{"L2-dos"}
 	sparcLaneGates = []string{"L3-sparc-leon3", "L3-sparc-user"}
+	// kernelLaneGates (CP 7.13d): the real-kernel rows build strict C89
+	// ILP32 programs (kernel.go), so they skip exactly where the SPARC
+	// lanes do.
+	kernelLaneGates = []string{kernelGate}
 
 	// misraFloorGateList is the mandatory MISRA floor (Q6). L1-cppcheck-misra and
 	// the MISRA rules inside L1-tartarus-lint are the claim itself; L1-no-suppress
@@ -134,7 +138,13 @@ func classifyCell(gate, compliance string) Cell {
 			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; Windows is LLP64)"}
 		case containsGate(sparcLaneGates, gate):
 			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; SPARC is ILP32)"}
+		case containsGate(kernelLaneGates, gate):
+			return Cell{Mode: ModeSkip, Reason: "non-portable 64-bit (c89_lp64 requires 64-bit unsigned long; the real-kernel lanes are ILP32)"}
 		}
+	}
+	if containsGate(kernelLaneGates, gate) && dialect != dialectC89 {
+		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(
+			"The real-kernel lanes compile as strict C89 (kernel.go); a %s slice is not C89 source.", compliance)}
 	}
 	if containsGate(sparcLaneGates, gate) && dialect != dialectC89 {
 		return Cell{Mode: ModeSkip, Reason: fmt.Sprintf(

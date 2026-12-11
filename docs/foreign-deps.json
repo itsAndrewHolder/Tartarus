@@ -330,6 +330,40 @@
         "apt:bison",
         "apt:flex"
       ]
+    },
+    {
+      "id": "gcc-multilib-i386",
+      "component": "GCC 14 32-bit runtime development files (lib32gcc-14-dev and the multilib libraries Debian makes it depend on)",
+      "pin": "debian trixie apt",
+      "role": "Lets the image's gcc link -m32 programs (crtbegin, libgcc), which the i386-kernel lane of gate L3-kernel builds statically and runs on a real i386 kernel (CP 7.13d, risk review Q6).",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "part of the GCC oracle: without it no gate can run an i386 program. Measured 2026-12-11 on tartarus:dev (afd4cb0df9d1): the apt layer grew by 69308416 bytes against the previous image's. The package's dependencies bring the 32-bit and x32 sanitizer, OpenMP and C++ runtimes and the x32 C library, which no gate uses; copying only the 32-bit libgcc and start files would shrink this (noted for a later image change).",
+      "llvm_based": false,
+      "image_bytes": 69308416,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:lib32gcc-14-dev"
+      ]
+    },
+    {
+      "id": "linux-kernel",
+      "component": "Linux kernel 6.18.67 (kernel.org long-term release, GPL-2.0-only), built from source for sparc64 and i386",
+      "pin": "sha256:5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c",
+      "role": "The kernels the real-kernel lanes boot under QEMU (gate L3-kernel, CP 7.13d): a sparc64 kernel on sun4u that runs the 32-bit SPARC programs and a native i386 kernel. Run-only oracle: built in the kernel-builder stage by docker/build-kernels.sh from the full configs in arch/kernel/, and only the two bootable images reach the image (/opt/tartarus/kernels); the source and the build tools (make, bc, ELF and OpenSSL headers) stay in the builder stage. No downloaded binary kernel is ever run.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "A real kernel's system-call entry, error returns and signal frames are the oracle for Tartarus's own system-call code on SPARC and i386, which QEMU's user mode only models (CP 7.13 risk review Q2, Q7). The pin is linux-6.18.67.tar.xz's line in kernel.org's sha256sums.asc; its signature by the Kernel.org checksum autosigner (key fingerprint B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1, signature of 2026-12-05) was checked on 2026-12-11. A version bump is deliberate and repeats that check. Measured 2026-12-11 on tartarus:dev (afd4cb0df9d1): the two images are one layer of 32612352 bytes (linux-sparc64 21114856, linux-i386 11493888), byte-identical to a separate hand build of the same source and configs.",
+      "llvm_based": false,
+      "image_bytes": 32612352,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:bc",
+        "apt:libelf-dev",
+        "apt:libssl-dev",
+        "apt:make",
+        "url:linux-6.18.67.tar.xz"
+      ]
     }
   ]
 }

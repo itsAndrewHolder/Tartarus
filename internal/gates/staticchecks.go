@@ -23,8 +23,10 @@ func staticCheckLanes(m *contract.Manifest) []lanes.Lane {
 	crossLanes := asmCheckLanes(m)
 	var selected []lanes.Lane
 	for _, lane := range lanes.All() {
-		if lane.Name == lanes.LaneAnalysis ||
+		if lane.Name == lanes.LaneAnalysis || lane.Kernel != nil ||
 			(len(m.Targets) > 0 && !slices.Contains(m.Targets, lane.Name)) {
+			// A real-kernel lane (CP 7.13d) compiles with the compiler and
+			// data model of its family's user-mode lane, which is probed.
 			continue
 		}
 		switch lane.Name {

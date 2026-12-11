@@ -6,6 +6,14 @@ ARG LLVM_KEY_SHA256=8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8
 ARG OW_SHA256=89e90b7544cf3ea4a38124ec4c104a5027f31101405d7115c3f833daa465bb48
 ARG FREEDOS_SHA256=45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a
 ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+# CP 7.13d: the kernel.org source of the kernels the real-kernel lanes boot.
+# The value is the tarball's line in kernel.org's sha256sums.asc, whose
+# signature (Kernel.org checksum autosigner, key fingerprint
+# B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1) was checked when the pin was set;
+# docs/foreign-deps.json (linux-kernel) records both. A bump is deliberate:
+# verify the new sums file, then change the version in the URL below, this
+# value, the ledger entry and the configs in arch/kernel/ together.
+ARG LINUX_SHA256=5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS lint-builder
 ARG LLVM_KEY_SHA256
@@ -148,6 +156,42 @@ RUN curl -4 -fSL --retry 5 --retry-delay 2 --max-time 60 -o /tmp/xwin.tar.gz \
     && chmod +x /out/xwin \
     && rm -rf /tmp/xwin*
 
+# CP 7.13d (risk review Q7): the kernels of the real-kernel lanes (gate
+# L3-kernel) are built here from the pinned kernel.org long-term release,
+# one per full config in arch/kernel/. A downloaded binary kernel is never
+# run. Only the bootable images leave this stage; the source tree and the
+# build tools (make, bc, the ELF and OpenSSL headers) stay behind.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS kernel-builder
+ARG LINUX_SHA256
+# The bounded builder has two CPUs and 6 GB: four jobs keep the compilers inside it.
+ENV KERNEL_JOBS=4
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bc \
+    bison \
+    ca-certificates \
+    flex \
+    gcc \
+    gcc-sparc64-linux-gnu \
+    libc6-dev \
+    libelf-dev \
+    libssl-dev \
+    make \
+    wget \
+    xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY docker/build-kernels.sh /src/build-kernels.sh
+COPY arch/kernel/linux-sparc64.config arch/kernel/linux-i386.config /src/config/
+RUN wget -qO /tmp/linux.tar.xz https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.67.tar.xz \
+    && echo "${LINUX_SHA256}  /tmp/linux.tar.xz" | sha256sum -c - \
+    && mkdir -p /src/linux \
+    && tar -xJf /tmp/linux.tar.xz -C /src/linux --strip-components=1 \
+    && rm -f /tmp/linux.tar.xz \
+    && sh /src/build-kernels.sh /src/linux /src/config /out/build \
+    && mkdir -p /out/kernels \
+    && cp /out/build/linux-sparc64 /out/build/linux-i386 /out/kernels/ \
+    && rm -rf /src/linux /out/build
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 ARG LLVM_KEY_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
@@ -165,6 +209,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-multilib-sparc64-linux-gnu \
     gcc-sparc64-linux-gnu \
     gnupg \
+    lib32gcc-14-dev \
     libc6-dev \
     libc6-dev-i386 \
     libc6-dev-sparc-sparc64-cross \
@@ -198,6 +243,7 @@ COPY --from=go-builder /out/tartarus-runner /usr/local/bin/tartarus-runner
 COPY --from=watcom-extractor /out/watcom /opt/watcom
 COPY --from=freedos-extractor /out/freedos-boot.img /opt/tartarus/dos/freedos-boot.img
 COPY --from=xwin-extractor /out/xwin /usr/local/bin/xwin
+COPY --from=kernel-builder /out/kernels /opt/tartarus/kernels
 COPY include/ /opt/tartarus/include/
 RUN mkdir -p /opt/tartarus/include_lp64 && mv /opt/tartarus/include/tartarus_u64opt.h /opt/tartarus/include_lp64/tartarus_u64opt.h
 COPY core/t_rtmath/t_rtmath.c /opt/tartarus/include/t_rtmath.c
@@ -222,6 +268,9 @@ RUN ldconfig \
     && wcc386 -\? >/dev/null || true \
     && sparc64-linux-gnu-gcc --version >/dev/null \
     && qemu-system-i386 --version >/dev/null \
+    && qemu-system-sparc64 --version >/dev/null \
+    && test -s /opt/tartarus/kernels/linux-sparc64 \
+    && test -s /opt/tartarus/kernels/linux-i386 \
     && qemu-system-sparc --version >/dev/null \
     && qemu-sparc32plus --version >/dev/null \
     && x86_64-w64-mingw32-gcc --version >/dev/null \

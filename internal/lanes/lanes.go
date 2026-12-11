@@ -73,6 +73,8 @@ const (
 	LaneDOS32           = "dos32"
 	LaneLeon3Bare       = "leon3-bare"
 	LaneSPARCUser       = "sparc-user"
+	LaneSPARCKernel     = "sparc-kernel"
+	LaneI386Kernel      = "i386-kernel"
 )
 
 // Sync backends a lane may declare (CP 5.12).
@@ -173,10 +175,60 @@ type Lane struct {
 	// or OSNone. The build compiles a slice source whose manifest
 	// source_when says os_backend=<this>.
 	OSBackend string `json:"os_backend"`
+	// Kernel is the kernel record of a real-kernel lane (CP 7.13d), nil on
+	// every other lane: gate L3-kernel boots it under Emulator and runs the
+	// slice's test programs on it. As a fact its value is the image name.
+	Kernel *Kernel `json:"kernel,omitempty"`
 	// osDecls is the lane's os_decl.<fn> facts (CP 7.13a): function ->
 	// OSDeclLibc or OSDeclThunk, from the committed arch/<lane>/os_decls.json
 	// (nil for a lane with no table); WithFacts overrides it on a copy.
 	osDecls map[string]string
+}
+
+// Kernel is the kernel record of a real-kernel lane (CP 7.13d; risk review
+// Q2): a CPU family whose own system-call code must meet a real kernel is
+// one registry row with this record, never new gate code. The kernels are
+// built from one pinned kernel.org release by docker/build-kernels.sh.
+type Kernel struct {
+	// Image is the kernel image file under KernelDir in the image.
+	Image string `json:"image"`
+	// Release is the kernel release the image reports about itself (uname);
+	// the doctor requires the booted kernel to say exactly this, so it
+	// moves with the source pin in docker/Dockerfile.
+	Release string `json:"release"`
+	// Machine are the emulator arguments that describe the guest machine
+	// (model and memory). Acceleration, network and display are the
+	// gate's to set (software emulation, none, none), never a row's.
+	Machine []string `json:"machine,omitempty"`
+	// Console is the kernel console device (console=<this>): the first
+	// serial port, which carries kernel messages only.
+	Console string `json:"console"`
+	// Output is the guest serial device that carries the init's markers
+	// and the programs' output: a second port where the machine and its
+	// kernel driver offer one, else the console itself. On a shared
+	// console the kernel is booted silent, so only panics can mix in.
+	Output string `json:"output"`
+	// CFlags are the compiler flags that select the row's ABI; its
+	// programs are linked statically with them.
+	CFlags []string `json:"cflags"`
+	// TraceArch names the row's runs in L4-diff-exec.
+	TraceArch string `json:"trace_arch"`
+	// BootBudgetS bounds one boot, the programs' run included, in seconds.
+	BootBudgetS int `json:"boot_budget_s"`
+}
+
+// KernelDir is where the image keeps the kernels of the real-kernel lanes.
+const KernelDir = "/opt/tartarus/kernels"
+
+// KernelLanes returns the real-kernel lanes in registry order.
+func KernelLanes() []Lane {
+	var out []Lane
+	for _, l := range registry {
+		if l.Kernel != nil {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Values of an os_decl.<fn> fact (CP 7.12 table values): libc when the
@@ -301,6 +353,13 @@ func (l Lane) Fact(key string) (string, bool) {
 				parts[j] = f.Index(j).String()
 			}
 			return strings.Join(parts, ","), true
+		case reflect.Ptr:
+			if k, ok := f.Interface().(*Kernel); ok {
+				if k == nil {
+					return "", true
+				}
+				return k.Image, true
+			}
 		}
 		panic(fmt.Sprintf("lanes: field %s has unsupported kind %s", t.Field(i).Name, f.Kind()))
 	}
@@ -554,6 +613,48 @@ var registry = []Lane{
 		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
 		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
+	// The real-kernel lanes (CP 7.13d): the same programs as the user-mode
+	// lane of their CPU family, linked statically and run on a Linux kernel
+	// Tartarus builds and boots under QEMU's system emulation. sparc-kernel
+	// is a sparc64 kernel on sun4u running 32-bit SPARC programs through
+	// the kernel's 32-bit system-call path; i386-kernel is a native kernel.
+	{
+		Name:            LaneSPARCKernel,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelILP32,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v8",
+		AsmArch:         "sparc",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-system-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			// Measured (CP 7.13d): on QEMU's sun4u this kernel registers
+			// only ttyS0; a second -serial port receives nothing and its
+			// device node cannot be opened. The output shares the console.
+			Image: "linux-sparc64", Release: "6.18.67", Machine: []string{"-M", "sun4u", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS0",
+			CFlags: []string{"-m32", "-mcpu=v8"}, TraceArch: "sparc32-linux", BootBudgetS: 60,
+		},
+	},
+	{
+		Name: LaneI386Kernel, DataModel: DataModelILP32, Endian: EndianLittle,
+		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
+		Arch: "i386", AsmArch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+		Emulator:    "qemu-system-i386",
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			Image: "linux-i386", Release: "6.18.67", Machine: []string{"-M", "pc", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS1",
+			// SSE2 arithmetic keeps double operations binary64 (float_eval);
+			// the x87 default would evaluate them in extended precision.
+			CFlags: []string{"-m32", "-msse2", "-mfpmath=sse"}, TraceArch: "i386-linux", BootBudgetS: 60,
+		},
+	},
 }
 
 // All returns every lane in registry order (a copy: callers may modify it).
@@ -648,6 +749,8 @@ var gateLanes = map[string][]string{
 	// Layer 3: the SPARC lanes.
 	"L3-sparc-leon3": {LaneLeon3Bare},
 	"L3-sparc-user":  {LaneSPARCUser},
+	// The real-kernel lanes (CP 7.13d): one gate, one lane per kernel row.
+	"L3-kernel": {LaneSPARCKernel, LaneI386Kernel},
 
 	// Layer 4: sanitiser, coverage and optimisation gates compile with clang-20;
 	// the -O0/-O2 and trace-diff gates pair gcc with clang on the native lanes.

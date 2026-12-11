@@ -57,7 +57,8 @@ var gateCatalogue = []string{
 	// Layer 2: 16/32-bit DOS lane.
 	"L2-dos",
 
-	// Layer 3: SPARC lanes.
+	// Layer 3: SPARC lanes and the real-kernel lanes (CP 7.13d).
+	kernelGate,
 	"L3-sparc-leon3",
 	"L3-sparc-user",
 

@@ -27,6 +27,10 @@ var syncLaneDrivers = map[string]struct {
 	lanes.LaneX8664Clang: {"clang-20", "", true},
 	lanes.LaneX8664Musl:  {"musl-gcc", "", true},
 	lanes.LaneSPARCUser:  {"sparc64-linux-gnu-gcc -m32 -mcpu=v8", "qemu-sparc32plus -L " + DefaultSPARC32Sysroot, true},
+	// The real-kernel lanes (CP 7.13d) prove the ABI with their own flags;
+	// their programs run only on a booted kernel, which is L3-kernel's job.
+	lanes.LaneSPARCKernel: {"sparc64-linux-gnu-gcc -m32 -mcpu=v8", "", false},
+	lanes.LaneI386Kernel:  {"gcc -m32 -msse2 -mfpmath=sse", "", false},
 }
 
 const syncABIProbe = `#include <pthread.h>

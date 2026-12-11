@@ -278,11 +278,12 @@ const (
 	cacheLayer1
 	cacheLayer2
 	cacheLayer3
+	cacheLayer3Kernel
 	cacheLayer4
 	cacheLayer5
 )
 
-var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer4: "layer4", cacheLayer5: "layer5"}
+var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer3Kernel: "layer3-kernel", cacheLayer4: "layer4", cacheLayer5: "layer5"}
 
 func (v VerifyInvocation) cacheable() bool {
 	if v.Interrupted || v.Deferred || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {

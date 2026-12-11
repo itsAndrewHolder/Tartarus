@@ -53,6 +53,16 @@
       "checkpoint": "6.1-6.12a",
       "bytes": 275308,
       "reason": "Measured 2026-12-09 on tartarus:dev at M6 close (ccd85cd; total 3537016354 minus previous allowance 3536741046): Go runner growth for the M6 runtime primitives (wire, bits, t_u64 backends, hot asserts, f64 bits, Kahan sum, fixed point, dos32 runs) and the copied runtime source core/t_rtmath/t_rtmath_f64.c (CP 6.11). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "7.1-7.13c",
+      "bytes": 764129,
+      "reason": "Measured 2026-12-11 on tartarus:dev at CP 7.13c (9aea5f835b1b; total 3537780483 minus previous allowance 3537016354): Go runner growth and new arch/ files for M7 so far (static memory, t_os, the OS-call seam and generated thunks, sanitizer hook wrappers). Code growth only; no new component, so no ledger entry. Recorded with CP 7.13d so the ratchet measures that card alone."
+    },
+    {
+      "checkpoint": "7.13d",
+      "bytes": 147500608,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.13d (afd4cb0df9d1; total 3685281091 minus the image before the card, 3537780483). Two new components, both in docs/foreign-deps.json and both decided in the CP 7.13 risk review (Q6, Q7): the Linux 6.18.67 kernels of the real-kernel lanes (linux-kernel: one layer of 32612352 bytes) and the 32-bit GCC runtime files that let gcc link -m32 (gcc-multilib-i386: the apt layer grew by 69308416 bytes, which includes a Debian point update of the C library). The rest is the runner (+659456 bytes in its layer), arch/ and include/ growth, and the difference between this total and the sum of the layers, which also grew. Possible later saving: copy only the 32-bit libgcc and start files instead of the package's dependencies."
     }
   ],
   "wine_allowance_bytes": 0

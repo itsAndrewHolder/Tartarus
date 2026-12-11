@@ -132,6 +132,13 @@ func TestPortKit(t *testing.T) {
 			if filepath.Base(f) == "tartarus_cbmc_os.c" {
 				continue
 			}
+			// CP 7.13d: the guest init of the real-kernel lanes is a
+			// hosted Linux process of the harness, never linked into a
+			// slice; it calls the guest's C library by design (fork,
+			// execv, _exit), which is what docs/port-kit.md says of it.
+			if filepath.ToSlash(f) == filepath.ToSlash(filepath.Join(portKitRoot, "arch", "kernel", "t_kernel_init.c")) {
+				continue
+			}
 			raw, err := os.ReadFile(f)
 			if err != nil {
 				t.Fatal(err)

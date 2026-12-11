@@ -70,3 +70,19 @@ The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; 
 3. A runtime prints a marker only for an event that occurred. Each run prints at most one exit marker.
 
 `TestRtAssertGoldenBytes` checks the assertion marker bytes, partial writes and the trap. `TestRuntimesKeepMarker` checks the marker prefixes in native, guest and export runtimes.
+
+## T_KERNEL_BOOT, T_KERNEL_EXIT, T_KERNEL_SIGNAL, T_KERNEL_FAILED, T_KERNEL_DONE
+
+```
+"T_KERNEL_BOOT:" digits SP release SP machine SP token LF
+"T_KERNEL_EXIT:" program ":" digits SP token LF
+"T_KERNEL_SIGNAL:" program ":" digits SP token LF
+"T_KERNEL_FAILED:" program ":" digits SP token LF
+"T_KERNEL_DONE" SP token LF
+program = "/t/" 1*(ALPHA / DIGIT / "_" / "." / "+" / "-")
+release = 1*VCHAR   ; the running kernel's uname release, "6.18.67"
+machine = 1*VCHAR   ; its uname machine, "sparc64" or "i686"
+token   = 16HEXDIG  ; drawn by the gate for this one boot
+```
+
+Printed by `arch/kernel/t_kernel_init.c`, the guest init of the real-kernel lanes (gate `L3-kernel`, CP 7.13d), on the row's output port: the guest's second serial port where the kernel registers one (kernel messages go to the first), else the console of a kernel booted silent. Init starts every marker on a fresh line, so a program that ends without a line end does not swallow its marker. Every marker ends with the boot's token: the gate draws it (`kernelToken`), hands it to init as its first argument and tells no program, and a line is a marker only when it carries that token, so a line a test program prints, a `T_KERNEL_EXIT` of its own included, is program output and never init's word on how the program ended. `T_KERNEL_BOOT` carries the number of programs and the running kernel's own release and machine names (the doctor probe `doc-kernel-<row>` requires the release the lane registry pins) and comes once, before the first program; each program then ends with `T_KERNEL_EXIT` (its exit status), `T_KERNEL_SIGNAL` (the number of the signal that killed it, in the guest's numbering) or `T_KERNEL_FAILED` (init could not start a process for it); `T_KERNEL_DONE` follows the last. A program's own output, its `T_DIFF` lines included, is what lies between the previous marker and its own. Consumed by `parseKernelOutput` in `internal/gates/kernel.go`: no `T_KERNEL_BOOT` is `T-L3-KERNEL-BOOT`, as is `T_KERNEL_FAILED`; a program with no end marker (the boot ran over its budget or ended early) is `T-L3-KERNEL-TIMEOUT`; a status other than the program's `test_exit` on a clean run is `T-TEST-EXIT`; any other unexpected end (a signal, an assert, an undeclared status) is `T-L3-KERNEL-RUNTIME`.

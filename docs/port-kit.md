@@ -22,6 +22,7 @@ those library routines.
 | :- | :- | :- |
 | `arch/linux/t_rt_asm.x86_64.S` | `t_rt_write`, `t_rt_trap` | `syscall` (write), `ud2` |
 | `arch/linux/t_rt_asm.sparc.S` | `t_rt_write`, `t_rt_trap` | `ta 0x10` (Linux system call), `unimp` |
+| `arch/linux/t_rt_asm.i386.S` | `t_rt_write`, `t_rt_trap` | `int $0x80` (write), `ud2` |
 | `arch/native/cycles.x86_64.S` | `t_cycles_lo`, `t_cycles_hi` | `rdtsc`, `lfence` |
 | `arch/dos/t_rt_asm.asm` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `in`, `out` (COM1, QEMU exit port), `int 21h` (exit, set vector) |
 | `arch/dos/cycles.asm` | `t_cycles_lo` | `cli`, `out 43h`, `in 40h` (PIT latch) with flags saved |
@@ -125,6 +126,53 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_getpid.sparc.S` | `t_os_sys_getpid` | `ta 0x10` (Linux system call getpid) |
 | `arch/linux/t_os_sys_exit.sparc.S` | `t_os_sys_exit` | `ta 0x10` (Linux system call _exit) |
 <!-- osgen:end -->
+
+## Real-kernel lanes (CP 7.13d)
+
+QEMU's user mode (`sparc-user`) runs a guest program on the host kernel and
+re-implements the guest's Linux system calls, signal frames and futex
+itself. A CPU family that ships Tartarus's own system-call code (the thunks
+above, `tplibc-hosted` later) is therefore also run on a real Linux kernel
+of that family: gate `L3-kernel`, one row of the lane registry per kernel
+ABI per CPU family, never one per OS function.
+
+| Row | Kernel | Machine | Programs |
+| :- | :- | :- | :- |
+| `sparc-kernel` | sparc64 (`linux-sparc64`) | `qemu-system-sparc64 -M sun4u` | 32-bit SPARC V8, through the kernel's 32-bit system-call path (`ta 0x10`) |
+| `i386-kernel` | i386 (`linux-i386`) | `qemu-system-i386 -M pc` | native i386 (`int $0x80`) |
+
+x86_64 has no row: its programs already run on the host's real kernel. The
+kernels come from one pinned kernel.org long-term release, built in the
+image's `kernel-builder` stage by `docker/build-kernels.sh` from the full
+configs in `arch/kernel/` (`docs/foreign-deps.json`, `linux-kernel`); only
+the two images reach `/opt/tartarus/kernels/`. No downloaded binary kernel
+is ever run, the emulation is software only (no KVM) and the guest has no
+network.
+
+Per slice and row the gate links every selected test program statically
+with the row's compiler, writes a newc initramfs itself
+(`internal/gates/cpio.go`: `/init`, `/dev/console`, `/dev/null`, `/tmp`,
+`/t/<program>`, and `/dev/t_out` on a row whose output port is not its
+console) and boots once. `arch/kernel/t_kernel_init.c` is the guest
+init: harness code in strict C89 that calls only what the guest's headers
+declare, runs each program as a child (a test program is never process 1,
+which ignores default-action signals) and reports on the row's output
+port (`docs/runtime-markers.md`, `T_KERNEL_*`): a second serial port,
+apart from kernel messages, where the kernel registers one (`i386-kernel`);
+else the console of a kernel booted silent with `quiet loglevel=0`
+(`sparc-kernel`: on QEMU's sun4u the kernel registers one serial port). A slice runs here when its build for the row links a source,
+test or tree source whose `source_when` names `os_backend: posix`; `check
+--lane-profile` applies, so the all-thunk profile runs the thunks on both
+kernels. The rows' traces join `L4-diff-exec`.
+
+A new row is data: a lane with a kernel record in `internal/lanes`
+(image, machine arguments, console, output port, ABI flags, trace arch,
+boot budget), its `arch/<lane>/os_decls.json` from `doc-os-decls`, a full
+kernel config in `arch/kernel/`, one `build` line in
+`docker/build-kernels.sh`, and for a new CPU its `t_rt_asm.<cpu>.S` above
+and its `syscalls.tbl` rows. `doc-kernel-<row>` then boots it with a smoke
+program. It is admitted only when the family ships our own system-call code
+and no other lane already runs that ABI on a real kernel.
 
 The C side of each lane: `arch/leon3/leon3_runtime.c` (`t_rt_write`,
 `t_rt_trap`, `.bss` zeroing), `arch/leon3/cycles.c` (`t_cycles_lo`,

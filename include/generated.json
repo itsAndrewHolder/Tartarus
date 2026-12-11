@@ -71,6 +71,18 @@
       "sha256": "679fd7f4c3e1604dae32f27182e180b4aa10604ab6bf2705c7a4a7e90e55b3bf"
     },
     {
+      "lane": "sparc-kernel",
+      "file": "include/lanes/sparc-kernel/tartarus_types.h",
+      "sync_backend": "pthreads",
+      "sha256": "50aad773f34abbf9003e0764495b605450dec7b0ac7b2b5d6560bed1d1fad421"
+    },
+    {
+      "lane": "i386-kernel",
+      "file": "include/lanes/i386-kernel/tartarus_types.h",
+      "sync_backend": "pthreads",
+      "sha256": "db0ba2ab5f8fb5c2a95600292b936f7501ca597d35f64dac6afba9c84028d9ac"
+    },
+    {
       "lane": "x86_64-gcc",
       "file": "include/tartarus_types.h",
       "sync_backend": "pthreads",

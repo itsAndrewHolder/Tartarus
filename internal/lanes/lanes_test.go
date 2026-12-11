@@ -25,6 +25,8 @@ var laneNamesInOrder = []string{
 	"dos32",
 	"leon3-bare",
 	"sparc-user",
+	"sparc-kernel",
+	"i386-kernel",
 }
 
 func TestRegistry(t *testing.T) {
@@ -152,6 +154,7 @@ func TestEveryGateHasLane(t *testing.T) {
 		"L2-dos":            {lanes.LaneDOS16, lanes.LaneDOS32},
 		"L3-sparc-leon3":    {lanes.LaneLeon3Bare},
 		"L3-sparc-user":     {lanes.LaneSPARCUser},
+		"L3-kernel":         {lanes.LaneSPARCKernel, lanes.LaneI386Kernel},
 		"L4-musl":           {lanes.LaneX8664Musl},
 		"L4-win-llp64":      {lanes.LaneWinLLP64MinGW},
 		"L4-gcc-O0":         {lanes.LaneX8664GCC},

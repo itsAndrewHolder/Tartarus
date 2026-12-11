@@ -41,6 +41,16 @@ var selectionAsmLanes = map[string]string{
 	lanes.LaneSPARCUser:  "sparc",
 }
 
+// selectionLaterLanes are the lanes added after the golden file was frozen,
+// each with the frozen lane whose selection facts it shares (CP 7.13d: a
+// real-kernel lane builds what the user-mode lane of its CPU family builds).
+// The frozen file keeps its lanes; TestSelectionLaterLanes proves each later
+// lane selects exactly its twin's files for every manifest.
+var selectionLaterLanes = map[string]string{
+	lanes.LaneSPARCKernel: lanes.LaneSPARCUser,
+	lanes.LaneI386Kernel:  lanes.LaneI386,
+}
+
 type selectionLaneRecord struct {
 	Slice     []string `json:"slice,omitempty"`       // sliceSourcePaths
 	Deps      []string `json:"deps,omitempty"`        // depSourcePaths
@@ -121,6 +131,9 @@ func selectionCompute(t *testing.T, root string) map[string]selectionRecord {
 		}
 		laneNames := []string{""}
 		for _, l := range lanes.All() {
+			if _, later := selectionLaterLanes[l.Name]; later {
+				continue // not in the frozen file; TestSelectionLaterLanes
+			}
 			laneNames = append(laneNames, l.Name)
 		}
 		for _, lane := range laneNames {
@@ -210,4 +223,70 @@ func TestSelectionGolden(t *testing.T) {
 			t.Logf("%s: new manifest, not in the golden file (fine; it postdates 7.13a)", k)
 		}
 	}
+}
+
+// TestSelectionLaterLanes (CP 7.13d): every lane is either in the frozen
+// golden file or a later lane with a frozen twin, and a later lane picks
+// exactly the files its twin picks, for every manifest in the tree, with
+// and without the all-thunk lane profile.
+func TestSelectionLaterLanes(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for later, twin := range selectionLaterLanes {
+		l, ok1 := lanes.Get(later)
+		w, ok2 := lanes.Get(twin)
+		if !ok1 || !ok2 {
+			t.Fatalf("%s or its twin %s is not a lane", later, twin)
+		}
+		if _, alsoLater := selectionLaterLanes[twin]; alsoLater {
+			t.Fatalf("%s: its twin %s is itself a later lane", later, twin)
+		}
+		for _, key := range lanes.SelectionFactKeys() {
+			a, _ := l.Fact(key)
+			b, _ := w.Fact(key)
+			if a != b {
+				t.Errorf("%s: selection fact %s = %q, twin %s has %q", later, key, a, twin, b)
+			}
+		}
+	}
+	for _, l := range lanes.KernelLanes() {
+		if _, ok := selectionLaterLanes[l.Name]; !ok {
+			t.Errorf("real-kernel lane %s has no twin in selectionLaterLanes", l.Name)
+		}
+	}
+	record := func(dir string, m *contract.Manifest, lane string) string {
+		b, _ := json.Marshal([][]string{
+			selectionRel(root, sliceSourcePaths(dir, m, lane)), selectionRel(root, depSourcePaths(m, lane)),
+			selectionRel(root, laneAsmPaths(dir, m, lane)), selectionRel(root, selectedTestPaths(dir, m, lane)),
+		})
+		return string(b)
+	}
+	compare := func(profile string) {
+		n := 0
+		for key, m := range selectionManifests(t, root) {
+			dir := filepath.Join(root, filepath.FromSlash(key))
+			for later, twin := range selectionLaterLanes {
+				if got, want := record(dir, m, later), record(dir, m, twin); got != want {
+					t.Errorf("%s%s: %s selects\n%s\nits twin %s selects\n%s", key, profile, later, got, twin, want)
+				}
+				n++
+			}
+		}
+		if n < 300 {
+			t.Fatalf("only %d comparisons%s; expected the whole tree", n, profile)
+		}
+	}
+	compare("")
+	facts, err := ReadLaneProfile(filepath.Join(root, "testdata", "lane_all_thunk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore, err := SetLaneProfile(facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore()
+	compare(" (lane_all_thunk)")
 }

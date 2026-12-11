@@ -57,6 +57,9 @@ func TestLaneFacts(t *testing.T) {
 					parts[j] = p.(string)
 				}
 				want = strings.Join(parts, ",")
+			case map[string]any:
+				// The kernel record (CP 7.13d): the fact is its image name.
+				want, _ = x["image"].(string)
 			}
 			if got != want {
 				t.Errorf("%s: Fact(%q) = %q, record %q", l.Name, k, got, want)
@@ -84,6 +87,7 @@ func TestLaneFacts(t *testing.T) {
 		LaneAnalysis: "", LaneI386: "i386", LaneX8664GCC: "x86_64", LaneX8664Clang: "x86_64",
 		LaneX8664Musl: "x86_64", LaneWinLLP64MinGW: "", LaneWinLLP64ClangCL: "",
 		LaneDOS16: "dos", LaneDOS32: "dos", LaneLeon3Bare: "sparc", LaneSPARCUser: "sparc",
+		LaneSPARCKernel: "sparc", LaneI386Kernel: "i386",
 	}
 	if len(wantAsm) != len(All()) {
 		t.Errorf("asm_arch table has %d lanes, registry %d", len(wantAsm), len(All()))

@@ -14,7 +14,7 @@
 #   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c
 #                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
 #                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c
-#                  arch/leon3/cycles.c
+#                  arch/leon3/cycles.c arch/kernel/t_kernel_init.c
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
 # file, line, guideline (MISRA C:2025, or the tartarus-lint rule ID) and tool.
@@ -40,7 +40,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c"
+	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 

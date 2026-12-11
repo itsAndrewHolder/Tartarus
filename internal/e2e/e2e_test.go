@@ -328,7 +328,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
 			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -1214,8 +1214,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("expected full 26-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
+			t.Fatalf("expected full 27-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1327,8 +1327,8 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("wraptest full 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
+			t.Fatalf("wraptest full 27-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1350,8 +1350,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("t_lock multi-dep 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 27 {
+			t.Fatalf("t_lock multi-dep 27-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -3451,6 +3451,180 @@ func TestThunkSanitizerE2E(t *testing.T) {
 			if withProfile != strings.Contains(g.Summary, wrapped) {
 				t.Errorf("profile=%v: the failing gate says which thunks it wrapped only under the profile: %q", withProfile, g.Summary)
 			}
+		}
+	})
+}
+
+// TestKernelLanesE2E (CP 7.13d, in the image): gate L3-kernel runs a
+// slice's selected test programs on the real Linux kernels the image builds
+// from source, one row per kernel ABI per CPU family: sparc-kernel (a
+// sparc64 kernel on sun4u running our 32-bit SPARC programs) and
+// i386-kernel. core/t_os calls the OS, so a freshly locked copy passes on
+// both rows, test_t_os_trace.c included, which ends with t_os_sys_exit(3)
+// and its declared test_exit. The all-thunk profile runs our generated
+// thunks on the real kernels, and the rows' traces join L4-diff-exec. A
+// declared test_exit the program does not meet is T-TEST-EXIT on each row.
+// A pure-computation slice is skipped with the reason.
+func TestKernelLanesE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	rows := lanes.KernelLanes()
+	if len(rows) != 2 || rows[0].Name != lanes.LaneSPARCKernel || rows[1].Name != lanes.LaneI386Kernel {
+		t.Fatalf("expected the sparc-kernel and i386-kernel rows, got %d", len(rows))
+	}
+	profile := filepath.Join(root, "testdata", "lane_all_thunk")
+
+	// lockedSlice copies a repository slice (copyDir copies no lock),
+	// optionally edits its manifest, and locks it afresh.
+	lockedSlice := func(t *testing.T, rel string, edit func(map[string]any)) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), filepath.Base(rel))
+		copyDir(t, filepath.Join(root, filepath.FromSlash(rel)), dir)
+		if edit != nil {
+			mpath := filepath.Join(dir, contract.ManifestFilename)
+			raw, err := os.ReadFile(mpath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mm map[string]any
+			if err := json.Unmarshal(raw, &mm); err != nil {
+				t.Fatal(err)
+			}
+			edit(mm)
+			out, err := json.MarshalIndent(mm, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := contract.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(dir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteLock(dir, lf); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	// run checks dir with extra flags and returns the report and its
+	// L3-kernel gate.
+	run := func(t *testing.T, dir string, extra ...string) (int, diag.Report, diag.GateResult, string) {
+		t.Helper()
+		args := append([]string{"check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json"}, extra...)
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		for _, g := range rep.Gates {
+			if g.Name == "L3-kernel" {
+				t.Logf("L3-kernel: %s: %s", g.Status, g.Summary)
+				return code, rep, g, raw
+			}
+		}
+		t.Fatalf("no L3-kernel gate in the report:\n%s", raw)
+		return 0, diag.Report{}, diag.GateResult{}, ""
+	}
+	// wantBothRows: a passing gate names each row with the kernel that
+	// booted (its own uname release, the one the registry pins), its
+	// machine, and both of core/t_os's test programs.
+	wantBothRows := func(t *testing.T, g diag.GateResult) {
+		t.Helper()
+		parts := strings.Split(g.Summary, "; ")
+		if len(parts) != len(rows) {
+			t.Fatalf("L3-kernel summary has %d rows, want %d: %q", len(parts), len(rows), g.Summary)
+		}
+		for i, row := range rows {
+			want := row.Name + ": Linux " + row.Kernel.Release + " ("
+			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 2 test program(s), boot and run "
+			if !strings.HasPrefix(parts[i], want) || !strings.Contains(parts[i], machine) {
+				t.Errorf("row %d: got %q, want %q ... %q", i, parts[i], want, machine)
+			}
+		}
+	}
+
+	t.Run("t_os", func(t *testing.T) {
+		dir := lockedSlice(t, "core/t_os", nil)
+		code, rep, g, raw := run(t, dir, "--only", "L3-kernel")
+		if code != 0 || rep.Status != diag.StatusPass || g.Status != diag.StatusPass {
+			t.Fatalf("want L3-kernel to pass on core/t_os, got code=%d %s:\n%s", code, g.Status, raw)
+		}
+		wantBothRows(t, g)
+	})
+
+	t.Run("t_os_all_thunk", func(t *testing.T) {
+		// One run for both gates: L4-diff-exec compares the traces of its
+		// own run. --no-formal leaves out L5-cbmc only; such a report is
+		// never a pass, so the two gates are judged, not the exit code.
+		dir := lockedSlice(t, "core/t_os", nil)
+		_, rep, g, raw := run(t, dir, "--no-formal", "--lane-profile", profile)
+		if g.Status != diag.StatusPass {
+			t.Fatalf("L3-kernel must pass with every OS function a thunk, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+		wantBothRows(t, g)
+		if !strings.Contains(rep.LaneProfile, "os_decl.write=thunk") {
+			t.Fatalf("report lane_profile %q lacks os_decl.write=thunk", rep.LaneProfile)
+		}
+		var de diag.GateResult
+		for _, x := range rep.Gates {
+			if x.Name == "L4-diff-exec" {
+				de = x
+			}
+		}
+		if de.Status != diag.StatusPass {
+			t.Fatalf("L4-diff-exec must pass with the kernel rows' traces, got %q %q:\n%s", de.Status, de.Summary, raw)
+		}
+		for _, row := range rows {
+			if !strings.Contains(de.Summary, row.Kernel.TraceArch) {
+				t.Errorf("L4-diff-exec does not compare the %s trace (%s): %q", row.Name, row.Kernel.TraceArch, de.Summary)
+			}
+		}
+		if !strings.Contains(de.Summary, "matched across") {
+			t.Errorf("L4-diff-exec summary: %q", de.Summary)
+		}
+	})
+
+	t.Run("wrong_exit", func(t *testing.T) {
+		// The trace test ends with t_os_sys_exit(3); this copy declares 7,
+		// so each row reports one T-TEST-EXIT and the gate fails.
+		dir := lockedSlice(t, "core/t_os", func(mm map[string]any) {
+			mm["test_exit"] = map[string]any{"test_t_os_trace.c": 7}
+		})
+		code, rep, g, raw := run(t, dir, "--only", "L3-kernel")
+		if code == 0 || rep.Status != diag.StatusFail || g.Status != diag.StatusFail {
+			t.Fatalf("want L3-kernel to fail with test_exit 7, got code=%d %s %q:\n%s", code, g.Status, g.Summary, raw)
+		}
+		perRow := map[string]int{}
+		for _, d := range rep.Diagnostics {
+			if d.Gate != "L3-kernel" {
+				continue
+			}
+			if d.RuleID != "T-TEST-EXIT" || d.File != "test_t_os_trace.c" ||
+				!strings.Contains(d.Message, "test_t_os_trace.c ended with status 3; test_exit expects 7") {
+				t.Errorf("unexpected L3-kernel diagnostic: %+v", d)
+				continue
+			}
+			for _, row := range rows {
+				if strings.HasPrefix(d.Message, "["+row.Name+"] ") {
+					perRow[row.Name]++
+				}
+			}
+		}
+		for _, row := range rows {
+			if perRow[row.Name] != 1 {
+				t.Errorf("want one T-TEST-EXIT for %s, got %d:\n%s", row.Name, perRow[row.Name], raw)
+			}
+		}
+	})
+
+	t.Run("pure", func(t *testing.T) {
+		// core/t_cscan calls no OS function: nothing is built or booted.
+		dir := lockedSlice(t, "core/t_cscan", nil)
+		_, _, g, raw := run(t, dir, "--only", "L3-kernel")
+		if g.Status != diag.StatusSkipped || !strings.HasPrefix(g.Summary, "skipped (no OS-calling code:") ||
+			!strings.Contains(g.Summary, "os_backend posix") {
+			t.Fatalf("L3-kernel must skip a pure slice with the reason, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 }

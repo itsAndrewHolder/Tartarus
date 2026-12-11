@@ -7,6 +7,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -265,6 +266,12 @@ int main(void) {
 	if hookGate.Status != diag.StatusPass {
 		rep.Diagnostics = append(rep.Diagnostics, hookDiags...)
 		rep.Status = diag.StatusFail
+	}
+
+	// 8e. CP 7.13d: every real-kernel row boots its kernel and runs a
+	// smoke program on it.
+	for _, row := range lanes.KernelLanes() {
+		rep.Gates = append(rep.Gates, runDoctorKernel(ctx, tmpDir, &rep, row))
 	}
 
 	// 9. Host MSVC SDK mount check
@@ -695,5 +702,74 @@ func runDoctorCore(ctx context.Context, tmpDir string, rep *diag.Report) diag.Ga
 		Status:     diag.StatusPass,
 		DurationMs: time.Since(start).Milliseconds(),
 		Summary:    "unified C89 tartarus-core (cscan/diff/lock-verify/sha256) active",
+	}
+}
+
+// kernelSmokeExit is the status the doctor's smoke program ends with: a
+// value no failing path of the boot produces by accident.
+const kernelSmokeExit = 42
+
+// runDoctorKernel is doc-kernel-<row> (CP 7.13d): it links a smoke program
+// statically with the row's compiler and the hosted runtime, boots the
+// row's kernel exactly as L3-kernel does and requires the init's exit
+// marker and the program's T_DIFF line. It proves the kernel image, the
+// emulator, the row's static C library and the init work together.
+func runDoctorKernel(ctx context.Context, tmpDir string, rep *diag.Report, row lanes.Lane) diag.GateResult {
+	gateName := "doc-kernel-" + row.Name
+	start := time.Now()
+	fail := func(summary, tool, msg string) diag.GateResult {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: tool, RuleID: "T-DOCTOR-KERNEL", Severity: "error", Message: msg,
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: summary}
+	}
+	kdir := filepath.Join(tmpDir, "kernel-"+row.Name)
+	if err := os.MkdirAll(kdir, 0o755); err != nil {
+		return fail("setup failed", "tartarus-runner", err.Error())
+	}
+	smokeC := filepath.Join(kdir, "smoke.c")
+	if err := os.WriteFile(smokeC, []byte(fmt.Sprintf(`#include "tartarus.h"
+int main(void) {
+    volatile double half = %d.0 / 4.0;
+    double whole = half * 4.0;
+    t_emit_u32("kernel_smoke", (t_u32)whole);
+    return (whole == %d.0) ? %d : 1;
+}
+`, kernelSmokeExit, kernelSmokeExit, kernelSmokeExit)), 0o644); err != nil {
+		return fail("setup failed", "tartarus-runner", err.Error())
+	}
+	bin := filepath.Join(kdir, "smoke")
+	args := kernelCFlags(row)
+	args = append(args, "-I"+laneIncludeDir(row.Name), "-I"+includeDir(), smokeC,
+		runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", row.AsmArch), "-o", bin)
+	if res := runCmd(ctx, CompileTimeout, nil, kdir, row.Toolchain, args...); res.ExitCode != 0 {
+		return fail("smoke program did not build", row.Toolchain, strings.TrimSpace(res.Stderr))
+	}
+	guest := kernelGuestDir + "/smoke"
+	run := bootKernel(ctx, row, kdir, []kernelProgram{{guest: guest, bin: bin}})
+	if run.setup != nil {
+		return fail("boot setup failed", run.setup.Tool, run.setup.Message)
+	}
+	results, booted := parseKernelOutput(run.output, run.token, []string{guest})
+	want := fmt.Sprintf("T_DIFF:kernel_smoke=%d", kernelSmokeExit)
+	if !booted || len(results) != 1 || results[0].failed || results[0].signal != 0 || results[0].exit != kernelSmokeExit ||
+		!slices.Contains(ExtractDiffLines(results[0].output), want) {
+		return fail("kernel boot or smoke program failed", row.Emulator, fmt.Sprintf(
+			"expected T_KERNEL_EXIT:%s:%d and %s on the output port within %s (timed out: %t, %s exited %d).%s",
+			guest, kernelSmokeExit, want, kernelBootBudget(row), run.timedOut, row.Emulator, run.qemu.ExitCode, kernelPortsTail(row, run)))
+	}
+	// The booted kernel names itself (uname in init's boot marker): it must
+	// be the release the registry pins, so a stale or foreign image fails.
+	banner, _ := kernelBootBanner(run.output, run.token)
+	if banner.release != row.Kernel.Release {
+		return fail("wrong kernel release", row.Emulator, fmt.Sprintf(
+			"the booted kernel reports release %q (%s); the %s row pins %q (image %s)",
+			banner.release, banner.machine, row.Name, row.Kernel.Release, filepath.Join(kernelDir(), row.Kernel.Image)))
+	}
+	return diag.GateResult{
+		Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+		Summary: fmt.Sprintf("%s booted on %s %s and ran a static program (exit %d) in %.1f s",
+			banner, row.Emulator, strings.Join(row.Kernel.Machine, " "), kernelSmokeExit, run.duration.Seconds()),
 	}
 }

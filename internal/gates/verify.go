@@ -109,6 +109,15 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 			v.Traces = traces
 			return v
 		},
+		cacheLayer3Kernel: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
+			if c := Classify(kernelGate, compliance); compliance != contract.CompliancePortable && c.Mode == ModeSkip {
+				return skippedInvocation(kernelGate, c.Reason)
+			}
+			out, traces := RunLayer3Kernel(ctx, sliceDir, m)
+			v := optionalInvocation(out, true)
+			v.Traces = traces
+			return v
+		},
 		cacheLayer4: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
 			gs, ds, traces := RunLayer4(ctx, sliceDir, m, sizes)
 			return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
@@ -146,7 +155,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 
 	sizes := &sizeRun{budget: m.SizeBudget}
 	var allTraces []TraceResult
-	for _, i := range []int{cacheLayer4, cacheLayer2, cacheLayer3} {
+	for _, i := range []int{cacheLayer4, cacheLayer2, cacheLayer3, cacheLayer3Kernel} {
 		allTraces = append(allTraces, results[i].Traces...)
 		sizes.sizes = append(sizes.sizes, results[i].Sizes...)
 		sizes.diags = append(sizes.diags, results[i].SizeDiags...)
@@ -306,7 +315,7 @@ var VerifyGateNames = []string{
 	"L0-core-lock-verify", "L0-exec-oracle",
 	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
-	"L3-sparc-leon3", "L3-sparc-user",
+	kernelGate, "L3-sparc-leon3", "L3-sparc-user",
 	"L4-setup", "L4-asan-ubsan", asmCheckGate, "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-size", "L4-tsan", "L4-tysan", "L4-win-llp64",
 	"L5-cbmc",
 }
@@ -356,6 +365,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		gs, ds = RunLayer1(ctx, sliceDir, m)
 	case gate == "L2-dos":
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
+		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+	case gate == kernelGate:
+		out, _ := RunLayer3Kernel(ctx, sliceDir, m)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
 	case strings.HasPrefix(gate, "L3-"):
 		out, _ := RunLayer3SPARC(ctx, sliceDir, m, nil)
