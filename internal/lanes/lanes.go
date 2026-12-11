@@ -243,8 +243,8 @@ const (
 // OSDeclFactPrefix starts every derived per-function fact key.
 const OSDeclFactPrefix = "os_decl."
 
-// OSDeclFunc is one C library function core/t_os's POSIX backend calls and
-// the header that declares it (CP 7.12).
+// OSDeclFunc is one POSIX seam function and the header that declares it.
+// An empty header means there is no libc wrapper to probe.
 type OSDeclFunc struct {
 	Name   string
 	Header string
@@ -262,6 +262,9 @@ var OSDeclFuncs = []OSDeclFunc{
 	{"unlink", "unistd.h"},
 	{"getpid", "unistd.h"},
 	{"_exit", "unistd.h"},
+	{"clock_gettime", "time.h"},
+	{"nanosleep", "time.h"},
+	{"futex", ""},
 }
 
 // isOSDeclFunc reports whether fn is in OSDeclFuncs.

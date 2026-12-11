@@ -13,12 +13,13 @@ import (
 
 // TestOsDeclsProbeFixture (CP 7.12): the doc-os-decls probe re-derived on
 // the host. fixture_headers: against fixture headers that declare only
-// open, read, write and close, the probe records exactly those as libc and
+// open, read, write, close and clock_gettime, the probe records those as libc and
 // the rest as thunk (a missing header is an error, not a thunk). host_lane:
 // the host gcc under the x86_64-gcc lane's flags re-derives the committed
 // arch/x86_64-gcc/os_decls.json byte for byte (TARTARUS_UPDATE_OSDECLS=1
 // rewrites it). committed_tables: every os_backend=posix lane has a table
-// naming every function libc, and no other lane has one. The doctor gate
+// with the file calls qualified and the time and futex calls thunk-only.
+// No other lane has a table. The doctor gate
 // re-derives every posix lane with its own compiler inside the image.
 func TestOsDeclsProbeFixture(t *testing.T) {
 	gcc, err := exec.LookPath("gcc")
@@ -38,6 +39,7 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 		want := map[string]string{
 			"open": OSDeclLibc, "read": OSDeclLibc, "write": OSDeclLibc, "close": OSDeclLibc,
 			"lseek": OSDeclThunk, "unlink": OSDeclThunk, "getpid": OSDeclThunk, "_exit": OSDeclThunk,
+			"clock_gettime": OSDeclLibc, "nanosleep": OSDeclThunk, "futex": OSDeclThunk,
 		}
 		for k, v := range want {
 			if got[k] != v {
@@ -47,8 +49,8 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 		if len(got) != len(osDeclFuncs) {
 			t.Errorf("table has %d entries, want %d", len(got), len(osDeclFuncs))
 		}
-		if bad := osDeclsNeedLibc(got); len(bad) != 4 {
-			t.Errorf("osDeclsNeedLibc = %v, want the 4 thunks", bad)
+		if bad := osDeclsNeedLibc(got); len(bad) != 6 {
+			t.Errorf("osDeclsNeedLibc = %v, want the 6 thunks", bad)
 		}
 		empty := t.TempDir()
 		if _, err := DeriveOSDecls(ctx, t.TempDir(), gcc, append(args, "-nostdinc", "-I"+empty)); err == nil {
@@ -104,8 +106,14 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 			if rec["lane"] != l.Name {
 				t.Errorf("%s names lane %q", path, rec["lane"])
 			}
-			if bad := osDeclsNeedLibc(rec); len(bad) > 0 {
-				t.Errorf("lane %s: %v not libc", l.Name, bad)
+			for _, f := range osDeclFuncs {
+				want := OSDeclLibc
+				if f.Header == "time.h" || f.Header == "" {
+					want = OSDeclThunk
+				}
+				if rec[f.Name] != want {
+					t.Errorf("lane %s: %s = %q, want %q", l.Name, f.Name, rec[f.Name], want)
+				}
 			}
 			again, err := RenderOSDecls(l.Name, rec)
 			if err != nil || string(again) != string(b) {

@@ -47,6 +47,18 @@ t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence);
 /* Close bfd. ERR_IO when the OS refuses. */
 t_os_status_t t_os_be_close(t_u32 bfd);
 
+/* Read the selected clock. Only OK changes *out. */
+t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out);
+
+/* Sleep for a relative duration in nanoseconds. */
+t_os_status_t t_os_be_sleep(t_u64 ns);
+
+/* Wait on word. OK indicates the kernel woke the caller. */
+t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns);
+
+/* Notify waiters. On success val is at most count, otherwise zero. */
+t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count);
+
 /*
  * The backend's program end, called by t_os_halt with the exit status:
  * the C library's _exit (posix), t_rt_halt (uart) or a function that

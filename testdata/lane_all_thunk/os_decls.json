@@ -8,5 +8,8 @@
   "lseek": "thunk",
   "unlink": "thunk",
   "getpid": "thunk",
-  "_exit": "thunk"
+  "_exit": "thunk",
+  "clock_gettime": "thunk",
+  "nanosleep": "thunk",
+  "futex": "thunk"
 }

@@ -71,3 +71,31 @@ t_os_status_t t_os_be_close(t_u32 bfd)
     (void)bfd;
     return T_OS_UNSUPPORTED;
 }
+
+t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out)
+{
+    (void)realtime;
+    (void)out;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_sleep(t_u64 ns)
+{
+    (void)ns;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns)
+{
+    (void)word;
+    (void)expected;
+    (void)timeout_ns;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count)
+{
+    (void)word;
+    (void)count;
+    return os_none_unsupported();
+}

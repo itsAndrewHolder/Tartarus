@@ -13,8 +13,9 @@
  * the isolated assembly thunk arch/<os>/t_os_sys_<fn>.<cpu>.S where it
  * says thunk (source_when and tree_sources, one selection model).
  *
- * One OS-neutral result contract: a result below 0 means the OS refused,
- * and nothing else is promised (a thunk returns -errno, the C library -1).
+ * A result below 0 means the OS refused (a thunk returns -errno, the C
+ * library -1). Thunk-only functions may interpret -errno. Time pairs
+ * match Linux's original ABI: two signed longs, seconds then nanoseconds.
  * No libc type appears: Tartarus types in, one long out (the width of the
  * kernel's result register on every Linux CPU).
  */
@@ -42,5 +43,15 @@ long t_os_sys_getpid(void);
 
 /* _exit(2): never returns; ends the process with status code (no atexit, no flush). */
 void t_os_sys_exit(t_i32 code);
+
+/* clock_gettime(2): 0 with seconds and nanoseconds in tp[0] and tp[1]. */
+long t_os_sys_clock_gettime(t_i32 id, long *tp);
+
+/* nanosleep(2): 0 after a relative delay; req and optional rem are seconds/nanoseconds pairs. */
+long t_os_sys_nanosleep(const long *req, long *rem);
+
+/* futex(2): 0 when woken or the number notified; WAIT takes a seconds/nanoseconds pair. */
+long t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
+                    const long *timeout, const volatile t_u32 *word2, t_u32 val3);
 
 #endif /* T_OS_SYS_H */

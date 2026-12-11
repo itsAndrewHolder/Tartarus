@@ -211,9 +211,9 @@ func TestKernelLaneSelection(t *testing.T) {
 		if linksPosixOSCode(uart, l) {
 			t.Errorf("%s: a uart-only source counts as OS-calling code", row.Name)
 		}
-		// The shipped rows declare every function, so they link the C library seam.
-		if n := len(tos.TreeSourcesOnLaneFacts(l)); n != 0 {
-			t.Errorf("%s: %d thunks linked without a profile", row.Name, n)
+		// The shipped tables select only the time and futex thunks.
+		if got, want := tos.TreeSourcesOnLaneFacts(l), shippedTimeThunks(row.AsmArch); !slices.Equal(got, want) {
+			t.Errorf("%s: thunks %v without a profile, want %v", row.Name, got, want)
 		}
 		progs := tos.TestPrograms(l)
 		if len(progs) < 2 {

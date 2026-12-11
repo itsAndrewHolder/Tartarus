@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,10 +19,7 @@ import (
 // no attempt, bypasses the gate cache (so nothing is stored or replayed),
 // sends the flag to the runner, and refuses the combinations it cannot mean.
 func TestNoFormalNeverPasses(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "t_os")
-	if out, err := exec.Command("cp", "-a", "../../core/t_os", dir).CombinedOutput(); err != nil {
-		t.Fatalf("copy slice: %v %s", err, out)
-	}
+	dir := copyOsCheckSlice(t)
 	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
 
 	var gotArgs []string

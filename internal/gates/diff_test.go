@@ -1,9 +1,14 @@
 package gates
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
 func TestExtractDiffLinesAndRunDiffExec(t *testing.T) {
@@ -28,6 +33,34 @@ func TestExtractDiffLinesAndRunDiffExec(t *testing.T) {
 	})
 	if fail.Gate.Status != "fail" || len(fail.Diags) != 1 || fail.Diags[0].RuleID != "T-L4-DIFF-DIVERGENCE" {
 		t.Fatalf("expected T-L4-DIFF-DIVERGENCE, got: %+v", fail)
+	}
+}
+
+func TestRunDiffExecIgnoresGateSkip(t *testing.T) {
+	t.Setenv("TARTARUS_CORE_BIN", filepath.Join(t.TempDir(), "absent"))
+	m := &contract.Manifest{Env: "freestanding", Tests: []string{"first.c", "second.c"}}
+	skipped, traces := RunLayer3SPARC64(context.Background(), "", m, nil)
+	if skipped.Gate.Status != diag.StatusSkipped {
+		t.Fatalf("expected a gate-level SPARC64 skip, got %+v", skipped)
+	}
+	if out := RunDiffExec(traces); out.Gate.Status != diag.StatusSkipped {
+		t.Fatalf("expected a skip when no program ran, got %+v", out)
+	}
+	traces = append(traces,
+		TraceResult{Gate: "L4-gcc-O2", Arch: "linux", Program: "first.c", Ran: true},
+		TraceResult{Gate: "L2-dos", Arch: "dos16", Program: "first.c", Ran: true},
+		TraceResult{Gate: "L4-gcc-O2", Arch: "linux", Program: "second.c", Ran: true, ExitCode: 3},
+		TraceResult{Gate: "L3-kernel", Arch: "sparc64-linux", Program: "second.c", Ran: true, ExitCode: 3},
+	)
+	out := RunDiffExec(traces)
+	if out.Gate.Status != diag.StatusPass || len(out.Diags) != 0 {
+		t.Fatalf("expected both programs to match, got %+v", out)
+	}
+	summary := out.Gate.Summary
+	if !strings.HasPrefix(summary, "2 test programs: ") || strings.Contains(summary, "(unlabelled)") ||
+		!strings.Contains(summary, "first.c: matched across 2 arch targets") ||
+		!strings.Contains(summary, "second.c: matched across 2 arch targets") {
+		t.Fatalf("expected only the two programs in the summary, got %q", summary)
 	}
 }
 

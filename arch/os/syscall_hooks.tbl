@@ -9,3 +9,6 @@ linux lseek 3
 linux unlink 1
 linux getpid 0
 linux exit_group 1
+linux clock_gettime 2
+linux nanosleep 2
+linux futex 6

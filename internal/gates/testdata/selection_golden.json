@@ -1196,9 +1196,10 @@
  },
  "core/t_os": {
   "variants": [
-   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "win-llp64-mingw|t_os_none.c",
-   "dos16|t_os_uart.c"
+   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_pair.c",
+   "x86_64-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_native.c",
+   "win-llp64-mingw|t_os_none.c+t_u64_pair.c",
+   "dos16|t_os_uart.c+t_u64_pair.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -1215,6 +1216,10 @@
      "core/t_os/t_os_sys_exit_libc.c",
      "core/t_os/t_os_uart.c",
      "core/t_os/t_os_none.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_u64/t_u64_native.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1235,6 +1240,9 @@
     "slice": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1258,6 +1266,9 @@
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_uart.c"
@@ -1279,6 +1290,9 @@
     "slice": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1310,6 +1324,14 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.i386.S"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_posix.c",
@@ -1331,6 +1353,9 @@
     "slice": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1362,6 +1387,14 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc.S"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_posix.c",
@@ -1384,6 +1417,9 @@
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_none.c"
@@ -1405,6 +1441,9 @@
     "slice": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1436,6 +1475,14 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_posix.c",
@@ -1466,6 +1513,14 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
+    ],
     "all_kinds": [
      "t_os.c",
      "t_os_posix.c",
@@ -1495,6 +1550,14 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -17200,9 +17263,10 @@
  },
  "testdata/os_bare_ok": {
   "variants": [
-   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "win-llp64-mingw|t_os_none.c",
-   "dos16|t_os_uart.c"
+   "i386-gcc|t_u64_pair.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "x86_64-gcc|t_u64_native.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "win-llp64-mingw|t_u64_pair.c+t_os_none.c",
+   "dos16|t_u64_pair.c+t_os_uart.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -17210,6 +17274,8 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17232,6 +17298,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17244,6 +17311,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17256,6 +17324,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17268,6 +17337,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17279,6 +17349,11 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.i386.S"
+    ],
     "all_kinds": [
      "osb.c"
     ]
@@ -17288,6 +17363,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17300,6 +17376,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17311,6 +17388,11 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc.S"
+    ],
     "all_kinds": [
      "osb.c"
     ]
@@ -17320,6 +17402,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17332,6 +17415,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17344,6 +17428,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17354,6 +17439,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17364,6 +17454,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17374,6 +17465,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17384,6 +17480,7 @@
      "testdata/os_bare_ok/osb.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17394,6 +17491,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17403,9 +17505,10 @@
  },
  "testdata/os_hosted_ok": {
   "variants": [
-   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "win-llp64-mingw|t_os_none.c",
-   "dos16|t_os_uart.c"
+   "i386-gcc|t_u64_pair.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "x86_64-gcc|t_u64_native.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "win-llp64-mingw|t_u64_pair.c+t_os_none.c",
+   "dos16|t_u64_pair.c+t_os_uart.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -17413,6 +17516,8 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17435,6 +17540,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17447,6 +17553,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17459,6 +17566,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17471,6 +17579,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17482,6 +17591,11 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.i386.S"
+    ],
     "all_kinds": [
      "osh.c"
     ]
@@ -17491,6 +17605,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17503,6 +17618,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17514,6 +17630,11 @@
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
     ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.sparc.S"
+    ],
     "all_kinds": [
      "osh.c"
     ]
@@ -17523,6 +17644,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17535,6 +17657,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_pair.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17547,6 +17670,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17557,6 +17681,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17567,6 +17696,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17577,6 +17707,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17587,6 +17722,7 @@
      "testdata/os_hosted_ok/osh.c"
     ],
     "deps": [
+     "core/t_u64/t_u64_native.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17597,6 +17733,11 @@
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
      "core/t_os/t_os_sys_exit_libc.c"
+    ],
+    "asm": [
+     "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_nanosleep.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_futex.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"

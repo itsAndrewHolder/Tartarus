@@ -8,6 +8,9 @@ linux x86_64 lseek lseek 8
 linux x86_64 unlink unlink 87
 linux x86_64 getpid getpid 39
 linux x86_64 _exit exit_group 231
+linux x86_64 clock_gettime clock_gettime 228
+linux x86_64 nanosleep nanosleep 35
+linux x86_64 futex futex 202
 linux i386 open open 5
 linux i386 read read 3
 linux i386 write write 4
@@ -16,6 +19,9 @@ linux i386 lseek lseek 19
 linux i386 unlink unlink 10
 linux i386 getpid getpid 20
 linux i386 _exit exit_group 252
+linux i386 clock_gettime clock_gettime 265
+linux i386 nanosleep nanosleep 162
+linux i386 futex futex 240
 linux sparc open open 5
 linux sparc read read 3
 linux sparc write write 4
@@ -24,6 +30,9 @@ linux sparc lseek lseek 19
 linux sparc unlink unlink 10
 linux sparc getpid getpid 20
 linux sparc _exit exit_group 188
+linux sparc clock_gettime clock_gettime 257
+linux sparc nanosleep nanosleep 249
+linux sparc futex futex 142
 linux sparc64 open open 5
 linux sparc64 read read 3
 linux sparc64 write write 4
@@ -32,3 +41,6 @@ linux sparc64 lseek lseek 19
 linux sparc64 unlink unlink 10
 linux sparc64 getpid getpid 20
 linux sparc64 _exit exit_group 188
+linux sparc64 clock_gettime clock_gettime 257
+linux sparc64 nanosleep nanosleep 249
+linux sparc64 futex futex 142

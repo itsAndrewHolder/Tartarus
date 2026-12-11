@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_os_backend.h"
+#include "tartarus_cycles.h"
 #include "tartarus_rt_asm.h"
 
 /*
@@ -29,6 +30,38 @@ static t_os_be_res_t os_uart_unsupported(void)
 t_os_backend_t t_os_be_kind(void)
 {
     return T_OS_BACKEND_UART;
+}
+
+t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out)
+{
+    (void)realtime;
+    if (out == NULL) {
+        return T_OS_ERR_ARG;
+    }
+    /* The DOS and LEON3 counter ABIs have a zero high word. */
+    *out = t_u64_from_u32(t_cycles_lo());
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_be_sleep(t_u64 ns)
+{
+    (void)ns;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns)
+{
+    (void)word;
+    (void)expected;
+    (void)timeout_ns;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count)
+{
+    (void)word;
+    (void)count;
+    return os_uart_unsupported();
 }
 
 t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)

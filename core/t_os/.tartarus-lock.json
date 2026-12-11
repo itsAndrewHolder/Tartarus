@@ -3,18 +3,26 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_os",
-  "locked_at": "2026-12-11T15:25:06Z",
-  "manifest_hash": "932e2d6a3dacb6ca421ef7005464d7037e95ff62e0047cfc594b21748d55c270",
+  "locked_at": "2026-12-11T19:29:41Z",
+  "manifest_hash": "224690d95f701c12bfc34e6d57f7a86a791ebbaa3539398310ac41aaae68f94a",
   "header_file": "t_os.h",
-  "header_hash": "83892a75c69761127571c17eb3803ed70a1330b8eceb6763f205fff5ec48b7f2",
+  "header_hash": "e40aeb7ad82c76a5f41bcf864756615a5cd36368e88e9e931494d67cff18e084",
   "test_hashes": {
-    "test_t_os.c": "d910cb98b1815a28ade125133bf3e6ce4da5a1e9309a12caec6c21bb9914d769",
-    "test_t_os_trace.c": "cbf70718db43ef750a18ee993fb541577139bc2a41876c5201002c3889a59803"
+    "test_t_os.c": "b950fa68a4a2b7b805e14c26daa9687fff15fb081688b4b6cddcbb6886ef6771",
+    "test_t_os_trace.c": "a5aedba72898ca4920e53214b55540160d51380f3b25127c4f19e604ff1fe53b"
   },
   "formal_hashes": {
-    "formal_t_os.c": "bd681eb39787b40cf6bf1056103090c9370f53f7250ea121d2deefda0fb92579"
+    "formal_t_os.c": "7679a491bdc4acfa90fa12d9973581ee2f2cd02e8a702a4085284b96b63a02d8"
   },
+  "dep_locks": {
+    "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
+  },
+  "attestation_hash": "7d9108b5afb2d090dae24e47a88408966576c9207312ee880f716d71e09f7f41",
   "tree_source_hashes": {
+    "arch/linux/t_os_sys_clock_gettime.i386.S": "cd1c51f1ddcec56d952fbf90895ec67e0b1aada0dc3490e3312e7328f2766eee",
+    "arch/linux/t_os_sys_clock_gettime.sparc.S": "fc120f1e2f41c8a3d0209c2b12ece558fdc41a5549d9c6079f3f380ed1b9bc1c",
+    "arch/linux/t_os_sys_clock_gettime.sparc64.S": "1ab4f39189069a3a0f9fd07a2cb51dce2c28923e4fed6dd1ab4217fb55844a47",
+    "arch/linux/t_os_sys_clock_gettime.x86_64.S": "6f23fad8bef627b818e0b95a3e96620aa706e90b013b903bab438d161994d2ac",
     "arch/linux/t_os_sys_close.i386.S": "5106b1a8ea552bda05e3bebd4238ba17819bbd6dd4402d6988afd4fa86714dc2",
     "arch/linux/t_os_sys_close.sparc.S": "439c859345f8e9aa1bea2495c1def143e54d563bd0e6368ee34790b361b2f503",
     "arch/linux/t_os_sys_close.sparc64.S": "b42088bde0a02b64d9efcbc7103dc70a75c39f48893b6b986046550e9642fd1a",
@@ -23,6 +31,10 @@
     "arch/linux/t_os_sys_exit.sparc.S": "e081227326accf47e53831d7a766c411d8c3ca41e757be9d8f50ec13ce4bd8d1",
     "arch/linux/t_os_sys_exit.sparc64.S": "35715fbe0d4ec20b4e3408fdf70977dcbdfd466861b3bb5e6df048d9be166038",
     "arch/linux/t_os_sys_exit.x86_64.S": "dab018f9ddeb8ea4d5fc3056fe4a4aeeb4d5216a82c3a52ad3af7ee93c2a6216",
+    "arch/linux/t_os_sys_futex.i386.S": "3dde49239c6ffca5f2dc7a8b3fa38f85c99009f83890d720c7e703aba0c0aa80",
+    "arch/linux/t_os_sys_futex.sparc.S": "5eb70e75288f061c9dc920580baf8b65dd382f1612075c83add7646f2884beae",
+    "arch/linux/t_os_sys_futex.sparc64.S": "017a51d8c2f8b0719d17a951eb9deb58e7bc115d605327c18e1e1de9a03f6b16",
+    "arch/linux/t_os_sys_futex.x86_64.S": "5de1c230ab3f9fd485ccfaf5fbf55432fa9923d7248b557d2898d3baf5e2903c",
     "arch/linux/t_os_sys_getpid.i386.S": "bba790f11878de4a29840f243f75c8baf447018e02b80554b5aa0514ca3bf0c6",
     "arch/linux/t_os_sys_getpid.sparc.S": "5e2582be581ade91df5216e78e7745ebe7e0d1c9e7ca867df0bde73ea9d96767",
     "arch/linux/t_os_sys_getpid.sparc64.S": "7bd248d1c526291a78435197071282a34cf7ad0ec9f311732173e5be5ce00c05",
@@ -31,6 +43,10 @@
     "arch/linux/t_os_sys_lseek.sparc.S": "0ffd82e12a99c58e20fc304b84a3fcd5741fb99a3d26c8a41d08530b02df8480",
     "arch/linux/t_os_sys_lseek.sparc64.S": "889af085c8f85544991561adbdbd570d3f49d3dd7fbee65ddc5418c265daed7a",
     "arch/linux/t_os_sys_lseek.x86_64.S": "08f3c242f77bc9bb5db062a04f48ee5f8e735a239b30bd02794878620b1c12d8",
+    "arch/linux/t_os_sys_nanosleep.i386.S": "6741a89b1150e4ddc01c54090ea06fb914c5eacf052940d9dfbf01b1b8d28de8",
+    "arch/linux/t_os_sys_nanosleep.sparc.S": "071a2d64b6a73954588208637f00e0400ef365076e31729443eba99715a12ef5",
+    "arch/linux/t_os_sys_nanosleep.sparc64.S": "4e78978a42f63bc9baa8c3bd14baf6865fd6a222b2f9ccda93d5577276f494a4",
+    "arch/linux/t_os_sys_nanosleep.x86_64.S": "4be1c80cf256e1886444fd7ddbe225c5408e0ce72a7ed03b3140375e4c91cb00",
     "arch/linux/t_os_sys_open.i386.S": "5d2b053da1856a8ed9c40287e98de9e6a264c99f942490fe60de4db7119f48f3",
     "arch/linux/t_os_sys_open.sparc.S": "c314c11cf9b8b6addb9c5a0c5f631ac442e99eebfc67c408e183250b456dddcf",
     "arch/linux/t_os_sys_open.sparc64.S": "9fb1a0a896e7c58502217a21b4f1b0c459eebeea79dc08f91593252d62b4a3d3",
@@ -50,5 +66,5 @@
   },
   "compliance": "portable",
   "memory": "static",
-  "lock_digest": "2ba549c4190bdb17c7293e4e5835a9d79ce2b9280196490b1565823208030180"
+  "lock_digest": "fd2f346dc59e60feb02764570927ae15f5ef5278bff99fc33a06961b1b8d6a0e"
 }

@@ -100,6 +100,24 @@ func copyDir(t *testing.T, src, dst string) {
 	}
 }
 
+func copyLockedSlice(t *testing.T, src, dst string) {
+	t.Helper()
+	copyDir(t, src, dst)
+	lock, err := os.ReadFile(filepath.Join(src, contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func copyOsSlice(t *testing.T, root, dir string) {
+	t.Helper()
+	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
+	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(filepath.Dir(dir), "t_u64"))
+}
+
 func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
@@ -3004,15 +3022,8 @@ func TestOsFixturesE2E(t *testing.T) {
 			workDir := filepath.Join(tmp, "testdata", tc.fixture)
 			copyDir(t, filepath.Join(root, "testdata", tc.fixture), workDir)
 			depDir := filepath.Join(tmp, "core", "t_os")
-			copyDir(t, filepath.Join(root, "core", "t_os"), depDir)
-			// copyDir skips lock files; the dependency needs its committed lock.
-			lock, err := os.ReadFile(filepath.Join(root, "core", "t_os", contract.LockFilename))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(depDir, contract.LockFilename), lock, 0644); err != nil {
-				t.Fatal(err)
-			}
+			copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
+			copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
 			m, err := contract.LoadManifest(workDir)
 			if err != nil {
 				t.Fatal(err)
@@ -3050,7 +3061,7 @@ func TestOsFixturesE2E(t *testing.T) {
 }
 
 // TestOsThunksSparcE2E (CP 7.13, reviews A2 and B9): with every OS
-// function marked thunk, L3-sparc-user assembles all eight sparc thunks
+// function marked thunk, L3-sparc-user assembles all eleven sparc thunks
 // (arch/linux/t_os_sys_<fn>.sparc.S) into core/t_os and runs both test
 // programs under qemu-sparc32plus: test_t_os.c through the posix backend,
 // and test_t_os_trace.c, which calls every seam function, checks each
@@ -3059,7 +3070,7 @@ func TestOsFixturesE2E(t *testing.T) {
 // does not run); the copy here is declared hosted and locked afresh, which
 // moves its SPARC gate to the posix sparc-user lane. The profile run
 // consumes no attempt and leaves the state file and assert_sites.json
-// untouched. CP 7.13e: the same on L3-sparc64-user with the eight sparc64
+// untouched. CP 7.13e: the same on L3-sparc64-user with the eleven sparc64
 // thunks (arch/linux/t_os_sys_<fn>.sparc64.S) under qemu-sparc64.
 func TestOsThunksSparcE2E(t *testing.T) {
 	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
@@ -3070,7 +3081,7 @@ func TestOsThunksSparcE2E(t *testing.T) {
 func osThunksSparcE2E(t *testing.T, userGate string) {
 	bin, image, root := requireE2E(t)
 	dir := filepath.Join(t.TempDir(), "t_os")
-	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
+	copyOsSlice(t, root, dir)
 	mpath := filepath.Join(dir, contract.ManifestFilename)
 	mraw, err := os.ReadFile(mpath)
 	if err != nil {
@@ -3155,14 +3166,8 @@ func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) 
 	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
 	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
 	depDir := filepath.Join(tmp, "core", "t_os")
-	copyDir(t, filepath.Join(root, "core", "t_os"), depDir)
-	lock, err := os.ReadFile(filepath.Join(root, "core", "t_os", contract.LockFilename))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(depDir, contract.LockFilename), lock, 0644); err != nil {
-		t.Fatal(err)
-	}
+	copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
+	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
 	if edit != nil {
 		mpath := filepath.Join(workDir, "tartarus.json")
 		raw, err := os.ReadFile(mpath)
@@ -3314,13 +3319,13 @@ func TestCoverageContinuous(t *testing.T) {
 func TestThunkSanitizerE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 8 OS-call thunk(s) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 11 OS-call thunk(s) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
 		t.Helper()
 		dir := filepath.Join(t.TempDir(), "t_os")
-		copyDir(t, filepath.Join(root, "core", "t_os"), dir)
+		copyOsSlice(t, root, dir)
 		if edit != nil {
 			mpath := filepath.Join(dir, contract.ManifestFilename)
 			raw, err := os.ReadFile(mpath)
@@ -3383,7 +3388,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 		if code != 0 || g.Status != diag.StatusPass {
 			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
 		}
-		// Both test programs link all eight thunks, each named once per program.
+		// Both test programs link all eleven thunks, each named once per program.
 		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 2 {
 			t.Fatalf("%s must report %q for both test programs, got %q", g.Name, want, g.Summary)
 		}
@@ -3406,22 +3411,23 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "8 OS-call thunk(s) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "11 OS-call thunk(s) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 8 x86_64 .S file(s)") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 11 x86_64 .S file(s)") ||
 			strings.Contains(g.Summary, "OS-call thunk") {
 			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		if code != 0 || g.Status != diag.StatusPass || strings.Contains(g.Summary, "thunk") {
-			t.Fatalf("with no profile no thunk is linked and the report is unchanged, got %s %q:\n%s", g.Status, g.Summary, raw)
+		const want = "wrapped 3 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex"
+		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 2 {
+			t.Fatalf("shipped lane must wrap the three thunk-only calls for both test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
@@ -3502,7 +3508,11 @@ func TestKernelLanesE2E(t *testing.T) {
 	lockedSlice := func(t *testing.T, rel string, edit func(map[string]any)) string {
 		t.Helper()
 		dir := filepath.Join(t.TempDir(), filepath.Base(rel))
-		copyDir(t, filepath.Join(root, filepath.FromSlash(rel)), dir)
+		if rel == "core/t_os" {
+			copyOsSlice(t, root, dir)
+		} else {
+			copyDir(t, filepath.Join(root, filepath.FromSlash(rel)), dir)
+		}
 		if edit != nil {
 			mpath := filepath.Join(dir, contract.ManifestFilename)
 			raw, err := os.ReadFile(mpath)
@@ -3606,6 +3616,9 @@ func TestKernelLanesE2E(t *testing.T) {
 		}
 		if !strings.Contains(de.Summary, "matched across") {
 			t.Errorf("L4-diff-exec summary: %q", de.Summary)
+		}
+		if !strings.HasPrefix(de.Summary, "2 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
+			t.Errorf("L4-diff-exec should report only the two test programs: %q", de.Summary)
 		}
 	})
 

@@ -3,25 +3,29 @@
 #define T_OS_H
 
 #include "tartarus.h"
+#include "t_u64.h"
 
 /*
  * The OS boundary of Tier 0 (CP 7.12; Q39, Q39b): file-descriptor I/O, a
- * secure unnamed temporary file and a halt with an exit status, in place
- * of <stdio.h> and <stdlib.h>. One backend is compiled per lane, chosen by
+ * secure unnamed temporary file, a halt with an exit status, clocks, sleep
+ * and wait/notify. One backend is compiled per lane, chosen by
  * the lane registry's os_backend (never by a lane macro):
  *
  *   posix  hosted Linux lanes: the C library's open, read, write, close,
- *          lseek, unlink, getpid and _exit, called through the lane's own
- *          headers under strict C89 with no feature-test macro (the
- *          doctor probe doc-os-decls records that each one is declared).
+ *          lseek, unlink, getpid and _exit, plus clock and futex calls.
+ *          The lane's strict-C89 declaration probe selects per-call libc
+ *          wrappers or generated kernel thunks.
  *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
  *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
  *          read, seek and the temporary file are T_OS_UNSUPPORTED.
+ *          Both clocks read the lane counter; sleep and wait/notify are
+ *          T_OS_UNSUPPORTED.
  *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
  *          the halt ends in the lane's trap.
  *
  * State. All state is in a caller-owned t_os_t (no hidden globals), set
- * up by t_os_init before any other use. One t_os_t serves one thread.
+ * up by t_os_init before file I/O. One t_os_t serves one thread. Clocks,
+ * sleep, wait and notify use no file state.
  *
  * Handles. A t_os_fd_t is a handle of one t_os_t, not an OS descriptor.
  * T_OS_STDIN (read only), T_OS_STDOUT and T_OS_STDERR (write only) are
@@ -32,10 +36,9 @@
  * not called). A handle is closed exactly once: t_os_close releases the
  * slot whatever the backend reports.
  *
- * Every function returns t_os_status_t and writes results through out
- * pointers (Q29). A refused call (ERR_ARG, ERR_BADF, ERR_MODE, ERR_FULL)
- * does not reach the backend; no failed call writes an out pointer except
- * *done, which is 0 after any read or write that transferred nothing.
+ * Operations report status and write results through out pointers (Q29).
+ * Argument, handle, mode and table-capacity checks precede backend calls.
+ * Each operation documents the state of its output on failure.
  */
 
 /* Status codes. */
@@ -47,7 +50,10 @@ typedef enum t_os_status_e {
     T_OS_ERR_FULL = 4,
     T_OS_ERR_IO = 5,
     T_OS_ERR_RANGE = 6,
-    T_OS_UNSUPPORTED = 7
+    T_OS_UNSUPPORTED = 7,
+    T_OS_TIMEDOUT = 8,
+    T_OS_AGAIN = 9,
+    T_OS_INTR = 10
 } t_os_status_t;
 
 /* A handle (see above). */
@@ -89,6 +95,13 @@ typedef enum t_os_backend_e {
     T_OS_BACKEND_POSIX = 1,
     T_OS_BACKEND_UART = 2
 } t_os_backend_t;
+
+/* Units returned by both clocks on this lane. */
+typedef enum t_os_clock_unit_e {
+    T_OS_UNIT_NONE = 0,
+    T_OS_UNIT_NS = 1,
+    T_OS_UNIT_TICKS = 2
+} t_os_clock_unit_t;
 
 /* One file slot of a t_os_t. Treat the fields as private. */
 typedef struct t_os_slot_s {
@@ -174,5 +187,38 @@ t_os_status_t t_os_close(t_os_t *os, t_os_fd_t fd);
  * "T_OS_HALT code=<code>". ERR_ARG (and no halt): NULL os.
  */
 t_os_status_t t_os_halt(t_os_t *os, t_u8 code);
+
+/* Units of both clocks: nanoseconds on POSIX, counter ticks on UART,
+ * NONE where neither clock is available. */
+t_os_clock_unit_t t_os_clock_unit(void);
+
+/* Read the monotonic clock into *out on success. UART counts may wrap.
+ * NULL out is ERR_ARG; other errors leave the output unchanged. */
+t_os_status_t t_os_clock_mono(t_u64 *out);
+
+/* Read wall time since the Unix epoch on POSIX, or the lane counter on
+ * UART. ERR_RANGE if the timestamp cannot fit, ERR_ARG for NULL out.
+ * Errors leave the output unchanged. */
+t_os_status_t t_os_clock_real(t_u64 *out);
+
+/* Sleep for a relative duration in nanoseconds. INTR if interrupted;
+ * ERR_RANGE when the duration exceeds the lane's kernel time ABI. */
+t_os_status_t t_os_sleep(t_u64 ns);
+
+/* Wait on a naturally aligned, caller-owned word for up to timeout_ns.
+ * The kernel compares *word with expected before blocking. AGAIN means
+ * a mismatch, TIMEDOUT expiry, INTR interruption. On OK, *woken is true
+ * and the caller rechecks its condition (wakeups may be spurious).
+ * A zero timeout still checks for a mismatch and expires immediately.
+ * ERR_RANGE when the duration exceeds the lane's kernel time ABI.
+ * A non-NULL *woken is false on failure. NULL arguments are ERR_ARG.
+ * The caller owns word lifetime and synchronization of its accesses. */
+t_os_status_t t_os_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns,
+                        t_bool *woken);
+
+/* Wake up to count waiters on word. On OK, *n is the number woken.
+ * A non-NULL *n is zero on failure. NULL arguments are ERR_ARG and
+ * a count above the kernel's signed limit is ERR_RANGE. */
+t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n);
 
 #endif /* T_OS_H */

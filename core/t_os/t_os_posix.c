@@ -1,5 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include <fcntl.h>
+#include <errno.h>
+#include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "t_os_backend.h"
@@ -211,4 +213,147 @@ t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
 t_os_status_t t_os_be_close(t_u32 bfd)
 {
     return (t_os_sys_close((t_i32)bfd) == 0L) ? T_OS_OK : T_OS_ERR_IO;
+}
+
+/* Linux UAPI clock IDs and futex operations, checked by the hosted oracle. */
+enum {
+    OS_POSIX_REALTIME = 0,
+    OS_POSIX_MONOTONIC = 1,
+    OS_POSIX_FUTEX_WAIT = 0,
+    OS_POSIX_FUTEX_WAKE = 1
+};
+
+static const t_u32 os_ns_per_second = (t_u32)1000000000UL;
+
+/* Interpret the normalized -errno from the time thunks. */
+static t_os_status_t os_posix_time_status(long r)
+{
+    if (r == 0L) {
+        return T_OS_OK;
+    }
+    if (r == -(long)EINTR) {
+        return T_OS_INTR;
+    }
+    return (r == -(long)EOVERFLOW) ? T_OS_ERR_RANGE : T_OS_ERR_IO;
+}
+
+/* FUTEX_WAIT also distinguishes a changed word from an elapsed timeout. */
+static t_os_status_t os_posix_wait_status(long r)
+{
+    if (r == -(long)EAGAIN) {
+        return T_OS_AGAIN;
+    }
+    if (r == -(long)ETIMEDOUT) {
+        return T_OS_TIMEDOUT;
+    }
+    return os_posix_time_status(r);
+}
+
+/* Convert a nonnegative kernel timestamp to a checked nanosecond count. */
+static t_os_status_t os_posix_from_time(long sec, long nsec, t_u64 *out)
+{
+    unsigned long hi;
+    t_u64 low;
+    t_u64 whole;
+    t_u64 ns;
+
+    t_assert(out != NULL);
+    if ((sec < 0L) || (nsec < 0L) || (nsec >= (long)os_ns_per_second)) {
+        return T_OS_ERR_RANGE;
+    }
+    hi = (unsigned long)sec / 65536UL / 65536UL;
+    /* Five high seconds words at one billion ns per second exceed 2^64. */
+    if (hi > 4UL) {
+        return T_OS_ERR_RANGE;
+    }
+    low = t_u64_mul_32x32((t_u32)sec, os_ns_per_second);
+    whole = t_u64_add(low, t_u64_shl(
+        t_u64_from_u32((t_u32)hi * os_ns_per_second), 32U));
+    ns = t_u64_add(whole, t_u64_from_u32((t_u32)nsec));
+    if ((t_u64_cmp(whole, low) < 0) || (t_u64_cmp(ns, whole) < 0)) {
+        return T_OS_ERR_RANGE;
+    }
+    *out = ns;
+    return T_OS_OK;
+}
+
+/* Split ns into the kernel's two-long relative-time argument. */
+static t_os_status_t os_posix_to_time(t_u64 ns, long ts[2])
+{
+    t_u32 nsec;
+    t_u64 sec = t_u64_divmod_u32(ns, os_ns_per_second, &nsec);
+    unsigned long hi = (unsigned long)t_u64_hi(sec);
+    unsigned long lo = (unsigned long)t_u64_lo(sec);
+    unsigned long max = (unsigned long)LONG_MAX;
+    unsigned long whole;
+
+    t_assert(nsec < os_ns_per_second);
+    if (hi > (max / 65536UL / 65536UL)) {
+        return T_OS_ERR_RANGE;
+    }
+    whole = (hi * 65536UL * 65536UL) + lo;
+    if (whole > max) {
+        return T_OS_ERR_RANGE;
+    }
+    ts[0] = (long)whole;
+    ts[1] = (long)nsec;
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out)
+{
+    long ts[2];
+    t_i32 id = (realtime == T_TRUE) ? (t_i32)OS_POSIX_REALTIME : (t_i32)OS_POSIX_MONOTONIC;
+    t_os_status_t st;
+
+    if (out == NULL) {
+        return T_OS_ERR_ARG;
+    }
+    st = os_posix_time_status(t_os_sys_clock_gettime(id, ts));
+    if (st == T_OS_OK) {
+        st = os_posix_from_time(ts[0], ts[1], out);
+    }
+    t_assert(st != T_OS_ERR_ARG);
+    return st;
+}
+
+t_os_status_t t_os_be_sleep(t_u64 ns)
+{
+    long ts[2];
+    t_os_status_t st = os_posix_to_time(ns, ts);
+
+    if (st == T_OS_OK) {
+        st = os_posix_time_status(t_os_sys_nanosleep(ts, NULL));
+    }
+    return st;
+}
+
+t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns)
+{
+    long ts[2];
+    t_os_status_t st = os_posix_to_time(timeout_ns, ts);
+
+    if (st == T_OS_OK) {
+        st = os_posix_wait_status(
+            t_os_sys_futex(word, (t_i32)OS_POSIX_FUTEX_WAIT, expected, ts, NULL, 0U));
+    }
+    return st;
+}
+
+t_os_be_res_t t_os_be_notify(const volatile t_u32 *word, t_u32 count)
+{
+    t_os_be_res_t res;
+
+    res.st = T_OS_ERR_RANGE;
+    res.val = 0U;
+    if (count == 0U) {
+        res.st = T_OS_OK;
+    } else if (count <= (t_u32)0x7FFFFFFFUL) {
+        res = os_posix_count(
+            t_os_sys_futex(word, (t_i32)OS_POSIX_FUTEX_WAKE, count, NULL, NULL, 0U), count);
+    } else {
+        /* FUTEX_WAKE takes a signed count. */
+    }
+    t_assert(res.val <= count);
+    return res;
 }

@@ -8,5 +8,8 @@
   "lseek": "libc",
   "unlink": "libc",
   "getpid": "libc",
-  "_exit": "libc"
+  "_exit": "libc",
+  "clock_gettime": "thunk",
+  "nanosleep": "thunk",
+  "futex": "thunk"
 }

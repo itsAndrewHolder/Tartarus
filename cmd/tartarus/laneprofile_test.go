@@ -16,15 +16,21 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 )
 
+func copyOsCheckSlice(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if out, err := exec.Command("cp", "-a", "../../core/t_os", "../../core/t_u64", dir).CombinedOutput(); err != nil {
+		t.Fatalf("copy t_os and t_u64: %v %s", err, out)
+	}
+	return filepath.Join(dir, "t_os")
+}
+
 // TestLaneProfileFlag (CP 7.13): check --lane-profile sends the profile's
 // os_decl facts to the runner, bypasses the gate cache, writes no attempt
 // and no assert_sites.json, names the profile in the report, and refuses
 // the combinations it cannot mean or a bad profile.
 func TestLaneProfileFlag(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "t_os")
-	if out, err := exec.Command("cp", "-a", "../../core/t_os", dir).CombinedOutput(); err != nil {
-		t.Fatalf("copy slice: %v %s", err, out)
-	}
+	dir := copyOsCheckSlice(t)
 	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
 	sitesBefore, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json"))
 	profile, err := filepath.Abs("../../testdata/lane_nodecl_write")

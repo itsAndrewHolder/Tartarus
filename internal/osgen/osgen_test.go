@@ -80,9 +80,8 @@ func TestRegenerationIsClean(t *testing.T) {
 	}
 }
 
-// TestNoThunkForQualifiedFunctions (CP 7.13): on the real lane tables no
-// function is marked thunk, so core/t_os links every libc wrapper and no
-// thunk on any lane (thunks are never the default).
+// TestNoThunkForQualifiedFunctions checks that the shipped lane tables
+// select libc for qualified calls and a same-CPU thunk for each unqualified call.
 func TestNoThunkForQualifiedFunctions(t *testing.T) {
 	m := tOSManifest(t)
 	posix := 0
@@ -102,20 +101,24 @@ func TestNoThunkForQualifiedFunctions(t *testing.T) {
 		if err := json.Unmarshal(raw, &table); err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range lanes.OSDeclFuncs {
-			fact, _ := l.Fact(lanes.OSDeclFactPrefix + f.Name)
-			if table[f.Name] != lanes.OSDeclLibc || fact != lanes.OSDeclLibc {
-				t.Errorf("%s: %s is %q in os_decls.json, want libc on a shipped lane", l.Name, f.Name, table[f.Name])
-			}
-		}
-		if got := m.TreeSourcesOnLaneFacts(l); len(got) > 0 {
-			t.Errorf("%s links thunks %v on its shipped table", l.Name, got)
-		}
+		var wantTrees []string
 		for _, f := range Funcs {
+			want := lanes.OSDeclLibc
+			if !f.HasLibc() {
+				want = lanes.OSDeclThunk
+				wantTrees = append(wantTrees, (Row{OS: "linux", CPU: l.AsmArch, Func: f.Decl}).ThunkPath())
+			}
+			fact, _ := l.Fact(lanes.OSDeclFactPrefix + f.Decl)
+			if table[f.Decl] != want || fact != want {
+				t.Errorf("%s: %s is %q in os_decls.json and %q on lane, want %s", l.Name, f.Decl, table[f.Decl], fact, want)
+			}
 			w := filepath.Base(f.LibcPath())
-			if !m.SourceOnLaneFacts(w, l) {
+			if f.HasLibc() && !m.SourceOnLaneFacts(w, l) {
 				t.Errorf("%s does not build %s", l.Name, w)
 			}
+		}
+		if got := m.TreeSourcesOnLaneFacts(l); !slices.Equal(got, wantTrees) {
+			t.Errorf("%s links thunks %v, want %v", l.Name, got, wantTrees)
 		}
 	}
 	if posix == 0 {
@@ -141,6 +144,9 @@ read(fd, buf, 16) after close -> refused
 open(t_os_trace.missing, RDONLY, 0) -> refused
 unlink(t_os_trace.tmp) -> 0
 unlink(t_os_trace.tmp) again -> refused
+clock_gettime(monotonic) -> 0
+nanosleep(0) -> 0
+futex(wake, 1) -> 0
 T_DIFF:os_trace_mismatches=0
 exit(3)
 `
@@ -175,7 +181,7 @@ func TestThunkTraceEqualsLibcTrace(t *testing.T) {
 				t.Skip("host gcc cannot link -m32")
 			}
 			base := lanes.Facts(tc.lane)
-			libcOut, libcCode := traceRun(t, gcc, tc, m, base, nil)
+			libcOut, libcCode := traceRun(t, gcc, tc, m, base, m.TreeSourcesOnLaneFacts(base))
 			if libcOut != expectedTrace || libcCode != 3 {
 				t.Fatalf("libc path: exit %d, trace\n%s\nwant exit 3, trace\n%s", libcCode, libcOut, expectedTrace)
 			}
@@ -184,7 +190,8 @@ func TestThunkTraceEqualsLibcTrace(t *testing.T) {
 				facts map[string]string
 				want  []string
 			}{
-				{"lane_nodecl_write", writeOnly, []string{"arch/linux/t_os_sys_write." + tc.cpu + ".S"}},
+				{"lane_nodecl_write", writeOnly, append(
+					[]string{"arch/linux/t_os_sys_write." + tc.cpu + ".S"}, m.TreeSourcesOnLaneFacts(base)...)},
 				{"all_thunk", allThunk, nil},
 			} {
 				t.Run(p.name, func(t *testing.T) {
@@ -300,6 +307,12 @@ func TestManifestMatchesTable(t *testing.T) {
 	m := tOSManifest(t)
 	for _, f := range Funcs {
 		w := filepath.Base(f.LibcPath())
+		if !f.HasLibc() {
+			if slices.Contains(m.Sources, w) {
+				t.Errorf("sources lists a libc wrapper for thunk-only function %s", f.Decl)
+			}
+			continue
+		}
 		if !slices.Contains(m.Sources, w) {
 			t.Errorf("sources lacks %s", w)
 		}
@@ -345,7 +358,7 @@ func TestManifestMatchesTable(t *testing.T) {
 			t.Errorf("%s all-thunk: tree sources %v\nwant %v", l.Name, got, wantTrees)
 		}
 		for _, f := range Funcs {
-			if w := filepath.Base(f.LibcPath()); m.SourceOnLaneFacts(w, pl) {
+			if w := filepath.Base(f.LibcPath()); f.HasLibc() && m.SourceOnLaneFacts(w, pl) {
 				t.Errorf("%s all-thunk: %s still selected", l.Name, w)
 			}
 		}

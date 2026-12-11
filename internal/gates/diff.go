@@ -116,13 +116,20 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 	var order []string
 	groups := map[string][]TraceResult{}
 	for _, tr := range traces {
+		// A gate-level skip has no program of its own.
+		if tr.Skipped {
+			continue
+		}
 		if _, ok := groups[tr.Program]; !ok {
 			order = append(order, tr.Program)
 		}
 		groups[tr.Program] = append(groups[tr.Program], tr)
 	}
-	if len(order) <= 1 {
-		return diffExecProgram(traces, false)
+	if len(order) == 0 {
+		return diffExecProgram(nil, false)
+	}
+	if len(order) == 1 {
+		return diffExecProgram(groups[order[0]], order[0] != "")
 	}
 	merged := gateOutput{Gate: diag.GateResult{Name: "L4-diff-exec"}}
 	var failed, rest []string

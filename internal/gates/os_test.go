@@ -8,7 +8,54 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
+
+func osHostManifest(t *testing.T) *contract.Manifest {
+	t.Helper()
+	dir := filepath.Join(f64Repo, "core", "t_os")
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ResolvedDeps, err = contract.ResolveDeps(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func osHostFlags(std string) []string {
+	return []string{"-std=" + std, "-pedantic-errors", "-O1", "-Wall", "-Wextra", "-Werror",
+		"-I" + filepath.Join(f64Repo, "include", "lanes", lanes.LaneX8664GCC),
+		"-I" + filepath.Join(f64Repo, "include"),
+		"-I" + filepath.Join(f64Repo, "core", "t_os"),
+		"-I" + filepath.Join(f64Repo, "core", "t_u64")}
+}
+
+func osHostSources(t *testing.T, backend string) []string {
+	t.Helper()
+	dir := filepath.Join(f64Repo, "core", "t_os")
+	m := osHostManifest(t)
+	var files []string
+	if backend == "t_os_posix.c" {
+		files = sliceSourcePaths(dir, m, lanes.LaneX8664GCC)
+		for _, src := range m.TreeSourcesOnLaneFacts(lanes.Facts(lanes.LaneX8664GCC)) {
+			files = append(files, filepath.Join(f64Repo, filepath.FromSlash(src)))
+		}
+	} else {
+		files = []string{filepath.Join(dir, "t_os.c"), filepath.Join(dir, backend)}
+	}
+	files = append(files, depSourcePaths(m, lanes.LaneX8664GCC)...)
+	return append(files,
+		filepath.Join(f64Repo, "include", "tartarus_runtime.c"),
+		filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
+		filepath.Join(f64Repo, "arch", "linux", "t_rt_asm.x86_64.S"),
+		filepath.Join(f64Repo, "arch", "native", "cycles.x86_64.S"),
+		filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c"))
+}
 
 // TestOsHalt (CP 7.12): t_os_halt on the host lane. posix: _exit with the
 // code, nothing after it runs. none: the backend returns, so t_os_halt
@@ -20,21 +67,10 @@ func TestOsHalt(t *testing.T) {
 	if err != nil {
 		t.Skip("host gcc not found")
 	}
-	osDir := filepath.Join(f64Repo, "core", "t_os")
 	run := func(t *testing.T, backend string) (string, int) {
 		bin := filepath.Join(t.TempDir(), "halt")
-		args := []string{"-std=c89", "-pedantic-errors", "-O1", "-Wall", "-Wextra", "-Werror",
-			"-I" + filepath.Join(f64Repo, "include", "lanes", "x86_64-gcc"), "-I" + filepath.Join(f64Repo, "include"), "-I" + osDir,
-			filepath.Join("testdata", "os_halt.c"), filepath.Join(osDir, "t_os.c"), filepath.Join(osDir, backend),
-			filepath.Join(f64Repo, "include", "tartarus_runtime.c"), filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
-			filepath.Join(f64Repo, "arch", "linux", "t_rt_asm.x86_64.S"), filepath.Join(f64Repo, "arch", "native", "cycles.x86_64.S"),
-			filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c"), "-o", bin}
-		if backend == "t_os_posix.c" {
-			// CP 7.13: the posix backend calls the OS through the seam; the
-			// host lane's table says libc for every function.
-			wrappers, _ := filepath.Glob(filepath.Join(osDir, "t_os_sys_*_libc.c"))
-			args = append(args[:len(args)-2], append(wrappers, "-o", bin)...)
-		}
+		args := append(osHostFlags("c89"), osHostSources(t, backend)...)
+		args = append(args, filepath.Join("testdata", "os_halt.c"), "-o", bin)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {

@@ -34,6 +34,9 @@ linux  x86_64  lseek   syscall  lseek       lseek
 linux  x86_64  unlink  syscall  unlink      unlink
 linux  x86_64  getpid  syscall  getpid      getpid
 linux  x86_64  _exit   syscall  exit_group  exit_group
+linux  x86_64  clock_gettime syscall  clock_gettime clock_gettime
+linux  x86_64  nanosleep     syscall  nanosleep     nanosleep
+linux  x86_64  futex         syscall  futex         futex
 
 linux  i386    open    syscall  open        open
 linux  i386    read    syscall  read        read
@@ -43,6 +46,9 @@ linux  i386    lseek   syscall  lseek       lseek
 linux  i386    unlink  syscall  unlink      unlink
 linux  i386    getpid  syscall  getpid      getpid
 linux  i386    _exit   syscall  exit_group  exit_group
+linux  i386    clock_gettime syscall  clock_gettime clock_gettime
+linux  i386    nanosleep     syscall  nanosleep     nanosleep
+linux  i386    futex         syscall  futex         futex
 
 linux  sparc   open    syscall  open        open
 linux  sparc   read    syscall  read        read
@@ -52,6 +58,9 @@ linux  sparc   lseek   syscall  lseek       lseek
 linux  sparc   unlink  syscall  unlink      unlink
 linux  sparc   getpid  syscall  getpid      getpid
 linux  sparc   _exit   syscall  exit_group  exit_group
+linux  sparc   clock_gettime syscall  clock_gettime clock_gettime
+linux  sparc   nanosleep     syscall  nanosleep     nanosleep
+linux  sparc   futex         syscall  futex         futex
 
 linux  sparc64 open    syscall  open        open
 linux  sparc64 read    syscall  read        read
@@ -61,3 +70,6 @@ linux  sparc64 lseek   syscall  lseek       lseek
 linux  sparc64 unlink  syscall  unlink      unlink
 linux  sparc64 getpid  syscall  getpid      getpid
 linux  sparc64 _exit   syscall  exit_group  exit_group
+linux  sparc64 clock_gettime syscall  clock_gettime clock_gettime
+linux  sparc64 nanosleep     syscall  nanosleep     nanosleep
+linux  sparc64 futex         syscall  futex         futex

@@ -13,6 +13,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 )
 
 // CP 7.12: the per-lane qualification probe doc-os-decls. core/t_os's
@@ -73,7 +74,11 @@ func osDeclProbeSource(fn, header string) string {
 	if fn == "" {
 		return "#include <" + header + ">\nint t_os_probe_control;\n"
 	}
-	return "#include <" + header + ">\n" +
+	src := "#include <" + header + ">\n"
+	if header == "time.h" {
+		src += "typedef char t_os_probe_time[(sizeof(struct timespec) > 0) ? 1 : -1];\n"
+	}
+	return src +
 		"typedef void (*t_os_probe_fn)(void);\n" +
 		"t_os_probe_fn t_os_probe_p = (t_os_probe_fn)" + fn + ";\n"
 }
@@ -106,7 +111,7 @@ func DeriveOSDecls(ctx context.Context, workDir, cc string, args []string) (map[
 	}
 	headers := map[string]bool{}
 	for _, f := range osDeclFuncs {
-		if headers[f.Header] {
+		if f.Header == "" || headers[f.Header] {
 			continue
 		}
 		headers[f.Header] = true
@@ -120,6 +125,10 @@ func DeriveOSDecls(ctx context.Context, workDir, cc string, args []string) (map[
 	}
 	out := map[string]string{}
 	for _, f := range osDeclFuncs {
+		if f.Header == "" {
+			out[f.Name] = OSDeclThunk
+			continue
+		}
 		res, err := compile("probe"+f.Name+".c", osDeclProbeSource(f.Name, f.Header))
 		if err != nil {
 			return nil, err
@@ -223,6 +232,11 @@ func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 		if !bytes.Equal(got, want) {
 			fail(l.Name, fmt.Sprintf("committed table differs from the probe; the probe derived:\n%s", want))
 			continue
+		}
+		for _, f := range osgen.Funcs {
+			if table[f.Decl] == OSDeclLibc && !f.HasLibc() {
+				fail(l.Name, fmt.Sprintf("%s qualifies for libc, but has no generated libc wrapper", f.Decl))
+			}
 		}
 		thunks := osDeclsNeedLibc(table)
 		nThunk += len(thunks)

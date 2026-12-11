@@ -352,3 +352,61 @@ t_os_status_t t_os_halt(t_os_t *os, t_u8 code)
     }
     return st;
 }
+
+t_os_clock_unit_t t_os_clock_unit(void)
+{
+    t_os_backend_t kind = t_os_be_kind();
+
+    if (kind == T_OS_BACKEND_POSIX) {
+        return T_OS_UNIT_NS;
+    }
+    if (kind == T_OS_BACKEND_UART) {
+        return T_OS_UNIT_TICKS;
+    }
+    return T_OS_UNIT_NONE;
+}
+
+t_os_status_t t_os_clock_mono(t_u64 *out)
+{
+    return (out == NULL) ? T_OS_ERR_ARG : t_os_be_clock(T_FALSE, out);
+}
+
+t_os_status_t t_os_clock_real(t_u64 *out)
+{
+    return (out == NULL) ? T_OS_ERR_ARG : t_os_be_clock(T_TRUE, out);
+}
+
+t_os_status_t t_os_sleep(t_u64 ns)
+{
+    return t_os_be_sleep(ns);
+}
+
+t_os_status_t t_os_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns,
+                        t_bool *woken)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (woken != NULL) {
+        if (word != NULL) {
+            st = t_os_be_wait(word, expected, timeout_ns);
+        }
+        *woken = (st == T_OS_OK) ? T_TRUE : T_FALSE;
+    }
+    return st;
+}
+
+t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (n != NULL) {
+        *n = 0U;
+        if (word != NULL) {
+            t_os_be_res_t res = t_os_be_notify(word, count);
+            st = res.st;
+            *n = res.val;
+        }
+    }
+    t_assert(((st != T_OS_OK) || (*n <= count)) ? T_TRUE : T_FALSE);
+    return st;
+}

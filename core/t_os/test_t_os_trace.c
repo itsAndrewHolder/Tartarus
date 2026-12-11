@@ -9,10 +9,9 @@
  * (CP 7.13b): the manifest runs it on every posix lane only (source_when
  * os_backend=posix) and expects exit status 3 (test_exit), so every gate
  * that runs tests calls each seam function t_os_sys.h, t_os_sys_exit last,
- * through the libc wrappers on the shipped lanes and through the thunks a
- * check --lane-profile selects. internal/osgen's
- * TestThunkTraceEqualsLibcTrace also builds it on the host once with every
- * libc wrapper and again with the thunks, runs both in a fresh directory
+ * through each lane's selected libc wrappers or thunks. internal/osgen's
+ * TestThunkTraceEqualsLibcTrace also builds it on the host with the
+ * shipped selection and with forced thunks, runs both in a fresh directory
  * and compares the output byte for byte and the exit status.
  * One line per call: the call, its arguments and its result. A refused
  * call prints "refused", since the seam promises only "below 0" (a thunk
@@ -103,6 +102,18 @@ static void tr_result(const char *call, long r, long want, t_u32 *fails)
     }
 }
 
+/* Report only results, never the timestamp or elapsed time. */
+static void tr_time(t_u32 *fails)
+{
+    long clock[2];
+    const long zero[2] = {0L, 0L};
+    volatile t_u32 word = 0U;
+
+    tr_result("clock_gettime(monotonic)", t_os_sys_clock_gettime(1, clock), 0L, fails);
+    tr_result("nanosleep(0)", t_os_sys_nanosleep(zero, NULL), 0L, fails);
+    tr_result("futex(wake, 1)", t_os_sys_futex(&word, 1, 1U, NULL, NULL, 0U), 0L, fails);
+}
+
 int main(void)
 {
     /* Files in the current directory, named after the pid so that two
@@ -148,6 +159,7 @@ int main(void)
               TR_REFUSED, &fails);
     tr_result("unlink(t_os_trace.tmp)", t_os_sys_unlink(path), 0L, &fails);
     tr_result("unlink(t_os_trace.tmp) again", t_os_sys_unlink(path), TR_REFUSED, &fails);
+    tr_time(&fails);
     /* The mismatch count is the line L4-diff-exec compares across lanes.
      * Any mismatch returns 1, not the expected 3 (T-TEST-EXIT); otherwise
      * the program ends through the exit wrapper under test. */

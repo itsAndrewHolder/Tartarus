@@ -16,7 +16,7 @@ import (
 // helper: with testdata/lane_nodecl_write, each posix lane builds the
 // write thunk for its CPU instead of the write wrapper, L5 gets a new
 // variant and havocs t_os_sys_write, and uart/none lanes are unchanged.
-// Without a profile nothing selects a thunk.
+// The three thunk-only time calls remain selected with and without a profile.
 func TestLaneProfileSelection(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -29,14 +29,19 @@ func TestLaneProfileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := backendVariants(m)
-	if syms := asmSymbols(dir, m); len(syms) != 0 {
-		t.Fatalf("no profile: asm symbols %v", syms)
+	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_futex", "t_os_sys_nanosleep"}
+	if syms := asmSymbols(dir, m); !slices.Equal(syms, timeSymbols) {
+		t.Fatalf("no profile: asm symbols %v, want %v", syms, timeSymbols)
 	}
+	shipped := map[string][]string{}
 	for _, l := range lanes.All() {
-		for _, p := range laneAsmPaths(dir, m, l.Name) {
-			if strings.Contains(p, "t_os_sys_") {
-				t.Fatalf("no profile: %s links %s", l.Name, p)
+		if l.OSBackend == lanes.OSPosix {
+			for _, path := range shippedTimeThunks(l.AsmArch) {
+				shipped[l.Name] = append(shipped[l.Name], filepath.Join(root, filepath.FromSlash(path)))
 			}
+		}
+		if asm := laneAsmPaths(dir, m, l.Name); !slices.Equal(asm, shipped[l.Name]) {
+			t.Fatalf("no profile: %s links %v, want %v", l.Name, asm, shipped[l.Name])
 		}
 	}
 
@@ -62,8 +67,9 @@ func TestLaneProfileSelection(t *testing.T) {
 		hasWrapper := slices.Contains(srcs, filepath.Join(dir, "t_os_sys_write_libc.c"))
 		thunk := filepath.Join(root, "arch", "linux", "t_os_sys_write."+l.AsmArch+".S")
 		if l.OSBackend == lanes.OSPosix {
-			if !slices.Equal(asm, []string{thunk}) || hasWrapper {
-				t.Errorf("%s: asm %v, write wrapper built %v; want only %s", l.Name, asm, hasWrapper, thunk)
+			want := append([]string{thunk}, shipped[l.Name]...)
+			if !slices.Equal(asm, want) || hasWrapper {
+				t.Errorf("%s: asm %v, write wrapper built %v; want %v and no write wrapper", l.Name, asm, hasWrapper, want)
 			}
 			if !slices.Contains(srcs, filepath.Join(dir, "t_os_sys_read_libc.c")) {
 				t.Errorf("%s: the read wrapper is gone", l.Name)
@@ -72,8 +78,9 @@ func TestLaneProfileSelection(t *testing.T) {
 			t.Errorf("%s (os_backend %s): asm %v, write wrapper %v", l.Name, l.OSBackend, asm, hasWrapper)
 		}
 	}
-	if syms := asmSymbols(dir, m); !slices.Equal(syms, []string{"t_os_sys_write"}) {
-		t.Errorf("profile: asm symbols %v, want [t_os_sys_write]", syms)
+	wantSymbols := append(timeSymbols, "t_os_sys_write")
+	if syms := asmSymbols(dir, m); !slices.Equal(syms, wantSymbols) {
+		t.Errorf("profile: asm symbols %v, want %v", syms, wantSymbols)
 	}
 	if got := backendVariants(m); len(got) != len(base) {
 		// The posix variant changes its label (no write wrapper); the count
@@ -87,6 +94,14 @@ func TestLaneProfileSelection(t *testing.T) {
 	}
 	if _, err := DecodeLaneProfile("os_decl.write"); err == nil {
 		t.Error("a pair without = was accepted")
+	}
+}
+
+func shippedTimeThunks(cpu string) []string {
+	return []string{
+		"arch/linux/t_os_sys_clock_gettime." + cpu + ".S",
+		"arch/linux/t_os_sys_nanosleep." + cpu + ".S",
+		"arch/linux/t_os_sys_futex." + cpu + ".S",
 	}
 }
 

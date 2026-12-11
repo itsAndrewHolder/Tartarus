@@ -33,7 +33,8 @@ type Param struct {
 // register on every Linux CPU (32 bits on i386 and sparc, 64 on x86_64
 // and sparc64):
 // below 0 means the OS refused, and nothing else is promised (a raw call
-// returns -errno, the C library -1).
+// returns -errno, the C library -1). A function without a strict-C89 libc
+// wrapper leaves Call empty and can interpret -errno.
 type Func struct {
 	Decl     string
 	Stem     string
@@ -64,11 +65,21 @@ func (f Func) Prototype() string {
 		}
 		ps[i] = p.CType + sep + p.Name
 	}
-	return ret + f.Symbol() + "(" + strings.Join(ps, ", ") + ")"
+	prefix := ret + f.Symbol() + "("
+	prototype := prefix + strings.Join(ps, ", ") + ")"
+	if len(ps) > 1 && len(prototype) > 98 {
+		i := len(ps) / 2
+		prototype = prefix + strings.Join(ps[:i], ", ") + ",\n" +
+			strings.Repeat(" ", len(prefix)) + strings.Join(ps[i:], ", ") + ")"
+	}
+	return prototype
 }
 
 // LibcPath is the generated wrapper of f.
 func (f Func) LibcPath() string { return SliceDir + "/" + f.Symbol() + "_libc.c" }
+
+// HasLibc reports whether the generator can emit a strict-C89 libc wrapper.
+func (f Func) HasLibc() bool { return f.Call != "" }
 
 // Funcs is the seam, in lanes.OSDeclFuncs order (TestSeamMatchesOSDecls).
 var Funcs = []Func{
@@ -132,6 +143,25 @@ var Funcs = []Func{
 		Call:     "_exit((int)code)",
 		NoReturn: true,
 		Result:   "never returns; ends the process with status code (no atexit, no flush)",
+	},
+	{
+		Decl: "clock_gettime", Stem: "clock_gettime",
+		Params: []Param{{"id", "t_i32", ParamI32, false}, {"tp", "long *", ParamPtr, false}},
+		Result: "0 with seconds and nanoseconds in tp[0] and tp[1]",
+	},
+	{
+		Decl: "nanosleep", Stem: "nanosleep",
+		Params: []Param{{"req", "const long *", ParamPtr, false}, {"rem", "long *", ParamPtr, false}},
+		Result: "0 after a relative delay; req and optional rem are seconds/nanoseconds pairs",
+	},
+	{
+		Decl: "futex", Stem: "futex",
+		Params: []Param{
+			{"word", "const volatile t_u32 *", ParamPtr, false}, {"op", "t_i32", ParamI32, false},
+			{"val", "t_u32", ParamU32, false}, {"timeout", "const long *", ParamPtr, false},
+			{"word2", "const volatile t_u32 *", ParamPtr, false}, {"val3", "t_u32", ParamU32, false},
+		},
+		Result: "0 when woken or the number notified; WAIT takes a seconds/nanoseconds pair",
 	},
 }
 

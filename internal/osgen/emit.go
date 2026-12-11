@@ -37,8 +37,9 @@ func SeamHeader(version string) []byte {
  * the isolated assembly thunk arch/<os>/t_os_sys_<fn>.<cpu>.S where it
  * says thunk (source_when and tree_sources, one selection model).
  *
- * One OS-neutral result contract: a result below 0 means the OS refused,
- * and nothing else is promised (a thunk returns -errno, the C library -1).
+ * A result below 0 means the OS refused (a thunk returns -errno, the C
+ * library -1). Thunk-only functions may interpret -errno. Time pairs
+ * match Linux's original ABI: two signed longs, seconds then nanoseconds.
  * No libc type appears: Tartarus types in, one long out (the width of the
  * kernel's result register on every Linux CPU).
  */
@@ -83,15 +84,21 @@ type thunkBody struct {
 	insn     string // the instruction C has no syntax for (port-kit column)
 }
 
-// x86_64Regs are the first three argument registers (SysV), as 64-bit and
-// 32-bit names; the kernel takes the same three.
-var x86_64Regs = [][2]string{{"%rdi", "%edi"}, {"%rsi", "%esi"}, {"%rdx", "%edx"}}
+// x86_64Regs are the Linux argument registers, as 64-bit and 32-bit names.
+// SysV passes the fourth argument in %rcx; the thunk moves it to %r10.
+var x86_64Regs = [][2]string{
+	{"%rdi", "%edi"}, {"%rsi", "%esi"}, {"%rdx", "%edx"},
+	{"%r10", "%r10d"}, {"%r8", "%r8d"}, {"%r9", "%r9d"},
+}
 
 func thunkX86_64(f Func, nr int) (thunkBody, error) {
 	if len(f.Params) > len(x86_64Regs) {
-		return thunkBody{}, fmt.Errorf("x86_64 thunk for %s: %d arguments, the emitter handles 3 (CP 7.14 extends it)", f.Decl, len(f.Params))
+		return thunkBody{}, fmt.Errorf("x86_64 thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params))
 	}
 	var insns []string
+	if len(f.Params) >= 4 {
+		insns = append(insns, "movq %rcx, %r10")
+	}
 	var widened []string
 	for i, p := range f.Params {
 		if !p.Wide {
@@ -119,12 +126,19 @@ func thunkX86_64(f Func, nr int) (thunkBody, error) {
 	}
 	runs := fmt.Sprintf("Linux x86_64 system call %d (%s)", nr, f.Decl)
 	if len(regs) > 0 {
-		runs += "; the arguments are already in " + joinList(regs)
+		if len(regs) >= 4 {
+			runs += "; moves the fourth argument from %rcx to %r10 and passes the arguments in " + joinList(regs)
+		} else {
+			runs += "; the arguments are already in " + joinList(regs)
+		}
 	}
 	if len(widened) > 0 {
 		runs += " (" + strings.Join(widened, ", ") + ")"
 	}
 	clob := "%rax (the result), %rcx and %r11 (the syscall instruction)"
+	if len(f.Params) >= 4 {
+		clob += ", and %r10 (the fourth argument)"
+	}
 	if len(widened) > 0 {
 		clob += ", and the argument registers it widens"
 	}
@@ -135,21 +149,26 @@ func thunkX86_64(f Func, nr int) (thunkBody, error) {
 }
 
 // i386Regs are the system-call argument registers of int $0x80.
-var i386Regs = []string{"%ebx", "%ecx", "%edx"}
+var i386Regs = []string{"%ebx", "%ecx", "%edx", "%esi", "%edi", "%ebp"}
 
 func thunkI386(f Func, nr int) (thunkBody, error) {
 	if len(f.Params) > len(i386Regs) {
-		return thunkBody{}, fmt.Errorf("i386 thunk for %s: %d arguments, the emitter handles 3 (CP 7.14 extends it)", f.Decl, len(f.Params))
+		return thunkBody{}, fmt.Errorf("i386 thunk for %s: %d arguments, the call takes 6", f.Decl, len(f.Params))
 	}
 	var insns []string
-	// %ebx is callee-saved in the cdecl ABI: saved around the call, which
-	// moves the stack arguments 4 bytes up. A call that never returns
-	// needs no save.
-	save := len(f.Params) > 0 && !f.NoReturn
+	// Save the callee-saved registers this call uses before reading its
+	// stack arguments. A call that never returns needs no saves.
+	var saved []string
 	base := 4
-	if save {
-		insns = append(insns, "pushl %ebx")
-		base = 8
+	if !f.NoReturn {
+		for i, reg := range i386Regs[:len(f.Params)] {
+			if i == 1 || i == 2 {
+				continue
+			}
+			saved = append(saved, reg)
+			insns = append(insns, "pushl "+reg)
+			base += 4
+		}
 	}
 	for i := range f.Params {
 		insns = append(insns, fmt.Sprintf("movl %d(%%esp), %s", base+4*i, i386Regs[i]))
@@ -158,8 +177,8 @@ func thunkI386(f Func, nr int) (thunkBody, error) {
 	if f.NoReturn {
 		insns = append(insns, "ud2")
 	} else {
-		if save {
-			insns = append(insns, "popl %ebx")
+		for i := len(saved) - 1; i >= 0; i-- {
+			insns = append(insns, "popl "+saved[i])
 		}
 		insns = append(insns, "ret")
 	}
@@ -168,8 +187,10 @@ func thunkI386(f Func, nr int) (thunkBody, error) {
 		runs += "; the stack arguments are loaded into " + joinList(i386Regs[:len(f.Params)])
 	}
 	clob := "%eax (the result), %ecx and %edx"
-	if save {
-		clob += "; %ebx is saved and restored"
+	if len(saved) == 1 {
+		clob += "; " + saved[0] + " is saved and restored"
+	} else if len(saved) > 1 {
+		clob += "; " + joinList(saved) + " are saved and restored"
 	}
 	if f.NoReturn {
 		runs += "; ud2 traps if the call ever returned"
@@ -427,7 +448,9 @@ func Generate(root string) (map[string][]byte, error) {
 	}
 	out := map[string][]byte{SeamHeaderPath: SeamHeader(stamp.Version)}
 	for _, f := range Funcs {
-		out[f.LibcPath()] = LibcWrapper(stamp.Version, f)
+		if f.HasLibc() {
+			out[f.LibcPath()] = LibcWrapper(stamp.Version, f)
+		}
 	}
 	insns := map[string]string{}
 	for _, r := range rows {

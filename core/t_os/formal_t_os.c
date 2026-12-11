@@ -221,10 +221,63 @@ static void step_halt(void)
     t_assert(T_FALSE);
 }
 
+/* Clock errors preserve the output. UART units and status are fixed even
+ * when the counter can return any 32-bit value. */
+static void prove_clocks(void)
+{
+    t_u64 initial = t_u64_from_u32(t_nondet_u32());
+    t_u64 out = initial;
+    t_os_status_t st;
+    t_os_backend_t kind = t_os_backend();
+
+    st = (t_nondet_bool() == T_TRUE) ? t_os_clock_mono(&out) : t_os_clock_real(&out);
+    t_assert(((st == T_OS_OK) || (t_u64_eq(out, initial) == T_TRUE)) ? T_TRUE : T_FALSE);
+    if (kind == T_OS_BACKEND_UART) {
+        t_assert((t_os_clock_unit() == T_OS_UNIT_TICKS) ? T_TRUE : T_FALSE);
+        t_assert(((st == T_OS_OK) && (t_u64_hi(out) == 0U)) ? T_TRUE : T_FALSE);
+    } else if (kind == T_OS_BACKEND_NONE) {
+        t_assert((t_os_clock_unit() == T_OS_UNIT_NONE) ? T_TRUE : T_FALSE);
+        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert((t_os_clock_unit() == T_OS_UNIT_NS) ? T_TRUE : T_FALSE);
+    }
+}
+
+/* A modeled wait may wake, time out or be refused. Outputs remain bounded
+ * even when the kernel outcome is arbitrary. */
+static void prove_wait_notify(void)
+{
+    volatile t_u32 word = t_nondet_u32();
+    t_u32 count = t_nondet_u32();
+    t_u32 n = t_nondet_u32();
+    t_bool woken = t_nondet_bool();
+    t_u64 duration = t_u64_from_u32(1000U);
+    t_os_backend_t kind = t_os_backend();
+    t_os_status_t wait_st = t_os_wait(&word, t_nondet_u32(), duration, &woken);
+    t_os_status_t notify_st = t_os_notify(&word, count, &n);
+    t_os_status_t sleep_st = t_os_sleep(duration);
+
+    t_assert(((wait_st == T_OS_OK) == (woken == T_TRUE)) ? T_TRUE : T_FALSE);
+    t_assert(((notify_st == T_OS_OK) ? (n <= count) : (n == 0U)) ? T_TRUE : T_FALSE);
+    if (kind != T_OS_BACKEND_POSIX) {
+        t_assert((wait_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+        t_assert((notify_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+        t_assert((sleep_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert(((sleep_st == T_OS_OK) || (sleep_st == T_OS_INTR) ||
+                  (sleep_st == T_OS_ERR_RANGE) || (sleep_st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+        t_assert(((wait_st == T_OS_OK) || (wait_st == T_OS_INTR) || (wait_st == T_OS_AGAIN) ||
+                  (wait_st == T_OS_TIMEDOUT) || (wait_st == T_OS_ERR_RANGE) ||
+                  (wait_st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+    }
+}
+
 int main(void)
 {
     t_u32 step;
 
+    prove_clocks();
+    prove_wait_notify();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
         t_u32 op = t_nondet_u32();

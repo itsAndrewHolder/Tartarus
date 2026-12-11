@@ -110,6 +110,9 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_unlink.x86_64.S` | `t_os_sys_unlink` | `syscall` (unlink) |
 | `arch/linux/t_os_sys_getpid.x86_64.S` | `t_os_sys_getpid` | `syscall` (getpid) |
 | `arch/linux/t_os_sys_exit.x86_64.S` | `t_os_sys_exit` | `syscall` (_exit) |
+| `arch/linux/t_os_sys_clock_gettime.x86_64.S` | `t_os_sys_clock_gettime` | `syscall` (clock_gettime) |
+| `arch/linux/t_os_sys_nanosleep.x86_64.S` | `t_os_sys_nanosleep` | `syscall` (nanosleep) |
+| `arch/linux/t_os_sys_futex.x86_64.S` | `t_os_sys_futex` | `syscall` (futex) |
 | `arch/linux/t_os_sys_open.i386.S` | `t_os_sys_open` | `int $0x80` (open) |
 | `arch/linux/t_os_sys_read.i386.S` | `t_os_sys_read` | `int $0x80` (read) |
 | `arch/linux/t_os_sys_write.i386.S` | `t_os_sys_write` | `int $0x80` (write) |
@@ -118,6 +121,9 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_unlink.i386.S` | `t_os_sys_unlink` | `int $0x80` (unlink) |
 | `arch/linux/t_os_sys_getpid.i386.S` | `t_os_sys_getpid` | `int $0x80` (getpid) |
 | `arch/linux/t_os_sys_exit.i386.S` | `t_os_sys_exit` | `int $0x80` (_exit) |
+| `arch/linux/t_os_sys_clock_gettime.i386.S` | `t_os_sys_clock_gettime` | `int $0x80` (clock_gettime) |
+| `arch/linux/t_os_sys_nanosleep.i386.S` | `t_os_sys_nanosleep` | `int $0x80` (nanosleep) |
+| `arch/linux/t_os_sys_futex.i386.S` | `t_os_sys_futex` | `int $0x80` (futex) |
 | `arch/linux/t_os_sys_open.sparc.S` | `t_os_sys_open` | `ta 0x10` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc.S` | `t_os_sys_read` | `ta 0x10` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc.S` | `t_os_sys_write` | `ta 0x10` (Linux system call write) |
@@ -126,6 +132,9 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_unlink.sparc.S` | `t_os_sys_unlink` | `ta 0x10` (Linux system call unlink) |
 | `arch/linux/t_os_sys_getpid.sparc.S` | `t_os_sys_getpid` | `ta 0x10` (Linux system call getpid) |
 | `arch/linux/t_os_sys_exit.sparc.S` | `t_os_sys_exit` | `ta 0x10` (Linux system call _exit) |
+| `arch/linux/t_os_sys_clock_gettime.sparc.S` | `t_os_sys_clock_gettime` | `ta 0x10` (Linux system call clock_gettime) |
+| `arch/linux/t_os_sys_nanosleep.sparc.S` | `t_os_sys_nanosleep` | `ta 0x10` (Linux system call nanosleep) |
+| `arch/linux/t_os_sys_futex.sparc.S` | `t_os_sys_futex` | `ta 0x10` (Linux system call futex) |
 | `arch/linux/t_os_sys_open.sparc64.S` | `t_os_sys_open` | `ta 0x6d` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc64.S` | `t_os_sys_read` | `ta 0x6d` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc64.S` | `t_os_sys_write` | `ta 0x6d` (Linux system call write) |
@@ -134,6 +143,9 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_unlink.sparc64.S` | `t_os_sys_unlink` | `ta 0x6d` (Linux system call unlink) |
 | `arch/linux/t_os_sys_getpid.sparc64.S` | `t_os_sys_getpid` | `ta 0x6d` (Linux system call getpid) |
 | `arch/linux/t_os_sys_exit.sparc64.S` | `t_os_sys_exit` | `ta 0x6d` (Linux system call _exit) |
+| `arch/linux/t_os_sys_clock_gettime.sparc64.S` | `t_os_sys_clock_gettime` | `ta 0x6d` (Linux system call clock_gettime) |
+| `arch/linux/t_os_sys_nanosleep.sparc64.S` | `t_os_sys_nanosleep` | `ta 0x6d` (Linux system call nanosleep) |
+| `arch/linux/t_os_sys_futex.sparc64.S` | `t_os_sys_futex` | `ta 0x6d` (Linux system call futex) |
 <!-- osgen:end -->
 
 ## Real-kernel lanes (CP 7.13d)

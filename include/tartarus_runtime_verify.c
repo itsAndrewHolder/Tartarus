@@ -6,6 +6,7 @@
  * injected. It is never part of a slice, a native build or an export.
  */
 #include "tartarus.h"
+#include "tartarus_cycles.h"
 #include "tartarus_rt_asm.h"
 
 void t_assert_fail(t_u32 site)
@@ -29,6 +30,12 @@ void t_emit_i32(const char *tag, t_i32 val)
 t_u32 t_nondet_u32(void)
 {
     return (t_u32)nondet_uint();
+}
+
+/* The UART clock can sample any 32-bit counter value. */
+t_u32 t_cycles_lo(void)
+{
+    return t_nondet_u32();
 }
 
 t_u8 t_nondet_u8(void)

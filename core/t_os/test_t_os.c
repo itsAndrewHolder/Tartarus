@@ -316,6 +316,107 @@ static void test_paths_and_limit(t_os_t *os, t_os_t *os2)
     os_is(t_os_be_close(res.val), T_OS_OK);
 }
 
+static void test_clock_posix(void)
+{
+    t_u64 prev;
+    t_u64 now;
+    t_u64 rt;
+    t_u64 elapsed;
+    t_u64 delay = t_u64_from_u32((t_u32)2000000UL);
+    t_u64 ceiling = t_u64_from_u32((t_u32)2000000000UL);
+    t_u32 i;
+
+    u32_is((t_u32)t_os_clock_unit(), (t_u32)T_OS_UNIT_NS);
+    os_is(t_os_clock_mono(&prev), T_OS_OK);
+    for (i = 0U; i < 1000U; ++i) {
+        os_is(t_os_clock_mono(&now), T_OS_OK);
+        u32_is((t_u64_cmp(now, prev) >= 0) ? 1U : 0U, 1U);
+        prev = now;
+    }
+    os_is(t_os_sleep(delay), T_OS_OK);
+    os_is(t_os_clock_mono(&now), T_OS_OK);
+    u32_is((t_u64_cmp(now, prev) >= 0) ? 1U : 0U, 1U);
+    elapsed = t_u64_sub(now, prev);
+    u32_is((t_u64_cmp(elapsed, delay) >= 0) ? 1U : 0U, 1U);
+    u32_is((t_u64_cmp(elapsed, ceiling) < 0) ? 1U : 0U, 1U);
+    os_is(t_os_clock_real(&rt), T_OS_OK);
+    u32_is((t_u64_cmp(rt, t_u64_from_u32(0U)) > 0) ? 1U : 0U, 1U);
+    os_is(t_os_be_clock(T_FALSE, &now), T_OS_OK);
+    os_is(t_os_be_sleep(t_u64_from_u32(0U)), T_OS_OK);
+}
+
+static void test_wait_posix(void)
+{
+    volatile t_u32 word = 11U;
+    t_u32 n = 7U;
+    t_bool woken = T_TRUE;
+    t_u64 timeout = t_u64_from_u32((t_u32)1000000UL);
+    t_u64 zero = t_u64_from_u32(0U);
+
+    os_is(t_os_wait(&word, 10U, timeout, &woken), T_OS_AGAIN);
+    u32_is((t_u32)woken, (t_u32)T_FALSE);
+    woken = T_TRUE;
+    os_is(t_os_wait(&word, 11U, timeout, &woken), T_OS_TIMEDOUT);
+    u32_is((t_u32)woken, (t_u32)T_FALSE);
+    os_is(t_os_wait(&word, 10U, zero, &woken), T_OS_AGAIN);
+    os_is(t_os_wait(&word, 11U, zero, &woken), T_OS_TIMEDOUT);
+    os_is(t_os_notify(&word, 1U, &n), T_OS_OK);
+    u32_is(n, 0U);
+    os_is(t_os_notify(&word, 0U, &n), T_OS_OK);
+    u32_is(n, 0U);
+    os_is(t_os_notify(&word, (t_u32)0x80000000UL, &n), T_OS_ERR_RANGE);
+    u32_is(n, 0U);
+    os_is(t_os_be_wait(&word, 10U, timeout), T_OS_AGAIN);
+    os_is(t_os_be_notify(&word, 1U).st, T_OS_OK);
+    u32_is(word, 11U);
+}
+
+static void test_time_without_os(t_os_backend_t kind)
+{
+    volatile t_u32 word = 11U;
+    t_u32 n = 7U;
+    t_bool woken = T_TRUE;
+    t_u64 zero = t_u64_from_u32(0U);
+    t_u64 mono = t_u64_from_u32(13U);
+    t_u64 real = mono;
+
+    if (kind == T_OS_BACKEND_UART) {
+        u32_is((t_u32)t_os_clock_unit(), (t_u32)T_OS_UNIT_TICKS);
+        os_is(t_os_clock_mono(&mono), T_OS_OK);
+        os_is(t_os_clock_real(&real), T_OS_OK);
+        u32_is(t_u64_hi(mono), 0U);
+        u32_is(t_u64_hi(real), 0U);
+    } else {
+        u32_is((t_u32)t_os_clock_unit(), (t_u32)T_OS_UNIT_NONE);
+        os_is(t_os_clock_mono(&mono), T_OS_UNSUPPORTED);
+        os_is(t_os_clock_real(&real), T_OS_UNSUPPORTED);
+        u32_is(t_u64_lo(mono), 13U);
+        u32_is(t_u64_lo(real), 13U);
+    }
+    os_is(t_os_sleep(zero), T_OS_UNSUPPORTED);
+    os_is(t_os_wait(&word, 11U, zero, &woken), T_OS_UNSUPPORTED);
+    u32_is((t_u32)woken, (t_u32)T_FALSE);
+    os_is(t_os_notify(&word, 1U, &n), T_OS_UNSUPPORTED);
+    u32_is(n, 0U);
+}
+
+static void test_time_args(void)
+{
+    volatile t_u32 word = 11U;
+    t_u32 n = 7U;
+    t_bool woken = T_TRUE;
+    t_u64 zero = t_u64_from_u32(0U);
+
+    os_is(t_os_clock_mono(NULL), T_OS_ERR_ARG);
+    os_is(t_os_clock_real(NULL), T_OS_ERR_ARG);
+    os_is(t_os_wait(NULL, 11U, zero, &woken), T_OS_ERR_ARG);
+    u32_is((t_u32)woken, (t_u32)T_FALSE);
+    os_is(t_os_wait(&word, 11U, zero, NULL), T_OS_ERR_ARG);
+    os_is(t_os_notify(NULL, 1U, &n), T_OS_ERR_ARG);
+    u32_is(n, 0U);
+    os_is(t_os_notify(&word, 1U, NULL), T_OS_ERR_ARG);
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -341,5 +442,13 @@ int main(void)
         test_unsupported(&os);
     }
     section_end("os_files");
+    test_time_args();
+    if (kind == T_OS_BACKEND_POSIX) {
+        test_clock_posix();
+        test_wait_posix();
+    } else {
+        test_time_without_os(kind);
+    }
+    section_end("os_time");
     return 0;
 }
