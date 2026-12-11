@@ -1,0 +1,46 @@
+# The OS-call table of core/t_os (CP 7.13), read by internal/osgen.
+#
+# One row per (OS, CPU, function):   os  cpu  function  kind  target
+#
+#   syscall  target is the kernel's name for the call (__NR_<target>). Its
+#            number is never typed here: arch/os/syscall_numbers.tbl holds
+#            it, derived from the image's kernel UAPI headers and re-derived
+#            and byte-compared by the doctor probe doc-os-syscalls.
+#   regop    target names a fixed, documented instruction sequence (from
+#            CP 7.14 on; parsed and validated, no rows yet).
+#   handler  target is a signal handler body, flag or restorer (from CP 7.15
+#            on; parsed and validated, no rows yet).
+#
+# function is the os_decl.<fn> name of the lanes' arch/<lane>/os_decls.json
+# (the probe doc-os-decls). A lane links arch/<os>/t_os_sys_<fn>.<cpu>.S only
+# for a function its table marks thunk; everywhere else the generated libc
+# wrapper core/t_os/t_os_sys_<fn>_libc.c calls the C library. CPUs are the
+# asm_arch tokens of the posix lanes: no row for a CPU without a lane.
+# After editing, run `go generate ./internal/osgen`.
+
+linux  x86_64  open    syscall  open
+linux  x86_64  read    syscall  read
+linux  x86_64  write   syscall  write
+linux  x86_64  close   syscall  close
+linux  x86_64  lseek   syscall  lseek
+linux  x86_64  unlink  syscall  unlink
+linux  x86_64  getpid  syscall  getpid
+linux  x86_64  _exit   syscall  exit_group
+
+linux  i386    open    syscall  open
+linux  i386    read    syscall  read
+linux  i386    write   syscall  write
+linux  i386    close   syscall  close
+linux  i386    lseek   syscall  lseek
+linux  i386    unlink  syscall  unlink
+linux  i386    getpid  syscall  getpid
+linux  i386    _exit   syscall  exit_group
+
+linux  sparc   open    syscall  open
+linux  sparc   read    syscall  read
+linux  sparc   write   syscall  write
+linux  sparc   close   syscall  close
+linux  sparc   lseek   syscall  lseek
+linux  sparc   unlink  syscall  unlink
+linux  sparc   getpid  syscall  getpid
+linux  sparc   _exit   syscall  exit_group

@@ -1196,7 +1196,7 @@
  },
  "core/t_os": {
   "variants": [
-   "i386-gcc|t_os_posix.c",
+   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
    "win-llp64-mingw|t_os_none.c",
    "dos16|t_os_uart.c"
   ],
@@ -1205,12 +1205,28 @@
     "slice": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
      "core/t_os/t_os_uart.c",
      "core/t_os/t_os_none.c"
     ],
     "all_kinds": [
      "t_os.c",
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_uart.c",
      "t_os_none.c"
     ]
@@ -1226,6 +1242,14 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_uart.c"
     ]
    },
@@ -1240,6 +1264,14 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_none.c"
     ]
    },
@@ -1254,17 +1286,41 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_none.c"
     ]
    },
    "i386-gcc": {
     "slice": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "t_os.c",
-     "t_os_posix.c"
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -1282,17 +1338,41 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_none.c"
     ]
    },
    "sparc-user": {
     "slice": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "t_os.c",
-     "t_os_posix.c"
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -1310,6 +1390,14 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_uart.c"
     ]
    },
@@ -1324,17 +1412,41 @@
     ],
     "on_lane_off": [
      "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c",
      "t_os_uart.c"
     ]
    },
    "x86_64-clang": {
     "slice": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "t_os.c",
-     "t_os_posix.c"
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -1344,11 +1456,27 @@
    "x86_64-gcc": {
     "slice": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "t_os.c",
-     "t_os_posix.c"
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -1358,11 +1486,27 @@
    "x86_64-musl": {
     "slice": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "t_os.c",
-     "t_os_posix.c"
+     "t_os_posix.c",
+     "t_os_sys_open_libc.c",
+     "t_os_sys_read_libc.c",
+     "t_os_sys_write_libc.c",
+     "t_os_sys_close_libc.c",
+     "t_os_sys_lseek_libc.c",
+     "t_os_sys_unlink_libc.c",
+     "t_os_sys_getpid_libc.c",
+     "t_os_sys_exit_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -17056,7 +17200,7 @@
  },
  "testdata/os_bare_ok": {
   "variants": [
-   "i386-gcc|t_os_posix.c",
+   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
    "win-llp64-mingw|t_os_none.c",
    "dos16|t_os_uart.c"
   ],
@@ -17068,6 +17212,14 @@
     "deps": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
      "core/t_os/t_os_uart.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17117,7 +17269,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -17141,7 +17301,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -17177,7 +17345,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -17189,7 +17365,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -17201,7 +17385,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -17211,7 +17403,7 @@
  },
  "testdata/os_hosted_ok": {
   "variants": [
-   "i386-gcc|t_os_posix.c",
+   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
    "win-llp64-mingw|t_os_none.c",
    "dos16|t_os_uart.c"
   ],
@@ -17223,6 +17415,14 @@
     "deps": [
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
      "core/t_os/t_os_uart.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17272,7 +17472,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osh.c"
@@ -17296,7 +17504,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osh.c"
@@ -17332,7 +17548,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osh.c"
@@ -17344,7 +17568,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osh.c"
@@ -17356,7 +17588,15 @@
     ],
     "deps": [
      "core/t_os/t_os.c",
-     "core/t_os/t_os_posix.c"
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c"
     ],
     "all_kinds": [
      "osh.c"

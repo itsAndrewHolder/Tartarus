@@ -1106,6 +1106,19 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 			}
 			cFiles = append(cFiles, cName)
 		}
+		// CP 7.13: the lane's tree sources (arch/ OS-call thunks), from the
+		// arch tree built into Tartarus, beside the slice's own files.
+		for _, t := range sm.TreeSourcesForLaneFacts(lanes.Facts(opts.Lane)) {
+			tName := filepath.Base(t)
+			tRaw, err := contract.TreeSourceBytes(t)
+			if err != nil {
+				return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+			}
+			if err := writeFile(tName, string(tRaw)); err != nil {
+				return err
+			}
+			cFiles = append(cFiles, tName)
+		}
 		return nil
 	}
 

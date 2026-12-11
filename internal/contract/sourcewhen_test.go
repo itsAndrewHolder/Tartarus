@@ -157,7 +157,12 @@ func TestSourceWhenAsm(t *testing.T) {
 		"unknown_os_decl":        {map[string]map[string]string{"demo.c": {"os_decl.printf": "libc"}}, `unknown lane field "os_decl.printf"`},
 		"not_a_selection_fact":   {map[string]map[string]string{"demo.c": {"toolchain": "gcc"}}, `unknown lane field "toolchain"`},
 		"empty_value":            {map[string]map[string]string{"demo.c": {"asm_arch": ""}}, `asm_arch needs a nonempty value`},
-		"os_decl_no_lane":        {map[string]map[string]string{"demo.c": {"os_decl.write": "thunk"}}, `no lane matches`},
+		// CP 7.13: a slice source keeps its whole predicate in the "some
+		// lane matches" check (only tree sources drop their os_decl terms,
+		// review B4), and os_decl values are closed.
+		"os_decl_no_lane":       {map[string]map[string]string{"demo.c": {"os_decl.write": "thunk"}}, `no lane matches`},
+		"os_decl_posix_no_lane": {map[string]map[string]string{"demo.c": {"os_backend": "posix", "os_decl.write": "thunk"}}, `no lane matches`},
+		"os_decl_bad_value":     {map[string]map[string]string{"demo.c": {"os_decl.write": "maybe"}}, `want libc or thunk`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := mk(tc.when).validateSourceWhen()
@@ -166,6 +171,21 @@ func TestSourceWhenAsm(t *testing.T) {
 			}
 		})
 	}
+	t.Run("tree_source_thunk_without_a_lane", func(t *testing.T) {
+		// No shipped lane marks write thunk; a profile can, so a tree
+		// source (a generated thunk) with that predicate validates, but its
+		// other terms must still match a lane.
+		const thunk = "arch/linux/t_os_sys_write.x86_64.S"
+		m := mk(map[string]map[string]string{thunk: {"os_backend": "posix", "os_decl.write": "thunk"}})
+		m.TreeSources = []string{thunk}
+		if err := m.validateSourceWhen(); err != nil {
+			t.Fatal(err)
+		}
+		m.SourceWhen[thunk]["u64_backend"] = "nosuch"
+		if err := m.validateSourceWhen(); err == nil || !strings.Contains(err.Error(), "no lane matches") {
+			t.Fatalf("err = %v, want no lane matches", err)
+		}
+	})
 	t.Run("os_decl_validates", func(t *testing.T) {
 		m := mk(map[string]map[string]string{"demo.c": {"os_backend": "posix", "os_decl.write": "libc"}})
 		if err := m.validateSourceWhen(); err != nil {

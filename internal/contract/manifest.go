@@ -355,19 +355,25 @@ type Manifest struct {
 	// "when" keys): the source is compiled only on lanes whose registry
 	// record matches every key, e.g. {"t_u64_native.c": {"u64_backend":
 	// "native"}}. Parse-only tools (lint, the lock, cppcheck) still see it.
-	SourceWhen      map[string]map[string]string `json:"source_when,omitempty"`
-	Generated       []GeneratedEntry             `json:"generated,omitempty"`
-	Tests           []string                     `json:"tests"`
-	TestExit        map[string]int               `json:"test_exit,omitempty"`
-	BenchOracle     *BenchOracle                 `json:"bench_oracle,omitempty"`
-	Benches         []string                     `json:"benches,omitempty"`
-	Deps            []string                     `json:"deps,omitempty"`
-	FormalHarnesses []string                     `json:"formal_harnesses,omitempty"`
-	StaticChecks    []StaticCheck                `json:"static_checks,omitempty"`
-	SiteSalts       map[string]int               `json:"site_salts,omitempty"`
-	NegativeProbes  []NegativeProbe              `json:"negative_probes,omitempty"`
-	CleanRoom       *CleanRoomConfig             `json:"clean_room,omitempty"`
-	Adopted         *AdoptedConfig               `json:"adopted,omitempty"`
+	SourceWhen map[string]map[string]string `json:"source_when,omitempty"`
+	// CP 7.13: TreeSources names isolated assembly in the Tartarus arch tree
+	// (arch/<os>/<name>.<arch>.S, e.g. core/t_os's generated OS-call thunks)
+	// that the slice links on the lanes its source_when predicate selects.
+	// Every entry needs a predicate; the lock pins each file's bytes
+	// (tree_source_hashes) and the export copies the selected ones.
+	TreeSources     []string         `json:"tree_sources,omitempty"`
+	Generated       []GeneratedEntry `json:"generated,omitempty"`
+	Tests           []string         `json:"tests"`
+	TestExit        map[string]int   `json:"test_exit,omitempty"`
+	BenchOracle     *BenchOracle     `json:"bench_oracle,omitempty"`
+	Benches         []string         `json:"benches,omitempty"`
+	Deps            []string         `json:"deps,omitempty"`
+	FormalHarnesses []string         `json:"formal_harnesses,omitempty"`
+	StaticChecks    []StaticCheck    `json:"static_checks,omitempty"`
+	SiteSalts       map[string]int   `json:"site_salts,omitempty"`
+	NegativeProbes  []NegativeProbe  `json:"negative_probes,omitempty"`
+	CleanRoom       *CleanRoomConfig `json:"clean_room,omitempty"`
+	Adopted         *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
 	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
 	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
@@ -611,6 +617,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"size_budget", m.SizeBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
 			{"test_exit", len(m.TestExit) > 0},
+			{"tree_sources", len(m.TreeSources) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -849,6 +856,10 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			}
 			return fmt.Errorf("source %q must have .c extension", s)
 		}
+	}
+	// CP 7.13: tree sources, after the v2-only fields and the slice sources.
+	if err := m.validateTreeSources(); err != nil {
+		return err
 	}
 	if len(m.Tests) == 0 {
 		return fmt.Errorf("manifest requires at least one test file")
@@ -1600,9 +1611,14 @@ func (m *Manifest) validateSourceWhen() error {
 	for _, k := range lanes.SelectionFactKeys() {
 		allowed[k] = true
 	}
-	listed := make(map[string]bool, len(m.Sources))
+	listed := make(map[string]bool, len(m.Sources)+len(m.TreeSources))
 	for _, s := range m.Sources {
 		listed[filepath.ToSlash(filepath.Clean(s))] = true
+	}
+	inTree := make(map[string]bool, len(m.TreeSources))
+	for _, s := range m.TreeSources {
+		listed[filepath.ToSlash(filepath.Clean(s))] = true
+		inTree[filepath.ToSlash(filepath.Clean(s))] = true
 	}
 	tests := make(map[string]bool, len(m.Tests))
 	for _, t := range m.Tests {
@@ -1620,7 +1636,7 @@ func (m *Manifest) validateSourceWhen() error {
 			return fmt.Errorf("source_when: test %q may carry a predicate only where each test is its own program (schema_version 2, greenfield)", src)
 		}
 		if !listed[key] && !tests[key] {
-			return fmt.Errorf("source_when: %q is not listed in sources or tests", src)
+			return fmt.Errorf("source_when: %q is not listed in sources, tree_sources or tests", src)
 		}
 		if len(when) == 0 {
 			return fmt.Errorf("source_when[%q] must name at least one lane field", src)
@@ -1637,15 +1653,30 @@ func (m *Manifest) validateSourceWhen() error {
 			if when[key] == "" {
 				return fmt.Errorf("source_when[%q]: %s needs a nonempty value", src, key)
 			}
+			if strings.HasPrefix(key, lanes.OSDeclFactPrefix) && when[key] != lanes.OSDeclLibc && when[key] != lanes.OSDeclThunk {
+				return fmt.Errorf("source_when[%q]: %s is %q, want %s or %s", src, key, when[key], lanes.OSDeclLibc, lanes.OSDeclThunk)
+			}
 		}
 		if IsAsmSource(src) {
 			if a, ok := when["asm_arch"]; ok && a != AsmArch(src) {
 				return fmt.Errorf("source_when[%q]: asm_arch %q contradicts the file name, which selects asm_arch %q", src, a, AsmArch(src))
 			}
 		}
+		// CP 7.13: for a tree source (a generated OS-call thunk) the
+		// os_decl.<fn> terms are left out of this check: a lane profile
+		// (check --lane-profile) may give any posix lane either value, and
+		// no shipped lane needs a thunk, so a thunk's predicate would
+		// otherwise never match. Their values are checked above. A slice
+		// source or test keeps the whole predicate (review B4), so one that
+		// only a profile could select is still refused.
+		probeWhen := when
+		if inTree[key] {
+			probeWhen = withoutOSDecl(when)
+		}
+		probe := &Manifest{SourceWhen: map[string]map[string]string{src: probeWhen}}
 		selected := false
 		for _, l := range lanes.All() {
-			if l.Name != lanes.LaneAnalysis && m.SourceInLaneSet(src, l) {
+			if l.Name != lanes.LaneAnalysis && probe.SourceInLaneSet(src, l) {
 				selected = true
 				break
 			}
@@ -1655,6 +1686,17 @@ func (m *Manifest) validateSourceWhen() error {
 		}
 	}
 	return nil
+}
+
+// withoutOSDecl is a predicate without its os_decl.<fn> terms.
+func withoutOSDecl(when map[string]string) map[string]string {
+	out := make(map[string]string, len(when))
+	for k, v := range when {
+		if !strings.HasPrefix(k, lanes.OSDeclFactPrefix) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // SourceOnLaneFacts is the one decision function of the selection model

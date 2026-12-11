@@ -1,25 +1,28 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include <fcntl.h>
-#include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "t_os_backend.h"
+#include "t_os_sys.h"
 
 /*
- * The POSIX backend of core/t_os (CP 7.12; os_backend=posix). It calls the
- * C library directly: the lane's arch/<lane>/os_decls.json records that
- * its headers declare every function used here under strict C89 with no
- * feature-test macro (doctor probe doc-os-decls), so nothing is declared
- * by hand and no system-call number appears. Descriptors are the C
- * library's ints, kept as t_u32 by t_os.c: every one came from open, so it
- * is >= 0 and converts back to the same int.
+ * The POSIX backend of core/t_os (CP 7.12; os_backend=posix). Every OS call
+ * goes through the seam t_os_sys.h (CP 7.13): per function, a lane links
+ * the generated libc wrapper where its arch/<lane>/os_decls.json says the
+ * headers declare the function under strict C89 with no feature-test macro
+ * (doctor probe doc-os-decls), or the generated isolated .S thunk where
+ * they do not. Nothing is declared by hand. A seam result below 0 means
+ * the OS refused (a thunk returns -errno, the C library -1); this file maps
+ * both to ERR_IO. The headers still supply the O_*, S_I* and SEEK_* values.
+ * Descriptors are kept as t_u32 by t_os.c: every one came from open, so it
+ * is >= 0 and converts back to the same t_i32.
  */
 
 /* Temporary-file names tried per call before ERR_IO. */
 enum { OS_POSIX_NAME_TRIES = 8 };
 
-/* The program end: the C library's _exit (no atexit handlers, no flush). */
-void (*const t_os_be_exit)(int code) = _exit;
+/* The program end: _exit through the seam (no atexit handlers, no flush). */
+void (*const t_os_be_exit)(int code) = t_os_sys_exit;
 
 t_os_backend_t t_os_be_kind(void)
 {
@@ -27,13 +30,13 @@ t_os_backend_t t_os_be_kind(void)
 }
 
 /* A descriptor result: r >= 0 is the descriptor, anything else ERR_IO. */
-static t_os_be_res_t os_posix_fd(int r)
+static t_os_be_res_t os_posix_fd(long r)
 {
     t_os_be_res_t res;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
-    if (r >= 0) {
+    if ((r >= 0L) && (r <= 0x7FFFFFFFL)) {
         res.st = T_OS_OK;
         res.val = (t_u32)r;
     }
@@ -41,13 +44,13 @@ static t_os_be_res_t os_posix_fd(int r)
 }
 
 /* A count result: 0 <= r <= want is the count, anything else ERR_IO. */
-static t_os_be_res_t os_posix_count(ssize_t r, t_u32 want)
+static t_os_be_res_t os_posix_count(long r, t_u32 want)
 {
     t_os_be_res_t res;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
-    if ((r >= 0) && ((size_t)r <= (size_t)want)) {
+    if ((r >= 0L) && ((unsigned long)r <= (unsigned long)want)) {
         res.st = T_OS_OK;
         res.val = (t_u32)r;
     }
@@ -106,8 +109,8 @@ t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
         }
         z[k] = 0U;
         /* SAFETY: char view of the NUL-terminated local copy z (character type exception). */
-        res = os_posix_fd(open((const char *)z, os_posix_oflags(flags),
-                               (mode_t)(S_IRUSR | S_IWUSR)));
+        res = os_posix_fd(t_os_sys_open((const char *)z, (t_i32)os_posix_oflags(flags),
+                                        (t_u32)(S_IRUSR | S_IWUSR)));
     }
     t_assert(((res.st != T_OS_OK) || (path.len <= (t_u32)T_OS_PATH_MAX)) ? T_TRUE : T_FALSE);
     return res;
@@ -143,17 +146,17 @@ t_os_be_res_t t_os_be_temp(t_u32 seq)
     t_assert((name[27] == '\0') ? T_TRUE : T_FALSE);
     res.st = T_OS_ERR_IO;
     res.val = 0U;
-    os_posix_hex8(&name[10], (t_u32)getpid());
+    os_posix_hex8(&name[10], (t_u32)t_os_sys_getpid());
     for (tries = 0U; tries < (t_u32)OS_POSIX_NAME_TRIES; ++tries) {
-        int r;
+        long r;
         os_posix_hex8(&name[19], (seq << 4U) + tries);
-        r = open(name, O_RDWR | O_CREAT | O_EXCL, (mode_t)(S_IRUSR | S_IWUSR));
-        if (r >= 0) {
-            int gone = unlink(name);
-            if (gone == 0) {
+        r = t_os_sys_open(name, (t_i32)(O_RDWR | O_CREAT | O_EXCL), (t_u32)(S_IRUSR | S_IWUSR));
+        if (r >= 0L) {
+            long gone = t_os_sys_unlink(name);
+            if (gone == 0L) {
                 res = os_posix_fd(r);
             } else {
-                (void)close(r);
+                (void)t_os_sys_close((t_i32)r);
             }
             break;
         }
@@ -165,21 +168,21 @@ t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf)
 {
     t_u32 want = os_posix_chunk(buf.len);
 
-    return os_posix_count(read((int)bfd, buf.ptr, (size_t)want), want);
+    return os_posix_count(t_os_sys_read((t_i32)bfd, buf.ptr, want), want);
 }
 
 t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf)
 {
     t_u32 want = os_posix_chunk(buf.len);
 
-    return os_posix_count(write((int)bfd, buf.ptr, (size_t)want), want);
+    return os_posix_count(t_os_sys_write((t_i32)bfd, buf.ptr, want), want);
 }
 
 t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
 {
     t_os_be_res_t res;
     int wh = SEEK_SET;
-    off_t r;
+    long r;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
@@ -190,11 +193,11 @@ t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
     } else {
         wh = SEEK_SET;
     }
-    r = lseek((int)bfd, (off_t)off, wh);
-    if (r >= 0) {
-        /* A position above 0xFFFFFFFF (64-bit off_t) does not survive the
+    r = t_os_sys_lseek((t_i32)bfd, off, (t_i32)wh);
+    if (r >= 0L) {
+        /* A position above 0xFFFFFFFF (64-bit long) does not survive the
          * round trip through t_u32. */
-        if ((off_t)(t_u32)r == r) {
+        if ((long)(t_u32)r == r) {
             res.st = T_OS_OK;
             res.val = (t_u32)r;
         } else {
@@ -207,5 +210,5 @@ t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
 
 t_os_status_t t_os_be_close(t_u32 bfd)
 {
-    return (close((int)bfd) == 0) ? T_OS_OK : T_OS_ERR_IO;
+    return (t_os_sys_close((t_i32)bfd) == 0L) ? T_OS_OK : T_OS_ERR_IO;
 }

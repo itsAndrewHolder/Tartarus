@@ -5,7 +5,7 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix calls the C library directly where the doc-os-decls probe found its strict-C89 declaration, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported.",
+  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and a generated isolated .S system-call thunk (tree_sources, arch/linux) where it did not, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "static",
@@ -14,6 +14,14 @@
   "sources": [
     "t_os.c",
     "t_os_posix.c",
+    "t_os_sys_open_libc.c",
+    "t_os_sys_read_libc.c",
+    "t_os_sys_write_libc.c",
+    "t_os_sys_close_libc.c",
+    "t_os_sys_lseek_libc.c",
+    "t_os_sys_unlink_libc.c",
+    "t_os_sys_getpid_libc.c",
+    "t_os_sys_exit_libc.c",
     "t_os_uart.c",
     "t_os_none.c"
   ],
@@ -21,21 +29,182 @@
     "t_os_posix.c": {
       "os_backend": "posix"
     },
+    "t_os_sys_open_libc.c": {
+      "os_backend": "posix",
+      "os_decl.open": "libc"
+    },
+    "t_os_sys_read_libc.c": {
+      "os_backend": "posix",
+      "os_decl.read": "libc"
+    },
+    "t_os_sys_write_libc.c": {
+      "os_backend": "posix",
+      "os_decl.write": "libc"
+    },
+    "t_os_sys_close_libc.c": {
+      "os_backend": "posix",
+      "os_decl.close": "libc"
+    },
+    "t_os_sys_lseek_libc.c": {
+      "os_backend": "posix",
+      "os_decl.lseek": "libc"
+    },
+    "t_os_sys_unlink_libc.c": {
+      "os_backend": "posix",
+      "os_decl.unlink": "libc"
+    },
+    "t_os_sys_getpid_libc.c": {
+      "os_backend": "posix",
+      "os_decl.getpid": "libc"
+    },
+    "t_os_sys_exit_libc.c": {
+      "os_backend": "posix",
+      "os_decl._exit": "libc"
+    },
     "t_os_uart.c": {
       "os_backend": "uart"
     },
     "t_os_none.c": {
       "os_backend": "none"
+    },
+    "arch/linux/t_os_sys_open.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.open": "thunk"
+    },
+    "arch/linux/t_os_sys_read.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.read": "thunk"
+    },
+    "arch/linux/t_os_sys_write.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.write": "thunk"
+    },
+    "arch/linux/t_os_sys_close.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.close": "thunk"
+    },
+    "arch/linux/t_os_sys_lseek.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.lseek": "thunk"
+    },
+    "arch/linux/t_os_sys_unlink.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.unlink": "thunk"
+    },
+    "arch/linux/t_os_sys_getpid.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.getpid": "thunk"
+    },
+    "arch/linux/t_os_sys_exit.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl._exit": "thunk"
+    },
+    "arch/linux/t_os_sys_open.i386.S": {
+      "os_backend": "posix",
+      "os_decl.open": "thunk"
+    },
+    "arch/linux/t_os_sys_read.i386.S": {
+      "os_backend": "posix",
+      "os_decl.read": "thunk"
+    },
+    "arch/linux/t_os_sys_write.i386.S": {
+      "os_backend": "posix",
+      "os_decl.write": "thunk"
+    },
+    "arch/linux/t_os_sys_close.i386.S": {
+      "os_backend": "posix",
+      "os_decl.close": "thunk"
+    },
+    "arch/linux/t_os_sys_lseek.i386.S": {
+      "os_backend": "posix",
+      "os_decl.lseek": "thunk"
+    },
+    "arch/linux/t_os_sys_unlink.i386.S": {
+      "os_backend": "posix",
+      "os_decl.unlink": "thunk"
+    },
+    "arch/linux/t_os_sys_getpid.i386.S": {
+      "os_backend": "posix",
+      "os_decl.getpid": "thunk"
+    },
+    "arch/linux/t_os_sys_exit.i386.S": {
+      "os_backend": "posix",
+      "os_decl._exit": "thunk"
+    },
+    "arch/linux/t_os_sys_open.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.open": "thunk"
+    },
+    "arch/linux/t_os_sys_read.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.read": "thunk"
+    },
+    "arch/linux/t_os_sys_write.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.write": "thunk"
+    },
+    "arch/linux/t_os_sys_close.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.close": "thunk"
+    },
+    "arch/linux/t_os_sys_lseek.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.lseek": "thunk"
+    },
+    "arch/linux/t_os_sys_unlink.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.unlink": "thunk"
+    },
+    "arch/linux/t_os_sys_getpid.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.getpid": "thunk"
+    },
+    "arch/linux/t_os_sys_exit.sparc.S": {
+      "os_backend": "posix",
+      "os_decl._exit": "thunk"
+    },
+    "test_t_os_trace.c": {
+      "os_backend": "posix"
     }
   },
-  "tests": [
-    "test_t_os.c"
+  "tree_sources": [
+    "arch/linux/t_os_sys_open.x86_64.S",
+    "arch/linux/t_os_sys_read.x86_64.S",
+    "arch/linux/t_os_sys_write.x86_64.S",
+    "arch/linux/t_os_sys_close.x86_64.S",
+    "arch/linux/t_os_sys_lseek.x86_64.S",
+    "arch/linux/t_os_sys_unlink.x86_64.S",
+    "arch/linux/t_os_sys_getpid.x86_64.S",
+    "arch/linux/t_os_sys_exit.x86_64.S",
+    "arch/linux/t_os_sys_open.i386.S",
+    "arch/linux/t_os_sys_read.i386.S",
+    "arch/linux/t_os_sys_write.i386.S",
+    "arch/linux/t_os_sys_close.i386.S",
+    "arch/linux/t_os_sys_lseek.i386.S",
+    "arch/linux/t_os_sys_unlink.i386.S",
+    "arch/linux/t_os_sys_getpid.i386.S",
+    "arch/linux/t_os_sys_exit.i386.S",
+    "arch/linux/t_os_sys_open.sparc.S",
+    "arch/linux/t_os_sys_read.sparc.S",
+    "arch/linux/t_os_sys_write.sparc.S",
+    "arch/linux/t_os_sys_close.sparc.S",
+    "arch/linux/t_os_sys_lseek.sparc.S",
+    "arch/linux/t_os_sys_unlink.sparc.S",
+    "arch/linux/t_os_sys_getpid.sparc.S",
+    "arch/linux/t_os_sys_exit.sparc.S"
   ],
+  "tests": [
+    "test_t_os.c",
+    "test_t_os_trace.c"
+  ],
+  "test_exit": {
+    "test_t_os_trace.c": 3
+  },
   "formal_harnesses": [
     "formal_t_os.c"
   ],
   "cbmc_unwind": 18,
-  "unverified_boundary": "The C library behind the posix backend (open, read, write, close, lseek, unlink, getpid, _exit) and the lane consoles behind the uart backend are outside the proof: L5 lets them answer anything (include/tartarus_cbmc_os.c), and the tests run them for real on the native, DOS and LEON3 lanes, with SPARC user and the halt on every guest covered by testdata/os_hosted_ok and testdata/os_bare_ok. The open-file limit (T_OS_OPEN_MAX handles) and generation wrap-around are not reached in 4 symbolic steps; the unit tests reach the limit.",
+  "unverified_boundary": "The OS-call seam t_os_sys_* behind the posix backend (the C library's open, read, write, close, lseek, unlink, getpid and _exit through the generated libc wrappers, or the generated system-call thunks arch/linux/t_os_sys_<fn>.<cpu>.S where a lane's table marks a function thunk) and the lane consoles behind the uart backend are outside the proof: L5 lets the C library answer anything (include/tartarus_cbmc_os.c) and gives a linked thunk a havocing body, and the tests run them for real on the native, DOS and LEON3 lanes, with SPARC user and the halt on every guest covered by testdata/os_hosted_ok and testdata/os_bare_ok, the posix-only test program test_t_os_trace.c calls every seam function on every posix lane, checks each result and ends with t_os_sys_exit(3) (test_exit), and every thunk is compared with its libc wrapper by TestThunkTraceEqualsLibcTrace and run in every gate by check --lane-profile. The open-file limit (T_OS_OPEN_MAX handles) and generation wrap-around are not reached in 4 symbolic steps; the unit tests reach the limit.",
   "max_retries": 10,
   "max_amendments": 3
 }

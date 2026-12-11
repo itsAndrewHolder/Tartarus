@@ -21,6 +21,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
@@ -2973,13 +2974,21 @@ func TestRecursionAdoptedE2E(t *testing.T) {
 // a coverage profile is written, so L4-coverage cannot be asked of them.
 func TestOsFixturesE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
-	cases := []struct{ fixture, gate string }{
-		{"os_hosted_ok", "L3-sparc-user"},
-		{"os_hosted_ok", "L2-dos"},
-		{"os_bare_ok", "L3-sparc-leon3"},
+	// CP 7.13: the profile case links the generated write thunk
+	// (arch/linux/t_os_sys_write.sparc.S) in place of the libc wrapper and
+	// runs the fixture under qemu-sparc32plus.
+	cases := []struct{ fixture, gate, profile string }{
+		{"os_hosted_ok", "L3-sparc-user", ""},
+		{"os_hosted_ok", "L3-sparc-user", "lane_nodecl_write"},
+		{"os_hosted_ok", "L2-dos", ""},
+		{"os_bare_ok", "L3-sparc-leon3", ""},
 	}
 	for _, tc := range cases {
-		t.Run(tc.fixture+"/"+tc.gate, func(t *testing.T) {
+		name := tc.fixture + "/" + tc.gate
+		if tc.profile != "" {
+			name += "/" + tc.profile
+		}
+		t.Run(name, func(t *testing.T) {
 			// Mirror the repository layout so ../../core/t_os resolves.
 			tmp := t.TempDir()
 			workDir := filepath.Join(tmp, "testdata", tc.fixture)
@@ -3005,10 +3014,16 @@ func TestOsFixturesE2E(t *testing.T) {
 			if err := contract.WriteLock(workDir, lf); err != nil {
 				t.Fatal(err)
 			}
-			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
-				"--only", tc.gate, "--no-cache", "--image", image, "--json")
+			args := []string{"check", workDir, "--phase", "verify", "--only", tc.gate, "--no-cache", "--image", image, "--json"}
+			if tc.profile != "" {
+				args = append(args, "--lane-profile", filepath.Join(root, "testdata", tc.profile))
+			}
+			code, rep, raw := runTartarusJSON(t, bin, args...)
 			if code != 0 || rep.Status != diag.StatusPass {
 				t.Fatalf("want %s %s to pass, got code=%d:\n%s", tc.fixture, tc.gate, code, raw)
+			}
+			if tc.profile != "" && !strings.Contains(rep.LaneProfile, "os_decl.write=thunk") {
+				t.Fatalf("report does not name the lane profile: %q", rep.LaneProfile)
 			}
 			for _, g := range rep.Gates {
 				if g.Name == tc.gate {
@@ -3021,6 +3036,95 @@ func TestOsFixturesE2E(t *testing.T) {
 			}
 			t.Fatalf("no %s gate in report:\n%s", tc.gate, raw)
 		})
+	}
+}
+
+// TestOsThunksSparcE2E (CP 7.13, reviews A2 and B9): with every OS
+// function marked thunk, L3-sparc-user assembles all eight sparc thunks
+// (arch/linux/t_os_sys_<fn>.sparc.S) into core/t_os and runs both test
+// programs under qemu-sparc32plus: test_t_os.c through the posix backend,
+// and test_t_os_trace.c, which calls every seam function, checks each
+// result and must end with t_os_sys_exit(3). core/t_os is freestanding, so
+// its own SPARC gate is L3-sparc-leon3 (the uart backend, where the trace
+// does not run); the copy here is declared hosted and locked afresh, which
+// moves its SPARC gate to the posix sparc-user lane. The profile run
+// consumes no attempt and leaves the state file and assert_sites.json
+// untouched.
+func TestOsThunksSparcE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	dir := filepath.Join(t.TempDir(), "t_os")
+	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
+	mpath := filepath.Join(dir, contract.ManifestFilename)
+	mraw, err := os.ReadFile(mpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mm map[string]any
+	if err := json.Unmarshal(mraw, &mm); err != nil {
+		t.Fatal(err)
+	}
+	mm["env"] = "hosted"
+	mout, err := json.MarshalIndent(mm, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mpath, append(mout, '\n'), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	profile := t.TempDir()
+	table := map[string]string{"lane": "lane_all_thunk", "comment": "every function a thunk (TestOsThunksSparcE2E)"}
+	for _, f := range lanes.OSDeclFuncs {
+		table[f.Name] = lanes.OSDeclThunk
+	}
+	raw, err := json.Marshal(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "os_decls.json"), raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
+	sitesBefore, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json"))
+	code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L3-sparc-user",
+		"--no-cache", "--image", image, "--lane-profile", profile, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("want L3-sparc-user to pass with every function a thunk, got code=%d:\n%s", code, out)
+	}
+	for _, f := range lanes.OSDeclFuncs {
+		if !strings.Contains(rep.LaneProfile, lanes.OSDeclFactPrefix+f.Name+"=thunk") {
+			t.Fatalf("report lane_profile %q lacks %s=thunk", rep.LaneProfile, f.Name)
+		}
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name != "L3-sparc-user" {
+			continue
+		}
+		found = true
+		if g.Status != diag.StatusPass || !strings.Contains(g.Summary, "test_t_os_trace.c") {
+			t.Fatalf("L3-sparc-user %s, summary %q: want a pass that ran the trace program", g.Status, g.Summary)
+		}
+		t.Logf("L3-sparc-user: %s", g.Summary)
+	}
+	if !found {
+		t.Fatalf("no L3-sparc-user gate in report:\n%s", out)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename)); string(after) != string(stateBefore) {
+		t.Fatal("a --lane-profile run changed the state file")
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json")); string(after) != string(sitesBefore) {
+		t.Fatal("a --lane-profile run rewrote assert_sites.json")
 	}
 }
 

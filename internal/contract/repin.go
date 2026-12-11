@@ -158,6 +158,7 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		!reflect.DeepEqual(lf.NegativeProbeHashes, old.NegativeProbeHashes) || lf.AttestationHash != old.AttestationHash ||
 		!reflect.DeepEqual(lf.DepLocks, old.DepLocks) ||
 		!reflect.DeepEqual(lf.GeneratedInputHashes, old.GeneratedInputHashes) ||
+		!reflect.DeepEqual(lf.TreeSourceHashes, old.TreeSourceHashes) ||
 		!generatedOutputsMatchIgnoringHeader(lf.GeneratedOutputHashes, old.GeneratedOutputHashes, relKey(nm.Header)) {
 		return nil, fmt.Errorf("re-pin would change a pinned input beyond the migration, refusing")
 	}

@@ -193,7 +193,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.12a | Cut L5-cbmc wall time with no loss of assurance | 7.12, 7.10, 6.12a | Andrew 2026-12-10 | none (found during CP 7.12) | done |
 | 7.13a | Fold per-lane implementation selection into one selection model | 7.12, 6.5, 3.4 | Andrew 2026-12-10 | none (found while starting CP 7.13) | done |
 | 7.13b | Make each test its own program, selected per lane, with an expected exit status | 7.13a, 7.12a, 6.5 | Andrew 2026-12-10 | none (found while doing CP 7.13) | done |
-| 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.13b, 7.13a, 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | todo |
+| 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.13b, 7.13a, 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | done |
 | 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | todo |

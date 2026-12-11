@@ -1,6 +1,6 @@
 // Package arch provides lane assets embedded from the arch/ tree: the
-// isolated cycle sources (export assets) and the committed os_decls tables
-// (lane facts). It is a leaf: it imports only embed, so internal/lanes may
+// isolated cycle sources (export assets), the committed os_decls tables
+// (lane facts) and the files a manifest may name in tree_sources. It is a leaf: it imports only embed, so internal/lanes may
 // import it.
 package arch
 
@@ -18,3 +18,12 @@ var CycleSources embed.FS
 //
 //go:embed */os_decls.json
 var OSDecls embed.FS
+
+// TreeSources contains the arch/ files a manifest may name in tree_sources
+// (CP 7.13): the generated OS-call thunks, isolated assembly that the one
+// selection model links per lane. Paths are relative to arch/. The lock and
+// the export read them here; the gates assemble the image's copy under the
+// arch directory (both come from the same tree).
+//
+//go:embed linux/t_os_sys_*.S
+var TreeSources embed.FS

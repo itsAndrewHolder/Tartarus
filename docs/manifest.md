@@ -43,7 +43,8 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 | `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
-| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
+| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
+| `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
 
 ### Selecting an implementation per lane (`source_when`)
@@ -74,7 +75,11 @@ is. Each value must be nonempty, and each predicate must hold on at least one
 executing lane, or the manifest is refused at load time. For assembly this
 check reads the predicate without the arch term, so assembly for an arch no
 lane has yet (`aarch64`, `riscv64`, `thumb`) may still carry a predicate; no
-lane links it until a lane with that `asm_arch` exists.
+lane links it until a lane with that `asm_arch` exists. The check also reads
+the predicate without its `os_decl.<fn>` terms (CP 7.13), whose values must be
+`libc` or `thunk`: no shipped lane marks a function `thunk`, but a test-only
+lane profile (`tartarus check --lane-profile <dir>`, below) may give any posix
+lane either value.
 
 **Assembly.** An isolated assembly file (`<name>.<arch>.S`, or `.asm` for
 the DOS lanes, CP 3.4) is already selected by the arch token in its name: its
@@ -83,6 +88,31 @@ has one. An explicit `asm_arch` that contradicts the file name is an error.
 The export still ships every arch's assembly whose own predicate holds, so an
 exported tree can be built for any arch; only the lane's builds link just
 their own.
+
+**Tree sources (CP 7.13).** `tree_sources` lists files of the Tartarus arch
+tree, outside the slice: today `core/t_os`'s generated OS-call thunks
+`arch/linux/t_os_sys_<fn>.<cpu>.S` (`docs/port-kit.md`). Each entry must be a
+clean `arch/...` path to isolated GNU assembly with a valid arch token, must
+exist in the arch tree built into Tartarus, must not share a file name with a
+slice source, and must have a `source_when` predicate: a tree source is never
+linked by default. It is selected by the same decision as a slice source
+(the arch token plus its predicate). The lock pins each file's SHA-256 in
+`tree_source_hashes` (beside the digest), a review attestation's `covers`
+includes it, `L1-asm-isolation` checks its `@tartarus-asm` header against the
+slice's headers, and the export copies the files the lane's set selects.
+`core/t_os` pairs each thunk (`{"os_backend": "posix", "os_decl.<fn>":
+"thunk"}`) with a generated libc wrapper (`{"os_backend": "posix",
+"os_decl.<fn>": "libc"}`), so exactly one of the two serves each function on
+each posix lane.
+
+**Lane profiles (CP 7.13, tests only).** `tartarus check <dir> --lane-profile
+<profile-dir>` reads `<profile-dir>/os_decls.json` (the committed table form)
+and gives every posix lane those `os_decl.<fn>` facts for the run, so every
+gate builds the thunk version of each function the profile marks `thunk`
+(`testdata/lane_nodecl_write` marks `write`). The facts are applied in one
+place, the gates' lane resolver; shipped lanes never change. A profile run is
+never cached, consumes no retry, writes no `assert_sites.json`, and its report
+names the profile (`lane_profile`).
 
 ### Test programs (`tests`, `test_exit`)
 

@@ -24,7 +24,12 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "include/tartarus_cycles.h"}) {
 		header[sym] = true
 	}
-	for _, sym := range []string{"t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi"} {
+	// CP 7.13: the generated OS-call thunks (arch/linux/t_os_sys_*.S) are
+	// core/t_os tree sources, declared in its seam header.
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_os/t_os_sys.h"}) {
+		header[sym] = true
+	}
+	for _, sym := range []string{"t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write"} {
 		if !header[sym] {
 			t.Fatalf("runtime headers do not declare %s", sym)
 		}

@@ -25,7 +25,7 @@ build-docker:
 
 # Regenerate embedded inputs (docker/image.digest -> internal/docker/image.digest, VERSION).
 generate:
-	go generate ./internal/docker ./internal/version
+	go generate ./internal/docker ./internal/version ./internal/osgen
 
 doctor: build
 	./bin/tartarus doctor --image $(IMAGE)

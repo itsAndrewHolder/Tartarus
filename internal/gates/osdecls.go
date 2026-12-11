@@ -157,8 +157,8 @@ func RenderOSDecls(lane string, table map[string]string) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// osDeclsNeedLibc reports the functions of table that are not libc: a
-// posix lane needs every one libc until CP 7.13 supplies thunks.
+// osDeclsNeedLibc reports the functions of table that are not libc: each
+// one needs its generated thunk for the lane's CPU (CP 7.13).
 func osDeclsNeedLibc(table map[string]string) []string {
 	var bad []string
 	for _, f := range osDeclFuncs {
@@ -171,8 +171,9 @@ func osDeclsNeedLibc(table map[string]string) []string {
 
 // runDoctorOSDecls is the doctor gate doc-os-decls: it probes every
 // os_backend=posix lane with that lane's compiler and requires the result
-// to equal the committed arch/<lane>/os_decls.json byte for byte, with
-// every function libc.
+// to equal the committed arch/<lane>/os_decls.json byte for byte, and every
+// function it marks thunk to have a generated thunk for the lane's CPU
+// (CP 7.13, T-DOCTOR-OS-THUNK).
 func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) {
 	const gateName = "doc-os-decls"
 	start := time.Now()
@@ -191,7 +192,7 @@ func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()}, nil
 	}
 	defer os.RemoveAll(work)
-	n := 0
+	n, nThunk := 0, 0
 	for _, l := range lanes.All() {
 		if l.OSBackend != lanes.OSPosix {
 			continue
@@ -217,13 +218,21 @@ func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 			fail(l.Name, fmt.Sprintf("committed table differs from the probe; the probe derived:\n%s", want))
 			continue
 		}
-		if bad := osDeclsNeedLibc(table); len(bad) > 0 {
-			fail(l.Name, fmt.Sprintf("os_backend=posix needs every function declared, but %s are thunk (the .S fallback is CP 7.13)",
-				strings.Join(bad, ", ")))
+		thunks := osDeclsNeedLibc(table)
+		nThunk += len(thunks)
+		if missing := osThunksMissing(archDir(), l, thunks); len(missing) > 0 {
+			failedLanes[l.Name] = true
+			diags = append(diags, diag.Diagnostic{
+				Gate: gateName, Tool: "tartarus", RuleID: "T-DOCTOR-OS-THUNK", Severity: "error",
+				File: osDeclsFile("arch", l.Name),
+				Message: fmt.Sprintf("%s marks %s thunk, but no generated thunk serves cpu %q: %s",
+					l.Name, strings.Join(thunks, ", "), l.AsmArch, strings.Join(missing, "; ")),
+				Hint: "Add the rows to arch/os/syscalls.tbl, re-derive arch/os/syscall_numbers.tbl and run go generate ./internal/osgen.",
+			})
 		}
 	}
 	res := diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d posix lanes x %d functions: all libc, tables match", n, len(osDeclFuncs))}
+		Summary: fmt.Sprintf("%d posix lanes x %d functions: tables match, %d thunk", n, len(osDeclFuncs), nThunk)}
 	if len(diags) > 0 {
 		res.Status = diag.StatusFail
 		res.Summary = fmt.Sprintf("%d of %d posix lanes failed", len(failedLanes), n)

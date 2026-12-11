@@ -29,6 +29,12 @@ func TestOsHalt(t *testing.T) {
 			filepath.Join(f64Repo, "include", "tartarus_runtime.c"), filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
 			filepath.Join(f64Repo, "arch", "linux", "t_rt_asm.x86_64.S"), filepath.Join(f64Repo, "arch", "native", "cycles.x86_64.S"),
 			filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c"), "-o", bin}
+		if backend == "t_os_posix.c" {
+			// CP 7.13: the posix backend calls the OS through the seam; the
+			// host lane's table says libc for every function.
+			wrappers, _ := filepath.Glob(filepath.Join(osDir, "t_os_sys_*_libc.c"))
+			args = append(args[:len(args)-2], append(wrappers, "-o", bin)...)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {

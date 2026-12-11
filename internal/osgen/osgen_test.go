@@ -1,0 +1,508 @@
+package osgen
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+)
+
+const repoRoot = "../.."
+
+// TestRegenerationIsClean (CP 7.13): regenerating the seam header, the libc
+// wrappers, the thunks and the port-kit rows from the committed table and
+// numbers changes nothing, and no stale generated file is left.
+func TestRegenerationIsClean(t *testing.T) {
+	files, err := Generate(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range SortedPaths(files) {
+		got, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(p)))
+		if err != nil {
+			t.Errorf("%s: %v (run go generate ./internal/osgen)", p, err)
+			continue
+		}
+		if !bytes.Equal(got, files[p]) {
+			t.Errorf("%s differs from its regeneration (edited by hand? run go generate ./internal/osgen)", p)
+		}
+	}
+	owned, err := Owned(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range owned {
+		if _, ok := files[p]; !ok {
+			t.Errorf("%s looks generated but no table row makes it (run go generate ./internal/osgen)", p)
+		}
+	}
+	// The numbers are re-derived in the image by doc-os-syscalls; the host's
+	// own x86_64 header, when present, must agree too (a stable kernel ABI).
+	// Debian-style hosts keep it under the multiarch path, others under
+	// /usr/include/asm (review A4); a host with neither says so.
+	var host []byte
+	for _, p := range []string{UAPIHeaders["x86_64"], "/usr/include/asm/unistd_64.h"} {
+		if b, err := os.ReadFile(p); err == nil {
+			host = b
+			break
+		}
+	}
+	if host == nil {
+		t.Log("no host x86_64 UAPI header: the numbers are checked only by the doctor probe doc-os-syscalls")
+	} else {
+		rows := mustRows(t)
+		var x []Row
+		for _, r := range rows {
+			if r.CPU == "x86_64" {
+				x = append(x, r)
+			}
+		}
+		derived, err := DeriveNumbers(x, func(string) ([]byte, error) { return host, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		nums := mustNumbers(t)
+		for _, d := range derived {
+			if !slices.Contains(nums, d) {
+				t.Errorf("host UAPI header gives %s %s %s = %d, %s disagrees", d.OS, d.CPU, d.Target, d.N, NumbersPath)
+			}
+		}
+	}
+}
+
+// TestNoThunkForQualifiedFunctions (CP 7.13): on the real lane tables no
+// function is marked thunk, so core/t_os links every libc wrapper and no
+// thunk on any lane (thunks are never the default).
+func TestNoThunkForQualifiedFunctions(t *testing.T) {
+	m := tOSManifest(t)
+	posix := 0
+	for _, l := range lanes.All() {
+		if l.OSBackend != lanes.OSPosix {
+			if got := m.TreeSourcesOnLaneFacts(l); len(got) > 0 {
+				t.Errorf("%s (os_backend %s) links %v", l.Name, l.OSBackend, got)
+			}
+			continue
+		}
+		posix++
+		raw, err := os.ReadFile(filepath.Join(repoRoot, "arch", l.Name, "os_decls.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var table map[string]string
+		if err := json.Unmarshal(raw, &table); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range lanes.OSDeclFuncs {
+			fact, _ := l.Fact(lanes.OSDeclFactPrefix + f.Name)
+			if table[f.Name] != lanes.OSDeclLibc || fact != lanes.OSDeclLibc {
+				t.Errorf("%s: %s is %q in os_decls.json, want libc on a shipped lane", l.Name, f.Name, table[f.Name])
+			}
+		}
+		if got := m.TreeSourcesOnLaneFacts(l); len(got) > 0 {
+			t.Errorf("%s links thunks %v on its shipped table", l.Name, got)
+		}
+		for _, f := range Funcs {
+			w := filepath.Base(f.LibcPath())
+			if !m.SourceOnLaneFacts(w, l) {
+				t.Errorf("%s does not build %s", l.Name, w)
+			}
+		}
+	}
+	if posix == 0 {
+		t.Fatal("no posix lane")
+	}
+}
+
+// expectedTrace is the libc path's trace in a fresh directory (descriptor 3
+// is the first free one: the test passes only 0, 1 and 2).
+const expectedTrace = `getpid() > 0 -> 1
+open(t_os_trace.tmp, RDWR|CREAT|TRUNC, 0600) -> 3
+write(fd, "trace\n", 6) -> 6
+lseek(fd, 0, SET) -> 0
+read(fd, buf, 16) -> 6
+read data equals written data -> 1
+lseek(fd, -2, END) -> 4
+lseek(fd, 1, CUR) -> 5
+lseek(fd, -1, SET) -> refused
+close(fd) -> 0
+close(fd) again -> refused
+write(fd, "trace\n", 6) after close -> refused
+read(fd, buf, 16) after close -> refused
+open(t_os_trace.missing, RDONLY, 0) -> refused
+unlink(t_os_trace.tmp) -> 0
+unlink(t_os_trace.tmp) again -> refused
+T_DIFF:os_trace_mismatches=0
+exit(3)
+`
+
+// TestThunkTraceEqualsLibcTrace (CP 7.13): core/t_os/test_t_os_trace.c
+// built through the libc path and through the thunk path (the
+// testdata/lane_nodecl_write profile: write is a thunk; and every function a
+// thunk) prints the same trace and exits with the same status, on the
+// native x86_64 lane and, where the host can link -m32, on i386. The files
+// come from core/t_os's manifest through the one selection model
+// (SourceOnLaneFacts on the lane's facts with the profile applied).
+func TestThunkTraceEqualsLibcTrace(t *testing.T) {
+	gcc, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("host gcc not found")
+	}
+	m := tOSManifest(t)
+	writeOnly := readProfile(t, filepath.Join(repoRoot, "testdata", "lane_nodecl_write", "os_decls.json"))
+	allThunk := map[string]string{}
+	for _, f := range lanes.OSDeclFuncs {
+		allThunk[lanes.OSDeclFactPrefix+f.Name] = lanes.OSDeclThunk
+	}
+	for _, tc := range []struct {
+		lane, cpu string
+		flags     []string
+	}{
+		{lanes.LaneX8664GCC, "x86_64", nil},
+		{lanes.LaneI386, "i386", []string{"-m32"}},
+	} {
+		t.Run(tc.cpu, func(t *testing.T) {
+			if tc.cpu == "i386" && !canLink(t, gcc, tc.flags) {
+				t.Skip("host gcc cannot link -m32")
+			}
+			base := lanes.Facts(tc.lane)
+			libcOut, libcCode := traceRun(t, gcc, tc, m, base, nil)
+			if libcOut != expectedTrace || libcCode != 3 {
+				t.Fatalf("libc path: exit %d, trace\n%s\nwant exit 3, trace\n%s", libcCode, libcOut, expectedTrace)
+			}
+			for _, p := range []struct {
+				name  string
+				facts map[string]string
+				want  []string
+			}{
+				{"lane_nodecl_write", writeOnly, []string{"arch/linux/t_os_sys_write." + tc.cpu + ".S"}},
+				{"all_thunk", allThunk, nil},
+			} {
+				t.Run(p.name, func(t *testing.T) {
+					l, err := base.WithFacts(p.facts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					trees := m.TreeSourcesOnLaneFacts(l)
+					if p.want != nil && !slices.Equal(trees, p.want) {
+						t.Fatalf("profile links %v, want %v", trees, p.want)
+					}
+					if p.want == nil && len(trees) != len(Funcs) {
+						t.Fatalf("profile links %d thunks, want %d: %v", len(trees), len(Funcs), trees)
+					}
+					out, code := traceRun(t, gcc, tc, m, l, trees)
+					if out != libcOut || code != libcCode {
+						t.Errorf("thunk path: exit %d, trace\n%s\nlibc path: exit %d, trace\n%s", code, out, libcCode, libcOut)
+					}
+				})
+			}
+		})
+	}
+}
+
+// traceRun builds the trace with the seam files lane l selects and runs it
+// in a fresh directory, returning its output and exit status.
+func traceRun(t *testing.T, gcc string, tc struct {
+	lane, cpu string
+	flags     []string
+}, m *contract.Manifest, l lanes.Lane, trees []string) (string, int) {
+	t.Helper()
+	sliceDir := filepath.Join(repoRoot, SliceDir)
+	args := append([]string{"-std=c89", "-pedantic-errors", "-O1", "-Wall", "-Wextra", "-Werror"}, tc.flags...)
+	args = append(args, "-I"+filepath.Join(repoRoot, "include", "lanes", tc.lane), "-I"+filepath.Join(repoRoot, "include"), "-I"+sliceDir,
+		filepath.Join(sliceDir, "test_t_os_trace.c"))
+	wrappers := 0
+	for _, s := range m.AllSources() {
+		if strings.HasPrefix(s, "t_os_sys_") && m.SourceOnLaneFacts(s, l) {
+			args = append(args, filepath.Join(sliceDir, s))
+			wrappers++
+		}
+	}
+	if wrappers+len(trees) != len(Funcs) {
+		t.Fatalf("%d wrappers + %d thunks selected, want %d functions", wrappers, len(trees), len(Funcs))
+	}
+	for _, tr := range trees {
+		args = append(args, filepath.Join(repoRoot, filepath.FromSlash(tr)))
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "trace")
+	args = append(args, "-o", bin)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	run := filepath.Join(dir, "run")
+	if err := os.Mkdir(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Dir = run
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	err := cmd.Run()
+	code := 0
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if left, _ := os.ReadDir(run); len(left) != 0 {
+		t.Errorf("the trace left %d file(s) behind", len(left))
+	}
+	return stdout.String(), code
+}
+
+func canLink(t *testing.T, gcc string, flags []string) bool {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "p.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return exec.Command(gcc, append(append([]string{}, flags...), src, "-o", filepath.Join(dir, "p"))...).Run() == nil
+}
+
+// readProfile reads a lane profile table (function: libc|thunk) as facts.
+func readProfile(t *testing.T, p string) map[string]string {
+	t.Helper()
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table map[string]string
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	facts := map[string]string{}
+	for k, v := range table {
+		if k != "lane" && k != "comment" {
+			facts[lanes.OSDeclFactPrefix+k] = v
+		}
+	}
+	return facts
+}
+
+// TestManifestMatchesTable (CP 7.13): core/t_os lists every libc wrapper
+// with {os_backend: posix, os_decl.<fn>: libc} and, in table order, every
+// thunk as a tree source with {os_backend: posix, os_decl.<fn>: thunk}.
+func TestManifestMatchesTable(t *testing.T) {
+	m := tOSManifest(t)
+	for _, f := range Funcs {
+		w := filepath.Base(f.LibcPath())
+		if !slices.Contains(m.Sources, w) {
+			t.Errorf("sources lacks %s", w)
+		}
+		want := map[string]string{"os_backend": lanes.OSPosix, lanes.OSDeclFactPrefix + f.Decl: lanes.OSDeclLibc}
+		if got, _ := m.SourceCondition(w); !mapsEqual(got, want) {
+			t.Errorf("source_when[%s] = %v, want %v", w, got, want)
+		}
+	}
+	var want []string
+	for _, r := range mustRows(t) {
+		if r.Kind != KindSyscall {
+			continue
+		}
+		want = append(want, r.ThunkPath())
+		pred := map[string]string{"os_backend": lanes.OSPosix, lanes.OSDeclFactPrefix + r.Func: lanes.OSDeclThunk}
+		if got, _ := m.SourceCondition(r.ThunkPath()); !mapsEqual(got, pred) {
+			t.Errorf("source_when[%s] = %v, want %v", r.ThunkPath(), got, pred)
+		}
+	}
+	if !slices.Equal(m.TreeSources, want) {
+		t.Errorf("tree_sources = %v\nwant %v", m.TreeSources, want)
+	}
+	// Review A1: with every function marked thunk, each posix lane links
+	// exactly its own CPU's thunks, one per function, and no libc wrapper;
+	// the arch token in the file name is what keeps the other CPUs out.
+	allThunk := map[string]string{}
+	for _, f := range lanes.OSDeclFuncs {
+		allThunk[lanes.OSDeclFactPrefix+f.Name] = lanes.OSDeclThunk
+	}
+	for _, l := range lanes.All() {
+		if l.OSBackend != lanes.OSPosix {
+			continue
+		}
+		pl, err := l.WithFacts(allThunk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wantTrees []string
+		for _, f := range Funcs {
+			wantTrees = append(wantTrees, "arch/linux/"+f.Symbol()+"."+l.AsmArch+".S")
+		}
+		if got := m.TreeSourcesOnLaneFacts(pl); !slices.Equal(got, wantTrees) {
+			t.Errorf("%s all-thunk: tree sources %v\nwant %v", l.Name, got, wantTrees)
+		}
+		for _, f := range Funcs {
+			if w := filepath.Base(f.LibcPath()); m.SourceOnLaneFacts(w, pl) {
+				t.Errorf("%s all-thunk: %s still selected", l.Name, w)
+			}
+		}
+	}
+}
+
+// TestSeamMatchesOSDecls (CP 7.13): the seam has one function per os_decl
+// name in table order, and the table's CPUs are exactly the posix lanes'
+// asm_arch tokens, each with a syscall row for every function.
+func TestSeamMatchesOSDecls(t *testing.T) {
+	if len(Funcs) != len(lanes.OSDeclFuncs) {
+		t.Fatalf("%d seam functions, %d os_decl functions", len(Funcs), len(lanes.OSDeclFuncs))
+	}
+	for i, f := range lanes.OSDeclFuncs {
+		if Funcs[i].Decl != f.Name {
+			t.Errorf("seam function %d is %s, os_decl function %d is %s", i, Funcs[i].Decl, i, f.Name)
+		}
+	}
+	posixCPUs := map[string]bool{}
+	for _, l := range lanes.All() {
+		if l.OSBackend == lanes.OSPosix {
+			posixCPUs[l.AsmArch] = true
+		}
+	}
+	for _, c := range CPUs {
+		if !posixCPUs[c] {
+			t.Errorf("table CPU %s is the asm_arch of no posix lane", c)
+		}
+		if !slices.Contains(contract.AsmArches, c) {
+			t.Errorf("table CPU %s is not an assembly arch token", c)
+		}
+	}
+	rows := mustRows(t)
+	for c := range posixCPUs {
+		if !slices.Contains(CPUs, c) {
+			t.Errorf("posix lane CPU %s has no table rows", c)
+		}
+		for _, f := range Funcs {
+			if !slices.ContainsFunc(rows, func(r Row) bool { return r.CPU == c && r.Func == f.Decl && r.Kind == KindSyscall }) {
+				t.Errorf("no linux %s %s syscall row", c, f.Decl)
+			}
+		}
+	}
+}
+
+// TestParseTable: every kind parses, and malformed rows are refused.
+func TestParseTable(t *testing.T) {
+	good := "# c\n\nlinux x86_64 write syscall write\nlinux i386 pause regop pause\nlinux sparc sigflag handler flag\n"
+	rows, err := ParseTable([]byte(good))
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("rows %v err %v", rows, err)
+	}
+	for _, bad := range []string{
+		"linux x86_64 write syscall",                                         // 4 fields
+		"darwin x86_64 write syscall write",                                  // unknown os
+		"linux aarch64 write syscall write",                                  // no lane
+		"linux x86_64 write sysenter write",                                  // unknown kind
+		"linux x86_64 nosuch syscall nosuch",                                 // no seam function
+		"linux x86_64 h handler body",                                        // unknown handler target
+		"linux x86_64 write syscall 1write",                                  // target not an identifier
+		"linux x86_64 write syscall write\nlinux x86_64 write syscall write", // duplicate
+	} {
+		if _, err := ParseTable([]byte(bad)); err == nil {
+			t.Errorf("%q parsed", bad)
+		}
+	}
+}
+
+// TestGenerateRefusesUnemittedKinds: a regop row parses but has no emitter
+// until CP 7.14, so Generate stops instead of skipping it.
+func TestGenerateRefusesUnemittedKinds(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{TablePath, NumbersPath, PortKitPath, SliceDir + "/tartarus.json"} {
+		raw, err := os.ReadFile(filepath.Join(repoRoot, p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p == TablePath {
+			raw = append(raw, []byte("linux x86_64 pause regop pause\n")...)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, p), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Generate(root); err == nil || !strings.Contains(err.Error(), "no emitter") {
+		t.Fatalf("Generate with a regop row: %v", err)
+	}
+}
+
+// TestDeriveNumbers: numbers come from #define __NR_ lines; a missing one
+// is an error, and a stale numbers file is refused.
+func TestDeriveNumbers(t *testing.T) {
+	rows := []Row{{OS: "linux", CPU: "x86_64", Func: "write", Kind: KindSyscall, Target: "write", Line: 1},
+		{OS: "linux", CPU: "x86_64", Func: "_exit", Kind: KindSyscall, Target: "exit_group", Line: 2}}
+	hdr := []byte("#ifndef X\n#define __NR_write 1\n#define __NR_exit_group 231\n#define __NR_x (__NR_y + 1)\n#endif\n")
+	nums, err := DeriveNumbers(rows, func(string) ([]byte, error) { return hdr, nil })
+	if err != nil || len(nums) != 2 || nums[0].N != 1 || nums[1].N != 231 {
+		t.Fatalf("nums %v err %v", nums, err)
+	}
+	back, err := ParseNumbers(RenderNumbers(nums))
+	if err != nil || !slices.Equal(back, nums) {
+		t.Fatalf("round trip %v err %v", back, err)
+	}
+	if _, err := DeriveNumbers(rows, func(string) ([]byte, error) { return []byte("#define __NR_write 1\n"), nil }); err == nil {
+		t.Error("missing __NR_exit_group derived")
+	}
+	if _, err := numbersFor(rows, nums[:1]); err == nil {
+		t.Error("stale numbers accepted")
+	}
+}
+
+func tOSManifest(t *testing.T) *contract.Manifest {
+	t.Helper()
+	m, err := contract.LoadManifest(filepath.Join(repoRoot, SliceDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func mustRows(t *testing.T) []Row {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot, TablePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := ParseTable(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func mustNumbers(t *testing.T) []Number {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot, NumbersPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nums, err := ParseNumbers(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return nums
+}
+
+func mapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}

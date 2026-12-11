@@ -58,6 +58,10 @@ type Lockfile struct {
 	// path. Sits beside the digest like generated_*_hashes so slices without
 	// exec_oracle keep byte-identical locks and core/t_lock keeps its digest recipe.
 	ExecOracleCorpusHashes map[string]string `json:"exec_oracle_corpus_hashes,omitempty"`
+	// CP 7.13: SHA-256 of every tree_sources file (arch/...), keyed by its
+	// path. Beside the digest like generated_*_hashes, so slices without
+	// tree_sources keep byte-identical locks and core/t_lock keeps its recipe.
+	TreeSourceHashes map[string]string `json:"tree_source_hashes,omitempty"`
 	// Compliance pins the declared compliance tier (CP 3.1). Empty for v1
 	// manifests and omitted from JSON, so v1 locks keep the exact bytes and
 	// digest they already have; it sits beside the digest, never inside it.
@@ -360,6 +364,12 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		return nil, err
 	}
 
+	// CP 7.13: pin every tree_sources file beside the digest (never inside it).
+	treeHashes, err := treeSourceHashes(m)
+	if err != nil {
+		return nil, err
+	}
+
 	// CP 3.1: only v2 manifests declare a tier, so a v1 lock stays byte-identical.
 	compliance, memory := "", ""
 	if m.SchemaVersion >= ManifestSchemaV2 {
@@ -393,6 +403,7 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		GeneratedInputHashes:   genInHashes,
 		GeneratedOutputHashes:  genOutHashes,
 		ExecOracleCorpusHashes: execCorpusHashes,
+		TreeSourceHashes:       treeHashes,
 		Compliance:             compliance,
 		Memory:                 memory,
 		LockDigest:             hex.EncodeToString(h.Sum(nil)),
@@ -478,6 +489,10 @@ func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error 
 		return fmt.Errorf("locked exec_oracle removed after contract lock")
 	}
 	if err := generatedHashDrift("exec_oracle corpus file", lf.ExecOracleCorpusHashes, cur.ExecOracleCorpusHashes); err != nil {
+		return err
+	}
+	// CP 7.13: tree sources before the manifest hash, so drift names the file.
+	if err := generatedHashDrift("tree source", lf.TreeSourceHashes, cur.TreeSourceHashes); err != nil {
 		return err
 	}
 	if err := generatedHashDrift("bench file", lf.BenchHashes, cur.BenchHashes); err != nil {

@@ -274,6 +274,10 @@ type Report struct {
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
 	// Claim (CP 4.4, Q6): top-level MISRA claim status (e.g. "none" for c23_strict and C++ tiers).
 	Claim string `json:"claim,omitempty"`
+	// LaneProfile (CP 7.13) names the test-only lane profile of a
+	// check --lane-profile run: the profile directory and its os_decl
+	// facts. Such a report is never cached as the lane's result.
+	LaneProfile string `json:"lane_profile,omitempty"`
 	// ClaimReason (CP 4.6d): human-readable reason when Claim is "none".
 	ClaimReason string `json:"claim_reason,omitempty"`
 	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.

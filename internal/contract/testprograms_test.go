@@ -118,7 +118,7 @@ func TestTestPrograms(t *testing.T) {
 		"exit_v1":            {two(1, "greenfield", "tartarus_core", `, "test_exit": {"test_halt.c": 3}`), `"test_exit" requires schema_version 2`},
 		"exit_brownfield":    {two(2, "brownfield", "tartarus_core", `, "test_exit": {"test_halt.c": 3}`), `test_exit needs each test to be its own program`},
 		"when_brownfield":    {two(2, "brownfield", "tartarus_core", `, "source_when": {"test_halt.c": {"os_backend": "posix"}}`), `may carry a predicate only where each test is its own program`},
-		"when_not_listed":    {two(2, "greenfield", "tartarus_core", `, "source_when": {"test_x.c": {"os_backend": "posix"}}`), `"test_x.c" is not listed in sources or tests`},
+		"when_not_listed":    {two(2, "greenfield", "tartarus_core", `, "source_when": {"test_x.c": {"os_backend": "posix"}}`), `"test_x.c" is not listed in sources, tree_sources or tests`},
 		"when_no_lane":       {two(2, "greenfield", "tartarus_core", `, "source_when": {"test_halt.c": {"os_backend": "vms"}}`), `no lane matches`},
 		"none_on_reference":  {two(2, "greenfield", "tartarus_core", `, "source_when": {"test_demo.c": {"os_backend": "uart"}, "test_halt.c": {"os_backend": "none"}}`), `tests: no test runs on x86_64-gcc`},
 		"when_unknown_field": {two(2, "greenfield", "tartarus_core", `, "source_when": {"test_halt.c": {"name": "x86_64-gcc"}}`), `unknown lane field "name"`},

@@ -163,9 +163,13 @@ func depIncludeArgs(m *contract.Manifest) []string {
 // lane facts every file-selection helper (sliceSourcePaths, depSourcePaths,
 // laneAsmPaths, sourcePathOnLane, backendVariants, collectBuildUnits) reads
 // for the lane called name. CP 7.13 applies its test-only lane profile here
-// and nowhere else. "" is the parse-only view (every source).
+// and nowhere else (posix lanes only, through lanes.Lane.WithFacts). "" is
+// the parse-only view (every source).
 func selectionLane(name string) lanes.Lane {
-	return lanes.Facts(name)
+	if name == "" {
+		return lanes.Facts(name)
+	}
+	return applyLaneProfile(lanes.Facts(name))
 }
 
 // depSourcePaths returns the dependencies' C sources compiled on lane (CP 6.5:
@@ -428,6 +432,8 @@ func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []stri
 // as every C source, so the file's arch token must equal the lane's asm_arch
 // fact and its source_when, if any, must hold). A lane with no asm_arch links
 // none, and neither does lane "": no parse-only consumer assembles anything.
+// CP 7.13: the selected tree sources (arch/ thunks) follow, from the image's
+// arch directory.
 func laneAsmPaths(sliceDir string, m *contract.Manifest, lane string) []string {
 	if lane == "" {
 		return nil
@@ -449,7 +455,7 @@ func laneAsmPaths(sliceDir string, m *contract.Manifest, lane string) []string {
 			}
 		}
 	}
-	return out
+	return append(out, treeAsmPaths(m, l)...)
 }
 
 // hasAsm reports whether the slice or a dependency carries any assembly.

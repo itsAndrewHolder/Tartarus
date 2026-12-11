@@ -251,6 +251,13 @@ int main(void) {
 		rep.Diagnostics = append(rep.Diagnostics, osDiags...)
 		rep.Status = diag.StatusFail
 	}
+	// 8c. CP 7.13: the OS-call thunks' system-call numbers.
+	sysGate, sysDiags := runDoctorOSSyscalls(ctx)
+	rep.Gates = append(rep.Gates, sysGate)
+	if sysGate.Status != diag.StatusPass {
+		rep.Diagnostics = append(rep.Diagnostics, sysDiags...)
+		rep.Status = diag.StatusFail
+	}
 
 	// 9. Host MSVC SDK mount check
 	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))

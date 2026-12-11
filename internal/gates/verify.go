@@ -37,6 +37,11 @@ type VerifyOptions struct {
 	// deferred, its invocation is never cached or replayed, and the report
 	// never passes.
 	NoFormal bool
+	// LaneProfile (check --lane-profile, CP 7.13, tests only) overrides the
+	// posix lanes' os_decl.<fn> facts for this run: selectionLane applies
+	// it, so every gate builds the thunk version of each function it marks
+	// thunk. Such a run is never cached or replayed.
+	LaneProfile map[string]string
 }
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
@@ -46,6 +51,13 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 
 // RunVerifyInvocationsWith is RunVerifyInvocations with options.
 func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations, opts VerifyOptions) VerifyCacheResponse {
+	if len(opts.LaneProfile) > 0 {
+		restore, err := SetLaneProfile(opts.LaneProfile)
+		if err != nil {
+			return VerifyCacheResponse{Report: openCodeVerifyFailure(ctx, sliceDir, m, err), Uncacheable: true}
+		}
+		defer restore()
+	}
 	lockedDir, original := sliceDir, m
 	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
@@ -230,8 +242,11 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(reportCtx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
+	if len(opts.LaneProfile) > 0 {
+		rep.LaneProfile = EncodeLaneProfile(opts.LaneProfile)
+	}
 	rep.SortAndDedupe()
-	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load()}
+	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load() || len(opts.LaneProfile) > 0}
 	if inputs != nil {
 		response.Invocations = make(VerifyInvocations)
 		for i, result := range results {

@@ -1,0 +1,126 @@
+// Package osgen generates core/t_os's OS-call seam (CP 7.13, Q39 leftover 2):
+// from arch/os/syscalls.tbl and the generated arch/os/syscall_numbers.tbl it
+// writes the seam header core/t_os/t_os_sys.h, one libc wrapper per function
+// (core/t_os/t_os_sys_<fn>_libc.c, for lanes whose headers declare the
+// function under strict C89), one isolated assembly thunk per (OS, CPU,
+// function) (arch/<os>/t_os_sys_<fn>.<cpu>.S, for lanes whose table marks
+// the function thunk) and the thunks' rows in docs/port-kit.md. Output is
+// byte-deterministic: table order, no map iteration.
+//
+//go:generate go run ./gen
+package osgen
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Repository paths, relative to the repository root.
+const (
+	TablePath      = "arch/os/syscalls.tbl"
+	NumbersPath    = "arch/os/syscall_numbers.tbl"
+	SeamHeaderPath = "core/t_os/t_os_sys.h"
+	SliceDir       = "core/t_os"
+	PortKitPath    = "docs/port-kit.md"
+)
+
+// Row kinds. Only syscall rows have an emitter in CP 7.13; regop and handler
+// rows are parsed and validated so CP 7.14 to 7.16 add rows, not syntax.
+const (
+	KindSyscall = "syscall"
+	KindRegop   = "regop"
+	KindHandler = "handler"
+)
+
+// OSes and CPUs a row may name. The CPUs are the asm_arch tokens of the
+// posix lanes (x86_64-gcc/-clang/-musl, i386-gcc, sparc-user): no aarch64 or
+// riscv64 row until a lane exists (Andrew's ruling on CP 7.13).
+var (
+	OSes = []string{"linux"}
+	CPUs = []string{"x86_64", "i386", "sparc"}
+)
+
+// handlerTargets are the handler bodies a handler row may name.
+var handlerTargets = []string{"flag", "restorer"}
+
+var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// Row is one table row.
+type Row struct {
+	OS, CPU, Func, Kind, Target string
+	Line                        int
+}
+
+// ParseTable reads syscalls.tbl: five fields per row, '#' comments and blank
+// lines skipped, every field checked, (os, cpu, function) unique. A syscall
+// row must name a seam function (Funcs).
+func ParseTable(src []byte) ([]Row, error) {
+	var rows []Row
+	seen := map[[3]string]int{}
+	sc := bufio.NewScanner(bytes.NewReader(src))
+	n := 0
+	for sc.Scan() {
+		n++
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) != 5 {
+			return nil, fmt.Errorf("%s:%d: want 5 fields (os cpu function kind target), got %d", TablePath, n, len(f))
+		}
+		r := Row{OS: f[0], CPU: f[1], Func: f[2], Kind: f[3], Target: f[4], Line: n}
+		if err := r.check(); err != nil {
+			return nil, fmt.Errorf("%s:%d: %w", TablePath, n, err)
+		}
+		key := [3]string{r.OS, r.CPU, r.Func}
+		if prev, dup := seen[key]; dup {
+			return nil, fmt.Errorf("%s:%d: %s %s %s repeats line %d", TablePath, n, r.OS, r.CPU, r.Func, prev)
+		}
+		seen[key] = n
+		rows = append(rows, r)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (r Row) check() error {
+	if !slices.Contains(OSes, r.OS) {
+		return fmt.Errorf("unknown os %q (known: %s)", r.OS, strings.Join(OSes, ", "))
+	}
+	if !slices.Contains(CPUs, r.CPU) {
+		return fmt.Errorf("unknown cpu %q (known: %s; a CPU needs a posix lane first)", r.CPU, strings.Join(CPUs, ", "))
+	}
+	if !identRe.MatchString(r.Func) {
+		return fmt.Errorf("function %q is not a C identifier", r.Func)
+	}
+	if !identRe.MatchString(r.Target) {
+		return fmt.Errorf("target %q is not a C identifier", r.Target)
+	}
+	switch r.Kind {
+	case KindSyscall:
+		if _, ok := FuncByDecl(r.Func); !ok {
+			return fmt.Errorf("syscall row for %q, which has no seam function (osgen.Funcs)", r.Func)
+		}
+	case KindRegop:
+	case KindHandler:
+		if !slices.Contains(handlerTargets, r.Target) {
+			return fmt.Errorf("handler target %q (known: %s)", r.Target, strings.Join(handlerTargets, ", "))
+		}
+	default:
+		return fmt.Errorf("unknown kind %q (known: %s, %s, %s)", r.Kind, KindSyscall, KindRegop, KindHandler)
+	}
+	return nil
+}
+
+// ThunkPath is the generated thunk of a row: arch/<os>/t_os_sys_<stem>.<cpu>.S.
+func (r Row) ThunkPath() string {
+	f, _ := FuncByDecl(r.Func)
+	return "arch/" + r.OS + "/" + f.Symbol() + "." + r.CPU + ".S"
+}

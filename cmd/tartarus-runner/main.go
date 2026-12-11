@@ -195,12 +195,30 @@ func main() {
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
 		var cacheInput, noFormal bool
+		var laneProfile string
 		if sub == "verify" {
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
 			fs.BoolVar(&noFormal, "no-formal", false, "defer L5-cbmc (check --no-formal, CP 7.12a)")
 		}
+		if sub == "verify" || sub == "verify-only" {
+			fs.StringVar(&laneProfile, "lane-profile", "", "os_decl facts of a test-only lane profile (check --lane-profile, CP 7.13)")
+		}
 		_ = fs.Parse(os.Args[2:])
 		verifyOpts := gates.VerifyOptions{NoFormal: noFormal}
+		if laneProfile != "" {
+			facts, err := gates.DecodeLaneProfile(laneProfile)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			restore, err := gates.SetLaneProfile(facts)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			defer restore()
+			verifyOpts.LaneProfile = facts
+		}
 
 		m, err := contract.LoadManifestInSandbox(*sliceDir)
 		if err != nil {
@@ -343,6 +361,9 @@ func main() {
 				os.Exit(2)
 			}
 			rep = gates.RunVerifyOnly(ctx, *sliceDir, m, *onlyGate)
+			if laneProfile != "" {
+				rep.LaneProfile = laneProfile
+			}
 		default:
 			rep = gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts).Report
 		}

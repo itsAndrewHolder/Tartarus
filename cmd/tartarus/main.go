@@ -1062,7 +1062,7 @@ func cmdDiff(args []string) int {
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"max-diagnostics": true, "format": true,
-		"phase": true, "image": true, "only": true,
+		"phase": true, "image": true, "only": true, "lane-profile": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
@@ -1072,6 +1072,7 @@ func cmdCheck(args []string) int {
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	noFormal := fs.Bool("no-formal", false, "Edit-loop mode: run every gate but L5-cbmc, which is deferred; never a pass, never cached, no retry consumed")
+	laneProfile := fs.String("lane-profile", "", "Tests only (CP 7.13): build every gate with <dir>/os_decls.json's os_decl facts on the posix lanes (the OS-call thunks); never the lane's result, never cached, no retry consumed")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1081,7 +1082,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
 		return 2
 	}
 	dir := pos[0]
@@ -1109,9 +1110,21 @@ func cmdCheck(args []string) int {
 		fmt.Fprintln(os.Stderr, "--no-formal is only valid with --phase verify, without --fast or --only (L5-cbmc included)")
 		return 2
 	}
-	// --fast, --only and --no-formal are previews: no attempt, breaker,
-	// ratchet or cache writes.
-	noCount := *fast || *only != "" || *noFormal
+	var profileFacts map[string]string
+	if *laneProfile != "" {
+		if *phase != diag.PhaseVerify || *fast {
+			fmt.Fprintln(os.Stderr, "--lane-profile is only valid with --phase verify, without --fast")
+			return 2
+		}
+		var err error
+		if profileFacts, err = gates.ReadLaneProfile(*laneProfile); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	// --fast, --only, --no-formal and --lane-profile are previews: no
+	// attempt, breaker, ratchet or cache writes.
+	noCount := *fast || *only != "" || *noFormal || *laneProfile != ""
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
@@ -1297,6 +1310,11 @@ func cmdCheck(args []string) int {
 		// key; noCount already bypasses the cache entirely.
 		runnerArgs = append(runnerArgs, "--no-formal")
 	}
+	if profileFacts != nil {
+		// CP 7.13: noCount bypasses the cache; the runner applies the facts
+		// in selectionLane for every gate.
+		runnerArgs = append(runnerArgs, "--lane-profile="+gates.EncodeLaneProfile(profileFacts))
+	}
 	rep, err := runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
@@ -1389,6 +1407,10 @@ func cmdCheck(args []string) int {
 	res := envcfg.SandboxResources()
 	rep.Sandbox = &diag.SandboxInfo{CPUs: res.CPUs, MemoryBytes: res.MemoryBytes, L5JobsMax: envcfg.L5Jobs(1<<20, res)}
 
+	if profileFacts != nil {
+		rep.LaneProfile = *laneProfile + " (" + gates.EncodeLaneProfile(profileFacts) + ")"
+		fmt.Fprintf(os.Stderr, "lane profile %s: a test build, not the lanes' result\n", *laneProfile)
+	}
 	// CP 7.12a: a run with L5 deferred is never a pass, whatever the other
 	// gates say (status skipped, exit code 1).
 	if *noFormal {
@@ -1474,8 +1496,10 @@ func deferNoFormal(rep *diag.Report) {
 // gets a writable mount to cached verification evidence.
 func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
 	defer func() {
-		// --no-formal is an edit loop: it writes nothing into the slice.
-		if runErr == nil && report.AssertSites != nil && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
+		// --no-formal is an edit loop and --lane-profile a test build: they
+		// write nothing into the slice.
+		profiled := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--lane-profile=") })
+		if runErr == nil && report.AssertSites != nil && args[0] == "verify" && !slices.Contains(args, "--no-formal") && !profiled {
 			runErr = report.AssertSites.Write(dir)
 		}
 	}()
