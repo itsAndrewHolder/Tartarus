@@ -3,6 +3,7 @@
 package envcfg
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"strconv"
@@ -76,9 +77,12 @@ type Host struct {
 	MemoryBytes int64
 }
 
-// HostResources reads the host's CPU count and /proc/meminfo's MemTotal.
+// HostResources reads the host's online CPU count and /proc/meminfo's
+// MemTotal. The count comes from /sys, not from this process's affinity, so a
+// process already pinned to the island (scripts/host-bounded.sh) still sees
+// the whole machine.
 func HostResources() Host {
-	h := Host{CPUs: runtime.NumCPU()}
+	h := Host{CPUs: len(OnlineCPUs())}
 	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
 		for _, line := range strings.Split(string(raw), "\n") {
 			f := strings.Fields(line)
@@ -90,6 +94,185 @@ func HostResources() Host {
 		}
 	}
 	return h
+}
+
+// OnlineCPUs lists the host's online CPU ids in ascending order, read from
+// /sys/devices/system/cpu/online; when that is unreadable, 0..NumCPU-1.
+func OnlineCPUs() []int {
+	if raw, err := os.ReadFile("/sys/devices/system/cpu/online"); err == nil {
+		if ids, ok := ParseCPUList(string(raw)); ok && len(ids) > 0 {
+			return ids
+		}
+	}
+	ids := make([]int, runtime.NumCPU())
+	for i := range ids {
+		ids[i] = i
+	}
+	return ids
+}
+
+// ParseCPUList reads the kernel's CPU list format ("0-3,8,10-11").
+func ParseCPUList(v string) ([]int, bool) {
+	var out []int
+	for _, part := range strings.Split(strings.TrimSpace(v), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		lo, hi, isRange := strings.Cut(part, "-")
+		a, err := strconv.Atoi(lo)
+		if err != nil || a < 0 {
+			return nil, false
+		}
+		b := a
+		if isRange {
+			if b, err = strconv.Atoi(hi); err != nil || b < a {
+				return nil, false
+			}
+		}
+		for c := a; c <= b; c++ {
+			out = append(out, c)
+		}
+	}
+	return out, true
+}
+
+// FormatCPUList writes ascending CPU ids in the kernel's list format.
+func FormatCPUList(ids []int) string {
+	var parts []string
+	for i := 0; i < len(ids); {
+		j := i
+		for j+1 < len(ids) && ids[j+1] == ids[j]+1 {
+			j++
+		}
+		if j == i {
+			parts = append(parts, strconv.Itoa(ids[i]))
+		} else {
+			parts = append(parts, strconv.Itoa(ids[i])+"-"+strconv.Itoa(ids[j]))
+		}
+		i = j + 1
+	}
+	return strings.Join(parts, ",")
+}
+
+// CP 7.15a: the desktop's share of the host. Tartarus keeps to the island
+// (the first CPUs after the reserve is taken from the end) and leaves the
+// reserve's memory alone (Andrew 2026-12-11: 12 of 16 CPUs, desktop keeps 4).
+const (
+	// HostReserveCPUsEnv is how many online CPUs Tartarus never uses.
+	HostReserveCPUsEnv = "TARTARUS_HOST_RESERVE_CPUS"
+	// HostReserveMemoryEnv is how much memory the caps of everything
+	// Tartarus runs at once leave free (bytes, or k/m/g).
+	HostReserveMemoryEnv = "TARTARUS_HOST_RESERVE_MEMORY"
+	// BenchCPUEnv names the one CPU timing runs are pinned to.
+	BenchCPUEnv = "TARTARUS_BENCH_CPU"
+
+	DefaultHostReserveCPUs         = 4
+	DefaultHostReserveMemory int64 = 10 << 30
+	// HostScopeMemory is the memory cap of host-side make targets
+	// (scripts/host-bounded.sh); it counts against the budget beside the
+	// sandbox.
+	HostScopeMemory int64 = 4 << 30
+)
+
+// Budget is what Tartarus may use on this host.
+type Budget struct {
+	// CPUs is the island's size; Island lists its CPU ids.
+	CPUs   int
+	Island []int
+	// MemoryBytes is total memory less the reserve (0 when unknown).
+	MemoryBytes int64
+	// BenchCPU is the CPU timing runs are pinned to, inside the island.
+	BenchCPU int
+	// ReserveCPUs and ReserveMemory are what the desktop keeps; a host too
+	// small for the reserve keeps today's sandbox default (Floored).
+	ReserveCPUs   int
+	ReserveMemory int64
+	Floored       bool
+}
+
+// IslandList is the island in the kernel's list format (for --cpuset-cpus
+// and taskset -c).
+func (b Budget) IslandList() string { return FormatCPUList(b.Island) }
+
+// HostBudget resolves the reserve variables against this host.
+func HostBudget() Budget {
+	return BudgetFor(OnlineCPUs(), HostResources().MemoryBytes,
+		os.Getenv(HostReserveCPUsEnv), os.Getenv(HostReserveMemoryEnv), os.Getenv(BenchCPUEnv))
+}
+
+// BudgetFor computes the budget. The island is the first len(online) -
+// reserve CPUs, never fewer than min(len(online), MaxDefaultSandboxCPUs) so a
+// host too small for the reserve (a 4-CPU CI runner) keeps today's sandbox
+// size: the reserve never costs a gate its CPUs or L5 its jobs. The memory
+// budget is the total less the reserve, never below the default sandbox plus
+// the host scope for the same reason. The bench CPU defaults to the island's
+// last CPU; an explicit value outside the island is ignored for the default.
+func BudgetFor(online []int, memTotal int64, reserveCPUsEnv, reserveMemEnv, benchEnv string) Budget {
+	if len(online) == 0 {
+		online = []int{0}
+	}
+	reserve := DefaultHostReserveCPUs
+	if n, ok := smallCount(reserveCPUsEnv); ok {
+		reserve = n
+	}
+	resMem := DefaultHostReserveMemory
+	if v := strings.TrimSpace(reserveMemEnv); v == "0" {
+		resMem = 0
+	} else if n, ok := ParseMemory(v); ok {
+		resMem = n
+	}
+	b := Budget{ReserveCPUs: reserve, ReserveMemory: resMem}
+	floor := min(len(online), MaxDefaultSandboxCPUs)
+	n := len(online) - reserve
+	if n < floor {
+		n, b.Floored = floor, true
+	}
+	b.CPUs = n
+	b.Island = append([]int(nil), online[:n]...)
+	if memTotal > 0 {
+		b.MemoryBytes = memTotal - resMem
+		// Never below today's default plan, even on a host smaller than
+		// the plan plus the reserve: the reserve is then not met (Floored),
+		// but the run keeps its capability.
+		if want := min(DefaultSandboxMemory, memTotal/2) + HostScopeMemory; b.MemoryBytes < want {
+			b.MemoryBytes, b.Floored = want, true
+		}
+	}
+	b.BenchCPU = b.Island[len(b.Island)-1]
+	if c, ok := smallCount(benchEnv); ok {
+		for _, id := range b.Island {
+			if id == c {
+				b.BenchCPU = c
+			}
+		}
+	}
+	return b
+}
+
+// smallCount reads a CPU count or id: 1 to 6 decimal digits after trimming
+// blanks, nothing else (scripts/host-budget.sh parses exactly the same way).
+func smallCount(v string) (int, bool) {
+	v = strings.TrimSpace(v)
+	if v == "" || len(v) > 6 || strings.Trim(v, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil
+}
+
+// CheckPlan refuses a run whose planned caps exceed the budget: the sandbox's
+// CPUs must fit the island and the memory caps live at once (the sandbox and
+// the host scope) must fit the memory budget.
+func CheckPlan(b Budget, s Sandbox) error {
+	if s.CPUs > b.CPUs {
+		return fmt.Errorf("sandbox asks for %d CPUs, the host budget is %d (island %s, %s)", s.CPUs, b.CPUs, b.IslandList(), HostReserveCPUsEnv)
+	}
+	if b.MemoryBytes > 0 && s.MemoryBytes+HostScopeMemory > b.MemoryBytes {
+		return fmt.Errorf("sandbox %s plus the host scope %s exceed the memory budget %s (%s)",
+			FormatMemory(s.MemoryBytes), FormatMemory(HostScopeMemory), FormatMemory(b.MemoryBytes), HostReserveMemoryEnv)
+	}
+	return nil
 }
 
 // Sandbox is the resolved check-container size.
@@ -106,11 +289,17 @@ func SandboxResources() Sandbox {
 
 // SandboxFor resolves the container size for a host. CPUs default to
 // min(8, host CPUs); memory defaults to 8g. Both are clamped so a value
-// above the host never reaches Docker: CPUs to the host's count, memory to
-// half the host's total. An unparsable or non-positive value gives the
-// default.
+// above the host never reaches Docker: CPUs to the host budget's island
+// (CP 7.15a; the reserve is $TARTARUS_HOST_RESERVE_CPUS), memory to half
+// the host's total and to the memory budget less the host scope. An
+// unparsable or non-positive value gives the default.
 func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
-	hostCPUs := max(h.CPUs, 1)
+	online := make([]int, max(h.CPUs, 1))
+	for i := range online {
+		online[i] = i
+	}
+	budget := BudgetFor(online, h.MemoryBytes, os.Getenv(HostReserveCPUsEnv), os.Getenv(HostReserveMemoryEnv), "")
+	hostCPUs := budget.CPUs
 	cpus := min(MaxDefaultSandboxCPUs, hostCPUs)
 	if n, err := strconv.Atoi(strings.TrimSpace(cpusEnv)); err == nil && n > 0 {
 		cpus = min(n, hostCPUs)
@@ -120,7 +309,9 @@ func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 		mem = n
 	}
 	if h.MemoryBytes > 1 {
-		mem = min(mem, h.MemoryBytes/2)
+		// CP 7.15a: and to what the budget leaves beside the host scope,
+		// so CheckPlan never refuses a size this function chose.
+		mem = min(mem, h.MemoryBytes/2, budget.MemoryBytes-HostScopeMemory)
 	}
 	return Sandbox{CPUs: cpus, MemoryBytes: mem}
 }

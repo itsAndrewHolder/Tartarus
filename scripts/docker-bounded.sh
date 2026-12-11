@@ -6,15 +6,25 @@
 # BuildKit builder for builds, and an exit trap that fails the run when
 # `tartarus cleanup --json` does not report zero orphaned containers.
 #
-# Usage: scripts/docker-bounded.sh build|run|pull|inspect [docker args...]
+# Usage: scripts/docker-bounded.sh build|run|pull|inspect|island [docker args...]
+#
+# CP 7.15a: containers and the BuildKit builder are pinned to the host
+# budget's CPU island (scripts/host-budget.sh; the desktop keeps the reserve),
+# and `run` containers carry the tartarus.ephemeral label so `tartarus
+# cleanup` reaps one a timeout left behind.
 #
 # Env:
 #   DOCKER_TIMEOUT                   wall-clock limit in seconds
 #                                    (default: 3600 for build, 900 for run/pull/inspect)
 #   TARTARUS_BUILDER                 buildx builder name (default: tartarus-bounded)
 #   TARTARUS_BIN                     tartarus CLI for the cleanup trap (default: ./bin/tartarus)
-#   TARTARUS_BOUNDED_FORCE_FALLBACK  1 = skip BuildKit, use the systemd-run path (tests)
+#   TARTARUS_BOUNDED_FORCE_FALLBACK  1 = skip BuildKit, use the systemd-run path (tests);
+#                                    refused while TARTARUS_HOST_RESERVE_CPUS is not 0
+#   TARTARUS_HOST_RESERVE_CPUS       CPUs the desktop keeps (default 4; see host-budget.sh)
 set -euo pipefail
+
+# shellcheck source=scripts/host-budget.sh
+. "$(dirname "${BASH_SOURCE[0]}")/host-budget.sh"
 
 readonly MODE_TIMEOUT_BUILD=3600
 readonly MODE_TIMEOUT_DEFAULT=900
@@ -26,13 +36,16 @@ warn() { printf 'docker-bounded: %s\n' "$*" >&2; }
 
 usage() {
 	cat >&2 <<'EOF'
-usage: docker-bounded.sh build|run|pull|inspect [docker args...]
+usage: docker-bounded.sh build|run|pull|inspect|island [docker args...]
 
   build    docker buildx build --builder "$TARTARUS_BUILDER" ... [--load]
-           (falls back to systemd-run --user --scope around `docker build`)
-  run      docker run --init --cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 ...
+           (the builder is pinned to the island; the systemd-run fallback
+           around `docker build` is refused while a CPU reserve is set)
+  run      docker run --init --label tartarus.ephemeral=true --cpuset-cpus <island>
+           --cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 ...
   pull     docker pull ...
   inspect  docker buildx imagetools inspect ...
+  island   print the CPU island (no docker call)
 
 Every mode runs under `timeout --kill-after=30` and an EXIT trap that runs
 `tartarus cleanup --json` and fails the run if orphans remain.
@@ -89,6 +102,16 @@ builder_exists() {
 	docker buildx inspect "$BUILDER" >/dev/null 2>&1
 }
 
+# True when the builder was created with exactly our driver options.
+builder_matches() {
+	local opts
+	opts="$(docker buildx inspect "$BUILDER" 2>/dev/null | sed -n 's/^Driver Options:[[:space:]]*//p' | head -n 1)"
+	local want
+	for want in 'memory="6g"' 'cpu-period="100000"' 'cpu-quota="200000"' "cpuset-cpus=\"$1\""; do
+		case " $opts " in *" $want "*) ;; *) return 1 ;; esac
+	done
+}
+
 # True when the caller already chose where the build result goes.
 args_emit_output() {
 	local a
@@ -101,6 +124,12 @@ args_emit_output() {
 }
 
 fallback_build() {
+	# The scope bounds only the docker CLI, so it cannot keep the build daemon
+	# off the desktop's CPUs (CP 7.15a).
+	if [ "${TARTARUS_HOST_RESERVE_CPUS:-4}" != "0" ]; then
+		warn "ERROR: the systemd-run fallback cannot pin the build to the CPU island ($(host_island)); refused while TARTARUS_HOST_RESERVE_CPUS is not 0 (set it to 0 to build unpinned, which also unpins the sandbox)"
+		return 1
+	fi
 	warn "WARNING: BuildKit docker-container driver unavailable; falling back to 'systemd-run --user --scope'."
 	warn "WARNING: that scope bounds the docker CLI client process only -- not the build daemon or the containers it starts."
 	timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
@@ -116,11 +145,23 @@ do_build() {
 		return
 	fi
 
-	if ! builder_exists; then
+	local island
+	island="$(host_island)"
+	# CP 7.15a: a builder made with other options (before the island existed,
+	# or under another reserve) is recreated; --keep-state keeps its cache.
+	local have=0
+	if builder_exists; then have=1; fi
+	if [ "$have" = 1 ] && ! builder_matches "$island"; then
+		warn "BuildKit builder '$BUILDER' is not pinned to CPUs $island: recreating it (cache kept)"
+		timeout --kill-after="$KILL_AFTER" 120 docker buildx rm --keep-state "$BUILDER" >/dev/null
+		have=0
+	fi
+	if [ "$have" = 0 ]; then
 		local create_err
 		if create_err="$(docker buildx create --name "$BUILDER" --driver docker-container \
-			--driver-opt memory=6g --driver-opt cpu-period=100000 --driver-opt cpu-quota=200000 2>&1)"; then
-			warn "created cgroup-limited BuildKit builder '$BUILDER' (memory=6g cpu-quota=200000)"
+			--driver-opt memory=6g --driver-opt cpu-period=100000 --driver-opt cpu-quota=200000 \
+			--driver-opt "cpuset-cpus=$island" 2>&1)"; then
+			warn "created cgroup-limited BuildKit builder '$BUILDER' (memory=6g cpu-quota=200000 cpuset-cpus=$island)"
 		else
 			printf '%s\n' "$create_err" >&2
 			fallback_build "$@"
@@ -157,6 +198,11 @@ tidy_after_build() {
 	timeout --kill-after="$KILL_AFTER" 600 \
 		docker buildx prune --builder "$BUILDER" --max-used-space "${TARTARUS_BUILD_CACHE_MAX:-20gb}" -f >/dev/null ||
 		warn "trimming the build cache of '$BUILDER' failed (ignored)"
+	# CP 7.15a: an idle builder still holds its 6g cap; stop it (its cache
+	# stays, the next build starts it) so the caps live during a verification
+	# stay inside the host budget.
+	timeout --kill-after="$KILL_AFTER" 120 docker buildx stop "$BUILDER" >/dev/null ||
+		warn "stopping the builder '$BUILDER' failed (ignored)"
 }
 
 main() {
@@ -167,6 +213,10 @@ main() {
 
 	case "$mode" in
 	build | run | pull | inspect) ;;
+	island)
+		host_island
+		exit 0
+		;;
 	-h | --help | help)
 		usage
 		exit 0
@@ -194,7 +244,8 @@ main() {
 		# core_pattern ignores a 0 limit; the kernel skips the dump at 1).
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
 		timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-			docker run --init --cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
+			docker run --init --label tartarus.ephemeral=true --cpuset-cpus "$(host_island)" \
+			--cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
 		;;
 	pull)
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"

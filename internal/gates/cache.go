@@ -10,18 +10,22 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 // gateCacheVersion 3: CP 6.12a, L2-dos runs dos16 then dos32 and returns two traces.
-const gateCacheVersion = 3
+// 4: CP 7.15a, the key gains the host binary, the sandbox size, the L5 jobs,
+// the CPU island and the bench CPU, and only allow-listed skips are cached.
+const gateCacheVersion = 4
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
@@ -32,17 +36,56 @@ type CacheInput struct {
 	Flags                                          []string
 	Dependencies                                   map[string]string
 	Pedantic                                       bool
+	// CP 7.15a: the host binary that judged the run (its gate logic, its
+	// ratchet and its report merge) and the resources it ran with.
+	HostBinary    string
+	SandboxCPUs   int
+	SandboxMemory int64
+	L5Jobs        int
+	Island        string
+	BenchCPU      int
+}
+
+// hostBinaryDigest is the sha256 of the running tartarus binary, read at key
+// time: a rebuilt binary is another key even when the tree is not committed.
+// Mandatory: without it there is no key, so nothing is read or stored.
+var hostBinaryDigest = func() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("gate cache: locate the host binary: %w", err)
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		return "", fmt.Errorf("gate cache: read the host binary: %w", err)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", fmt.Errorf("gate cache: hash the host binary: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func NewCacheInput(dir string, m *contract.Manifest, image string, flags []string, dependencies map[string]string) (CacheInput, error) {
 	tree, err := CacheTreeDigest(dir)
 	std, pedantic := contract.StdFlag(m)
 	tier := m.EffectiveCompliance()
-	return CacheInput{
+	in := CacheInput{
 		Tree: tree, Image: image, Compliance: tier, Std: std, LintDialect: cacheLintDialect(m, std),
 		GCCDriver: driverForCompliance("gcc", tier), ClangDriver: driverForCompliance("clang", tier),
 		Flags: flags, Dependencies: dependencies, Pedantic: pedantic,
-	}, err
+	}
+	if err != nil {
+		return in, err
+	}
+	if in.HostBinary, err = hostBinaryDigest(); err != nil {
+		return in, err
+	}
+	res, budget := envcfg.SandboxResources(), envcfg.HostBudget()
+	in.SandboxCPUs, in.SandboxMemory = res.CPUs, res.MemoryBytes
+	in.L5Jobs = envcfg.L5Jobs(1<<20, res)
+	in.Island, in.BenchCPU = budget.IslandList(), budget.BenchCPU
+	return in, nil
 }
 
 func cacheLintDialect(m *contract.Manifest, std string) string {
@@ -164,8 +207,94 @@ type gateCacheRecord struct {
 	Report  json.RawMessage
 }
 
+// timingGates are never cached: a timing verdict belongs to the moment it
+// was measured (CP 7.15a).
+var timingGates = map[string]bool{"L4-bench": true}
+
 func cacheableGate(g diag.GateResult) bool {
-	return g.Status == diag.StatusPass || g.Status == diag.StatusSkipped && strings.TrimSpace(g.Summary) != ""
+	if timingGates[g.Name] {
+		return false
+	}
+	return g.Status == diag.StatusPass || g.Status == diag.StatusSkipped && keyedSkip(g.Summary)
+}
+
+// keyedSkipReasons are the skip reasons that follow from keyed inputs alone
+// (the manifest, the compliance tier, the image's toolchain and the lane
+// selection). A skip whose reason can come from a tool's output, a timeout
+// or how a run went (the CBMC front-end skip, "no lane produced a measurable
+// artifact", "no Linux reference execution completed") is not here and runs
+// again (CP 7.15a).
+var keyedSkipReasons = func() map[string]bool {
+	set := map[string]bool{
+		"skipped (foreign_quarantine thin shell)":                                     true,
+		"skipped (concurrent hosted slice requires POSIX threads)":                    true,
+		"skipped (concurrent hosted slice without formal_harnesses)":                  true,
+		"skipped (no test program selected on this lane)":                             true,
+		"x86_64-w64-mingw32-g++ not installed in image":                               true,
+		"schema_version 1 slice: no Stamp v2 to justify":                              true,
+		"no non-portable stamps: nothing to justify":                                  true,
+		"gate does not run for this slice (its env, triage or toolchain excludes it)": true,
+		sparc64FreestandingReason:                                                     true,
+		reasonMuslNoCxxDriver:                                                         true,
+		kernelNoOSReason:                                                              true,
+	}
+	tierReason := func(reason string) {
+		set[reason] = true
+		for _, comp := range contract.ComplianceNames {
+			set["skipped for "+comp+": "+reason] = true
+		}
+	}
+	tierReason("not applicable to this compliance tier")
+	for _, row := range Matrix {
+		for _, cell := range row {
+			if cell.Mode == ModeSkip && strings.TrimSpace(cell.Reason) != "" {
+				tierReason(strings.TrimSpace(cell.Reason))
+			}
+		}
+	}
+	return set
+}()
+
+// asmVariantSkip is asmSkip's reason: the slice has no variant for an arch.
+var asmVariantSkip = regexp.MustCompile(`^skipped \(no [a-z0-9_]+ variant\)$`)
+
+// keyedSkip reports whether every part of a skip summary is an allow-listed
+// reason. Merged gates join their programs' or rows' lines ("<name>:
+// <reason>") with "; ", so each part may carry one name prefix; a cached
+// replay's " (cached)" suffix is ignored.
+func keyedSkip(summary string) bool {
+	summary = strings.TrimSuffix(strings.TrimSpace(summary), " (cached)")
+	if summary == "" {
+		return false
+	}
+	one := func(part string) bool {
+		if keyedSkipReasons[part] || asmVariantSkip.MatchString(part) {
+			return true
+		}
+		if _, rest, ok := strings.Cut(part, ": "); ok {
+			return keyedSkipReasons[rest] || asmVariantSkip.MatchString(rest)
+		}
+		return false
+	}
+	// A reason may itself contain "; " (kernelNoOSReason), so try every
+	// split: reach[p] says summary[:p] is "; "-joined keyed parts followed
+	// by a separator (reach[0] is the start).
+	reach := map[int]bool{0: true}
+	for end := 0; end <= len(summary); end++ {
+		if end != len(summary) && !strings.HasPrefix(summary[end:], "; ") {
+			continue
+		}
+		for start := range reach {
+			if start <= end && one(summary[start:end]) {
+				if end == len(summary) {
+					return true
+				}
+				reach[end+2] = true
+				break
+			}
+		}
+	}
+	return false
 }
 
 func cacheableReport(r diag.Report) bool {

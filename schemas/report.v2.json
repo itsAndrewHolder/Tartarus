@@ -100,7 +100,10 @@
       "properties": {
         "cpus": {"type": "integer", "minimum": 1},
         "memory_bytes": {"type": "integer", "minimum": 1},
-        "l5_jobs_max": {"type": "integer", "minimum": 1}
+        "l5_jobs_max": {"type": "integer", "minimum": 1},
+        "island": {"type": "string", "description": "CP 7.15a: the CPU list every container was pinned to (TARTARUS_HOST_RESERVE_CPUS keeps the rest for the desktop)."},
+        "bench_cpu": {"type": "integer", "minimum": 0, "description": "CP 7.15a: the CPU timing runs are pinned to (TARTARUS_BENCH_CPU)."},
+        "deadline_used_max": {"type": "number", "minimum": 0, "description": "CP 7.15a: the largest fraction of its deadline any sandbox container used; reported, never a failure."}
       }
     },
     "status": {

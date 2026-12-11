@@ -14,6 +14,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 )
 
 type assertBaseline struct {
@@ -180,6 +181,12 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 	}
 	if base.Bench.Median == 0 || base.AABand.Runs != 20 || base.AABand.RatioMin <= 0 || base.AABand.RatioMax < 1 {
 		t.Fatalf("missing macro timing or A/A band for %s", name)
+	}
+	// CP 7.15a: the timed lane runs in its own invocation (make test-timing);
+	// the size and disassembly lanes above run everywhere.
+	if !timing.Selected("TestSiteAssertGate") {
+		t.Logf("%s: timing runs alone in make test-timing (-run '^TestSiteAssertGate$')", name)
+		return
 	}
 	// Pass (the CP 5.10 noise-aware rule): macro/open-code median ratio
 	// >= 1.00x, or below by no more than the larger A/A spread of the two

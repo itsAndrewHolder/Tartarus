@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 )
 
 func TestGateCache(t *testing.T) {
@@ -75,6 +77,35 @@ func TestGateCache(t *testing.T) {
 			},
 			"driver": func(_ *testing.T, in *CacheInput, _ string) {
 				in.GCCDriver = "g++"
+			},
+			// CP 7.15a: each new field is part of the key.
+			"host_binary": func(_ *testing.T, in *CacheInput, _ string) {
+				in.HostBinary = "another-build"
+			},
+			"sandbox_cpus": func(_ *testing.T, in *CacheInput, _ string) {
+				in.SandboxCPUs++
+			},
+			"sandbox_memory": func(_ *testing.T, in *CacheInput, _ string) {
+				in.SandboxMemory += 1 << 30
+			},
+			"l5_jobs": func(_ *testing.T, in *CacheInput, _ string) {
+				in.L5Jobs++
+			},
+			"island": func(_ *testing.T, in *CacheInput, _ string) {
+				in.Island = "0-15"
+			},
+			"bench_cpu": func(_ *testing.T, in *CacheInput, _ string) {
+				in.BenchCPU = 15
+			},
+			"sandbox_env": func(t *testing.T, in *CacheInput, path string) {
+				t.Setenv(envcfg.SandboxCPUsEnv, "2")
+				t.Setenv(envcfg.L5JobsEnv, "1")
+				t.Setenv(envcfg.HostReserveCPUsEnv, "0")
+				var err error
+				*in, err = NewCacheInput(filepath.Dir(path), &contract.Manifest{Compliance: contract.ComplianceC89LP64}, in.Image, in.Flags, in.Dependencies)
+				if err != nil {
+					t.Fatal(err)
+				}
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -187,8 +218,12 @@ func TestGateCache(t *testing.T) {
 		if err != nil || readErr != nil || len(entries) != 0 {
 			t.Fatalf("interrupted result persisted: entries=%v, errors=%v/%v", entries, err, readErr)
 		}
-		if !cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "inapplicable lane"}) {
+		// CP 7.15a: deterministic means allow-listed (TestCachedSkipAllowList).
+		if !cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "skipped (no test program selected on this lane)"}) {
 			t.Fatal("deterministic skip should be cacheable")
+		}
+		if cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "optional lane unavailable"}) {
+			t.Fatal("a skip reason outside the allow-list must not be cacheable")
 		}
 	})
 
@@ -216,4 +251,114 @@ func TestGateCache(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestGateCacheHostBinary (CP 7.15a): the key carries the running binary's
+// sha256, an edited binary misses, and a binary that cannot be hashed gives
+// no key at all (so the run is never cached).
+func TestGateCacheHostBinary(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &contract.Manifest{Compliance: contract.ComplianceC89LP64}
+	in, err := NewCacheInput(root, m, "sha256:one", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, _ := os.Executable()
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(raw); in.HostBinary != hex.EncodeToString(sum[:]) {
+		t.Fatalf("HostBinary %s is not the sha256 of %s", in.HostBinary, exe)
+	}
+	orig := hostBinaryDigest
+	t.Cleanup(func() { hostBinaryDigest = orig })
+	edited := filepath.Join(t.TempDir(), "tartarus")
+	if err := os.WriteFile(edited, append(raw, 0), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hostBinaryDigest = func() (string, error) {
+		b, err := os.ReadFile(edited)
+		sum := sha256.Sum256(b)
+		return hex.EncodeToString(sum[:]), err
+	}
+	again, err := NewCacheInput(root, m, "sha256:one", nil, nil)
+	if err != nil || Key(again, "verify") == Key(in, "verify") {
+		t.Fatalf("an edited host binary must miss: err %v", err)
+	}
+	cache := GateCache{Dir: t.TempDir()}
+	runs := 0
+	run := func(input func() (CacheInput, error)) {
+		_, err := RunVerifyCached(context.Background(), cache, input, "verify", func(VerifyInvocations) (VerifyCacheResponse, error) {
+			runs++
+			return VerifyCacheResponse{Report: diag.Report{Phase: diag.PhaseVerify, Status: diag.StatusPass,
+				Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(func() (CacheInput, error) { return in, nil })
+	run(func() (CacheInput, error) { return again, nil })
+	if runs != 2 {
+		t.Fatalf("the edited binary replayed the first binary's verdict (runs %d)", runs)
+	}
+	hostBinaryDigest = func() (string, error) { return "", os.ErrNotExist }
+	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
+		t.Fatal("no host binary digest must mean no key")
+	}
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
+	if runs != 4 {
+		t.Fatalf("a run without a key was cached (runs %d)", runs)
+	}
+}
+
+// TestCachedSkipAllowList (CP 7.15a): a skip is cached only when every part
+// of its reason follows from keyed inputs; timing gates are never cached.
+func TestCachedSkipAllowList(t *testing.T) {
+	skip := func(name, summary string) diag.GateResult {
+		return diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: summary}
+	}
+	var tierSkip string
+	for _, row := range Matrix {
+		for comp, cell := range row {
+			if cell.Mode == ModeSkip && cell.Reason != "" {
+				tierSkip = "skipped for " + comp + ": " + cell.Reason
+			}
+		}
+	}
+	if tierSkip == "" {
+		t.Fatal("the tier matrix has no skip cell to test with")
+	}
+	for _, g := range []diag.GateResult{
+		skip("L3-sparc64-user", sparc64FreestandingReason),
+		skip("L3-kernel", kernelNoOSReason),
+		skip("L3-kernel", kernelNoOSReason+" (cached)"),
+		skip("L2-dos", "skipped (no dos variant)"),
+		skip("L4-musl", tierSkip),
+		skip("L4-asan-ubsan", "test_a: skipped (no test program selected on this lane); test_b: skipped (no test program selected on this lane)"),
+		skip("L4-tsan", "gate does not run for this slice (its env, triage or toolchain excludes it)"),
+		{Name: "L1-gcc", Status: diag.StatusPass},
+	} {
+		if !cacheableGate(g) {
+			t.Errorf("keyed skip not cached: %s %q", g.Name, g.Summary)
+		}
+	}
+	for _, g := range []diag.GateResult{
+		skip("L5-cbmc", "skipped (cbmc front-end: unsupported construct at x.c:3; raw: boom)"),
+		skip("L4-size", "no lane produced a measurable artifact"),
+		skip("L4-diff-exec", "skipped (no Linux reference execution completed)"),
+		skip("L5-cbmc", NoFormalSummary),
+		skip("L4-asan-ubsan", "test_a: skipped (no test program selected on this lane); test_b: timed out"),
+		skip("L1-gcc", ""),
+		{Name: "L4-bench", Status: diag.StatusPass, Summary: "ratio 1.02x"},
+	} {
+		if cacheableGate(g) {
+			t.Errorf("skip or timing gate cached: %s %q", g.Name, g.Summary)
+		}
+	}
 }

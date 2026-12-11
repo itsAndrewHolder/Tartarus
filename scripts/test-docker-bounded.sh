@@ -35,6 +35,7 @@ if [ "${1:-}" = "buildx" ] && [ "${2:-}" = "inspect" ]; then
 	n=$((n + 1))
 	printf '%s\n' "$n" >"$cnt_file"
 	if [ "$n" -le "${FAKE_INSPECT_FAIL_TIMES:-1}" ]; then exit 1; fi
+	if [ -n "${FAKE_INSPECT_OPTS:-}" ]; then printf 'Driver Options:        %s\n' "$FAKE_INSPECT_OPTS"; fi
 fi
 exit "${FAKE_DOCKER_RC:-0}"
 FAKE
@@ -91,6 +92,9 @@ chmod +x "$FAKEBIN"/docker "$FAKEBIN"/timeout "$FAKEBIN"/systemd-run \
 	"$FAKEBIN"/tartarus-ok "$FAKEBIN"/tartarus-orphan
 
 # Fakes shadow the real tools for every call below.
+ISLAND=$("$BASH_BIN" "$SCRIPT" island) || fail "island mode failed"
+[ -n "$ISLAND" ] || fail "island mode printed nothing"
+
 PATH="$FAKEBIN:$PATH"
 export PATH
 
@@ -144,7 +148,8 @@ TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" run --rm -v "$PWD:/src" tartarus:dev true
 require_line "$log" "run mode is not bounded like a sandbox" \
 	"timeout" "--kill-after=30" " 900 " "docker run" \
-	"--init" "--cpus 2" "--memory 4g" "--pids-limit 512" "--ulimit core=1:1"
+	"--init" "--label tartarus.ephemeral=true" "--cpuset-cpus $ISLAND" \
+	"--cpus 2" "--memory 4g" "--pids-limit 512" "--ulimit core=1:1"
 require_line "$log" "cleanup binary was not invoked after a run" \
 	"tartarus cleanup --json"
 
@@ -156,7 +161,7 @@ TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" build -t tartarus:dev -f docker/Dockerfile .
 require_line "$log" "build did not create the cgroup-limited builder" \
 	"docker buildx create --name tartarus-bounded" "memory=6g" \
-	"cpu-period=100000" "cpu-quota=200000"
+	"cpu-period=100000" "cpu-quota=200000" "cpuset-cpus=$ISLAND"
 require_line "$log" "build did not run through the bounded builder with --load" \
 	"timeout" " 3600 " "docker buildx build --builder tartarus-bounded" "--load"
 require_line "$log" "cleanup binary was not invoked after a build" \
@@ -165,6 +170,8 @@ require_line "$log" "a successful build did not prune dangling Tartarus images" 
 	"docker image prune -f --filter label=org.tartarus.verify-cache-protocol"
 require_line "$log" "a successful build did not trim the builder cache" \
 	"docker buildx prune --builder tartarus-bounded --max-used-space 20gb -f"
+require_line "$log" "a successful build did not stop the idle builder" \
+	"docker buildx stop tartarus-bounded"
 
 # ------------------------------------------------- 3. DOCKER_TIMEOUT override
 log="$WORK/timeout.log"
@@ -178,13 +185,47 @@ require_line "$log" "DOCKER_TIMEOUT=42 did not override the default" \
 log="$WORK/fallback.log"
 err="$WORK/fallback.err"
 : >"$log"
-TARTARUS_BOUNDED_FORCE_FALLBACK=1 TARTARUS_TEST_LOG="$log" \
+TARTARUS_HOST_RESERVE_CPUS=0 TARTARUS_BOUNDED_FORCE_FALLBACK=1 TARTARUS_TEST_LOG="$log" \
 	TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" build -t tartarus:dev . 2>"$err"
 require_line "$log" "forced fallback did not use the cgroup scope" \
 	"systemd-run --user --scope" "-p CPUQuota=200%" "-p MemoryMax=6G" \
 	"-p TasksMax=2048" "docker build"
 require_text "$err" "client" "fallback warning must say the scope bounds only the client"
+
+# ------------------- 4b. CP 7.15a: no fallback while the desktop has a reserve
+log="$WORK/fallback-refused.log"
+err="$WORK/fallback-refused.err"
+: >"$log"
+rc=0
+TARTARUS_BOUNDED_FORCE_FALLBACK=1 TARTARUS_TEST_LOG="$log" \
+	TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" build -t tartarus:dev . 2>"$err" || rc=$?
+[ "$rc" -ne 0 ] || fail "the fallback must be refused while a CPU reserve is set"
+if grep -q "docker build" "$log"; then fail "a refused fallback must not build"; fi
+require_text "$err" "cannot pin" "the refusal must say why"
+
+# ------------- 4c. CP 7.15a: an unpinned builder is recreated, cache kept
+log="$WORK/recreate.log"
+: >"$log"
+rm -f "$TARTARUS_TEST_INSPECT_COUNTER"
+FAKE_INSPECT_FAIL_TIMES=0 FAKE_INSPECT_OPTS='cpu-period="100000" cpu-quota="200000" memory="6g"' \
+	TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" build -t tartarus:dev -f docker/Dockerfile . 2>/dev/null
+require_line "$log" "an unpinned builder was not removed with its state kept" \
+	"docker buildx rm --keep-state tartarus-bounded"
+require_line "$log" "the builder was not recreated on the island" \
+	"docker buildx create --name tartarus-bounded" "cpuset-cpus=$ISLAND"
+
+# ------------------------- 4d. a builder already on the island is kept
+log="$WORK/keep.log"
+: >"$log"
+rm -f "$TARTARUS_TEST_INSPECT_COUNTER"
+FAKE_INSPECT_FAIL_TIMES=0 FAKE_INSPECT_OPTS="cpu-period=\"100000\" cpu-quota=\"200000\" cpuset-cpus=\"$ISLAND\" memory=\"6g\"" \
+	TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" build -t tartarus:dev -f docker/Dockerfile . 2>/dev/null
+if grep -q "docker buildx rm\|docker buildx create" "$log"; then fail "a pinned builder must be kept"; fi
+require_line "$log" "the kept builder did not build" "docker buildx build --builder tartarus-bounded"
 
 # ------------------------------------------------------ 5. orphan => failure
 log="$WORK/orphan.log"

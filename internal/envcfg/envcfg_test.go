@@ -84,3 +84,78 @@ func TestSandboxResources(t *testing.T) {
 		t.Error("the skip is on by default")
 	}
 }
+
+// TestHostBudget (CP 7.15a): Tartarus keeps to the island, the desktop keeps
+// the reserve, and a host too small for the reserve keeps today's sizes.
+func TestHostBudget(t *testing.T) {
+	const g = int64(1) << 30
+	seq := func(n int) []int {
+		ids := make([]int, n)
+		for i := range ids {
+			ids[i] = i
+		}
+		return ids
+	}
+	tests := []struct {
+		name              string
+		online            []int
+		mem               int64
+		res, resMem, bnch string
+		wantIsland        string
+		wantMem           int64
+		wantBench         int
+		wantFloored       bool
+	}{
+		{name: "this desktop: 16 CPUs, 27g", online: seq(16), mem: 27 * g, wantIsland: "0-11", wantMem: 17 * g, wantBench: 11},
+		{name: "reserve 0 keeps every CPU", online: seq(16), mem: 27 * g, res: "0", resMem: "0", wantIsland: "0-15", wantMem: 27 * g, wantBench: 15},
+		{name: "4-CPU 16g CI runner keeps its size", online: seq(4), mem: 16 * g, wantIsland: "0-3", wantMem: 12 * g, wantBench: 3, wantFloored: true},
+		{name: "12-CPU host floors at the sandbox default", online: seq(12), mem: 64 * g, wantIsland: "0-7", wantMem: 54 * g, wantBench: 7},
+		{name: "sparse online list", online: []int{0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15}, mem: 32 * g, wantIsland: "0-3,8-11", wantMem: 22 * g, wantBench: 11},
+		{name: "explicit bench CPU inside the island", online: seq(16), mem: 27 * g, bnch: "5", wantIsland: "0-11", wantMem: 17 * g, wantBench: 5},
+		{name: "bench CPU outside the island is not used", online: seq(16), mem: 27 * g, bnch: "15", wantIsland: "0-11", wantMem: 17 * g, wantBench: 11},
+		{name: "garbage reserve gives the default", online: seq(16), mem: 27 * g, res: "x", resMem: "lots", wantIsland: "0-11", wantMem: 17 * g, wantBench: 11},
+		{name: "unknown memory", online: seq(16), wantIsland: "0-11", wantBench: 11},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := BudgetFor(tc.online, tc.mem, tc.res, tc.resMem, tc.bnch)
+			if b.IslandList() != tc.wantIsland || b.CPUs != len(b.Island) || b.MemoryBytes != tc.wantMem || b.BenchCPU != tc.wantBench || b.Floored != tc.wantFloored {
+				t.Fatalf("BudgetFor = %+v (island %s), want island %s mem %d bench %d floored %v",
+					b, b.IslandList(), tc.wantIsland, tc.wantMem, tc.wantBench, tc.wantFloored)
+			}
+		})
+	}
+	desk := BudgetFor(seq(16), 27*g, "", "", "")
+	if err := CheckPlan(desk, Sandbox{CPUs: 8, MemoryBytes: 8 * g}); err != nil {
+		t.Fatalf("the default plan must fit this desktop: %v", err)
+	}
+	if err := CheckPlan(desk, Sandbox{CPUs: 13, MemoryBytes: 8 * g}); err == nil {
+		t.Fatal("13 CPUs must not fit a 12-CPU island")
+	}
+	if err := CheckPlan(desk, Sandbox{CPUs: 8, MemoryBytes: 14 * g}); err == nil {
+		t.Fatal("14g + the 4g host scope must not fit a 17g budget")
+	}
+	for in, want := range map[string]string{"0-15\n": "0-15", "0,2-3": "0,2-3", "7": "7"} {
+		ids, ok := ParseCPUList(in)
+		if !ok || FormatCPUList(ids) != want {
+			t.Errorf("ParseCPUList(%q) = %v, %v", in, ids, ok)
+		}
+	}
+	for _, bad := range []string{"a", "3-1", "-2"} {
+		if _, ok := ParseCPUList(bad); ok {
+			t.Errorf("ParseCPUList(%q) accepted", bad)
+		}
+	}
+	// SandboxFor clamps to the island, not to the whole host.
+	t.Setenv(HostReserveCPUsEnv, "")
+	if got := SandboxFor(Host{16, 27 * g}, "16", ""); got.CPUs != 12 {
+		t.Fatalf("SandboxFor asked 16 CPUs on a 16-CPU host = %d, want the 12-CPU island", got.CPUs)
+	}
+	if got := SandboxFor(Host{16, 27 * g}, "", "100g"); got.MemoryBytes != 13*g || CheckPlan(desk, got) != nil {
+		t.Fatalf("100g on this desktop = %d, want the 17g budget less the 4g scope, accepted by CheckPlan", got.MemoryBytes)
+	}
+	t.Setenv(HostReserveCPUsEnv, "0")
+	if got := SandboxFor(Host{16, 27 * g}, "16", ""); got.CPUs != 16 {
+		t.Fatalf("reserve 0: SandboxFor = %d, want 16", got.CPUs)
+	}
+}

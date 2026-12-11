@@ -295,6 +295,11 @@ type SandboxInfo struct {
 	CPUs        int   `json:"cpus"`
 	MemoryBytes int64 `json:"memory_bytes"`
 	L5JobsMax   int   `json:"l5_jobs_max"`
+	// CP 7.15a: the CPU island the containers were pinned to, the bench CPU,
+	// and the largest fraction of its deadline any sandbox container used.
+	Island          string   `json:"island,omitempty"`
+	BenchCPU        *int     `json:"bench_cpu,omitempty"`
+	DeadlineUsedMax *float64 `json:"deadline_used_max,omitempty"`
 }
 
 // GNUInventoryEntry records one GNU extension kind counted by L1-gnu-inventory.

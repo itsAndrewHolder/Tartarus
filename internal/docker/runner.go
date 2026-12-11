@@ -34,6 +34,40 @@ var (
 	containerSeq      uint64
 )
 
+// ContainerRunArgs is the start of every Tartarus `docker run` (CP 7.15a):
+// removed on exit, an init process, the ephemeral label that `tartarus
+// cleanup` reaps, the CPU island (the desktop keeps the reserve; see
+// envcfg.HostBudget) and no core dumps. TestNoBareDockerRun keeps every other
+// `docker run` in the tree going through here or scripts/docker-bounded.sh.
+func ContainerRunArgs() []string {
+	return []string{
+		"run", "--rm", "--init",
+		"--label", EphemeralLabel,
+		"--cpuset-cpus=" + envcfg.HostBudget().IslandList(),
+		"--ulimit", NoCoreDumpUlimit,
+	}
+}
+
+// deadlineUsed is the highest fraction of its deadline a sandbox container
+// of this process used, in millionths (CP 7.15a: reported, never a failure).
+var deadlineUsed atomic.Int64
+
+// DeadlineUsedMax returns the highest fraction of the sandbox deadline any
+// container of this process used, with that container's wall time.
+func DeadlineUsedMax() (fraction float64, deadline time.Duration) {
+	return float64(deadlineUsed.Load()) / 1e6, sandboxTimeout
+}
+
+func recordDeadlineUse(elapsed time.Duration) {
+	f := int64(float64(elapsed) / float64(sandboxTimeout) * 1e6)
+	for {
+		cur := deadlineUsed.Load()
+		if f <= cur || deadlineUsed.CompareAndSwap(cur, f) {
+			return
+		}
+	}
+}
+
 func makeContainerName(prefix string) string {
 	seq := atomic.AddUint64(&containerSeq, 1)
 	return fmt.Sprintf("%s-%d-%d-%d", prefix, os.Getpid(), time.Now().UnixNano(), seq)
@@ -133,27 +167,29 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 
 	// CP 7.12a: the resolved size, clamped to the host, never a raw value.
 	res := envcfg.SandboxResources()
+	budget := envcfg.HostBudget()
+	// CP 7.15a: no sandbox starts whose caps exceed the host budget.
+	if err := envcfg.CheckPlan(budget, res); err != nil {
+		return nil, fmt.Errorf("host budget: %w", err)
+	}
 	mem := strconv.FormatInt(res.MemoryBytes, 10)
-	args := []string{
-		"run", "--rm", "--init",
+	args := append(ContainerRunArgs(),
 		"--name", containerName,
-		"--label", EphemeralLabel,
 		"--network=none",
 		"--read-only",
 		"--cap-drop=ALL",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=no-new-privileges",
-		"--cpus=" + strconv.Itoa(res.CPUs),
-		"--memory=" + mem,
-		"--memory-swap=" + mem,
-		"--pids-limit=" + DefaultSandboxPidsLimit,
-		// RLIMIT_CORE=1 makes the kernel skip core dumps even when the host
-		// pipes them to systemd-coredump (a 0 limit does not stop a pipe):
-		// gates crash on purpose, and those crashes must not reach the host
-		// crash reporter or its desktop notifications.
-		"--ulimit", NoCoreDumpUlimit,
+		"--cpus="+strconv.Itoa(res.CPUs),
+		"--memory="+mem,
+		"--memory-swap="+mem,
+		"--pids-limit="+DefaultSandboxPidsLimit,
+		// ContainerRunArgs sets RLIMIT_CORE=1: the kernel then skips core
+		// dumps even when the host pipes them to systemd-coredump (a 0 limit
+		// does not stop a pipe), so gates that crash on purpose never reach
+		// the host crash reporter or its desktop notifications.
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
-	}
+	)
 
 	if hostPath != "" {
 		absPath, err := filepath.Abs(hostPath)
@@ -179,9 +215,14 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		args = append(args, "-e", envcfg.FormalTimeoutEnv+"="+v)
 	}
 	// The runner sizes the L5 fan-out from the container it really got.
+	// The container is already the budget (pinned to the island), so the
+	// runner applies no second reserve; it times on the host's bench CPU.
 	args = append(args,
 		"-e", envcfg.SandboxCPUsEnv+"="+strconv.Itoa(res.CPUs),
-		"-e", envcfg.SandboxMemoryEnv+"="+mem)
+		"-e", envcfg.SandboxMemoryEnv+"="+mem,
+		"-e", envcfg.HostReserveCPUsEnv+"=0",
+		"-e", envcfg.HostReserveMemoryEnv+"=0",
+		"-e", envcfg.BenchCPUEnv+"="+strconv.Itoa(budget.BenchCPU))
 	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv} {
 		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
 			args = append(args, "-e", name+"="+v)
@@ -244,7 +285,9 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 		}
 	}()
 
+	started := time.Now()
 	runErr := cmd.Run()
+	recordDeadlineUse(time.Since(started))
 	close(done)
 	<-watcherDone
 
@@ -325,15 +368,12 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 	uid := os.Getuid()
 	gid := os.Getgid()
 	cname := makeContainerName("tartarus-msvc")
-	args := []string{
-		"run", "--rm", "--init",
+	args := append(ContainerRunArgs(),
 		"--name", cname,
-		"--label", EphemeralLabel,
-		"--cpus=" + msvcSetupCPUs,
-		"--memory=" + msvcSetupMemory,
-		"--memory-swap=" + msvcSetupMemory,
-		"--ulimit", NoCoreDumpUlimit,
-	}
+		"--cpus="+msvcSetupCPUs,
+		"--memory="+msvcSetupMemory,
+		"--memory-swap="+msvcSetupMemory,
+	)
 	if uid >= 0 && gid >= 0 {
 		args = append(args, "--user", fmt.Sprintf("%d:%d", uid, gid))
 	}

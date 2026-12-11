@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
+	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 )
 
 // objConstBaseline is docs/bench/obj-constants-baseline.json, recorded on the
@@ -81,9 +85,12 @@ func objConstDocker(t *testing.T, image, dir, script string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--init", "--network=none",
-		"--memory=1g", "--cpus=2", "--pids-limit=128", "--ulimit", "core=1:1",
+	// CP 7.15a: ContainerRunArgs adds the cleanup label (a timed-out run used
+	// to leak this container), the CPU island and the core ulimit.
+	args := append(docker.ContainerRunArgs(), "--network=none",
+		"--memory=1g", "--cpus=2", "--pids-limit=128",
 		"-v", dir+":/w", "-w", "/w", "--entrypoint", "/bin/sh", image, "-c", script)
+	cmd := exec.CommandContext(ctx, "docker", args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("docker %q: %v\n%s", script, err, out)
@@ -108,6 +115,10 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/1" {
 		t.Fatalf("baseline: %v (schema %q)", err, base.Schema)
 	}
+	// CP 7.15a: check and bench write state next to the slice, so they run on
+	// a copy of the tree (locks and ratchets kept, state dropped), never in
+	// the repo.
+	work := objConstTree(t, root)
 	names := make([]string, 0, len(base.Cores))
 	for n := range base.Cores {
 		names = append(names, n)
@@ -164,7 +175,7 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	// pass reports no Rule 8.9 (a typed const in the wrong scope).
 	t.Run("size_calls_misra", func(t *testing.T) {
 		for _, n := range names {
-			dir := filepath.Join(root, base.Cores[n].Dir)
+			dir := filepath.Join(work, base.Cores[n].Dir)
 			for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
 				var rep objConstGates
 				runObjConstJSON(t, bin, image, &rep, "check", dir, "--only", gate, "--json", "--image", image)
@@ -220,6 +231,12 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	// TestSiteAssertGate times the runtime. The recorded baseline still serves
 	// L4-size and L4-asm-check above.
 	t.Run("bench", func(t *testing.T) {
+		// CP 7.15a: a timing test runs in its own invocation (make
+		// test-timing, the last step of make test-e2e), never beside the
+		// rest of the suite's containers.
+		if !timing.Selected("TestObjConstZeroCostE2E", "bench") {
+			t.Skip("timing test: runs alone in make test-timing (-run '^TestObjConstZeroCostE2E$/^bench$')")
+		}
 		ensureObjConstPreConversion(t, root)
 		old := t.TempDir()
 		archive := exec.Command("git", "-C", root, "archive", objConstPreConversion)
@@ -255,28 +272,29 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 			if c.Bench == nil {
 				continue
 			}
-			dirs := [2]string{filepath.Join(old, c.Dir), filepath.Join(root, c.Dir)}
+			dirs := [2]string{filepath.Join(old, c.Dir), filepath.Join(work, c.Dir)}
 			var samples [2][]float64
-			for round := 0; round < objConstRounds; round++ {
-				for offset := 0; offset < 2; offset++ {
-					side := (round + offset) % 2
-					samples[side] = append(samples[side], median(dirs[side]))
+			measure := func() ([]float64, []float64) {
+				samples = [2][]float64{}
+				for round := 0; round < objConstRounds; round++ {
+					for offset := 0; offset < 2; offset++ {
+						side := (round + offset) % 2
+						samples[side] = append(samples[side], median(dirs[side]))
+					}
 				}
+				return samples[0], samples[1]
 			}
-			mid := func(s []float64) float64 {
-				s = slices.Clone(s)
-				slices.Sort(s)
-				return s[len(s)/2]
-			}
-			spread := func(s []float64) float64 {
-				return (slices.Max(s) - slices.Min(s)) / slices.Min(s)
-			}
-			ratio := mid(samples[0]) / mid(samples[1])
-			noise := max(spread(samples[0]), spread(samples[1]))
-			t.Logf("%s: old %.0f, new %.0f cycles (medians of %d paired rounds), %.4fx, A/A spread %.2f%%",
-				n, mid(samples[0]), mid(samples[1]), objConstRounds, ratio, 100*noise)
-			if ratio < 1.0-noise {
-				t.Errorf("%s: %.4fx is below 1.00x by more than the A/A spread %.2f%%", n, ratio, 100*noise)
+			// CP 7.15a: the CP 5.10 rule (old/new >= 1 - A/A spread) plus a
+			// 5% ceiling on the spread; above it, one more measurement, then
+			// "timing inconclusive" (a failure, never a pass or a skip).
+			r, tries := timing.JudgeWithRetry(measure)
+			t.Logf("%s: old %.0f, new %.0f cycles (medians of %d paired rounds, measurement %d): %s",
+				n, timing.Median(samples[0]), timing.Median(samples[1]), objConstRounds, tries, r)
+			switch r.Verdict {
+			case timing.Fail:
+				t.Errorf("%s: %.4fx is below 1.00x by more than the A/A spread %.2f%%", n, r.Ratio, 100*r.Noise)
+			case timing.Inconclusive:
+				t.Errorf("%s: %s (%s)", n, timing.InconclusiveMessage, r)
 			}
 		}
 	})
@@ -304,6 +322,51 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 			t.Fatal("exported tartarus_types.h does not carry the boolean enum")
 		}
 	})
+}
+
+// objConstTree copies what the objconst cores need into a fresh git tree:
+// core/ (dependencies resolve as ../<slice>), examples/ringbuf and the specs
+// the gates read, with locks and ratchets kept and run state dropped.
+func objConstTree(t *testing.T, root string) string {
+	t.Helper()
+	dst := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", dst).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	for _, rel := range []string{"core", filepath.Join("examples", "ringbuf"), filepath.Join("docs", "specs"), filepath.Join("docs", "cleanroom")} {
+		src := filepath.Join(root, rel)
+		if _, err := os.Stat(src); os.IsNotExist(err) {
+			continue
+		}
+		err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			r, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return os.MkdirAll(filepath.Join(dst, r), 0o755)
+			}
+			if d.Name() == contract.StateFilename || !d.Type().IsRegular() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dst, r), data, info.Mode().Perm())
+		})
+		if err != nil {
+			t.Fatalf("copy %s: %v", rel, err)
+		}
+	}
+	return dst
 }
 
 // ensureObjConstPreConversion makes the pre-conversion commit available to

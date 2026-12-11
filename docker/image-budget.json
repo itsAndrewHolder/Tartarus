@@ -78,6 +78,11 @@
       "checkpoint": "7.15",
       "bytes": 286044,
       "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.15 (04982180355b, 3685749474 bytes, up from 3685463430 on 0a5361224984). Runner growth and 40 generated files under arch/linux (rt_sigaction, kill and pipe2 thunks, the six signal handler bodies and the restorer with the signal tables, on x86_64, i386, sparc and sparc64), three sanitizer wrappers and the os_decls.json rows. No new external component."
+    },
+    {
+      "checkpoint": "7.15a",
+      "bytes": 7189,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.15a (27d97222df0d, 3685756663 bytes, up from 3685749474 on 04982180355b). Runner growth only: the host budget, bench CPU and allow-listed skip code in envcfg and gates. No new external component."
     }
   ],
   "wine_allowance_bytes": 0

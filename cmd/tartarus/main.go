@@ -1315,7 +1315,23 @@ func cmdCheck(args []string) int {
 		// in selectionLane for every gate.
 		runnerArgs = append(runnerArgs, "--lane-profile="+gates.EncodeLaneProfile(profileFacts))
 	}
-	rep, err := runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+	// CP 7.15a: the run's budget, logged before any gate starts; a plan
+	// whose caps exceed it never starts.
+	budget, planned := envcfg.HostBudget(), envcfg.SandboxResources()
+	planErr := envcfg.CheckPlan(budget, planned)
+	budgetMem := "unknown"
+	if budget.MemoryBytes > 0 {
+		budgetMem = envcfg.FormatMemory(budget.MemoryBytes)
+	}
+	fmt.Fprintf(os.Stderr, "host budget: %d CPUs (island %s, bench CPU %d, %d kept for the desktop), %s memory; sandbox %d CPUs, %s, up to %d L5 programs\n",
+		budget.CPUs, budget.IslandList(), budget.BenchCPU, budget.ReserveCPUs, budgetMem,
+		planned.CPUs, envcfg.FormatMemory(planned.MemoryBytes), envcfg.L5Jobs(1<<20, planned))
+	var rep diag.Report
+	if planErr != nil {
+		err = fmt.Errorf("host budget: %w", planErr)
+	} else {
+		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+	}
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1405,7 +1421,14 @@ func cmdCheck(args []string) int {
 	}
 
 	res := envcfg.SandboxResources()
-	rep.Sandbox = &diag.SandboxInfo{CPUs: res.CPUs, MemoryBytes: res.MemoryBytes, L5JobsMax: envcfg.L5Jobs(1<<20, res)}
+	rep.Sandbox = &diag.SandboxInfo{CPUs: res.CPUs, MemoryBytes: res.MemoryBytes, L5JobsMax: envcfg.L5Jobs(1<<20, res),
+		Island: budget.IslandList(), BenchCPU: &budget.BenchCPU}
+	// CP 7.15a: how close a container came to its deadline is reported,
+	// never a failure; only a real expiry fails (T-L0-SANDBOX).
+	if used, deadline := docker.DeadlineUsedMax(); used > 0 {
+		rep.Sandbox.DeadlineUsedMax = &used
+		fmt.Fprintf(os.Stderr, "sandbox deadline: the longest container used %.0f%% of its %s\n", 100*used, deadline)
+	}
 
 	if profileFacts != nil {
 		rep.LaneProfile = *laneProfile + " (" + gates.EncodeLaneProfile(profileFacts) + ")"

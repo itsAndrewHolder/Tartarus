@@ -963,7 +963,9 @@ func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
 
 func TestTriageMixedRepoE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
-	repoDir := filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo")
+	// CP 7.15a: on a copy, so triage never writes into the repo tree.
+	repoDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), repoDir)
 
 	cmd := exec.Command(bin, "triage", repoDir, "--image", image, "--json")
 	var stdout, stderr bytes.Buffer
@@ -1629,12 +1631,12 @@ func TestTartarusCoreFullDisk(t *testing.T) {
 			run := func(redirect string) (int, string) {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--init",
-					"--label", "tartarus.ephemeral=true",
+				args := append(docker.ContainerRunArgs(),
 					"--network=none", "--read-only", "--cpus=1", "--memory=256m", "--pids-limit=32",
 					"--entrypoint", "/bin/sh",
 					"-v", work+":/w:ro", imageName,
 					"-c", tc.cmd+" "+redirect)
+				cmd := exec.CommandContext(ctx, "docker", args...)
 				out, err := cmd.CombinedOutput()
 				if err == nil {
 					return 0, string(out)
@@ -1826,7 +1828,9 @@ func TestReportSchemaE2E(t *testing.T) {
 	// 26: triage emits its own payload (not a diag.Report); it must carry
 	// report_schema 2 as well.
 	t.Run("26_triage_mixed_repo", func(t *testing.T) {
-		out, err := exec.Command(bin, "triage", filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), "--image", image, "--json").Output()
+		triageDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), triageDir)
+		out, err := exec.Command(bin, "triage", triageDir, "--image", image, "--json").Output()
 		if err != nil && len(out) == 0 {
 			t.Fatalf("triage: %v", err)
 		}

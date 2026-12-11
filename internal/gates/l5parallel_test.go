@@ -295,12 +295,17 @@ func TestL5SkipUnreached(t *testing.T) {
 // TestNoFormalInvocationNeverCached (CP 7.12a): the deferred L5 invocation
 // of check --no-formal is never stored or replayed.
 func TestNoFormalInvocationNeverCached(t *testing.T) {
-	deferred := skippedInvocation("L5-cbmc", NoFormalSummary)
+	// CP 7.15a: only allow-listed skips are cacheable, so the precondition
+	// uses one; the Deferred flag alone must still block it.
+	deferred := skippedInvocation("L5-cbmc", "skipped (foreign_quarantine thin shell)")
 	if !deferred.cacheable() {
 		t.Fatal("precondition: a plain skipped invocation is cacheable")
 	}
 	deferred.Deferred = true
 	if deferred.cacheable() {
 		t.Fatal("a deferred L5 invocation must not be cacheable")
+	}
+	if skippedInvocation("L5-cbmc", NoFormalSummary).cacheable() {
+		t.Fatal("the --no-formal summary is not an allow-listed skip")
 	}
 }

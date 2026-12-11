@@ -10,10 +10,15 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 )
 
 func TestBenchRepeatStability(t *testing.T) {
 	t.Run("within_3_percent", func(t *testing.T) {
+		// CP 7.15a: a timing test runs in its own invocation (make test-timing).
+		if !timing.Selected("TestBenchRepeatStability") {
+			t.Skip("timing test: runs alone in make test-timing (-run '^TestBenchRepeatStability$')")
+		}
 		image := os.Getenv("TARTARUS_IMAGE")
 		if image == "" {
 			t.Skip("set TARTARUS_IMAGE to a rebuilt image to run the native sandbox benchmark")
@@ -56,6 +61,10 @@ func TestBenchRepeatStability(t *testing.T) {
 
 func TestBenchRatioStability(t *testing.T) {
 	t.Run("within_3_percent", func(t *testing.T) {
+		// CP 7.15a: a timing test runs in its own invocation (make test-timing).
+		if !timing.Selected("TestBenchRatioStability") {
+			t.Skip("timing test: runs alone in make test-timing (-run '^TestBenchRatioStability$')")
+		}
 		image := os.Getenv("TARTARUS_IMAGE")
 		if image == "" {
 			t.Skip("set TARTARUS_IMAGE to a rebuilt image to run the native sandbox benchmark")

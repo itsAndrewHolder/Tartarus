@@ -3,10 +3,16 @@ IMAGE ?= tartarus:dev
 VERSION_NUM := $(shell cat VERSION 2>/dev/null)
 $(if $(VERSION_NUM),,$(error VERSION file missing or empty))
 VERSION_TAG := v$(VERSION_NUM)
+# CP 7.15a: every recipe line runs inside the host budget: on the CPU island
+# (the desktop keeps TARTARUS_HOST_RESERVE_CPUS, default 4), nice 10,
+# GOMAXPROCS at the island's size and a 4 GiB user scope. Set after the
+# $(shell) calls above, which need no bounds.
+SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
+.SHELLFLAGS := /bin/sh -c
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-timing test-timing-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -49,9 +55,34 @@ lint-go:
 test-unit:
 	go test -v ./cmd/... ./internal/...
 
+# CP 7.15a: the objconst pre-conversion commit is fetched first, serially
+# (the test still fetches it itself and fails, never skips, without it); the
+# suite runs; then its timing test runs alone (test-timing-e2e).
+OBJCONST_PRE := 4d27dde860fb2b6fca1313d589f4d6d22d309091
 test-e2e: build
+	git cat-file -e $(OBJCONST_PRE)^{commit} 2>/dev/null || timeout 300 git fetch --no-tags --depth=1 origin $(OBJCONST_PRE) || \
+		echo "warning: $(OBJCONST_PRE) is not available; TestObjConstZeroCostE2E/bench will fail" >&2
 	TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" \
 		go test -v -timeout 55m ./internal/e2e/...
+	$(MAKE) --no-print-directory test-timing-e2e
+
+# CP 7.15a: timing tests run in their own invocation with nothing else of
+# Tartarus running, one at a time, on the bench CPU (TARTARUS_BENCH_CPU,
+# default the island's last). The pass rule is the paired one (ratio >=
+# 1 - A/A spread) with a 5% spread ceiling: above it a test measures once
+# more, then fails "timing inconclusive"; rerun the timing set when quiet.
+# scripts/run-alone.sh fails unless each named test printed --- PASS (a -run
+# that matches nothing, or a skip, exits 0).
+test-timing-e2e: build
+	TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
+		go test -v -count=1 -timeout 55m ./internal/e2e -run '^TestObjConstZeroCostE2E$$/^bench$$'
+
+test-timing: build
+	scripts/run-alone.sh TestPairedVerdict,TestSlowSyntheticCoreFails -- go test -v -count=1 ./internal/timing -run '^(TestPairedVerdict|TestSlowSyntheticCoreFails)$$'
+	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestBenchRepeatStability/within_3_percent -- go test -v -count=1 -timeout 15m ./internal/gates -run '^TestBenchRepeatStability$$'
+	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestBenchRatioStability/within_3_percent -- go test -v -count=1 -timeout 15m ./internal/gates -run '^TestBenchRatioStability$$'
+	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestSiteAssertGate -- go test -v -count=1 -timeout 30m ./internal/gates -run '^TestSiteAssertGate$$'
+	$(MAKE) --no-print-directory test-timing-e2e
 
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
@@ -95,11 +126,11 @@ lint-runtimes: build
 	TARTARUS_IMAGE=$(IMAGE) scripts/lint-runtimes.sh
 
 # CP 1.4: TestSarifE2E writes the SARIF report of a locked copy of fixture 03
-# to .tartarus/sarif/out.sarif; the pinned check-jsonschema validates it
+# to a temporary file (CP 7.15a: never into the repo tree); the pinned check-jsonschema validates it
 # against the vendored OASIS schema.
 sarif-validate: build
-	mkdir -p .tartarus/sarif
-	TARTARUS_E2E=1 TARTARUS_BIN=$(CURDIR)/bin/tartarus TARTARUS_IMAGE=$(IMAGE) \
-		TARTARUS_SARIF_OUT=$(CURDIR)/.tartarus/sarif/out.sarif \
-		go test ./internal/e2e/... -run 'TestSarifE2E' -count=1
-	scripts/check-jsonschema.sh --schemafile schemas/sarif-schema-2.1.0.json .tartarus/sarif/out.sarif
+	@OUT=$$(mktemp "$${TMPDIR:-/tmp}/tartarus-sarif.XXXXXX") || exit 1; trap 'rm -f "$$OUT"' EXIT; \
+		TARTARUS_E2E=1 TARTARUS_BIN=$(CURDIR)/bin/tartarus TARTARUS_IMAGE=$(IMAGE) \
+		TARTARUS_SARIF_OUT="$$OUT" \
+		go test ./internal/e2e/... -run 'TestSarifE2E' -count=1 || exit 1; \
+		scripts/check-jsonschema.sh --schemafile schemas/sarif-schema-2.1.0.json "$$OUT" || exit 1

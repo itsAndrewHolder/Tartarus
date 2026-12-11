@@ -16,6 +16,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
@@ -396,8 +397,10 @@ func benchRatio(samples [2][3]float64, workload, mode string, minimum float64) B
 	}
 }
 
-// Use the highest allowed CPU to avoid choosing the boot CPU when possible.
-// Docker's CPU quota bounds utilization without pinning a process.
+// benchCPU is the CPU every timed run is pinned to. CP 7.15a: the host names
+// it ($TARTARUS_BENCH_CPU, default the last CPU of its island, so never one
+// the desktop keeps) and passes it into the sandbox; it must be one this
+// process may run on. Without it, the highest allowed CPU (not the boot CPU).
 func benchCPU() (string, error) {
 	raw, err := os.ReadFile("/proc/self/status")
 	if err != nil {
@@ -405,14 +408,17 @@ func benchCPU() (string, error) {
 	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if list, ok := strings.CutPrefix(line, "Cpus_allowed_list:"); ok {
-			cpu := strings.FieldsFunc(strings.TrimSpace(list), func(c rune) bool { return c == ',' || c == '-' })
-			if len(cpu) > 0 {
-				last := cpu[len(cpu)-1]
-				if _, err := strconv.ParseUint(last, 10, 31); err == nil {
-					return last, nil
-				}
+			allowed, ok := envcfg.ParseCPUList(list)
+			if !ok || len(allowed) == 0 {
+				break
 			}
-			break
+			// A container whose --cpuset-cpus was not honoured (a VM's
+			// daemon) times on its own last CPU, as before; the bench
+			// report records the CPU really used.
+			if want, err := strconv.Atoi(strings.TrimSpace(os.Getenv(envcfg.BenchCPUEnv))); err == nil && slices.Contains(allowed, want) {
+				return strconv.Itoa(want), nil
+			}
+			return strconv.Itoa(allowed[len(allowed)-1]), nil
 		}
 	}
 	return "", fmt.Errorf("cannot determine an allowed benchmark CPU")
