@@ -8,6 +8,7 @@ Settled on 2026-12-10 and taken as inputs here, not as questions (C1).
 
 - **A16:** abstracts live as structured comments on the prototype in the slice header, under the contract lock. The sidecar-file option is rejected, and the comment grammar is part of the private Zeus behavioural spec.
 - **B2 (amended):** checking code under other byte widths is a Zeus feature in this release, where it sets Zeus apart; the v0.4.1 byte-width lint rule and the core-slice audit stay in v0.4.1.
+- [new] **Executed oracles for byte-width checking (2026-12-10):** v0.4.1's DSP lanes run real 16-bit (C28x) and 32-bit (C3x, SHARC gen 1) bytes on our own simulator, so Zeus's byte-width findings can be checked against executed behaviour on those lanes.
 - **B15:** the constant-time property takes over the v0.4.1 gate here. Secrets are marked with the same marker the abstract grammar reserves, so Zeus inherits the markings unchanged.
 
 ## Theme

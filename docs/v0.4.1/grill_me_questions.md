@@ -2,6 +2,8 @@
 
 > **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
 >
+> **Options below are as asked on 2026-12-10.** The decision log is authoritative, including its "Later rulings" of the same day, which changed A3 (milestone order), B2b and B9 (our own simulator, a SHARC gen-1 lane) and B12 (CHERIoT first).
+>
 > **This is the one list the session uses.** The release drafts hold the candidate items; this file holds the decisions only Andrew can make. Where a draft and this file differ, this file is newer.
 >
 > **Answers are logged in** `grill_me_questions_decisions.md` (next to this file, created when the session starts), one row per answer, as each is given.
