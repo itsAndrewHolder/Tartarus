@@ -33,14 +33,33 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 const dosBothSummary = "16-bit real mode + 32-bit DOS/32A"
 
 func runLayer2DOSBoth(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
-	out16, tr16 := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes)
+	// CP 7.13b: each test program the DOS lanes select runs in both modes.
+	progs := testPrograms(sliceDir, m, lanes.LaneDOS16)
+	outs := make([]gateOutput, len(progs))
+	var traces []TraceResult
+	for i, p := range progs {
+		sz := sizes
+		if i > 0 {
+			sz = nil // one DOS size row per slice: the first program's
+		}
+		out, trs := runLayer2DOSProgram(ctx, sliceDir, m, sz, p)
+		outs[i] = out
+		traces = append(traces, labelTraces(p, trs...)...)
+	}
+	return mergeProgramOutputs("L2-dos", progs, outs), traces
+}
+
+// runLayer2DOSProgram runs one test program 16-bit first and, when that
+// passes, 32-bit too (CP 6.12a).
+func runLayer2DOSProgram(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram) (gateOutput, []TraceResult) {
+	out16, tr16 := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes, prog)
 	if out16.Gate.Status != diag.StatusPass || tr16.Arch != lanes.LaneDOS16 {
 		return out16, []TraceResult{tr16}
 	}
 	// The 32-bit run records no sizes on purpose: L4-size keeps one DOS row per
 	// slice (the mode the 16-bit-first rule picked), so size_budget is not
 	// applied to a second DOS binary (a v0.4.1 decision, STATE.md CP 6.12a).
-	out32, tr32 := runLayer2DOS(ctx, sliceDir, m, dosModeSecond32, nil)
+	out32, tr32 := runLayer2DOS(ctx, sliceDir, m, dosModeSecond32, nil, prog)
 	traces := []TraceResult{tr16, tr32}
 	if out32.Gate.Status != diag.StatusPass {
 		out32.Gate.DurationMs += out16.Gate.DurationMs
@@ -73,7 +92,7 @@ const (
 	dosModeSecond32
 )
 
-func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun) (gateOutput, TraceResult) {
+func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun, prog testProgram) (gateOutput, TraceResult) {
 	force32 := mode == dosModeOnly32 || mode == dosModeSecond32
 	if m.Triage == "foreign_quarantine" {
 		return gateOutput{
@@ -114,7 +133,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	modeLabel := "16-bit real mode"
 	exePath := filepath.Join(tmpDir, "TEST.EXE")
 
-	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, force32)
+	compErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, force32, prog.tests)
 	if compErr != nil && mode == dosModeOnly16 {
 		return gateOutput{
 			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: compErr.DurationMs, Summary: "16-bit DOS compile/link failed"},
@@ -136,7 +155,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	if compErr != nil {
 		if is16BitOverflowOr64BitErr(compErr.Message) {
 			// Mechanical fallback to 32-bit extended DOS ONLY on >64KB / 64-bit limit
-			fallbackErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, true)
+			fallbackErr := compileAndLinkDOS(ctx, sliceDir, tmpDir, m, exePath, true, prog.tests)
 			if fallbackErr != nil {
 				return gateOutput{
 					Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: fallbackErr.DurationMs, Summary: "32-bit DOS compile/link failed"},
@@ -286,7 +305,14 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		DiffLines: diffLines,
 	}
 
-	if rc != 0 {
+	if testExitMismatch(prog, rc) {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("%s exited %d, test_exit expects %d", modeLabel, rc, prog.exit)},
+			Diags:    []diag.Diagnostic{testExitDiagnostic("L2-dos", "qemu-system-i386", prog, rc, "")},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
+	if rc != prog.exit {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("%s exited %d", modeLabel, rc)},
 			Diags: []diag.Diagnostic{{
@@ -312,7 +338,7 @@ type dosCompileErr struct {
 	Diag       diag.Diagnostic
 }
 
-func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, exeOut string, use32 bool) *dosCompileErr {
+func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, exeOut string, use32 bool, tests []string) *dosCompileErr {
 	cc := "wcc"
 	sysName := "dos"
 	// -d1 adds OMF line records only (codegen is byte-identical, checked
@@ -376,7 +402,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 			return err
 		}
 	}
-	for i, t := range sliceTestPaths(sliceDir, m) {
+	for i, t := range tests {
 		if err := compileOne(t, fmt.Sprintf("t%d.obj", i), []string{"-dmain=t_dos_user_main"}, baseFlags); err != nil {
 			return err
 		}
@@ -407,7 +433,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 	// CP 6.10: t_emit_f64_bits only when the slice calls it, so a program
 	// without doubles never links the x87 emulator.
-	f64Callers := append(sliceSourcePaths(sliceDir, m, dosLane), sliceTestPaths(sliceDir, m)...)
+	f64Callers := append(sliceSourcePaths(sliceDir, m, dosLane), tests...)
 	if f64RuntimeNeeded(append(f64Callers, depSourcePaths(m, dosLane)...)) {
 		if err := compileOne(runtimeF64SourcePath(), "rtf64.obj", nil, rtFlags); err != nil {
 			return err

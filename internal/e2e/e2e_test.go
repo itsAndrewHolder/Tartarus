@@ -3023,3 +3023,156 @@ func TestOsFixturesE2E(t *testing.T) {
 		})
 	}
 }
+
+// mirrorOsFixture copies testdata/<rel> under a temp root that mirrors the
+// repository (so its relative core/t_os dependency resolves), copies
+// core/t_os with its committed lock, optionally edits the fixture's
+// manifest, and locks the fixture. It returns the fixture's directory.
+func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) string {
+	t.Helper()
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
+	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
+	depDir := filepath.Join(tmp, "core", "t_os")
+	copyDir(t, filepath.Join(root, "core", "t_os"), depDir)
+	lock, err := os.ReadFile(filepath.Join(root, "core", "t_os", contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(depDir, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		mpath := filepath.Join(workDir, "tartarus.json")
+		raw, err := os.ReadFile(mpath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mm map[string]any
+		if err := json.Unmarshal(raw, &mm); err != nil {
+			t.Fatal(err)
+		}
+		edit(mm)
+		out, err := json.MarshalIndent(mm, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+// TestTestProgramsE2E (CP 7.13b) runs full check on testdata/test_programs_ok:
+// its posix-only program, which ends the process with status 3, passes every
+// gate on the lanes that select it; L4-coverage counts both programs (100%
+// of functions, t_tp_add once although both programs link it); diff-exec
+// compares each program on its own lanes; the uart lanes run only
+// test_tp.c. Negative fixture 101 (test_exit 0) fails with T-TEST-EXIT on
+// the lane gates that run the program and on no other.
+func TestTestProgramsE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	gatesOf := func(rep diag.Report) map[string]diag.GateResult {
+		out := map[string]diag.GateResult{}
+		for _, g := range rep.Gates {
+			out[g.Name] = g
+		}
+		return out
+	}
+
+	t.Run("test_programs_ok", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "test_programs_ok", nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("test_programs_ok verify failed (exit=%d):\n%s", code, raw)
+		}
+		g := gatesOf(rep)
+		for _, name := range []string{"L4-coverage", "L4-diff-exec", "L2-dos", "L3-sparc-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+			t.Logf("%s: %s %s", name, g[name].Status, g[name].Summary)
+		}
+		if cov := g["L4-coverage"]; cov.Status != diag.StatusPass || !strings.HasPrefix(cov.Summary, "functions 2/2 (100.0%)") {
+			t.Errorf("L4-coverage must count both programs, t_tp_add once: %+v", cov)
+		}
+		de := g["L4-diff-exec"].Summary
+		halt := de[strings.Index(de, "test_tp_halt.c:"):]
+		if !strings.Contains(de, "test_tp.c:") || !strings.Contains(de, "test_tp_halt.c:") ||
+			!strings.Contains(de, "dos16") || strings.Contains(halt, "dos") || !strings.Contains(halt, "sparc") {
+			t.Errorf("L4-diff-exec must compare each program on its own lanes: %q", de)
+		}
+		if dos := g["L2-dos"]; dos.Status != diag.StatusPass || !strings.HasPrefix(dos.Summary, "test_tp.c: ") {
+			t.Errorf("L2-dos must run test_tp.c only: %+v", dos)
+		}
+		for _, name := range []string{"L3-sparc-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+			if s := g[name]; s.Status != diag.StatusPass || !strings.HasPrefix(s.Summary, "2 test programs: ") {
+				t.Errorf("%s must run both programs: %+v", name, s)
+			}
+		}
+	})
+
+	t.Run("101_test_exit_unmet", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "negative/101_test_exit_unmet", nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("101 must fail:\n%s", raw)
+		}
+		byGate := map[string]bool{}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID != "T-TEST-EXIT" {
+				continue
+			}
+			if d.File != "test_tp_halt.c" || !strings.Contains(d.Message, "test_tp_halt.c ended with status 3; test_exit expects 0") {
+				t.Errorf("T-TEST-EXIT names the program and both statuses: %+v", d)
+			}
+			byGate[d.Gate] = true
+		}
+		t.Logf("T-TEST-EXIT on: %v", byGate)
+		for _, name := range []string{"L3-sparc-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+			if !byGate[name] {
+				t.Errorf("no T-TEST-EXIT on %s", name)
+			}
+		}
+		if byGate["L2-dos"] {
+			t.Error("the uart lanes never run test_tp_halt.c")
+		}
+		if dos := gatesOf(rep)["L2-dos"]; dos.Status != diag.StatusPass {
+			t.Errorf("L2-dos runs only test_tp.c and passes: %+v", dos)
+		}
+	})
+}
+
+// TestCoverageContinuous (CP 7.13b, in the image): L4-coverage counts a
+// program that ends the process with _exit (continuous-mode profiling).
+// The slice's only test reaches both functions and ends through
+// t_os_halt; the default profile runtime would count 0 of 2.
+func TestCoverageContinuous(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	dir := mirrorOsFixture(t, root, "test_programs_ok", func(m map[string]any) {
+		m["tests"] = []string{"test_tp_halt.c"}
+	})
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-coverage", "--no-cache", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("L4-coverage on a program that ends with _exit failed (exit=%d):\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L4-coverage" {
+			t.Logf("L4-coverage: %s", g.Summary)
+			if g.Status != diag.StatusPass || !strings.HasPrefix(g.Summary, "functions 2/2 (100.0%)") {
+				t.Fatalf("want both functions counted: %+v", g)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L4-coverage gate:\n%s", raw)
+}

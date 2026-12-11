@@ -49,6 +49,7 @@ func BuildGuide(version string) GuideDoc {
 					"- Document every exported .h function & typedef struct/enum directly above it.",
 					"- Greenfield APIs: prefix functions <slice>_ and enums <SLICE>_; test every export.",
 					"- L4-coverage requires 100% function coverage and >= 85.0% line coverage.",
+					"- v2 greenfield: each test is its own program (own main); source_when may limit a test to lanes, test_exit names the status a program that ends the process must end with.",
 					"- Pointer casts/arith require /* SAFETY: ... */ within 2 lines above.",
 					"- Mod-2^32 wrap/rotations: use t_wrap_add_u32/sub/mul & t_rotl_u32/t_rotr_u32.",
 				},

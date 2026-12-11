@@ -358,6 +358,7 @@ type Manifest struct {
 	SourceWhen      map[string]map[string]string `json:"source_when,omitempty"`
 	Generated       []GeneratedEntry             `json:"generated,omitempty"`
 	Tests           []string                     `json:"tests"`
+	TestExit        map[string]int               `json:"test_exit,omitempty"`
 	BenchOracle     *BenchOracle                 `json:"bench_oracle,omitempty"`
 	Benches         []string                     `json:"benches,omitempty"`
 	Deps            []string                     `json:"deps,omitempty"`
@@ -609,6 +610,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"exec_oracle", m.ExecOracle != nil},
 			{"size_budget", m.SizeBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
+			{"test_exit", len(m.TestExit) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -850,6 +852,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	}
 	if len(m.Tests) == 0 {
 		return fmt.Errorf("manifest requires at least one test file")
+	}
+	if err := m.validateTestPrograms(); err != nil {
+		return err
 	}
 	for _, t := range m.Tests {
 		if err := validateRelPath(sliceDir, t); err != nil {
@@ -1599,6 +1604,10 @@ func (m *Manifest) validateSourceWhen() error {
 	for _, s := range m.Sources {
 		listed[filepath.ToSlash(filepath.Clean(s))] = true
 	}
+	tests := make(map[string]bool, len(m.Tests))
+	for _, t := range m.Tests {
+		tests[filepath.ToSlash(filepath.Clean(t))] = true
+	}
 	keys := make([]string, 0, len(m.SourceWhen))
 	for src := range m.SourceWhen {
 		keys = append(keys, src)
@@ -1606,8 +1615,12 @@ func (m *Manifest) validateSourceWhen() error {
 	sort.Strings(keys)
 	for _, src := range keys {
 		when := m.SourceWhen[src]
-		if !listed[filepath.ToSlash(filepath.Clean(src))] {
-			return fmt.Errorf("source_when: %q is not listed in sources", src)
+		key := filepath.ToSlash(filepath.Clean(src))
+		if tests[key] && !listed[key] && !m.PerProgramTests() {
+			return fmt.Errorf("source_when: test %q may carry a predicate only where each test is its own program (schema_version 2, greenfield)", src)
+		}
+		if !listed[key] && !tests[key] {
+			return fmt.Errorf("source_when: %q is not listed in sources or tests", src)
 		}
 		if len(when) == 0 {
 			return fmt.Errorf("source_when[%q] must name at least one lane field", src)

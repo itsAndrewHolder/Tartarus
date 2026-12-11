@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "name": "t_tp",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 7.13b negative: test_tp_halt.c ends the process with status 3 but test_exit expects 0, so every posix lane gate that runs it fails with T-TEST-EXIT",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "tp.h",
+  "sources": [
+    "tp.c"
+  ],
+  "source_when": {
+    "test_tp_halt.c": {
+      "os_backend": "posix"
+    }
+  },
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "tests": [
+    "test_tp.c",
+    "test_tp_halt.c"
+  ],
+  "test_exit": {
+    "test_tp_halt.c": 0
+  },
+  "formal_harnesses": [
+    "formal_tp.c"
+  ],
+  "unverified_boundary": "The operating system behind core/t_os, which ends the halting test program; the fixture checks only what its tests print and how each program ends",
+  "max_retries": 10,
+  "max_amendments": 3
+}

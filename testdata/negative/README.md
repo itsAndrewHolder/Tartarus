@@ -38,6 +38,8 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `69_dos32_div_unlocated` | `verify --only L2-dos` | `L2-dos` | 32-bit fallback: `T-L2-DOS-CRASH`/`TIMEOUT` with the "unlocated (no fault handler in 32-bit mode)" prefix and no `file`/`line` (`TestDos32Unlocated`, CP 2.4) |
 | `70_cppcheck_misra_rekey` | `verify --only L1-cppcheck-misra` | `L1-cppcheck-misra` | `T-MISRA-7.1` at `octal.c`, report never names the addon's legacy edition (`TestCppcheckMisraRekeyE2E`, CP 2.8) |
 | `74_dos16_undef_extern` | `verify --only L2-dos` | `L2-dos` | `T-L2-DOS16-LINK` naming `t_missing_symbol` from wlink; 16-bit only, no 32-bit fallback (`TestDOS16LinkFailFixture`, CP 2.10a) |
+| `101_test_exit_unmet` | `verify` | every posix-lane gate that runs `test_tp_halt.c` (`L3-sparc-user`, the `L4` profiles, `L4-coverage`) | `T-TEST-EXIT` (the program ends with 3, `test_exit` expects 0; the uart lanes never run it; `TestTestProgramsE2E`, CP 7.13b) |
+| `102_test_exit_not_a_test` | load | manifest | refused: `test_exit: "test_missing.c" is not listed in tests` (`TestTestProgramsFixture`, CP 7.13b) |
 | `75_suppress_cppcheck_comment` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at the `cppcheck-suppress` comment, `clamp.c:8` (`TestSuppressionFixtures`, CP 2.11) |
 | `76_suppress_gcc_pragma` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at `#pragma GCC diagnostic`, `clamp.c:4` (`TestSuppressionFixtures`, CP 2.11) |
 | `77_deviation_dir` | `contract`, `verify` | `L0-manifest` | `T-L0-DEVIATION-FORBIDDEN` from the `deviations/` directory (`TestDeviationFixture`, CP 2.11) |

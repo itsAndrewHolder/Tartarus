@@ -19,7 +19,7 @@ optional fields, so upgrading is a one-line change.
 | `concurrency` | `pure` or `concurrent`. |
 | `memory` | Storage policy (CP 7.1, Q39: no heap, no permits): `no_alloc` (fixed arrays only, no containers), `static` (typed static-capacity containers and `t_arena` over caller-supplied storage, resident only) or `paged` (`static` plus page spaces that may spill on hosted lanes under the lane policy). Stamp v2 repeats it as `mem=`, the lock pins it, and a `no_alloc` slice may not depend on a `static` or `paged` one (`T-L0-MEMORY-POLICY`). The removed `explicit_allocator`, `arena` and `pool` are refused with a pointer to [`mech-static-containers`](misra/mechanisms.md#mech-static-containers); `tartarus upgrade <dir> --to 0.4.0` rewrites them to `static`. Adopted projects (no compliance claim) may still declare `explicit_allocator`. |
 | `header` | The single public `.h`, relative to the slice. |
-| `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). |
+| `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). Each test defines `main`. In a v2 greenfield slice each test is its own program (see "Test programs" below); otherwise every test links into one program. |
 | `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
 | `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
@@ -43,7 +43,8 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 | `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
-| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below. |
+| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
+| `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
 
 ### Selecting an implementation per lane (`source_when`)
 
@@ -82,6 +83,48 @@ has one. An explicit `asm_arch` that contradicts the file name is an error.
 The export still ships every arch's assembly whose own predicate holds, so an
 exported tree can be built for any arch; only the lane's builds link just
 their own.
+
+### Test programs (`tests`, `test_exit`)
+
+In a v2 greenfield slice each listed test is its own program with its own
+`main` (CP 7.13b). Every gate that links and runs the tests (L0 contract
+compile, red phase and amend; L2 DOS; L3 SPARC; the L4 profiles and
+coverage) builds one binary per program the lane selects:
+
+- **Per lane.** A test may carry a `source_when` predicate, decided by the
+  same selection facts and the same rule as a source's. A program that tests
+  code only some lanes have (the posix backend of `core/t_os`, a thunk) runs
+  only on those lanes; a predicate that holds on no lane is refused, and so
+  is a set of tests none of which runs on `x86_64-gcc`, the lane where L0,
+  the L4 profiles and `L4-coverage` judge the slice. Test predicates never
+  create L5 backend variants.
+- **Expected status.** `test_exit` gives a program the status it must end
+  with (default 0), for a program that ends the process itself, such as
+  through `t_os_halt`. A clean run (no signal, sanitizer report, assert or
+  timeout) that ends with another status fails with `T-TEST-EXIT`; without a
+  `test_exit` entry the gates' own diagnostics stay as they are. The red
+  phase passes when a program run against the stub ends with any status
+  other than its expected one.
+- **Results.** One program reports exactly as before. With several, each
+  gate's summary lists them, and each diagnostic starts with `[<test>]`.
+  `L4-diff-exec` compares each program only with its own runs on other lanes;
+  a program that ran on one lane is compared with nothing, and the summary
+  says so. `L4-coverage` builds every program with continuous-mode profiling,
+  so a program that ends with `_exit` still counts, merges all of them, and
+  judges the totals (100% of functions, 85% of lines).
+- **L5.** With no `formal_harnesses`, CBMC uses the tests as harnesses: one
+  CBMC program per test program.
+
+Schema v1, brownfield and adopted slices and `foreign_quarantine` shells keep
+one program of every test, exit 0, on every lane, and refuse `test_exit` and
+test predicates: a brownfield slice compares that one program with one
+recorded oracle trace.
+
+```json
+"tests": ["test_tp.c", "test_tp_halt.c"],
+"source_when": {"test_tp_halt.c": {"os_backend": "posix"}},
+"test_exit": {"test_tp_halt.c": 3}
+```
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,

@@ -183,21 +183,21 @@ func implLanes() []implLaneSpec {
 		{Lane: "l2-dos16", Registry: lanes.LaneDOS16, Gate: "L2-dos", Arch: "dos16", FloatOptional: true, FpContract: fpContractRecordWatcom,
 			Toolchain: "Open Watcom wcc, 16-bit DOS large model, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runLayer2DOS(ctx, dir, m, dosModeOnly16, nil)
+				return runLayer2DOS(ctx, dir, m, dosModeOnly16, nil, soleProgram(dir, m))
 			}},
 		{Lane: "l2-dos32", Registry: lanes.LaneDOS32, Gate: "L2-dos", Arch: "dos32", FloatOptional: true, FpContract: fpContractRecordWatcom,
 			Toolchain: "Open Watcom wcc386, 32-bit DOS/32A extender, FreeDOS under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runLayer2DOS(ctx, dir, m, dosModeOnly32, nil)
+				return runLayer2DOS(ctx, dir, m, dosModeOnly32, nil, soleProgram(dir, m))
 			}},
 		{Lane: "l3-sparc-leon3", Registry: lanes.LaneLeon3Bare, Gate: "L3-sparc-leon3", FpContract: fpContractRecordFlag, Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, bare-metal LEON3 under QEMU",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
 				m.Env = "freestanding"
-				return runSPARCLeon3(ctx, dir, m, nil)
+				return runSPARCLeon3(ctx, dir, m, nil, soleProgram(dir, m), "")
 			}},
 		{Lane: "l3-sparc-user", Registry: lanes.LaneSPARCUser, Gate: "L3-sparc-user", FpContract: fpContractRecordFlag, Toolchain: "sparc64-linux-gnu-gcc -m32 -mcpu=v8, 32-bit SPARC glibc under qemu-sparc32plus",
 			run: func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult) {
-				return runSPARCUser(ctx, dir, m, nil)
+				return runSPARCUser(ctx, dir, m, nil, soleProgram(dir, m), "")
 			}},
 	}
 }

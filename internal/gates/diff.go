@@ -14,8 +14,11 @@ import (
 
 // TraceResult holds deterministic Differential Execution output for one architecture gate.
 type TraceResult struct {
-	Gate      string
-	Arch      string
+	Gate string
+	Arch string
+	// Program (CP 7.13b) names the test program the trace comes from: the
+	// test path when the slice has more than one, "" otherwise.
+	Program   string `json:",omitempty"`
 	Skipped   bool
 	Ran       bool
 	ExitCode  int
@@ -105,8 +108,65 @@ func compareTracesWithCore(ref, cand TraceResult) (*diag.Diagnostic, bool) {
 	}, true
 }
 
-// RunDiffExec compares deterministic outputs and exit codes across DOS, SPARC, and Linux.
+// RunDiffExec compares deterministic outputs and exit codes across DOS,
+// SPARC, and Linux. CP 7.13b: traces are compared per test program, each
+// program only with its own runs on the other lanes; a slice with one
+// program gets exactly the pre-7.13b result.
 func RunDiffExec(traces []TraceResult) gateOutput {
+	var order []string
+	groups := map[string][]TraceResult{}
+	for _, tr := range traces {
+		if _, ok := groups[tr.Program]; !ok {
+			order = append(order, tr.Program)
+		}
+		groups[tr.Program] = append(groups[tr.Program], tr)
+	}
+	if len(order) <= 1 {
+		return diffExecProgram(traces, false)
+	}
+	merged := gateOutput{Gate: diag.GateResult{Name: "L4-diff-exec"}}
+	var failed, rest []string
+	passed := 0
+	for _, name := range order {
+		o := diffExecProgram(groups[name], true)
+		label := name
+		if label == "" {
+			label = "(unlabelled)"
+		}
+		for _, d := range o.Diags {
+			d.Message = "[" + label + "] " + d.Message
+			merged.Diags = append(merged.Diags, d)
+		}
+		line := label + ": " + o.Gate.Summary
+		switch o.Gate.Status {
+		case diag.StatusFail:
+			failed = append(failed, line)
+		case diag.StatusPass:
+			passed++
+			rest = append(rest, line)
+		default:
+			rest = append(rest, line)
+		}
+	}
+	switch {
+	case len(failed) > 0:
+		merged.Gate.Status = diag.StatusFail
+		merged.Gate.Summary = strings.Join(append(failed, rest...), "; ")
+	case passed == 0:
+		merged.Gate.Status = diag.StatusSkipped
+		merged.Gate.Summary = strings.Join(rest, "; ")
+	default:
+		merged.Gate.Status = diag.StatusPass
+		merged.Gate.Summary = fmt.Sprintf("%d test programs: %s", len(order), strings.Join(rest, "; "))
+	}
+	return merged
+}
+
+// diffExecProgram compares one test program's traces. The reference is the
+// L4-gcc-O2 run, else any L4 run; anyRef (a slice with several programs)
+// also accepts the first run on any lane, so a program no Linux lane selects
+// is still compared across the lanes that ran it.
+func diffExecProgram(traces []TraceResult, anyRef bool) gateOutput {
 	var ref *TraceResult
 	for i := range traces {
 		if traces[i].Ran && traces[i].Gate == "L4-gcc-O2" {
@@ -117,6 +177,14 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 	if ref == nil {
 		for i := range traces {
 			if traces[i].Ran && strings.HasPrefix(traces[i].Gate, "L4-") {
+				ref = &traces[i]
+				break
+			}
+		}
+	}
+	if ref == nil && anyRef {
+		for i := range traces {
+			if traces[i].Ran {
 				ref = &traces[i]
 				break
 			}
@@ -188,11 +256,15 @@ func RunDiffExec(traces []TraceResult) gateOutput {
 		}
 	}
 	if compared == 0 {
+		summary := fmt.Sprintf("linux trace (%d diff events)", len(ref.DiffLines))
+		if anyRef {
+			summary = fmt.Sprintf("ran on %s only, compared with nothing (%d diff events)", ref.Arch, len(ref.DiffLines))
+		}
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:    "L4-diff-exec",
 				Status:  diag.StatusPass,
-				Summary: fmt.Sprintf("linux trace (%d diff events)", len(ref.DiffLines)),
+				Summary: summary,
 			},
 		}
 	}

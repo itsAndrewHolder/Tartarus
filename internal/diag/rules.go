@@ -1437,6 +1437,19 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "32-bit word assumptions on SPARC must be diagnosed by a human developer",
 	},
 
+	// CP 7.13b: a test program's declared exit status, judged on every lane
+	// gate that runs it (L2, L3, L4).
+	"T-TEST-EXIT": {
+		ID:         "T-TEST-EXIT",
+		FaultClass: FaultTestFailure, Layer: "L4",
+		Summary:           "A test program ended cleanly with a status other than the one its test_exit entry names.",
+		Rationale:         "A program that must end the process (a halt, an exit path) declares the status it ends with; any other status means the code under test misbehaved or never reached its end.",
+		Hint:              "Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong.",
+		Example:           "\"test_exit\": {\"test_t_os_trace.c\": 3} for a program that ends with t_os_sys_exit(3).",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "Whether the code or the expectation is wrong is a judgement about the contract",
+	},
+
 	// --- Layer 4: Linux Compilers, Sanitizers, musl, Win LLP64, Diff-Exec, Coverage ---
 	"T-L4-SETUP": {
 		ID:         "T-L4-SETUP",

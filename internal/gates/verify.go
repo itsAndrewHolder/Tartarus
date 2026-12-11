@@ -92,9 +92,9 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 				}
 				return skippedInvocation(name, Classify(name, compliance).Reason)
 			}
-			out, trace := RunLayer3SPARC(ctx, sliceDir, m, sizes)
+			out, traces := RunLayer3SPARC(ctx, sliceDir, m, sizes)
 			v := optionalInvocation(out, true)
-			v.Traces = []TraceResult{trace}
+			v.Traces = traces
 			return v
 		},
 		cacheLayer4: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {

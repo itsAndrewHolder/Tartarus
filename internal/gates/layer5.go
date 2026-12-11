@@ -115,6 +115,10 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		runtimeArgs = append(runtimeArgs, input)
 	}
 
+	// Each declared formal harness, or (CP 7.13b) each test program used as
+	// a harness, supplies its own entry point and so is its own program.
+	perHarness := len(m.FormalHarnesses) > 1 ||
+		(len(m.FormalHarnesses) == 0 && m.PerProgramTests() && len(harnesses) > 1)
 	stagedHarnesses, harnessIncludes, err := cbmcHarnessInputs(tmpDir, harnesses)
 	if err != nil {
 		return cbmcSetupFailure(v.Name(), err)
@@ -141,7 +145,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		vargs = append(vargs, inputs...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
-		if len(m.FormalHarnesses) <= 1 {
+		if !perHarness {
 			programs = append(programs, l5Program{label: variant.label, args: append(vargs, stagedHarnesses...), variant: vi})
 			continue
 		}
@@ -160,7 +164,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		// CP 7.12a: a harness whose program reaches no variant-dependent
 		// function runs once, on the first variant.
 		groups := [][]string{harnesses}
-		if len(m.FormalHarnesses) > 1 {
+		if perHarness {
 			groups = make([][]string, len(harnesses))
 			for i, h := range harnesses {
 				groups[i] = []string{h}
@@ -361,9 +365,10 @@ func backendVariants(m *contract.Manifest) []backendVariant {
 		}
 		return out
 	}
-	has := len(m.SourceWhen) > 0
+	// CP 7.13b: a test's predicate selects a test program, not a source.
+	has := m.HasSourceConditions()
 	for _, d := range m.ResolvedDeps {
-		if d.Manifest != nil && len(d.Manifest.SourceWhen) > 0 {
+		if d.Manifest != nil && d.Manifest.HasSourceConditions() {
 			has = true
 		}
 	}

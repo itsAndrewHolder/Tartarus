@@ -20,7 +20,7 @@ var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 // RunLayer3SPARC executes the dual 32-bit big-endian SPARC V8 gate:
 //   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
 //   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
-func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
+func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
 	if m.Triage == "foreign_quarantine" {
 		gateName := "L3-sparc-user"
 		if m.Env == "freestanding" {
@@ -32,7 +32,7 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 				Status:  diag.StatusSkipped,
 				Summary: "skipped (foreign_quarantine thin shell)",
 			},
-		}, TraceResult{Gate: gateName, Arch: "sparc32", Skipped: true}
+		}, []TraceResult{{Gate: gateName, Arch: "sparc32", Skipped: true}}
 	}
 	sparcLane := lanes.LaneSPARCUser
 	if m.Env == "freestanding" {
@@ -43,12 +43,28 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		if m.Env == "freestanding" {
 			gateName = "L3-sparc-leon3"
 		}
-		return asmSkip(gateName, "sparc", "sparc32")
+		o, tr := asmSkip(gateName, "sparc", "sparc32")
+		return o, []TraceResult{tr}
 	}
+	// CP 7.13b: one build and run per test program the lane selects.
+	gateName := "L3-sparc-user"
+	run := runSPARCUser
 	if m.Env == "freestanding" {
-		return runSPARCLeon3(ctx, sliceDir, m, sizes)
+		gateName, run = "L3-sparc-leon3", runSPARCLeon3
 	}
-	return runSPARCUser(ctx, sliceDir, m, sizes)
+	progs := testPrograms(sliceDir, m, sparcLane)
+	outs := make([]gateOutput, len(progs))
+	var traces []TraceResult
+	for i, p := range progs {
+		sz := sizes
+		if i > 0 {
+			sz = nil // one size row per lane: the first program's
+		}
+		out, tr := run(ctx, sliceDir, m, sz, p, progSuffix(i))
+		outs[i] = out
+		traces = append(traces, labelTraces(p, tr)...)
+	}
+	return mergeProgramOutputs(gateName, progs, outs), traces
 }
 
 // assembleSPARC (CP 3.4) assembles the assembly lane links (its `.sparc.S`
@@ -74,7 +90,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, la
 	return objs, nil, TraceResult{}
 }
 
-func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
+func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-leon3"
 	const archName = "sparc32-leon3"
 
@@ -130,12 +146,12 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = append(args, "-T", ldScript, crt0Obj)
 	args = append(args, cycleSourcePaths(lanes.LaneLeon3Bare)...)
 	args = append(args, rtC, runtimeAssertSourcePath())
-	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
+	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), prog.tests, depSourcePaths(m, lanes.LaneLeon3Bare))...)
 	// CP 7.12: t_rt_halt only when a selected source calls it (t_os uart).
-	args = append(args, rtHaltRuntimeFor("leon3", sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneLeon3Bare))...)
+	args = append(args, rtHaltRuntimeFor("leon3", sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), prog.tests, depSourcePaths(m, lanes.LaneLeon3Bare))...)
 	args = append(args, syncBackendInputs(m, lanes.LaneLeon3Bare)...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneLeon3Bare)...)
-	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, lanes.LaneLeon3Bare)...)
 	args = append(args, rtMathSourcePath(m)...)
 	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, m)
@@ -234,7 +250,14 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		DiffLines: diffLines,
 	}
 
-	if rc != 0 {
+	if testExitMismatch(prog, rc) {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d, test_exit expects %d", rc, prog.exit)},
+			Diags:    []diag.Diagnostic{testExitDiagnostic(gateName, "qemu-system-sparc", prog, rc, "")},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
+	if rc != prog.exit {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rc)},
 			Diags: []diag.Diagnostic{{
@@ -254,7 +277,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	}, trace
 }
 
-func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, TraceResult) {
+func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-user"
 	const archName = "sparc32-glibc"
 
@@ -270,12 +293,12 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 	}
 	defer os.RemoveAll(tmpDir)
 
-	binPath := filepath.Join(tmpDir, "sparc32_test")
+	binPath := filepath.Join(tmpDir, "sparc32_test"+suffix)
 	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneSPARCUser)
 	args := sparcUserCFlags()
 	args = append(args, incArgs...)
 	args = append(args, sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser)...)
-	args = append(args, sliceTestPaths(sliceDir, m)...)
+	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, lanes.LaneSPARCUser)...)
 	args = append(args, rtMathSourcePath(m)...)
 	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneSPARCUser, m)
@@ -284,7 +307,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 	}
 	args = append(args, asmObjs...)
 	args = append(args, hostedRuntimeInputs(m, "sparc")...)
-	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneSPARCUser))...)
+	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneSPARCUser), prog.tests, depSourcePaths(m, lanes.LaneSPARCUser))...)
 	args = append(args, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -323,7 +346,14 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 		ExitCode:  rRes.ExitCode,
 		DiffLines: ExtractDiffLines(rRes.Stdout),
 	}
-	if rRes.ExitCode != 0 {
+	if runFaultClass(rRes, false) == "" && testExitMismatch(prog, rRes.ExitCode) {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d, test_exit expects %d", rRes.ExitCode, prog.exit)},
+			Diags:    []diag.Diagnostic{testExitDiagnostic(gateName, "qemu-sparc32plus", prog, rRes.ExitCode, rRes.Stderr+"\n"+rRes.Stdout)},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
+	if rRes.ExitCode != prog.exit {
 		detail := strings.TrimSpace(rRes.Stderr + "\n" + rRes.Stdout)
 		if detail == "" {
 			detail = fmt.Sprintf("qemu-sparc32plus exited %d", rRes.ExitCode)

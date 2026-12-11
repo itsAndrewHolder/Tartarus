@@ -55,7 +55,13 @@ var (
 	nonZeroReturnRe = regexp.MustCompile(`\breturn\s+\(?(?:[1-9]|-|[A-Za-z_])`)
 )
 
-func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) (diag.Report, string, bool) {
+// builtProgram (CP 7.13b) is a test program L0 compiled, and its binary.
+type builtProgram struct {
+	prog testProgram
+	bin  string
+}
+
+func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) (diag.Report, []builtProgram, bool) {
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseContract,
@@ -155,72 +161,92 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	}
 	rep.Gates = append(rep.Gates, polyGate)
 
-	// 2. Compile tests + sources under contract dialect (strict C89 unless foreign_quarantine)
+	// 2. Compile tests + sources under contract dialect (strict C89 unless foreign_quarantine).
+	// CP 7.13b: one binary per test program the x86_64-gcc lane selects.
 	startComp := time.Now()
-	binPath := filepath.Join(tmpDir, "contract_test_bin")
-	var compRes cmdResult
-	compTool := "gcc"
 	extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 	extraC89 = append(extraC89, syncBackendInputs(m, "x86_64-gcc")...)
-	if m.Triage == "foreign_quarantine" {
-		objDir := filepath.Join(tmpDir, "q_objs")
-		compRes, compTool = compileAndLinkDialect(
-			ctx, sliceDir, objDir, binPath,
-			"gcc", m.EffectiveForeignDialect(), "c89",
-			[]string{"-Wall", "-Wextra", "-Werror"},
-			incArgs,
-			sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
-			sliceTestPaths(sliceDir, m),
-			extraC89,
-		)
-	} else if isCxx {
-		objDir := filepath.Join(tmpDir, "cxx_objs")
-		dialect := m.EffectiveSourceDialect()
-		compRes, compTool = compileAndLinkDialect(
-			ctx, sliceDir, objDir, binPath,
-			"gcc", dialect, dialect,
-			[]string{fpContractOff, "-Wall", "-Wextra", "-Werror"},
-			incArgs,
-			sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
-			sliceTestPaths(sliceDir, m),
-			extraC89,
-		)
-	} else {
-		compArgs := append(cStdArgs(m), fpContractOff, "-Wall", "-Wextra", "-Werror")
-		compArgs = append(compArgs, incArgs...)
-		compArgs = append(compArgs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
-		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)
-		compArgs = append(compArgs, extraC89...)
-		// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
-		compArgs = append(compArgs, laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)...)
-		compArgs = append(compArgs, hostedRuntimeInputs(nil, "x86_64")...)
-		compArgs = append(compArgs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m), extraC89)...)
-		compArgs = append(compArgs, "-o", binPath)
-		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", compArgs...)
+	progs := testPrograms(sliceDir, m, lanes.LaneX8664GCC)
+	var built []builtProgram
+	var compDiags []diag.Diagnostic
+	for i, prog := range progs {
+		suffix := progSuffix(i)
+		binPath := filepath.Join(tmpDir, "contract_test_bin"+suffix)
+		var compRes cmdResult
+		compTool := "gcc"
+		if m.Triage == "foreign_quarantine" {
+			objDir := filepath.Join(tmpDir, "q_objs"+suffix)
+			compRes, compTool = compileAndLinkDialect(
+				ctx, sliceDir, objDir, binPath,
+				"gcc", m.EffectiveForeignDialect(), "c89",
+				[]string{"-Wall", "-Wextra", "-Werror"},
+				incArgs,
+				sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
+				prog.tests,
+				extraC89,
+			)
+		} else if isCxx {
+			objDir := filepath.Join(tmpDir, "cxx_objs"+suffix)
+			dialect := m.EffectiveSourceDialect()
+			compRes, compTool = compileAndLinkDialect(
+				ctx, sliceDir, objDir, binPath,
+				"gcc", dialect, dialect,
+				[]string{fpContractOff, "-Wall", "-Wextra", "-Werror"},
+				incArgs,
+				sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC),
+				prog.tests,
+				extraC89,
+			)
+		} else {
+			compArgs := append(cStdArgs(m), fpContractOff, "-Wall", "-Wextra", "-Werror")
+			compArgs = append(compArgs, incArgs...)
+			compArgs = append(compArgs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
+			compArgs = append(compArgs, prog.tests...)
+			compArgs = append(compArgs, extraC89...)
+			// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
+			compArgs = append(compArgs, laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)...)
+			compArgs = append(compArgs, hostedRuntimeInputs(nil, "x86_64")...)
+			compArgs = append(compArgs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), prog.tests, extraC89)...)
+			compArgs = append(compArgs, "-o", binPath)
+			compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", compArgs...)
+		}
+		if compRes.ExitCode != 0 {
+			ds := diag.ParseCompilerDiagnostics("L0-contract-compile", compTool, compRes.Stderr)
+			if len(ds) == 0 {
+				ds = []diag.Diagnostic{{
+					Gate: "L0-contract-compile", Tool: compTool, RuleID: "T-L0-COMPILE",
+					Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+				}}
+			}
+			if len(progs) > 1 {
+				for k := range ds {
+					ds[k].Message = "[" + progName(prog, i) + "] " + ds[k].Message
+				}
+			}
+			compDiags = append(compDiags, ds...)
+			continue
+		}
+		built = append(built, builtProgram{prog: prog, bin: binPath})
 	}
 	compGate := diag.GateResult{
 		Name:       "L0-contract-compile",
 		Status:     diag.StatusPass,
 		DurationMs: time.Since(startComp).Milliseconds(),
 	}
-	if compRes.ExitCode != 0 {
+	if len(progs) == 0 {
+		compGate.Summary = "no test program selected on x86_64-gcc"
+	}
+	if len(compDiags) > 0 {
 		compGate.Status = diag.StatusFail
 		rep.Status = diag.StatusFail
-		ds := diag.ParseCompilerDiagnostics("L0-contract-compile", compTool, compRes.Stderr)
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate: "L0-contract-compile", Tool: compTool, RuleID: "T-L0-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
-			}}
-		}
-		rep.Diagnostics = append(rep.Diagnostics, ds...)
+		rep.Diagnostics = append(rep.Diagnostics, compDiags...)
 		annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 		rep.Gates = append(rep.Gates, compGate)
 		rep.SortAndDedupe()
-		return rep, binPath, false
+		return rep, built, false
 	}
 	rep.Gates = append(rep.Gates, compGate)
-	return rep, binPath, true
+	return rep, built, true
 }
 
 func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath string, m *contract.Manifest, rep *diag.Report) {
@@ -341,47 +367,27 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 	}
 	defer os.RemoveAll(tmpDir)
 
-	rep, binPath, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
+	rep, built, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
 	if !compiled {
 		return rep
 	}
 
 	if m.Mode == "greenfield" {
-		redRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
-		redGate := diag.GateResult{
-			Name:       "L0-red-phase",
-			Status:     diag.StatusPass,
-			DurationMs: redRes.Duration.Milliseconds(),
-			Summary:    fmt.Sprintf("stub test exited %d (red-phase verified)", redRes.ExitCode),
+		// CP 7.13b: per test program, the stub run must not end with the
+		// program's expected status (0 unless test_exit says otherwise).
+		progs := make([]testProgram, len(built))
+		outs := make([]gateOutput, len(built))
+		for i, b := range built {
+			progs[i], outs[i] = b.prog, redPhaseProgram(ctx, tmpDir, b)
 		}
-		if redRes.TimedOut {
-			redGate.Status = diag.StatusFail
-			redGate.Summary = "stub test timed out"
+		red := mergeProgramOutputs("L0-red-phase", progs, outs)
+		if red.Gate.Status == diag.StatusFail {
 			rep.Status = diag.StatusFail
-			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-				Gate:     "L0-red-phase",
-				Tool:     "tartarus-runner",
-				RuleID:   "T-L0-RED-PHASE-TIMEOUT",
-				Severity: "error",
-				Message:  "Stub test binary timed out instead of failing cleanly.",
-				Hint:     "Ensure the stub returns explicit error codes without infinite loops.",
-			})
-		} else if redRes.ExitCode == 0 {
-			redGate.Status = diag.StatusFail
-			redGate.Summary = "stub test exited 0 (vacuous tests)"
-			rep.Status = diag.StatusFail
-			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-				Gate:     "L0-red-phase",
-				Tool:     "tartarus-runner",
-				RuleID:   "T-L0-RED-PHASE-FAIL",
-				Severity: "error",
-				Message:  "Tests passed (exit code 0) against the unimplemented stub; tests are vacuous or stub is already implemented.",
-				Hint:     "Write assertions in tests that fail until the real slice implementation is written.",
-			})
 		}
-		rep.Gates = append(rep.Gates, redGate)
+		rep.Diagnostics = append(rep.Diagnostics, red.Diags...)
+		rep.Gates = append(rep.Gates, red.Gate)
 	} else if m.Mode == "brownfield" {
-		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
+		runBrownfieldContractGate(ctx, sliceDir, tmpDir, firstBin(built), m, &rep)
 	}
 
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
@@ -407,7 +413,7 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 	}
 	defer os.RemoveAll(tmpDir)
 
-	rep, binPath, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
+	rep, built, compiled := runContractBase(ctx, sliceDir, tmpDir, m)
 	if !compiled {
 		return rep
 	}
@@ -446,18 +452,27 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 				})
 			}
 		}
-		if amendGate.Status == diag.StatusPass {
-			runRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, binPath)
+		// CP 7.13b: every test program must terminate.
+		for i, b := range built {
+			if amendGate.Status != diag.StatusPass {
+				break
+			}
+			runRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, b.bin)
 			if runRes.TimedOut {
 				amendGate.Status = diag.StatusFail
 				amendGate.Summary = "amended test timed out"
+				msg := "Amended test binary timed out instead of terminating."
+				if len(built) > 1 {
+					amendGate.Summary = progName(b.prog, i) + ": amended test timed out"
+					msg = "[" + progName(b.prog, i) + "] " + msg
+				}
 				rep.Status = diag.StatusFail
 				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 					Gate:     "L0-amend-nonvacuous",
 					Tool:     "tartarus-runner",
 					RuleID:   "T-L0-AMEND-TIMEOUT",
 					Severity: "error",
-					Message:  "Amended test binary timed out instead of terminating.",
+					Message:  msg,
 					Hint:     "Ensure bounded execution inside test cases.",
 				})
 			}
@@ -465,7 +480,7 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 		amendGate.DurationMs = time.Since(startAmend).Milliseconds()
 		rep.Gates = append(rep.Gates, amendGate)
 	} else if m.Mode == "brownfield" {
-		runBrownfieldContractGate(ctx, sliceDir, tmpDir, binPath, m, &rep)
+		runBrownfieldContractGate(ctx, sliceDir, tmpDir, firstBin(built), m, &rep)
 	}
 
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
@@ -562,4 +577,63 @@ func VerifyLockIntegrityWithCore(ctx context.Context, sliceDir string) (gateOutp
 			Hint:     "Re-lock the contract with 'tartarus check --phase contract' or 'tartarus amend'.",
 		}},
 	}, true
+}
+
+// firstBin is the binary of the one test program a brownfield slice has
+// (CP 7.13b: brownfield slices keep every test in one program).
+func firstBin(built []builtProgram) string {
+	if len(built) == 0 {
+		return ""
+	}
+	return built[0].bin
+}
+
+// redPhaseProgram runs one test program against the stub (CP 7.13b). It
+// passes when the run ends, without timing out, with a status other than
+// the program's expected one; a program that must exit 0 keeps the
+// pre-7.13b messages.
+func redPhaseProgram(ctx context.Context, tmpDir string, b builtProgram) gateOutput {
+	redRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, b.bin)
+	redGate := diag.GateResult{
+		Name:       "L0-red-phase",
+		Status:     diag.StatusPass,
+		DurationMs: redRes.Duration.Milliseconds(),
+		Summary:    fmt.Sprintf("stub test exited %d (red-phase verified)", redRes.ExitCode),
+	}
+	switch {
+	case redRes.TimedOut:
+		redGate.Status = diag.StatusFail
+		redGate.Summary = "stub test timed out"
+		return gateOutput{Gate: redGate, Diags: []diag.Diagnostic{{
+			Gate:     "L0-red-phase",
+			Tool:     "tartarus-runner",
+			RuleID:   "T-L0-RED-PHASE-TIMEOUT",
+			Severity: "error",
+			Message:  "Stub test binary timed out instead of failing cleanly.",
+			Hint:     "Ensure the stub returns explicit error codes without infinite loops.",
+		}}}
+	case redRes.ExitCode == b.prog.exit && b.prog.exit == 0:
+		redGate.Status = diag.StatusFail
+		redGate.Summary = "stub test exited 0 (vacuous tests)"
+		return gateOutput{Gate: redGate, Diags: []diag.Diagnostic{{
+			Gate:     "L0-red-phase",
+			Tool:     "tartarus-runner",
+			RuleID:   "T-L0-RED-PHASE-FAIL",
+			Severity: "error",
+			Message:  "Tests passed (exit code 0) against the unimplemented stub; tests are vacuous or stub is already implemented.",
+			Hint:     "Write assertions in tests that fail until the real slice implementation is written.",
+		}}}
+	case redRes.ExitCode == b.prog.exit:
+		redGate.Status = diag.StatusFail
+		redGate.Summary = fmt.Sprintf("stub test exited %d, its expected status (vacuous tests)", redRes.ExitCode)
+		return gateOutput{Gate: redGate, Diags: []diag.Diagnostic{{
+			Gate:     "L0-red-phase",
+			Tool:     "tartarus-runner",
+			RuleID:   "T-L0-RED-PHASE-FAIL",
+			Severity: "error",
+			Message:  fmt.Sprintf("Test program %s ended with its expected status %d against the unimplemented stub; it is vacuous or the stub is already implemented.", testFileName(b.prog), b.prog.exit),
+			Hint:     "Check the slice's results before the program ends, and end with another status when a check fails.",
+		}}}
+	}
+	return gateOutput{Gate: redGate}
 }
