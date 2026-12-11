@@ -2,11 +2,11 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **296 checkpoint rows (290 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 30 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **299 checkpoint rows (293 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 33 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`, `7.13c`–`7.13e`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
@@ -194,7 +194,10 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.13a | Fold per-lane implementation selection into one selection model | 7.12, 6.5, 3.4 | Andrew 2026-12-10 | none (found while starting CP 7.13) | done |
 | 7.13b | Make each test its own program, selected per lane, with an expected exit status | 7.13a, 7.12a, 6.5 | Andrew 2026-12-10 | none (found while doing CP 7.13) | done |
 | 7.13 | Add the generated `.S` OS-call thunk fallback for lanes whose headers lack strict-C89 declarations | 7.13b, 7.13a, 7.12, 3.4 | Q39 leftover 2, Q26 | new in Rev 8 | done |
-| 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
+| 7.13c | Make the sanitizers see the memory a thunk's system call reads and writes | 7.13, 7.13b | Andrew 2026-12-11 | none (found during CP 7.13) | todo |
+| 7.13d | Run OS-calling slices on real Linux kernels: SPARC (sun4u) and native i386 | 7.13c, 7.13, 7.13b | Andrew 2026-12-11 | none (found during CP 7.13) | todo |
+| 7.13e | Add the sparc64 (LP64 big-endian) lane, its thunks and its kernel row | 7.13d, 7.13c, 7.13 | Andrew 2026-12-11 | none (found during the CP 7.13 risk review) | todo |
+| 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13, 7.13c, 7.13d, 7.13e | Q39b | new in Rev 8 | todo |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.17 | Add `t_os` sockets and event polling | 7.12, 7.13 | Q39b | new in Rev 8 | todo |

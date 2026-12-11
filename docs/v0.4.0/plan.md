@@ -8,7 +8,7 @@
 >
 > **Scope:** v0.4.0 builds every building block, gate, tier, lane and agent interface. **Zeus is ingested in v0.5.0** as Tartarus's own Tier 0 C89 slices behind a Tartarus-owned front end (internal findings, 2026-12-05); v0.4.0 ends with a read-only reference-verifier readiness check.
 >
-> **Shape:** 15 milestones (M0–M14) and **296 checkpoint rows (290 active, 6 superseded)** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a, 4.6a–4.6d, and Rev 8.2's 4.0a–4.0c, plus the cards added after the Rev 8.2 sign-off: Rev 8.3's 6.10a–6.10c and Andrew's 6.12a (2026-12-09), 7.12a, 7.13a and 7.13b (2026-12-10); CP 13.9–13.11 are superseded by 4.0c and CP 13.13–13.15 by 4.0b), each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
+> **Shape:** 15 milestones (M0–M14) and **299 checkpoint rows (293 active, 6 superseded)** (279 in Rev 8, plus 2.10a, 2.15a, 5.12a, 4.6a–4.6d, and Rev 8.2's 4.0a–4.0c, plus the cards added after the Rev 8.2 sign-off: Rev 8.3's 6.10a–6.10c and Andrew's 6.12a (2026-12-09), 7.12a, 7.13a and 7.13b (2026-12-10), 7.13c–7.13e (2026-12-11, CP 7.13 risk review); CP 13.9–13.11 are superseded by 4.0c and CP 13.13–13.15 by 4.0b), each with a self-contained card. Rev 7 had 173: 224 Rev 8 checkpoints descend from them (some split for atomicity) and 55 are new, from the grill-me decisions, the Rev 8 cross-examinations and the Rev 8.1 amendment (5.7–5.12) (`checkpoints/rev7-to-rev8.md`). None was dropped.
 
 ---
 
