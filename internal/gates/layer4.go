@@ -65,7 +65,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 
 	profiles := layer4ProfilesFor(m)
-	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
+	asmX86 := laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)
 	if hasAsm(m) && len(asmX86) == 0 {
 		asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
 		// CP 3.4: no x86_64 variant, so every native build skips rather than

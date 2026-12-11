@@ -370,14 +370,14 @@ func asmAssertCall(symbol string) bool {
 // compiled on lane (CP 6.5 source_when); headers and unknown paths are.
 func sourcePathOnLane(sliceDir string, m *contract.Manifest, path, lane string) bool {
 	if rel, err := filepath.Rel(sliceDir, path); err == nil && !strings.HasPrefix(rel, "..") {
-		return m.SourceOnLane(rel, lane)
+		return m.SourceInLaneSet(rel, selectionLane(lane))
 	}
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest == nil {
 			continue
 		}
 		if rel, err := filepath.Rel(d.Dir, path); err == nil && !strings.HasPrefix(rel, "..") {
-			return d.Manifest.SourceOnLane(rel, lane)
+			return d.Manifest.SourceInLaneSet(rel, selectionLane(lane))
 		}
 	}
 	return true

@@ -34,7 +34,11 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 			},
 		}, TraceResult{Gate: gateName, Arch: "sparc32", Skipped: true}
 	}
-	if hasAsm(m) && len(sliceAsmPaths(sliceDir, m, "sparc")) == 0 {
+	sparcLane := lanes.LaneSPARCUser
+	if m.Env == "freestanding" {
+		sparcLane = lanes.LaneLeon3Bare
+	}
+	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, sparcLane)) == 0 {
 		gateName := "L3-sparc-user"
 		if m.Env == "freestanding" {
 			gateName = "L3-sparc-leon3"
@@ -47,11 +51,12 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	return runSPARCUser(ctx, sliceDir, m, sizes)
 }
 
-// assembleSPARC (CP 3.4) assembles the slice's `.sparc.S` files with the SPARC
-// V8 driver into objects under tmpDir. A failure is reported as T-L3-SPARC-ASM.
-func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
+// assembleSPARC (CP 3.4) assembles the assembly lane links (its `.sparc.S`
+// files) with the SPARC V8 driver into objects under tmpDir. A failure is
+// reported as T-L3-SPARC-ASM.
+func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, lane string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
 	var objs []string
-	for i, src := range sliceAsmPaths(sliceDir, m, "sparc") {
+	for i, src := range laneAsmPaths(sliceDir, m, lane) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc",
 			"-m32", "-mcpu=v8", "-fno-pie", "-c", src, "-o", obj)
@@ -133,7 +138,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m, lanes.LaneLeon3Bare)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}
@@ -273,7 +278,7 @@ func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, si
 	args = append(args, sliceTestPaths(sliceDir, m)...)
 	args = append(args, depSourcePaths(m, lanes.LaneSPARCUser)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, m)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneSPARCUser, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}

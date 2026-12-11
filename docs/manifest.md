@@ -43,6 +43,45 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 | `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
+| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below. |
+
+### Selecting an implementation per lane (`source_when`)
+
+Every build in every gate, and the export, picks a slice's files (and its
+dependencies' files) with one rule over the lane's **facts** (CP 7.13a). A
+lane's facts are its record in `arch/lanes.json` plus one derived fact per
+function of the lane's `arch/<lane>/os_decls.json` table. There is no
+`#ifdef` and no run-time lane test: one file per implementation, chosen by
+the lane.
+
+A `source_when` predicate names a listed source and a set of facts, all of
+which must hold for the lane to compile or link it. A source with no
+predicate is on every lane. The keys a predicate may name are the
+**selection facts** only:
+
+| Fact | Values | Meaning |
+| :- | :- | :- |
+| `u64_backend` | `native`, `pair` | The lane's `t_u64` backend (CP 6.5). |
+| `float_eval` | `binary64`, `x87` | How the lane evaluates `double` (CP 6.10a). |
+| `os_backend` | `posix`, `uart`, `none` | The lane's `core/t_os` backend (CP 7.12). |
+| `asm_arch` | `x86_64`, `i386`, `sparc`, `dos` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. |
+| `os_decl.<fn>` | `libc`, `thunk` | Whether the lane's headers declare `<fn>` under strict C89 (`libc`) or not (`thunk`), for each `<fn>` the `os_decls.json` tables list (`open`, `read`, `write`, `close`, `lseek`, `unlink`, `getpid`, `_exit`). Empty on a lane with no table, so a predicate on it never holds there. |
+
+A lane's name, toolchain, emulator and other identity fields are not
+selection facts: a slice selects by what a lane is, never by which lane it
+is. Each value must be nonempty, and each predicate must hold on at least one
+executing lane, or the manifest is refused at load time. For assembly this
+check reads the predicate without the arch term, so assembly for an arch no
+lane has yet (`aarch64`, `riscv64`, `thumb`) may still carry a predicate; no
+lane links it until a lane with that `asm_arch` exists.
+
+**Assembly.** An isolated assembly file (`<name>.<arch>.S`, or `.asm` for
+the DOS lanes, CP 3.4) is already selected by the arch token in its name: its
+effective predicate is `asm_arch=<token>` AND its own `source_when`, if it
+has one. An explicit `asm_arch` that contradicts the file name is an error.
+The export still ships every arch's assembly whose own predicate holds, so an
+exported tree can be built for any arch; only the lane's builds link just
+their own.
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,

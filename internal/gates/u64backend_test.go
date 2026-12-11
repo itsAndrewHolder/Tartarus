@@ -50,13 +50,16 @@ func TestU64BackendSources(t *testing.T) {
 
 // TestL4ProfilesShareSources: RunLayer4 builds one input list (as for
 // x86_64-gcc) for every layer4Profiles lane, which is right only while those
-// lanes agree on every field a backend predicate uses.
+// lanes agree on every field a backend predicate uses (CP 7.13a: every
+// selection fact, so asm_arch and each os_decl.<fn> too: the musl and glibc
+// tables must not differ while they share one build).
 func TestL4ProfilesShareSources(t *testing.T) {
 	ref, _ := lanes.Get(lanes.LaneX8664GCC)
+	keys := append([]string{"data_model", "arch", "endian", "sync_backend"}, lanes.SelectionFactKeys()...)
 	for _, p := range layer4Profiles() {
 		for _, name := range lanes.ForGate(p.Gate, false) {
 			l, _ := lanes.Get(name)
-			for _, key := range []string{"u64_backend", "os_backend", "data_model", "arch", "endian", "sync_backend"} {
+			for _, key := range keys {
 				a, _ := ref.Field(key)
 				b, _ := l.Field(key)
 				if a != b {
@@ -144,7 +147,7 @@ Routine Size: 5 bytes
 func TestBuildUnitsPerLane(t *testing.T) {
 	m := u64BackendManifest()
 	for lane, want := range map[string]string{lanes.LaneX8664GCC: "t_u64_native.c", lanes.LaneDOS16: "t_u64_pair.c", lanes.LaneLeon3Bare: "t_u64_pair.c"} {
-		units := collectBuildUnits("/s", m, "", lane)
+		units := collectBuildUnits("/s", m, lane)
 		if len(units) != 1 || units[0].RelPath != want {
 			t.Errorf("%s: build units %+v, want only %s", lane, units, want)
 		}

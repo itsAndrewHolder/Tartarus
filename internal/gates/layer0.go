@@ -192,7 +192,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		compArgs = append(compArgs, sliceTestPaths(sliceDir, m)...)
 		compArgs = append(compArgs, extraC89...)
 		// CP 3.4: the host gcc assembles the slice's x86_64 `.S` in the same link.
-		compArgs = append(compArgs, sliceAsmPaths(sliceDir, m, "x86_64")...)
+		compArgs = append(compArgs, laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)...)
 		compArgs = append(compArgs, hostedRuntimeInputs(nil, "x86_64")...)
 		compArgs = append(compArgs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m), extraC89)...)
 		compArgs = append(compArgs, "-o", binPath)

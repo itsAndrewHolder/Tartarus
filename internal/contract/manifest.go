@@ -1162,9 +1162,11 @@ func validateDefine(def string, portable bool) error {
 	return nil
 }
 
-// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4).
-// The DOS lanes cannot assemble GNU `.S`, so they use `<name>.asm` for wasm.
-var AsmArches = []string{"x86_64", "sparc", "aarch64", "riscv64", "thumb"}
+// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4;
+// i386 from CP 7.13a, the i386-gcc lane's asm_arch). The DOS lanes cannot
+// assemble GNU `.S`, so they use `<name>.asm` for wasm. A lane links the
+// assembly whose token equals its asm_arch fact (SourceOnLaneFacts).
+var AsmArches = []string{"x86_64", "i386", "sparc", "aarch64", "riscv64", "thumb"}
 
 // IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
 func IsAsmSource(rel string) bool {
@@ -1581,11 +1583,18 @@ func (m *Manifest) AllSources() []string {
 	return out
 }
 
-// validateSourceWhen checks source_when (CP 6.5): every key is a listed C
-// source, every predicate is nonempty and names registry fields only, and
-// every conditional source is compiled on at least one executing lane (a
-// predicate no lane matches would silently drop the file).
+// validateSourceWhen checks source_when (CP 6.5; CP 7.13a): every key is a
+// listed source, every predicate is nonempty and names selection facts only
+// (lanes.SelectionFactKeys) with nonempty values, an assembly file's explicit
+// asm_arch agrees with its name, and every conditional source is selected on
+// at least one executing lane (a predicate no lane matches would silently
+// drop the file; for assembly the predicate is checked as SourceInLaneSet
+// does, so assembly for an arch no lane has yet may still be conditional).
 func (m *Manifest) validateSourceWhen() error {
+	allowed := map[string]bool{}
+	for _, k := range lanes.SelectionFactKeys() {
+		allowed[k] = true
+	}
 	listed := make(map[string]bool, len(m.Sources))
 	for _, s := range m.Sources {
 		listed[filepath.ToSlash(filepath.Clean(s))] = true
@@ -1600,20 +1609,30 @@ func (m *Manifest) validateSourceWhen() error {
 		if !listed[filepath.ToSlash(filepath.Clean(src))] {
 			return fmt.Errorf("source_when: %q is not listed in sources", src)
 		}
-		if IsAsmSource(src) {
-			return fmt.Errorf("source_when: %q is assembly; assembly is already selected per lane by its extension", src)
-		}
 		if len(when) == 0 {
 			return fmt.Errorf("source_when[%q] must name at least one lane field", src)
 		}
+		whenKeys := make([]string, 0, len(when))
 		for key := range when {
-			if _, ok := (lanes.Lane{}).Field(key); !ok {
-				return fmt.Errorf("source_when[%q]: unknown lane field %q", src, key)
+			whenKeys = append(whenKeys, key)
+		}
+		sort.Strings(whenKeys)
+		for _, key := range whenKeys {
+			if !allowed[key] {
+				return fmt.Errorf("source_when[%q]: unknown lane field %q (selection facts: %s)", src, key, strings.Join(lanes.SelectionFactKeys(), ", "))
+			}
+			if when[key] == "" {
+				return fmt.Errorf("source_when[%q]: %s needs a nonempty value", src, key)
+			}
+		}
+		if IsAsmSource(src) {
+			if a, ok := when["asm_arch"]; ok && a != AsmArch(src) {
+				return fmt.Errorf("source_when[%q]: asm_arch %q contradicts the file name, which selects asm_arch %q", src, a, AsmArch(src))
 			}
 		}
 		selected := false
 		for _, l := range lanes.All() {
-			if l.Name != lanes.LaneAnalysis && l.Matches(when) {
+			if l.Name != lanes.LaneAnalysis && m.SourceInLaneSet(src, l) {
 				selected = true
 				break
 			}
@@ -1625,20 +1644,46 @@ func (m *Manifest) validateSourceWhen() error {
 	return nil
 }
 
-// SourceOnLane reports whether source s (as listed in sources) is compiled on
-// lane (CP 6.5). A source without a source_when predicate is on every lane;
-// lane "" means every source (parse-only consumers); an unknown lane gets
-// only the unconditional sources.
-func (m *Manifest) SourceOnLane(s, lane string) bool {
-	if lane == "" || len(m.SourceWhen) == 0 {
+// SourceOnLaneFacts is the one decision function of the selection model
+// (CP 7.13a): it reports whether a build for the lane with facts l compiles
+// or links source s (as listed in sources). The effective predicate of a
+// source is its source_when predicate (none: always true), and, for
+// assembly, also asm_arch=<the arch token of its name> (an assembly file
+// whose name carries no valid token is never selected). The zero Lane is
+// the parse-only view, which sees every source.
+func (m *Manifest) SourceOnLaneFacts(s string, l lanes.Lane) bool {
+	if l.Name == "" {
 		return true
+	}
+	if IsAsmSource(s) {
+		a := AsmArch(s)
+		if a == "" || l.AsmArch != a {
+			return false
+		}
 	}
 	when, conditional := m.SourceCondition(s)
-	if !conditional {
-		return true
+	return !conditional || l.Matches(when)
+}
+
+// SourceInLaneSet reports whether s belongs to the file set of the lane with
+// facts l: the files export ships and sourcePathOnLane asks about. It is
+// SourceOnLaneFacts, except that assembly of every arch stays in the set
+// when its own predicate holds (the decision is asked as if the lane had the
+// file's arch), so an exported tree still carries every arch's assembly, as
+// before CP 7.13a. Narrowing the export to the lane's own assembly is a
+// separate, deliberate change (STATE.md, v0.4.1 candidates).
+func (m *Manifest) SourceInLaneSet(s string, l lanes.Lane) bool {
+	if IsAsmSource(s) && l.Name != "" {
+		l.AsmArch = AsmArch(s)
 	}
-	l, ok := lanes.Get(lane)
-	return ok && l.Matches(when)
+	return m.SourceOnLaneFacts(s, l)
+}
+
+// SourceOnLane is SourceInLaneSet for the lane called lane (CP 6.5): lane ""
+// means every source (parse-only consumers); an unknown lane gets only the
+// unconditional sources.
+func (m *Manifest) SourceOnLane(s, lane string) bool {
+	return m.SourceInLaneSet(s, lanes.Facts(lane))
 }
 
 // SourceCondition returns the source_when predicate of source s, if any.
@@ -1653,12 +1698,19 @@ func (m *Manifest) SourceCondition(s string) (map[string]string, bool) {
 }
 
 // SourcesForLane returns AllSources() without the sources whose source_when
-// predicate does not match lane (lane "" keeps them all).
+// predicate does not match lane (lane "" keeps them all): the lane's file
+// set, SourcesForLaneFacts of the lane called lane.
 func (m *Manifest) SourcesForLane(lane string) []string {
+	return m.SourcesForLaneFacts(lanes.Facts(lane))
+}
+
+// SourcesForLaneFacts returns the sources in the file set of the lane with
+// facts l (SourceInLaneSet), in AllSources order.
+func (m *Manifest) SourcesForLaneFacts(l lanes.Lane) []string {
 	all := m.AllSources()
 	out := make([]string, 0, len(all))
 	for _, s := range all {
-		if m.SourceOnLane(s, lane) {
+		if m.SourceInLaneSet(s, l) {
 			out = append(out, s)
 		}
 	}

@@ -84,8 +84,9 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			},
 		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
 	}
-	if hasAsm(m) && len(sliceAsmPaths(sliceDir, m, "dos")) == 0 {
-		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm` variant.
+	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, lanes.LaneDOS16)) == 0 {
+		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm`
+		// variant (dos16 and dos32 share asm_arch dos).
 		return asmSkip("L2-dos", "dos", "dos")
 	}
 	if m.Env == "hosted" && m.Concurrency == "concurrent" {
@@ -441,7 +442,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// CP 3.5: runtime assembly comes first; the 32-bit lane
 	// selects the flat-model half with -dT_RT_FLAT.
 	runtimeAsm := append([]string{runtimeAsmPath("dos", "")}, cycleAsm...)
-	asmSrcs := append(runtimeAsm, sliceAsmPaths(sliceDir, m, "dos")...)
+	asmSrcs := append(runtimeAsm, laneAsmPaths(sliceDir, m, dosLane)...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
 		args := append([]string{}, asmFlags...)

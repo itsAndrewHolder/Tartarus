@@ -149,7 +149,7 @@ func implL4(gate string) func(ctx context.Context, dir string, m *contract.Manif
 		}
 		prof.RecordTrace = true
 		prof.Arch = gate
-		prof.AsmInputs = sliceAsmPaths(dir, m, "x86_64")
+		prof.AsmInputs = laneAsmPaths(dir, m, lanes.ForGate(gate, false)[0])
 		if hasAsm(m) && len(prof.AsmInputs) == 0 {
 			return asmSkip(gate, "x86_64", gate)
 		}

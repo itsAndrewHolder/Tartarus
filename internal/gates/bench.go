@@ -115,7 +115,7 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 	if !gccSelected {
 		return BenchReport{}, fmt.Errorf("bench requires the %s target", lanes.LaneX8664GCC)
 	}
-	if hasAsm(m) && len(sliceAsmPaths(slice, m, "x86_64")) == 0 {
+	if hasAsm(m) && len(laneAsmPaths(slice, m, lanes.LaneX8664GCC)) == 0 {
 		return BenchReport{}, fmt.Errorf("bench requires native x86_64 assembly variants")
 	}
 	if err := contract.VerifyMountedLock(slice, m); err != nil {
@@ -148,7 +148,7 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 	common = append(common, f64RuntimeFor(sliceSourcePaths(slice, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
 	common = append(common, filepath.Join(includeDir(), benchHarnessFile))
 	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m, lanes.LaneX8664GCC)...)
-	candidate = append(candidate, sliceAsmPaths(slice, m, "x86_64")...)
+	candidate = append(candidate, laneAsmPaths(slice, m, lanes.LaneX8664GCC)...)
 	var samples [2][3]float64
 	compared := false
 	report := BenchReport{Status: diag.StatusPass, Lane: lanes.LaneX8664GCC, CPU: cpu, TickHz: hz, TickSource: "x86_tsc"}

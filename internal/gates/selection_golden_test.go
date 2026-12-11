@@ -148,11 +148,7 @@ func selectionCompute(t *testing.T, root string) map[string]selectionRecord {
 // lane that assembled nothing). CP 7.13a replaces the body with the lane's
 // own selection; the golden file keeps the old answer.
 func selectionLaneAsm(dir string, m *contract.Manifest, lane string) []string {
-	arch, ok := selectionAsmLanes[lane]
-	if !ok {
-		return nil
-	}
-	return sliceAsmPaths(dir, m, arch)
+	return laneAsmPaths(dir, m, lane)
 }
 
 // TestSelectionGolden (CP 7.13a): the one selection model picks, for every

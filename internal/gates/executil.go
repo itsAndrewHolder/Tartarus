@@ -159,20 +159,30 @@ func depIncludeArgs(m *contract.Manifest) []string {
 	return args
 }
 
+// selectionLane is the one resolver of the selection model (CP 7.13a): the
+// lane facts every file-selection helper (sliceSourcePaths, depSourcePaths,
+// laneAsmPaths, sourcePathOnLane, backendVariants, collectBuildUnits) reads
+// for the lane called name. CP 7.13 applies its test-only lane profile here
+// and nowhere else. "" is the parse-only view (every source).
+func selectionLane(name string) lanes.Lane {
+	return lanes.Facts(name)
+}
+
 // depSourcePaths returns the dependencies' C sources compiled on lane (CP 6.5:
 // a dependency's source_when predicates apply; lane "" keeps every source).
 func depSourcePaths(m *contract.Manifest, lane string) []string {
 	if m == nil || len(m.ResolvedDeps) == 0 {
 		return nil
 	}
+	l := selectionLane(lane)
 	var out []string
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.SourcesForLane(lane) {
-			if contract.IsAsmSource(s) {
-				continue // assembled per lane by sliceAsmPaths (CP 3.4)
+		for _, s := range d.Manifest.AllSources() {
+			if contract.IsAsmSource(s) || !d.Manifest.SourceOnLaneFacts(s, l) {
+				continue // assembly is linked per lane by laneAsmPaths (CP 3.4)
 			}
 			out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 		}
@@ -397,14 +407,15 @@ func clangClStdArgs(m *contract.Manifest) []string {
 
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
-// add it per lane through sliceAsmPaths. lane selects the sources a build for
+// add it per lane through laneAsmPaths. lane selects the sources a build for
 // that lane compiles (CP 6.5 source_when: one t_u64 backend per lane); lane ""
 // is for parse-only gates, which see every source.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string {
-	all := m.SourcesForLane(lane)
+	l := selectionLane(lane)
+	all := m.AllSources()
 	out := make([]string, 0, len(all))
 	for _, s := range all {
-		if contract.IsAsmSource(s) {
+		if contract.IsAsmSource(s) || !m.SourceOnLaneFacts(s, l) {
 			continue
 		}
 		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
@@ -412,12 +423,19 @@ func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []stri
 	return out
 }
 
-// sliceAsmPaths returns the assembly sources for one arch ("x86_64", "sparc",
-// or "dos" for .asm) from the slice and its resolved dependencies.
-func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string {
+// laneAsmPaths returns the isolated assembly a build for lane links, from the
+// slice and its resolved dependencies (CP 3.4; CP 7.13a: the same decision
+// as every C source, so the file's arch token must equal the lane's asm_arch
+// fact and its source_when, if any, must hold). A lane with no asm_arch links
+// none, and neither does lane "": no parse-only consumer assembles anything.
+func laneAsmPaths(sliceDir string, m *contract.Manifest, lane string) []string {
+	if lane == "" {
+		return nil
+	}
+	l := selectionLane(lane)
 	var out []string
 	for _, s := range m.AllSources() {
-		if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+		if contract.IsAsmSource(s) && m.SourceOnLaneFacts(s, l) {
 			out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
 		}
 	}
@@ -426,7 +444,7 @@ func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string 
 			continue
 		}
 		for _, s := range d.Manifest.AllSources() {
-			if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+			if contract.IsAsmSource(s) && d.Manifest.SourceOnLaneFacts(s, l) {
 				out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 			}
 		}

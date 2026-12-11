@@ -1,4 +1,7 @@
-// Package arch provides the isolated cycle sources as export assets.
+// Package arch provides lane assets embedded from the arch/ tree: the
+// isolated cycle sources (export assets) and the committed os_decls tables
+// (lane facts). It is a leaf: it imports only embed, so internal/lanes may
+// import it.
 package arch
 
 import "embed"
@@ -9,3 +12,9 @@ import "embed"
 //
 //go:embed dos/cycles.asm dos/cycles.c leon3/cycles.c leon3/t_leon3_regs.h native/cycles.x86_64.S
 var CycleSources embed.FS
+
+// OSDecls contains every committed <lane>/os_decls.json (CP 7.12), read by
+// internal/lanes as the lanes' os_decl.<fn> facts (CP 7.13a).
+//
+//go:embed */os_decls.json
+var OSDecls embed.FS

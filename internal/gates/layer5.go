@@ -348,10 +348,14 @@ type backendVariant struct {
 // registry order. A slice without source_when has the single analysis
 // variant, exactly the pre-6.5 run.
 func backendVariants(m *contract.Manifest) []backendVariant {
+	// The label lists the conditional files the lane builds (CP 7.13a:
+	// SourceOnLaneFacts, so another arch's assembly never counts), not the
+	// lane's export file set.
 	conditional := func(mf *contract.Manifest, lane string) []string {
+		l := selectionLane(lane)
 		var out []string
-		for _, s := range mf.SourcesForLane(lane) {
-			if _, ok := mf.SourceCondition(s); ok {
+		for _, s := range mf.AllSources() {
+			if _, ok := mf.SourceCondition(s); ok && mf.SourceOnLaneFacts(s, l) {
 				out = append(out, filepath.Base(s))
 			}
 		}

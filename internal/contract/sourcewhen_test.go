@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 // TestSourceWhen (CP 6.5): a source_when predicate keeps a source out of the
@@ -51,7 +53,8 @@ func TestSourceWhen(t *testing.T) {
 		"unknown_field": {`, "source_when": {"demo.c": {"word_size": "64"}}`, `unknown lane field "word_size"`},
 		"empty":         {`, "source_when": {"demo.c": {}}`, `must name at least one lane field`},
 		"no_lane":       {`, "source_when": {"demo.c": {"u64_backend": "quad"}}`, `no lane matches`},
-		"analysis_only": {`, "source_when": {"demo.c": {"name": "analysis"}}`, `no lane matches`},
+		// CP 7.13a: a lane's name is not a selection fact (STATE.md watch item (a)).
+		"analysis_only": {`, "source_when": {"demo.c": {"name": "analysis"}}`, `unknown lane field "name"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := LoadManifest(writeManifestSlice(t, manifestJSON(2, "greenfield", "tartarus_core", tc.extra)))
@@ -64,6 +67,112 @@ func TestSourceWhen(t *testing.T) {
 		_, err := LoadManifest(writeManifestSlice(t, manifestJSON(1, "greenfield", "tartarus_core", `, "source_when": {"demo.c": {"u64_backend": "pair"}}`)))
 		if err == nil || !strings.Contains(err.Error(), `"source_when" requires schema_version 2`) {
 			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+// TestSourceWhenAsm (CP 7.13a): assembly may carry a source_when predicate;
+// its effective predicate is asm_arch=<its name's token> AND that predicate;
+// an explicit asm_arch that contradicts the name is refused; os_decl.<fn>
+// keys validate; keys outside the selection facts are refused.
+func TestSourceWhenAsm(t *testing.T) {
+	mk := func(when map[string]map[string]string) *Manifest {
+		return &Manifest{
+			Name:       "demo",
+			Sources:    []string{"demo.c", "fast.x86_64.S", "fast.i386.S", "fast.sparc.S", "fast.aarch64.S", "fast.asm"},
+			SourceWhen: when,
+		}
+	}
+	gcc, _ := lanes.Get(lanes.LaneX8664GCC)
+	clang, _ := lanes.Get(lanes.LaneX8664Clang)
+	i386, _ := lanes.Get(lanes.LaneI386)
+	leon, _ := lanes.Get(lanes.LaneLeon3Bare)
+	dos, _ := lanes.Get(lanes.LaneDOS32)
+	mingw, _ := lanes.Get(lanes.LaneWinLLP64MinGW)
+
+	t.Run("token_selects", func(t *testing.T) {
+		m := mk(nil)
+		for _, tc := range []struct {
+			l    lanes.Lane
+			want []string
+		}{
+			{gcc, []string{"demo.c", "fast.x86_64.S"}},
+			{leon, []string{"demo.c", "fast.sparc.S"}},
+			{dos, []string{"demo.c", "fast.asm"}},
+			{i386, []string{"demo.c", "fast.i386.S"}},
+			{mingw, []string{"demo.c"}},
+			{lanes.Lane{}, m.Sources}, // parse-only view: every source
+		} {
+			var got []string
+			for _, s := range m.Sources {
+				if m.SourceOnLaneFacts(s, tc.l) {
+					got = append(got, s)
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("%q: selected %v, want %v", tc.l.Name, got, tc.want)
+			}
+			// The lane's file set keeps assembly of every arch (export).
+			if fs := m.SourcesForLaneFacts(tc.l); len(fs) != len(m.Sources) {
+				t.Errorf("%q: file set %v, want every source", tc.l.Name, fs)
+			}
+		}
+	})
+	t.Run("asm_predicate", func(t *testing.T) {
+		m := mk(map[string]map[string]string{"fast.x86_64.S": {"os_decl.write": "libc"}})
+		if err := m.validateSourceWhen(); err != nil {
+			t.Fatal(err)
+		}
+		if !m.SourceOnLaneFacts("fast.x86_64.S", gcc) {
+			t.Error("x86_64-gcc (write libc) does not link fast.x86_64.S")
+		}
+		thunk, err := clang.WithFacts(map[string]string{"os_decl.write": "thunk"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.SourceOnLaneFacts("fast.x86_64.S", thunk) {
+			t.Error("a lane with write=thunk links an asm file whose predicate says libc")
+		}
+		if m.SourceOnLaneFacts("fast.x86_64.S", leon) {
+			t.Error("leon3 links x86_64 assembly")
+		}
+		// The export file set drops it only where its own predicate fails.
+		if m.SourceInLaneSet("fast.x86_64.S", thunk) || !m.SourceInLaneSet("fast.x86_64.S", i386) {
+			t.Error("file set of an asm predicate")
+		}
+		ok := mk(map[string]map[string]string{"fast.sparc.S": {"asm_arch": "sparc", "u64_backend": "pair"}})
+		if err := ok.validateSourceWhen(); err != nil {
+			t.Errorf("a consistent asm_arch was refused: %v", err)
+		}
+		future := mk(map[string]map[string]string{"fast.aarch64.S": {"u64_backend": "native"}})
+		if err := future.validateSourceWhen(); err != nil {
+			t.Errorf("a predicate on assembly for an arch no lane has yet was refused: %v", err)
+		}
+	})
+	for name, tc := range map[string]struct {
+		when map[string]map[string]string
+		want string
+	}{
+		"contradicting_asm_arch": {map[string]map[string]string{"fast.x86_64.S": {"asm_arch": "sparc"}}, `asm_arch "sparc" contradicts the file name`},
+		"unknown_os_decl":        {map[string]map[string]string{"demo.c": {"os_decl.printf": "libc"}}, `unknown lane field "os_decl.printf"`},
+		"not_a_selection_fact":   {map[string]map[string]string{"demo.c": {"toolchain": "gcc"}}, `unknown lane field "toolchain"`},
+		"empty_value":            {map[string]map[string]string{"demo.c": {"asm_arch": ""}}, `asm_arch needs a nonempty value`},
+		"os_decl_no_lane":        {map[string]map[string]string{"demo.c": {"os_decl.write": "thunk"}}, `no lane matches`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := mk(tc.when).validateSourceWhen()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	t.Run("os_decl_validates", func(t *testing.T) {
+		m := mk(map[string]map[string]string{"demo.c": {"os_backend": "posix", "os_decl.write": "libc"}})
+		if err := m.validateSourceWhen(); err != nil {
+			t.Fatal(err)
+		}
+		if !m.SourceOnLaneFacts("demo.c", gcc) || m.SourceOnLaneFacts("demo.c", leon) {
+			t.Error("os_decl.write=libc selection")
 		}
 	})
 }
