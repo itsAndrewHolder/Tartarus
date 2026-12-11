@@ -89,7 +89,9 @@ done
 
 # Cppcheck MISRA addon (CP 2.12): same flags as runL1Cppcheck, one file per
 # run; the misra-findings subcommand applies the gate's own parser (rekeying,
-# GRP Disapplication, 8.7 scoped to include/tartarus.h exports).
+# GRP Disapplication, 8.7 scoped to include/tartarus.h exports) and judges
+# Rule 2.3 on a type a public header declares against the whole tree: each
+# run sees one translation unit, and the slices use types no runtime does.
 : >"$tmp/misra"
 if [ -z "$dir" ]; then
 	tartarus=${TARTARUS_BIN:-$root/bin/tartarus}

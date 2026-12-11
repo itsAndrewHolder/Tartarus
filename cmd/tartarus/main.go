@@ -4164,6 +4164,8 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 // per MISRA C:2025 finding in --file, through the same parser, rekeying and
 // GRP Disapplication as L1-cppcheck-misra. --root is the directory paths are
 // relative to; --header scopes the 8.7 disapplication like a slice header.
+// A Rule 2.3 finding on a public header's type is checked against the whole
+// tree under --root (misraFindingLines).
 func cmdMisraFindings(args []string) int {
 	fs := flag.NewFlagSet("misra-findings", flag.ContinueOnError)
 	root := fs.String("root", ".", "directory the XML paths are relative to")
@@ -4182,19 +4184,60 @@ func cmdMisraFindings(args []string) int {
 		fmt.Fprintln(os.Stderr, "misra-findings:", err)
 		return 2
 	}
-	want := filepath.ToSlash(filepath.Clean(*file))
+	lines, err := misraFindingLines(*root, *file, ds)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	for _, ln := range lines {
+		fmt.Println(ln)
+	}
+	return 0
+}
+
+// misraFindingLines renders the findings of cmdMisraFindings, one
+// "file|line|guideline" line each, in order. Rule 2.3 (an unused type) on a
+// type a public header declares (include/*.h) is judged against the whole
+// tree under root, not the one translation unit Cppcheck saw: the finding is
+// dropped when anything in the tree uses the type and kept when nothing does
+// (Andrew's ruling of 2026-12-11; diag.PublicTypesUsedInTree).
+func misraFindingLines(root, file string, ds []diag.Diagnostic) ([]string, error) {
+	type finding struct {
+		file, guideline string
+		line            int
+	}
+	want := filepath.ToSlash(filepath.Clean(file))
+	var found []finding
+	var sites []diag.TypeSite
 	for _, d := range ds {
 		g, ok := diag.MisraGuideline(d.RuleID)
 		if !ok {
 			continue
 		}
 		f := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(d.File, "/src/")))
-		if *file != "" && f != want {
+		if file != "" && f != want {
 			continue
 		}
-		fmt.Printf("%s|%d|%s\n", f, d.Line, g)
+		found = append(found, finding{f, g, d.Line})
+		if g == "Rule 2.3" && diag.IsPublicHeader(f) {
+			sites = append(sites, diag.TypeSite{File: f, Line: d.Line})
+		}
 	}
-	return 0
+	used := map[diag.TypeSite]bool{}
+	if len(sites) > 0 {
+		var err error
+		if used, err = diag.PublicTypesUsedInTree(root, sites); err != nil {
+			return nil, err
+		}
+	}
+	var out []string
+	for _, f := range found {
+		if f.guideline == "Rule 2.3" && used[diag.TypeSite{File: f.file, Line: f.line}] {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s|%d|%s", f.file, f.line, f.guideline))
+	}
+	return out, nil
 }
 
 // cmdAudit (CP 2.13) prints the Guideline Compliance Summary of a slice:
