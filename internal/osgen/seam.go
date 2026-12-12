@@ -192,6 +192,92 @@ var Funcs = []Func{
 		Params: []Param{{"fds", "t_i32 *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false}},
 		Result: "0 with the read end in fds[0] and the write end in fds[1]",
 	},
+	// CP 7.17: sockets and readiness. addr and its length are the kernel's
+	// sockaddr bytes (the Linux sockaddr_in or sockaddr_in6 layout, packed
+	// by t_os_addr_pack in t_os.c); no libc type crosses the seam. The
+	// socket calls are direct system calls on every CPU here (i386 since
+	// Linux 4.3, SPARC always), so no socketcall multiplexer; accept4,
+	// because i386 has no plain accept.
+	{
+		Decl: "socket", Stem: "socket",
+		Params: []Param{{"domain", "t_i32", ParamI32, false}, {"type", "t_i32", ParamI32, false}, {"protocol", "t_i32", ParamI32, false}},
+		Result: "the new socket descriptor",
+	},
+	{
+		Decl: "bind", Stem: "bind",
+		Params: []Param{{"fd", "t_i32", ParamI32, false}, {"addr", "const void *", ParamPtr, false}, {"len", "t_u32", ParamU32, false}},
+		Result: "0 after the socket fd is bound to the len bytes of addr",
+	},
+	{
+		Decl: "listen", Stem: "listen",
+		Params: []Param{{"fd", "t_i32", ParamI32, false}, {"backlog", "t_i32", ParamI32, false}},
+		Result: "0 after the socket fd accepts connections",
+	},
+	{
+		Decl: "accept4", Stem: "accept4",
+		Params: []Param{
+			{"fd", "t_i32", ParamI32, false}, {"addr", "void *", ParamPtr, false},
+			{"len", "t_u32 *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false},
+		},
+		Result: "the connection's new descriptor, with the peer's address in addr and its length in *len (at most the *len given)",
+	},
+	{
+		Decl: "connect", Stem: "connect",
+		Params: []Param{{"fd", "t_i32", ParamI32, false}, {"addr", "const void *", ParamPtr, false}, {"len", "t_u32", ParamU32, false}},
+		Result: "0 once the socket fd is connected to the len bytes of addr",
+	},
+	{
+		Decl: "sendto", Stem: "sendto",
+		Params: []Param{
+			{"fd", "t_i32", ParamI32, false}, {"buf", "const t_u8 *", ParamPtr, false},
+			{"n", "t_u32", ParamU32, true}, {"flags", "t_i32", ParamI32, false},
+			{"addr", "const void *", ParamPtr, false}, {"len", "t_u32", ParamU32, false},
+		},
+		Result: "the count sent, at most n, to addr (NULL with len 0: the connected peer)",
+	},
+	{
+		Decl: "recvfrom", Stem: "recvfrom",
+		Params: []Param{
+			{"fd", "t_i32", ParamI32, false}, {"buf", "t_u8 *", ParamPtr, false},
+			{"n", "t_u32", ParamU32, true}, {"flags", "t_i32", ParamI32, false},
+			{"addr", "void *", ParamPtr, false}, {"len", "t_u32 *", ParamPtr, false},
+		},
+		Result: "the count received, at most n, with the sender's address in addr and its length in *len when addr is not NULL",
+	},
+	{
+		Decl: "shutdown", Stem: "shutdown",
+		Params: []Param{{"fd", "t_i32", ParamI32, false}, {"how", "t_i32", ParamI32, false}},
+		Result: "0 after the socket fd's reading, writing or both are shut down",
+	},
+	{
+		// The level and name of SO_ERROR differ on SPARC: t_os_sys_sockopt
+		// holds them per CPU (generated into this function's file).
+		Decl: "getsockopt", Stem: "getsockopt",
+		Params: []Param{
+			{"fd", "t_i32", ParamI32, false}, {"level", "t_i32", ParamI32, false},
+			{"name", "t_i32", ParamI32, false}, {"val", "void *", ParamPtr, false},
+			{"len", "t_u32 *", ParamPtr, false},
+		},
+		Result: "0 with the option's value in val and its length in *len",
+	},
+	{
+		Decl: "fcntl", Stem: "fcntl",
+		Params:  []Param{{"fd", "t_i32", ParamI32, false}, {"cmd", "t_i32", ParamI32, false}, {"arg", "t_u32", ParamU32, true}},
+		Headers: []string{"fcntl.h"},
+		// The C library reads the variadic argument as a full word.
+		Call:   "(long)fcntl((int)fd, (int)cmd, (unsigned long)arg)",
+		Result: "the result of command cmd (F_GETFL: the status flags; F_SETFL: 0)",
+	},
+	{
+		// fds is an array of n kernel pollfd records (int descriptor,
+		// short events, short revents; the same layout on every Linux CPU).
+		// Thunk-only (CP 7.17): a C library path would convert the
+		// untyped array back to struct pollfd (MISRA C:2025 Rule 11.5),
+		// and the thunk reads -errno (EINTR).
+		Decl: "poll", Stem: "poll",
+		Params: []Param{{"fds", "void *", ParamPtr, false}, {"n", "t_u32", ParamU32, false}, {"timeout", "t_i32", ParamI32, false}},
+		Result: "the number of records with events in revents, 0 on timeout (timeout in milliseconds, -1: none)",
+	},
 }
 
 // FuncByDecl returns the seam function of an os_decl name.

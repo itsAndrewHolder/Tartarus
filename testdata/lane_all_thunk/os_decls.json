@@ -14,5 +14,16 @@
   "futex": "thunk",
   "rt_sigaction": "thunk",
   "kill": "thunk",
-  "pipe2": "thunk"
+  "pipe2": "thunk",
+  "socket": "thunk",
+  "bind": "thunk",
+  "listen": "thunk",
+  "accept4": "thunk",
+  "connect": "thunk",
+  "sendto": "thunk",
+  "recvfrom": "thunk",
+  "shutdown": "thunk",
+  "getsockopt": "thunk",
+  "fcntl": "thunk",
+  "poll": "thunk"
 }

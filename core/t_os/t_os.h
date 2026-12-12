@@ -8,7 +8,8 @@
 /*
  * The OS boundary of Tier 0 (CP 7.12; Q39, Q39b): file-descriptor I/O, a
  * secure unnamed temporary file, a halt with an exit status, clocks, sleep,
- * wait/notify, signal flags and the floating-point environment. One
+ * wait/notify, signal flags, the floating-point environment, TCP and UDP
+ * sockets and readiness polling. One
  * backend is compiled per lane, chosen by
  * the lane registry's os_backend (never by a lane macro):
  *
@@ -18,12 +19,14 @@
  *          wrappers or generated kernel thunks. Signals use generated
  *          kernel thunks and handler bodies only (CP 7.15); the FP
  *          environment generated register reads and writes (CP 7.16).
+ *          Sockets use generated kernel thunks only (CP 7.17: Tier 0
+ *          includes no socket header); poll and fcntl the probe's choice.
  *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
  *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
  *          read, seek and the temporary file are T_OS_UNSUPPORTED.
  *          Both clocks read the lane counter; sleep, wait/notify and the
- *          signal and FP environment calls are T_OS_UNSUPPORTED
- *          (t_os_flag_take works).
+ *          signal, FP environment, socket and poll calls are
+ *          T_OS_UNSUPPORTED (t_os_flag_take and the address calls work).
  *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
  *          the halt ends in the lane's trap.
  *
@@ -37,7 +40,8 @@
  * Handles. A t_os_fd_t is a handle of one t_os_t, not an OS descriptor.
  * T_OS_STDIN (read only), T_OS_STDOUT and T_OS_STDERR (write only) are
  * always open and cannot be closed or seeked. Other handles come from
- * t_os_open, t_os_temp_open or t_os_pipe: at most T_OS_OPEN_MAX at once,
+ * t_os_open, t_os_temp_open, t_os_pipe, t_os_sock_open or
+ * t_os_sock_accept: at most T_OS_OPEN_MAX at once,
  * each naming one table slot and that slot's generation, so a closed
  * handle stays invalid even after its slot is reused (T_OS_ERR_BADF, the
  * backend is not called). A handle is closed exactly once: t_os_close
@@ -60,7 +64,11 @@ typedef enum t_os_status_e {
     T_OS_UNSUPPORTED = 7,
     T_OS_TIMEDOUT = 8,
     T_OS_AGAIN = 9,
-    T_OS_INTR = 10
+    T_OS_INTR = 10,
+    T_OS_WOULDBLOCK = 11,
+    T_OS_CONNREFUSED = 12,
+    T_OS_PIPE = 13,
+    T_OS_ADDRINUSE = 14
 } t_os_status_t;
 
 /* A handle (see above). */
@@ -337,5 +345,187 @@ t_os_status_t t_os_fp_flags_clear(t_u32 mask);
  * neither T_TRUE nor T_FALSE. UNSUPPORTED also where the CPU has no
  * flush-to-zero control (SPARC). */
 t_os_status_t t_os_fp_ftz_set(t_bool on);
+
+/*
+ * Sockets and readiness (CP 7.17, Q39b): TCP and UDP over IPv4 and IPv6,
+ * numeric addresses only (no name resolution). A socket is a handle of a
+ * t_os_t like a file (it takes a slot; t_os_read, t_os_write and t_os_close
+ * work on it), and every t_os_sock_* call refuses a handle that is not a
+ * socket with ERR_MODE. Sockets start blocking. Statuses beyond the ones
+ * named: WOULDBLOCK (a nonblocking call would wait; for connect, the
+ * connection is under way: poll for T_OS_POLL_OUT, then t_os_sock_error),
+ * CONNREFUSED, PIPE (sending after the connection was shut down for
+ * writing or closed by the peer; no signal is raised), ADDRINUSE, INTR (a
+ * watched signal interrupted the call) and ERR_IO (any other refusal).
+ * uart and none: every socket and poll call is UNSUPPORTED after its
+ * argument checks.
+ */
+typedef enum t_os_family_e {
+    T_OS_INET4 = 4,
+    T_OS_INET6 = 6
+} t_os_family_t;
+
+/* A socket's kind: a TCP stream or UDP datagrams. */
+typedef enum t_os_socktype_e {
+    T_OS_TCP = 1,
+    T_OS_UDP = 2
+} t_os_socktype_t;
+
+/* What t_os_sock_shutdown ends: receiving, sending or both. */
+typedef enum t_os_shut_e {
+    T_OS_SHUT_RD = 0,
+    T_OS_SHUT_WR = 1,
+    T_OS_SHUT_RDWR = 2
+} t_os_shut_t;
+
+/* The longest listen backlog, and the most entries of one t_os_poll set
+ * (every slot and the three standard handles). */
+enum {
+    T_OS_BACKLOG_MAX = 4096,
+    T_OS_POLL_MAX = 16
+};
+
+/*
+ * An address: the family, the port and the address bytes in network
+ * order (IPv4 uses ip[0 .. 3], the other 12 bytes are 0). Build one with
+ * t_os_addr_v4 or t_os_addr_v6; peers come back in the same form.
+ */
+typedef struct t_os_addr_s {
+    t_os_family_t family;
+    t_u16 port;
+    t_u8 ip[16];
+} t_os_addr_t;
+
+/* *out = a.b.c.d:port. ERR_ARG: NULL out (nothing written). */
+t_os_status_t t_os_addr_v4(t_u8 a, t_u8 b, t_u8 c, t_u8 d, t_u16 port, t_os_addr_t *out);
+
+/* *out = [words[0]:...:words[7]]:port, each word most significant byte
+ * first (::1 is seven 0 words, then 1). ERR_ARG: NULL words or out
+ * (nothing written). */
+t_os_status_t t_os_addr_v6(const t_u16 *words, t_u16 port, t_os_addr_t *out);
+
+/*
+ * The Linux kernel's socket address (sockaddr_in and sockaddr_in6) by its
+ * layout: the family as the CPU's 16-bit integer, the port in network
+ * order, then for IPv4 the 4 address bytes and 8 zero bytes
+ * (T_OS_SOCKADDR_V4 bytes in all), for IPv6 a 4-byte flow label, the 16
+ * address bytes and a 4-byte scope id (T_OS_SOCKADDR_V6). The posix
+ * backend passes it to the seam; t_os.c packs it, so L5 proves both
+ * directions on every backend. Public so a caller can build or read the
+ * kernel's record itself.
+ */
+typedef struct t_os_sockaddr_s {
+    t_u16 family;
+    t_u8 port[2];
+    t_u8 rest[24];
+} t_os_sockaddr_t;
+
+/* Linux's AF_INET and AF_INET6 (the same on every Linux CPU) and the two
+ * record sizes. */
+enum {
+    T_OS_AF_INET = 2,
+    T_OS_AF_INET6 = 10,
+    T_OS_SOCKADDR_V4 = 16,
+    T_OS_SOCKADDR_V6 = 28
+};
+
+/* Pack *a into *k; *len is the record's byte count. ERR_ARG: a NULL
+ * argument or a family other than T_OS_INET4 and T_OS_INET6 (nothing
+ * written). Every byte of the record up to *len is written. */
+t_os_status_t t_os_addr_pack(const t_os_addr_t *a, t_os_sockaddr_t *k, t_u32 *len);
+
+/* Unpack the first len bytes of *k into *a (flow label and scope id are
+ * dropped). ERR_ARG: a NULL argument, a family other than T_OS_AF_INET
+ * and T_OS_AF_INET6, or len below its record's size (nothing written). */
+t_os_status_t t_os_addr_unpack(const t_os_sockaddr_t *k, t_u32 len, t_os_addr_t *a);
+
+/* Open a socket of family and type; *fd is its handle. ERR_ARG: NULL os
+ * or fd, an unknown family or type. ERR_FULL: no free handle. ERR_IO: the
+ * OS refused (no IPv6 on this host, ...). */
+t_os_status_t t_os_sock_open(t_os_t *os, t_os_family_t family, t_os_socktype_t type,
+                             t_os_fd_t *fd);
+
+/* Bind fd to *addr (port 0 lets the OS choose). ERR_ARG: NULL os or
+ * addr, or an address of no known family. ERR_BADF, ERR_MODE as above.
+ * ADDRINUSE: another socket holds the address. ERR_IO: the OS refused
+ * (an address of another family than fd's, ...). */
+t_os_status_t t_os_sock_bind(const t_os_t *os, t_os_fd_t fd, const t_os_addr_t *addr);
+
+/* Let TCP socket fd accept up to backlog pending connections. ERR_ARG:
+ * NULL os, backlog 0 or above T_OS_BACKLOG_MAX. ERR_IO: the OS refused
+ * (a UDP socket, ...). */
+t_os_status_t t_os_sock_listen(const t_os_t *os, t_os_fd_t fd, t_u32 backlog);
+
+/* Take a connection from listening socket fd: *conn is a new blocking
+ * socket handle, and *peer (when peer is not NULL) the other end. The
+ * outputs change only on OK. ERR_ARG: NULL os or conn. ERR_FULL: no free
+ * handle (checked first: no connection is taken). WOULDBLOCK: fd is
+ * nonblocking and none is pending. */
+t_os_status_t t_os_sock_accept(t_os_t *os, t_os_fd_t fd, t_os_fd_t *conn, t_os_addr_t *peer);
+
+/* Connect fd to *addr (for UDP: fix the peer of send and recv). OK: it is
+ * connected. WOULDBLOCK: fd is nonblocking and the connection is under
+ * way. CONNREFUSED: nothing listens there. Arguments as for bind. */
+t_os_status_t t_os_sock_connect(const t_os_t *os, t_os_fd_t fd, const t_os_addr_t *addr);
+
+/* Send at most n bytes of buf[0 .. n-1] with one OS call, to *to (UDP;
+ * NULL: the connected peer); *done is the count sent (only OK sets it, to
+ * 0 otherwise). ERR_ARG: NULL os or done, NULL buf with n > 0, or *to of
+ * no known family. WOULDBLOCK, PIPE, CONNREFUSED (an earlier UDP datagram
+ * was refused) as above. */
+t_os_status_t t_os_sock_send(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 n,
+                             const t_os_addr_t *to, t_u32 *done);
+
+/* Receive at most n bytes into buf[0 .. n-1] with one OS call; *done is
+ * the count (0 with OK: TCP's peer shut down sending), *from (when not
+ * NULL) the sender; only OK changes *from, and *done is 0 otherwise.
+ * ERR_ARG: NULL os or done, or NULL buf with n > 0. WOULDBLOCK,
+ * CONNREFUSED as above. A UDP datagram longer than n is cut to n. */
+t_os_status_t t_os_sock_recv(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n,
+                             t_os_addr_t *from, t_u32 *done);
+
+/* Shut down receiving, sending or both of a connected fd. ERR_ARG: NULL
+ * os or an unknown how. ERR_IO: the OS refused (not connected, ...). */
+t_os_status_t t_os_sock_shutdown(const t_os_t *os, t_os_fd_t fd, t_os_shut_t how);
+
+/* Make fd nonblocking (on T_TRUE) or blocking (T_FALSE). ERR_ARG: NULL os
+ * or on neither T_TRUE nor T_FALSE. */
+t_os_status_t t_os_sock_nonblock(const t_os_t *os, t_os_fd_t fd, t_bool on);
+
+/* Take fd's pending error into *code: OK when there is none (a
+ * nonblocking connect succeeded), CONNREFUSED, ... as for connect; the OS
+ * clears it. *code changes only on OK. ERR_ARG: NULL os or code. */
+t_os_status_t t_os_sock_error(const t_os_t *os, t_os_fd_t fd, t_os_status_t *code);
+
+/* Readiness bits of t_os_pollfd_t: events takes IN and OUT, revents
+ * reports IN, OUT, ERR (an error is pending or the handle is not open
+ * at the OS) and HUP (the peer hung up). */
+enum {
+    T_OS_POLL_IN = 1,
+    T_OS_POLL_OUT = 2,
+    T_OS_POLL_ERR = 4,
+    T_OS_POLL_HUP = 8
+};
+
+/* One entry of a t_os_poll set: a handle of the os given (socket, file,
+ * pipe or standard handle), what to wait for, and what was found. */
+typedef struct t_os_pollfd_s {
+    t_os_fd_t fd;
+    t_u32 events;
+    t_u32 revents;
+} t_os_pollfd_t;
+
+/*
+ * Wait until an entry of set[0 .. n-1] is ready or timeout_ns passes
+ * (rounded up to whole milliseconds; 2^31 ms or more waits without a
+ * limit, 0 does not wait); n == 0 only waits. On OK every revents is set
+ * and *ready counts the entries whose revents is not 0 (0: the time ran
+ * out). ERR_ARG: NULL os or ready, NULL set with n > 0, n above
+ * T_OS_POLL_MAX or events with a bit other than IN and OUT. ERR_BADF: an
+ * entry's handle is not open. ERR_IO: the OS refused or a signal
+ * interrupted the wait. *ready is 0 and every revents 0 on failure.
+ */
+t_os_status_t t_os_poll(const t_os_t *os, t_os_pollfd_t *set, t_u32 n, t_u64 timeout_ns,
+                        t_u32 *ready);
 
 #endif /* T_OS_H */

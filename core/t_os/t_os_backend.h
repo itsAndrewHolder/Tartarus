@@ -112,6 +112,76 @@ t_os_status_t t_os_be_fp_flags_clear(t_u32 mask);
 /* Flush-to-zero on or off; UNSUPPORTED where the CPU has none. */
 t_os_status_t t_os_be_fp_ftz_set(t_bool on);
 
+/* Sockets and readiness (CP 7.17), arguments and handles checked by
+ * t_os.c; bfd is a socket's backend descriptor. Statuses as in t_os.h. */
+
+/* Open a socket (family and type are t_os_family_t and t_os_socktype_t
+ * values); val is its descriptor. */
+t_os_be_res_t t_os_be_sock_open(t_u32 family, t_u32 type);
+
+/* Bind bfd to addr. */
+t_os_status_t t_os_be_sock_bind(t_u32 bfd, t_os_addr_t addr);
+
+/* Listen on bfd with backlog (1 .. T_OS_BACKLOG_MAX). */
+t_os_status_t t_os_be_sock_listen(t_u32 bfd, t_u32 backlog);
+
+/* A connection the backend accepted: st, and on OK its descriptor and its
+ * peer. */
+typedef struct t_os_be_conn_s {
+    t_os_status_t st;
+    t_u32 bfd;
+    t_os_addr_t peer;
+} t_os_be_conn_t;
+
+/* Accept a connection on bfd. */
+t_os_be_conn_t t_os_be_sock_accept(t_u32 bfd);
+
+/* Connect bfd to addr. */
+t_os_status_t t_os_be_sock_connect(t_u32 bfd, t_os_addr_t addr);
+
+/* Send buf on bfd to *to (NULL: the connected peer); val is the count
+ * sent, at most buf.len. */
+t_os_be_res_t t_os_be_sock_send(t_u32 bfd, t_bytes_t buf, const t_os_addr_t *to);
+
+/* A receive: st, and on OK the count and (when asked) the sender. */
+typedef struct t_os_be_recv_s {
+    t_os_status_t st;
+    t_u32 n;
+    t_os_addr_t from;
+} t_os_be_recv_t;
+
+/* Receive into buf on bfd, and the sender when want_from is T_TRUE. */
+t_os_be_recv_t t_os_be_sock_recv(t_u32 bfd, t_bytes_mut_t buf, t_bool want_from);
+
+/* Shut down bfd (a t_os_shut_t value). */
+t_os_status_t t_os_be_sock_shutdown(t_u32 bfd, t_u32 how);
+
+/* Make bfd nonblocking (T_TRUE) or blocking. */
+t_os_status_t t_os_be_sock_nonblock(t_u32 bfd, t_bool on);
+
+/* A pending socket error the backend took: st of the query, and on OK the
+ * error itself (OK: none). */
+typedef struct t_os_be_sockerr_s {
+    t_os_status_t st;
+    t_os_status_t code;
+} t_os_be_sockerr_t;
+
+/* Take bfd's pending error. */
+t_os_be_sockerr_t t_os_be_sock_error(t_u32 bfd);
+
+/* One entry of a backend poll set: descriptor, T_OS_POLL_IN/OUT asked,
+ * T_OS_POLL_* found. */
+typedef struct t_os_be_pollfd_s {
+    t_u32 bfd;
+    t_u32 events;
+    t_u32 revents;
+} t_os_be_pollfd_t;
+
+/* Wait on set[0 .. n-1] (n <= T_OS_POLL_MAX) for up to timeout_ms
+ * milliseconds (-1: no limit); every revents is set, and val counts the
+ * entries with revents not 0. */
+t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms);
+
 /*
  * The backend's program end, called by t_os_halt with the exit status:
  * the C library's _exit (posix), t_rt_halt (uart) or a function that

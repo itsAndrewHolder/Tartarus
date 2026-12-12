@@ -152,7 +152,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
@@ -166,6 +167,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -186,7 +197,8 @@
      "t_os_sys_lseek_libc.c",
      "t_os_sys_unlink_libc.c",
      "t_os_sys_getpid_libc.c",
-     "t_os_sys_exit_libc.c"
+     "t_os_sys_exit_libc.c",
+     "t_os_sys_fcntl_libc.c"
     ],
     "on_lane_off": [
      "t_os_uart.c",
@@ -1178,7 +1190,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
@@ -1187,6 +1200,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -1223,7 +1246,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
@@ -1232,6 +1256,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -2290,7 +2324,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
@@ -2299,6 +2334,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -2335,7 +2380,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
@@ -2344,6 +2390,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -2455,7 +2511,8 @@
      "core/t_os/t_os_sys_lseek_libc.c",
      "core/t_os/t_os_sys_unlink_libc.c",
      "core/t_os/t_os_sys_getpid_libc.c",
-     "core/t_os/t_os_sys_exit_libc.c"
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc64.S",
@@ -2464,6 +2521,16 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_rt_sigaction.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_kill.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_pipe2.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_socket.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_bind.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_listen.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_accept4.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_connect.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sendto.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_recvfrom.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_shutdown.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_getsockopt.sparc64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_poll.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_int.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_term.sparc64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_hup.sparc64.S",

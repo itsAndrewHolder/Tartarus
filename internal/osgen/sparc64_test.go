@@ -76,7 +76,11 @@ func TestSparc64Lane(t *testing.T) {
 			t.Errorf("%s: thunk path %s, want %s", f.Decl, path, want)
 		}
 		src := string(read(path))
-		if !strings.HasPrefix(src, "/* @tartarus-asm arch=sparc64 ") || !strings.Contains(src, "symbols="+f.Symbol()+" */") {
+		syms := f.Symbol()
+		if f.Decl == SockOptDecl {
+			syms += "," + SockOptSymbol // CP 7.17: the file also holds the socket option table
+		}
+		if !strings.HasPrefix(src, "/* @tartarus-asm arch=sparc64 ") || !strings.Contains(src, "symbols="+syms+" */") {
 			t.Errorf("%s: stamp does not name arch sparc64 and %s", path, f.Symbol())
 		}
 		// The instructions between the label and .size, one per line.

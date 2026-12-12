@@ -270,6 +270,21 @@ var OSDeclFuncs = []OSDeclFunc{
 	{"rt_sigaction", ""},
 	{"kill", ""},
 	{"pipe2", ""},
+	// CP 7.17: Tier 0 never includes <sys/socket.h> (the card's "Do not"),
+	// so the socket calls have no libc path on any lane, and neither does
+	// poll (its libc path would convert void * back to struct pollfd);
+	// fcntl does where the lane's headers declare it under strict C89.
+	{"socket", ""},
+	{"bind", ""},
+	{"listen", ""},
+	{"accept4", ""},
+	{"connect", ""},
+	{"sendto", ""},
+	{"recvfrom", ""},
+	{"shutdown", ""},
+	{"getsockopt", ""},
+	{"fcntl", "fcntl.h"},
+	{"poll", ""},
 }
 
 // isOSDeclFunc reports whether fn is in OSDeclFuncs.

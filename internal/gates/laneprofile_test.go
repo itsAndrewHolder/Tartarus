@@ -36,6 +36,11 @@ func TestLaneProfileSelection(t *testing.T) {
 		"t_os_sys_pipe2", "t_os_sys_rt_sigaction", "t_os_sys_sig_alrm", "t_os_sys_sig_hup", "t_os_sys_sig_int",
 		"t_os_sys_sig_term", "t_os_sys_sig_usr1", "t_os_sys_sig_usr2", "t_os_sys_sigact", "t_os_sys_signo",
 		"t_os_sys_sigreturn", "t_os_sys_sigslot"}
+	// CP 7.17: the socket thunks and the socket option table.
+	timeSymbols = append(timeSymbols, "t_os_sys_accept4", "t_os_sys_bind", "t_os_sys_connect",
+		"t_os_sys_getsockopt", "t_os_sys_listen", "t_os_sys_recvfrom", "t_os_sys_sendto",
+		"t_os_sys_shutdown", "t_os_sys_socket", "t_os_sys_sockopt", "t_os_sys_poll")
+	slices.Sort(timeSymbols)
 	if syms := asmSymbols(dir, m); !slices.Equal(syms, timeSymbols) {
 		t.Fatalf("no profile: asm symbols %v, want %v", syms, timeSymbols)
 	}
@@ -109,6 +114,7 @@ func TestLaneProfileSelection(t *testing.T) {
 func shippedTimeThunks(cpu string) []string {
 	var out []string
 	for _, stem := range []string{"clock_gettime", "nanosleep", "futex", "rt_sigaction", "kill", "pipe2",
+		"socket", "bind", "listen", "accept4", "connect", "sendto", "recvfrom", "shutdown", "getsockopt", "poll",
 		"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn", "fp_get", "fp_set"} {
 		out = append(out, "arch/linux/t_os_sys_"+stem+"."+cpu+".S")
 	}

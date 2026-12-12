@@ -64,6 +64,56 @@ long t_os_sys_kill(t_i32 pid, t_i32 sig);
 /* pipe2(2): 0 with the read end in fds[0] and the write end in fds[1]. */
 long t_os_sys_pipe2(t_i32 *fds, t_i32 flags);
 
+/* socket(2): the new socket descriptor. */
+long t_os_sys_socket(t_i32 domain, t_i32 type, t_i32 protocol);
+
+/* bind(2): 0 after the socket fd is bound to the len bytes of addr. */
+long t_os_sys_bind(t_i32 fd, const void *addr, t_u32 len);
+
+/* listen(2): 0 after the socket fd accepts connections. */
+long t_os_sys_listen(t_i32 fd, t_i32 backlog);
+
+/* accept4(2): the connection's new descriptor, with the peer's address in
+ * addr and its length in *len (at most the *len given). */
+long t_os_sys_accept4(t_i32 fd, void *addr, t_u32 *len, t_i32 flags);
+
+/* connect(2): 0 once the socket fd is connected to the len bytes of addr. */
+long t_os_sys_connect(t_i32 fd, const void *addr, t_u32 len);
+
+/* sendto(2): the count sent, at most n, to addr (NULL with len 0: the connected peer). */
+long t_os_sys_sendto(t_i32 fd, const t_u8 *buf, t_u32 n, t_i32 flags, const void *addr, t_u32 len);
+
+/* recvfrom(2): the count received, at most n, with the sender's address in
+ * addr and its length in *len when addr is not NULL. */
+long t_os_sys_recvfrom(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len);
+
+/* shutdown(2): 0 after the socket fd's reading, writing or both are shut down. */
+long t_os_sys_shutdown(t_i32 fd, t_i32 how);
+
+/* getsockopt(2): 0 with the option's value in val and its length in *len. */
+long t_os_sys_getsockopt(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len);
+
+/* fcntl(2): the result of command cmd (F_GETFL: the status flags; F_SETFL: 0). */
+long t_os_sys_fcntl(t_i32 fd, t_i32 cmd, t_u32 arg);
+
+/* poll(2): the number of records with events in revents, 0 on timeout
+ * (timeout in milliseconds, -1: none). */
+long t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout);
+
+/*
+ * Socket options (CP 7.17). SOL_SOCKET and SO_ERROR differ between CPUs, so
+ * arch/<os>/t_os_sys_getsockopt.<cpu>.S also holds the CPU's pair: C names
+ * no per-CPU constant. Indexes into t_os_sys_sockopt:
+ */
+enum {
+    T_OS_SYS_SOL_SOCKET = 0,
+    T_OS_SYS_SO_ERROR = 1,
+    T_OS_SYS_SOCKOPT_COUNT = 2
+};
+
+/* The CPU's SOL_SOCKET and SO_ERROR. */
+extern const t_i32 t_os_sys_sockopt[T_OS_SYS_SOCKOPT_COUNT];
+
 /*
  * Signal flags (CP 7.15, Q39b). Per CPU, the handler rows of the table
  * generate arch/<os>/t_os_sys_sigreturn.<cpu>.S (the restorer and the

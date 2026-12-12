@@ -177,6 +177,21 @@ read(pipe, buf, 4) -> 3
 pipe carried abc -> 1
 close(pipe read end) -> 0
 close(pipe write end) -> 0
+socket(INET, DGRAM, 0) -> 3
+bind(s, 127.0.0.1:0, 16) -> 0
+getsockopt(s, SOL_SOCKET, SO_ERROR) -> 0
+SO_ERROR value -> 0
+fcntl(s, F_GETFL) -> 2
+fcntl(s, F_SETFL, flags|O_NONBLOCK) -> 0
+recvfrom(s, buf, 4) with nothing sent -> refused
+poll(s IN, 1, 0) -> 0
+sendto(s, "x", 1) with no destination -> refused
+listen(s, 1) on a datagram socket -> refused
+accept4(s) on a datagram socket -> refused
+shutdown(s, RDWR) unconnected -> refused
+connect(-1, 127.0.0.1:0, 16) -> refused
+shutdown(-1, RDWR) -> refused
+close(s) -> 0
 T_DIFF:os_trace_mismatches=0
 exit(3)
 `

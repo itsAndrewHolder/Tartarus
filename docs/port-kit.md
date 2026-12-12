@@ -146,6 +146,17 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_rt_sigaction.x86_64.S` | `t_os_sys_rt_sigaction` | `syscall` (rt_sigaction) |
 | `arch/linux/t_os_sys_kill.x86_64.S` | `t_os_sys_kill` | `syscall` (kill) |
 | `arch/linux/t_os_sys_pipe2.x86_64.S` | `t_os_sys_pipe2` | `syscall` (pipe2) |
+| `arch/linux/t_os_sys_socket.x86_64.S` | `t_os_sys_socket` | `syscall` (socket) |
+| `arch/linux/t_os_sys_bind.x86_64.S` | `t_os_sys_bind` | `syscall` (bind) |
+| `arch/linux/t_os_sys_listen.x86_64.S` | `t_os_sys_listen` | `syscall` (listen) |
+| `arch/linux/t_os_sys_accept4.x86_64.S` | `t_os_sys_accept4` | `syscall` (accept4) |
+| `arch/linux/t_os_sys_connect.x86_64.S` | `t_os_sys_connect` | `syscall` (connect) |
+| `arch/linux/t_os_sys_sendto.x86_64.S` | `t_os_sys_sendto` | `syscall` (sendto) |
+| `arch/linux/t_os_sys_recvfrom.x86_64.S` | `t_os_sys_recvfrom` | `syscall` (recvfrom) |
+| `arch/linux/t_os_sys_shutdown.x86_64.S` | `t_os_sys_shutdown` | `syscall` (shutdown) |
+| `arch/linux/t_os_sys_getsockopt.x86_64.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `syscall` (getsockopt) |
+| `arch/linux/t_os_sys_fcntl.x86_64.S` | `t_os_sys_fcntl` | `syscall` (fcntl) |
+| `arch/linux/t_os_sys_poll.x86_64.S` | `t_os_sys_poll` | `syscall` (poll) |
 | `arch/linux/t_os_sys_sig_int.x86_64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_term.x86_64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_hup.x86_64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
@@ -169,6 +180,17 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_rt_sigaction.i386.S` | `t_os_sys_rt_sigaction` | `int $0x80` (rt_sigaction) |
 | `arch/linux/t_os_sys_kill.i386.S` | `t_os_sys_kill` | `int $0x80` (kill) |
 | `arch/linux/t_os_sys_pipe2.i386.S` | `t_os_sys_pipe2` | `int $0x80` (pipe2) |
+| `arch/linux/t_os_sys_socket.i386.S` | `t_os_sys_socket` | `int $0x80` (socket) |
+| `arch/linux/t_os_sys_bind.i386.S` | `t_os_sys_bind` | `int $0x80` (bind) |
+| `arch/linux/t_os_sys_listen.i386.S` | `t_os_sys_listen` | `int $0x80` (listen) |
+| `arch/linux/t_os_sys_accept4.i386.S` | `t_os_sys_accept4` | `int $0x80` (accept4) |
+| `arch/linux/t_os_sys_connect.i386.S` | `t_os_sys_connect` | `int $0x80` (connect) |
+| `arch/linux/t_os_sys_sendto.i386.S` | `t_os_sys_sendto` | `int $0x80` (sendto) |
+| `arch/linux/t_os_sys_recvfrom.i386.S` | `t_os_sys_recvfrom` | `int $0x80` (recvfrom) |
+| `arch/linux/t_os_sys_shutdown.i386.S` | `t_os_sys_shutdown` | `int $0x80` (shutdown) |
+| `arch/linux/t_os_sys_getsockopt.i386.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `int $0x80` (getsockopt) |
+| `arch/linux/t_os_sys_fcntl.i386.S` | `t_os_sys_fcntl` | `int $0x80` (fcntl) |
+| `arch/linux/t_os_sys_poll.i386.S` | `t_os_sys_poll` | `int $0x80` (poll) |
 | `arch/linux/t_os_sys_sig_int.i386.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_term.i386.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_hup.i386.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
@@ -192,6 +214,17 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_rt_sigaction.sparc.S` | `t_os_sys_rt_sigaction` | `ta 0x10` (Linux system call rt_sigaction) |
 | `arch/linux/t_os_sys_kill.sparc.S` | `t_os_sys_kill` | `ta 0x10` (Linux system call kill) |
 | `arch/linux/t_os_sys_pipe2.sparc.S` | `t_os_sys_pipe2` | `ta 0x10` (Linux system call pipe2) |
+| `arch/linux/t_os_sys_socket.sparc.S` | `t_os_sys_socket` | `ta 0x10` (Linux system call socket) |
+| `arch/linux/t_os_sys_bind.sparc.S` | `t_os_sys_bind` | `ta 0x10` (Linux system call bind) |
+| `arch/linux/t_os_sys_listen.sparc.S` | `t_os_sys_listen` | `ta 0x10` (Linux system call listen) |
+| `arch/linux/t_os_sys_accept4.sparc.S` | `t_os_sys_accept4` | `ta 0x10` (Linux system call accept4) |
+| `arch/linux/t_os_sys_connect.sparc.S` | `t_os_sys_connect` | `ta 0x10` (Linux system call connect) |
+| `arch/linux/t_os_sys_sendto.sparc.S` | `t_os_sys_sendto` | `ta 0x10` (Linux system call sendto) |
+| `arch/linux/t_os_sys_recvfrom.sparc.S` | `t_os_sys_recvfrom` | `ta 0x10` (Linux system call recvfrom) |
+| `arch/linux/t_os_sys_shutdown.sparc.S` | `t_os_sys_shutdown` | `ta 0x10` (Linux system call shutdown) |
+| `arch/linux/t_os_sys_getsockopt.sparc.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `ta 0x10` (Linux system call getsockopt) |
+| `arch/linux/t_os_sys_fcntl.sparc.S` | `t_os_sys_fcntl` | `ta 0x10` (Linux system call fcntl) |
+| `arch/linux/t_os_sys_poll.sparc.S` | `t_os_sys_poll` | `ta 0x10` (Linux system call poll) |
 | `arch/linux/t_os_sys_sig_int.sparc.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_term.sparc.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_hup.sparc.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
@@ -215,6 +248,17 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_rt_sigaction.sparc64.S` | `t_os_sys_rt_sigaction` | `ta 0x6d` (Linux system call rt_sigaction) |
 | `arch/linux/t_os_sys_kill.sparc64.S` | `t_os_sys_kill` | `ta 0x6d` (Linux system call kill) |
 | `arch/linux/t_os_sys_pipe2.sparc64.S` | `t_os_sys_pipe2` | `ta 0x6d` (Linux system call pipe2) |
+| `arch/linux/t_os_sys_socket.sparc64.S` | `t_os_sys_socket` | `ta 0x6d` (Linux system call socket) |
+| `arch/linux/t_os_sys_bind.sparc64.S` | `t_os_sys_bind` | `ta 0x6d` (Linux system call bind) |
+| `arch/linux/t_os_sys_listen.sparc64.S` | `t_os_sys_listen` | `ta 0x6d` (Linux system call listen) |
+| `arch/linux/t_os_sys_accept4.sparc64.S` | `t_os_sys_accept4` | `ta 0x6d` (Linux system call accept4) |
+| `arch/linux/t_os_sys_connect.sparc64.S` | `t_os_sys_connect` | `ta 0x6d` (Linux system call connect) |
+| `arch/linux/t_os_sys_sendto.sparc64.S` | `t_os_sys_sendto` | `ta 0x6d` (Linux system call sendto) |
+| `arch/linux/t_os_sys_recvfrom.sparc64.S` | `t_os_sys_recvfrom` | `ta 0x6d` (Linux system call recvfrom) |
+| `arch/linux/t_os_sys_shutdown.sparc64.S` | `t_os_sys_shutdown` | `ta 0x6d` (Linux system call shutdown) |
+| `arch/linux/t_os_sys_getsockopt.sparc64.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `ta 0x6d` (Linux system call getsockopt) |
+| `arch/linux/t_os_sys_fcntl.sparc64.S` | `t_os_sys_fcntl` | `ta 0x6d` (Linux system call fcntl) |
+| `arch/linux/t_os_sys_poll.sparc64.S` | `t_os_sys_poll` | `ta 0x6d` (Linux system call poll) |
 | `arch/linux/t_os_sys_sig_int.sparc64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_term.sparc64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_hup.sparc64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |

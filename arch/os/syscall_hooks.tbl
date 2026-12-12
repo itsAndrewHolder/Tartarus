@@ -15,3 +15,14 @@ linux futex 6
 linux rt_sigaction 4
 linux kill 2
 linux pipe2 2
+linux socket 3
+linux bind 3
+linux listen 2
+linux accept4 4
+linux connect 3
+linux sendto 6
+linux recvfrom 6
+linux shutdown 2
+linux getsockopt 5
+linux fcntl 3
+linux poll 3

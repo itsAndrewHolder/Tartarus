@@ -41,6 +41,11 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 			"lseek": OSDeclThunk, "unlink": OSDeclThunk, "getpid": OSDeclThunk, "_exit": OSDeclThunk,
 			"clock_gettime": OSDeclLibc, "nanosleep": OSDeclThunk, "futex": OSDeclThunk,
 			"rt_sigaction": OSDeclThunk, "kill": OSDeclThunk, "pipe2": OSDeclThunk,
+			// CP 7.17: the socket calls and poll have no libc path; the
+			// fixture's fcntl.h declares open only.
+			"socket": OSDeclThunk, "bind": OSDeclThunk, "listen": OSDeclThunk, "accept4": OSDeclThunk,
+			"connect": OSDeclThunk, "sendto": OSDeclThunk, "recvfrom": OSDeclThunk,
+			"shutdown": OSDeclThunk, "getsockopt": OSDeclThunk, "fcntl": OSDeclThunk, "poll": OSDeclThunk,
 		}
 		for k, v := range want {
 			if got[k] != v {
@@ -50,8 +55,8 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 		if len(got) != len(osDeclFuncs) {
 			t.Errorf("table has %d entries, want %d", len(got), len(osDeclFuncs))
 		}
-		if bad := osDeclsNeedLibc(got); len(bad) != 9 {
-			t.Errorf("osDeclsNeedLibc = %v, want the 9 thunks", bad)
+		if bad := osDeclsNeedLibc(got); len(bad) != 20 {
+			t.Errorf("osDeclsNeedLibc = %v, want the 20 thunks", bad)
 		}
 		empty := t.TempDir()
 		if _, err := DeriveOSDecls(ctx, t.TempDir(), gcc, append(args, "-nostdinc", "-I"+empty)); err == nil {

@@ -2,11 +2,11 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **300 checkpoint rows (294 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 34 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **301 checkpoint rows (295 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 35 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`, `7.13c`–`7.13e`, `7.15a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`, `7.13c`–`7.13e`, `7.15a`, `7.17a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
@@ -201,7 +201,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | done |
 | 7.15a | Faster iteration with zero capability or accuracy loss | 7.15, 7.12a | Andrew 2026-12-11 | none (inserted during CP 7.15) | done |
 | 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | done |
-| 7.17 | Add `t_os` sockets and event polling | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
+| 7.17 | Add `t_os` sockets and event polling | 7.12, 7.13 | Q39b | new in Rev 8 | done |
+| 7.17a | Faster `make dogfood` and `make test-e2e` with zero capability or accuracy loss | 7.17, 7.15a | Andrew 2026-12-11 | none (inserted after CP 7.17; card written from the grill-me) | todo |
 | 7.18 | Add the spill adapter and the lane paging policy | 7.4, 7.12 | Q39b | new in Rev 8 | todo |
 | 7.19 | Add the `L4-spill` fault-injection lane (lane record: `doctor` probe, Dir 1.1 profile; no new tool, image delta 0) | 7.5, 7.6, 7.8, 7.11, 7.18, 2.10, 0.5, 0.9 | Q39b, Axioms 6/8/12 | new in Rev 8 | todo |
 | 7.20 | Build `t_host` on `t_os` (POSIX and UART; the Win32 fixture lands in M12) | 7.9, 7.12 | Q23, Q39 | 7.10 (modified) | todo |

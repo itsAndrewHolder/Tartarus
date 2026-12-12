@@ -196,6 +196,79 @@ static void tr_signals(long pid, t_u32 *fails)
     tr_result("close(pipe write end)", t_os_sys_close(fds[1]), 0L, fails);
 }
 
+/* A kernel sockaddr_in record: the family (AF_INET, 2) as the CPU's 16-bit
+ * integer, the port in network order, the address, 8 zero bytes. */
+typedef struct tr_sockaddr_s {
+    t_u16 family;
+    t_u8 port[2];
+    t_u8 rest[12];
+} tr_sockaddr_t;
+
+/* A kernel pollfd record (the same layout on every Linux CPU). */
+typedef struct tr_pollfd_s {
+    t_i32 fd;
+    t_i16 events;
+    t_i16 revents;
+} tr_pollfd_t;
+
+/*
+ * Sockets through the seam (CP 7.17), with results that are the same on
+ * every run: a UDP socket bound to 127.0.0.1 with port 0 (the kernel picks
+ * one; the trace never prints it), no pending error, switched to
+ * nonblocking through fcntl, nothing to receive, poll times out at once,
+ * a send with no destination, listen and accept on a datagram socket and
+ * shutting down an unconnected socket are refused, and so are connect and
+ * shutdown on a descriptor that is no socket. Then the socket is closed.
+ */
+static void tr_sockets(t_u32 *fails)
+{
+    static const t_u8 x[1] = { 'x' };
+    tr_sockaddr_t k;
+    tr_pollfd_t p;
+    t_u8 buf[4];
+    t_i32 val = -1;
+    t_u32 len = (t_u32)sizeof(val);
+    t_u32 i;
+    long s;
+    long fl;
+
+    k.family = 2U;
+    k.port[0] = 0U;
+    k.port[1] = 0U;
+    for (i = 0U; i < 12U; ++i) {
+        k.rest[i] = 0U;
+    }
+    k.rest[0] = 127U;
+    k.rest[3] = 1U;
+    s = t_os_sys_socket(2, 2, 0);
+    tr_result("socket(INET, DGRAM, 0)", s, TR_ANY, fails);
+    tr_result("bind(s, 127.0.0.1:0, 16)", t_os_sys_bind((t_i32)s, &k, 16U), 0L, fails);
+    tr_result("getsockopt(s, SOL_SOCKET, SO_ERROR)", t_os_sys_getsockopt((t_i32)s,
+              t_os_sys_sockopt[T_OS_SYS_SOL_SOCKET], t_os_sys_sockopt[T_OS_SYS_SO_ERROR], &val,
+              &len), 0L, fails);
+    tr_result("SO_ERROR value", (long)val, 0L, fails);
+    fl = t_os_sys_fcntl((t_i32)s, (t_i32)F_GETFL, 0U);
+    tr_result("fcntl(s, F_GETFL)", fl, TR_ANY, fails);
+    tr_result("fcntl(s, F_SETFL, flags|O_NONBLOCK)", t_os_sys_fcntl((t_i32)s, (t_i32)F_SETFL,
+              (t_u32)fl | (t_u32)O_NONBLOCK), 0L, fails);
+    tr_result("recvfrom(s, buf, 4) with nothing sent", t_os_sys_recvfrom((t_i32)s, buf, 4U, 0,
+              NULL, NULL), TR_REFUSED, fails);
+    p.fd = (t_i32)s;
+    p.events = 1;
+    p.revents = 0;
+    tr_result("poll(s IN, 1, 0)", t_os_sys_poll(&p, 1U, 0), 0L, fails);
+    tr_result("sendto(s, \"x\", 1) with no destination", t_os_sys_sendto((t_i32)s, x, 1U,
+              0x4000, NULL, 0U), TR_REFUSED, fails);
+    tr_result("listen(s, 1) on a datagram socket", t_os_sys_listen((t_i32)s, 1), TR_REFUSED,
+              fails);
+    tr_result("accept4(s) on a datagram socket", t_os_sys_accept4((t_i32)s, NULL, NULL, 0),
+              TR_REFUSED, fails);
+    tr_result("shutdown(s, RDWR) unconnected", t_os_sys_shutdown((t_i32)s, 2), TR_REFUSED, fails);
+    tr_result("connect(-1, 127.0.0.1:0, 16)", t_os_sys_connect(-1, &k, 16U), TR_REFUSED, fails);
+    tr_result("shutdown(-1, RDWR)", t_os_sys_shutdown(-1, 2), TR_REFUSED, fails);
+    tr_result("close(s)", t_os_sys_close((t_i32)s), 0L, fails);
+}
+
 int main(void)
 {
     /* Files in the current directory, named after the pid so that two
@@ -243,6 +316,7 @@ int main(void)
     tr_result("unlink(t_os_trace.tmp) again", t_os_sys_unlink(path), TR_REFUSED, &fails);
     tr_time(&fails);
     tr_signals(t_os_sys_getpid(), &fails);
+    tr_sockets(&fails);
     /* The mismatch count is the line L4-diff-exec compares across lanes.
      * Any mismatch returns 1, not the expected 3 (T-TEST-EXIT); otherwise
      * the program ends through the exit wrapper under test. */

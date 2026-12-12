@@ -18,7 +18,10 @@
  * or emulator, and are unsupported on uart and none. The floating-point
  * environment (CP 7.16) is checked through t_f64_div, the bare divide on
  * the binary64 posix lanes, and is unsupported on uart and none; the
- * directed results' bits are test_t_os_fp.c's trace.
+ * directed results' bits are test_t_os_fp.c's trace. Sockets (CP 7.17)
+ * run a loopback TCP echo, a UDP round trip and refused connects on posix
+ * (the gate sandboxes and the real-kernel guests have only the loopback
+ * network) and are unsupported on uart and none; addresses are C only.
  */
 
 /* The two access flags, as t_u32. */
@@ -713,6 +716,360 @@ static void test_fp_without_os(void)
     u32_is(flags, 99U);
 }
 
+/* Sockets (CP 7.17). */
+static const t_u8 g_ping[4] = {112U, 105U, 110U, 103U};  /* "ping" */
+static const t_u8 g_dgram[5] = {100U, 103U, 114U, 97U, 109U};  /* "dgram" */
+/* First ports tried for the loopback tests (TCP, UDP; above a 16-bit
+ * int's range, so not enum constants), and how many. */
+static const t_u16 OS_TCP_PORT = 41000U;
+static const t_u16 OS_UDP_PORT = 41500U;
+enum { OS_PORT_TRIES = 256 };
+
+/* 127.0.0.1:port. */
+static t_os_addr_t loop4(t_u16 port)
+{
+    t_os_addr_t a;
+
+    os_is(t_os_addr_v4(127U, 0U, 0U, 1U, port, &a), T_OS_OK);
+    return a;
+}
+
+/* 1 when a is 127.0.0.1 (IPv4, port not compared). */
+static t_u32 is_loop4(const t_os_addr_t *a)
+{
+    return ((a->family == T_OS_INET4) && (a->ip[0] == 127U) && (a->ip[1] == 0U) &&
+            (a->ip[2] == 0U) && (a->ip[3] == 1U) && (a->ip[4] == 0U))
+               ? 1U
+               : 0U;
+}
+
+/* 1 when got[0 .. n-1] equals want[0 .. n-1]. */
+static t_u32 same_bytes(const t_u8 *got, const t_u8 *want, t_u32 n)
+{
+    t_u32 i;
+    t_u32 same = 1U;
+
+    for (i = 0U; i < n; ++i) {
+        if (got[i] != want[i]) {
+            same = 0U;
+        }
+    }
+    return same;
+}
+
+/* Bind fd to 127.0.0.1 at the first free port from *port on (ADDRINUSE,
+ * from another run on the same loopback, moves on); *port is the bound one. */
+static t_os_status_t bind_free(const t_os_t *os, t_os_fd_t fd, t_u16 *port)
+{
+    t_os_status_t st = T_OS_ADDRINUSE;
+    t_u32 k;
+
+    for (k = 0U; (k < (t_u32)OS_PORT_TRIES) && (st == T_OS_ADDRINUSE); ++k) {
+        t_os_addr_t a = loop4(*port);
+        st = t_os_sock_bind(os, fd, &a);
+        if (st == T_OS_ADDRINUSE) {
+            *port = (t_u16)((t_u32)*port + 1U);
+        }
+    }
+    return st;
+}
+
+/* Wait up to 5 s until fd is ready for events; its revents (one entry). */
+static t_u32 poll_one(const t_os_t *os, t_os_fd_t fd, t_u32 events)
+{
+    t_os_pollfd_t p;
+    t_u32 ready = 0U;
+
+    p.fd = fd;
+    p.events = events;
+    p.revents = 0U;
+    os_is(t_os_poll(os, &p, 1U, t_u64_mul_32x32(5U, 1000000000U), &ready), T_OS_OK);
+    u32_is(ready, 1U);
+    return p.revents;
+}
+
+/* Addresses and their kernel layout are C only: the same on every backend. */
+static void test_addr(void)
+{
+    static const t_u16 w6[8] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U};
+    t_os_addr_t a;
+    t_os_addr_t b;
+    t_os_sockaddr_t k;
+    t_u32 len = 0U;
+
+    os_is(t_os_addr_v4(127U, 0U, 0U, 1U, 8080U, &a), T_OS_OK);
+    u32_is(is_loop4(&a), 1U);
+    u32_is((t_u32)a.port, 8080U);
+    os_is(t_os_addr_v4(1U, 2U, 3U, 4U, 5U, NULL), T_OS_ERR_ARG);
+    os_is(t_os_addr_pack(&a, &k, &len), T_OS_OK);
+    u32_is(len, (t_u32)T_OS_SOCKADDR_V4);
+    u32_is((t_u32)k.family, (t_u32)T_OS_AF_INET);
+    u32_is(((t_u32)k.port[0] << 8U) | (t_u32)k.port[1], 8080U);
+    u32_is(((k.rest[0] == 127U) && (k.rest[3] == 1U) && (k.rest[4] == 0U) && (k.rest[11] == 0U))
+               ? 1U
+               : 0U,
+           1U);
+    os_is(t_os_addr_unpack(&k, len, &b), T_OS_OK);
+    u32_is(((is_loop4(&b) == 1U) && (b.port == a.port)) ? 1U : 0U, 1U);
+    os_is(t_os_addr_unpack(&k, len - 1U, &b), T_OS_ERR_ARG);
+    os_is(t_os_addr_v6(w6, 443U, &a), T_OS_OK);
+    u32_is(((a.family == T_OS_INET6) && (a.ip[0] == 0U) && (a.ip[14] == 0U) && (a.ip[15] == 1U))
+               ? 1U
+               : 0U,
+           1U);
+    os_is(t_os_addr_v6(NULL, 443U, &a), T_OS_ERR_ARG);
+    os_is(t_os_addr_v6(w6, 443U, NULL), T_OS_ERR_ARG);
+    os_is(t_os_addr_pack(&a, &k, &len), T_OS_OK);
+    u32_is(len, (t_u32)T_OS_SOCKADDR_V6);
+    u32_is((t_u32)k.family, (t_u32)T_OS_AF_INET6);
+    u32_is(((k.rest[0] == 0U) && (k.rest[19] == 1U) && (k.rest[20] == 0U)) ? 1U : 0U, 1U);
+    os_is(t_os_addr_unpack(&k, len, &b), T_OS_OK);
+    u32_is(((b.family == T_OS_INET6) && (b.port == 443U) && (b.ip[15] == 1U)) ? 1U : 0U, 1U);
+    os_is(t_os_addr_unpack(&k, (t_u32)T_OS_SOCKADDR_V4, &b), T_OS_ERR_ARG);
+    k.family = 1U;
+    os_is(t_os_addr_unpack(&k, len, &b), T_OS_ERR_ARG);
+    os_is(t_os_addr_unpack(NULL, len, &b), T_OS_ERR_ARG);
+    os_is(t_os_addr_pack(NULL, &k, &len), T_OS_ERR_ARG);
+    os_is(t_os_addr_pack(&a, NULL, &len), T_OS_ERR_ARG);
+    a.family = (t_os_family_t)5;
+    os_is(t_os_addr_pack(&a, &k, &len), T_OS_ERR_ARG);
+}
+
+/* Socket and poll refusals that precede the backend: every backend. */
+static void test_sock_args(t_os_t *os)
+{
+    static const t_u32 closed_handle = 0x7F0U;
+    t_os_addr_t a = loop4(9U);
+    t_os_addr_t bad = loop4(9U);
+    t_os_fd_t fd = 77U;
+    t_u32 done = 9U;
+    t_u8 b[4];
+    t_os_status_t code = T_OS_PIPE;
+    t_os_pollfd_t p[T_OS_POLL_MAX + 1];
+    t_u32 ready = 9U;
+
+    bad.family = (t_os_family_t)5;
+    os_is(t_os_sock_open(NULL, T_OS_INET4, T_OS_TCP, &fd), T_OS_ERR_ARG);
+    os_is(t_os_sock_open(os, (t_os_family_t)5, T_OS_TCP, &fd), T_OS_ERR_ARG);
+    os_is(t_os_sock_open(os, T_OS_INET4, (t_os_socktype_t)3, &fd), T_OS_ERR_ARG);
+    os_is(t_os_sock_open(os, T_OS_INET6, T_OS_UDP, NULL), T_OS_ERR_ARG);
+    u32_is(fd, 77U);
+    os_is(t_os_sock_bind(os, T_OS_STDOUT, &a), T_OS_ERR_MODE);
+    os_is(t_os_sock_bind(os, closed_handle, &a), T_OS_ERR_BADF);
+    os_is(t_os_sock_bind(os, T_OS_STDOUT, NULL), T_OS_ERR_ARG);
+    os_is(t_os_sock_bind(os, T_OS_STDOUT, &bad), T_OS_ERR_ARG);
+    os_is(t_os_sock_bind(NULL, T_OS_STDOUT, &a), T_OS_ERR_ARG);
+    os_is(t_os_sock_listen(os, T_OS_STDOUT, 0U), T_OS_ERR_ARG);
+    os_is(t_os_sock_listen(os, T_OS_STDOUT, (t_u32)T_OS_BACKLOG_MAX + 1U), T_OS_ERR_ARG);
+    os_is(t_os_sock_listen(os, T_OS_STDOUT, 4U), T_OS_ERR_MODE);
+    os_is(t_os_sock_accept(os, T_OS_STDOUT, NULL, NULL), T_OS_ERR_ARG);
+    os_is(t_os_sock_accept(os, T_OS_STDOUT, &fd, NULL), T_OS_ERR_MODE);
+    os_is(t_os_sock_accept(NULL, T_OS_STDOUT, &fd, &a), T_OS_ERR_ARG);
+    os_is(t_os_sock_connect(os, T_OS_STDIN, &a), T_OS_ERR_MODE);
+    os_is(t_os_sock_connect(os, T_OS_STDIN, &bad), T_OS_ERR_ARG);
+    os_is(t_os_sock_send(os, T_OS_STDOUT, NULL, 1U, NULL, &done), T_OS_ERR_ARG);
+    u32_is(done, 0U);
+    os_is(t_os_sock_send(os, T_OS_STDOUT, g_ping, 4U, NULL, NULL), T_OS_ERR_ARG);
+    os_is(t_os_sock_send(os, T_OS_STDOUT, g_ping, 4U, &bad, &done), T_OS_ERR_ARG);
+    os_is(t_os_sock_send(os, T_OS_STDOUT, g_ping, 4U, NULL, &done), T_OS_ERR_MODE);
+    os_is(t_os_sock_recv(os, T_OS_STDIN, NULL, 4U, NULL, &done), T_OS_ERR_ARG);
+    os_is(t_os_sock_recv(os, T_OS_STDIN, b, 4U, &a, NULL), T_OS_ERR_ARG);
+    os_is(t_os_sock_recv(os, T_OS_STDIN, b, 4U, &a, &done), T_OS_ERR_MODE);
+    u32_is(done, 0U);
+    os_is(t_os_sock_shutdown(os, T_OS_STDOUT, (t_os_shut_t)3), T_OS_ERR_ARG);
+    os_is(t_os_sock_shutdown(os, T_OS_STDOUT, T_OS_SHUT_RD), T_OS_ERR_MODE);
+    os_is(t_os_sock_nonblock(os, T_OS_STDOUT, 2), T_OS_ERR_ARG);
+    os_is(t_os_sock_nonblock(os, T_OS_STDOUT, T_TRUE), T_OS_ERR_MODE);
+    os_is(t_os_sock_error(os, T_OS_STDOUT, NULL), T_OS_ERR_ARG);
+    os_is(t_os_sock_error(os, T_OS_STDOUT, &code), T_OS_ERR_MODE);
+    os_is(code, T_OS_PIPE);
+    p[0].fd = T_OS_STDOUT;
+    p[0].events = (t_u32)T_OS_POLL_OUT;
+    p[0].revents = 9U;
+    os_is(t_os_poll(NULL, p, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    os_is(t_os_poll(os, p, 1U, t_u64_from_u32(0U), NULL), T_OS_ERR_ARG);
+    os_is(t_os_poll(os, NULL, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    os_is(t_os_poll(os, p, (t_u32)T_OS_POLL_MAX + 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    p[0].events = (t_u32)T_OS_POLL_ERR;
+    os_is(t_os_poll(os, p, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    p[0].fd = closed_handle;
+    p[0].events = (t_u32)T_OS_POLL_IN;
+    p[0].revents = 9U;
+    os_is(t_os_poll(os, p, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_BADF);
+    u32_is(ready, 0U);
+    u32_is(p[0].revents, 0U);
+}
+
+/* posix: a single-process TCP echo over 127.0.0.1 with nonblocking connect,
+ * accept, poll, send and recv; ADDRINUSE; PIPE after shutting down
+ * sending; CONNREFUSED from a port bound with no listener, blocking and
+ * nonblocking. */
+static void test_tcp_posix(t_os_t *os)
+{
+    t_os_fd_t lis = 0U;
+    t_os_fd_t hold = 0U;
+    t_os_fd_t cli = 0U;
+    t_os_fd_t srv = 0U;
+    t_os_fd_t ref = 0U;
+    t_u16 port = (t_u16)OS_TCP_PORT;
+    t_u16 closed = 0U;
+    t_os_addr_t a;
+    t_os_addr_t peer;
+    t_u8 buf[8];
+    t_u32 done = 0U;
+    t_os_status_t st;
+    t_os_status_t code = T_OS_PIPE;
+
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &lis), T_OS_OK);
+    os_is(bind_free(os, lis, &port), T_OS_OK);
+    os_is(t_os_sock_listen(os, lis, 4U), T_OS_OK);
+    a = loop4(port);
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &hold), T_OS_OK);
+    os_is(t_os_sock_bind(os, hold, &a), T_OS_ADDRINUSE);
+    closed = (t_u16)((t_u32)port + 1U);
+    os_is(bind_free(os, hold, &closed), T_OS_OK);
+
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &cli), T_OS_OK);
+    os_is(t_os_sock_nonblock(os, cli, T_TRUE), T_OS_OK);
+    st = t_os_sock_connect(os, cli, &a);
+    u32_is(((st == T_OS_OK) || (st == T_OS_WOULDBLOCK)) ? 1U : 0U, 1U);
+    u32_is(poll_one(os, cli, (t_u32)T_OS_POLL_OUT) & (t_u32)T_OS_POLL_OUT, (t_u32)T_OS_POLL_OUT);
+    os_is(t_os_sock_error(os, cli, &code), T_OS_OK);
+    os_is(code, T_OS_OK);
+    u32_is(poll_one(os, lis, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_sock_accept(os, lis, &srv, &peer), T_OS_OK);
+    u32_is(is_loop4(&peer), 1U);
+    os_is(t_os_sock_recv(os, cli, buf, 8U, NULL, &done), T_OS_WOULDBLOCK);
+    os_is(t_os_sock_send(os, cli, g_ping, 4U, NULL, &done), T_OS_OK);
+    u32_is(done, 4U);
+    u32_is(poll_one(os, srv, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_sock_recv(os, srv, buf, 8U, &peer, &done), T_OS_OK);
+    u32_is(done, 4U);
+    u32_is(same_bytes(buf, g_ping, 4U), 1U);
+    os_is(t_os_sock_send(os, srv, buf, done, NULL, &done), T_OS_OK);
+    u32_is(done, 4U);
+    u32_is(poll_one(os, cli, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_sock_recv(os, cli, buf, 8U, NULL, &done), T_OS_OK);
+    u32_is(done, 4U);
+    u32_is(same_bytes(buf, g_ping, 4U), 1U);
+    /* A socket is a handle: t_os_write and t_os_read work on it. */
+    os_is(t_os_write(os, srv, g_ping, 4U, &done), T_OS_OK);
+    u32_is(poll_one(os, cli, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_read(os, cli, buf, 8U, &done), T_OS_OK);
+    u32_is(done, 4U);
+    os_is(t_os_sock_shutdown(os, cli, T_OS_SHUT_WR), T_OS_OK);
+    u32_is(poll_one(os, srv, (t_u32)T_OS_POLL_IN) & (t_u32)T_OS_POLL_IN, (t_u32)T_OS_POLL_IN);
+    done = 9U;
+    os_is(t_os_sock_recv(os, srv, buf, 8U, NULL, &done), T_OS_OK);
+    u32_is(done, 0U);
+    os_is(t_os_sock_send(os, cli, g_ping, 4U, NULL, &done), T_OS_PIPE);
+    u32_is(done, 0U);
+    os_is(t_os_close(os, cli), T_OS_OK);
+    os_is(t_os_close(os, srv), T_OS_OK);
+
+    a = loop4(closed);
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &ref), T_OS_OK);
+    os_is(t_os_sock_connect(os, ref, &a), T_OS_CONNREFUSED);
+    os_is(t_os_close(os, ref), T_OS_OK);
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &ref), T_OS_OK);
+    os_is(t_os_sock_nonblock(os, ref, T_TRUE), T_OS_OK);
+    st = t_os_sock_connect(os, ref, &a);
+    if (st == T_OS_WOULDBLOCK) {
+        u32_is((poll_one(os, ref, (t_u32)T_OS_POLL_OUT) != 0U) ? 1U : 0U, 1U);
+        os_is(t_os_sock_error(os, ref, &st), T_OS_OK);
+    }
+    os_is(st, T_OS_CONNREFUSED);
+    os_is(t_os_sock_error(os, ref, &code), T_OS_OK);
+    os_is(code, T_OS_OK);
+    os_is(t_os_sock_nonblock(os, ref, T_FALSE), T_OS_OK);
+    os_is(t_os_close(os, ref), T_OS_OK);
+    os_is(t_os_close(os, hold), T_OS_OK);
+    os_is(t_os_close(os, lis), T_OS_OK);
+}
+
+/* posix: a UDP datagram to a bound socket and its echo to the sender's
+ * address, then a poll that times out. */
+static void test_udp_posix(t_os_t *os)
+{
+    t_os_fd_t u1 = 0U;
+    t_os_fd_t u2 = 0U;
+    t_u16 p1 = (t_u16)OS_UDP_PORT;
+    t_u16 p2 = 0U;
+    t_os_addr_t a1;
+    t_os_addr_t from;
+    t_os_pollfd_t p;
+    t_u8 buf[8];
+    t_u32 done = 0U;
+    t_u32 ready = 9U;
+
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_UDP, &u1), T_OS_OK);
+    os_is(bind_free(os, u1, &p1), T_OS_OK);
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_UDP, &u2), T_OS_OK);
+    p2 = (t_u16)((t_u32)p1 + 1U);
+    os_is(bind_free(os, u2, &p2), T_OS_OK);
+    a1 = loop4(p1);
+    os_is(t_os_sock_send(os, u2, g_dgram, 5U, &a1, &done), T_OS_OK);
+    u32_is(done, 5U);
+    u32_is(poll_one(os, u1, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_sock_recv(os, u1, buf, 8U, &from, &done), T_OS_OK);
+    u32_is(done, 5U);
+    u32_is(same_bytes(buf, g_dgram, 5U), 1U);
+    u32_is(((is_loop4(&from) == 1U) && (from.port == p2)) ? 1U : 0U, 1U);
+    os_is(t_os_sock_send(os, u1, buf, done, &from, &done), T_OS_OK);
+    u32_is(done, 5U);
+    u32_is(poll_one(os, u2, (t_u32)T_OS_POLL_IN), (t_u32)T_OS_POLL_IN);
+    os_is(t_os_sock_recv(os, u2, buf, 8U, NULL, &done), T_OS_OK);
+    u32_is(done, 5U);
+    u32_is(same_bytes(buf, g_dgram, 5U), 1U);
+    p.fd = u1;
+    p.events = (t_u32)T_OS_POLL_IN;
+    p.revents = 9U;
+    os_is(t_os_poll(os, &p, 1U, t_u64_from_u32(1000000U), &ready), T_OS_OK);
+    u32_is(ready, 0U);
+    u32_is(p.revents, 0U);
+    os_is(t_os_poll(os, NULL, 0U, t_u64_from_u32(1U), &ready), T_OS_OK);
+    os_is(t_os_close(os, u2), T_OS_OK);
+    os_is(t_os_close(os, u1), T_OS_OK);
+}
+
+/* uart and none: no sockets and no polling, through t_os and directly. */
+static void test_sock_without_os(t_os_t *os)
+{
+    t_os_fd_t fd = 77U;
+    t_os_addr_t a = loop4(9U);
+    t_os_pollfd_t p;
+    t_os_be_pollfd_t bp;
+    t_u8 b[2];
+    t_bytes_mut_t mv;
+    t_u32 ready = 9U;
+
+    os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &fd), T_OS_UNSUPPORTED);
+    u32_is(fd, 77U);
+    p.fd = T_OS_STDOUT;
+    p.events = (t_u32)T_OS_POLL_OUT;
+    p.revents = 9U;
+    os_is(t_os_poll(os, &p, 1U, t_u64_from_u32(0U), &ready), T_OS_UNSUPPORTED);
+    u32_is(ready, 0U);
+    u32_is(p.revents, 0U);
+    mv.ptr = b;
+    mv.len = 2U;
+    bp.bfd = 1U;
+    bp.events = (t_u32)T_OS_POLL_OUT;
+    bp.revents = 9U;
+    os_is(t_os_be_sock_open((t_u32)T_OS_INET4, (t_u32)T_OS_TCP).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_bind(3U, a), T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_listen(3U, 1U), T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_accept(3U).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_connect(3U, a), T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_send(3U, view_of("x", 1U), NULL).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_recv(3U, mv, T_TRUE).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_shutdown(3U, 0U), T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_nonblock(3U, T_TRUE), T_OS_UNSUPPORTED);
+    os_is(t_os_be_sock_error(3U).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_poll(&bp, 1U, 0).st, T_OS_UNSUPPORTED);
+    u32_is(bp.revents, 0U);
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -760,5 +1117,14 @@ int main(void)
         test_fp_without_os();
     }
     section_end("os_fp");
+    test_addr();
+    test_sock_args(&os);
+    if (kind == T_OS_BACKEND_POSIX) {
+        test_tcp_posix(&os);
+        test_udp_posix(&os);
+    } else {
+        test_sock_without_os(&os);
+    }
+    section_end("os_sockets");
     return 0;
 }

@@ -88,6 +88,11 @@
       "checkpoint": "7.16",
       "bytes": 55854,
       "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.16 (0124da659c0f, 3685812517 bytes, up from 3685756663 on 27d97222df0d). Runner growth (the regop model and emitter in internal/osgen) and 8 generated files under arch/linux (the FP environment reads and writes with their bit tables, on x86_64, i386, sparc and sparc64). No new external component."
+    },
+    {
+      "checkpoint": "7.17",
+      "bytes": 326417,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.17 (9e42c09a3ce0, 3686138934 bytes, up from 3685812517 on 0124da659c0f). Runner growth (the socket rows, the SOL_SOCKET and SO_ERROR table and its doctor check in internal/osgen and internal/gates), 44 generated thunks under arch/linux (socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl and poll on x86_64, i386, sparc and sparc64) with their sanitizer wrappers, and the kernel guest init bringing lo up. No new external component."
     }
   ],
   "wine_allowance_bytes": 0

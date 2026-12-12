@@ -606,3 +606,432 @@ t_os_status_t t_os_fp_ftz_set(t_bool on)
     }
     return t_os_be_fp_ftz_set(on);
 }
+
+/* Sockets and readiness (CP 7.17). A socket's slot carries os_sock_bit
+ * beside READ and WRITE: no open flag (os_check_flags refuses the bit), so
+ * only t_os_sock_open and t_os_sock_accept make one. */
+static const t_u32 os_sock_bit = 64U;
+
+/* T_TRUE when family is T_OS_INET4 or T_OS_INET6. */
+static t_bool os_family_known(t_os_family_t family)
+{
+    t_u32 f = (t_u32)family;
+
+    return ((f == (t_u32)T_OS_INET4) || (f == (t_u32)T_OS_INET6)) ? T_TRUE : T_FALSE;
+}
+
+/* T_TRUE when addr is not NULL and of a known family. */
+static t_bool os_addr_ok(const t_os_addr_t *addr)
+{
+    return ((addr != NULL) && (os_family_known(addr->family) == T_TRUE)) ? T_TRUE : T_FALSE;
+}
+
+/* Resolve socket handle fd of os into *bfd. ERR_ARG: NULL os; ERR_BADF:
+ * not open; ERR_MODE: open, but not a socket. */
+static t_os_status_t os_sock_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 flags = 0U;
+    t_u32 s = 0U;
+
+    if (os != NULL) {
+        st = os_lookup(os, fd, bfd, &flags, &s);
+    }
+    if ((st == T_OS_OK) && ((flags & os_sock_bit) == 0U)) {
+        st = T_OS_ERR_MODE;
+    }
+    /* A socket is never a standard handle. */
+    t_assert(((st != T_OS_OK) || (s < (t_u32)T_OS_OPEN_MAX)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_addr_v4(t_u8 a, t_u8 b, t_u8 c, t_u8 d, t_u16 port, t_os_addr_t *out)
+{
+    t_u32 i;
+
+    if (out == NULL) {
+        return T_OS_ERR_ARG;
+    }
+    out->family = T_OS_INET4;
+    out->port = port;
+    out->ip[0] = a;
+    out->ip[1] = b;
+    out->ip[2] = c;
+    out->ip[3] = d;
+    for (i = 4U; i < 16U; ++i) {
+        out->ip[i] = 0U;
+    }
+    t_assert((out->ip[15] == 0U) ? T_TRUE : T_FALSE);
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_addr_v6(const t_u16 *words, t_u16 port, t_os_addr_t *out)
+{
+    t_u32 i;
+
+    if ((words == NULL) || (out == NULL)) {
+        return T_OS_ERR_ARG;
+    }
+    out->family = T_OS_INET6;
+    out->port = port;
+    for (i = 0U; i < 8U; ++i) {
+        t_u32 w = (t_u32)words[i];
+        t_u32 j = i + i;
+        out->ip[j] = (t_u8)((w >> 8U) & 0xFFU);
+        out->ip[j + 1U] = (t_u8)(w & 0xFFU);
+    }
+    t_assert((out->family == T_OS_INET6) ? T_TRUE : T_FALSE);
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_addr_pack(const t_os_addr_t *a, t_os_sockaddr_t *k, t_u32 *len)
+{
+    t_u32 i;
+    t_u32 p;
+
+    if ((os_addr_ok(a) == T_FALSE) || (k == NULL) || (len == NULL)) {
+        return T_OS_ERR_ARG;
+    }
+    p = (t_u32)a->port;
+    k->port[0] = (t_u8)((p >> 8U) & 0xFFU);
+    k->port[1] = (t_u8)(p & 0xFFU);
+    for (i = 0U; i < 24U; ++i) {
+        k->rest[i] = 0U;
+    }
+    if (a->family == T_OS_INET4) {
+        k->family = (t_u16)T_OS_AF_INET;
+        for (i = 0U; i < 4U; ++i) {
+            k->rest[i] = a->ip[i];
+        }
+        *len = (t_u32)T_OS_SOCKADDR_V4;
+    } else {
+        k->family = (t_u16)T_OS_AF_INET6;
+        for (i = 0U; i < 16U; ++i) {
+            k->rest[4U + i] = a->ip[i];
+        }
+        *len = (t_u32)T_OS_SOCKADDR_V6;
+    }
+    t_assert((*len <= (t_u32)sizeof(t_os_sockaddr_t)) ? T_TRUE : T_FALSE);
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_addr_unpack(const t_os_sockaddr_t *k, t_u32 len, t_os_addr_t *a)
+{
+    t_u32 i;
+    t_u32 fam;
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if ((k == NULL) || (a == NULL)) {
+        return T_OS_ERR_ARG;
+    }
+    fam = (t_u32)k->family;
+    if ((fam == (t_u32)T_OS_AF_INET) && (len >= (t_u32)T_OS_SOCKADDR_V4)) {
+        a->family = T_OS_INET4;
+        for (i = 0U; i < 16U; ++i) {
+            a->ip[i] = (i < 4U) ? k->rest[i] : 0U;
+        }
+        st = T_OS_OK;
+    } else if ((fam == (t_u32)T_OS_AF_INET6) && (len >= (t_u32)T_OS_SOCKADDR_V6)) {
+        a->family = T_OS_INET6;
+        for (i = 0U; i < 16U; ++i) {
+            a->ip[i] = k->rest[4U + i];
+        }
+        st = T_OS_OK;
+    } else {
+        st = T_OS_ERR_ARG;
+    }
+    if (st == T_OS_OK) {
+        a->port = (t_u16)(((t_u32)k->port[0] << 8U) | (t_u32)k->port[1]);
+    }
+    t_assert(((st != T_OS_OK) || (os_addr_ok(a) == T_TRUE)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_open(t_os_t *os, t_os_family_t family, t_os_socktype_t type,
+                             t_os_fd_t *fd)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 s = 0U;
+    t_u32 ty = (t_u32)type;
+
+    if ((os != NULL) && (fd != NULL) && (os_family_known(family) == T_TRUE) &&
+        ((ty == (t_u32)T_OS_TCP) || (ty == (t_u32)T_OS_UDP))) {
+        st = os_free_slot(os, &s);
+    }
+    if (st == T_OS_OK) {
+        t_os_be_res_t res = t_os_be_sock_open((t_u32)family, ty);
+        st = res.st;
+        if (st == T_OS_OK) {
+            os_take(os, s, res.val, (t_u32)T_OS_READ | (t_u32)T_OS_WRITE | os_sock_bit, fd);
+        }
+    }
+    t_assert(((st != T_OS_OK) || (*fd > (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_bind(const t_os_t *os, t_os_fd_t fd, const t_os_addr_t *addr)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if (os_addr_ok(addr) == T_TRUE) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        st = t_os_be_sock_bind(bfd, *addr);
+    }
+    t_assert(((st != T_OS_OK) || (os_addr_ok(addr) == T_TRUE)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_listen(const t_os_t *os, t_os_fd_t fd, t_u32 backlog)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if ((backlog >= 1U) && (backlog <= (t_u32)T_OS_BACKLOG_MAX)) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        st = t_os_be_sock_listen(bfd, backlog);
+    }
+    t_assert(((st != T_OS_OK) || ((backlog >= 1U) && (backlog <= (t_u32)T_OS_BACKLOG_MAX)))
+                 ? T_TRUE
+                 : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_accept(t_os_t *os, t_os_fd_t fd, t_os_fd_t *conn, t_os_addr_t *peer)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+    t_u32 s = 0U;
+
+    if (conn != NULL) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        /* Before the OS call: a connection taken with no slot for it
+         * would be lost. */
+        st = os_free_slot(os, &s);
+    }
+    if (st == T_OS_OK) {
+        t_os_be_conn_t c = t_os_be_sock_accept(bfd);
+        st = c.st;
+        if (st == T_OS_OK) {
+            os_take(os, s, c.bfd, (t_u32)T_OS_READ | (t_u32)T_OS_WRITE | os_sock_bit, conn);
+            if (peer != NULL) {
+                *peer = c.peer;
+            }
+        }
+    }
+    t_assert(((st != T_OS_OK) || ((*conn > (t_u32)T_OS_STDERR) && (*conn != fd))) ? T_TRUE
+                                                                               : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_connect(const t_os_t *os, t_os_fd_t fd, const t_os_addr_t *addr)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if (os_addr_ok(addr) == T_TRUE) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        st = t_os_be_sock_connect(bfd, *addr);
+    }
+    t_assert(((st != T_OS_OK) || (os_addr_ok(addr) == T_TRUE)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_send(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 n,
+                             const t_os_addr_t *to, t_u32 *done)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if (done != NULL) {
+        *done = 0U;
+        if (((buf != NULL) || (n == 0U)) && ((to == NULL) || (os_addr_ok(to) == T_TRUE))) {
+            st = os_sock_lookup(os, fd, &bfd);
+        }
+    }
+    if (st == T_OS_OK) {
+        t_bytes_t view;
+        view.ptr = buf;
+        view.len = n;
+        st = os_io_back(t_os_be_sock_send(bfd, view, to), n, done);
+    }
+    t_assert(((st != T_OS_OK) || (*done <= n)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_recv(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n,
+                             t_os_addr_t *from, t_u32 *done)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if (done != NULL) {
+        *done = 0U;
+        if ((buf != NULL) || (n == 0U)) {
+            st = os_sock_lookup(os, fd, &bfd);
+        }
+    }
+    if (st == T_OS_OK) {
+        t_bytes_mut_t view;
+        t_os_be_recv_t r;
+        t_os_be_res_t res;
+        view.ptr = buf;
+        view.len = n;
+        r = t_os_be_sock_recv(bfd, view, (from != NULL) ? T_TRUE : T_FALSE);
+        res.st = r.st;
+        res.val = r.n;
+        st = os_io_back(res, n, done);
+        if ((st == T_OS_OK) && (from != NULL)) {
+            *from = r.from;
+        }
+    }
+    t_assert(((st != T_OS_OK) || (*done <= n)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_shutdown(const t_os_t *os, t_os_fd_t fd, t_os_shut_t how)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+    t_u32 h = (t_u32)how;
+
+    if (h <= (t_u32)T_OS_SHUT_RDWR) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        st = t_os_be_sock_shutdown(bfd, h);
+    }
+    t_assert(((st != T_OS_OK) || (h <= (t_u32)T_OS_SHUT_RDWR)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_nonblock(const t_os_t *os, t_os_fd_t fd, t_bool on)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if ((on == T_TRUE) || (on == T_FALSE)) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        st = t_os_be_sock_nonblock(bfd, on);
+    }
+    t_assert(((st != T_OS_OK) || (on == T_TRUE) || (on == T_FALSE)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_sock_error(const t_os_t *os, t_os_fd_t fd, t_os_status_t *code)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 bfd = 0U;
+
+    if (code != NULL) {
+        st = os_sock_lookup(os, fd, &bfd);
+    }
+    if (st == T_OS_OK) {
+        t_os_be_sockerr_t e = t_os_be_sock_error(bfd);
+        st = e.st;
+        if (st == T_OS_OK) {
+            *code = e.code;
+        }
+    }
+    t_assert(((st != T_OS_OK) || ((t_u32)*code <= (t_u32)T_OS_ADDRINUSE)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+/* timeout_ns in whole milliseconds, rounded up; -1 (no limit) from 2^31. */
+static t_i32 os_poll_ms(t_u64 timeout_ns)
+{
+    static const t_u32 ns_per_ms = 1000000U;
+    t_u32 rem = 0U;
+    t_u64 ms = t_u64_divmod_u32(timeout_ns, ns_per_ms, &rem);
+    t_i32 out = -1;
+
+    if (rem != 0U) {
+        ms = t_u64_add(ms, t_u64_from_u32(1U));
+    }
+    if ((t_u64_hi(ms) == 0U) && (t_u64_lo(ms) <= (t_u32)0x7FFFFFFFUL)) {
+        out = (t_i32)t_u64_lo(ms);
+    }
+    t_assert((out >= -1) ? T_TRUE : T_FALSE);
+    return out;
+}
+
+/* Check set's events and look up each handle into be; every revents 0. */
+static t_os_status_t os_poll_args(const t_os_t *os, t_os_pollfd_t *set, t_u32 n,
+                                  t_os_be_pollfd_t *be)
+{
+    static const t_u32 events_known = (t_u32)T_OS_POLL_IN | (t_u32)T_OS_POLL_OUT;
+    t_os_status_t st = T_OS_OK;
+    t_u32 i;
+
+    for (i = 0U; (st == T_OS_OK) && (i < n); ++i) {
+        set[i].revents = 0U;
+        if ((set[i].events & ~events_known) != 0U) {
+            st = T_OS_ERR_ARG;
+        }
+    }
+    for (i = 0U; (st == T_OS_OK) && (i < n); ++i) {
+        t_u32 flags = 0U;
+        t_u32 s = 0U;
+        st = os_lookup(os, set[i].fd, &be[i].bfd, &flags, &s);
+        be[i].events = set[i].events;
+        be[i].revents = 0U;
+    }
+    t_assert(((st != T_OS_OK) || (n <= (t_u32)T_OS_POLL_MAX)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+/* Copy the known revents bits back into set; the count of ready entries. */
+static t_u32 os_poll_back(t_os_pollfd_t *set, const t_os_be_pollfd_t *be, t_u32 n)
+{
+    static const t_u32 revents_known = 15U;
+    t_u32 ready = 0U;
+    t_u32 i;
+
+    for (i = 0U; i < n; ++i) {
+        set[i].revents = be[i].revents & revents_known;
+        if (set[i].revents != 0U) {
+            ready = ready + 1U;
+        }
+    }
+    t_assert((ready <= n) ? T_TRUE : T_FALSE);
+    return ready;
+}
+
+t_os_status_t t_os_poll(const t_os_t *os, t_os_pollfd_t *set, t_u32 n, t_u64 timeout_ns,
+                        t_u32 *ready)
+{
+    t_os_be_pollfd_t be[T_OS_POLL_MAX];
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (ready != NULL) {
+        *ready = 0U;
+        if ((os != NULL) && ((set != NULL) || (n == 0U)) && (n <= (t_u32)T_OS_POLL_MAX)) {
+            st = os_poll_args(os, set, n, be);
+        }
+    }
+    if (st == T_OS_OK) {
+        t_os_be_res_t res = t_os_be_poll(be, n, os_poll_ms(timeout_ns));
+        st = res.st;
+        if (st == T_OS_OK) {
+            *ready = os_poll_back(set, be, n);
+        }
+    }
+    if ((st != T_OS_OK) && (set != NULL) && (n <= (t_u32)T_OS_POLL_MAX)) {
+        t_u32 i;
+        for (i = 0U; i < n; ++i) {
+            set[i].revents = 0U;
+        }
+    }
+    t_assert(((st != T_OS_OK) || (*ready <= n)) ? T_TRUE : T_FALSE);
+    return st;
+}

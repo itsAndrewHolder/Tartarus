@@ -63,7 +63,8 @@ func osThunksMissing(archRoot string, l lanes.Lane, fns []string) []string {
 // system-call number of every syscall row of arch/os/syscalls.tbl, and the
 // signal or rt_sigreturn number of every handler row (CP 7.15), from the
 // image's kernel UAPI headers, checks osgen.SARestorer against each CPU's
-// signal header, and requires the result to equal the
+// signal header and osgen.SockOptOf against its socket header (CP 7.17),
+// and requires the result to equal the
 // committed arch/os/syscall_numbers.tbl byte for byte (the pattern of
 // doc-os-decls: host go test has no sparc header).
 func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic) {
@@ -120,6 +121,14 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 		if err := osgen.CheckSASigInfo(cpu, raw, generic); err != nil {
 			return fail(err.Error())
 		}
+		// CP 7.17: the per-CPU SOL_SOCKET and SO_ERROR of t_os_sys_sockopt.
+		sock, err := os.ReadFile(osgen.SocketHeaders[cpu])
+		if err != nil {
+			return fail(err.Error())
+		}
+		if err := osgen.CheckSockOpt(cpu, sock); err != nil {
+			return fail(err.Error())
+		}
 	}
 	want := osgen.RenderNumbers(nums)
 	got, err := os.ReadFile(filepath.Join(archDir(), "os", "syscall_numbers.tbl"))
@@ -130,7 +139,7 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 		return fail(fmt.Sprintf("committed numbers differ from the image's UAPI headers; derived:\n%s", want))
 	}
 	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d syscall and handler rows: numbers match the image's UAPI headers; SA_SIGINFO and SA_RESTORER match on %d CPUs", len(nums), len(osgen.CPUs))}, nil
+		Summary: fmt.Sprintf("%d syscall and handler rows: numbers match the image's UAPI headers; SA_SIGINFO, SA_RESTORER, SOL_SOCKET and SO_ERROR match on %d CPUs", len(nums), len(osgen.CPUs))}, nil
 }
 
 // sanitizerLinkFlags are the -fsanitize sets of the L4 sanitizer profiles

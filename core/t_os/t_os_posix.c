@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <limits.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "t_os_backend.h"
@@ -15,7 +16,11 @@
  * (doctor probe doc-os-decls), or the generated isolated .S thunk where
  * they do not. Nothing is declared by hand. A seam result below 0 means
  * the OS refused (a thunk returns -errno, the C library -1); this file maps
- * both to ERR_IO. The headers still supply the O_*, S_I* and SEEK_* values.
+ * both to ERR_IO. The headers still supply the O_*, S_I*, SEEK_*, F_* and
+ * POLL* values and struct pollfd; the socket calls (CP 7.17) are
+ * thunk-only, so their -errno is read here, and no socket header is
+ * included: the socket constants below are Linux's on every CPU here, and
+ * the two that differ (SOL_SOCKET, SO_ERROR) come from t_os_sys_sockopt.
  * Descriptors are kept as t_u32 by t_os.c: every one came from open, so it
  * is >= 0 and converts back to the same t_i32.
  */
@@ -513,4 +518,283 @@ t_os_status_t t_os_be_fp_ftz_set(t_bool on)
     env = t_os_sys_fp_get();
     t_os_sys_fp_set((on == T_TRUE) ? (env | bit) : (env & ~bit));
     return T_OS_OK;
+}
+
+/* Sockets and readiness (CP 7.17). Linux's SOCK_STREAM, SOCK_DGRAM and
+ * MSG_NOSIGNAL, the same on every Linux CPU here (TestOsSockets compares
+ * them with the C library's). MSG_NOSIGNAL makes a send after the shutdown
+ * of the connection report PIPE instead of raising the signal. */
+enum {
+    OS_POSIX_SOCK_STREAM = 1,
+    OS_POSIX_SOCK_DGRAM = 2,
+    OS_POSIX_MSG_NOSIGNAL = 0x4000
+};
+
+/* The status of a socket call's result: r >= 0 is OK, -errno names it. */
+static t_os_status_t os_posix_sock_status(long r)
+{
+    t_os_status_t st = T_OS_ERR_IO;
+
+    if (r >= 0L) {
+        st = T_OS_OK;
+    } else if ((r == -(long)EAGAIN) || (r == -(long)EINPROGRESS)) {
+        /* EWOULDBLOCK is EAGAIN on Linux. */
+        st = T_OS_WOULDBLOCK;
+    } else if (r == -(long)ECONNREFUSED) {
+        st = T_OS_CONNREFUSED;
+    } else if (r == -(long)EPIPE) {
+        st = T_OS_PIPE;
+    } else if (r == -(long)EADDRINUSE) {
+        st = T_OS_ADDRINUSE;
+    } else if (r == -(long)EINTR) {
+        st = T_OS_INTR;
+    } else {
+        st = T_OS_ERR_IO;
+    }
+    t_assert((((st == T_OS_OK) && (r >= 0L)) || ((st != T_OS_OK) && (r < 0L))) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_be_res_t t_os_be_sock_open(t_u32 family, t_u32 type)
+{
+    t_os_be_res_t res;
+    t_i32 domain = (family == (t_u32)T_OS_INET4) ? (t_i32)T_OS_AF_INET : (t_i32)T_OS_AF_INET6;
+    t_i32 ty = (type == (t_u32)T_OS_TCP) ? (t_i32)OS_POSIX_SOCK_STREAM : (t_i32)OS_POSIX_SOCK_DGRAM;
+
+    res.val = 0U;
+    res.st = T_OS_ERR_ARG;
+    if (((family == (t_u32)T_OS_INET4) || (family == (t_u32)T_OS_INET6)) &&
+        ((type == (t_u32)T_OS_TCP) || (type == (t_u32)T_OS_UDP))) {
+        long r = t_os_sys_socket(domain, ty, 0);
+        res.st = os_posix_sock_status(r);
+        if (res.st == T_OS_OK) {
+            res = os_posix_fd(r);
+        }
+    }
+    t_assert(((res.st != T_OS_ERR_ARG) || (res.val == 0U)) ? T_TRUE : T_FALSE);
+    return res;
+}
+
+/* Bind (T_TRUE) or connect bfd to addr. */
+static t_os_status_t os_posix_sock_at(t_u32 bfd, t_os_addr_t addr, t_bool bind)
+{
+    t_os_sockaddr_t k;
+    t_u32 len = 0U;
+    t_os_status_t st = t_os_addr_pack(&addr, &k, &len);
+
+    if (st == T_OS_OK) {
+        long r = (bind == T_TRUE) ? t_os_sys_bind((t_i32)bfd, &k, len)
+                                  : t_os_sys_connect((t_i32)bfd, &k, len);
+        st = os_posix_sock_status(r);
+    }
+    t_assert((len <= (t_u32)sizeof(k)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_be_sock_bind(t_u32 bfd, t_os_addr_t addr)
+{
+    return os_posix_sock_at(bfd, addr, T_TRUE);
+}
+
+t_os_status_t t_os_be_sock_listen(t_u32 bfd, t_u32 backlog)
+{
+    t_assert((backlog <= (t_u32)T_OS_BACKLOG_MAX) ? T_TRUE : T_FALSE);
+    return os_posix_sock_status(t_os_sys_listen((t_i32)bfd, (t_i32)backlog));
+}
+
+/* An empty record for the kernel to fill, and its size. */
+static void os_posix_sockaddr_clear(t_os_sockaddr_t *k, t_u32 *len)
+{
+    t_u32 i;
+
+    k->family = 0U;
+    k->port[0] = 0U;
+    k->port[1] = 0U;
+    for (i = 0U; i < 24U; ++i) {
+        k->rest[i] = 0U;
+    }
+    *len = (t_u32)sizeof(t_os_sockaddr_t);
+}
+
+t_os_be_conn_t t_os_be_sock_accept(t_u32 bfd)
+{
+    t_os_be_conn_t c;
+    t_os_sockaddr_t k;
+    t_u32 len = 0U;
+    long r;
+
+    os_posix_sockaddr_clear(&k, &len);
+    (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &c.peer);
+    c.bfd = 0U;
+    r = t_os_sys_accept4((t_i32)bfd, &k, &len, 0);
+    c.st = os_posix_sock_status(r);
+    if (c.st == T_OS_OK) {
+        t_os_be_res_t fd = os_posix_fd(r);
+        c.st = fd.st;
+        c.bfd = fd.val;
+    }
+    if ((c.st == T_OS_OK) && (t_os_addr_unpack(&k, len, &c.peer) != T_OS_OK)) {
+        /* Never for an IPv4 or IPv6 socket; the connection is not kept. */
+        (void)t_os_sys_close((t_i32)c.bfd);
+        c.st = T_OS_ERR_IO;
+    }
+    /* The kernel's len may exceed the record (it reports the full size);
+     * unpack reads only its own record's bytes. */
+    t_assert(((c.st != T_OS_OK) || (c.peer.family == T_OS_INET4) || (c.peer.family == T_OS_INET6))
+                 ? T_TRUE
+                 : T_FALSE);
+    return c;
+}
+
+t_os_status_t t_os_be_sock_connect(t_u32 bfd, t_os_addr_t addr)
+{
+    return os_posix_sock_at(bfd, addr, T_FALSE);
+}
+
+t_os_be_res_t t_os_be_sock_send(t_u32 bfd, t_bytes_t buf, const t_os_addr_t *to)
+{
+    t_os_be_res_t res;
+    t_os_sockaddr_t k;
+    t_u32 len = 0U;
+    t_u32 n = os_posix_chunk(buf.len);
+
+    res.st = T_OS_OK;
+    res.val = 0U;
+    if (to != NULL) {
+        res.st = t_os_addr_pack(to, &k, &len);
+    }
+    if (res.st == T_OS_OK) {
+        long r = t_os_sys_sendto((t_i32)bfd, buf.ptr, n, (t_i32)OS_POSIX_MSG_NOSIGNAL,
+                                 (to != NULL) ? &k : NULL, len);
+        res.st = os_posix_sock_status(r);
+        if (res.st == T_OS_OK) {
+            res = os_posix_count(r, n);
+        }
+    }
+    t_assert(res.val <= buf.len);
+    return res;
+}
+
+t_os_be_recv_t t_os_be_sock_recv(t_u32 bfd, t_bytes_mut_t buf, t_bool want_from)
+{
+    t_os_be_recv_t out;
+    t_os_sockaddr_t k;
+    t_u32 len = 0U;
+    t_u32 n = os_posix_chunk(buf.len);
+    long r;
+
+    os_posix_sockaddr_clear(&k, &len);
+    (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &out.from);
+    out.n = 0U;
+    r = t_os_sys_recvfrom((t_i32)bfd, buf.ptr, n, 0, (want_from == T_TRUE) ? &k : NULL,
+                          (want_from == T_TRUE) ? &len : NULL);
+    out.st = os_posix_sock_status(r);
+    if (out.st == T_OS_OK) {
+        t_os_be_res_t res = os_posix_count(r, n);
+        out.st = res.st;
+        out.n = res.val;
+    }
+    /* A connected TCP socket names no sender (len 0): from stays
+     * 0.0.0.0:0. */
+    if ((out.st == T_OS_OK) && (want_from == T_TRUE) && (len > 0U) &&
+        (t_os_addr_unpack(&k, len, &out.from) != T_OS_OK)) {
+        out.st = T_OS_ERR_IO;
+        out.n = 0U;
+    }
+    t_assert(out.n <= buf.len);
+    return out;
+}
+
+t_os_status_t t_os_be_sock_shutdown(t_u32 bfd, t_u32 how)
+{
+    /* t_os_shut_t is Linux's SHUT_RD, SHUT_WR and SHUT_RDWR. */
+    t_assert((how <= (t_u32)T_OS_SHUT_RDWR) ? T_TRUE : T_FALSE);
+    return os_posix_sock_status(t_os_sys_shutdown((t_i32)bfd, (t_i32)how));
+}
+
+t_os_status_t t_os_be_sock_nonblock(t_u32 bfd, t_bool on)
+{
+    /* fcntl may take the C library's path: only the sign is read. */
+    long fl = t_os_sys_fcntl((t_i32)bfd, (t_i32)F_GETFL, 0U);
+    t_os_status_t st = T_OS_ERR_IO;
+
+    if ((fl >= 0L) && (fl <= 0x7FFFFFFFL)) {
+        t_u32 bit = (t_u32)O_NONBLOCK;
+        t_u32 old = (t_u32)fl;
+        t_u32 want = (on == T_TRUE) ? (old | bit) : (old & ~bit);
+        st = (t_os_sys_fcntl((t_i32)bfd, (t_i32)F_SETFL, want) >= 0L) ? T_OS_OK : T_OS_ERR_IO;
+    }
+    t_assert(((st == T_OS_OK) || (st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_be_sockerr_t t_os_be_sock_error(t_u32 bfd)
+{
+    t_os_be_sockerr_t e;
+    t_i32 val = 0;
+    t_u32 len = (t_u32)sizeof(val);
+    long r = t_os_sys_getsockopt((t_i32)bfd, t_os_sys_sockopt[T_OS_SYS_SOL_SOCKET],
+                                 t_os_sys_sockopt[T_OS_SYS_SO_ERROR], &val, &len);
+
+    e.st = T_OS_ERR_IO;
+    e.code = T_OS_OK;
+    if ((r >= 0L) && (len == (t_u32)sizeof(val)) && (val >= 0)) {
+        e.st = T_OS_OK;
+        e.code = os_posix_sock_status(-(long)val);
+    }
+    t_assert(((e.st == T_OS_OK) || (e.code == T_OS_OK)) ? T_TRUE : T_FALSE);
+    return e;
+}
+
+t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
+{
+    struct pollfd p[T_OS_POLL_MAX];
+    t_os_be_res_t res;
+    t_u32 i;
+    long r;
+
+    res.st = T_OS_ERR_ARG;
+    res.val = 0U;
+    if (n > (t_u32)T_OS_POLL_MAX) {
+        return res;
+    }
+    for (i = 0U; i < n; ++i) {
+        t_u32 ev = 0U;
+        if ((set[i].events & (t_u32)T_OS_POLL_IN) != 0U) {
+            ev |= (t_u32)POLLIN;
+        }
+        if ((set[i].events & (t_u32)T_OS_POLL_OUT) != 0U) {
+            ev |= (t_u32)POLLOUT;
+        }
+        p[i].fd = (int)set[i].bfd;
+        p[i].events = (short)ev;
+        p[i].revents = 0;
+        set[i].revents = 0U;
+    }
+    /* poll is thunk-only (no C library path), so -errno is read: a watched
+     * signal is INTR. */
+    r = t_os_sys_poll(p, n, timeout_ms);
+    res.st = (r >= 0L) ? T_OS_OK : ((r == -(long)EINTR) ? T_OS_INTR : T_OS_ERR_IO);
+    for (i = 0U; (res.st == T_OS_OK) && (i < n); ++i) {
+        t_u32 got = (t_u32)(t_u16)p[i].revents;
+        t_u32 out = 0U;
+        if ((got & (t_u32)POLLIN) != 0U) {
+            out |= (t_u32)T_OS_POLL_IN;
+        }
+        if ((got & (t_u32)POLLOUT) != 0U) {
+            out |= (t_u32)T_OS_POLL_OUT;
+        }
+        if ((got & ((t_u32)POLLERR | (t_u32)POLLNVAL)) != 0U) {
+            out |= (t_u32)T_OS_POLL_ERR;
+        }
+        if ((got & (t_u32)POLLHUP) != 0U) {
+            out |= (t_u32)T_OS_POLL_HUP;
+        }
+        set[i].revents = out;
+        if (out != 0U) {
+            res.val = res.val + 1U;
+        }
+    }
+    t_assert((res.val <= n) ? T_TRUE : T_FALSE);
+    return res;
 }

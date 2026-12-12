@@ -168,3 +168,100 @@ t_os_status_t t_os_be_fp_ftz_set(t_bool on)
     (void)on;
     return T_OS_UNSUPPORTED;
 }
+
+/* No sockets and no readiness polling (CP 7.17). */
+t_os_be_res_t t_os_be_sock_open(t_u32 family, t_u32 type)
+{
+    (void)family;
+    (void)type;
+    return os_uart_unsupported();
+}
+
+t_os_status_t t_os_be_sock_bind(t_u32 bfd, t_os_addr_t addr)
+{
+    (void)bfd;
+    (void)addr;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_sock_listen(t_u32 bfd, t_u32 backlog)
+{
+    (void)bfd;
+    (void)backlog;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_conn_t t_os_be_sock_accept(t_u32 bfd)
+{
+    t_os_be_conn_t c;
+
+    (void)bfd;
+    c.st = T_OS_UNSUPPORTED;
+    c.bfd = 0U;
+    (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &c.peer);
+    return c;
+}
+
+t_os_status_t t_os_be_sock_connect(t_u32 bfd, t_os_addr_t addr)
+{
+    (void)bfd;
+    (void)addr;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_res_t t_os_be_sock_send(t_u32 bfd, t_bytes_t buf, const t_os_addr_t *to)
+{
+    (void)bfd;
+    (void)buf;
+    (void)to;
+    return os_uart_unsupported();
+}
+
+t_os_be_recv_t t_os_be_sock_recv(t_u32 bfd, t_bytes_mut_t buf, t_bool want_from)
+{
+    t_os_be_recv_t r;
+
+    (void)bfd;
+    (void)buf;
+    (void)want_from;
+    r.st = T_OS_UNSUPPORTED;
+    r.n = 0U;
+    (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &r.from);
+    return r;
+}
+
+t_os_status_t t_os_be_sock_shutdown(t_u32 bfd, t_u32 how)
+{
+    (void)bfd;
+    (void)how;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_sock_nonblock(t_u32 bfd, t_bool on)
+{
+    (void)bfd;
+    (void)on;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_sockerr_t t_os_be_sock_error(t_u32 bfd)
+{
+    t_os_be_sockerr_t e;
+
+    (void)bfd;
+    e.st = T_OS_UNSUPPORTED;
+    e.code = T_OS_UNSUPPORTED;
+    return e;
+}
+
+/* Nothing is ready: every revents is 0. */
+t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
+{
+    t_u32 i;
+
+    (void)timeout_ms;
+    for (i = 0U; i < n; ++i) {
+        set[i].revents = 0U;
+    }
+    return os_uart_unsupported();
+}

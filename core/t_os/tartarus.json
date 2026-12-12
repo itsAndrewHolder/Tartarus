@@ -5,7 +5,7 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and a generated isolated .S system-call thunk (tree_sources, arch/linux) where it did not, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals. It reads and sets the rounding mode, reads and clears the exception flags and switches flush-to-zero where the CPU has it through generated register reads and writes of the FP control and status register on POSIX lanes (in place of C99's floating-point environment header); UART and none have no FP environment.",
+  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and a generated isolated .S system-call thunk (tree_sources, arch/linux) where it did not, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals. It reads and sets the rounding mode, reads and clears the exception flags and switches flush-to-zero where the CPU has it through generated register reads and writes of the FP control and status register on POSIX lanes (in place of C99's floating-point environment header); UART and none have no FP environment. It opens TCP and UDP sockets over IPv4 and IPv6 with numeric addresses (t_os_addr_t, packed in C into the Linux kernel's sockaddr layout), binds, listens, accepts, connects, sends, receives, shuts down, switches nonblocking mode, takes the pending socket error and polls handles for readiness on POSIX lanes, the socket calls and poll through generated thunks only (no socket header in Tier 0; poll's C library path would convert an untyped pointer) and fcntl through the C library where the probe finds it; UART and none have no sockets.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "static",
@@ -22,6 +22,7 @@
     "t_os_sys_unlink_libc.c",
     "t_os_sys_getpid_libc.c",
     "t_os_sys_exit_libc.c",
+    "t_os_sys_fcntl_libc.c",
     "t_os_uart.c",
     "t_os_none.c"
   ],
@@ -60,6 +61,10 @@
     "t_os_sys_exit_libc.c": {
       "os_backend": "posix",
       "os_decl._exit": "libc"
+    },
+    "t_os_sys_fcntl_libc.c": {
+      "os_backend": "posix",
+      "os_decl.fcntl": "libc"
     },
     "t_os_uart.c": {
       "os_backend": "uart"
@@ -122,6 +127,50 @@
     "arch/linux/t_os_sys_pipe2.x86_64.S": {
       "os_backend": "posix",
       "os_decl.pipe2": "thunk"
+    },
+    "arch/linux/t_os_sys_socket.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.socket": "thunk"
+    },
+    "arch/linux/t_os_sys_bind.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.bind": "thunk"
+    },
+    "arch/linux/t_os_sys_listen.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.listen": "thunk"
+    },
+    "arch/linux/t_os_sys_accept4.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.accept4": "thunk"
+    },
+    "arch/linux/t_os_sys_connect.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.connect": "thunk"
+    },
+    "arch/linux/t_os_sys_sendto.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.sendto": "thunk"
+    },
+    "arch/linux/t_os_sys_recvfrom.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.recvfrom": "thunk"
+    },
+    "arch/linux/t_os_sys_shutdown.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.shutdown": "thunk"
+    },
+    "arch/linux/t_os_sys_getsockopt.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.getsockopt": "thunk"
+    },
+    "arch/linux/t_os_sys_fcntl.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.fcntl": "thunk"
+    },
+    "arch/linux/t_os_sys_poll.x86_64.S": {
+      "os_backend": "posix",
+      "os_decl.poll": "thunk"
     },
     "arch/linux/t_os_sys_sig_int.x86_64.S": {
       "os_backend": "posix"
@@ -206,6 +255,50 @@
       "os_backend": "posix",
       "os_decl.pipe2": "thunk"
     },
+    "arch/linux/t_os_sys_socket.i386.S": {
+      "os_backend": "posix",
+      "os_decl.socket": "thunk"
+    },
+    "arch/linux/t_os_sys_bind.i386.S": {
+      "os_backend": "posix",
+      "os_decl.bind": "thunk"
+    },
+    "arch/linux/t_os_sys_listen.i386.S": {
+      "os_backend": "posix",
+      "os_decl.listen": "thunk"
+    },
+    "arch/linux/t_os_sys_accept4.i386.S": {
+      "os_backend": "posix",
+      "os_decl.accept4": "thunk"
+    },
+    "arch/linux/t_os_sys_connect.i386.S": {
+      "os_backend": "posix",
+      "os_decl.connect": "thunk"
+    },
+    "arch/linux/t_os_sys_sendto.i386.S": {
+      "os_backend": "posix",
+      "os_decl.sendto": "thunk"
+    },
+    "arch/linux/t_os_sys_recvfrom.i386.S": {
+      "os_backend": "posix",
+      "os_decl.recvfrom": "thunk"
+    },
+    "arch/linux/t_os_sys_shutdown.i386.S": {
+      "os_backend": "posix",
+      "os_decl.shutdown": "thunk"
+    },
+    "arch/linux/t_os_sys_getsockopt.i386.S": {
+      "os_backend": "posix",
+      "os_decl.getsockopt": "thunk"
+    },
+    "arch/linux/t_os_sys_fcntl.i386.S": {
+      "os_backend": "posix",
+      "os_decl.fcntl": "thunk"
+    },
+    "arch/linux/t_os_sys_poll.i386.S": {
+      "os_backend": "posix",
+      "os_decl.poll": "thunk"
+    },
     "arch/linux/t_os_sys_sig_int.i386.S": {
       "os_backend": "posix"
     },
@@ -288,6 +381,50 @@
     "arch/linux/t_os_sys_pipe2.sparc.S": {
       "os_backend": "posix",
       "os_decl.pipe2": "thunk"
+    },
+    "arch/linux/t_os_sys_socket.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.socket": "thunk"
+    },
+    "arch/linux/t_os_sys_bind.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.bind": "thunk"
+    },
+    "arch/linux/t_os_sys_listen.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.listen": "thunk"
+    },
+    "arch/linux/t_os_sys_accept4.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.accept4": "thunk"
+    },
+    "arch/linux/t_os_sys_connect.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.connect": "thunk"
+    },
+    "arch/linux/t_os_sys_sendto.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.sendto": "thunk"
+    },
+    "arch/linux/t_os_sys_recvfrom.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.recvfrom": "thunk"
+    },
+    "arch/linux/t_os_sys_shutdown.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.shutdown": "thunk"
+    },
+    "arch/linux/t_os_sys_getsockopt.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.getsockopt": "thunk"
+    },
+    "arch/linux/t_os_sys_fcntl.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.fcntl": "thunk"
+    },
+    "arch/linux/t_os_sys_poll.sparc.S": {
+      "os_backend": "posix",
+      "os_decl.poll": "thunk"
     },
     "arch/linux/t_os_sys_sig_int.sparc.S": {
       "os_backend": "posix"
@@ -372,6 +509,50 @@
       "os_backend": "posix",
       "os_decl.pipe2": "thunk"
     },
+    "arch/linux/t_os_sys_socket.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.socket": "thunk"
+    },
+    "arch/linux/t_os_sys_bind.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.bind": "thunk"
+    },
+    "arch/linux/t_os_sys_listen.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.listen": "thunk"
+    },
+    "arch/linux/t_os_sys_accept4.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.accept4": "thunk"
+    },
+    "arch/linux/t_os_sys_connect.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.connect": "thunk"
+    },
+    "arch/linux/t_os_sys_sendto.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.sendto": "thunk"
+    },
+    "arch/linux/t_os_sys_recvfrom.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.recvfrom": "thunk"
+    },
+    "arch/linux/t_os_sys_shutdown.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.shutdown": "thunk"
+    },
+    "arch/linux/t_os_sys_getsockopt.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.getsockopt": "thunk"
+    },
+    "arch/linux/t_os_sys_fcntl.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.fcntl": "thunk"
+    },
+    "arch/linux/t_os_sys_poll.sparc64.S": {
+      "os_backend": "posix",
+      "os_decl.poll": "thunk"
+    },
     "arch/linux/t_os_sys_sig_int.sparc64.S": {
       "os_backend": "posix"
     },
@@ -421,6 +602,17 @@
     "arch/linux/t_os_sys_rt_sigaction.x86_64.S",
     "arch/linux/t_os_sys_kill.x86_64.S",
     "arch/linux/t_os_sys_pipe2.x86_64.S",
+    "arch/linux/t_os_sys_socket.x86_64.S",
+    "arch/linux/t_os_sys_bind.x86_64.S",
+    "arch/linux/t_os_sys_listen.x86_64.S",
+    "arch/linux/t_os_sys_accept4.x86_64.S",
+    "arch/linux/t_os_sys_connect.x86_64.S",
+    "arch/linux/t_os_sys_sendto.x86_64.S",
+    "arch/linux/t_os_sys_recvfrom.x86_64.S",
+    "arch/linux/t_os_sys_shutdown.x86_64.S",
+    "arch/linux/t_os_sys_getsockopt.x86_64.S",
+    "arch/linux/t_os_sys_fcntl.x86_64.S",
+    "arch/linux/t_os_sys_poll.x86_64.S",
     "arch/linux/t_os_sys_sig_int.x86_64.S",
     "arch/linux/t_os_sys_sig_term.x86_64.S",
     "arch/linux/t_os_sys_sig_hup.x86_64.S",
@@ -444,6 +636,17 @@
     "arch/linux/t_os_sys_rt_sigaction.i386.S",
     "arch/linux/t_os_sys_kill.i386.S",
     "arch/linux/t_os_sys_pipe2.i386.S",
+    "arch/linux/t_os_sys_socket.i386.S",
+    "arch/linux/t_os_sys_bind.i386.S",
+    "arch/linux/t_os_sys_listen.i386.S",
+    "arch/linux/t_os_sys_accept4.i386.S",
+    "arch/linux/t_os_sys_connect.i386.S",
+    "arch/linux/t_os_sys_sendto.i386.S",
+    "arch/linux/t_os_sys_recvfrom.i386.S",
+    "arch/linux/t_os_sys_shutdown.i386.S",
+    "arch/linux/t_os_sys_getsockopt.i386.S",
+    "arch/linux/t_os_sys_fcntl.i386.S",
+    "arch/linux/t_os_sys_poll.i386.S",
     "arch/linux/t_os_sys_sig_int.i386.S",
     "arch/linux/t_os_sys_sig_term.i386.S",
     "arch/linux/t_os_sys_sig_hup.i386.S",
@@ -467,6 +670,17 @@
     "arch/linux/t_os_sys_rt_sigaction.sparc.S",
     "arch/linux/t_os_sys_kill.sparc.S",
     "arch/linux/t_os_sys_pipe2.sparc.S",
+    "arch/linux/t_os_sys_socket.sparc.S",
+    "arch/linux/t_os_sys_bind.sparc.S",
+    "arch/linux/t_os_sys_listen.sparc.S",
+    "arch/linux/t_os_sys_accept4.sparc.S",
+    "arch/linux/t_os_sys_connect.sparc.S",
+    "arch/linux/t_os_sys_sendto.sparc.S",
+    "arch/linux/t_os_sys_recvfrom.sparc.S",
+    "arch/linux/t_os_sys_shutdown.sparc.S",
+    "arch/linux/t_os_sys_getsockopt.sparc.S",
+    "arch/linux/t_os_sys_fcntl.sparc.S",
+    "arch/linux/t_os_sys_poll.sparc.S",
     "arch/linux/t_os_sys_sig_int.sparc.S",
     "arch/linux/t_os_sys_sig_term.sparc.S",
     "arch/linux/t_os_sys_sig_hup.sparc.S",
@@ -490,6 +704,17 @@
     "arch/linux/t_os_sys_rt_sigaction.sparc64.S",
     "arch/linux/t_os_sys_kill.sparc64.S",
     "arch/linux/t_os_sys_pipe2.sparc64.S",
+    "arch/linux/t_os_sys_socket.sparc64.S",
+    "arch/linux/t_os_sys_bind.sparc64.S",
+    "arch/linux/t_os_sys_listen.sparc64.S",
+    "arch/linux/t_os_sys_accept4.sparc64.S",
+    "arch/linux/t_os_sys_connect.sparc64.S",
+    "arch/linux/t_os_sys_sendto.sparc64.S",
+    "arch/linux/t_os_sys_recvfrom.sparc64.S",
+    "arch/linux/t_os_sys_shutdown.sparc64.S",
+    "arch/linux/t_os_sys_getsockopt.sparc64.S",
+    "arch/linux/t_os_sys_fcntl.sparc64.S",
+    "arch/linux/t_os_sys_poll.sparc64.S",
     "arch/linux/t_os_sys_sig_int.sparc64.S",
     "arch/linux/t_os_sys_sig_term.sparc64.S",
     "arch/linux/t_os_sys_sig_hup.sparc64.S",
@@ -512,9 +737,9 @@
     "formal_t_os.c"
   ],
   "cbmc_unwind": 34,
-  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. The generated FP environment reads and writes and their bit table are outside the proof: L5 checks the argument refusals and the statuses with the register and table nondeterministic, the gate tests set every rounding mode for real (test_t_os_fp.c prints the directed quotients, compared across the posix lanes, the real-kernel rows included), and the hosted FP oracle compares the x86_64 and i386 regops and tables with the C library's C99 floating-point environment; the SPARC tables are checked by the same gate tests on the SPARC user and real-kernel lanes and by the cross-lane comparison of the directed quotients. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit.",
+  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. The generated FP environment reads and writes and their bit table are outside the proof: L5 checks the argument refusals and the statuses with the register and table nondeterministic, the gate tests set every rounding mode for real (test_t_os_fp.c prints the directed quotients, compared across the posix lanes, the real-kernel rows included), and the hosted FP oracle compares the x86_64 and i386 regops and tables with the C library's C99 floating-point environment; the SPARC tables are checked by the same gate tests on the SPARC user and real-kernel lanes and by the cross-lane comparison of the directed quotients. The generated socket thunks and their SOL_SOCKET and SO_ERROR table are outside the proof: L5 proves the address pack and unpack round trip both ways with no overflow and the socket and poll invariants over any OS answer, the gate tests run a loopback TCP echo, a UDP round trip and refused connects on every posix lane, the real-kernel rows included, and the hosted socket oracle compares the x86_64 and i386 thunks, the table and the constants with libc on the host's loopback. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit.",
   "max_retries": 10,
-  "max_amendments": 12,
+  "max_amendments": 16,
   "deps": [
     "../t_u64",
     "../t_f64"

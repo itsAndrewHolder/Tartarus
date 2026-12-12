@@ -36,7 +36,9 @@
  */
 #include <stddef.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/reboot.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -176,6 +178,44 @@ static void t_kernel_setup(void)
     }
 }
 
+/* The kernel's interface request (struct ifreq, which strict C89 does not
+ * declare) by its Linux layout: the interface name in 16 bytes, then the
+ * flags as a short; 40 bytes cover the largest union on every CPU here. */
+struct t_kernel_ifreq {
+    char name[16];
+    short flags;
+    char rest[22];
+};
+
+/* Sets IFF_UP (1 on Linux) on lo through the socket s; the request names
+ * lo and holds 0 in every other byte. */
+static void t_kernel_flag_up(int s)
+{
+    static const struct t_kernel_ifreq lo = {"lo", 0, ""};
+    static const short up = 1;
+    struct t_kernel_ifreq req = lo;
+    int got = ioctl(s, SIOCGIFFLAGS, &req);
+
+    if (got == 0) {
+        req.flags = (short)(req.flags | up);
+        (void)ioctl(s, SIOCSIFFLAGS, &req);
+    }
+}
+
+/* Brings the loopback interface up, which also gives it 127.0.0.1, so
+ * programs can use the loopback network (CP 7.17: core/t_os's socket
+ * tests); a guest boots with it down. IFF_UP is 1 on Linux. A failure is
+ * left to the programs to report. */
+static void t_kernel_loopback_up(void)
+{
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+
+    if (s >= 0) {
+        t_kernel_flag_up(s);
+        (void)close(s);
+    }
+}
+
 /* Writes the running kernel's own release and machine names. */
 static void t_kernel_put_names(void)
 {
@@ -223,6 +263,7 @@ int main(int argc, char **argv)
     const char *token = (argc > 1) ? argv[1] : "none";
 
     t_kernel_setup();
+    t_kernel_loopback_up();
     t_kernel_boot(token, (argc > 2) ? ((unsigned int)argc - 2U) : 0U);
     t_kernel_run_all(token, argc, argv);
     t_kernel_off(token);

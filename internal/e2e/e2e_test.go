@@ -3067,7 +3067,7 @@ func TestOsFixturesE2E(t *testing.T) {
 }
 
 // TestOsThunksSparcE2E (CP 7.13, reviews A2 and B9): with every OS
-// function marked thunk, L3-sparc-user assembles all fourteen sparc thunks
+// function marked thunk, L3-sparc-user assembles every sparc thunk
 // (arch/linux/t_os_sys_<fn>.sparc.S) into core/t_os and runs both test
 // programs under qemu-sparc32plus: test_t_os.c through the posix backend,
 // and test_t_os_trace.c, which calls every seam function, checks each
@@ -3327,7 +3327,7 @@ func TestCoverageContinuous(t *testing.T) {
 func TestThunkSanitizerE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 14 OS-call thunk(s) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 25 OS-call thunk(s) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
@@ -3396,7 +3396,8 @@ func TestThunkSanitizerE2E(t *testing.T) {
 		if code != 0 || g.Status != diag.StatusPass {
 			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
 		}
-		// All three test programs link all fourteen thunks, each named once per
+		// All three test programs link all 25 thunks (CP 7.17: 11 socket and poll
+		// calls joined the 14), each named once per
 		// program (CP 7.15: the signal handler files are not OS calls and are not
 		// wrapped; CP 7.16: nor are the fp_get/fp_set register reads and writes).
 		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 3 {
@@ -3421,23 +3422,26 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "14 OS-call thunk(s) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 OS-call thunk(s) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 23 x86_64 .S file(s)") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 34 x86_64 .S file(s)") ||
 			strings.Contains(g.Summary, "OS-call thunk") {
 			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		const want = "wrapped 6 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2"
+		// CP 7.17: the nine socket calls and poll are thunk-only too (no
+		// socket header in Tier 0); fcntl takes the C library on shipped lanes.
+		const want = "wrapped 16 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, " +
+			"socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, poll"
 		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("shipped lane must wrap the six thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+			t.Fatalf("shipped lane must wrap the 16 thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
