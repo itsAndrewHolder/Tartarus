@@ -2,6 +2,16 @@
 #include "t_map.h"
 #include "t_map_u32.h"
 
+/* CP 7.18: the byte-key map calls take one t_bytes_t key view. */
+static t_bytes_t map_view(const t_u8 *ptr, t_u32 len)
+{
+    t_bytes_t v;
+
+    v.ptr = ptr;
+    v.len = len;
+    return v;
+}
+
 /*
  * Reference-model comparison harness for the generated maps of CP 7.8: t_map
  * (byte-string keys) and t_map_u32 (t_u32 keys), both with t_u32 values. The
@@ -291,7 +301,7 @@ static t_u32 fzm_op_put(fzm_t *m, t_u32 ki, t_u32 val)
     t_u32 want;
 
     want = fzm_model_put(&m->bm, ki, val, fzm_blen[ki], room);
-    bad = fzm_diff((t_u32)t_map_put(&m->bmap, fzm_bkey[ki], fzm_blen[ki], &val),
+    bad = fzm_diff((t_u32)t_map_put(&m->bmap, map_view(fzm_bkey[ki], fzm_blen[ki]), &val),
                    (want == 0U) ? (t_u32)T_MAP_OK : (t_u32)T_MAP_FULL);
     want = fzm_model_put(&m->wm, ki, val, 0U, room);
     bad = t_wrap_add_u32(bad, fzm_diff((t_u32)t_map_u32_put(&m->wmap, fzm_wkey[ki], &val),
@@ -310,7 +320,7 @@ static t_u32 fzm_op_get(fzm_t *m, t_u32 ki)
     t_map_u32_status_t ws;
 
     pos = fzm_find(&m->bm, ki, &found);
-    bs = t_map_get(&m->bmap, fzm_bkey[ki], fzm_blen[ki], &got);
+    bs = t_map_get(&m->bmap, map_view(fzm_bkey[ki], fzm_blen[ki]), &got);
     if (found == T_TRUE) {
         bad = fzm_diff((t_u32)bs, (t_u32)T_MAP_OK);
         bad = t_wrap_add_u32(bad, fzm_diff(got, m->bm.val[pos]));
@@ -336,7 +346,7 @@ static t_u32 fzm_op_del(fzm_t *m, t_u32 ki)
     t_u32 bad;
 
     want = fzm_model_del(&m->bm, ki, fzm_blen[ki]);
-    bad = fzm_diff((t_u32)t_map_del(&m->bmap, fzm_bkey[ki], fzm_blen[ki]),
+    bad = fzm_diff((t_u32)t_map_del(&m->bmap, map_view(fzm_bkey[ki], fzm_blen[ki])),
                    (want == 0U) ? (t_u32)T_MAP_OK : (t_u32)T_MAP_NOT_FOUND);
     want = fzm_model_del(&m->wm, ki, 0U);
     bad = t_wrap_add_u32(bad, fzm_diff((t_u32)t_map_u32_del(&m->wmap, fzm_wkey[ki]),

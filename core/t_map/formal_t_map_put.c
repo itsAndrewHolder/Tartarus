@@ -1,6 +1,16 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_map.h"
 
+/* CP 7.18: the byte-key map calls take one t_bytes_t key view. */
+static t_bytes_t map_view(const t_u8 *ptr, t_u32 len)
+{
+    t_bytes_t v;
+
+    v.ptr = ptr;
+    v.len = len;
+    return v;
+}
+
 /*
  * CBMC proof for the generated t_map reference instance (CP 7.8, byte-string keys): put and get.
  * L5 runs each formal_t_map*.c file as its own CBMC program, with bounds,
@@ -65,11 +75,15 @@ int main(void)
 
     start();
     eq = same();
-    t_assert((t_map_put(&map, key[0], (t_u32)KLEN, &val[0]) == T_MAP_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_map_put(&map, key[1], (t_u32)KLEN, &val[1]) == T_MAP_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_map_get(&map, key[0], (t_u32)KLEN, &got) == T_MAP_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_map_put(&map, map_view(key[0], (t_u32)KLEN), &val[0]) == T_MAP_OK)
+             ? T_TRUE : T_FALSE);
+    t_assert((t_map_put(&map, map_view(key[1], (t_u32)KLEN), &val[1]) == T_MAP_OK)
+             ? T_TRUE : T_FALSE);
+    t_assert((t_map_get(&map, map_view(key[0], (t_u32)KLEN), &got) == T_MAP_OK)
+             ? T_TRUE : T_FALSE);
     t_assert((got == ((eq == T_TRUE) ? val[1] : val[0])) ? T_TRUE : T_FALSE);
-    t_assert((t_map_get(&map, key[1], (t_u32)KLEN, &got) == T_MAP_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_map_get(&map, map_view(key[1], (t_u32)KLEN), &got) == T_MAP_OK)
+             ? T_TRUE : T_FALSE);
     t_assert((got == val[1]) ? T_TRUE : T_FALSE);
     t_assert((t_map_len(&map) == ((eq == T_TRUE) ? 1U : 2U)) ? T_TRUE : T_FALSE);
     no_pins();

@@ -298,11 +298,12 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	rc, _ := strconv.Atoi(mExit[1])
 	diffLines := ExtractDiffLines(serial)
 	trace := TraceResult{
-		Gate:      "L2-dos",
-		Arch:      archTag,
-		Ran:       true,
-		ExitCode:  rc,
-		DiffLines: diffLines,
+		Gate:        "L2-dos",
+		Arch:        archTag,
+		Ran:         true,
+		ExitCode:    rc,
+		DiffLines:   diffLines,
+		PagingState: parsePagingState(serial),
 	}
 
 	if testExitMismatch(prog, rc) {

@@ -667,7 +667,7 @@ func Export(opts Options) (Result, error) {
 			hppFile = m.Name + ".hpp"
 		}
 		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile,
-			m.Concurrency == "concurrent" && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
+			contract.UsesSync(m, deps) && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
 		res.VerifyLog = logOut
 		if verr != nil {
 			return res, verr
@@ -1062,7 +1062,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		}
 	}
 	rtSrc := TartarusRuntimeCBase + ExportSiteRuntime
-	if m.Concurrency == "concurrent" {
+	if contract.UsesSync(m, deps) {
 		if err := writeFile("tartarus_sync.h", TartarusSyncH); err != nil {
 			return nil, nil, err
 		}
@@ -1285,5 +1285,15 @@ func laneBuildsOnHost(lane string) bool {
 	l, _ := lanes.Get(lane)
 	a, errA := gen.LaneTypesBody(host)
 	b, errB := gen.LaneTypesBody(l)
-	return errA == nil && errB == nil && strings.ReplaceAll(a, "lane "+host.Name, "") == strings.ReplaceAll(b, "lane "+l.Name, "")
+	return errA == nil && errB == nil && hostNeutralTypes(a, host.Name) == hostNeutralTypes(b, l.Name)
+}
+
+// pagingLaneLine is the per-lane paging table index (CP 7.18); it selects a
+// row of t_page_lane.c and says nothing about the data model.
+var pagingLaneLine = regexp.MustCompile(`(?m)^enum \{ T_PAGING_LANE = [0-9]+ \};$`)
+
+// hostNeutralTypes drops what differs between lanes with the same data model:
+// the lane name and the paging table index.
+func hostNeutralTypes(body, lane string) string {
+	return pagingLaneLine.ReplaceAllString(strings.ReplaceAll(body, "lane "+lane, ""), "")
 }

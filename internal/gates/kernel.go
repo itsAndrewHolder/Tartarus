@@ -757,7 +757,7 @@ func judgeKernelProgram(m *contract.Manifest, row lanes.Lane, prog testProgram, 
 			Diags: []diag.Diagnostic{d}, RunClass: diag.FaultInfrastructure,
 		}, TraceResult{Gate: kernelGate, Arch: row.Kernel.TraceArch}
 	}
-	trace := TraceResult{Gate: kernelGate, Arch: row.Kernel.TraceArch, Ran: true, ExitCode: rc, DiffLines: ExtractDiffLines(r.output)}
+	trace := TraceResult{Gate: kernelGate, Arch: row.Kernel.TraceArch, Ran: true, ExitCode: rc, DiffLines: ExtractDiffLines(r.output), PagingState: parsePagingState(r.output)}
 	_, _, _, asserted := ParseAssertMarker(r.output)
 	if r.signal == 0 && !asserted && testExitMismatch(prog, rc) {
 		return gateOutput{

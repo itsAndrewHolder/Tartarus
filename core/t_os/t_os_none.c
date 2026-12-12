@@ -38,6 +38,12 @@ t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
     return os_none_unsupported();
 }
 
+t_os_status_t t_os_be_unlink(t_bytes_t path)
+{
+    (void)path;
+    return T_OS_UNSUPPORTED;
+}
+
 t_os_be_res_t t_os_be_temp(t_u32 seq)
 {
     (void)seq;

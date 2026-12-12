@@ -3714,3 +3714,13 @@ func TestKernelLanesE2E(t *testing.T) {
 		}
 	})
 }
+
+// The native trace must survive the runner, invocation cache and CLI.
+// Bare targets in the same verification are intentionally resident.
+func TestPagingStateE2E(t *testing.T) {
+	bin, image, root := requireE2E(t)
+	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(root, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {
+		t.Fatalf("expected hosted spill, code=%d report=%s", code, raw)
+	}
+}

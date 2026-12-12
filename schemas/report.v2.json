@@ -80,6 +80,9 @@
       "type": "string",
       "description": "CP 4.6d: human-readable reason when top-level claim is none."
     },
+    "paging_state": {
+      "enum": ["RESIDENT_ONLY", "SPILL_ALLOWED", "DEGRADED_RESIDENT_ONLY"]
+    },
     "lane_profile": {
       "type": "string",
       "description": "CP 7.13: the test-only lane profile of a check --lane-profile run (directory and os_decl facts); never cached as the lane's result."

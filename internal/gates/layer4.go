@@ -394,11 +394,12 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	var tr TraceResult
 	if p.RecordTrace && !runRes.TimedOut {
 		tr = TraceResult{
-			Gate:      p.Gate,
-			Arch:      p.Arch,
-			Ran:       true,
-			ExitCode:  runRes.ExitCode,
-			DiffLines: ExtractDiffLines(runRes.Stdout),
+			Gate:        p.Gate,
+			Arch:        p.Arch,
+			Ran:         true,
+			ExitCode:    runRes.ExitCode,
+			DiffLines:   ExtractDiffLines(runRes.Stdout),
+			PagingState: parsePagingState(runRes.Stdout),
 		}
 	}
 

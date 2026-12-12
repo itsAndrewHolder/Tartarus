@@ -2,9 +2,9 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Claude and DeepSeek",
+      "reviewer": "Codex",
       "date": "2026-12-12",
-      "evidence": "The generated Linux OS-call thunks, signal handler bodies, restorer and signal tables, the FP environment regops (fp_get, fp_set) with their per-CPU bit tables, and the socket thunks (socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt with its per-CPU SOL_SOCKET and SO_ERROR table, and poll) record their CPU calling conventions, clobbers, stack use and position-independence in source and the port kit. The hosted oracles and the real-kernel tests exercise the clock, sleep, futex, rt_sigaction, kill and pipe2 calls, deliver every watched signal, set every rounding mode and flag, and run loopback TCP and UDP through every socket thunk, fcntl and poll against the C library (the socket oracle on x86_64 and i386; refused connects, EPIPE, EBADF and poll timeouts included); test_t_os_trace.c calls each socket thunk on every posix lane.",
+      "evidence": "CP 7.18 retains the reviewed Linux assembly and ABI documentation. Compared all 150 source hashes with the previous 4.2 record. The C adapter now routes anonymous open through the existing open seam and retains checked explicit path cleanup through unlink. No assembly, CPU register, clobber, stack, signal, socket or floating-point convention changed.",
       "covers": {
         "manifest_hash": "a7946119994cd6b4f298fadfd4b1c7175a613ecf3b98361bf0eebdcf8a8a8d75",
         "source_hashes": {
@@ -144,10 +144,10 @@
           "arch/linux/t_os_sys_write.sparc.S": "1f66cb231ab8841ad4e7050ab9f19cb2e650ca0b8a2094ac11b78d5989049288",
           "arch/linux/t_os_sys_write.sparc64.S": "d0473de6626511ba376f11f765543833d44f9f7a307cba9b74e20d7086431daf",
           "arch/linux/t_os_sys_write.x86_64.S": "3d7791039bb6b7e5500035df6716e9cd5e082a444941830faecceab7e1dd2da2",
-          "t_os.c": "888412f4b05b7bf15c403075532d3548320fbcc0d81fc7c98d27333a626ab2f7",
-          "t_os.h": "3f1382651e034cdc1edc2bceb536c3e3bf0c7150822bd199af081a10fbf5c2c3",
-          "t_os_none.c": "4b61e382796bc88cc2af6d29377fc8f865314e446d607966062b6fe84e043310",
-          "t_os_posix.c": "bb95f923f1daf9b71c80ef1b4da449781cc6fec7baeaaef384028fb23c6922b7",
+          "t_os.c": "40a8790106b33a355d991d590f01aba722de25beca6fefc40fb75314af25bbc2",
+          "t_os.h": "2187416a0481946a88f3685c86e2bb021fbc3621d6f1b7bb604b0da4dadcf7dc",
+          "t_os_none.c": "8c6c143d8820b4918079e7a48446974099e2dd200c86045b05569adf6e70a90c",
+          "t_os_posix.c": "0cff587a58324f7c2898c9202635e01a5f5dfe194ca7c0285b3aa119ee0d75f0",
           "t_os_sys_close_libc.c": "d2ad54534ae0ca1abebf4182d5be26a7abd1df2e1f6af25c869c98c75518055f",
           "t_os_sys_exit_libc.c": "81b587c5c8b0c651dc35fb8627622f9613c6ae83d1f7929f7808c034a37e6b9e",
           "t_os_sys_fcntl_libc.c": "e30c437c0c3b0f5ecd059aec17ec50786d905553f1cacf9c8a6f86ec1923bb76",
@@ -157,7 +157,7 @@
           "t_os_sys_read_libc.c": "d067f8e097bdd0ed380efcf1e3e097ef95951730279a6acadd029baa988d8cf4",
           "t_os_sys_unlink_libc.c": "4187329e6b17e1d05c48c74111aa154e8b3b0976af5930d60ff671041da55378",
           "t_os_sys_write_libc.c": "8c5e14386cc4d48c06aca95a11131fcf5f8c3c2096812e688949a30a4e84824f",
-          "t_os_uart.c": "006f6706b9ff448612a601d62a8b30864d92a4683ab754f023dfb16a047f8f2e"
+          "t_os_uart.c": "9776b0a65abc864588d510a030eeb2326bcc814866112b2e1e499b2346d78213"
         }
       }
     }

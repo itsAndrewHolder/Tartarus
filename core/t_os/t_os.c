@@ -230,6 +230,16 @@ t_os_status_t t_os_pipe(t_os_t *os, t_os_fd_t *rd, t_os_fd_t *wr)
     return st;
 }
 
+t_os_status_t t_os_unlink(t_bytes_t path)
+{
+    t_os_status_t st = os_check_path(path);
+
+    if (st == T_OS_OK) {
+        st = t_os_be_unlink(path);
+    }
+    return st;
+}
+
 t_os_status_t t_os_temp_open(t_os_t *os, t_os_fd_t *fd)
 {
     t_os_status_t st = T_OS_ERR_ARG;

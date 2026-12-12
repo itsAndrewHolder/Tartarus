@@ -57,4 +57,6 @@ typedef struct {
     int locked;
 } t_mutex_t;
 
+enum { T_PAGING_LANE = 7 };
+
 #endif /* TARTARUS_TYPES_H */

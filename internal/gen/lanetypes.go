@@ -134,6 +134,14 @@ typedef struct {
 	default:
 		return "", fmt.Errorf("%w: lane %s has unknown sync backend %q", ErrUsage, l.Name, l.SyncBackend)
 	}
+	// Zero is a conservative fallback for an unregistered target.
+	id := 0
+	for i, name := range lanes.Names() {
+		if name == l.Name {
+			id = i + 1
+		}
+	}
+	fmt.Fprintf(&b, "\nenum { T_PAGING_LANE = %d };\n", id)
 	return b.String(), nil
 }
 
@@ -203,6 +211,7 @@ func renderLaneTypes() ([]RenderedFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	files = append(files, RenderedFile{RelPath: "core/t_page/t_page_lane.c", Content: PagingTable()})
 	files = append(files, RenderedFile{RelPath: LaneTypesManifest, Content: string(js) + "\n"})
 	return files, nil
 }

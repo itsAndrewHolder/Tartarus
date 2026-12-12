@@ -90,12 +90,16 @@ static t_map_status_t t_map_pin(t_map_t *m, t_u32 page, t_bool for_write)
     t_u32 f = 0U;
 
     t_assert((page < (t_u32)T_MAP_PAGES) ? T_TRUE : T_FALSE);
-    if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
+    if (m->reserved == T_TRUE) {
+        st = T_MAP_OK;
+    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
         if (f == page) {
             st = T_MAP_OK;
         } else {
             (void)t_page_unpin(m->space, page);
         }
+    } else {
+        st = T_MAP_PAGE_FAULT;
     }
     return st;
 }
@@ -103,9 +107,48 @@ static t_map_status_t t_map_pin(t_map_t *m, t_u32 page, t_bool for_write)
 /* Release the pin t_map_pin took on page. */
 static void t_map_unpin(t_map_t *m, t_u32 page)
 {
-    t_page_status_t ps = t_page_unpin(m->space, page);
+    if (m->reserved == T_FALSE) {
+        t_page_status_t ps = t_page_unpin(m->space, page);
 
-    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    }
+}
+
+/* The exclusive owner can reserve each resident region once. This
+ * lets nested accesses reuse the held pin without changing pin counts.
+ * No allocation, table remap or external I/O can occur mid-mutation. */
+static void t_map_drop(t_map_t *m, t_u32 count)
+{
+    t_u32 p;
+
+    m->reserved = T_FALSE;
+    for (p = 0U; p < count; ++p) {
+        t_map_unpin(m, p);
+    }
+}
+
+static t_map_status_t t_map_reserve(t_map_t *m)
+{
+    t_u32 p = 0U;
+    t_map_status_t st = T_MAP_OK;
+
+    while ((p < (t_u32)T_MAP_PAGES) && (st == T_MAP_OK)) {
+        if (m->space->table[p].pins != 0U) {
+            st = T_MAP_PAGE_FAULT;
+        } else {
+            st = t_map_pin(m, p, T_TRUE);
+            if (st == T_MAP_OK) {
+                p += 1U;
+            }
+        }
+    }
+    if (st != T_MAP_OK) {
+        t_map_drop(m, p);
+    } else {
+        m->reserved = T_TRUE;
+        t_assert((p == (t_u32)T_MAP_PAGES) ? T_TRUE : T_FALSE);
+    }
+    return st;
 }
 
 /* Start a call's held pins: none, in mode write. */
@@ -446,11 +489,11 @@ static t_map_status_t t_map_matches(t_map_t *m, t_map_held_t *hd, const t_map_en
 }
 
 /* Fill *k with key and its hash. */
-static void t_map_kref(t_map_kref_t *k, const t_u8 *key, t_u32 key_len)
+static void t_map_kref(t_map_kref_t *k, t_bytes_t key)
 {
-    k->key = key;
-    k->len = key_len;
-    k->h = t_map_hash(key, key_len);
+    k->key = key.ptr;
+    k->len = key.len;
+    k->h = t_map_hash(key.ptr, key.len);
 }
 
 /*
@@ -672,12 +715,14 @@ t_map_status_t t_map_init(t_map_t *m, t_page_space_t *space)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The two reads of space fields: t_page has no accessors for them. */
-            if ((space->n_used == 0U) && (space->n_pages >= (t_u32)T_MAP_PAGES)) {
+            /* No codec for the three separate map regions. */
+            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
+                && (t_page_pages(space) >= (t_u32)T_MAP_PAGES)) {
                 t_map_held_t hd;
                 t_u32 p = 0U;
 
                 m->space = space;
+                m->reserved = T_FALSE;
                 m->used = 0U;
                 m->len = 0U;
                 m->key_used = 0U;
@@ -706,19 +751,22 @@ t_map_status_t t_map_init(t_map_t *m, t_page_space_t *space)
     return st;
 }
 
-t_map_status_t t_map_put(t_map_t *m, const t_u8 *key, t_u32 key_len, const t_u32 *value)
+t_map_status_t t_map_put(t_map_t *m, t_bytes_t key, const t_u32 *value)
 {
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if ((t_map_valid(m) == T_TRUE) && (value != NULL)) {
-        st = t_map_key_check(key, key_len);
+        st = t_map_reserve(m);
+    }
+    if (st == T_MAP_OK) {
+        st = t_map_key_check(key.ptr, key.len);
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
             t_map_probe_t pr;
 
             t_map_held_init(&hd, T_TRUE);
-            t_map_kref(&k, key, key_len);
+            t_map_kref(&k, key);
             st = t_map_find(m, &hd, &k, &pr);
             if ((st == T_MAP_OK) && (pr.found == T_TRUE)) {
                 t_map_entry_t e;
@@ -735,23 +783,24 @@ t_map_status_t t_map_put(t_map_t *m, const t_u8 *key, t_u32 key_len, const t_u32
             }
             t_map_release(m, &hd);
         }
+        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }
 
-t_map_status_t t_map_get(t_map_t *m, const t_u8 *key, t_u32 key_len, t_u32 *out)
+t_map_status_t t_map_get(t_map_t *m, t_bytes_t key, t_u32 *out)
 {
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if ((t_map_valid(m) == T_TRUE) && (out != NULL)) {
-        st = t_map_key_check(key, key_len);
+        st = t_map_key_check(key.ptr, key.len);
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
             t_map_probe_t pr;
 
             t_map_held_init(&hd, T_FALSE);
-            t_map_kref(&k, key, key_len);
+            t_map_kref(&k, key);
             st = t_map_find(m, &hd, &k, &pr);
             if ((st == T_MAP_OK) && (pr.found == T_FALSE)) {
                 st = T_MAP_NOT_FOUND;
@@ -771,19 +820,22 @@ t_map_status_t t_map_get(t_map_t *m, const t_u8 *key, t_u32 key_len, t_u32 *out)
     return st;
 }
 
-t_map_status_t t_map_del(t_map_t *m, const t_u8 *key, t_u32 key_len)
+t_map_status_t t_map_del(t_map_t *m, t_bytes_t key)
 {
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if (t_map_valid(m) == T_TRUE) {
-        st = t_map_key_check(key, key_len);
+        st = t_map_reserve(m);
+    }
+    if (st == T_MAP_OK) {
+        st = t_map_key_check(key.ptr, key.len);
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
             t_map_probe_t pr;
 
             t_map_held_init(&hd, T_TRUE);
-            t_map_kref(&k, key, key_len);
+            t_map_kref(&k, key);
             st = t_map_find(m, &hd, &k, &pr);
             if ((st == T_MAP_OK) && (pr.found == T_FALSE)) {
                 st = T_MAP_NOT_FOUND;
@@ -811,6 +863,7 @@ t_map_status_t t_map_del(t_map_t *m, const t_u8 *key, t_u32 key_len)
             }
             t_map_release(m, &hd);
         }
+        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }
@@ -840,6 +893,9 @@ t_map_status_t t_map_clear(t_map_t *m)
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if (t_map_valid(m) == T_TRUE) {
+        st = t_map_reserve(m);
+    }
+    if (st == T_MAP_OK) {
         if (t_page_epoch(m->space) == t_map_epoch_max) {
             st = T_MAP_EPOCH_LIMIT;
         } else {
@@ -857,6 +913,7 @@ t_map_status_t t_map_clear(t_map_t *m)
                 t_assert(t_map_valid(m));
             }
         }
+        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }

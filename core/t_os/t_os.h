@@ -127,7 +127,7 @@ typedef struct t_os_slot_s {
 } t_os_slot_t;
 
 /*
- * The state of t_os: the file slots and the temporary-name sequence.
+ * The state of t_os: the file slots and the temporary-open sequence.
  * Treat the fields as private.
  */
 typedef struct t_os_s {
@@ -151,10 +151,15 @@ t_os_backend_t t_os_backend(void);
  */
 t_os_status_t t_os_open(t_os_t *os, t_bytes_t path, t_u32 flags, t_os_fd_t *fd);
 
+/* Remove a caller-owned file by its explicit path. Same path checks as
+ * t_os_open. ERR_IO on refusal, UNSUPPORTED without a filesystem.
+ * Anonymous stores never use this operation. */
+t_os_status_t t_os_unlink(t_bytes_t path);
+
 /*
  * Create a temporary file for reading and writing, owner-only, that has
- * no name: on POSIX it is created with a fresh name under /tmp (O_EXCL,
- * mode 0600, 8 names tried) and unlinked before this call returns, so it
+ * no name. POSIX uses Linux O_TMPFILE under /tmp with mode 0600 and
+ * no named fallback. Unsupported filesystems return ERR_IO. The file
  * disappears with its last handle. Errors as for t_os_open.
  */
 t_os_status_t t_os_temp_open(t_os_t *os, t_os_fd_t *fd);

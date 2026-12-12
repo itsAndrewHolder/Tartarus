@@ -255,6 +255,7 @@ func ReproCommand(bin, dir, gate, image string) string {
 
 // Report is the unified machine- and human-readable output emitted by tartarus.
 type Report struct {
+	PagingState     string          `json:"paging_state,omitempty"`
 	ReportSchema    int             `json:"report_schema"`
 	Status          string          `json:"status"`
 	Phase           string          `json:"phase"`

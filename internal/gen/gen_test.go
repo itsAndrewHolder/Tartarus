@@ -2,6 +2,7 @@ package gen
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,7 +67,7 @@ func TestGenCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.Pass() || res.CheckedFiles != len(lanes.All())+2 {
+		if !res.Pass() || res.CheckedFiles != len(lanes.All())+3 {
 			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
 		}
 		for _, l := range lanes.All() {
@@ -554,4 +555,20 @@ func TestGenFramework(t *testing.T) {
 			t.Fatalf("empty file diff line = %d, want 1", line)
 		}
 	})
+}
+
+func TestPagingLaneNumbers(t *testing.T) {
+	rows := strings.Split(PagingTable(), "\n")
+	for i, l := range lanes.All() {
+		body, err := LaneTypesBody(l)
+		if err != nil || !strings.Contains(body, fmt.Sprintf("T_PAGING_LANE = %d }", i+1)) {
+			t.Fatalf("%s index: %v", l.Name, err)
+		}
+		if l.Paging.Frames < 1 || l.Paging.PageBytes < 12*poolPerPage || l.Paging.PageBytes < 4*vecPerPage {
+			t.Fatalf("undersized cache on %s", l.Name)
+		}
+		if !strings.Contains(rows[i+8], "/* "+l.Name+" */") {
+			t.Fatalf("paging row %d: %s", i+1, rows[i+8])
+		}
+	}
 }

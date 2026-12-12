@@ -28,8 +28,10 @@ t_os_backend_t t_os_be_kind(void);
  * refuses; UNSUPPORTED without a file system. */
 t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags);
 
-/* Create, open and unlink an owner-only temporary file; seq makes its
- * names (8 tried per call). Errors as for t_os_be_open. */
+/* Unlink a validated path, or return UNSUPPORTED. */
+t_os_status_t t_os_be_unlink(t_bytes_t path);
+
+/* Open an anonymous owner-only file. The Linux backend ignores seq. */
 t_os_be_res_t t_os_be_temp(t_u32 seq);
 
 /* Read into buf with one OS call; val is the count, at most buf.len.

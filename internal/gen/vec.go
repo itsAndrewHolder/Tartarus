@@ -38,12 +38,8 @@ func init() {
 }
 
 // generateVecTemplate emits <name>.h and <name>.c for a vector of --type
-// elements with --resident-cap pages of 16 elements each. Only --codec none
-// is accepted: the spill backend and codecs arrive with CP 7.18.
+// elements with --resident-cap pages of 16 elements each. A codec adds a spill binding.
 func generateVecTemplate(req ContainerRequest) ([]OutputFile, error) {
-	if req.Codec != "none" {
-		return nil, fmt.Errorf("%w: vec template supports only --codec none until the spill backend (CP 7.18)", ErrUsage)
-	}
 	if req.ResidentCap > vecMaxPages {
 		return nil, fmt.Errorf("%w: vec template --resident-cap must be <= %d (16-bit C89 enum limit)", ErrUsage, vecMaxPages)
 	}
@@ -51,7 +47,16 @@ func generateVecTemplate(req ContainerRequest) ([]OutputFile, error) {
 		return nil, fmt.Errorf("%w: vec template --name %q is too long: %s%s exceeds 31 characters (use at most %d)",
 			ErrUsage, req.Name, strings.ToUpper(req.Name), "_ITER_INVALIDATED", 31-vecLongestSuffix)
 	}
+	upper := strings.ToUpper(req.Name)
+	logical := "(t_u32)" + upper + "_PAGES"
+	slots := logical + " * (t_u32)" + upper + "_PER_PAGE"
+	if req.Codec != "none" {
+		logical = "(t_u32)65536UL"
+		slots = "(t_u32)0x100000UL"
+	}
 	r := strings.NewReplacer(
+		"@LOGICAL@", logical,
+		"@SLOTS@", slots,
 		"@TYPEINC@", typeHeaderInclude(req),
 		"@N@", req.Name,
 		"@U@", strings.ToUpper(req.Name),
@@ -63,6 +68,9 @@ func generateVecTemplate(req ContainerRequest) ([]OutputFile, error) {
 	guard := "TGEN_" + strings.ToUpper(req.Name) + "_H"
 	hdr := "#ifndef " + guard + "\n#define " + guard + "\n" + r.Replace(vecHeaderBody) + "\n#endif /* " + guard + " */\n"
 	src := r.Replace(vecSourceBody)
+	if req.Codec != "none" {
+		return spillContainer(req, hdr, src)
+	}
 	return []OutputFile{
 		{RelPath: req.Name + ".h", Body: hdr},
 		{RelPath: req.Name + ".c", Body: src},
@@ -276,7 +284,7 @@ static t_u32 vec_index(t_u32 i)
 static t_bool vec_valid(const @N@_t *v)
 {
     t_bool ok = T_FALSE;
-    const t_u32 most = (t_u32)@U@_PAGES * (t_u32)@U@_PER_PAGE;
+    const t_u32 most = @SLOTS@;
 
     if ((v != NULL) && (v->space != NULL) && (v->cap >= (t_u32)@U@_PER_PAGE)) {
         if ((v->cap <= most) && (vec_index(v->cap) == 0U) && (v->len <= v->cap)) {
@@ -336,8 +344,8 @@ static void vec_bump(@N@_t *v)
             /* The one read of a space field: t_page has no page-count accessor. */
             t_u32 pages = space->n_pages;
 
-            if (pages > (t_u32)@U@_PAGES) {
-                pages = (t_u32)@U@_PAGES;
+            if (pages > @LOGICAL@) {
+                pages = @LOGICAL@;
             }
             v->space = space;
             v->len = 0U;
@@ -491,7 +499,7 @@ static void vec_bump(@N@_t *v)
         if (i >= v->cap) {
             st = @U@_RANGE;
         } else if (t_page_unpin(v->space, vec_page(i)) == T_PAGE_OK) {
-            t_assert((vec_page(i) < (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
+            t_assert((vec_page(i) < @LOGICAL@) ? T_TRUE : T_FALSE);
             st = @U@_OK;
         } else {
             st = @U@_PAGE_FAULT;

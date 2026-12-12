@@ -78,12 +78,16 @@ static t_map_u32_status_t t_map_u32_pin(t_map_u32_t *m, t_u32 page, t_bool for_w
     t_u32 f = 0U;
 
     t_assert((page < (t_u32)T_MAP_U32_PAGES) ? T_TRUE : T_FALSE);
-    if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
+    if (m->reserved == T_TRUE) {
+        st = T_MAP_U32_OK;
+    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
         if (f == page) {
             st = T_MAP_U32_OK;
         } else {
             (void)t_page_unpin(m->space, page);
         }
+    } else {
+        st = T_MAP_U32_PAGE_FAULT;
     }
     return st;
 }
@@ -91,9 +95,48 @@ static t_map_u32_status_t t_map_u32_pin(t_map_u32_t *m, t_u32 page, t_bool for_w
 /* Release the pin t_map_u32_pin took on page. */
 static void t_map_u32_unpin(t_map_u32_t *m, t_u32 page)
 {
-    t_page_status_t ps = t_page_unpin(m->space, page);
+    if (m->reserved == T_FALSE) {
+        t_page_status_t ps = t_page_unpin(m->space, page);
 
-    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    }
+}
+
+/* The exclusive owner can reserve each resident region once. This
+ * lets nested accesses reuse the held pin without changing pin counts.
+ * No allocation, table remap or external I/O can occur mid-mutation. */
+static void t_map_u32_drop(t_map_u32_t *m, t_u32 count)
+{
+    t_u32 p;
+
+    m->reserved = T_FALSE;
+    for (p = 0U; p < count; ++p) {
+        t_map_u32_unpin(m, p);
+    }
+}
+
+static t_map_u32_status_t t_map_u32_reserve(t_map_u32_t *m)
+{
+    t_u32 p = 0U;
+    t_map_u32_status_t st = T_MAP_U32_OK;
+
+    while ((p < (t_u32)T_MAP_U32_PAGES) && (st == T_MAP_U32_OK)) {
+        if (m->space->table[p].pins != 0U) {
+            st = T_MAP_U32_PAGE_FAULT;
+        } else {
+            st = t_map_u32_pin(m, p, T_TRUE);
+            if (st == T_MAP_U32_OK) {
+                p += 1U;
+            }
+        }
+    }
+    if (st != T_MAP_U32_OK) {
+        t_map_u32_drop(m, p);
+    } else {
+        m->reserved = T_TRUE;
+        t_assert((p == (t_u32)T_MAP_U32_PAGES) ? T_TRUE : T_FALSE);
+    }
+    return st;
 }
 
 /* Start a call's held pins: none, in mode write. */
@@ -475,12 +518,14 @@ t_map_u32_status_t t_map_u32_init(t_map_u32_t *m, t_page_space_t *space)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The two reads of space fields: t_page has no accessors for them. */
-            if ((space->n_used == 0U) && (space->n_pages >= (t_u32)T_MAP_U32_PAGES)) {
+            /* No codec for the three separate map regions. */
+            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
+                && (t_page_pages(space) >= (t_u32)T_MAP_U32_PAGES)) {
                 t_map_u32_held_t hd;
                 t_u32 p = 0U;
 
                 m->space = space;
+                m->reserved = T_FALSE;
                 m->used = 0U;
                 m->len = 0U;
                 st = T_MAP_U32_OK;
@@ -513,6 +558,9 @@ t_map_u32_status_t t_map_u32_put(t_map_u32_t *m, t_u32 key, const t_u32 *value)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if ((t_map_u32_valid(m) == T_TRUE) && (value != NULL)) {
+        st = t_map_u32_reserve(m);
+    }
+    if (st == T_MAP_U32_OK) {
         {
             t_map_u32_held_t hd;
             t_map_u32_kref_t k;
@@ -536,6 +584,7 @@ t_map_u32_status_t t_map_u32_put(t_map_u32_t *m, t_u32 key, const t_u32 *value)
             }
             t_map_u32_release(m, &hd);
         }
+        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }
@@ -576,6 +625,9 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if (t_map_u32_valid(m) == T_TRUE) {
+        st = t_map_u32_reserve(m);
+    }
+    if (st == T_MAP_U32_OK) {
         {
             t_map_u32_held_t hd;
             t_map_u32_kref_t k;
@@ -609,6 +661,7 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
             }
             t_map_u32_release(m, &hd);
         }
+        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }
@@ -638,6 +691,9 @@ t_map_u32_status_t t_map_u32_clear(t_map_u32_t *m)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if (t_map_u32_valid(m) == T_TRUE) {
+        st = t_map_u32_reserve(m);
+    }
+    if (st == T_MAP_U32_OK) {
         if (t_page_epoch(m->space) == t_map_u32_epoch_max) {
             st = T_MAP_U32_EPOCH_LIMIT;
         } else {
@@ -653,6 +709,7 @@ t_map_u32_status_t t_map_u32_clear(t_map_u32_t *m)
                 t_assert(t_map_u32_valid(m));
             }
         }
+        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }

@@ -58,8 +58,12 @@ static t_bool space_valid(const t_page_space_t *sp)
 {
     t_bool ok = T_FALSE;
 
-    if ((sp != NULL) && (sp->table != NULL) && (sp->ops == &T_PAGE_OPS_NONE)) {
-        if ((sp->n_pages >= 1U) && (sp->n_pages <= sp->n_frames) && (sp->n_used <= sp->n_pages)) {
+    if ((sp != NULL) && (sp->table != NULL) && (sp->ops != NULL)) {
+        if ((sp->n_frames > 0U) && (sp->n_pages >= 1U)
+            && (sp->n_used <= sp->n_pages) && (sp->n_used <= sp->n_frames)
+            && ((sp->ops != &T_PAGE_OPS_NONE) || (sp->n_pages <= sp->n_frames))
+            && ((sp->flags == 0U) || (sp->ops == &T_PAGE_OPS_NONE))) {
+            t_assert((sp->n_frames > 0U) ? T_TRUE : T_FALSE);
             ok = T_TRUE;
         }
     }
@@ -71,9 +75,11 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
 {
     t_page_status_t st = T_PAGE_ERR_ARG;
 
-    if ((sp != NULL) && (table != NULL) && (ops == &T_PAGE_OPS_NONE) && (n_pages >= 1U)
+    if ((sp != NULL) && (table != NULL) && (ops != NULL) && (n_pages >= 1U)
         && (n_frames >= 1U)) {
-        if (n_pages > n_frames) {
+        if ((ops != &T_PAGE_OPS_NONE) && ((ops->load == NULL) || (ops->store == NULL))) {
+            st = ((ops->load == NULL) && (ops->store == NULL)) ? T_PAGE_NO_CODEC : T_PAGE_ERR_ARG;
+        } else if ((n_pages > n_frames) && (ops == &T_PAGE_OPS_NONE)) {
             st = T_PAGE_NEEDS_BACKEND;
         } else {
             t_u32 i;
@@ -84,6 +90,9 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
                 table[i].pins = 0U;
                 table[i].access = 0U;
             }
+            sp->flags = 0U;
+            sp->secret = NULL;
+            sp->words = 0U;
             sp->table = table;
             sp->ops = ops;
             sp->n_pages = n_pages;
@@ -101,6 +110,85 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
     return st;
 }
 
+t_u32 t_page_pages(const t_page_space_t *sp)
+{
+    return (space_valid(sp) == T_TRUE) ? sp->n_pages : 0U;
+}
+
+t_page_status_t t_page_secret_init(t_page_space_t *sp, t_u32 frames, t_page_entry_t *table,
+                                   const t_page_ops_t *ops, t_u32 *data,
+                                   t_u32 words)
+{
+    t_page_status_t st = T_PAGE_ERR_ARG;
+
+    if ((ops != NULL) && (ops != &T_PAGE_OPS_NONE)) {
+        st = T_PAGE_SECRET_NO_SPILL;
+    } else if ((data != NULL) && (words >= frames)) {
+        st = t_page_space_init(sp, frames, table, frames, ops);
+        if (st == T_PAGE_OK) {
+            t_assert((sp->n_pages == frames) ? T_TRUE : T_FALSE);
+            sp->flags = (t_u32)T_PAGE_SECRET;
+            sp->secret = data;
+            sp->words = words;
+        }
+    } else {
+        st = T_PAGE_ERR_ARG;
+    }
+    return st;
+}
+
+/* Commit the second chance sweep only after both transfers succeeded. */
+static void page_evict(t_page_space_t *sp, t_u32 v)
+{
+    t_assert((sp->table[v].pins == 0U) ? T_TRUE : T_FALSE);
+    if (page_ref(&sp->table[v]) != 0U) {
+        t_u32 i;
+
+        for (i = 0U; i < sp->n_pages; ++i) {
+            sp->table[i].flags = page_state(&sp->table[i]);
+        }
+    }
+    sp->table[v].flags = 0U;
+    sp->stats.evictions = page_sat_inc(sp->stats.evictions);
+}
+
+static t_page_status_t page_fetch(t_page_space_t *sp, t_u32 page)
+{
+    t_page_status_t st = T_PAGE_OK;
+    t_u32 v = 0U;
+    t_u32 f = sp->n_used;
+
+    if (f >= sp->n_frames) {
+        if (t_page_pick_victim(sp->table, sp->n_pages, &v) != T_PAGE_OK) {
+            st = T_PAGE_NO_VICTIM;
+        } else {
+            f = sp->table[v].frame;
+            if (page_state(&sp->table[v]) == (t_u32)T_PAGE_DIRTY) {
+                st = sp->ops->store(v, f);
+                if (st != T_PAGE_OK) {
+                    st = T_PAGE_BACKEND_FAULT;
+                }
+            }
+        }
+    }
+    if ((st == T_PAGE_OK) && (sp->ops != &T_PAGE_OPS_NONE)) {
+        if (sp->ops->load(page, f) != T_PAGE_OK) {
+            st = T_PAGE_BACKEND_FAULT;
+        }
+    }
+    if (st == T_PAGE_OK) {
+        t_assert((f < sp->n_frames) ? T_TRUE : T_FALSE);
+        if (sp->n_used == sp->n_frames) {
+            page_evict(sp, v);
+        } else {
+            sp->n_used += 1U;
+        }
+        sp->table[page].frame = f;
+        sp->stats.misses = page_sat_inc(sp->stats.misses);
+    }
+    return st;
+}
+
 t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u32 *frame)
 {
     t_page_status_t st = T_PAGE_ERR_ARG;
@@ -111,7 +199,8 @@ t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u
         } else if (sp->table[page].pins >= (t_u32)T_PAGE_PIN_MAX) {
             st = T_PAGE_PIN_LIMIT;
         } else if ((page_in_frame(&sp->table[page]) == T_FALSE) && (sp->n_used >= sp->n_pages)) {
-            /* A miss with every frame taken: only a table written behind the space's back. */
+            /* A miss while every page holds a frame: only possible after the
+             * table was written behind the space's back. */
             st = T_PAGE_ERR_ARG;
         } else {
             t_page_entry_t *e = &sp->table[page];
@@ -119,25 +208,25 @@ t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u
 
             if (page_in_frame(e) == T_TRUE) {
                 sp->stats.hits = page_sat_inc(sp->stats.hits);
+                st = T_PAGE_OK;
                 s = page_state(e);
             } else {
-                t_assert((sp->n_used < sp->n_pages) ? T_TRUE : T_FALSE);
-                e->frame = sp->n_used;
-                sp->n_used = sp->n_used + 1U;
-                sp->stats.misses = page_sat_inc(sp->stats.misses);
+                st = page_fetch(sp, page);
                 s = (t_u32)T_PAGE_RESIDENT;
             }
-            if (for_write == T_TRUE) {
-                s = (t_u32)T_PAGE_DIRTY;
+            if (st == T_PAGE_OK) {
+                if (for_write == T_TRUE) {
+                    s = (t_u32)T_PAGE_DIRTY;
+                }
+                e->flags = t_bits_set_u32(0U, (t_u32)T_PAGE_STATE_LSB,
+                                           (t_u32)T_PAGE_STATE_WIDTH, s);
+                e->flags = t_bits_set_u32(e->flags, (t_u32)T_PAGE_REF_BIT, 1U, 1U);
+                t_assert((e->pins < (t_u32)T_PAGE_PIN_MAX) ? T_TRUE : T_FALSE);
+                e->pins = e->pins + 1U;
+                e->access = sp->tick;
+                sp->tick = page_sat_inc(sp->tick);
+                *frame = e->frame;
             }
-            e->flags = t_bits_set_u32(0U, (t_u32)T_PAGE_STATE_LSB, (t_u32)T_PAGE_STATE_WIDTH, s);
-            e->flags = t_bits_set_u32(e->flags, (t_u32)T_PAGE_REF_BIT, 1U, 1U);
-            t_assert((e->pins < (t_u32)T_PAGE_PIN_MAX) ? T_TRUE : T_FALSE);
-            e->pins = e->pins + 1U;
-            e->access = sp->tick;
-            sp->tick = page_sat_inc(sp->tick);
-            *frame = e->frame;
-            st = T_PAGE_OK;
         }
     }
     return st;

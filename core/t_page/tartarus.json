@@ -5,14 +5,16 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "Resident paged-storage core for C89: a page space over a caller-owned page table and static frames, checked read/write pins, an epoch for iterator invalidation, counter-only statistics and a pure deterministic CLOCK eviction rule; indices and metadata only, never element memory.",
+  "purpose": "Deterministic checked paging with static frames, optional codec operations, secret frame release and lane policy limits.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "paged",
   "compliance": "portable",
   "header": "t_page.h",
   "sources": [
-    "t_page.c"
+    "t_page.c",
+    "t_page_release.c",
+    "t_page_lane.c"
   ],
   "tests": [
     "test_t_page.c"

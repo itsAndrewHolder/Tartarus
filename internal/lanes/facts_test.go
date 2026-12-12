@@ -2,6 +2,7 @@ package lanes
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -58,6 +59,10 @@ func TestLaneFacts(t *testing.T) {
 				}
 				want = strings.Join(parts, ",")
 			case map[string]any:
+				if k == "paging" {
+					want = fmt.Sprintf("%v/%v", x["frames"], x["page_bytes"])
+					break
+				}
 				// The kernel record (CP 7.13d): the fact is its image name.
 				want, _ = x["image"].(string)
 			}

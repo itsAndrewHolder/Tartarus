@@ -14,8 +14,9 @@ import (
 
 // TraceResult holds deterministic Differential Execution output for one architecture gate.
 type TraceResult struct {
-	Gate string
-	Arch string
+	PagingState string `json:",omitempty"`
+	Gate        string
+	Arch        string
 	// Program (CP 7.13b) names the test program the trace comes from: the
 	// test path when the slice has more than one, "" otherwise.
 	Program   string `json:",omitempty"`

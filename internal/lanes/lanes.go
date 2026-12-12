@@ -139,6 +139,7 @@ const GateWinLLP64 = "L4-win-llp64"
 // Lane is one execution lane. Toolchain and Emulator name the binaries probed
 // with --version; Emulator is empty when the lane needs none.
 type Lane struct {
+	Paging          Paging `json:"paging"`
 	Name            string `json:"name"`
 	DataModel       string `json:"data_model"`
 	Endian          string `json:"endian"`
@@ -378,6 +379,10 @@ func (l Lane) Fact(key string) (string, bool) {
 				parts[j] = f.Index(j).String()
 			}
 			return strings.Join(parts, ","), true
+		case reflect.Struct:
+			if p, ok := f.Interface().(Paging); ok {
+				return fmt.Sprintf("%d/%d", p.Frames, p.PageBytes), true
+			}
 		case reflect.Ptr:
 			if k, ok := f.Interface().(*Kernel); ok {
 				if k == nil {
@@ -489,7 +494,21 @@ func loadOSDecls() {
 	}
 }
 
-func init() { loadOSDecls() }
+type Paging struct {
+	Frames    int `json:"frames"`
+	PageBytes int `json:"page_bytes"`
+}
+
+func init() {
+	loadOSDecls()
+	for i := range registry {
+		l := &registry[i]
+		l.Paging = Paging{Frames: 8, PageBytes: 256}
+		if l.OSBackend == OSUart {
+			l.Paging = Paging{Frames: 2, PageBytes: 192}
+		}
+	}
+}
 
 // registry is the closed set of lanes, in All()/Names() order. The order is
 // stable on purpose: reports, tests and the tier matrix rely on it.

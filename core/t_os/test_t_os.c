@@ -104,6 +104,7 @@ static void test_args(t_os_t *os)
     os_is(t_os_open(os, view_of("x", 1U), g_rd | (t_u32)T_OS_CREATE, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("x", 1U), g_rd | (t_u32)T_OS_APPEND, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("x", 1U), g_wr | (t_u32)T_OS_EXCL, &fd), T_OS_ERR_ARG);
+    os_is(t_os_unlink(view_of("", 0U)), T_OS_ERR_ARG);
     os_is(t_os_temp_open(os, NULL), T_OS_ERR_ARG);
     u32_is(fd, 77U);
     u32_is(pos, 9U);
@@ -169,6 +170,8 @@ static void test_unsupported(t_os_t *os)
     t_u32 done = 9U;
 
     os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &fd), T_OS_UNSUPPORTED);
+    os_is(t_os_unlink(view_of("x", 1U)), T_OS_UNSUPPORTED);
+    os_is(t_os_be_unlink(view_of("x", 1U)), T_OS_UNSUPPORTED);
     os_is(t_os_temp_open(os, &fd), T_OS_UNSUPPORTED);
     os_is(t_os_read(os, T_OS_STDIN, b, 2U, &done), T_OS_UNSUPPORTED);
     u32_is(done, 0U);
@@ -1088,6 +1091,7 @@ int main(void)
     test_handles(&os);
     test_console(&os);
     if (kind == T_OS_BACKEND_POSIX) {
+        os_is(t_os_unlink(view_of(".", 1U)), T_OS_ERR_IO);
         test_temp_file(&os, &os2);
         test_paths_and_limit(&os, &os2);
         test_seek_range(&os);

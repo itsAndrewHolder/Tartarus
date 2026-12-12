@@ -48,11 +48,10 @@
  * so an iterator taken before one answers T_MAP_ITER_INVALIDATED. A put that
  * replaces the value of a key already present is not.
  *
- * A failed call changes nothing and writes no output, with one exception:
- * PAGE_FAULT, which a map whose pages are used only through its own calls
- * never answers after init. A caller that pins or remaps the map's pages
- * behind its back may get PAGE_FAULT part way through a put, del or clear,
- * and the map's contents are then unspecified.
+ * Mutators reserve all regions before writing, including compaction
+ * and clear. A failed reservation drops its pins without changing keys,
+ * values, insertion order or epoch. The caller must own the space
+ * exclusively for the duration of a call.
  */
 
 /* Status codes. */
@@ -114,6 +113,7 @@ typedef struct t_map_slot_page_s {
  */
 typedef struct t_map_s {
     t_page_space_t *space;
+    t_bool reserved;
     t_map_entry_t entries[T_MAP_ENTRY_PAGES][T_MAP_PER_PAGE];
     t_map_slot_page_t slots[T_MAP_INDEX_PAGES];
     t_u8 keys[T_MAP_KEY_PAGES][T_MAP_KEY_PAGE_BYTES];
@@ -142,28 +142,28 @@ t_map_status_t t_map_init(t_map_t *m, t_page_space_t *space);
  * Map key to a copy of *value: replace the value when key is present,
  * otherwise add the key after the last one (compacting first when only
  * deleted entries are in the way). FULL when the map holds T_MAP_CAP live
- * keys or the live keys' bytes plus key_len exceed the key pages; RANGE
- * when key_len > T_MAP_KEY_MAX;
+ * keys or the live keys' bytes plus key.len exceed the key pages; RANGE
+ * when key.len > T_MAP_KEY_MAX;
  * EPOCH_LIMIT when a new key is refused because the
  * space's epoch cannot advance (checked before FULL); PAGE_FAULT when a
  * page cannot be pinned;
- * ERR_ARG when m is not an initialised map, value is NULL, or key is NULL
- * and key_len is not 0 (checked before RANGE).
+ * ERR_ARG when m is not an initialised map, value is NULL, or key.ptr is NULL
+ * and key.len is not 0 (checked before RANGE).
  */
-t_map_status_t t_map_put(t_map_t *m, const t_u8 *key, t_u32 key_len, const t_u32 *value);
+t_map_status_t t_map_put(t_map_t *m, t_bytes_t key, const t_u32 *value);
 
 /*
  * Copy the value of key to *out. NOT_FOUND when key is absent; RANGE,
  * PAGE_FAULT and ERR_ARG as for put (out for value).
  */
-t_map_status_t t_map_get(t_map_t *m, const t_u8 *key, t_u32 key_len, t_u32 *out);
+t_map_status_t t_map_get(t_map_t *m, t_bytes_t key, t_u32 *out);
 
 /*
  * Remove key. NOT_FOUND when key is absent; EPOCH_LIMIT when key is
  * present but the epoch cannot advance (NOT_FOUND is checked first); RANGE,
  * PAGE_FAULT and ERR_ARG as for put.
  */
-t_map_status_t t_map_del(t_map_t *m, const t_u8 *key, t_u32 key_len);
+t_map_status_t t_map_del(t_map_t *m, t_bytes_t key);
 
 /* The number of live keys; 0 when m is not an initialised map. */
 t_u32 t_map_len(const t_map_t *m);

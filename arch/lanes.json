@@ -3,6 +3,10 @@
   "comment": "Generated from internal/lanes/lanes.go; do not edit (TARTARUS_UPDATE_LANES=1 go test ./internal/lanes).",
   "lanes": [
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "analysis",
       "data_model": "LP64",
       "endian": "little",
@@ -18,6 +22,10 @@
       "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "i386-gcc",
       "data_model": "ILP32",
       "endian": "little",
@@ -36,6 +44,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-gcc",
       "data_model": "LP64",
       "endian": "little",
@@ -57,6 +69,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-clang",
       "data_model": "LP64",
       "endian": "little",
@@ -77,6 +93,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-musl",
       "data_model": "LP64",
       "endian": "little",
@@ -97,6 +117,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "win-llp64-mingw",
       "data_model": "LLP64",
       "endian": "little",
@@ -112,6 +136,10 @@
       "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "win-llp64-clang-cl",
       "data_model": "LLP64",
       "endian": "little",
@@ -127,6 +155,10 @@
       "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "dos16",
       "data_model": "I16LP32",
       "endian": "little",
@@ -148,6 +180,10 @@
       "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "dos32",
       "data_model": "ILP32",
       "endian": "little",
@@ -169,6 +205,10 @@
       "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "leon3-bare",
       "data_model": "ILP32",
       "endian": "big",
@@ -189,6 +229,10 @@
       "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "sparc-user",
       "data_model": "ILP32",
       "endian": "big",
@@ -208,6 +252,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "sparc-kernel",
       "data_model": "ILP32",
       "endian": "big",
@@ -245,6 +293,10 @@
       }
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "i386-kernel",
       "data_model": "ILP32",
       "endian": "little",
@@ -283,6 +335,10 @@
       }
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "sparc64-user",
       "data_model": "LP64",
       "endian": "big",
@@ -302,6 +358,10 @@
       "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "sparc64-kernel",
       "data_model": "LP64",
       "endian": "big",

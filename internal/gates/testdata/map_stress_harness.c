@@ -93,17 +93,26 @@ static void make_names(void)
 
 static sm_status_t sput(t_u32 i, t_u32 v)
 {
-    return sm_put(&sm, (const t_u8 *)names[i], nlen[i], &v);
+    t_bytes_t view;
+    view.ptr = (const t_u8 *)names[i];
+    view.len = nlen[i];
+    return sm_put(&sm, view, &v);
 }
 
 static sm_status_t sget(t_u32 i, t_u32 *v)
 {
-    return sm_get(&sm, (const t_u8 *)names[i], nlen[i], v);
+    t_bytes_t view;
+    view.ptr = (const t_u8 *)names[i];
+    view.len = nlen[i];
+    return sm_get(&sm, view, v);
 }
 
 static sm_status_t sdel(t_u32 i)
 {
-    return sm_del(&sm, (const t_u8 *)names[i], nlen[i]);
+    t_bytes_t view;
+    view.ptr = (const t_u8 *)names[i];
+    view.len = nlen[i];
+    return sm_del(&sm, view);
 }
 
 static t_u32 pins(const t_page_entry_t *t, t_u32 n)

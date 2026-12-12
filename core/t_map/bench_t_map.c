@@ -3,6 +3,16 @@
 #include "t_map_u32.h"
 #include "tartarus_bench.h"
 
+/* CP 7.18: the byte-key map calls take one t_bytes_t key view. */
+static t_bytes_t map_view(const t_u8 *ptr, t_u32 len)
+{
+    t_bytes_t v;
+
+    v.ptr = ptr;
+    v.len = len;
+    return v;
+}
+
 /*
  * Map lookups against a naive linear scan (CP 7.8). Each workload holds n
  * keys (n = 1 or n = 16, the reference instances' capacity) and one
@@ -144,14 +154,14 @@ static void bench_map_bytes(void *ctx, t_u32 count)
                                 &T_PAGE_OPS_NONE) == T_PAGE_OK) ? T_TRUE : T_FALSE);
     t_assert((t_map_init(&m, &sp) == T_MAP_OK) ? T_TRUE : T_FALSE);
     for (k = 0U; k < (t_u32)BENCH_FULL; ++k) {
-        t_assert((t_map_put(&m, bench_bkey[k], (t_u32)BENCH_KLEN,
+        t_assert((t_map_put(&m, map_view(bench_bkey[k], (t_u32)BENCH_KLEN),
                             &k) == T_MAP_OK) ? T_TRUE : T_FALSE);
     }
     for (i = 0U; i < count; ++i) {
         for (k = 0U; k < ((t_u32)BENCH_FULL * (t_u32)BENCH_ROUNDS); ++k) {
             const t_u8 *key = bench_bkey[k % (t_u32)BENCH_FULL];
 
-            ok += (t_map_get(&m, key, (t_u32)BENCH_KLEN, &x) == T_MAP_OK) ? 1U : 0U;
+            ok += (t_map_get(&m, map_view(key, (t_u32)BENCH_KLEN), &x) == T_MAP_OK) ? 1U : 0U;
         }
         t_assert((ok == ((t_u32)BENCH_FULL * (t_u32)BENCH_ROUNDS)) ? T_TRUE : T_FALSE);
         ok = 0U;

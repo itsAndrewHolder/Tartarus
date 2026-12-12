@@ -5,7 +5,7 @@
 #include "tartarus.h"
 
 /*
- * Resident paged-storage core (CP 7.4; Q39b, Q19). A page space maps N
+ * Deterministic paged-storage core (CP 7.4; Q39b, Q19). A page space maps N
  * virtual pages onto R resident frames with a caller-owned page table. It
  * is the type-agnostic policy engine behind every paged container: it
  * handles page and frame indices and their metadata only and never touches
@@ -13,12 +13,11 @@
  * (elem_type frames[R][per_page]) and turns the frame index a pin returns
  * into &frames[frame][slot].
  *
- * This card is the resident core: the only backend is T_PAGE_OPS_NONE,
- * which has no backing store, so a space holds at most as many pages as it
- * has frames (RESIDENT_ONLY) and nothing is ever evicted. The spill backend
- * and the lane policy (CP 7.18) build on the same table and on
- * t_page_pick_victim, the eviction rule, which is a separate pure function
- * so it can be proved on its own.
+ * T_PAGE_OPS_NONE limits capacity to resident frames. A codec backend
+ * can map more pages than frames. On a miss it must load even a fresh
+ * page (zero contents). A failed load must leave its destination intact.
+ * Stores never modify frames. A completed store followed by a load fault
+ * can safely be repeated because the victim remains resident and dirty.
  *
  * A page starts ABSENT. Its first pin is a miss: it takes the lowest frame
  * no page holds yet (frames are handed out in order 0, 1, 2, ...) and
@@ -51,7 +50,10 @@ typedef enum t_page_status_e {
     T_PAGE_BACKEND_FAULT = 5,
     T_PAGE_NEEDS_BACKEND = 6,
     T_PAGE_ERR_ARG = 7,
-    T_PAGE_EPOCH_LIMIT = 8
+    T_PAGE_EPOCH_LIMIT = 8,
+    T_PAGE_NO_CODEC = 9,
+    T_PAGE_SECRET_NO_SPILL = 10,
+    T_PAGE_NO_VICTIM = 11
 } t_page_status_t;
 
 /* Page states, kept in bits 0..1 of t_page_entry_t.flags (3 is never written). */
@@ -94,7 +96,7 @@ typedef struct t_page_entry_s {
 /*
  * Backend operations: load copies page into frame, store writes frame back
  * as page. A backend is a const table; T_PAGE_OPS_NONE (no backing store,
- * both operations absent) is the only one this release accepts.
+ * both operations absent) needs no codec.
  */
 typedef struct t_page_ops_s {
     t_page_status_t (*const load)(t_u32 page, t_u32 frame);
@@ -126,27 +128,50 @@ typedef struct t_page_space_s {
     t_u32 tick;
     t_u32 epoch;
     t_page_stats_t stats;
+    t_u32 flags;
+    t_u32 *secret;
+    t_u32 words;
 } t_page_space_t;
 
 /*
  * Start a space over table[0 .. n_pages-1] with n_frames resident frames
  * and backend ops. Every entry becomes ABSENT with no pins; the epoch, the
  * access counter and the statistics start at 0. ERR_ARG when sp, table or
- * ops is NULL, n_pages or n_frames is 0, or ops is not &T_PAGE_OPS_NONE;
- * NEEDS_BACKEND when n_pages > n_frames (the pages do not all fit and
+ * ops is NULL, n_pages or n_frames is 0, or ops is incomplete;
+ * NEEDS_BACKEND for NONE when n_pages > n_frames (the pages do not all fit and
  * there is nowhere to spill). Nothing changes unless the result is OK.
  */
 t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_entry_t *table,
                                   t_u32 n_pages, const t_page_ops_t *ops);
 
+enum { T_PAGE_SECRET = 1 };
+
+/* Bind the complete contiguous frame storage of a secret space: data holds
+ * words t_u32 words for all frames together (at least one per frame). Release
+ * wipes every word and invalidates the space once no frame is pinned.
+ * Always release a secret space before reuse. Initializers accept uninitialized
+ * storage and cannot inspect or release an earlier binding. */
+t_page_status_t t_page_secret_init(t_page_space_t *sp, t_u32 frames, t_page_entry_t *table,
+                                   const t_page_ops_t *ops, t_u32 *data,
+                                   t_u32 words);
+
+/* NO_VICTIM while any page is pinned (nothing changes). Otherwise wipe
+ * secrets and invalidate the space. ERR_ARG for an invalid space. */
+t_page_status_t t_page_release(t_page_space_t *sp);
+
+/* Logical page count, or zero for an invalid space. */
+t_u32 t_page_pages(const t_page_space_t *sp);
+
 /*
  * Pin page and write its frame index to *frame. for_write T_TRUE marks the
  * page DIRTY. A pin of an ABSENT page is a miss and gives it the next free
- * frame; any other pin is a hit. The pin sets the reference bit and the
- * access stamp. ERR_ARG when sp is not an initialised space or frame is
- * NULL, or when a miss finds every frame taken (only possible after the
- * table was written behind the space's back); BAD_PAGE when page >= the
- * page count; PIN_LIMIT when the page already holds T_PAGE_PIN_MAX pins.
+ * frame or replaces an unpinned victim (NO_VICTIM if none); any other pin is a hit. The pin sets
+ * the reference bit and access stamp. ERR_ARG when sp is not an initialised space or frame is
+ * NULL, or when a miss finds every page already holding a frame (only
+ * possible after the table was written behind the space's back); BAD_PAGE
+ * when page >= the page count; PIN_LIMIT when the page already holds
+ * T_PAGE_PIN_MAX pins; BACKEND_FAULT when the victim's store or the page's
+ * load fails (a dirty victim stays resident and dirty, the page stays absent).
  */
 t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u32 *frame);
 
@@ -188,5 +213,15 @@ t_page_status_t t_page_stats(const t_page_space_t *sp, t_page_stats_t *st);
  * victim is NULL or n_pages is 0. Runs one pass over the table.
  */
 t_page_status_t t_page_pick_victim(const t_page_entry_t *table, t_u32 n_pages, t_u32 *victim);
+
+/* Static frame and staging limits plus file capability for one lane. */
+typedef struct t_page_lane_s {
+    t_u32 frames;
+    t_u32 page_bytes;
+    t_bool hosted;
+} t_page_lane_t;
+
+/* The immutable registry row selected by this build. */
+const t_page_lane_t *t_page_lane(void);
 
 #endif /* T_PAGE_H */

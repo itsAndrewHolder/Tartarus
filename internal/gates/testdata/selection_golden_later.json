@@ -129,7 +129,9 @@
      "core/t_map/t_map_u32.c"
     ],
     "deps": [
-     "core/t_page/t_page.c"
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
      "t_map.c",
@@ -212,10 +214,14 @@
   "lanes": {
    "sparc64-user": {
     "slice": [
-     "core/t_page/t_page.c"
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_page.c"
+     "t_page.c",
+     "t_page_release.c",
+     "t_page_lane.c"
     ]
    }
   }
@@ -241,7 +247,9 @@
      "core/t_pool/t_pool.c"
     ],
     "deps": [
-     "core/t_page/t_page.c"
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -274,7 +282,9 @@
     "deps": [
      "core/t_u64/t_u64_native.c",
      "core/t_fmt/t_fmt.c",
-     "core/t_page/t_page.c"
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
      "t_sb.c"
@@ -335,7 +345,9 @@
      "core/t_vec/t_vec.c"
     ],
     "deps": [
-     "core/t_page/t_page.c"
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
      "t_vec.c"

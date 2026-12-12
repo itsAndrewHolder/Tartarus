@@ -37,12 +37,8 @@ func init() {
 }
 
 // generatePoolTemplate emits <name>.h and <name>.c for a pool of --type
-// records with --resident-cap pages of 16 slots each. Only --codec none is
-// accepted: the spill backend and codecs arrive with CP 7.18.
+// records with --resident-cap pages of 16 slots each. A codec adds a spill binding.
 func generatePoolTemplate(req ContainerRequest) ([]OutputFile, error) {
-	if req.Codec != "none" {
-		return nil, fmt.Errorf("%w: pool template supports only --codec none until the spill backend (CP 7.18)", ErrUsage)
-	}
 	if req.ResidentCap > poolMaxPages {
 		return nil, fmt.Errorf("%w: pool template --resident-cap must be <= %d (16-bit C89 enum limit)", ErrUsage, poolMaxPages)
 	}
@@ -50,7 +46,16 @@ func generatePoolTemplate(req ContainerRequest) ([]OutputFile, error) {
 		return nil, fmt.Errorf("%w: pool template --name %q is too long: %s%s exceeds 31 characters (use at most %d)",
 			ErrUsage, req.Name, strings.ToUpper(req.Name), "_ITER_INVALIDATED", 31-poolLongestSuffix)
 	}
+	upper := strings.ToUpper(req.Name)
+	logical := "(t_u32)" + upper + "_PAGES"
+	slots := logical + " * (t_u32)" + upper + "_PER_PAGE"
+	if req.Codec != "none" {
+		logical = "(t_u32)65536UL"
+		slots = "(t_u32)0x100000UL"
+	}
 	r := strings.NewReplacer(
+		"@LOGICAL@", logical,
+		"@SLOTS@", slots,
 		"@TYPEINC@", typeHeaderInclude(req),
 		"@ZERO@", poolZeroInit(req.ElemType),
 		"@N@", req.Name,
@@ -63,6 +68,9 @@ func generatePoolTemplate(req ContainerRequest) ([]OutputFile, error) {
 	guard := "TGEN_" + strings.ToUpper(req.Name) + "_H"
 	hdr := "#ifndef " + guard + "\n#define " + guard + "\n" + r.Replace(poolHeaderBody) + "\n#endif /* " + guard + " */\n"
 	src := r.Replace(poolSourceBody)
+	if req.Codec != "none" {
+		return spillContainer(req, hdr, src)
+	}
 	return []OutputFile{
 		{RelPath: req.Name + ".h", Body: hdr},
 		{RelPath: req.Name + ".c", Body: src},
@@ -300,7 +308,7 @@ static const t_u32 pool_nil = (t_u32)0xFFFFFFFFUL;
 /* The number of slots. */
 static t_u32 pool_slots(void)
 {
-    return (t_u32)@U@_PAGES * (t_u32)@U@_PER_PAGE;
+    return @SLOTS@;
 }
 
 /* The page that holds slot. */

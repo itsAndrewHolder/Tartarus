@@ -69,8 +69,8 @@ type mapKeyParts struct {
 var mapParts = map[string]mapKeyParts{
 	MapKeyBytes: {
 		desc:   "byte-string",
-		params: "const t_u8 *key, t_u32 key_len",
-		args:   "key, key_len",
+		params: "t_bytes_t key",
+		args:   "key",
 		klen:   ", key_len",
 		klenP:  ", t_u32 key_len",
 		kref:   ", k->len",
@@ -340,11 +340,10 @@ const mapHeaderBody = `
  * so an iterator taken before one answers @U@_ITER_INVALIDATED. A put that
  * replaces the value of a key already present is not.
  *
- * A failed call changes nothing and writes no output, with one exception:
- * PAGE_FAULT, which a map whose pages are used only through its own calls
- * never answers after init. A caller that pins or remaps the map's pages
- * behind its back may get PAGE_FAULT part way through a put, del or clear,
- * and the map's contents are then unspecified.
+ * Mutators reserve all regions before writing, including compaction
+ * and clear. A failed reservation drops its pins without changing keys,
+ * values, insertion order or epoch. The caller must own the space
+ * exclusively for the duration of a call.
  */
 
 /* Status codes. */
@@ -407,6 +406,7 @@ typedef struct @N@_slot_page_s {
  */
 typedef struct @N@_s {
     t_page_space_t *space;
+    t_bool reserved;
     @N@_entry_t entries[@U@_ENTRY_PAGES][@U@_PER_PAGE];
     @N@_slot_page_t slots[@U@_INDEX_PAGES];
 @B     t_u8 keys[@U@_KEY_PAGES][@U@_KEY_PAGE_BYTES];
@@ -435,14 +435,14 @@ typedef struct @N@_iter_s {
  * Map key to a copy of *value: replace the value when key is present,
  * otherwise add the key after the last one (compacting first when only
  * deleted entries are in the way). FULL when the map holds @U@_CAP live
-@B  * keys or the live keys' bytes plus key_len exceed the key pages; RANGE
-@B  * when key_len > @U@_KEY_MAX;
+@B  * keys or the live keys' bytes plus key.len exceed the key pages; RANGE
+@B  * when key.len > @U@_KEY_MAX;
 @W  * keys;
  * EPOCH_LIMIT when a new key is refused because the
  * space's epoch cannot advance (checked before FULL); PAGE_FAULT when a
  * page cannot be pinned;
-@B  * ERR_ARG when m is not an initialised map, value is NULL, or key is NULL
-@B  * and key_len is not 0 (checked before RANGE).
+@B  * ERR_ARG when m is not an initialised map, value is NULL, or key.ptr is NULL
+@B  * and key.len is not 0 (checked before RANGE).
 @W  * ERR_ARG when m is not an initialised map or value is NULL.
  */
 @N@_status_t @N@_put(@N@_t *m, @KP@, const @E@ *value);
@@ -594,12 +594,16 @@ static @N@_status_t @N@_pin(@N@_t *m, t_u32 page, t_bool for_write)
     t_u32 f = 0U;
 
     t_assert((page < (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
-    if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
+    if (m->reserved == T_TRUE) {
+        st = @U@_OK;
+    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
         if (f == page) {
             st = @U@_OK;
         } else {
             (void)t_page_unpin(m->space, page);
         }
+    } else {
+        st = @U@_PAGE_FAULT;
     }
     return st;
 }
@@ -607,9 +611,48 @@ static @N@_status_t @N@_pin(@N@_t *m, t_u32 page, t_bool for_write)
 /* Release the pin @N@_pin took on page. */
 static void @N@_unpin(@N@_t *m, t_u32 page)
 {
-    t_page_status_t ps = t_page_unpin(m->space, page);
+    if (m->reserved == T_FALSE) {
+        t_page_status_t ps = t_page_unpin(m->space, page);
 
-    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    }
+}
+
+/* The exclusive owner can reserve each resident region once. This
+ * lets nested accesses reuse the held pin without changing pin counts.
+ * No allocation, table remap or external I/O can occur mid-mutation. */
+static void @N@_drop(@N@_t *m, t_u32 count)
+{
+    t_u32 p;
+
+    m->reserved = T_FALSE;
+    for (p = 0U; p < count; ++p) {
+        @N@_unpin(m, p);
+    }
+}
+
+static @N@_status_t @N@_reserve(@N@_t *m)
+{
+    t_u32 p = 0U;
+    @N@_status_t st = @U@_OK;
+
+    while ((p < (t_u32)@U@_PAGES) && (st == @U@_OK)) {
+        if (m->space->table[p].pins != 0U) {
+            st = @U@_PAGE_FAULT;
+        } else {
+            st = @N@_pin(m, p, T_TRUE);
+            if (st == @U@_OK) {
+                p += 1U;
+            }
+        }
+    }
+    if (st != @U@_OK) {
+        @N@_drop(m, p);
+    } else {
+        m->reserved = T_TRUE;
+        t_assert((p == (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
+    }
+    return st;
 }
 
 /* Start a call's held pins: none, in mode write. */
@@ -964,10 +1007,11 @@ static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
 /* Fill *k with key and its hash. */
 static void @N@_kref(@N@_kref_t *k, @KP@)
 {
-@B     k->key = key;
-@B     k->len = key_len;
+@B     k->key = key.ptr;
+@B     k->len = key.len;
 @W     k->key = key;
-    k->h = @N@_hash(@KA@);
+@B     k->h = @N@_hash(key.ptr, key.len);
+@W     k->h = @N@_hash(key);
 }
 
 /*
@@ -1192,12 +1236,14 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The two reads of space fields: t_page has no accessors for them. */
-            if ((space->n_used == 0U) && (space->n_pages >= (t_u32)@U@_PAGES)) {
+            /* No codec for the three separate map regions. */
+            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
+                && (t_page_pages(space) >= (t_u32)@U@_PAGES)) {
                 @N@_held_t hd;
                 t_u32 p = 0U;
 
                 m->space = space;
+                m->reserved = T_FALSE;
                 m->used = 0U;
                 m->len = 0U;
 @B                 m->key_used = 0U;
@@ -1231,7 +1277,10 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     @N@_status_t st = @U@_ERR_ARG;
 
     if ((@N@_valid(m) == T_TRUE) && (value != NULL)) {
-@B         st = @N@_key_check(key, key_len);
+        st = @N@_reserve(m);
+    }
+    if (st == @U@_OK) {
+@B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
 @W         {
             @N@_held_t hd;
@@ -1256,6 +1305,7 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
             }
             @N@_release(m, &hd);
         }
+        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }
@@ -1265,7 +1315,7 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     @N@_status_t st = @U@_ERR_ARG;
 
     if ((@N@_valid(m) == T_TRUE) && (out != NULL)) {
-@B         st = @N@_key_check(key, key_len);
+@B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
 @W         {
             @N@_held_t hd;
@@ -1298,7 +1348,10 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     @N@_status_t st = @U@_ERR_ARG;
 
     if (@N@_valid(m) == T_TRUE) {
-@B         st = @N@_key_check(key, key_len);
+        st = @N@_reserve(m);
+    }
+    if (st == @U@_OK) {
+@B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
 @W         {
             @N@_held_t hd;
@@ -1334,6 +1387,7 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
             }
             @N@_release(m, &hd);
         }
+        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }
@@ -1363,6 +1417,9 @@ t_u32 @N@_cap(const @N@_t *m)
     @N@_status_t st = @U@_ERR_ARG;
 
     if (@N@_valid(m) == T_TRUE) {
+        st = @N@_reserve(m);
+    }
+    if (st == @U@_OK) {
         if (t_page_epoch(m->space) == @N@_epoch_max) {
             st = @U@_EPOCH_LIMIT;
         } else {
@@ -1380,6 +1437,7 @@ t_u32 @N@_cap(const @N@_t *m)
                 t_assert(@N@_valid(m));
             }
         }
+        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }

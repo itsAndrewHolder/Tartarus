@@ -25,9 +25,6 @@
  * is >= 0 and converts back to the same t_i32.
  */
 
-/* Temporary-file names tried per call before ERR_IO. */
-enum { OS_POSIX_NAME_TRIES = 8 };
-
 /* The program end: _exit through the seam (no atexit handlers, no flush). */
 void (*const t_os_be_exit)(int code) = t_os_sys_exit;
 
@@ -123,52 +120,35 @@ t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
     return res;
 }
 
-/* A temporary file name, copied by struct assignment (no loop to unwind). */
-typedef struct os_posix_name_s {
-    char s[28];
-} os_posix_name_t;
-
-/* Eight lower-case hex digits of v at at[0 .. 7], most significant first. */
-static void os_posix_hex8(char *at, t_u32 v)
+t_os_status_t t_os_be_unlink(t_bytes_t path)
 {
-    static const char digits[] = "0123456789abcdef";
-    t_u32 i;
+    t_os_status_t st = T_OS_ERR_ARG;
 
-    t_assert((sizeof(digits) == 17U) ? T_TRUE : T_FALSE);
-    for (i = 0U; i < 8U; ++i) {
-        at[i] = digits[(v >> (28U - (4U * i))) & 15U];
+    if ((path.ptr != NULL) && (path.len > 0U) && (path.len <= (t_u32)T_OS_PATH_MAX)) {
+        t_u8 z[T_OS_PATH_MAX + 1];
+        t_u32 k;
+
+        for (k = 0U; k < path.len; ++k) {
+            z[k] = path.ptr[k];
+        }
+        t_assert((k <= (t_u32)T_OS_PATH_MAX) ? T_TRUE : T_FALSE);
+        z[k] = 0U;
+        /* SAFETY: character view of the local NUL-terminated path. */
+        st = (t_os_sys_unlink((const char *)z) == 0L) ? T_OS_OK : T_OS_ERR_IO;
     }
+    return st;
 }
 
+/* Linux O_TMPFILE | O_CLOEXEC is hidden under strict C89. The supported
+ * Linux ABIs have two layouts, distinguished by the public O_EXCL bit.
+ * O_EXCL also prevents linking the inode into the filesystem later. */
 t_os_be_res_t t_os_be_temp(t_u32 seq)
 {
-    /* "/tmp/t_os_" + 8 hex digits of the pid + "_" + 8 of seq * 16 + try
-     * (8 tries: a slice that calls this proves at the default unwind 16). */
-    static const os_posix_name_t tmpl = { "/tmp/t_os_00000000_00000000" };
-    os_posix_name_t n = tmpl;
-    char *name = n.s;
-    t_os_be_res_t res;
-    t_u32 tries;
+    const t_u32 anon = (O_EXCL == 0x800) ? (t_u32)0x2410000UL : (t_u32)0x490000UL;
+    t_u32 flags = anon | (t_u32)(O_RDWR | O_EXCL);
 
-    t_assert((name[27] == '\0') ? T_TRUE : T_FALSE);
-    res.st = T_OS_ERR_IO;
-    res.val = 0U;
-    os_posix_hex8(&name[10], (t_u32)t_os_sys_getpid());
-    for (tries = 0U; tries < (t_u32)OS_POSIX_NAME_TRIES; ++tries) {
-        long r;
-        os_posix_hex8(&name[19], (seq << 4U) + tries);
-        r = t_os_sys_open(name, (t_i32)(O_RDWR | O_CREAT | O_EXCL), (t_u32)(S_IRUSR | S_IWUSR));
-        if (r >= 0L) {
-            long gone = t_os_sys_unlink(name);
-            if (gone == 0L) {
-                res = os_posix_fd(r);
-            } else {
-                (void)t_os_sys_close((t_i32)r);
-            }
-            break;
-        }
-    }
-    return res;
+    (void)seq;
+    return os_posix_fd(t_os_sys_open("/tmp", (t_i32)flags, (t_u32)(S_IRUSR | S_IWUSR)));
 }
 
 t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf)

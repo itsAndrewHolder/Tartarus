@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_spill",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Anonymous bounded page transfers, best-effort overwrite on close and a live lane paging probe.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "header": "t_spill.h",
+  "sources": [
+    "t_spill.c",
+    "t_codec.c"
+  ],
+  "tests": [
+    "test_t_spill.c"
+  ],
+  "benches": [
+    "bench_t_spill.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_spill.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "File contents, short transfers, OS errors and the runtime probe are tested outside CBMC. The proof covers invalid geometry and transfer bounds.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../t_page_policy"
+  ]
+}

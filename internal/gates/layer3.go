@@ -245,11 +245,12 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	rc, _ := strconv.Atoi(em[1])
 	diffLines := ExtractDiffLines(serial)
 	trace := TraceResult{
-		Gate:      gateName,
-		Arch:      archName,
-		Ran:       true,
-		ExitCode:  rc,
-		DiffLines: diffLines,
+		Gate:        gateName,
+		Arch:        archName,
+		Ran:         true,
+		ExitCode:    rc,
+		DiffLines:   diffLines,
+		PagingState: parsePagingState(serial),
 	}
 
 	if testExitMismatch(prog, rc) {
@@ -425,11 +426,12 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	}
 
 	trace := TraceResult{
-		Gate:      gateName,
-		Arch:      archName,
-		Ran:       true,
-		ExitCode:  rRes.ExitCode,
-		DiffLines: ExtractDiffLines(rRes.Stdout),
+		Gate:        gateName,
+		Arch:        archName,
+		Ran:         true,
+		ExitCode:    rRes.ExitCode,
+		DiffLines:   ExtractDiffLines(rRes.Stdout),
+		PagingState: parsePagingState(rRes.Stdout),
 	}
 	if runFaultClass(rRes, false) == "" && testExitMismatch(prog, rRes.ExitCode) {
 		return gateOutput{

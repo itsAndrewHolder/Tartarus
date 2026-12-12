@@ -424,9 +424,57 @@ static void test_victim_space(void)
     u32_is("p_vv2", v, 0U);
 }
 
+static t_page_status_t page_ok(t_u32 page, t_u32 frame)
+{
+    (void)page;
+    (void)frame;
+    return T_PAGE_OK;
+}
+
+static void test_backend(void)
+{
+    static const t_page_ops_t ok = { page_ok, page_ok };
+    static const t_page_ops_t bad_write = { page_ok, other_load };
+    static const t_page_ops_t bad_read = { other_load, page_ok };
+    static t_page_entry_t table[2];
+    static t_page_space_t sp;
+    static t_u32 data[2] = { 42U, 43U };
+    t_u32 f = 9U;
+
+    status_is("secret", t_page_secret_init(&sp, 1U, table, &ok, data, 2U), 10U);
+    status_is("sec", t_page_secret_init(&sp, 1U, table, &T_PAGE_OPS_NONE, data, 2U), 0U);
+    u32_is("count", t_page_pages(&sp), 1U);
+    status_is("hold", t_page_pin(&sp, 0U, T_FALSE, &f), 0U);
+    status_is("pinned", t_page_release(&sp), 11U);
+    u32_is("kept", data[0], 42U);
+    status_is("unhold", t_page_unpin(&sp, 0U), 0U);
+    f = 9U;
+    status_is("release", t_page_release(&sp), 0U);
+    u32_is("wipe0", data[0], 0U);
+    u32_is("wipe1", data[1], 0U);
+    status_is("load", t_page_space_init(&sp, 1U, table, 2U, &bad_read), 0U);
+    status_is("read", t_page_pin(&sp, 0U, T_TRUE, &f), 5U);
+    u32_is("unmoved", f, 9U);
+    status_is("store", t_page_space_init(&sp, 1U, table, 2U, &bad_write), 0U);
+    status_is("write", t_page_pin(&sp, 0U, T_TRUE, &f), 0U);
+    status_is("held", t_page_pin(&sp, 1U, T_TRUE, &f), 11U);
+    status_is("drop", t_page_unpin(&sp, 0U), 0U);
+    status_is("fault", t_page_pin(&sp, 1U, T_TRUE, &f), 5U);
+    u32_is("dirty", state_of(&table[0]), 2U);
+    u32_is("miss", sp.stats.misses, 1U);
+    status_is("ok", t_page_space_init(&sp, 1U, table, 2U, &ok), 0U);
+    status_is("pin", t_page_pin(&sp, 0U, T_TRUE, &f), 0U);
+    status_is("drop2", t_page_unpin(&sp, 0U), 0U);
+    status_is("replace", t_page_pin(&sp, 1U, T_TRUE, &f), 0U);
+    u32_is("evict", sp.stats.evictions, 1U);
+    u32_is("absent", state_of(&table[0]), 0U);
+}
+
 int main(void)
 {
     test_init_args();
+    test_backend();
+    t_assert((t_page_lane()->frames > 0U) ? T_TRUE : T_FALSE);
     test_init_clear();
     test_frames();
     test_write_state();

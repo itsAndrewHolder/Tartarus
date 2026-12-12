@@ -257,6 +257,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		rep.Status = diag.StatusFail
 	}
 
+	rep.PagingState = pagingState(allTraces)
 	applyFloorAndClaim(&rep, m)
 	if opts.NoFormal && rep.Status == diag.StatusPass {
 		rep.Status = diag.StatusSkipped
@@ -552,4 +553,32 @@ func claimReason(tier string) string {
 	default:
 		return ""
 	}
+}
+
+// A degraded probe must remain visible even when another test succeeds.
+func pagingState(traces []TraceResult) string {
+	state := ""
+	for _, t := range traces {
+		switch t.PagingState {
+		case "DEGRADED_RESIDENT_ONLY":
+			return t.PagingState
+		case "SPILL_ALLOWED":
+			state = t.PagingState
+		case "RESIDENT_ONLY":
+			if state == "" {
+				state = t.PagingState
+			}
+		}
+	}
+	return state
+}
+
+func parsePagingState(stdout string) string {
+	var states []TraceResult
+	for line := range strings.Lines(stdout) {
+		if s, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "T_PAGING:state="); ok {
+			states = append(states, TraceResult{PagingState: s})
+		}
+	}
+	return pagingState(states)
 }

@@ -305,11 +305,55 @@ static void prove_args(void)
     t_assert((t_page_epoch(NULL) == 0U) ? T_TRUE : T_FALSE);
 }
 
+/* The backend can refuse either transfer. A refused replacement changes
+ * neither the old mapping nor the new entry, statistics or pin output. */
+static t_page_status_t proof_load(t_u32 page, t_u32 frame)
+{
+    t_page_status_t st = T_PAGE_OK;
+
+    t_assert((frame == 0U) ? T_TRUE : T_FALSE);
+    if (page != 0U) {
+        st = (t_nondet_u8() == 0U) ? T_PAGE_OK : T_PAGE_BACKEND_FAULT;
+    }
+    return st;
+}
+
+static t_page_status_t proof_store(t_u32 page, t_u32 frame)
+{
+    t_assert(((page == 0U) && (frame == 0U)) ? T_TRUE : T_FALSE);
+    return (t_nondet_u8() == 0U) ? T_PAGE_OK : T_PAGE_BACKEND_FAULT;
+}
+
+static void prove_fault(void)
+{
+    static const t_page_ops_t ops = { proof_load, proof_store };
+    static t_page_space_t sp;
+    static t_page_entry_t table[2];
+    t_u32 f = 0U;
+    t_page_status_t st;
+
+    t_assert((t_page_space_init(&sp, 1U, table, 2U, &ops) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_pin(&sp, 0U, T_TRUE, &f) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_unpin(&sp, 0U) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    f = 99U;
+    st = t_page_pin(&sp, 1U, T_FALSE, &f);
+    if (st == T_PAGE_OK) {
+        t_assert(((f == 0U) && (table[0].flags == 0U)) ? T_TRUE : T_FALSE);
+        t_assert(((table[1].pins == 1U) && (sp.stats.evictions == 1U)) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert((st == T_PAGE_BACKEND_FAULT) ? T_TRUE : T_FALSE);
+        t_assert(((f == 99U) && (sp.tick == 1U)) ? T_TRUE : T_FALSE);
+        t_assert(((table[0].flags == 6U) && (table[1].flags == 0U)) ? T_TRUE : T_FALSE);
+        t_assert(((sp.stats.misses == 1U) && (sp.stats.evictions == 0U)) ? T_TRUE : T_FALSE);
+    }
+}
+
 int main(void)
 {
     prove_pin_unpin();
     prove_victim();
     prove_epoch();
     prove_args();
+    prove_fault();
     return 0;
 }

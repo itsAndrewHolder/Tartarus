@@ -279,10 +279,11 @@ func syncBackendSourcePath(lane string) string {
 	return filepath.Join(includeDir(), "tartarus_sync_"+laneSyncBackend(lane)+".c")
 }
 
-// syncBackendInputs links the lane's sync backend into a concurrent slice's
-// build; other slices never call t_mutex_* and link no backend.
+// syncBackendInputs links the lane's sync backend into the build of a slice
+// that is concurrent or depends on a concurrent slice (contract.UsesSync);
+// other builds never call t_mutex_* and link no backend.
 func syncBackendInputs(m *contract.Manifest, lane string) []string {
-	if m == nil || m.Concurrency != "concurrent" {
+	if m == nil || !contract.UsesSync(m, m.ResolvedDeps) {
 		return nil
 	}
 	return []string{syncBackendSourcePath(lane)}
@@ -295,7 +296,7 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest, lane string) []s
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
-	if m.Concurrency == "concurrent" && laneSyncBackend(lane) == lanes.SyncPthreads {
+	if contract.UsesSync(m, m.ResolvedDeps) && laneSyncBackend(lane) == lanes.SyncPthreads {
 		args = append(args, "-pthread")
 	}
 	return args

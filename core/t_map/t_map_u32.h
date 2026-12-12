@@ -43,11 +43,10 @@
  * so an iterator taken before one answers T_MAP_U32_ITER_INVALIDATED. A put that
  * replaces the value of a key already present is not.
  *
- * A failed call changes nothing and writes no output, with one exception:
- * PAGE_FAULT, which a map whose pages are used only through its own calls
- * never answers after init. A caller that pins or remaps the map's pages
- * behind its back may get PAGE_FAULT part way through a put, del or clear,
- * and the map's contents are then unspecified.
+ * Mutators reserve all regions before writing, including compaction
+ * and clear. A failed reservation drops its pins without changing keys,
+ * values, insertion order or epoch. The caller must own the space
+ * exclusively for the duration of a call.
  */
 
 /* Status codes. */
@@ -102,6 +101,7 @@ typedef struct t_map_u32_slot_page_s {
  */
 typedef struct t_map_u32_s {
     t_page_space_t *space;
+    t_bool reserved;
     t_map_u32_entry_t entries[T_MAP_U32_ENTRY_PAGES][T_MAP_U32_PER_PAGE];
     t_map_u32_slot_page_t slots[T_MAP_U32_INDEX_PAGES];
     t_u32 used;
