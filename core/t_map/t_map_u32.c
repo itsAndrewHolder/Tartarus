@@ -6,31 +6,41 @@
 #include "t_map_u32.h"
 
 /*
- * Hash map with t_u32 keys (CP 7.8); the contract is in t_map_u32.h.
- * Invariants of an initialised map: page p sits in frame p for every page
- * of the map; len <= used <= the capacity; a slot holds 0 (empty), the
- * tombstone value or p + 1 with p < used, and exactly the live entries are
- * reachable from a non-tombstone slot on their probe path; at most used
- * slots are not empty, so a probe always meets an empty slot.
+ * Hash map with t_u32 keys (CP 7.8, CP 7.19a); the contract is in t_map_u32.h.
+ * Invariants of an initialised map with no job pending: len <= used <= the
+ * capacity; a slot holds 0 (empty) or p + 1 with p < used; every live
+ * entry is reachable from its slot on its probe path, and a slot whose
+ * entry is dead counts as deleted; at most used slots are not empty, so a
+ * probe always meets an empty slot.
+ * A pending job (a compaction or an index wipe) breaks these until it ends,
+ * so every call that reads pages runs it to its end first (t_map_u32_settle).
+ * Every write before the one that makes a change visible lands where no
+ * reader looks (an entry past used), so a fault
+ * before that write changes nothing.
  *
- * Pins: every entry or slot access pins its page and releases it at once;
- * a key byte loop holds one key page at a time and drops it before it
- * returns, so no call returns with a page pinned. A call that changes the
- * map pins for writing, one that only reads pins for reading.
+ * Pins: every entry or slot access pins its stripe and releases it at once;
+ * a key byte loop holds one stripe at a time and drops it before it
+ * returns, so at most one page is pinned at any moment and no call returns
+ * with a page pinned. A stripe is reached only as m->frames[f] with the
+ * frame f its pin returned. A call that changes the map pins for writing,
+ * one that only reads pins for reading; a job always writes.
  */
 
 /* The largest epoch: a structural change at this epoch is refused. */
 static const t_u32 t_map_u32_epoch_max = (t_u32)0xFFFFFFFFUL;
 
-/* Index slot value of a deleted entry. */
-static const t_u32 t_map_u32_tomb = (t_u32)0xFFFFFFFFUL;
+/* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
+static const t_u32 t_map_u32_job_none = 0U;
+static const t_u32 t_map_u32_job_move = 1U;
+static const t_u32 t_map_u32_job_wipe = 2U;
+static const t_u32 t_map_u32_job_index = 3U;
 
-/* No slot found yet (one past the last slot). */
-static const t_u32 t_map_u32_no_slot = (t_u32)T_MAP_U32_SLOTS;
+/* No slot found yet. */
+static const t_u32 t_map_u32_no_slot = (t_u32)0xFFFFFFFFUL;
 
 /*
- * A call's pin mode and (byte keys) the key page a key loop holds, or the
- * no-page value.
+ * A call's pin mode and (byte keys) the stripe a key loop holds, or the
+ * no-page value, and the frame that stripe sits in.
  */
 typedef struct t_map_u32_held_s {
     t_bool write;
@@ -54,89 +64,76 @@ typedef struct t_map_u32_probe_s {
     t_u32 pos;
 } t_map_u32_probe_t;
 
-/* T_TRUE when m is an initialised map whose counts are consistent. */
-static t_bool t_map_u32_valid(const t_map_u32_t *m)
+/*
+ * The capacity, the slot count and (byte keys) the key byte count of m.
+ * With one stripe (the reference instances) each is a constant, which keeps
+ * the CBMC encoding of every access small.
+ */
+static t_u32 t_map_u32_ncap(const t_map_u32_t *m)
+{
+    (void)m;
+    return (t_u32)T_MAP_U32_CAP;
+}
+
+static t_u32 t_map_u32_nslots(const t_map_u32_t *m)
+{
+    (void)m;
+    return (t_u32)T_MAP_U32_SLOTS;
+}
+
+/* T_TRUE when the stripe count, the pending job and the counts of m are consistent. */
+static t_bool t_map_u32_counts_ok(const t_map_u32_t *m)
 {
     t_bool ok = T_FALSE;
 
-    if ((m != NULL) && (m->space != NULL)) {
-        if ((m->used <= (t_u32)T_MAP_U32_CAP) && (m->len <= m->used)) {
+    if ((m->stripes >= 1U) && (m->stripes <= (t_u32)T_MAP_U32_PAGES)
+        && (m->job <= t_map_u32_job_index)) {
+        if ((m->used <= t_map_u32_ncap(m)) && (m->len <= m->used)) {
             ok = T_TRUE;
         }
     }
     return ok;
 }
 
+/* T_TRUE when m is an initialised map whose counts are consistent. */
+static t_bool t_map_u32_valid(const t_map_u32_t *m)
+{
+    t_bool ok = T_FALSE;
+
+    if ((m != NULL) && (m->space != NULL)) {
+        ok = t_map_u32_counts_ok(m);
+    }
+    return ok;
+}
+
 /*
- * Pin page and check that it sits in its own frame (init placed page p in
- * frame p). PAGE_FAULT when the pin fails or the frame differs (the pin is
+ * Pin stripe pg and write the frame that holds it to *f. PAGE_FAULT when
+ * the pin fails or the space gives a frame past T_MAP_U32_PAGES (the pin is
  * released).
  */
-static t_map_u32_status_t t_map_u32_pin(t_map_u32_t *m, t_u32 page, t_bool for_write)
+static t_map_u32_status_t t_map_u32_pin(t_map_u32_t *m, t_u32 pg, t_bool for_write, t_u32 *f)
 {
     t_map_u32_status_t st = T_MAP_U32_PAGE_FAULT;
-    t_u32 f = 0U;
+    t_u32 got = 0U;
 
-    t_assert((page < (t_u32)T_MAP_U32_PAGES) ? T_TRUE : T_FALSE);
-    if (m->reserved == T_TRUE) {
-        st = T_MAP_U32_OK;
-    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
-        if (f == page) {
+    t_assert((pg < m->stripes) ? T_TRUE : T_FALSE);
+    if (t_page_pin(m->space, pg, for_write, &got) == T_PAGE_OK) {
+        if (got < (t_u32)T_MAP_U32_PAGES) {
+            *f = got;
             st = T_MAP_U32_OK;
         } else {
-            (void)t_page_unpin(m->space, page);
+            (void)t_page_unpin(m->space, pg);
         }
-    } else {
-        st = T_MAP_U32_PAGE_FAULT;
     }
     return st;
 }
 
-/* Release the pin t_map_u32_pin took on page. */
-static void t_map_u32_unpin(t_map_u32_t *m, t_u32 page)
+/* Release the pin t_map_u32_pin took on stripe pg. */
+static void t_map_u32_unpin(t_map_u32_t *m, t_u32 pg)
 {
-    if (m->reserved == T_FALSE) {
-        t_page_status_t ps = t_page_unpin(m->space, page);
+    t_page_status_t ps = t_page_unpin(m->space, pg);
 
-        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
-    }
-}
-
-/* The exclusive owner can reserve each resident region once. This
- * lets nested accesses reuse the held pin without changing pin counts.
- * No allocation, table remap or external I/O can occur mid-mutation. */
-static void t_map_u32_drop(t_map_u32_t *m, t_u32 count)
-{
-    t_u32 p;
-
-    m->reserved = T_FALSE;
-    for (p = 0U; p < count; ++p) {
-        t_map_u32_unpin(m, p);
-    }
-}
-
-static t_map_u32_status_t t_map_u32_reserve(t_map_u32_t *m)
-{
-    t_u32 p = 0U;
-    t_map_u32_status_t st = T_MAP_U32_OK;
-
-    while ((p < (t_u32)T_MAP_U32_PAGES) && (st == T_MAP_U32_OK)) {
-        if (m->space->table[p].pins != 0U) {
-            st = T_MAP_U32_PAGE_FAULT;
-        } else {
-            st = t_map_u32_pin(m, p, T_TRUE);
-            if (st == T_MAP_U32_OK) {
-                p += 1U;
-            }
-        }
-    }
-    if (st != T_MAP_U32_OK) {
-        t_map_u32_drop(m, p);
-    } else {
-        m->reserved = T_TRUE;
-        t_assert((p == (t_u32)T_MAP_U32_PAGES) ? T_TRUE : T_FALSE);
-    }
-    return st;
+    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
 /* Start a call's held pins: none, in mode write. */
@@ -172,14 +169,13 @@ static t_u32 t_map_u32_shl(t_u32 x, t_u32 n)
 }
 
 /*
- * The page (within its region) and the index within that page of entry p
- * and of slot s. Every region has the same page count; with one page per
- * region (the reference instances) the page is the constant 0, which keeps
- * the CBMC encoding of every access small.
+ * The stripe and the index within it of entry p and of slot s. With one
+ * stripe (the reference instances) the stripe is the constant 0, which
+ * keeps the CBMC encoding of every access small.
  */
-static t_u32 t_map_u32_ent_page(t_u32 p)
+static t_u32 t_map_u32_ent_page(const t_map_u32_t *m, t_u32 p)
 {
-    t_assert((p < (t_u32)T_MAP_U32_CAP) ? T_TRUE : T_FALSE);
+    t_assert((p < t_map_u32_ncap(m)) ? T_TRUE : T_FALSE);
     return 0U;
 }
 
@@ -188,9 +184,9 @@ static t_u32 t_map_u32_index(t_u32 p)
     return p & ((t_u32)T_MAP_U32_PER_PAGE - 1U);
 }
 
-static t_u32 t_map_u32_slot_page(t_u32 s)
+static t_u32 t_map_u32_slot_page(const t_map_u32_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)T_MAP_U32_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < t_map_u32_nslots(m)) ? T_TRUE : T_FALSE);
     return 0U;
 }
 
@@ -200,18 +196,19 @@ static t_u32 t_map_u32_slot_in(t_u32 s)
 }
 
 /*
- * The first slot of the probe for hash h (h % T_MAP_U32_SLOTS) and the slot after
- * s (wrapping to 0). With one index page the slot count is a power of two
- * and a mask does both.
+ * The first slot of the probe for hash h (h % the slot count) and the slot
+ * after s (wrapping to 0). With one stripe the slot count is a power of
+ * two and a mask does both.
  */
-static t_u32 t_map_u32_slot_of(t_u32 h)
+static t_u32 t_map_u32_slot_of(const t_map_u32_t *m, t_u32 h)
 {
+    (void)m;
     return h & ((t_u32)T_MAP_U32_SLOTS - 1U);
 }
 
-static t_u32 t_map_u32_slot_next(t_u32 s)
+static t_u32 t_map_u32_slot_next(const t_map_u32_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)T_MAP_U32_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < t_map_u32_nslots(m)) ? T_TRUE : T_FALSE);
     return (s + 1U) & ((t_u32)T_MAP_U32_SLOTS - 1U);
 }
 
@@ -219,14 +216,13 @@ static t_u32 t_map_u32_slot_next(t_u32 s)
 static t_map_u32_status_t t_map_u32_slot_get(t_map_u32_t *m, const t_map_u32_held_t *h, t_u32 s,
                                              t_u32 *out)
 {
-    t_u32 pg = t_map_u32_slot_page(s);
-    t_map_u32_status_t st;
+    t_u32 pg = t_map_u32_slot_page(m, s);
+    t_u32 f = 0U;
+    t_map_u32_status_t st = t_map_u32_pin(m, pg, h->write, &f);
 
-    t_assert((s < (t_u32)T_MAP_U32_SLOTS) ? T_TRUE : T_FALSE);
-    st = t_map_u32_pin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg, h->write);
     if (st == T_MAP_U32_OK) {
-        *out = m->slots[pg].s[t_map_u32_slot_in(s)];
-        t_map_u32_unpin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg);
+        *out = m->frames[f].slots.s[t_map_u32_slot_in(s)];
+        t_map_u32_unpin(m, pg);
     }
     return st;
 }
@@ -235,14 +231,15 @@ static t_map_u32_status_t t_map_u32_slot_get(t_map_u32_t *m, const t_map_u32_hel
 static t_map_u32_status_t t_map_u32_slot_set(t_map_u32_t *m, const t_map_u32_held_t *h, t_u32 s,
                                              t_u32 v)
 {
-    t_u32 pg = t_map_u32_slot_page(s);
+    t_u32 pg = t_map_u32_slot_page(m, s);
+    t_u32 f = 0U;
     t_map_u32_status_t st;
 
-    t_assert(((s < (t_u32)T_MAP_U32_SLOTS) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = t_map_u32_pin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = t_map_u32_pin(m, pg, h->write, &f);
     if (st == T_MAP_U32_OK) {
-        m->slots[pg].s[t_map_u32_slot_in(s)] = v;
-        t_map_u32_unpin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg);
+        m->frames[f].slots.s[t_map_u32_slot_in(s)] = v;
+        t_map_u32_unpin(m, pg);
     }
     return st;
 }
@@ -251,13 +248,12 @@ static t_map_u32_status_t t_map_u32_slot_set(t_map_u32_t *m, const t_map_u32_hel
 static t_map_u32_status_t t_map_u32_ent_get(t_map_u32_t *m, const t_map_u32_held_t *h, t_u32 p,
                                             t_map_u32_entry_t *out)
 {
-    t_u32 pg = t_map_u32_ent_page(p);
-    t_map_u32_status_t st;
+    t_u32 pg = t_map_u32_ent_page(m, p);
+    t_u32 f = 0U;
+    t_map_u32_status_t st = t_map_u32_pin(m, pg, h->write, &f);
 
-    t_assert((p < (t_u32)T_MAP_U32_CAP) ? T_TRUE : T_FALSE);
-    st = t_map_u32_pin(m, pg, h->write);
     if (st == T_MAP_U32_OK) {
-        *out = m->entries[pg][t_map_u32_index(p)];
+        *out = m->frames[f].e[t_map_u32_index(p)];
         t_map_u32_unpin(m, pg);
     }
     return st;
@@ -267,35 +263,30 @@ static t_map_u32_status_t t_map_u32_ent_get(t_map_u32_t *m, const t_map_u32_held
 static t_map_u32_status_t t_map_u32_ent_set(t_map_u32_t *m, const t_map_u32_held_t *h, t_u32 p,
                                             const t_map_u32_entry_t *in)
 {
-    t_u32 pg = t_map_u32_ent_page(p);
+    t_u32 pg = t_map_u32_ent_page(m, p);
+    t_u32 f = 0U;
     t_map_u32_status_t st;
 
-    t_assert(((p < (t_u32)T_MAP_U32_CAP) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = t_map_u32_pin(m, pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = t_map_u32_pin(m, pg, h->write, &f);
     if (st == T_MAP_U32_OK) {
-        m->entries[pg][t_map_u32_index(p)] = *in;
+        m->frames[f].e[t_map_u32_index(p)] = *in;
         t_map_u32_unpin(m, pg);
     }
     return st;
 }
 
-/* Empty every index slot, a page at a time. */
-static t_map_u32_status_t t_map_u32_index_clear(t_map_u32_t *m, const t_map_u32_held_t *h)
+/* Empty the index slots of stripe pg. */
+static t_map_u32_status_t t_map_u32_wipe_page(t_map_u32_t *m, t_u32 pg)
 {
     static const t_map_u32_slot_page_t empty = {{0}};
-    t_map_u32_status_t st = T_MAP_U32_OK;
-    t_u32 pg = 0U;
+    t_u32 f = 0U;
+    t_map_u32_status_t st = t_map_u32_pin(m, pg, T_TRUE, &f);
 
-    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
-    while ((st == T_MAP_U32_OK) && (pg < (t_u32)T_MAP_U32_INDEX_PAGES)) {
-        st = t_map_u32_pin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg, T_TRUE);
-        if (st == T_MAP_U32_OK) {
-            m->slots[pg] = empty;
-            t_map_u32_unpin(m, (t_u32)T_MAP_U32_INDEX_BASE + pg);
-            pg = pg + 1U;
-        }
+    if (st == T_MAP_U32_OK) {
+        m->frames[f].slots = empty;
+        t_map_u32_unpin(m, pg);
     }
-    t_assert(((st != T_MAP_U32_OK) || (pg == (t_u32)T_MAP_U32_INDEX_PAGES)) ? T_TRUE : T_FALSE);
     return st;
 }
 
@@ -319,28 +310,25 @@ static void t_map_u32_kref(t_map_u32_kref_t *k, t_u32 key)
 
 /*
  * One step of a probe for *k: slot s holds v. An empty slot ends the probe
- * (absent); a tombstone is remembered as the insertion slot if it is the
- * first; an entry is compared with the key and ends the probe on a match.
+ * (absent); a slot whose entry is dead is remembered as the insertion slot
+ * if it is the first; a live entry is compared with the key and ends the
+ * probe on a match.
  */
 static t_map_u32_status_t t_map_u32_visit(t_map_u32_t *m, t_map_u32_held_t *hd,
                                           const t_map_u32_kref_t *k, t_u32 s, t_u32 v,
                               t_map_u32_probe_t *pr)
 {
     t_map_u32_status_t st = T_MAP_U32_OK;
+    t_bool vacant = T_TRUE;
 
-    if ((v == 0U) || (v == t_map_u32_tomb)) {
-        if (pr->slot == t_map_u32_no_slot) {
-            pr->slot = s;
-        }
-        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
-    } else {
+    if (v != 0U) {
         t_map_u32_entry_t e;
         t_bool hit = T_FALSE;
 
         t_assert(((v - 1U) < m->used) ? T_TRUE : T_FALSE);
         st = t_map_u32_ent_get(m, hd, v - 1U, &e);
-        if (st == T_MAP_U32_OK) {
-            t_assert(e.live);
+        if ((st == T_MAP_U32_OK) && (e.live == T_TRUE)) {
+            vacant = T_FALSE;
             st = t_map_u32_matches(m, hd, &e, k, &hit);
         }
         if ((st == T_MAP_U32_OK) && (hit == T_TRUE)) {
@@ -350,33 +338,39 @@ static t_map_u32_status_t t_map_u32_visit(t_map_u32_t *m, t_map_u32_held_t *hd,
             pr->done = T_TRUE;
         }
     }
+    if ((st == T_MAP_U32_OK) && (vacant == T_TRUE)) {
+        if (pr->slot == t_map_u32_no_slot) {
+            pr->slot = s;
+        }
+        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
+    }
     return st;
 }
 
 /*
- * Probe for *k from slot t_map_u32_slot_of(k->h) and fill *pr (see
- * t_map_u32_probe_t); the insertion slot is the first tombstone on the probe
+ * Probe for *k from slot t_map_u32_slot_of(m, k->h) and fill *pr (see
+ * t_map_u32_probe_t); the insertion slot is the first deleted slot on the probe
  * path, or the empty slot that ended it.
  */
 static t_map_u32_status_t t_map_u32_find(t_map_u32_t *m, t_map_u32_held_t *hd,
                                          const t_map_u32_kref_t *k, t_map_u32_probe_t *pr)
 {
     t_map_u32_status_t st = T_MAP_U32_OK;
-    t_u32 s = t_map_u32_slot_of(k->h);
+    t_u32 s = t_map_u32_slot_of(m, k->h);
     t_u32 steps = 0U;
 
     pr->found = T_FALSE;
     pr->done = T_FALSE;
     pr->slot = t_map_u32_no_slot;
     pr->pos = 0U;
-    while ((st == T_MAP_U32_OK) && (pr->done == T_FALSE) && (steps < (t_u32)T_MAP_U32_SLOTS)) {
+    while ((st == T_MAP_U32_OK) && (pr->done == T_FALSE) && (steps < t_map_u32_nslots(m))) {
         t_u32 v = 0U;
 
         st = t_map_u32_slot_get(m, hd, s, &v);
         if (st == T_MAP_U32_OK) {
             st = t_map_u32_visit(m, hd, k, s, v, pr);
         }
-        s = t_map_u32_slot_next(s);
+        s = t_map_u32_slot_next(m, s);
         steps = steps + 1U;
     }
     /* At most used <= half the slots are not empty: the probe met an empty slot or the key. */
@@ -384,16 +378,16 @@ static t_map_u32_status_t t_map_u32_find(t_map_u32_t *m, t_map_u32_held_t *hd,
     return st;
 }
 
-/* The first empty slot on the probe path of hash h (the index has no tombstones). */
+/* The first empty slot on the probe path of hash h (the rebuilt index has no deleted slots). */
 static t_map_u32_status_t t_map_u32_free_slot(t_map_u32_t *m, const t_map_u32_held_t *hd, t_u32 h,
                                               t_u32 *slot)
 {
     t_map_u32_status_t st = T_MAP_U32_OK;
-    t_u32 s = t_map_u32_slot_of(h);
+    t_u32 s = t_map_u32_slot_of(m, h);
     t_u32 steps = 0U;
     t_bool done = T_FALSE;
 
-    while ((st == T_MAP_U32_OK) && (done == T_FALSE) && (steps < (t_u32)T_MAP_U32_SLOTS)) {
+    while ((st == T_MAP_U32_OK) && (done == T_FALSE) && (steps < t_map_u32_nslots(m))) {
         t_u32 v = 0U;
 
         st = t_map_u32_slot_get(m, hd, s, &v);
@@ -401,7 +395,7 @@ static t_map_u32_status_t t_map_u32_free_slot(t_map_u32_t *m, const t_map_u32_he
             *slot = s;
             done = T_TRUE;
         } else {
-            s = t_map_u32_slot_next(s);
+            s = t_map_u32_slot_next(m, s);
             steps = steps + 1U;
         }
     }
@@ -410,54 +404,129 @@ static t_map_u32_status_t t_map_u32_free_slot(t_map_u32_t *m, const t_map_u32_he
 }
 
 /*
- * Slide the live entries down in order (byte keys move with them) and
- * rebuild the index from their stored hashes. The contents do not change;
- * used becomes len (and key_used key_live for byte keys).
+ * Job move: slide the live entries down in insertion order from entry jsrc
+ * on; jdst is where the next live entry goes.
+ * The source of every copy is still intact, so after a fault the job
+ * resumes at its cursors. Then used becomes len
+ * and the index wipe follows.
  */
-static t_map_u32_status_t t_map_u32_compact(t_map_u32_t *m, const t_map_u32_held_t *hd)
+static t_map_u32_status_t t_map_u32_move(t_map_u32_t *m, const t_map_u32_held_t *hd)
 {
     t_map_u32_status_t st = T_MAP_U32_OK;
-    t_u32 src = 0U;
-    t_u32 dst = 0U;
 
-    while ((st == T_MAP_U32_OK) && (src < m->used)) {
+    while ((st == T_MAP_U32_OK) && (m->jsrc < m->used)) {
         t_map_u32_entry_t e;
 
-        st = t_map_u32_ent_get(m, hd, src, &e);
+        st = t_map_u32_ent_get(m, hd, m->jsrc, &e);
         if ((st == T_MAP_U32_OK) && (e.live == T_TRUE)) {
-            if (src != dst) {
-                st = t_map_u32_ent_set(m, hd, dst, &e);
+            if (m->jsrc != m->jdst) {
+                st = t_map_u32_ent_set(m, hd, m->jdst, &e);
             }
-            dst = dst + 1U;
+            if (st == T_MAP_U32_OK) {
+                m->jdst = m->jdst + 1U;
+            }
         }
-        src = src + 1U;
+        if (st == T_MAP_U32_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
     }
     if (st == T_MAP_U32_OK) {
-        t_assert((dst == m->len) ? T_TRUE : T_FALSE);
-        m->used = dst;
-        st = t_map_u32_index_clear(m, hd);
+        t_assert((m->jdst == m->len) ? T_TRUE : T_FALSE);
+        m->used = m->jdst;
+        m->job = t_map_u32_job_wipe;
+        m->jsrc = 0U;
     }
-    src = 0U;
-    while ((st == T_MAP_U32_OK) && (src < m->used)) {
+    return st;
+}
+
+/* Job wipe: empty the index slots of every stripe from stripe jsrc on; the rebuild follows. */
+static t_map_u32_status_t t_map_u32_wipe(t_map_u32_t *m)
+{
+    t_map_u32_status_t st = T_MAP_U32_OK;
+
+    t_assert((m->jsrc <= m->stripes) ? T_TRUE : T_FALSE);
+    while ((st == T_MAP_U32_OK) && (m->jsrc < m->stripes)) {
+        st = t_map_u32_wipe_page(m, m->jsrc);
+        if (st == T_MAP_U32_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == T_MAP_U32_OK) {
+        m->job = t_map_u32_job_index;
+        m->jsrc = 0U;
+    }
+    return st;
+}
+
+/*
+ * Job index: put entries jsrc..used-1 (all live after a move or a clear)
+ * back into the index from their stored hashes; entry jsrc is in the index
+ * only once its slot write succeeded, so after a fault the job resumes at
+ * jsrc.
+ */
+static t_map_u32_status_t t_map_u32_rebuild(t_map_u32_t *m, const t_map_u32_held_t *hd)
+{
+    t_map_u32_status_t st = T_MAP_U32_OK;
+
+    while ((st == T_MAP_U32_OK) && (m->jsrc < m->used)) {
         t_map_u32_entry_t e;
         t_u32 s = 0U;
 
-        st = t_map_u32_ent_get(m, hd, src, &e);
+        st = t_map_u32_ent_get(m, hd, m->jsrc, &e);
         if (st == T_MAP_U32_OK) {
+            t_assert(e.live);
             st = t_map_u32_free_slot(m, hd, e.hash, &s);
         }
         if (st == T_MAP_U32_OK) {
-            st = t_map_u32_slot_set(m, hd, s, src + 1U);
+            st = t_map_u32_slot_set(m, hd, s, m->jsrc + 1U);
         }
-        src = src + 1U;
+        if (st == T_MAP_U32_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == T_MAP_U32_OK) {
+        m->job = t_map_u32_job_none;
+        m->jsrc = 0U;
     }
     return st;
+}
+
+/*
+ * Run the pending job, if any, to its end (OK) or to its first fault (it
+ * resumes there next time).
+ */
+static t_map_u32_status_t t_map_u32_settle(t_map_u32_t *m)
+{
+    t_map_u32_status_t st = T_MAP_U32_OK;
+    t_map_u32_held_t hd;
+
+    t_map_u32_held_init(&hd, T_TRUE);
+    if (m->job == t_map_u32_job_move) {
+        st = t_map_u32_move(m, &hd);
+    }
+    if ((st == T_MAP_U32_OK) && (m->job == t_map_u32_job_wipe)) {
+        st = t_map_u32_wipe(m);
+    }
+    if ((st == T_MAP_U32_OK) && (m->job == t_map_u32_job_index)) {
+        st = t_map_u32_rebuild(m, &hd);
+    }
+    t_assert(((st != T_MAP_U32_OK) || (m->job == t_map_u32_job_none)) ? T_TRUE : T_FALSE);
+    t_map_u32_release(m, &hd);
+    return st;
+}
+
+/* Start job job with every cursor at 0. */
+static void t_map_u32_job_start(t_map_u32_t *m, t_u32 job)
+{
+    m->job = job;
+    m->jsrc = 0U;
+    m->jdst = 0U;
 }
 
 /* T_TRUE when a new key (of key_len bytes) fits after the last entry (and key byte). */
 static t_bool t_map_u32_tail_room(const t_map_u32_t *m)
 {
-    t_bool ok = (m->used < (t_u32)T_MAP_U32_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->used < t_map_u32_ncap(m)) ? T_TRUE : T_FALSE;
 
     return ok;
 }
@@ -465,12 +534,16 @@ static t_bool t_map_u32_tail_room(const t_map_u32_t *m)
 /* T_TRUE when a new key (of key_len bytes) fits once the deleted entries are gone. */
 static t_bool t_map_u32_live_room(const t_map_u32_t *m)
 {
-    t_bool ok = (m->len < (t_u32)T_MAP_U32_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->len < t_map_u32_ncap(m)) ? T_TRUE : T_FALSE;
 
     return ok;
 }
 
-/* Add absent key *k (insertion slot slot from t_map_u32_find) with *value. */
+/*
+ * Add absent key *k (insertion slot slot from t_map_u32_find) with *value. The
+ * key bytes and the entry go past key_used and used first; the slot write
+ * makes the key visible, and only memory writes follow it.
+ */
 static t_map_u32_status_t t_map_u32_insert(t_map_u32_t *m, const t_map_u32_held_t *hd,
                                            const t_map_u32_kref_t *k, t_u32 slot,
                                const t_u32 *value)
@@ -483,7 +556,13 @@ static t_map_u32_status_t t_map_u32_insert(t_map_u32_t *m, const t_map_u32_held_
     } else if (t_map_u32_live_room(m) == T_FALSE) {
         st = T_MAP_U32_FULL;
     } else if (t_map_u32_tail_room(m) == T_FALSE) {
-        st = t_map_u32_compact(m, hd);
+        if (t_page_epoch(m->space) == (t_map_u32_epoch_max - 1U)) {
+            st = T_MAP_U32_EPOCH_LIMIT;
+        } else {
+            t_map_u32_job_start(m, t_map_u32_job_move);
+            t_map_u32_bump(m);
+            st = t_map_u32_settle(m);
+        }
         if (st == T_MAP_U32_OK) {
             st = t_map_u32_free_slot(m, hd, k->h, &s);
         }
@@ -494,7 +573,7 @@ static t_map_u32_status_t t_map_u32_insert(t_map_u32_t *m, const t_map_u32_held_
         t_map_u32_entry_t e;
         t_u32 p = m->used;
 
-        t_assert(((p < (t_u32)T_MAP_U32_CAP) && (s < (t_u32)T_MAP_U32_SLOTS)) ? T_TRUE : T_FALSE);
+        t_assert(((p < t_map_u32_ncap(m)) && (s < t_map_u32_nslots(m))) ? T_TRUE : T_FALSE);
         e.key = k->key;
         e.hash = k->h;
         e.live = T_TRUE;
@@ -518,30 +597,15 @@ t_map_u32_status_t t_map_u32_init(t_map_u32_t *m, t_page_space_t *space)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* No codec for the three separate map regions. */
-            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
-                && (t_page_pages(space) >= (t_u32)T_MAP_U32_PAGES)) {
-                t_map_u32_held_t hd;
-                t_u32 p = 0U;
+            t_u32 n = t_page_pages(space);
 
+            if ((space->n_used == 0U) && (n >= (t_u32)T_MAP_U32_PAGES)) {
                 m->space = space;
-                m->reserved = T_FALSE;
+                m->stripes = (t_u32)T_MAP_U32_PAGES;
                 m->used = 0U;
                 m->len = 0U;
-                st = T_MAP_U32_OK;
-                /* First pins in page order: page p takes frame p. */
-                while ((st == T_MAP_U32_OK) && (p < (t_u32)T_MAP_U32_PAGES)) {
-                    st = t_map_u32_pin(m, p, T_FALSE);
-                    if (st == T_MAP_U32_OK) {
-                        t_map_u32_unpin(m, p);
-                        p = p + 1U;
-                    }
-                }
-                if (st == T_MAP_U32_OK) {
-                    t_map_u32_held_init(&hd, T_TRUE);
-                    st = t_map_u32_index_clear(m, &hd);
-                    t_map_u32_release(m, &hd);
-                }
+                t_map_u32_job_start(m, t_map_u32_job_wipe);
+                st = t_map_u32_settle(m);
                 if (st != T_MAP_U32_OK) {
                     m->space = NULL;
                 }
@@ -558,10 +622,8 @@ t_map_u32_status_t t_map_u32_put(t_map_u32_t *m, t_u32 key, const t_u32 *value)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if ((t_map_u32_valid(m) == T_TRUE) && (value != NULL)) {
-        st = t_map_u32_reserve(m);
-    }
-    if (st == T_MAP_U32_OK) {
-        {
+        st = t_map_u32_settle(m);
+        if (st == T_MAP_U32_OK) {
             t_map_u32_held_t hd;
             t_map_u32_kref_t k;
             t_map_u32_probe_t pr;
@@ -584,7 +646,6 @@ t_map_u32_status_t t_map_u32_put(t_map_u32_t *m, t_u32 key, const t_u32 *value)
             }
             t_map_u32_release(m, &hd);
         }
-        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }
@@ -594,7 +655,8 @@ t_map_u32_status_t t_map_u32_get(t_map_u32_t *m, t_u32 key, t_u32 *out)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if ((t_map_u32_valid(m) == T_TRUE) && (out != NULL)) {
-        {
+        st = t_map_u32_settle(m);
+        if (st == T_MAP_U32_OK) {
             t_map_u32_held_t hd;
             t_map_u32_kref_t k;
             t_map_u32_probe_t pr;
@@ -620,15 +682,14 @@ t_map_u32_status_t t_map_u32_get(t_map_u32_t *m, t_u32 key, t_u32 *out)
     return st;
 }
 
+/* Delete writes one entry (live = T_FALSE): its slot then counts as deleted. */
 t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
 {
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if (t_map_u32_valid(m) == T_TRUE) {
-        st = t_map_u32_reserve(m);
-    }
-    if (st == T_MAP_U32_OK) {
-        {
+        st = t_map_u32_settle(m);
+        if (st == T_MAP_U32_OK) {
             t_map_u32_held_t hd;
             t_map_u32_kref_t k;
             t_map_u32_probe_t pr;
@@ -649,9 +710,6 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
                     st = t_map_u32_ent_set(m, &hd, pr.pos, &e);
                 }
                 if (st == T_MAP_U32_OK) {
-                    st = t_map_u32_slot_set(m, &hd, pr.slot, t_map_u32_tomb);
-                }
-                if (st == T_MAP_U32_OK) {
                     t_assert((m->len > 0U) ? T_TRUE : T_FALSE);
                     m->len = m->len - 1U;
                     t_map_u32_bump(m);
@@ -661,7 +719,6 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
             }
             t_map_u32_release(m, &hd);
         }
-        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }
@@ -681,35 +738,31 @@ t_u32 t_map_u32_cap(const t_map_u32_t *m)
     t_u32 n = 0U;
 
     if (t_map_u32_valid(m) == T_TRUE) {
-        n = (t_u32)T_MAP_U32_CAP;
+        n = t_map_u32_ncap(m);
     }
     return n;
 }
 
+/*
+ * Clear empties the map in memory, then wipes the index (now or, after a
+ * fault, on the next call).
+ */
 t_map_u32_status_t t_map_u32_clear(t_map_u32_t *m)
 {
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if (t_map_u32_valid(m) == T_TRUE) {
-        st = t_map_u32_reserve(m);
-    }
-    if (st == T_MAP_U32_OK) {
         if (t_page_epoch(m->space) == t_map_u32_epoch_max) {
             st = T_MAP_U32_EPOCH_LIMIT;
         } else {
-            t_map_u32_held_t hd;
-
-            t_map_u32_held_init(&hd, T_TRUE);
-            st = t_map_u32_index_clear(m, &hd);
-            t_map_u32_release(m, &hd);
-            if (st == T_MAP_U32_OK) {
-                m->used = 0U;
-                m->len = 0U;
-                t_map_u32_bump(m);
-                t_assert(t_map_u32_valid(m));
-            }
+            m->used = 0U;
+            m->len = 0U;
+            t_map_u32_job_start(m, t_map_u32_job_wipe);
+            t_map_u32_bump(m);
+            (void)t_map_u32_settle(m);
+            st = T_MAP_U32_OK;
+            t_assert(t_map_u32_valid(m));
         }
-        t_map_u32_drop(m, (t_u32)T_MAP_U32_PAGES);
     }
     return st;
 }
@@ -726,6 +779,31 @@ t_map_u32_status_t t_map_u32_iter_begin(const t_map_u32_t *m, t_map_u32_iter_t *
     return st;
 }
 
+/*
+ * Find the first live entry at or after *p: OK with it in *e and *p at it,
+ * END when there is none, or the fault that stopped the scan.
+ */
+static t_map_u32_status_t t_map_u32_next_live(t_map_u32_t *m, const t_map_u32_held_t *hd, t_u32 *p,
+                                              t_map_u32_entry_t *e)
+{
+    t_map_u32_status_t st = T_MAP_U32_OK;
+    t_bool live = T_FALSE;
+
+    while ((st == T_MAP_U32_OK) && (live == T_FALSE) && (*p < m->used)) {
+        st = t_map_u32_ent_get(m, hd, *p, e);
+        if ((st == T_MAP_U32_OK) && (e->live == T_TRUE)) {
+            live = T_TRUE;
+        } else {
+            *p = *p + 1U;
+        }
+    }
+    if ((st == T_MAP_U32_OK) && (live == T_FALSE)) {
+        st = T_MAP_U32_END;
+    }
+    t_assert(((st != T_MAP_U32_OK) || (*p < m->used)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
 t_map_u32_status_t t_map_u32_iter_next(t_map_u32_t *m, t_map_u32_iter_t *it, t_u32 *key,
                                        t_u32 *value)
 {
@@ -735,30 +813,20 @@ t_map_u32_status_t t_map_u32_iter_next(t_map_u32_t *m, t_map_u32_iter_t *it, t_u
         if (t_page_check_epoch(m->space, it->epoch) != T_PAGE_OK) {
             st = T_MAP_U32_ITER_INVALIDATED;
         } else {
+            st = t_map_u32_settle(m);
+        }
+        if (st == T_MAP_U32_OK) {
             t_map_u32_held_t hd;
             t_u32 p = it->pos;
-            t_bool live = T_FALSE;
             t_map_u32_entry_t e;
 
             t_map_u32_held_init(&hd, T_FALSE);
-            st = T_MAP_U32_OK;
-            while ((st == T_MAP_U32_OK) && (live == T_FALSE) && (p < m->used)) {
-                st = t_map_u32_ent_get(m, &hd, p, &e);
-                if ((st == T_MAP_U32_OK) && (e.live == T_TRUE)) {
-                    live = T_TRUE;
-                } else {
-                    p = p + 1U;
-                }
-            }
-            if ((st == T_MAP_U32_OK) && (live == T_FALSE)) {
-                st = T_MAP_U32_END;
-            } else if (st == T_MAP_U32_OK) {
+            st = t_map_u32_next_live(m, &hd, &p, &e);
+            if (st == T_MAP_U32_OK) {
                 *key = e.key;
                 *value = e.value;
                 it->pos = p + 1U;
                 t_assert(((st != T_MAP_U32_OK) || (it->pos <= m->used)) ? T_TRUE : T_FALSE);
-            } else {
-                t_assert((st != T_MAP_U32_OK) ? T_TRUE : T_FALSE);
             }
             t_map_u32_release(m, &hd);
         }

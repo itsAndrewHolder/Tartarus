@@ -20,22 +20,32 @@ const (
 	MapKeyU32   = "u32"
 )
 
-// Map geometry. Every region has --resident-cap pages, one per entry page:
-// 16 entries, 32 index slots (load factor at most 1/2, tombstones included)
-// and, for byte keys, 512 key bytes (32 per entry on average; also the
-// longest key). Each split is a shift and a mask, as for vec and pool.
-// Equal region sizes let the page of an index be (index >> shift) % pages,
-// the identity for every index in range that CBMC folds to a constant when
-// a region has one page (the reference instances), so their pins touch
-// concrete pages and the proofs stay small.
-const (
-	mapPageShift    = 4
-	mapPerPage      = 1 << mapPageShift
-	mapSlotShift    = 5
-	mapSlotsPerPage = 1 << mapSlotShift
-	mapKeyPageShift = 9
-	mapKeyPageBytes = 1 << mapKeyPageShift
+// Map geometry (CP 7.19a: stripe pages). Every page is a stripe of
+// entries, index slots (load factor at most 1/2, deleted entries included)
+// and, for byte keys, key bytes, so any page fits any frame. A resident map
+// (--codec none) has --resident-cap stripes of 16 entries, 32 slots and 512
+// key bytes; a spill map (--codec) has stripes of 4 entries, 8 slots and 64
+// key bytes, whose wire form (176 bytes for byte keys) fits the smallest
+// lane's staging page (192 bytes), and as many stripes as its space has
+// pages. The longest key is 512 bytes in both. Each split is a shift and a
+// mask, as for vec and pool. With one stripe (the reference instances) every
+// page index is the constant 0, so their pins touch a concrete page and the
+// proofs stay small.
+type mapGeometry struct {
+	shift, slotShift, keyShift int
+}
+
+var (
+	mapResident = mapGeometry{shift: 4, slotShift: 5, keyShift: 9}
+	mapSpill    = mapGeometry{shift: 2, slotShift: 3, keyShift: 6}
 )
+
+// mapKeyMax is the longest key, in bytes, of every byte-key map.
+const mapKeyMax = 512
+
+// mapSpillPages is the most pages a spill map's space may have (the spill
+// glue's own limit).
+const mapSpillPages = "(t_u32)65536UL"
 
 // mapMaxPages keeps every emitted enum constant (slots = 32 per entry page)
 // within the 16-bit C89 int range (DOS lanes).
@@ -74,7 +84,7 @@ var mapParts = map[string]mapKeyParts{
 		klen:   ", key_len",
 		klenP:  ", t_u32 key_len",
 		kref:   ", k->len",
-		valid:  " &&\n            (m->key_used <= @N@_key_bytes) && (m->key_live <= m->key_used)",
+		valid:  " &&\n            (m->key_used <= @N@_nkey(m)) && (m->key_live <= m->key_used)",
 		itKey:  "t_u8 *key_out, t_u32 key_cap, t_u32 *key_len",
 		itOK:   " && (key_len != NULL) && ((key_out != NULL) || (key_cap == 0U))",
 		hashP:  "const t_u8 *key, t_u32 key_len",
@@ -92,12 +102,9 @@ var mapParts = map[string]mapKeyParts{
 }
 
 // generateMapTemplate emits <name>.h and <name>.c for a map from --key keys
-// to --type values with --resident-cap entry pages of 16 entries each. Only
-// --codec none is accepted: the spill backend arrives with CP 7.18.
+// to --type values with --resident-cap stripes (frames). A codec adds a
+// spill binding and the smaller spill stripe.
 func generateMapTemplate(req ContainerRequest) ([]OutputFile, error) {
-	if req.Codec != "none" {
-		return nil, fmt.Errorf("%w: map template supports only --codec none until the spill backend (CP 7.18)", ErrUsage)
-	}
 	parts, ok := mapParts[req.Key]
 	if !ok {
 		return nil, fmt.Errorf("%w: map template needs --key %s or --key %s", ErrUsage, MapKeyBytes, MapKeyU32)
@@ -109,12 +116,22 @@ func generateMapTemplate(req ContainerRequest) ([]OutputFile, error) {
 		return nil, fmt.Errorf("%w: map template --name %q is too long: %s%s exceeds 31 characters (use at most %d)",
 			ErrUsage, req.Name, strings.ToUpper(req.Name), "_ITER_INVALIDATED", 31-mapLongestSuffix)
 	}
-	entryPages := req.ResidentCap
-	indexPages := entryPages
-	keyPages := 0
-	if req.Key == MapKeyBytes {
-		keyPages = entryPages
+	spill := req.Codec != "none"
+	geo := mapResident
+	logical, minPages := "(t_u32)@U@_PAGES", "@U@_PAGES"
+	capDoc := " * The capacity is @U@_CAP entries over @U@_PAGES stripes, fixed at\n * generation time."
+	initDoc := " * at least @U@_PAGES pages (the map uses @U@_PAGES) and at most\n * @U@_PAGES frames,"
+	if spill {
+		geo = mapSpill
+		logical, minPages = mapSpillPages, "1"
+		capDoc = " * The map has one stripe per page of its space (at most 65536); its\n" +
+			" * capacity is @U@_PER_PAGE entries per stripe. @U@_CAP and @U@_SLOTS\n" +
+			" * are the values for @U@_PAGES stripes (as many as the frames)."
+		initDoc = " * at least one page (one stripe per page, at most 65536) and at most\n * @U@_PAGES frames,"
 	}
+	pages := req.ResidentCap
+	per, sper, kpb := 1<<geo.shift, 1<<geo.slotShift, 1<<geo.keyShift
+	onePage := pages == 1 && !spill
 	// Two passes: the key-kind pieces may themselves name @U@ and friends.
 	kind := strings.NewReplacer(
 		"@KDESC@", parts.desc,
@@ -133,28 +150,36 @@ func generateMapTemplate(req ContainerRequest) ([]OutputFile, error) {
 		"@N@", req.Name,
 		"@U@", strings.ToUpper(req.Name),
 		"@E@", req.ElemType,
-		"@EPAGES@", strconv.Itoa(entryPages),
-		"@IPAGES@", strconv.Itoa(indexPages),
-		"@KPAGES@", strconv.Itoa(keyPages),
-		"@PAGES@", strconv.Itoa(entryPages+indexPages+keyPages),
-		"@IBASE@", strconv.Itoa(entryPages),
-		"@KBASE@", strconv.Itoa(entryPages+indexPages),
-		"@PER@", strconv.Itoa(mapPerPage),
-		"@SHIFT@", strconv.Itoa(mapPageShift),
-		"@CAP@", strconv.Itoa(entryPages*mapPerPage),
-		"@SLOTS@", strconv.Itoa(indexPages*mapSlotsPerPage),
-		"@SPER@", strconv.Itoa(mapSlotsPerPage),
-		"@SSHIFT@", strconv.Itoa(mapSlotShift),
-		"@KPB@", strconv.Itoa(mapKeyPageBytes),
-		"@KSHIFT@", strconv.Itoa(mapKeyPageShift),
+		"@PAGES@", strconv.Itoa(pages),
+		"@PER@", strconv.Itoa(per),
+		"@SHIFT@", strconv.Itoa(geo.shift),
+		"@CAP@", strconv.Itoa(pages*per),
+		"@SLOTS@", strconv.Itoa(pages*sper),
+		"@SPER@", strconv.Itoa(sper),
+		"@SSHIFT@", strconv.Itoa(geo.slotShift),
+		"@KPB@", strconv.Itoa(kpb),
+		"@KSHIFT@", strconv.Itoa(geo.keyShift),
+		"@KMAX@", strconv.Itoa(mapKeyMax),
 	)
+	// The mode pieces name @U@ themselves, so they go in before r runs.
+	// Without a codec the space holds exactly the logical stripes (init
+	// refuses fewer), so the clamp would be a constant condition.
+	stripes := "(n < " + logical + ") ? n : " + logical
+	if !spill {
+		stripes = logical
+	}
+	mode := strings.NewReplacer("@STRIPES@", stripes, "@CAPDOC@", capDoc, "@INITDOC@", initDoc, "@LOGICAL@", logical,
+		"@MINPAGES@", minPages)
 	render := func(body string) string {
-		return r.Replace(kind.Replace(selectPageLines(selectKeyLines(body, req.Key), entryPages == 1)))
+		return r.Replace(kind.Replace(mode.Replace(selectPageLines(selectKeyLines(body, req.Key), onePage))))
 	}
 	guard := "TGEN_" + strings.ToUpper(req.Name) + "_H"
 	hdr := "#ifndef " + guard + "\n#define " + guard + "\n" + wrapLongLines(render(mapHeaderBody), mapLineLimit) +
 		"\n#endif /* " + guard + " */\n"
 	src := wrapLongLines(render(mapSourceBody), mapLineLimit)
+	if spill {
+		return spillContainer(req, hdr, src)
+	}
 	return []OutputFile{
 		{RelPath: req.Name + ".h", Body: hdr},
 		{RelPath: req.Name + ".c", Body: src},
@@ -300,50 +325,59 @@ const mapHeaderBody = `
 #include "t_page.h"
 @TYPEINC@
 /*
- * Hash map from @KDESC@ keys to @E@ values over a resident page space
- * (CP 7.8; Q21, Q39b). Static capacity: at most @U@_CAP entries, fixed at
- * generation time; a put of a new key into a full map answers @U@_FULL and
- * nothing ever grows or moves out of the map's own arrays.
+ * Hash map from @KDESC@ keys to @E@ values over a page space (CP 7.8,
+ * CP 7.19a; Q21, Q39b). Static geometry: a put of a new key into a full map
+ * answers @U@_FULL and nothing ever grows.
  *
- * Layout. The space's pages are split into regions: @U@_ENTRY_PAGES pages
- * of entries (a dense array in insertion order, 16 per page), then
- * @U@_INDEX_PAGES pages of index slots (32 per page: open addressing with
- * linear probing over @U@_SLOTS slots, so the load factor stays at or
- * below 1/2,
-@B  * deleted entries included), then @U@_KEY_PAGES pages of key bytes
-@B  * (@U@_KEY_PAGE_BYTES per page). A key is copied into the key pages, so
-@B  * the map never keeps a pointer into the caller's memory; a key may be
-@B  * 0 to @U@_KEY_MAX bytes long and may start in one key page and end in
-@B  * the next.
-@W  * deleted entries included).
+ * Layout. Every page of the map is a stripe (@N@_page_t) of
+ * @U@_PER_PAGE entries (one dense array in insertion order across the
+ * stripes),
+@B  * @U@_KEY_PAGE_BYTES key bytes
+ * and @U@_SLOTS_PER_PAGE index slots (open addressing with linear probing
+ * over all the stripes' slots, so the load factor stays at or below 1/2,
+ * deleted entries included).
+@B  * A key is copied into the key bytes, so the map never keeps a pointer
+@B  * into the caller's memory; a key may be 0 to @U@_KEY_MAX bytes long and
+@B  * may run on from one stripe into the next.
+@CAPDOC@
+ * A stripe sits in whichever frame the space gives it: the map reaches a
+ * stripe only through the frame its pin returns and pins one page at a
+ * time, so a space with a single frame is enough.
  *
  * Hashing does not depend on pointer values, so the same operations give
  * the same layout and the same iteration order on every lane:
 @B  * @N@_hash is 32-bit FNV-1a over the key bytes.
 @W  * @N@_hash is a fixed integer mix of the key (Wang's hash32shift).
  *
- * Delete marks the entry dead and turns its index slot into a tombstone.
- * When a new key does not fit after the last entry (or, for byte keys,
- * after the last key byte) but would fit without the dead entries, put
- * first compacts: the live entries slide down in their insertion order,
+ * Delete marks the entry dead; a slot whose entry is dead counts as a
+ * deleted slot. When a new key does not fit after the last entry (or, for
+ * byte keys, after the last key byte) but would fit without the dead
+ * entries, put first compacts: the live entries slide down in their
+ * insertion order,
 @B  * their key bytes with them,
  * and the index is rebuilt. Iteration visits live entries in insertion
  * order.
  *
  * The caller owns the page table and sets up the space
- * (t_page_space_init with T_PAGE_OPS_NONE and at least @U@_PAGES pages,
- * none of them used yet); init touches every page in order, so page p sits
- * in frame p, and the map is the only user of the space.
+ * (t_page_space_init with at most @U@_PAGES frames, none used yet) and
+ * the map is its only user; the caller must own the space exclusively for
+ * the duration of a call.
  *
- * put of a new key, del and clear are structural changes (a compaction
- * only happens inside a put that adds a key): they bump the space's epoch,
- * so an iterator taken before one answers @U@_ITER_INVALIDATED. A put that
- * replaces the value of a key already present is not.
+ * put of a new key, del and clear are structural changes: they bump the
+ * space's epoch, so an iterator taken before one answers
+ * @U@_ITER_INVALIDATED. A put that replaces the value of a key already
+ * present is not. A put that must compact first bumps the epoch twice:
+ * when the compaction starts and when the key goes in.
  *
- * Mutators reserve all regions before writing, including compaction
- * and clear. A failed reservation drops its pins without changing keys,
- * values, insertion order or epoch. The caller must own the space
- * exclusively for the duration of a call.
+ * Faults. Over a spill backend every page switch can fail. A call that
+ * answers @U@_PAGE_FAULT changed nothing a caller can see (keys, values,
+ * insertion order), and repeating it gives the answer it would have given
+ * without the fault. Work that spans pages (a compaction, the index wipe
+ * of clear) is recorded in the map before it starts, and every call that
+ * reads pages finishes it first: after a fault even get or iter_next may
+ * write pages, and answers PAGE_FAULT while that work cannot finish. clear
+ * needs no page: it empties the map at once and wipes the index then or,
+ * after a fault, at the start of the next call.
  */
 
 /* Status codes. */
@@ -360,25 +394,21 @@ typedef enum @N@_status_e {
 } @N@_status_t;
 
 /*
- * Geometry: pages per region and their first page, entries per page
- * (@U@_PER_PAGE = 1 << @U@_PAGE_SHIFT), slots per page
- * (@U@_SLOTS_PER_PAGE = 1 << @U@_SLOT_SHIFT), the capacity and the slot
- * count.
+ * Geometry: stripes (the frame count, and the page count of a resident
+ * map), entries per stripe (@U@_PER_PAGE = 1 << @U@_PAGE_SHIFT), slots per
+ * stripe (@U@_SLOTS_PER_PAGE = 1 << @U@_SLOT_SHIFT),
+@B  * key bytes per stripe (1 << @U@_KEY_PAGE_SHIFT), the longest key,
+ * and the capacity and slot count of @U@_PAGES stripes.
  */
 enum {
-    @U@_ENTRY_PAGES = @EPAGES@,
-    @U@_INDEX_PAGES = @IPAGES@,
-    @U@_INDEX_BASE = @IBASE@,
-@B     @U@_KEY_PAGES = @KPAGES@,
-@B     @U@_KEY_BASE = @KBASE@,
-@B     @U@_KEY_PAGE_BYTES = @KPB@,
-@B     @U@_KEY_PAGE_SHIFT = @KSHIFT@,
-@B     @U@_KEY_MAX = @KPB@,
     @U@_PAGES = @PAGES@,
     @U@_PER_PAGE = @PER@,
     @U@_PAGE_SHIFT = @SHIFT@,
     @U@_SLOTS_PER_PAGE = @SPER@,
     @U@_SLOT_SHIFT = @SSHIFT@,
+@B     @U@_KEY_PAGE_BYTES = @KPB@,
+@B     @U@_KEY_PAGE_SHIFT = @KSHIFT@,
+@B     @U@_KEY_MAX = @KMAX@,
     @U@_CAP = @CAP@,
     @U@_SLOTS = @SLOTS@
 };
@@ -393,27 +423,42 @@ typedef struct @N@_entry_s {
     @E@ value;
 } @N@_entry_t;
 
-/* One page of index slots (a struct, so a page clears in one assignment). */
+/* The index slots of one stripe (a struct, so they clear in one assignment). */
 typedef struct @N@_slot_page_s {
     t_u32 s[@U@_SLOTS_PER_PAGE];
 } @N@_slot_page_t;
 
+/* One stripe: entries, index slots and key bytes. Treat the fields as private. */
+typedef struct @N@_page_s {
+    @N@_entry_t e[@U@_PER_PAGE];
+    @N@_slot_page_t slots;
+@B     t_u8 k[@U@_KEY_PAGE_BYTES];
+} @N@_page_t;
+
 /*
- * The map. Treat the fields as private. space is the caller's page space;
- * entries 0..used-1 are taken (len of them live); a slot holds 0 (empty),
- * 0xFFFFFFFF (a deleted entry) or p + 1 for entry p.
+ * The map. Treat the fields as private. space is the caller's page space
+ * and frames[f] the stripe frame f holds; stripes is the map's page count;
+ * entries 0..used-1 are taken (len of them live); a slot holds 0 (empty)
+ * or p + 1 for entry p.
 @B  * Key bytes 0..key_used-1 are taken, key_live of them by live entries.
+ * job is the unfinished multi-page work (0 none, 1 compaction moving
+ * entries, 2 index wipe, 3 index rebuild) and its cursors are jsrc and
+@B  * jdst (jkoff and jkdone for the key bytes).
+@W  * jdst.
  */
 typedef struct @N@_s {
     t_page_space_t *space;
-    t_bool reserved;
-    @N@_entry_t entries[@U@_ENTRY_PAGES][@U@_PER_PAGE];
-    @N@_slot_page_t slots[@U@_INDEX_PAGES];
-@B     t_u8 keys[@U@_KEY_PAGES][@U@_KEY_PAGE_BYTES];
+    @N@_page_t frames[@U@_PAGES];
+    t_u32 stripes;
     t_u32 used;
     t_u32 len;
 @B     t_u32 key_used;
 @B     t_u32 key_live;
+    t_u32 job;
+    t_u32 jsrc;
+    t_u32 jdst;
+@B     t_u32 jkoff;
+@B     t_u32 jkdone;
 } @N@_t;
 
 /* An iterator: the next entry to look at and the epoch it was taken at. */
@@ -423,24 +468,25 @@ typedef struct @N@_iter_s {
 } @N@_iter_t;
 
 /*
- * Make m an empty map over space: an initialised page space with at least
- * @U@_PAGES pages, none used yet (init places page p in frame p).
- * ERR_ARG when m or space is NULL, space is not an initialised space, it
- * has too few pages or a page is already in a frame; PAGE_FAULT when a page
- * cannot be pinned.
+ * Make m an empty map over space, an initialised page space with no page
+@INITDOC@
+ * used yet, and wipe its index. ERR_ARG when m or space is NULL, space is
+ * not an initialised space, it has too few pages or a page is already in
+ * a frame; PAGE_FAULT when a stripe cannot be pinned or the space gives a
+ * frame past @U@_PAGES (m is then not initialised).
  */
 @N@_status_t @N@_init(@N@_t *m, t_page_space_t *space);
 
 /*
  * Map key to a copy of *value: replace the value when key is present,
  * otherwise add the key after the last one (compacting first when only
- * deleted entries are in the way). FULL when the map holds @U@_CAP live
-@B  * keys or the live keys' bytes plus key.len exceed the key pages; RANGE
-@B  * when key.len > @U@_KEY_MAX;
-@W  * keys;
- * EPOCH_LIMIT when a new key is refused because the
- * space's epoch cannot advance (checked before FULL); PAGE_FAULT when a
- * page cannot be pinned;
+ * deleted entries are in the way). FULL when the map holds its capacity of
+@B  * live keys or the live keys' bytes plus key.len exceed the key bytes;
+@B  * RANGE when key.len > @U@_KEY_MAX;
+@W  * live keys;
+ * EPOCH_LIMIT when a new key is refused because the space's epoch cannot
+ * advance (checked before FULL; a put that must compact needs two epoch
+ * steps); PAGE_FAULT when a page cannot be pinned;
 @B  * ERR_ARG when m is not an initialised map, value is NULL, or key.ptr is NULL
 @B  * and key.len is not 0 (checked before RANGE).
 @W  * ERR_ARG when m is not an initialised map or value is NULL.
@@ -463,13 +509,16 @@ typedef struct @N@_iter_s {
 /* The number of live keys; 0 when m is not an initialised map. */
 t_u32 @N@_len(const @N@_t *m);
 
-/* The capacity @U@_CAP; 0 when m is not an initialised map. */
+/*
+ * The capacity: @U@_PER_PAGE entries per stripe; 0 when m is not an
+ * initialised map.
+ */
 t_u32 @N@_cap(const @N@_t *m);
 
 /*
- * Remove every key and bump the epoch, even when m is already empty.
- * EPOCH_LIMIT when the space's epoch cannot advance; PAGE_FAULT when an
- * index page cannot be pinned; ERR_ARG when m is not an initialised map.
+ * Remove every key and bump the epoch, even when m is already empty. Needs
+ * no page (see Faults above). EPOCH_LIMIT when the space's epoch cannot
+ * advance; ERR_ARG when m is not an initialised map.
  */
 @N@_status_t @N@_clear(@N@_t *m);
 
@@ -501,8 +550,8 @@ t_u32 @N@_cap(const @N@_t *m);
 @W  * The hash of key (Wang's hash32shift, modular t_u32 arithmetic):
 @W  * x = ~x + (x << 15); x ^= x >> 12; x += x << 2; x ^= x >> 4;
 @W  * x *= 2057; x ^= x >> 16 (the multiplication as shifts and adds).
- * Index slot of a key: hash % @U@_SLOTS (probing then walks up, wrapping
- * from the last slot to slot 0).
+ * Index slot of a key: hash % the map's slot count (probing then walks up,
+ * wrapping from the last slot to slot 0).
  */
 t_u32 @N@_hash(@HASHP@);
 `
@@ -510,43 +559,51 @@ t_u32 @N@_hash(@HASHP@);
 const mapSourceBody = `#include "@N@.h"
 
 /*
- * Hash map with @KDESC@ keys (CP 7.8); the contract is in @N@.h.
- * Invariants of an initialised map: page p sits in frame p for every page
- * of the map; len <= used <= the capacity; a slot holds 0 (empty), the
- * tombstone value or p + 1 with p < used, and exactly the live entries are
- * reachable from a non-tombstone slot on their probe path; at most used
- * slots are not empty, so a probe always meets an empty slot.
+ * Hash map with @KDESC@ keys (CP 7.8, CP 7.19a); the contract is in @N@.h.
+ * Invariants of an initialised map with no job pending: len <= used <= the
+ * capacity; a slot holds 0 (empty) or p + 1 with p < used; every live
+ * entry is reachable from its slot on its probe path, and a slot whose
+ * entry is dead counts as deleted; at most used slots are not empty, so a
+ * probe always meets an empty slot.
 @B  * Entry p's key bytes are key_off..key_off+key_len-1, in entry order and
 @B  * below key_used; key_live counts the bytes of live entries.
+ * A pending job (a compaction or an index wipe) breaks these until it ends,
+ * so every call that reads pages runs it to its end first (@N@_settle).
+ * Every write before the one that makes a change visible lands where no
+@B  * reader looks (an entry past used, key bytes past key_used), so a fault
+@W  * reader looks (an entry past used), so a fault
+ * before that write changes nothing.
  *
- * Pins: every entry or slot access pins its page and releases it at once;
- * a key byte loop holds one key page at a time and drops it before it
- * returns, so no call returns with a page pinned. A call that changes the
- * map pins for writing, one that only reads pins for reading.
+ * Pins: every entry or slot access pins its stripe and releases it at once;
+ * a key byte loop holds one stripe at a time and drops it before it
+ * returns, so at most one page is pinned at any moment and no call returns
+ * with a page pinned. A stripe is reached only as m->frames[f] with the
+ * frame f its pin returned. A call that changes the map pins for writing,
+ * one that only reads pins for reading; a job always writes.
  */
 
 /* The largest epoch: a structural change at this epoch is refused. */
 static const t_u32 @N@_epoch_max = (t_u32)0xFFFFFFFFUL;
 
-/* Index slot value of a deleted entry. */
-static const t_u32 @N@_tomb = (t_u32)0xFFFFFFFFUL;
+/* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
+static const t_u32 @N@_job_none = 0U;
+static const t_u32 @N@_job_move = 1U;
+static const t_u32 @N@_job_wipe = 2U;
+static const t_u32 @N@_job_index = 3U;
 
-/* No slot found yet (one past the last slot). */
-static const t_u32 @N@_no_slot = (t_u32)@U@_SLOTS;
+/* No slot found yet. */
+static const t_u32 @N@_no_slot = (t_u32)0xFFFFFFFFUL;
 @B
-@B /* No key page held. */
+@B /* No stripe held. */
 @B static const t_u32 @N@_no_page = (t_u32)0xFFFFFFFFUL;
-@B
-@B /* Key bytes across all key pages. */
-@B static const t_u32 @N@_key_bytes =
-@B     (t_u32)@U@_KEY_PAGES * (t_u32)@U@_KEY_PAGE_BYTES;
 
 /*
- * A call's pin mode and (byte keys) the key page a key loop holds, or the
- * no-page value.
+ * A call's pin mode and (byte keys) the stripe a key loop holds, or the
+ * no-page value, and the frame that stripe sits in.
  */
 typedef struct @N@_held_s {
 @B     t_u32 key;
+@B     t_u32 kf;
     t_bool write;
 } @N@_held_t;
 
@@ -570,116 +627,112 @@ typedef struct @N@_probe_s {
     t_u32 pos;
 } @N@_probe_t;
 
-/* T_TRUE when m is an initialised map whose counts are consistent. */
-static t_bool @N@_valid(const @N@_t *m)
+/*
+ * The capacity, the slot count and (byte keys) the key byte count of m.
+ * With one stripe (the reference instances) each is a constant, which keeps
+ * the CBMC encoding of every access small.
+ */
+static t_u32 @N@_ncap(const @N@_t *m)
+{
+@1     (void)m;
+@1     return (t_u32)@U@_CAP;
+@M     return m->stripes << (t_u32)@U@_PAGE_SHIFT;
+}
+
+static t_u32 @N@_nslots(const @N@_t *m)
+{
+@1     (void)m;
+@1     return (t_u32)@U@_SLOTS;
+@M     return m->stripes << (t_u32)@U@_SLOT_SHIFT;
+}
+@B
+@B static t_u32 @N@_nkey(const @N@_t *m)
+@B {
+@B @1     (void)m;
+@B @1     return (t_u32)@U@_KEY_PAGE_BYTES;
+@B @M     return m->stripes << (t_u32)@U@_KEY_PAGE_SHIFT;
+@B }
+
+/* T_TRUE when the stripe count, the pending job and the counts of m are consistent. */
+static t_bool @N@_counts_ok(const @N@_t *m)
 {
     t_bool ok = T_FALSE;
 
-    if ((m != NULL) && (m->space != NULL)) {
-        if ((m->used <= (t_u32)@U@_CAP) && (m->len <= m->used)@KVALID@) {
+    if ((m->stripes >= 1U) && (m->stripes <= @LOGICAL@) && (m->job <= @N@_job_index)) {
+        if ((m->used <= @N@_ncap(m)) && (m->len <= m->used)@KVALID@) {
             ok = T_TRUE;
         }
     }
     return ok;
 }
 
+/* T_TRUE when m is an initialised map whose counts are consistent. */
+static t_bool @N@_valid(const @N@_t *m)
+{
+    t_bool ok = T_FALSE;
+
+    if ((m != NULL) && (m->space != NULL)) {
+        ok = @N@_counts_ok(m);
+    }
+    return ok;
+}
+
 /*
- * Pin page and check that it sits in its own frame (init placed page p in
- * frame p). PAGE_FAULT when the pin fails or the frame differs (the pin is
+ * Pin stripe pg and write the frame that holds it to *f. PAGE_FAULT when
+ * the pin fails or the space gives a frame past @U@_PAGES (the pin is
  * released).
  */
-static @N@_status_t @N@_pin(@N@_t *m, t_u32 page, t_bool for_write)
+static @N@_status_t @N@_pin(@N@_t *m, t_u32 pg, t_bool for_write, t_u32 *f)
 {
     @N@_status_t st = @U@_PAGE_FAULT;
-    t_u32 f = 0U;
+    t_u32 got = 0U;
 
-    t_assert((page < (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
-    if (m->reserved == T_TRUE) {
-        st = @U@_OK;
-    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
-        if (f == page) {
+    t_assert((pg < m->stripes) ? T_TRUE : T_FALSE);
+    if (t_page_pin(m->space, pg, for_write, &got) == T_PAGE_OK) {
+        if (got < (t_u32)@U@_PAGES) {
+            *f = got;
             st = @U@_OK;
         } else {
-            (void)t_page_unpin(m->space, page);
+            (void)t_page_unpin(m->space, pg);
         }
-    } else {
-        st = @U@_PAGE_FAULT;
     }
     return st;
 }
 
-/* Release the pin @N@_pin took on page. */
-static void @N@_unpin(@N@_t *m, t_u32 page)
+/* Release the pin @N@_pin took on stripe pg. */
+static void @N@_unpin(@N@_t *m, t_u32 pg)
 {
-    if (m->reserved == T_FALSE) {
-        t_page_status_t ps = t_page_unpin(m->space, page);
+    t_page_status_t ps = t_page_unpin(m->space, pg);
 
-        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
-    }
-}
-
-/* The exclusive owner can reserve each resident region once. This
- * lets nested accesses reuse the held pin without changing pin counts.
- * No allocation, table remap or external I/O can occur mid-mutation. */
-static void @N@_drop(@N@_t *m, t_u32 count)
-{
-    t_u32 p;
-
-    m->reserved = T_FALSE;
-    for (p = 0U; p < count; ++p) {
-        @N@_unpin(m, p);
-    }
-}
-
-static @N@_status_t @N@_reserve(@N@_t *m)
-{
-    t_u32 p = 0U;
-    @N@_status_t st = @U@_OK;
-
-    while ((p < (t_u32)@U@_PAGES) && (st == @U@_OK)) {
-        if (m->space->table[p].pins != 0U) {
-            st = @U@_PAGE_FAULT;
-        } else {
-            st = @N@_pin(m, p, T_TRUE);
-            if (st == @U@_OK) {
-                p += 1U;
-            }
-        }
-    }
-    if (st != @U@_OK) {
-        @N@_drop(m, p);
-    } else {
-        m->reserved = T_TRUE;
-        t_assert((p == (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
-    }
-    return st;
+    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
 /* Start a call's held pins: none, in mode write. */
 static void @N@_held_init(@N@_held_t *h, t_bool write)
 {
 @B     h->key = @N@_no_page;
+@B     h->kf = 0U;
     h->write = write;
 }
 
 @B /*
-@B  * Make *held (a region starting at page base) hold page pg of the region:
-@B  * nothing to do when it already does, otherwise release the page it holds
-@B  * and pin pg. On failure the region holds nothing.
+@B  * Make h hold stripe pg for a key loop: nothing to do when it already
+@B  * does, otherwise release the stripe it holds and pin pg. On failure it
+@B  * holds nothing.
 @B  */
-@B static @N@_status_t @N@_hold(@N@_t *m, t_u32 *held, t_u32 base, t_u32 pg, t_bool write)
+@B static @N@_status_t @N@_hold(@N@_t *m, @N@_held_t *h, t_u32 pg)
 @B {
 @B     @N@_status_t st = @U@_OK;
 @B
-@B     t_assert(((base + pg) < (t_u32)@U@_PAGES) ? T_TRUE : T_FALSE);
-@B     if (*held != pg) {
-@B         if (*held != @N@_no_page) {
-@B             @N@_unpin(m, base + *held);
-@B             *held = @N@_no_page;
+@B     t_assert((pg < m->stripes) ? T_TRUE : T_FALSE);
+@B     if (h->key != pg) {
+@B         if (h->key != @N@_no_page) {
+@B             @N@_unpin(m, h->key);
+@B             h->key = @N@_no_page;
 @B         }
-@B         st = @N@_pin(m, base + pg, write);
+@B         st = @N@_pin(m, pg, h->write, &h->kf);
 @B         if (st == @U@_OK) {
-@B             *held = pg;
+@B             h->key = pg;
 @B         }
 @B     }
 @B     return st;
@@ -713,14 +766,13 @@ static t_u32 @N@_shl(t_u32 x, t_u32 n)
 }
 
 /*
- * The page (within its region) and the index within that page of entry p
- * and of slot s. Every region has the same page count; with one page per
- * region (the reference instances) the page is the constant 0, which keeps
- * the CBMC encoding of every access small.
+ * The stripe and the index within it of entry p and of slot s. With one
+ * stripe (the reference instances) the stripe is the constant 0, which
+ * keeps the CBMC encoding of every access small.
  */
-static t_u32 @N@_ent_page(t_u32 p)
+static t_u32 @N@_ent_page(const @N@_t *m, t_u32 p)
 {
-    t_assert((p < (t_u32)@U@_CAP) ? T_TRUE : T_FALSE);
+    t_assert((p < @N@_ncap(m)) ? T_TRUE : T_FALSE);
 @1     return 0U;
 @M     return p >> (t_u32)@U@_PAGE_SHIFT;
 }
@@ -730,9 +782,9 @@ static t_u32 @N@_index(t_u32 p)
     return p & ((t_u32)@U@_PER_PAGE - 1U);
 }
 
-static t_u32 @N@_slot_page(t_u32 s)
+static t_u32 @N@_slot_page(const @N@_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)@U@_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < @N@_nslots(m)) ? T_TRUE : T_FALSE);
 @1     return 0U;
 @M     return s >> (t_u32)@U@_SLOT_SHIFT;
 }
@@ -743,34 +795,34 @@ static t_u32 @N@_slot_in(t_u32 s)
 }
 
 /*
- * The first slot of the probe for hash h (h % @U@_SLOTS) and the slot after
- * s (wrapping to 0). With one index page the slot count is a power of two
- * and a mask does both.
+ * The first slot of the probe for hash h (h % the slot count) and the slot
+ * after s (wrapping to 0). With one stripe the slot count is a power of
+ * two and a mask does both.
  */
-static t_u32 @N@_slot_of(t_u32 h)
+static t_u32 @N@_slot_of(const @N@_t *m, t_u32 h)
 {
+@1     (void)m;
 @1     return h & ((t_u32)@U@_SLOTS - 1U);
-@M     return h % (t_u32)@U@_SLOTS;
+@M     return h % @N@_nslots(m);
 }
 
-static t_u32 @N@_slot_next(t_u32 s)
+static t_u32 @N@_slot_next(const @N@_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)@U@_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < @N@_nslots(m)) ? T_TRUE : T_FALSE);
 @1     return (s + 1U) & ((t_u32)@U@_SLOTS - 1U);
-@M     return ((s + 1U) < (t_u32)@U@_SLOTS) ? (s + 1U) : 0U;
+@M     return ((s + 1U) < @N@_nslots(m)) ? (s + 1U) : 0U;
 }
 
 /* Copy slot s to *out. */
 static @N@_status_t @N@_slot_get(@N@_t *m, const @N@_held_t *h, t_u32 s, t_u32 *out)
 {
-    t_u32 pg = @N@_slot_page(s);
-    @N@_status_t st;
+    t_u32 pg = @N@_slot_page(m, s);
+    t_u32 f = 0U;
+    @N@_status_t st = @N@_pin(m, pg, h->write, &f);
 
-    t_assert((s < (t_u32)@U@_SLOTS) ? T_TRUE : T_FALSE);
-    st = @N@_pin(m, (t_u32)@U@_INDEX_BASE + pg, h->write);
     if (st == @U@_OK) {
-        *out = m->slots[pg].s[@N@_slot_in(s)];
-        @N@_unpin(m, (t_u32)@U@_INDEX_BASE + pg);
+        *out = m->frames[f].slots.s[@N@_slot_in(s)];
+        @N@_unpin(m, pg);
     }
     return st;
 }
@@ -778,14 +830,15 @@ static @N@_status_t @N@_slot_get(@N@_t *m, const @N@_held_t *h, t_u32 s, t_u32 *
 /* Write v to slot s. */
 static @N@_status_t @N@_slot_set(@N@_t *m, const @N@_held_t *h, t_u32 s, t_u32 v)
 {
-    t_u32 pg = @N@_slot_page(s);
+    t_u32 pg = @N@_slot_page(m, s);
+    t_u32 f = 0U;
     @N@_status_t st;
 
-    t_assert(((s < (t_u32)@U@_SLOTS) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = @N@_pin(m, (t_u32)@U@_INDEX_BASE + pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = @N@_pin(m, pg, h->write, &f);
     if (st == @U@_OK) {
-        m->slots[pg].s[@N@_slot_in(s)] = v;
-        @N@_unpin(m, (t_u32)@U@_INDEX_BASE + pg);
+        m->frames[f].slots.s[@N@_slot_in(s)] = v;
+        @N@_unpin(m, pg);
     }
     return st;
 }
@@ -793,13 +846,12 @@ static @N@_status_t @N@_slot_set(@N@_t *m, const @N@_held_t *h, t_u32 s, t_u32 v
 /* Copy entry p to *out. */
 static @N@_status_t @N@_ent_get(@N@_t *m, const @N@_held_t *h, t_u32 p, @N@_entry_t *out)
 {
-    t_u32 pg = @N@_ent_page(p);
-    @N@_status_t st;
+    t_u32 pg = @N@_ent_page(m, p);
+    t_u32 f = 0U;
+    @N@_status_t st = @N@_pin(m, pg, h->write, &f);
 
-    t_assert((p < (t_u32)@U@_CAP) ? T_TRUE : T_FALSE);
-    st = @N@_pin(m, pg, h->write);
     if (st == @U@_OK) {
-        *out = m->entries[pg][@N@_index(p)];
+        *out = m->frames[f].e[@N@_index(p)];
         @N@_unpin(m, pg);
     }
     return st;
@@ -808,42 +860,37 @@ static @N@_status_t @N@_ent_get(@N@_t *m, const @N@_held_t *h, t_u32 p, @N@_entr
 /* Write *in to entry p. */
 static @N@_status_t @N@_ent_set(@N@_t *m, const @N@_held_t *h, t_u32 p, const @N@_entry_t *in)
 {
-    t_u32 pg = @N@_ent_page(p);
+    t_u32 pg = @N@_ent_page(m, p);
+    t_u32 f = 0U;
     @N@_status_t st;
 
-    t_assert(((p < (t_u32)@U@_CAP) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = @N@_pin(m, pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = @N@_pin(m, pg, h->write, &f);
     if (st == @U@_OK) {
-        m->entries[pg][@N@_index(p)] = *in;
+        m->frames[f].e[@N@_index(p)] = *in;
         @N@_unpin(m, pg);
     }
     return st;
 }
 
-/* Empty every index slot, a page at a time. */
-static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
+/* Empty the index slots of stripe pg. */
+static @N@_status_t @N@_wipe_page(@N@_t *m, t_u32 pg)
 {
     static const @N@_slot_page_t empty = {{0}};
-    @N@_status_t st = @U@_OK;
-    t_u32 pg = 0U;
+    t_u32 f = 0U;
+    @N@_status_t st = @N@_pin(m, pg, T_TRUE, &f);
 
-    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
-    while ((st == @U@_OK) && (pg < (t_u32)@U@_INDEX_PAGES)) {
-        st = @N@_pin(m, (t_u32)@U@_INDEX_BASE + pg, T_TRUE);
-        if (st == @U@_OK) {
-            m->slots[pg] = empty;
-            @N@_unpin(m, (t_u32)@U@_INDEX_BASE + pg);
-            pg = pg + 1U;
-        }
+    if (st == @U@_OK) {
+        m->frames[f].slots = empty;
+        @N@_unpin(m, pg);
     }
-    t_assert(((st != @U@_OK) || (pg == (t_u32)@U@_INDEX_PAGES)) ? T_TRUE : T_FALSE);
     return st;
 }
 @B
-@B /* The key page of key byte at (as above), and the offset within it. */
-@B static t_u32 @N@_key_page(t_u32 at)
+@B /* The stripe of key byte at (below the key byte count), and the offset within it. */
+@B static t_u32 @N@_key_page(const @N@_t *m, t_u32 at)
 @B {
-@B     t_assert((at < @N@_key_bytes) ? T_TRUE : T_FALSE);
+@B     t_assert((at < @N@_nkey(m)) ? T_TRUE : T_FALSE);
 @B @1     return 0U;
 @B @M     return at >> (t_u32)@U@_KEY_PAGE_SHIFT;
 @B }
@@ -869,39 +916,38 @@ static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
 @B     return st;
 @B }
 @B
-@B /* Hold the key page of key byte at (below @N@_key_bytes). */
+@B /* Hold the stripe of key byte at (below the key byte count). */
 @B static @N@_status_t @N@_key_at(@N@_t *m, @N@_held_t *h, t_u32 at)
 @B {
-@B     t_assert((at < @N@_key_bytes) ? T_TRUE : T_FALSE);
-@B     return @N@_hold(m, &h->key, (t_u32)@U@_KEY_BASE, @N@_key_page(at), h->write);
+@B     return @N@_hold(m, h, @N@_key_page(m, at));
 @B }
 @B
-@B /* Drop the key page pin @N@_key_at holds, if any. */
+@B /* Drop the stripe pin @N@_key_at holds, if any. */
 @B static void @N@_key_done(@N@_t *m, @N@_held_t *h)
 @B {
 @B     if (h->key != @N@_no_page) {
-@B         @N@_unpin(m, (t_u32)@U@_KEY_BASE + h->key);
+@B         @N@_unpin(m, h->key);
 @B         h->key = @N@_no_page;
 @B     }
 @B }
 @B
 @B /*
 @B  * The key byte loops below run over the byte count they are given and
-@B  * nothing else, so their bound is the key's length; each holds one key
-@B  * page at a time and drops it before it returns.
+@B  * nothing else, so their bound is the key's length; each holds one stripe
+@B  * at a time and drops it before it returns.
 @B  */
 @B
-@B /* Copy key[0..n-1] to key bytes off..off+n-1 (below @N@_key_bytes). */
+@B /* Copy key[0..n-1] to key bytes off..off+n-1 (below the key byte count). */
 @B static @N@_status_t @N@_key_store(@N@_t *m, @N@_held_t *h, t_u32 off, const t_u8 *key, t_u32 n)
 @B {
 @B     @N@_status_t st = @U@_OK;
 @B     t_u32 i = 0U;
 @B
-@B     t_assert((n <= (@N@_key_bytes - off)) ? T_TRUE : T_FALSE);
+@B     t_assert((n <= (@N@_nkey(m) - off)) ? T_TRUE : T_FALSE);
 @B     while ((st == @U@_OK) && (i < n)) {
 @B         st = @N@_key_at(m, h, off + i);
 @B         if (st == @U@_OK) {
-@B             m->keys[h->key][@N@_key_in(off + i)] = key[i];
+@B             m->frames[h->kf].k[@N@_key_in(off + i)] = key[i];
 @B             i = i + 1U;
 @B         }
 @B     }
@@ -915,11 +961,11 @@ static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
 @B     @N@_status_t st = @U@_OK;
 @B     t_u32 i = 0U;
 @B
-@B     t_assert((n <= (@N@_key_bytes - off)) ? T_TRUE : T_FALSE);
+@B     t_assert((n <= (@N@_nkey(m) - off)) ? T_TRUE : T_FALSE);
 @B     while ((st == @U@_OK) && (i < n)) {
 @B         st = @N@_key_at(m, h, off + i);
 @B         if (st == @U@_OK) {
-@B             out[i] = m->keys[h->key][@N@_key_in(off + i)];
+@B             out[i] = m->frames[h->kf].k[@N@_key_in(off + i)];
 @B             i = i + 1U;
 @B         }
 @B     }
@@ -935,11 +981,11 @@ static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
 @B     t_u32 i = 0U;
 @B     t_bool same = T_TRUE;
 @B
-@B     t_assert((n <= (@N@_key_bytes - off)) ? T_TRUE : T_FALSE);
+@B     t_assert((n <= (@N@_nkey(m) - off)) ? T_TRUE : T_FALSE);
 @B     while ((st == @U@_OK) && (i < n)) {
 @B         st = @N@_key_at(m, h, off + i);
 @B         if (st == @U@_OK) {
-@B             if (m->keys[h->key][@N@_key_in(off + i)] != key[i]) {
+@B             if (m->frames[h->kf].k[@N@_key_in(off + i)] != key[i]) {
 @B                 same = T_FALSE;
 @B             }
 @B             i = i + 1U;
@@ -953,27 +999,31 @@ static @N@_status_t @N@_index_clear(@N@_t *m, const @N@_held_t *h)
 @B }
 @B
 @B /*
-@B  * Move key bytes src..src+n-1 down to dst..dst+n-1 (dst <= src); a forward
-@B  * copy, so overlapping ranges are fine. The byte is read before the
-@B  * destination's page is held, so the region holds one page at a time.
+@B  * Move key bytes src+*done..src+n-1 down to dst+*done..dst+n-1 (dst <=
+@B  * src), advancing *done (the compaction's byte cursor) after each byte.
+@B  * A forward copy, so overlapping ranges are fine, and a move cut short by
+@B  * a fault resumes where it stopped: no byte not yet read has been
+@B  * overwritten. The byte is read before the destination's stripe is held,
+@B  * so one stripe is held at a time.
 @B  */
-@B static @N@_status_t @N@_key_move(@N@_t *m, @N@_held_t *h, t_u32 src, t_u32 dst, t_u32 n)
+@B static @N@_status_t @N@_key_move(@N@_t *m, @N@_held_t *h, t_u32 src, t_u32 dst, t_u32 n,
+@B                                  t_u32 *done)
 @B {
 @B     @N@_status_t st = @U@_OK;
-@B     t_u32 i = 0U;
 @B
-@B     t_assert(((dst <= src) && (n <= (@N@_key_bytes - src))) ? T_TRUE : T_FALSE);
-@B     while ((st == @U@_OK) && (i < n)) {
+@B     t_assert(((dst <= src) && (n <= (@N@_nkey(m) - src)) && (*done <= n)) ? T_TRUE : T_FALSE);
+@B     while ((st == @U@_OK) && (*done < n)) {
+@B         t_u32 i = *done;
 @B         t_u8 b = 0U;
 @B
 @B         st = @N@_key_at(m, h, src + i);
 @B         if (st == @U@_OK) {
-@B             b = m->keys[h->key][@N@_key_in(src + i)];
+@B             b = m->frames[h->kf].k[@N@_key_in(src + i)];
 @B             st = @N@_key_at(m, h, dst + i);
 @B         }
 @B         if (st == @U@_OK) {
-@B             m->keys[h->key][@N@_key_in(dst + i)] = b;
-@B             i = i + 1U;
+@B             m->frames[h->kf].k[@N@_key_in(dst + i)] = b;
+@B             *done = i + 1U;
 @B         }
 @B     }
 @B     @N@_key_done(m, h);
@@ -1016,27 +1066,24 @@ static void @N@_kref(@N@_kref_t *k, @KP@)
 
 /*
  * One step of a probe for *k: slot s holds v. An empty slot ends the probe
- * (absent); a tombstone is remembered as the insertion slot if it is the
- * first; an entry is compared with the key and ends the probe on a match.
+ * (absent); a slot whose entry is dead is remembered as the insertion slot
+ * if it is the first; a live entry is compared with the key and ends the
+ * probe on a match.
  */
 static @N@_status_t @N@_visit(@N@_t *m, @N@_held_t *hd, const @N@_kref_t *k, t_u32 s, t_u32 v,
                               @N@_probe_t *pr)
 {
     @N@_status_t st = @U@_OK;
+    t_bool vacant = T_TRUE;
 
-    if ((v == 0U) || (v == @N@_tomb)) {
-        if (pr->slot == @N@_no_slot) {
-            pr->slot = s;
-        }
-        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
-    } else {
+    if (v != 0U) {
         @N@_entry_t e;
         t_bool hit = T_FALSE;
 
         t_assert(((v - 1U) < m->used) ? T_TRUE : T_FALSE);
         st = @N@_ent_get(m, hd, v - 1U, &e);
-        if (st == @U@_OK) {
-            t_assert(e.live);
+        if ((st == @U@_OK) && (e.live == T_TRUE)) {
+            vacant = T_FALSE;
             st = @N@_matches(m, hd, &e, k, &hit);
         }
         if ((st == @U@_OK) && (hit == T_TRUE)) {
@@ -1046,32 +1093,38 @@ static @N@_status_t @N@_visit(@N@_t *m, @N@_held_t *hd, const @N@_kref_t *k, t_u
             pr->done = T_TRUE;
         }
     }
+    if ((st == @U@_OK) && (vacant == T_TRUE)) {
+        if (pr->slot == @N@_no_slot) {
+            pr->slot = s;
+        }
+        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
+    }
     return st;
 }
 
 /*
- * Probe for *k from slot @N@_slot_of(k->h) and fill *pr (see
- * @N@_probe_t); the insertion slot is the first tombstone on the probe
+ * Probe for *k from slot @N@_slot_of(m, k->h) and fill *pr (see
+ * @N@_probe_t); the insertion slot is the first deleted slot on the probe
  * path, or the empty slot that ended it.
  */
 static @N@_status_t @N@_find(@N@_t *m, @N@_held_t *hd, const @N@_kref_t *k, @N@_probe_t *pr)
 {
     @N@_status_t st = @U@_OK;
-    t_u32 s = @N@_slot_of(k->h);
+    t_u32 s = @N@_slot_of(m, k->h);
     t_u32 steps = 0U;
 
     pr->found = T_FALSE;
     pr->done = T_FALSE;
     pr->slot = @N@_no_slot;
     pr->pos = 0U;
-    while ((st == @U@_OK) && (pr->done == T_FALSE) && (steps < (t_u32)@U@_SLOTS)) {
+    while ((st == @U@_OK) && (pr->done == T_FALSE) && (steps < @N@_nslots(m))) {
         t_u32 v = 0U;
 
         st = @N@_slot_get(m, hd, s, &v);
         if (st == @U@_OK) {
             st = @N@_visit(m, hd, k, s, v, pr);
         }
-        s = @N@_slot_next(s);
+        s = @N@_slot_next(m, s);
         steps = steps + 1U;
     }
     /* At most used <= half the slots are not empty: the probe met an empty slot or the key. */
@@ -1079,15 +1132,15 @@ static @N@_status_t @N@_find(@N@_t *m, @N@_held_t *hd, const @N@_kref_t *k, @N@_
     return st;
 }
 
-/* The first empty slot on the probe path of hash h (the index has no tombstones). */
+/* The first empty slot on the probe path of hash h (the rebuilt index has no deleted slots). */
 static @N@_status_t @N@_free_slot(@N@_t *m, const @N@_held_t *hd, t_u32 h, t_u32 *slot)
 {
     @N@_status_t st = @U@_OK;
-    t_u32 s = @N@_slot_of(h);
+    t_u32 s = @N@_slot_of(m, h);
     t_u32 steps = 0U;
     t_bool done = T_FALSE;
 
-    while ((st == @U@_OK) && (done == T_FALSE) && (steps < (t_u32)@U@_SLOTS)) {
+    while ((st == @U@_OK) && (done == T_FALSE) && (steps < @N@_nslots(m))) {
         t_u32 v = 0U;
 
         st = @N@_slot_get(m, hd, s, &v);
@@ -1095,7 +1148,7 @@ static @N@_status_t @N@_free_slot(@N@_t *m, const @N@_held_t *hd, t_u32 h, t_u32
             *slot = s;
             done = T_TRUE;
         } else {
-            s = @N@_slot_next(s);
+            s = @N@_slot_next(m, s);
             steps = steps + 1U;
         }
     }
@@ -1104,66 +1157,146 @@ static @N@_status_t @N@_free_slot(@N@_t *m, const @N@_held_t *hd, t_u32 h, t_u32
 }
 
 /*
- * Slide the live entries down in order (byte keys move with them) and
- * rebuild the index from their stored hashes. The contents do not change;
- * used becomes len (and key_used key_live for byte keys).
+ * Job move: slide the live entries down in insertion order from entry jsrc
+ * on; jdst is where the next live entry goes.
+@B  * jkoff is where its key bytes go and jkdone counts the bytes of entry
+@B  * jsrc already moved.
+ * The source of every copy is still intact, so after a fault the job
+ * resumes at its cursors. Then used becomes len
+@B  * (and key_used key_live)
+ * and the index wipe follows.
  */
-@B static @N@_status_t @N@_compact(@N@_t *m, @N@_held_t *hd)
-@W static @N@_status_t @N@_compact(@N@_t *m, const @N@_held_t *hd)
+@B static @N@_status_t @N@_move(@N@_t *m, @N@_held_t *hd)
+@W static @N@_status_t @N@_move(@N@_t *m, const @N@_held_t *hd)
 {
     @N@_status_t st = @U@_OK;
-    t_u32 src = 0U;
-    t_u32 dst = 0U;
-@B     t_u32 koff = 0U;
 
-    while ((st == @U@_OK) && (src < m->used)) {
+    while ((st == @U@_OK) && (m->jsrc < m->used)) {
         @N@_entry_t e;
 
-        st = @N@_ent_get(m, hd, src, &e);
+        st = @N@_ent_get(m, hd, m->jsrc, &e);
         if ((st == @U@_OK) && (e.live == T_TRUE)) {
-@B             if (e.key_off != koff) {
-@B                 st = @N@_key_move(m, hd, e.key_off, koff, e.key_len);
-@B                 e.key_off = koff;
+@B             if (e.key_off != m->jkoff) {
+@B                 st = @N@_key_move(m, hd, e.key_off, m->jkoff, e.key_len, &m->jkdone);
+@B                 e.key_off = m->jkoff;
 @B             }
-@B             koff = koff + e.key_len;
-@B             if ((st == @U@_OK) && (src != dst)) {
-@W             if (src != dst) {
-                st = @N@_ent_set(m, hd, dst, &e);
+@B             if ((st == @U@_OK) && (m->jsrc != m->jdst)) {
+@W             if (m->jsrc != m->jdst) {
+                st = @N@_ent_set(m, hd, m->jdst, &e);
             }
-            dst = dst + 1U;
+            if (st == @U@_OK) {
+@B                 m->jkoff = m->jkoff + e.key_len;
+                m->jdst = m->jdst + 1U;
+            }
         }
-        src = src + 1U;
+        if (st == @U@_OK) {
+            m->jsrc = m->jsrc + 1U;
+@B             m->jkdone = 0U;
+        }
     }
     if (st == @U@_OK) {
-        t_assert((dst == m->len) ? T_TRUE : T_FALSE);
-@B         t_assert((koff == m->key_live) ? T_TRUE : T_FALSE);
-        m->used = dst;
-@B         m->key_used = koff;
-        st = @N@_index_clear(m, hd);
+        t_assert((m->jdst == m->len) ? T_TRUE : T_FALSE);
+@B         t_assert((m->jkoff == m->key_live) ? T_TRUE : T_FALSE);
+        m->used = m->jdst;
+@B         m->key_used = m->jkoff;
+        m->job = @N@_job_wipe;
+        m->jsrc = 0U;
     }
-    src = 0U;
-    while ((st == @U@_OK) && (src < m->used)) {
+    return st;
+}
+
+/* Job wipe: empty the index slots of every stripe from stripe jsrc on; the rebuild follows. */
+static @N@_status_t @N@_wipe(@N@_t *m)
+{
+    @N@_status_t st = @U@_OK;
+
+    t_assert((m->jsrc <= m->stripes) ? T_TRUE : T_FALSE);
+    while ((st == @U@_OK) && (m->jsrc < m->stripes)) {
+        st = @N@_wipe_page(m, m->jsrc);
+        if (st == @U@_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == @U@_OK) {
+        m->job = @N@_job_index;
+        m->jsrc = 0U;
+    }
+    return st;
+}
+
+/*
+ * Job index: put entries jsrc..used-1 (all live after a move or a clear)
+ * back into the index from their stored hashes; entry jsrc is in the index
+ * only once its slot write succeeded, so after a fault the job resumes at
+ * jsrc.
+ */
+static @N@_status_t @N@_rebuild(@N@_t *m, const @N@_held_t *hd)
+{
+    @N@_status_t st = @U@_OK;
+
+    while ((st == @U@_OK) && (m->jsrc < m->used)) {
         @N@_entry_t e;
         t_u32 s = 0U;
 
-        st = @N@_ent_get(m, hd, src, &e);
+        st = @N@_ent_get(m, hd, m->jsrc, &e);
         if (st == @U@_OK) {
+            t_assert(e.live);
             st = @N@_free_slot(m, hd, e.hash, &s);
         }
         if (st == @U@_OK) {
-            st = @N@_slot_set(m, hd, s, src + 1U);
+            st = @N@_slot_set(m, hd, s, m->jsrc + 1U);
         }
-        src = src + 1U;
+        if (st == @U@_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == @U@_OK) {
+        m->job = @N@_job_none;
+        m->jsrc = 0U;
     }
     return st;
+}
+
+/*
+ * Run the pending job, if any, to its end (OK) or to its first fault (it
+ * resumes there next time).
+ */
+static @N@_status_t @N@_settle(@N@_t *m)
+{
+    @N@_status_t st = @U@_OK;
+    @N@_held_t hd;
+
+    @N@_held_init(&hd, T_TRUE);
+    if (m->job == @N@_job_move) {
+        st = @N@_move(m, &hd);
+    }
+    if ((st == @U@_OK) && (m->job == @N@_job_wipe)) {
+        st = @N@_wipe(m);
+    }
+    if ((st == @U@_OK) && (m->job == @N@_job_index)) {
+        st = @N@_rebuild(m, &hd);
+    }
+    t_assert(((st != @U@_OK) || (m->job == @N@_job_none)) ? T_TRUE : T_FALSE);
+    @N@_release(m, &hd);
+    return st;
+}
+
+/* Start job job with every cursor at 0. */
+static void @N@_job_start(@N@_t *m, t_u32 job)
+{
+    m->job = job;
+    m->jsrc = 0U;
+    m->jdst = 0U;
+@B     m->jkoff = 0U;
+@B     m->jkdone = 0U;
 }
 
 /* T_TRUE when a new key (of key_len bytes) fits after the last entry (and key byte). */
 static t_bool @N@_tail_room(const @N@_t *m@KLENP@)
 {
-    t_bool ok = (m->used < (t_u32)@U@_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->used < @N@_ncap(m)) ? T_TRUE : T_FALSE;
 
-@B     if (key_len > (@N@_key_bytes - m->key_used)) {
+@B     if (key_len > (@N@_nkey(m) - m->key_used)) {
 @B         ok = T_FALSE;
 @B     }
     return ok;
@@ -1172,15 +1305,19 @@ static t_bool @N@_tail_room(const @N@_t *m@KLENP@)
 /* T_TRUE when a new key (of key_len bytes) fits once the deleted entries are gone. */
 static t_bool @N@_live_room(const @N@_t *m@KLENP@)
 {
-    t_bool ok = (m->len < (t_u32)@U@_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->len < @N@_ncap(m)) ? T_TRUE : T_FALSE;
 
-@B     if (key_len > (@N@_key_bytes - m->key_live)) {
+@B     if (key_len > (@N@_nkey(m) - m->key_live)) {
 @B         ok = T_FALSE;
 @B     }
     return ok;
 }
 
-/* Add absent key *k (insertion slot slot from @N@_find) with *value. */
+/*
+ * Add absent key *k (insertion slot slot from @N@_find) with *value. The
+ * key bytes and the entry go past key_used and used first; the slot write
+ * makes the key visible, and only memory writes follow it.
+ */
 @B static @N@_status_t @N@_insert(@N@_t *m, @N@_held_t *hd, const @N@_kref_t *k, t_u32 slot,
 @W static @N@_status_t @N@_insert(@N@_t *m, const @N@_held_t *hd, const @N@_kref_t *k, t_u32 slot,
                                const @E@ *value)
@@ -1193,7 +1330,13 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     } else if (@N@_live_room(m@KREFLEN@) == T_FALSE) {
         st = @U@_FULL;
     } else if (@N@_tail_room(m@KREFLEN@) == T_FALSE) {
-        st = @N@_compact(m, hd);
+        if (t_page_epoch(m->space) == (@N@_epoch_max - 1U)) {
+            st = @U@_EPOCH_LIMIT;
+        } else {
+            @N@_job_start(m, @N@_job_move);
+            @N@_bump(m);
+            st = @N@_settle(m);
+        }
         if (st == @U@_OK) {
             st = @N@_free_slot(m, hd, k->h, &s);
         }
@@ -1204,7 +1347,7 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
         @N@_entry_t e;
         t_u32 p = m->used;
 
-        t_assert(((p < (t_u32)@U@_CAP) && (s < (t_u32)@U@_SLOTS)) ? T_TRUE : T_FALSE);
+        t_assert(((p < @N@_ncap(m)) && (s < @N@_nslots(m))) ? T_TRUE : T_FALSE);
 @B         e.key_off = m->key_used;
 @B         e.key_len = k->len;
 @B         st = @N@_key_store(m, hd, e.key_off, k->key, k->len);
@@ -1236,32 +1379,17 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* No codec for the three separate map regions. */
-            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
-                && (t_page_pages(space) >= (t_u32)@U@_PAGES)) {
-                @N@_held_t hd;
-                t_u32 p = 0U;
+            t_u32 n = t_page_pages(space);
 
+            if ((space->n_used == 0U) && (n >= (t_u32)@MINPAGES@)) {
                 m->space = space;
-                m->reserved = T_FALSE;
+                m->stripes = @STRIPES@;
                 m->used = 0U;
                 m->len = 0U;
 @B                 m->key_used = 0U;
 @B                 m->key_live = 0U;
-                st = @U@_OK;
-                /* First pins in page order: page p takes frame p. */
-                while ((st == @U@_OK) && (p < (t_u32)@U@_PAGES)) {
-                    st = @N@_pin(m, p, T_FALSE);
-                    if (st == @U@_OK) {
-                        @N@_unpin(m, p);
-                        p = p + 1U;
-                    }
-                }
-                if (st == @U@_OK) {
-                    @N@_held_init(&hd, T_TRUE);
-                    st = @N@_index_clear(m, &hd);
-                    @N@_release(m, &hd);
-                }
+                @N@_job_start(m, @N@_job_wipe);
+                st = @N@_settle(m);
                 if (st != @U@_OK) {
                     m->space = NULL;
                 }
@@ -1277,12 +1405,12 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     @N@_status_t st = @U@_ERR_ARG;
 
     if ((@N@_valid(m) == T_TRUE) && (value != NULL)) {
-        st = @N@_reserve(m);
-    }
-    if (st == @U@_OK) {
 @B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
-@W         {
+@B             st = @N@_settle(m);
+@B         }
+@W         st = @N@_settle(m);
+        if (st == @U@_OK) {
             @N@_held_t hd;
             @N@_kref_t k;
             @N@_probe_t pr;
@@ -1305,7 +1433,6 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
             }
             @N@_release(m, &hd);
         }
-        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }
@@ -1317,7 +1444,10 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     if ((@N@_valid(m) == T_TRUE) && (out != NULL)) {
 @B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
-@W         {
+@B             st = @N@_settle(m);
+@B         }
+@W         st = @N@_settle(m);
+        if (st == @U@_OK) {
             @N@_held_t hd;
             @N@_kref_t k;
             @N@_probe_t pr;
@@ -1343,17 +1473,18 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     return st;
 }
 
+/* Delete writes one entry (live = T_FALSE): its slot then counts as deleted. */
 @N@_status_t @N@_del(@N@_t *m, @KP@)
 {
     @N@_status_t st = @U@_ERR_ARG;
 
     if (@N@_valid(m) == T_TRUE) {
-        st = @N@_reserve(m);
-    }
-    if (st == @U@_OK) {
 @B         st = @N@_key_check(key.ptr, key.len);
 @B         if (st == @U@_OK) {
-@W         {
+@B             st = @N@_settle(m);
+@B         }
+@W         st = @N@_settle(m);
+        if (st == @U@_OK) {
             @N@_held_t hd;
             @N@_kref_t k;
             @N@_probe_t pr;
@@ -1374,9 +1505,6 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
                     st = @N@_ent_set(m, &hd, pr.pos, &e);
                 }
                 if (st == @U@_OK) {
-                    st = @N@_slot_set(m, &hd, pr.slot, @N@_tomb);
-                }
-                if (st == @U@_OK) {
                     t_assert((m->len > 0U) ? T_TRUE : T_FALSE);
                     m->len = m->len - 1U;
 @B                     m->key_live = m->key_live - e.key_len;
@@ -1387,7 +1515,6 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
             }
             @N@_release(m, &hd);
         }
-        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }
@@ -1407,37 +1534,33 @@ t_u32 @N@_cap(const @N@_t *m)
     t_u32 n = 0U;
 
     if (@N@_valid(m) == T_TRUE) {
-        n = (t_u32)@U@_CAP;
+        n = @N@_ncap(m);
     }
     return n;
 }
 
+/*
+ * Clear empties the map in memory, then wipes the index (now or, after a
+ * fault, on the next call).
+ */
 @N@_status_t @N@_clear(@N@_t *m)
 {
     @N@_status_t st = @U@_ERR_ARG;
 
     if (@N@_valid(m) == T_TRUE) {
-        st = @N@_reserve(m);
-    }
-    if (st == @U@_OK) {
         if (t_page_epoch(m->space) == @N@_epoch_max) {
             st = @U@_EPOCH_LIMIT;
         } else {
-            @N@_held_t hd;
-
-            @N@_held_init(&hd, T_TRUE);
-            st = @N@_index_clear(m, &hd);
-            @N@_release(m, &hd);
-            if (st == @U@_OK) {
-                m->used = 0U;
-                m->len = 0U;
-@B                 m->key_used = 0U;
-@B                 m->key_live = 0U;
-                @N@_bump(m);
-                t_assert(@N@_valid(m));
-            }
+            m->used = 0U;
+            m->len = 0U;
+@B             m->key_used = 0U;
+@B             m->key_live = 0U;
+            @N@_job_start(m, @N@_job_wipe);
+            @N@_bump(m);
+            (void)@N@_settle(m);
+            st = @U@_OK;
+            t_assert(@N@_valid(m));
         }
-        @N@_drop(m, (t_u32)@U@_PAGES);
     }
     return st;
 }
@@ -1469,6 +1592,30 @@ t_u32 @N@_cap(const @N@_t *m)
 @B     return st;
 @B }
 
+/*
+ * Find the first live entry at or after *p: OK with it in *e and *p at it,
+ * END when there is none, or the fault that stopped the scan.
+ */
+static @N@_status_t @N@_next_live(@N@_t *m, const @N@_held_t *hd, t_u32 *p, @N@_entry_t *e)
+{
+    @N@_status_t st = @U@_OK;
+    t_bool live = T_FALSE;
+
+    while ((st == @U@_OK) && (live == T_FALSE) && (*p < m->used)) {
+        st = @N@_ent_get(m, hd, *p, e);
+        if ((st == @U@_OK) && (e->live == T_TRUE)) {
+            live = T_TRUE;
+        } else {
+            *p = *p + 1U;
+        }
+    }
+    if ((st == @U@_OK) && (live == T_FALSE)) {
+        st = @U@_END;
+    }
+    t_assert(((st != @U@_OK) || (*p < m->used)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
 @N@_status_t @N@_iter_next(@N@_t *m, @N@_iter_t *it, @ITKEY@, @E@ *value)
 {
     @N@_status_t st = @U@_ERR_ARG;
@@ -1477,24 +1624,16 @@ t_u32 @N@_cap(const @N@_t *m)
         if (t_page_check_epoch(m->space, it->epoch) != T_PAGE_OK) {
             st = @U@_ITER_INVALIDATED;
         } else {
+            st = @N@_settle(m);
+        }
+        if (st == @U@_OK) {
             @N@_held_t hd;
             t_u32 p = it->pos;
-            t_bool live = T_FALSE;
             @N@_entry_t e;
 
             @N@_held_init(&hd, T_FALSE);
-            st = @U@_OK;
-            while ((st == @U@_OK) && (live == T_FALSE) && (p < m->used)) {
-                st = @N@_ent_get(m, &hd, p, &e);
-                if ((st == @U@_OK) && (e.live == T_TRUE)) {
-                    live = T_TRUE;
-                } else {
-                    p = p + 1U;
-                }
-            }
-            if ((st == @U@_OK) && (live == T_FALSE)) {
-                st = @U@_END;
-            } else if (st == @U@_OK) {
+            st = @N@_next_live(m, &hd, &p, &e);
+            if (st == @U@_OK) {
 @B                 st = @N@_key_out(m, &hd, &e, key_out, key_cap, key_len);
 @B                 if (st == @U@_OK) {
 @B                     *value = e.value;
@@ -1504,8 +1643,6 @@ t_u32 @N@_cap(const @N@_t *m)
 @W                 *value = e.value;
 @W                 it->pos = p + 1U;
                 t_assert(((st != @U@_OK) || (it->pos <= m->used)) ? T_TRUE : T_FALSE);
-            } else {
-                t_assert((st != @U@_OK) ? T_TRUE : T_FALSE);
             }
             @N@_release(m, &hd);
         }

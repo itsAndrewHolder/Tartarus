@@ -124,6 +124,8 @@ static t_u32 test_args(void)
     f += m_is("a_in0", t_map_init(NULL, &sp), 8U);
     f += m_is("a_in1", t_map_init(&m, NULL), 8U);
     f += m_is("a_in2", t_map_init(&m, &raw), 8U);
+    /* With one stripe the short space has no pages, so its init is refused and sp keeps raw. */
+    sp = raw;
     (void)t_page_space_init(&sp, (t_u32)T_MAP_PAGES - 1U, table, (t_u32)T_MAP_PAGES - 1U,
                             &T_PAGE_OPS_NONE);
     f += m_is("a_in3", t_map_init(&m, &sp), 8U);
@@ -529,11 +531,9 @@ static t_u32 test_limits(void)
     table[0].pins = 0U;
     f += m_is("n_ge2", t_map_get(&m, map_view(k_a, 1U), &o), 0U);
     f += m_is("n_gb", t_map_get(&m, map_view(k_b, 1U), &o), 2U);
-    table[0].frame = 1U;
-    table[1].frame = 0U;
+    table[0].frame = (t_u32)T_MAP_PAGES;
     f += m_is("g_ge", t_map_get(&m, map_view(k_a, 1U), &o), 6U);
     table[0].frame = 0U;
-    table[1].frame = 1U;
     f += m_is("g_ge2", t_map_get(&m, map_view(k_a, 1U), &o), 0U);
     f += v_is("g_o", o, 12U);
     f += v_is("g_pins", pins(table), 0U);
@@ -542,16 +542,17 @@ static t_u32 test_limits(void)
 
 
 /*
- * A failed pre-pin of the last index page during clear leaves the old keys
- * intact: clear pins every index page before it writes any of them, so a
- * page at the pin limit answers PAGE_FAULT and changes nothing.
+ * clear needs no page (CP 7.19a): with the map's page at the pin limit it
+ * still empties the map, every call that needs the index answers
+ * PAGE_FAULT until the index wipe can run, and the first call after the
+ * page is free finishes the wipe, so the old keys are gone and new ones go
+ * in.
  */
 static t_u32 test_clear_fault(void)
 {
     t_map_t m;
     t_page_space_t sp;
     t_page_entry_t table[T_MAP_PAGES];
-    t_u32 ip = (t_u32)T_MAP_INDEX_BASE + ((t_u32)T_MAP_INDEX_PAGES - 1U);
     t_u32 a = 1U;
     t_u32 b = 2U;
     t_u32 o = 0U;
@@ -560,14 +561,18 @@ static t_u32 test_clear_fault(void)
     f += start(&m, &sp, table);
     f += m_is("v_pa", t_map_put(&m, map_view(k_a, 1U), &a), 0U);
     f += m_is("v_pb", t_map_put(&m, map_view(k_b, 1U), &b), 0U);
-    table[ip].pins = (t_u32)T_PAGE_PIN_MAX;
-    f += m_is("v_cl", t_map_clear(&m), 6U);
-    f += v_is("v_len", t_map_len(&m), 2U);
-    table[ip].pins = 0U;
-    f += m_is("v_ga", t_map_get(&m, map_view(k_a, 1U), &o), 0U);
-    f += v_is("v_oa", o, 1U);
+    table[0].pins = (t_u32)T_PAGE_PIN_MAX;
+    f += m_is("v_cl", t_map_clear(&m), 0U);
+    f += v_is("v_len", t_map_len(&m), 0U);
+    f += m_is("v_ga", t_map_get(&m, map_view(k_a, 1U), &o), 6U);
+    f += m_is("v_pc", t_map_put(&m, map_view(k_c, 1U), &a), 6U);
+    f += v_is("v_len2", t_map_len(&m), 0U);
+    table[0].pins = 0U;
+    f += m_is("v_ga2", t_map_get(&m, map_view(k_a, 1U), &o), 2U);
+    f += m_is("v_pb2", t_map_put(&m, map_view(k_b, 1U), &b), 0U);
     f += m_is("v_gb", t_map_get(&m, map_view(k_b, 1U), &o), 0U);
     f += v_is("v_ob", o, 2U);
+    f += v_is("v_len3", t_map_len(&m), 1U);
     f += v_is("v_pins", pins(table), 0U);
     return f;
 }

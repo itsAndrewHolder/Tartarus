@@ -28,14 +28,17 @@ import (
 // end the trace with fault=BACKEND_FAULT and a passing invariant check
 // after an unchanged prefix, and report DEGRADED_RESIDENT_ONLY.
 const (
-	spillGate          = "L4-spill"
-	spillRuleDiverge   = "T-L4-SPILL-DIVERGENCE"
-	spillRuleVacuous   = "T-L4-SPILL-VACUOUS"
-	spillRuleNoLoad    = "T-L4-SPILL-NO-WORKLOAD"
-	spillRuleCompile   = "T-L4-SPILL-COMPILE"
-	spillDoctorGate    = "doc-spill"
-	spillPendingReason = "no spill codec for container kind %s yet: its L4-spill workload lands with CP 7.19a"
+	spillGate        = "L4-spill"
+	spillRuleDiverge = "T-L4-SPILL-DIVERGENCE"
+	spillRuleVacuous = "T-L4-SPILL-VACUOUS"
+	spillRuleNoLoad  = "T-L4-SPILL-NO-WORKLOAD"
+	spillRuleCompile = "T-L4-SPILL-COMPILE"
+	spillDoctorGate  = "doc-spill"
 )
+
+// spillPagedKinds are the generated container kinds that page through
+// t_page and can spill (CP 7.19a: all four); each needs a workload.
+var spillPagedKinds = []string{"pool", "vec", "map", "sb"}
 
 // spillFaultKinds are the fault kinds of t_spill_fault.h, in its order.
 var spillFaultKinds = []string{"open-fail", "read-fail", "write-fail", "short-write", "disk-full"}
@@ -85,7 +88,7 @@ func spillApplies(m *contract.Manifest) (gateOutput, bool) {
 	}
 	kinds := spillContainerKinds(m)
 	for _, k := range kinds {
-		if k == "pool" || k == "vec" {
+		if slices.Contains(spillPagedKinds, k) {
 			msg := fmt.Sprintf("The slice generates a %s container over a paged space but declares no spill workload (manifest \"spill\").", k)
 			return gateOutput{
 				Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail, Summary: "no spill workload"},
@@ -96,9 +99,6 @@ func spillApplies(m *contract.Manifest) (gateOutput, bool) {
 				}},
 			}, false
 		}
-	}
-	if len(kinds) > 0 {
-		return skip(fmt.Sprintf(spillPendingReason, strings.Join(kinds, " and ")))
 	}
 	return skip("no paged container: the slice generates none and declares no spill workload")
 }

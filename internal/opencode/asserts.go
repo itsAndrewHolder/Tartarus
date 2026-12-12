@@ -111,7 +111,7 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 			}
 			site.Kind = "removed"
 		} else if formal {
-			fmt.Fprintf(&rewritten, "__CPROVER_assert((%s), \"tartarus-site-%08x\");", site.CondText, site.ID)
+			writeFormalAssertion(&rewritten, site)
 		} else {
 			writeNativeAssertion(&rewritten, span, site, source)
 		}
@@ -125,6 +125,22 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 	}
 	rewritten.Write(source[offset:])
 	return rewritten.Bytes(), found, nil
+}
+
+// writeFormalAssertion writes a site for CBMC as the native form behaves: the
+// condition is evaluated once, a false one fails the site's property, and the
+// path ends there, because a failed t_assert traps natively (t_rt_trap) and
+// no code after it runs (CP 7.19a). A bare __CPROVER_assert let CBMC explore
+// those impossible continuations, which made the byte-key t_map proofs run
+// past the sandbox deadline. The assertion stays on the path that reaches the
+// statement, so the hot-assert coverage run (--cover assertion) still reaches
+// every site whose statement is reached; the assume after it only prunes
+// paths on which the site has already failed, so a passing proof proves the
+// same properties. The statement replaces the whole t_assert statement, so a
+// compound statement fits wherever it stood.
+func writeFormalAssertion(rewritten *bytes.Buffer, site sites.Site) {
+	fmt.Fprintf(rewritten, "{ int t_site_%08x = (%s) ? 1 : 0; __CPROVER_assert(t_site_%08x != 0, \"tartarus-site-%08x\"); __CPROVER_assume(t_site_%08x != 0); }",
+		site.ID, site.CondText, site.ID, site.ID, site.ID)
 }
 
 func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.Site, source []byte) {

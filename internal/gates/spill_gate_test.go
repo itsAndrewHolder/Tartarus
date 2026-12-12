@@ -5,12 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 )
 
 // CP 7.19: the L4-spill verdict on hand-made runs.
@@ -52,9 +54,8 @@ func TestJudgeSpillRun(t *testing.T) {
 	}
 }
 
-// CP 7.19, Andrew's ruling of 2026-12-12: map and sb have no spill codec
-// yet, so their L4-spill is a visible skip naming CP 7.19a; a pool or vec
-// without a workload fails.
+// CP 7.19a: every paged container kind (pool, vec, map, sb) without a
+// workload fails; the committed t_map and t_sb declare theirs.
 func TestSpillApplies(t *testing.T) {
 	gen := func(kind string) []contract.GeneratedEntry {
 		return []contract.GeneratedEntry{{Command: "tartarus gen container --kind " + kind + " --type t_u32 --name x --resident-cap 2 --codec none --out ."}}
@@ -68,8 +69,10 @@ func TestSpillApplies(t *testing.T) {
 	}{
 		{"fixed", contract.Manifest{Memory: "no_alloc"}, false, diag.StatusSkipped, "no page space can spill"},
 		{"paged plain", contract.Manifest{Memory: contract.MemoryPaged}, false, diag.StatusSkipped, "no paged container"},
-		{"map", contract.Manifest{Memory: contract.MemoryPaged, Generated: append(gen("map"), gen("map")...)}, false, diag.StatusSkipped, "container kind map yet"},
+		{"map without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: append(gen("map"), gen("map")...)}, false, diag.StatusFail, "no spill workload"},
+		{"sb without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("sb")}, false, diag.StatusFail, "no spill workload"},
 		{"pool without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("pool")}, false, diag.StatusFail, "no spill workload"},
+		{"stub only", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("stub")}, false, diag.StatusSkipped, "no paged container"},
 		{"vec with workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("vec"), Spill: &contract.SpillConfig{Workload: "spill_x.c"}}, true, "", ""},
 		{"quarantine", contract.Manifest{Memory: contract.MemoryPaged, Triage: "foreign_quarantine"}, false, diag.StatusSkipped, "foreign_quarantine"},
 	}
@@ -94,9 +97,8 @@ func TestSpillApplies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, ok := spillApplies(m)
-		if ok || out.Gate.Status != diag.StatusSkipped || !strings.Contains(out.Gate.Summary, "CP 7.19a") {
-			t.Errorf("%s: %+v, want the CP 7.19a skip", s, out.Gate)
+		if out, ok := spillApplies(m); !ok {
+			t.Errorf("%s: %+v, want its workload to run", s, out.Gate)
 		}
 	}
 }
@@ -147,11 +149,12 @@ func requireSpillHost(t *testing.T) {
 	t.Setenv("TARTARUS_ARCH_DIR", filepath.Join(repo, "arch"))
 }
 
-// CP 7.19: the committed pool and vec workloads pass the whole matrix on
-// the host's gcc, and the negative fixture's mutated eviction diverges.
+// CP 7.19 and 7.19a: the committed pool, vec, map and sb workloads pass
+// the whole matrix on the host's gcc, and the negative fixture's mutated
+// eviction diverges.
 func TestRunSpillHost(t *testing.T) {
 	requireSpillHost(t)
-	for _, s := range []string{"t_pool", "t_vec"} {
+	for _, s := range []string{"t_pool", "t_vec", "t_map", "t_sb"} {
 		t.Run(s, func(t *testing.T) {
 			dir, err := filepath.Abs(filepath.Join(f64Repo, "core", s))
 			if err != nil {
@@ -204,5 +207,21 @@ func TestDoctorSpillHost(t *testing.T) {
 	}
 	if !strings.Contains(g.Summary, "probe state SPILL_ALLOWED") {
 		t.Errorf("summary %q", g.Summary)
+	}
+}
+
+// TestSpillPagedKindsCoverGenerator ties the hand-kept spillPagedKinds list
+// to the generator's registry (CP 7.19a adversarial review): every container
+// kind the generator can emit pages through t_page, so a kind added to the
+// registry without a row here would let a paged slice skip L4-spill. Only the
+// stub kind, which emits no container, is exempt.
+func TestSpillPagedKindsCoverGenerator(t *testing.T) {
+	for _, kind := range gen.DefaultRegistry.Kinds() {
+		if kind == "stub" {
+			continue
+		}
+		if !slices.Contains(spillPagedKinds, kind) {
+			t.Errorf("generator kind %q is missing from spillPagedKinds: add it, with a spill workload rule", kind)
+		}
 	}
 }

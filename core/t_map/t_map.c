@@ -6,43 +6,50 @@
 #include "t_map.h"
 
 /*
- * Hash map with byte-string keys (CP 7.8); the contract is in t_map.h.
- * Invariants of an initialised map: page p sits in frame p for every page
- * of the map; len <= used <= the capacity; a slot holds 0 (empty), the
- * tombstone value or p + 1 with p < used, and exactly the live entries are
- * reachable from a non-tombstone slot on their probe path; at most used
- * slots are not empty, so a probe always meets an empty slot.
+ * Hash map with byte-string keys (CP 7.8, CP 7.19a); the contract is in t_map.h.
+ * Invariants of an initialised map with no job pending: len <= used <= the
+ * capacity; a slot holds 0 (empty) or p + 1 with p < used; every live
+ * entry is reachable from its slot on its probe path, and a slot whose
+ * entry is dead counts as deleted; at most used slots are not empty, so a
+ * probe always meets an empty slot.
  * Entry p's key bytes are key_off..key_off+key_len-1, in entry order and
  * below key_used; key_live counts the bytes of live entries.
+ * A pending job (a compaction or an index wipe) breaks these until it ends,
+ * so every call that reads pages runs it to its end first (t_map_settle).
+ * Every write before the one that makes a change visible lands where no
+ * reader looks (an entry past used, key bytes past key_used), so a fault
+ * before that write changes nothing.
  *
- * Pins: every entry or slot access pins its page and releases it at once;
- * a key byte loop holds one key page at a time and drops it before it
- * returns, so no call returns with a page pinned. A call that changes the
- * map pins for writing, one that only reads pins for reading.
+ * Pins: every entry or slot access pins its stripe and releases it at once;
+ * a key byte loop holds one stripe at a time and drops it before it
+ * returns, so at most one page is pinned at any moment and no call returns
+ * with a page pinned. A stripe is reached only as m->frames[f] with the
+ * frame f its pin returned. A call that changes the map pins for writing,
+ * one that only reads pins for reading; a job always writes.
  */
 
 /* The largest epoch: a structural change at this epoch is refused. */
 static const t_u32 t_map_epoch_max = (t_u32)0xFFFFFFFFUL;
 
-/* Index slot value of a deleted entry. */
-static const t_u32 t_map_tomb = (t_u32)0xFFFFFFFFUL;
+/* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
+static const t_u32 t_map_job_none = 0U;
+static const t_u32 t_map_job_move = 1U;
+static const t_u32 t_map_job_wipe = 2U;
+static const t_u32 t_map_job_index = 3U;
 
-/* No slot found yet (one past the last slot). */
-static const t_u32 t_map_no_slot = (t_u32)T_MAP_SLOTS;
+/* No slot found yet. */
+static const t_u32 t_map_no_slot = (t_u32)0xFFFFFFFFUL;
 
-/* No key page held. */
+/* No stripe held. */
 static const t_u32 t_map_no_page = (t_u32)0xFFFFFFFFUL;
 
-/* Key bytes across all key pages. */
-static const t_u32 t_map_key_bytes =
-    (t_u32)T_MAP_KEY_PAGES * (t_u32)T_MAP_KEY_PAGE_BYTES;
-
 /*
- * A call's pin mode and (byte keys) the key page a key loop holds, or the
- * no-page value.
+ * A call's pin mode and (byte keys) the stripe a key loop holds, or the
+ * no-page value, and the frame that stripe sits in.
  */
 typedef struct t_map_held_s {
     t_u32 key;
+    t_u32 kf;
     t_bool write;
 } t_map_held_t;
 
@@ -65,117 +72,110 @@ typedef struct t_map_probe_s {
     t_u32 pos;
 } t_map_probe_t;
 
-/* T_TRUE when m is an initialised map whose counts are consistent. */
-static t_bool t_map_valid(const t_map_t *m)
+/*
+ * The capacity, the slot count and (byte keys) the key byte count of m.
+ * With one stripe (the reference instances) each is a constant, which keeps
+ * the CBMC encoding of every access small.
+ */
+static t_u32 t_map_ncap(const t_map_t *m)
+{
+    (void)m;
+    return (t_u32)T_MAP_CAP;
+}
+
+static t_u32 t_map_nslots(const t_map_t *m)
+{
+    (void)m;
+    return (t_u32)T_MAP_SLOTS;
+}
+
+static t_u32 t_map_nkey(const t_map_t *m)
+{
+    (void)m;
+    return (t_u32)T_MAP_KEY_PAGE_BYTES;
+}
+
+/* T_TRUE when the stripe count, the pending job and the counts of m are consistent. */
+static t_bool t_map_counts_ok(const t_map_t *m)
 {
     t_bool ok = T_FALSE;
 
-    if ((m != NULL) && (m->space != NULL)) {
-        if ((m->used <= (t_u32)T_MAP_CAP) && (m->len <= m->used) &&
-            (m->key_used <= t_map_key_bytes) && (m->key_live <= m->key_used)) {
+    if ((m->stripes >= 1U) && (m->stripes <= (t_u32)T_MAP_PAGES) && (m->job <= t_map_job_index)) {
+        if ((m->used <= t_map_ncap(m)) && (m->len <= m->used) &&
+            (m->key_used <= t_map_nkey(m)) && (m->key_live <= m->key_used)) {
             ok = T_TRUE;
         }
     }
     return ok;
 }
 
+/* T_TRUE when m is an initialised map whose counts are consistent. */
+static t_bool t_map_valid(const t_map_t *m)
+{
+    t_bool ok = T_FALSE;
+
+    if ((m != NULL) && (m->space != NULL)) {
+        ok = t_map_counts_ok(m);
+    }
+    return ok;
+}
+
 /*
- * Pin page and check that it sits in its own frame (init placed page p in
- * frame p). PAGE_FAULT when the pin fails or the frame differs (the pin is
+ * Pin stripe pg and write the frame that holds it to *f. PAGE_FAULT when
+ * the pin fails or the space gives a frame past T_MAP_PAGES (the pin is
  * released).
  */
-static t_map_status_t t_map_pin(t_map_t *m, t_u32 page, t_bool for_write)
+static t_map_status_t t_map_pin(t_map_t *m, t_u32 pg, t_bool for_write, t_u32 *f)
 {
     t_map_status_t st = T_MAP_PAGE_FAULT;
-    t_u32 f = 0U;
+    t_u32 got = 0U;
 
-    t_assert((page < (t_u32)T_MAP_PAGES) ? T_TRUE : T_FALSE);
-    if (m->reserved == T_TRUE) {
-        st = T_MAP_OK;
-    } else if (t_page_pin(m->space, page, for_write, &f) == T_PAGE_OK) {
-        if (f == page) {
+    t_assert((pg < m->stripes) ? T_TRUE : T_FALSE);
+    if (t_page_pin(m->space, pg, for_write, &got) == T_PAGE_OK) {
+        if (got < (t_u32)T_MAP_PAGES) {
+            *f = got;
             st = T_MAP_OK;
         } else {
-            (void)t_page_unpin(m->space, page);
+            (void)t_page_unpin(m->space, pg);
         }
-    } else {
-        st = T_MAP_PAGE_FAULT;
     }
     return st;
 }
 
-/* Release the pin t_map_pin took on page. */
-static void t_map_unpin(t_map_t *m, t_u32 page)
+/* Release the pin t_map_pin took on stripe pg. */
+static void t_map_unpin(t_map_t *m, t_u32 pg)
 {
-    if (m->reserved == T_FALSE) {
-        t_page_status_t ps = t_page_unpin(m->space, page);
+    t_page_status_t ps = t_page_unpin(m->space, pg);
 
-        t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
-    }
-}
-
-/* The exclusive owner can reserve each resident region once. This
- * lets nested accesses reuse the held pin without changing pin counts.
- * No allocation, table remap or external I/O can occur mid-mutation. */
-static void t_map_drop(t_map_t *m, t_u32 count)
-{
-    t_u32 p;
-
-    m->reserved = T_FALSE;
-    for (p = 0U; p < count; ++p) {
-        t_map_unpin(m, p);
-    }
-}
-
-static t_map_status_t t_map_reserve(t_map_t *m)
-{
-    t_u32 p = 0U;
-    t_map_status_t st = T_MAP_OK;
-
-    while ((p < (t_u32)T_MAP_PAGES) && (st == T_MAP_OK)) {
-        if (m->space->table[p].pins != 0U) {
-            st = T_MAP_PAGE_FAULT;
-        } else {
-            st = t_map_pin(m, p, T_TRUE);
-            if (st == T_MAP_OK) {
-                p += 1U;
-            }
-        }
-    }
-    if (st != T_MAP_OK) {
-        t_map_drop(m, p);
-    } else {
-        m->reserved = T_TRUE;
-        t_assert((p == (t_u32)T_MAP_PAGES) ? T_TRUE : T_FALSE);
-    }
-    return st;
+    t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
 /* Start a call's held pins: none, in mode write. */
 static void t_map_held_init(t_map_held_t *h, t_bool write)
 {
     h->key = t_map_no_page;
+    h->kf = 0U;
     h->write = write;
 }
 
 /*
- * Make *held (a region starting at page base) hold page pg of the region:
- * nothing to do when it already does, otherwise release the page it holds
- * and pin pg. On failure the region holds nothing.
+ * Make h hold stripe pg for a key loop: nothing to do when it already
+ * does, otherwise release the stripe it holds and pin pg. On failure it
+ * holds nothing.
  */
-static t_map_status_t t_map_hold(t_map_t *m, t_u32 *held, t_u32 base, t_u32 pg, t_bool write)
+static t_map_status_t t_map_hold(t_map_t *m, t_map_held_t *h, t_u32 pg)
 {
     t_map_status_t st = T_MAP_OK;
 
-    t_assert(((base + pg) < (t_u32)T_MAP_PAGES) ? T_TRUE : T_FALSE);
-    if (*held != pg) {
-        if (*held != t_map_no_page) {
-            t_map_unpin(m, base + *held);
-            *held = t_map_no_page;
+    t_assert((pg < m->stripes) ? T_TRUE : T_FALSE);
+    if (h->key != pg) {
+        if (h->key != t_map_no_page) {
+            t_map_unpin(m, h->key);
+            h->key = t_map_no_page;
         }
-        st = t_map_pin(m, base + pg, write);
+        st = t_map_pin(m, pg, h->write, &h->kf);
         if (st == T_MAP_OK) {
-            *held = pg;
+            h->key = pg;
         }
     }
     return st;
@@ -209,14 +209,13 @@ static t_u32 t_map_shl(t_u32 x, t_u32 n)
 }
 
 /*
- * The page (within its region) and the index within that page of entry p
- * and of slot s. Every region has the same page count; with one page per
- * region (the reference instances) the page is the constant 0, which keeps
- * the CBMC encoding of every access small.
+ * The stripe and the index within it of entry p and of slot s. With one
+ * stripe (the reference instances) the stripe is the constant 0, which
+ * keeps the CBMC encoding of every access small.
  */
-static t_u32 t_map_ent_page(t_u32 p)
+static t_u32 t_map_ent_page(const t_map_t *m, t_u32 p)
 {
-    t_assert((p < (t_u32)T_MAP_CAP) ? T_TRUE : T_FALSE);
+    t_assert((p < t_map_ncap(m)) ? T_TRUE : T_FALSE);
     return 0U;
 }
 
@@ -225,9 +224,9 @@ static t_u32 t_map_index(t_u32 p)
     return p & ((t_u32)T_MAP_PER_PAGE - 1U);
 }
 
-static t_u32 t_map_slot_page(t_u32 s)
+static t_u32 t_map_slot_page(const t_map_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)T_MAP_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < t_map_nslots(m)) ? T_TRUE : T_FALSE);
     return 0U;
 }
 
@@ -237,32 +236,32 @@ static t_u32 t_map_slot_in(t_u32 s)
 }
 
 /*
- * The first slot of the probe for hash h (h % T_MAP_SLOTS) and the slot after
- * s (wrapping to 0). With one index page the slot count is a power of two
- * and a mask does both.
+ * The first slot of the probe for hash h (h % the slot count) and the slot
+ * after s (wrapping to 0). With one stripe the slot count is a power of
+ * two and a mask does both.
  */
-static t_u32 t_map_slot_of(t_u32 h)
+static t_u32 t_map_slot_of(const t_map_t *m, t_u32 h)
 {
+    (void)m;
     return h & ((t_u32)T_MAP_SLOTS - 1U);
 }
 
-static t_u32 t_map_slot_next(t_u32 s)
+static t_u32 t_map_slot_next(const t_map_t *m, t_u32 s)
 {
-    t_assert((s < (t_u32)T_MAP_SLOTS) ? T_TRUE : T_FALSE);
+    t_assert((s < t_map_nslots(m)) ? T_TRUE : T_FALSE);
     return (s + 1U) & ((t_u32)T_MAP_SLOTS - 1U);
 }
 
 /* Copy slot s to *out. */
 static t_map_status_t t_map_slot_get(t_map_t *m, const t_map_held_t *h, t_u32 s, t_u32 *out)
 {
-    t_u32 pg = t_map_slot_page(s);
-    t_map_status_t st;
+    t_u32 pg = t_map_slot_page(m, s);
+    t_u32 f = 0U;
+    t_map_status_t st = t_map_pin(m, pg, h->write, &f);
 
-    t_assert((s < (t_u32)T_MAP_SLOTS) ? T_TRUE : T_FALSE);
-    st = t_map_pin(m, (t_u32)T_MAP_INDEX_BASE + pg, h->write);
     if (st == T_MAP_OK) {
-        *out = m->slots[pg].s[t_map_slot_in(s)];
-        t_map_unpin(m, (t_u32)T_MAP_INDEX_BASE + pg);
+        *out = m->frames[f].slots.s[t_map_slot_in(s)];
+        t_map_unpin(m, pg);
     }
     return st;
 }
@@ -270,14 +269,15 @@ static t_map_status_t t_map_slot_get(t_map_t *m, const t_map_held_t *h, t_u32 s,
 /* Write v to slot s. */
 static t_map_status_t t_map_slot_set(t_map_t *m, const t_map_held_t *h, t_u32 s, t_u32 v)
 {
-    t_u32 pg = t_map_slot_page(s);
+    t_u32 pg = t_map_slot_page(m, s);
+    t_u32 f = 0U;
     t_map_status_t st;
 
-    t_assert(((s < (t_u32)T_MAP_SLOTS) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = t_map_pin(m, (t_u32)T_MAP_INDEX_BASE + pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = t_map_pin(m, pg, h->write, &f);
     if (st == T_MAP_OK) {
-        m->slots[pg].s[t_map_slot_in(s)] = v;
-        t_map_unpin(m, (t_u32)T_MAP_INDEX_BASE + pg);
+        m->frames[f].slots.s[t_map_slot_in(s)] = v;
+        t_map_unpin(m, pg);
     }
     return st;
 }
@@ -285,13 +285,12 @@ static t_map_status_t t_map_slot_set(t_map_t *m, const t_map_held_t *h, t_u32 s,
 /* Copy entry p to *out. */
 static t_map_status_t t_map_ent_get(t_map_t *m, const t_map_held_t *h, t_u32 p, t_map_entry_t *out)
 {
-    t_u32 pg = t_map_ent_page(p);
-    t_map_status_t st;
+    t_u32 pg = t_map_ent_page(m, p);
+    t_u32 f = 0U;
+    t_map_status_t st = t_map_pin(m, pg, h->write, &f);
 
-    t_assert((p < (t_u32)T_MAP_CAP) ? T_TRUE : T_FALSE);
-    st = t_map_pin(m, pg, h->write);
     if (st == T_MAP_OK) {
-        *out = m->entries[pg][t_map_index(p)];
+        *out = m->frames[f].e[t_map_index(p)];
         t_map_unpin(m, pg);
     }
     return st;
@@ -301,42 +300,37 @@ static t_map_status_t t_map_ent_get(t_map_t *m, const t_map_held_t *h, t_u32 p, 
 static t_map_status_t t_map_ent_set(t_map_t *m, const t_map_held_t *h, t_u32 p,
                                     const t_map_entry_t *in)
 {
-    t_u32 pg = t_map_ent_page(p);
+    t_u32 pg = t_map_ent_page(m, p);
+    t_u32 f = 0U;
     t_map_status_t st;
 
-    t_assert(((p < (t_u32)T_MAP_CAP) && (h->write == T_TRUE)) ? T_TRUE : T_FALSE);
-    st = t_map_pin(m, pg, h->write);
+    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
+    st = t_map_pin(m, pg, h->write, &f);
     if (st == T_MAP_OK) {
-        m->entries[pg][t_map_index(p)] = *in;
+        m->frames[f].e[t_map_index(p)] = *in;
         t_map_unpin(m, pg);
     }
     return st;
 }
 
-/* Empty every index slot, a page at a time. */
-static t_map_status_t t_map_index_clear(t_map_t *m, const t_map_held_t *h)
+/* Empty the index slots of stripe pg. */
+static t_map_status_t t_map_wipe_page(t_map_t *m, t_u32 pg)
 {
     static const t_map_slot_page_t empty = {{0}};
-    t_map_status_t st = T_MAP_OK;
-    t_u32 pg = 0U;
+    t_u32 f = 0U;
+    t_map_status_t st = t_map_pin(m, pg, T_TRUE, &f);
 
-    t_assert((h->write == T_TRUE) ? T_TRUE : T_FALSE);
-    while ((st == T_MAP_OK) && (pg < (t_u32)T_MAP_INDEX_PAGES)) {
-        st = t_map_pin(m, (t_u32)T_MAP_INDEX_BASE + pg, T_TRUE);
-        if (st == T_MAP_OK) {
-            m->slots[pg] = empty;
-            t_map_unpin(m, (t_u32)T_MAP_INDEX_BASE + pg);
-            pg = pg + 1U;
-        }
+    if (st == T_MAP_OK) {
+        m->frames[f].slots = empty;
+        t_map_unpin(m, pg);
     }
-    t_assert(((st != T_MAP_OK) || (pg == (t_u32)T_MAP_INDEX_PAGES)) ? T_TRUE : T_FALSE);
     return st;
 }
 
-/* The key page of key byte at (as above), and the offset within it. */
-static t_u32 t_map_key_page(t_u32 at)
+/* The stripe of key byte at (below the key byte count), and the offset within it. */
+static t_u32 t_map_key_page(const t_map_t *m, t_u32 at)
 {
-    t_assert((at < t_map_key_bytes) ? T_TRUE : T_FALSE);
+    t_assert((at < t_map_nkey(m)) ? T_TRUE : T_FALSE);
     return 0U;
 }
 
@@ -361,40 +355,39 @@ static t_map_status_t t_map_key_check(const t_u8 *key, t_u32 key_len)
     return st;
 }
 
-/* Hold the key page of key byte at (below t_map_key_bytes). */
+/* Hold the stripe of key byte at (below the key byte count). */
 static t_map_status_t t_map_key_at(t_map_t *m, t_map_held_t *h, t_u32 at)
 {
-    t_assert((at < t_map_key_bytes) ? T_TRUE : T_FALSE);
-    return t_map_hold(m, &h->key, (t_u32)T_MAP_KEY_BASE, t_map_key_page(at), h->write);
+    return t_map_hold(m, h, t_map_key_page(m, at));
 }
 
-/* Drop the key page pin t_map_key_at holds, if any. */
+/* Drop the stripe pin t_map_key_at holds, if any. */
 static void t_map_key_done(t_map_t *m, t_map_held_t *h)
 {
     if (h->key != t_map_no_page) {
-        t_map_unpin(m, (t_u32)T_MAP_KEY_BASE + h->key);
+        t_map_unpin(m, h->key);
         h->key = t_map_no_page;
     }
 }
 
 /*
  * The key byte loops below run over the byte count they are given and
- * nothing else, so their bound is the key's length; each holds one key
- * page at a time and drops it before it returns.
+ * nothing else, so their bound is the key's length; each holds one stripe
+ * at a time and drops it before it returns.
  */
 
-/* Copy key[0..n-1] to key bytes off..off+n-1 (below t_map_key_bytes). */
+/* Copy key[0..n-1] to key bytes off..off+n-1 (below the key byte count). */
 static t_map_status_t t_map_key_store(t_map_t *m, t_map_held_t *h, t_u32 off, const t_u8 *key,
                                       t_u32 n)
 {
     t_map_status_t st = T_MAP_OK;
     t_u32 i = 0U;
 
-    t_assert((n <= (t_map_key_bytes - off)) ? T_TRUE : T_FALSE);
+    t_assert((n <= (t_map_nkey(m) - off)) ? T_TRUE : T_FALSE);
     while ((st == T_MAP_OK) && (i < n)) {
         st = t_map_key_at(m, h, off + i);
         if (st == T_MAP_OK) {
-            m->keys[h->key][t_map_key_in(off + i)] = key[i];
+            m->frames[h->kf].k[t_map_key_in(off + i)] = key[i];
             i = i + 1U;
         }
     }
@@ -408,11 +401,11 @@ static t_map_status_t t_map_key_load(t_map_t *m, t_map_held_t *h, t_u32 off, t_u
     t_map_status_t st = T_MAP_OK;
     t_u32 i = 0U;
 
-    t_assert((n <= (t_map_key_bytes - off)) ? T_TRUE : T_FALSE);
+    t_assert((n <= (t_map_nkey(m) - off)) ? T_TRUE : T_FALSE);
     while ((st == T_MAP_OK) && (i < n)) {
         st = t_map_key_at(m, h, off + i);
         if (st == T_MAP_OK) {
-            out[i] = m->keys[h->key][t_map_key_in(off + i)];
+            out[i] = m->frames[h->kf].k[t_map_key_in(off + i)];
             i = i + 1U;
         }
     }
@@ -429,11 +422,11 @@ static t_map_status_t t_map_key_equal(t_map_t *m, t_map_held_t *h, t_u32 off, co
     t_u32 i = 0U;
     t_bool same = T_TRUE;
 
-    t_assert((n <= (t_map_key_bytes - off)) ? T_TRUE : T_FALSE);
+    t_assert((n <= (t_map_nkey(m) - off)) ? T_TRUE : T_FALSE);
     while ((st == T_MAP_OK) && (i < n)) {
         st = t_map_key_at(m, h, off + i);
         if (st == T_MAP_OK) {
-            if (m->keys[h->key][t_map_key_in(off + i)] != key[i]) {
+            if (m->frames[h->kf].k[t_map_key_in(off + i)] != key[i]) {
                 same = T_FALSE;
             }
             i = i + 1U;
@@ -447,27 +440,31 @@ static t_map_status_t t_map_key_equal(t_map_t *m, t_map_held_t *h, t_u32 off, co
 }
 
 /*
- * Move key bytes src..src+n-1 down to dst..dst+n-1 (dst <= src); a forward
- * copy, so overlapping ranges are fine. The byte is read before the
- * destination's page is held, so the region holds one page at a time.
+ * Move key bytes src+*done..src+n-1 down to dst+*done..dst+n-1 (dst <=
+ * src), advancing *done (the compaction's byte cursor) after each byte.
+ * A forward copy, so overlapping ranges are fine, and a move cut short by
+ * a fault resumes where it stopped: no byte not yet read has been
+ * overwritten. The byte is read before the destination's stripe is held,
+ * so one stripe is held at a time.
  */
-static t_map_status_t t_map_key_move(t_map_t *m, t_map_held_t *h, t_u32 src, t_u32 dst, t_u32 n)
+static t_map_status_t t_map_key_move(t_map_t *m, t_map_held_t *h, t_u32 src, t_u32 dst, t_u32 n,
+                                 t_u32 *done)
 {
     t_map_status_t st = T_MAP_OK;
-    t_u32 i = 0U;
 
-    t_assert(((dst <= src) && (n <= (t_map_key_bytes - src))) ? T_TRUE : T_FALSE);
-    while ((st == T_MAP_OK) && (i < n)) {
+    t_assert(((dst <= src) && (n <= (t_map_nkey(m) - src)) && (*done <= n)) ? T_TRUE : T_FALSE);
+    while ((st == T_MAP_OK) && (*done < n)) {
+        t_u32 i = *done;
         t_u8 b = 0U;
 
         st = t_map_key_at(m, h, src + i);
         if (st == T_MAP_OK) {
-            b = m->keys[h->key][t_map_key_in(src + i)];
+            b = m->frames[h->kf].k[t_map_key_in(src + i)];
             st = t_map_key_at(m, h, dst + i);
         }
         if (st == T_MAP_OK) {
-            m->keys[h->key][t_map_key_in(dst + i)] = b;
-            i = i + 1U;
+            m->frames[h->kf].k[t_map_key_in(dst + i)] = b;
+            *done = i + 1U;
         }
     }
     t_map_key_done(m, h);
@@ -498,28 +495,25 @@ static void t_map_kref(t_map_kref_t *k, t_bytes_t key)
 
 /*
  * One step of a probe for *k: slot s holds v. An empty slot ends the probe
- * (absent); a tombstone is remembered as the insertion slot if it is the
- * first; an entry is compared with the key and ends the probe on a match.
+ * (absent); a slot whose entry is dead is remembered as the insertion slot
+ * if it is the first; a live entry is compared with the key and ends the
+ * probe on a match.
  */
 static t_map_status_t t_map_visit(t_map_t *m, t_map_held_t *hd, const t_map_kref_t *k, t_u32 s,
                                   t_u32 v,
                               t_map_probe_t *pr)
 {
     t_map_status_t st = T_MAP_OK;
+    t_bool vacant = T_TRUE;
 
-    if ((v == 0U) || (v == t_map_tomb)) {
-        if (pr->slot == t_map_no_slot) {
-            pr->slot = s;
-        }
-        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
-    } else {
+    if (v != 0U) {
         t_map_entry_t e;
         t_bool hit = T_FALSE;
 
         t_assert(((v - 1U) < m->used) ? T_TRUE : T_FALSE);
         st = t_map_ent_get(m, hd, v - 1U, &e);
-        if (st == T_MAP_OK) {
-            t_assert(e.live);
+        if ((st == T_MAP_OK) && (e.live == T_TRUE)) {
+            vacant = T_FALSE;
             st = t_map_matches(m, hd, &e, k, &hit);
         }
         if ((st == T_MAP_OK) && (hit == T_TRUE)) {
@@ -529,33 +523,39 @@ static t_map_status_t t_map_visit(t_map_t *m, t_map_held_t *hd, const t_map_kref
             pr->done = T_TRUE;
         }
     }
+    if ((st == T_MAP_OK) && (vacant == T_TRUE)) {
+        if (pr->slot == t_map_no_slot) {
+            pr->slot = s;
+        }
+        pr->done = (v == 0U) ? T_TRUE : T_FALSE;
+    }
     return st;
 }
 
 /*
- * Probe for *k from slot t_map_slot_of(k->h) and fill *pr (see
- * t_map_probe_t); the insertion slot is the first tombstone on the probe
+ * Probe for *k from slot t_map_slot_of(m, k->h) and fill *pr (see
+ * t_map_probe_t); the insertion slot is the first deleted slot on the probe
  * path, or the empty slot that ended it.
  */
 static t_map_status_t t_map_find(t_map_t *m, t_map_held_t *hd, const t_map_kref_t *k,
                                  t_map_probe_t *pr)
 {
     t_map_status_t st = T_MAP_OK;
-    t_u32 s = t_map_slot_of(k->h);
+    t_u32 s = t_map_slot_of(m, k->h);
     t_u32 steps = 0U;
 
     pr->found = T_FALSE;
     pr->done = T_FALSE;
     pr->slot = t_map_no_slot;
     pr->pos = 0U;
-    while ((st == T_MAP_OK) && (pr->done == T_FALSE) && (steps < (t_u32)T_MAP_SLOTS)) {
+    while ((st == T_MAP_OK) && (pr->done == T_FALSE) && (steps < t_map_nslots(m))) {
         t_u32 v = 0U;
 
         st = t_map_slot_get(m, hd, s, &v);
         if (st == T_MAP_OK) {
             st = t_map_visit(m, hd, k, s, v, pr);
         }
-        s = t_map_slot_next(s);
+        s = t_map_slot_next(m, s);
         steps = steps + 1U;
     }
     /* At most used <= half the slots are not empty: the probe met an empty slot or the key. */
@@ -563,15 +563,15 @@ static t_map_status_t t_map_find(t_map_t *m, t_map_held_t *hd, const t_map_kref_
     return st;
 }
 
-/* The first empty slot on the probe path of hash h (the index has no tombstones). */
+/* The first empty slot on the probe path of hash h (the rebuilt index has no deleted slots). */
 static t_map_status_t t_map_free_slot(t_map_t *m, const t_map_held_t *hd, t_u32 h, t_u32 *slot)
 {
     t_map_status_t st = T_MAP_OK;
-    t_u32 s = t_map_slot_of(h);
+    t_u32 s = t_map_slot_of(m, h);
     t_u32 steps = 0U;
     t_bool done = T_FALSE;
 
-    while ((st == T_MAP_OK) && (done == T_FALSE) && (steps < (t_u32)T_MAP_SLOTS)) {
+    while ((st == T_MAP_OK) && (done == T_FALSE) && (steps < t_map_nslots(m))) {
         t_u32 v = 0U;
 
         st = t_map_slot_get(m, hd, s, &v);
@@ -579,7 +579,7 @@ static t_map_status_t t_map_free_slot(t_map_t *m, const t_map_held_t *hd, t_u32 
             *slot = s;
             done = T_TRUE;
         } else {
-            s = t_map_slot_next(s);
+            s = t_map_slot_next(m, s);
             steps = steps + 1U;
         }
     }
@@ -588,64 +588,144 @@ static t_map_status_t t_map_free_slot(t_map_t *m, const t_map_held_t *hd, t_u32 
 }
 
 /*
- * Slide the live entries down in order (byte keys move with them) and
- * rebuild the index from their stored hashes. The contents do not change;
- * used becomes len (and key_used key_live for byte keys).
+ * Job move: slide the live entries down in insertion order from entry jsrc
+ * on; jdst is where the next live entry goes.
+ * jkoff is where its key bytes go and jkdone counts the bytes of entry
+ * jsrc already moved.
+ * The source of every copy is still intact, so after a fault the job
+ * resumes at its cursors. Then used becomes len
+ * (and key_used key_live)
+ * and the index wipe follows.
  */
-static t_map_status_t t_map_compact(t_map_t *m, t_map_held_t *hd)
+static t_map_status_t t_map_move(t_map_t *m, t_map_held_t *hd)
 {
     t_map_status_t st = T_MAP_OK;
-    t_u32 src = 0U;
-    t_u32 dst = 0U;
-    t_u32 koff = 0U;
 
-    while ((st == T_MAP_OK) && (src < m->used)) {
+    while ((st == T_MAP_OK) && (m->jsrc < m->used)) {
         t_map_entry_t e;
 
-        st = t_map_ent_get(m, hd, src, &e);
+        st = t_map_ent_get(m, hd, m->jsrc, &e);
         if ((st == T_MAP_OK) && (e.live == T_TRUE)) {
-            if (e.key_off != koff) {
-                st = t_map_key_move(m, hd, e.key_off, koff, e.key_len);
-                e.key_off = koff;
+            if (e.key_off != m->jkoff) {
+                st = t_map_key_move(m, hd, e.key_off, m->jkoff, e.key_len, &m->jkdone);
+                e.key_off = m->jkoff;
             }
-            koff = koff + e.key_len;
-            if ((st == T_MAP_OK) && (src != dst)) {
-                st = t_map_ent_set(m, hd, dst, &e);
+            if ((st == T_MAP_OK) && (m->jsrc != m->jdst)) {
+                st = t_map_ent_set(m, hd, m->jdst, &e);
             }
-            dst = dst + 1U;
+            if (st == T_MAP_OK) {
+                m->jkoff = m->jkoff + e.key_len;
+                m->jdst = m->jdst + 1U;
+            }
         }
-        src = src + 1U;
+        if (st == T_MAP_OK) {
+            m->jsrc = m->jsrc + 1U;
+            m->jkdone = 0U;
+        }
     }
     if (st == T_MAP_OK) {
-        t_assert((dst == m->len) ? T_TRUE : T_FALSE);
-        t_assert((koff == m->key_live) ? T_TRUE : T_FALSE);
-        m->used = dst;
-        m->key_used = koff;
-        st = t_map_index_clear(m, hd);
+        t_assert((m->jdst == m->len) ? T_TRUE : T_FALSE);
+        t_assert((m->jkoff == m->key_live) ? T_TRUE : T_FALSE);
+        m->used = m->jdst;
+        m->key_used = m->jkoff;
+        m->job = t_map_job_wipe;
+        m->jsrc = 0U;
     }
-    src = 0U;
-    while ((st == T_MAP_OK) && (src < m->used)) {
+    return st;
+}
+
+/* Job wipe: empty the index slots of every stripe from stripe jsrc on; the rebuild follows. */
+static t_map_status_t t_map_wipe(t_map_t *m)
+{
+    t_map_status_t st = T_MAP_OK;
+
+    t_assert((m->jsrc <= m->stripes) ? T_TRUE : T_FALSE);
+    while ((st == T_MAP_OK) && (m->jsrc < m->stripes)) {
+        st = t_map_wipe_page(m, m->jsrc);
+        if (st == T_MAP_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == T_MAP_OK) {
+        m->job = t_map_job_index;
+        m->jsrc = 0U;
+    }
+    return st;
+}
+
+/*
+ * Job index: put entries jsrc..used-1 (all live after a move or a clear)
+ * back into the index from their stored hashes; entry jsrc is in the index
+ * only once its slot write succeeded, so after a fault the job resumes at
+ * jsrc.
+ */
+static t_map_status_t t_map_rebuild(t_map_t *m, const t_map_held_t *hd)
+{
+    t_map_status_t st = T_MAP_OK;
+
+    while ((st == T_MAP_OK) && (m->jsrc < m->used)) {
         t_map_entry_t e;
         t_u32 s = 0U;
 
-        st = t_map_ent_get(m, hd, src, &e);
+        st = t_map_ent_get(m, hd, m->jsrc, &e);
         if (st == T_MAP_OK) {
+            t_assert(e.live);
             st = t_map_free_slot(m, hd, e.hash, &s);
         }
         if (st == T_MAP_OK) {
-            st = t_map_slot_set(m, hd, s, src + 1U);
+            st = t_map_slot_set(m, hd, s, m->jsrc + 1U);
         }
-        src = src + 1U;
+        if (st == T_MAP_OK) {
+            m->jsrc = m->jsrc + 1U;
+        }
+    }
+    if (st == T_MAP_OK) {
+        m->job = t_map_job_none;
+        m->jsrc = 0U;
     }
     return st;
+}
+
+/*
+ * Run the pending job, if any, to its end (OK) or to its first fault (it
+ * resumes there next time).
+ */
+static t_map_status_t t_map_settle(t_map_t *m)
+{
+    t_map_status_t st = T_MAP_OK;
+    t_map_held_t hd;
+
+    t_map_held_init(&hd, T_TRUE);
+    if (m->job == t_map_job_move) {
+        st = t_map_move(m, &hd);
+    }
+    if ((st == T_MAP_OK) && (m->job == t_map_job_wipe)) {
+        st = t_map_wipe(m);
+    }
+    if ((st == T_MAP_OK) && (m->job == t_map_job_index)) {
+        st = t_map_rebuild(m, &hd);
+    }
+    t_assert(((st != T_MAP_OK) || (m->job == t_map_job_none)) ? T_TRUE : T_FALSE);
+    t_map_release(m, &hd);
+    return st;
+}
+
+/* Start job job with every cursor at 0. */
+static void t_map_job_start(t_map_t *m, t_u32 job)
+{
+    m->job = job;
+    m->jsrc = 0U;
+    m->jdst = 0U;
+    m->jkoff = 0U;
+    m->jkdone = 0U;
 }
 
 /* T_TRUE when a new key (of key_len bytes) fits after the last entry (and key byte). */
 static t_bool t_map_tail_room(const t_map_t *m, t_u32 key_len)
 {
-    t_bool ok = (m->used < (t_u32)T_MAP_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->used < t_map_ncap(m)) ? T_TRUE : T_FALSE;
 
-    if (key_len > (t_map_key_bytes - m->key_used)) {
+    if (key_len > (t_map_nkey(m) - m->key_used)) {
         ok = T_FALSE;
     }
     return ok;
@@ -654,15 +734,19 @@ static t_bool t_map_tail_room(const t_map_t *m, t_u32 key_len)
 /* T_TRUE when a new key (of key_len bytes) fits once the deleted entries are gone. */
 static t_bool t_map_live_room(const t_map_t *m, t_u32 key_len)
 {
-    t_bool ok = (m->len < (t_u32)T_MAP_CAP) ? T_TRUE : T_FALSE;
+    t_bool ok = (m->len < t_map_ncap(m)) ? T_TRUE : T_FALSE;
 
-    if (key_len > (t_map_key_bytes - m->key_live)) {
+    if (key_len > (t_map_nkey(m) - m->key_live)) {
         ok = T_FALSE;
     }
     return ok;
 }
 
-/* Add absent key *k (insertion slot slot from t_map_find) with *value. */
+/*
+ * Add absent key *k (insertion slot slot from t_map_find) with *value. The
+ * key bytes and the entry go past key_used and used first; the slot write
+ * makes the key visible, and only memory writes follow it.
+ */
 static t_map_status_t t_map_insert(t_map_t *m, t_map_held_t *hd, const t_map_kref_t *k, t_u32 slot,
                                const t_u32 *value)
 {
@@ -674,7 +758,13 @@ static t_map_status_t t_map_insert(t_map_t *m, t_map_held_t *hd, const t_map_kre
     } else if (t_map_live_room(m, k->len) == T_FALSE) {
         st = T_MAP_FULL;
     } else if (t_map_tail_room(m, k->len) == T_FALSE) {
-        st = t_map_compact(m, hd);
+        if (t_page_epoch(m->space) == (t_map_epoch_max - 1U)) {
+            st = T_MAP_EPOCH_LIMIT;
+        } else {
+            t_map_job_start(m, t_map_job_move);
+            t_map_bump(m);
+            st = t_map_settle(m);
+        }
         if (st == T_MAP_OK) {
             st = t_map_free_slot(m, hd, k->h, &s);
         }
@@ -685,7 +775,7 @@ static t_map_status_t t_map_insert(t_map_t *m, t_map_held_t *hd, const t_map_kre
         t_map_entry_t e;
         t_u32 p = m->used;
 
-        t_assert(((p < (t_u32)T_MAP_CAP) && (s < (t_u32)T_MAP_SLOTS)) ? T_TRUE : T_FALSE);
+        t_assert(((p < t_map_ncap(m)) && (s < t_map_nslots(m))) ? T_TRUE : T_FALSE);
         e.key_off = m->key_used;
         e.key_len = k->len;
         st = t_map_key_store(m, hd, e.key_off, k->key, k->len);
@@ -715,32 +805,17 @@ t_map_status_t t_map_init(t_map_t *m, t_page_space_t *space)
 
     if ((m != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* No codec for the three separate map regions. */
-            if ((space->ops == &T_PAGE_OPS_NONE) && (space->n_used == 0U)
-                && (t_page_pages(space) >= (t_u32)T_MAP_PAGES)) {
-                t_map_held_t hd;
-                t_u32 p = 0U;
+            t_u32 n = t_page_pages(space);
 
+            if ((space->n_used == 0U) && (n >= (t_u32)T_MAP_PAGES)) {
                 m->space = space;
-                m->reserved = T_FALSE;
+                m->stripes = (t_u32)T_MAP_PAGES;
                 m->used = 0U;
                 m->len = 0U;
                 m->key_used = 0U;
                 m->key_live = 0U;
-                st = T_MAP_OK;
-                /* First pins in page order: page p takes frame p. */
-                while ((st == T_MAP_OK) && (p < (t_u32)T_MAP_PAGES)) {
-                    st = t_map_pin(m, p, T_FALSE);
-                    if (st == T_MAP_OK) {
-                        t_map_unpin(m, p);
-                        p = p + 1U;
-                    }
-                }
-                if (st == T_MAP_OK) {
-                    t_map_held_init(&hd, T_TRUE);
-                    st = t_map_index_clear(m, &hd);
-                    t_map_release(m, &hd);
-                }
+                t_map_job_start(m, t_map_job_wipe);
+                st = t_map_settle(m);
                 if (st != T_MAP_OK) {
                     m->space = NULL;
                 }
@@ -756,10 +831,10 @@ t_map_status_t t_map_put(t_map_t *m, t_bytes_t key, const t_u32 *value)
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if ((t_map_valid(m) == T_TRUE) && (value != NULL)) {
-        st = t_map_reserve(m);
-    }
-    if (st == T_MAP_OK) {
         st = t_map_key_check(key.ptr, key.len);
+        if (st == T_MAP_OK) {
+            st = t_map_settle(m);
+        }
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
@@ -783,7 +858,6 @@ t_map_status_t t_map_put(t_map_t *m, t_bytes_t key, const t_u32 *value)
             }
             t_map_release(m, &hd);
         }
-        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }
@@ -794,6 +868,9 @@ t_map_status_t t_map_get(t_map_t *m, t_bytes_t key, t_u32 *out)
 
     if ((t_map_valid(m) == T_TRUE) && (out != NULL)) {
         st = t_map_key_check(key.ptr, key.len);
+        if (st == T_MAP_OK) {
+            st = t_map_settle(m);
+        }
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
@@ -820,15 +897,16 @@ t_map_status_t t_map_get(t_map_t *m, t_bytes_t key, t_u32 *out)
     return st;
 }
 
+/* Delete writes one entry (live = T_FALSE): its slot then counts as deleted. */
 t_map_status_t t_map_del(t_map_t *m, t_bytes_t key)
 {
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if (t_map_valid(m) == T_TRUE) {
-        st = t_map_reserve(m);
-    }
-    if (st == T_MAP_OK) {
         st = t_map_key_check(key.ptr, key.len);
+        if (st == T_MAP_OK) {
+            st = t_map_settle(m);
+        }
         if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_map_kref_t k;
@@ -850,9 +928,6 @@ t_map_status_t t_map_del(t_map_t *m, t_bytes_t key)
                     st = t_map_ent_set(m, &hd, pr.pos, &e);
                 }
                 if (st == T_MAP_OK) {
-                    st = t_map_slot_set(m, &hd, pr.slot, t_map_tomb);
-                }
-                if (st == T_MAP_OK) {
                     t_assert((m->len > 0U) ? T_TRUE : T_FALSE);
                     m->len = m->len - 1U;
                     m->key_live = m->key_live - e.key_len;
@@ -863,7 +938,6 @@ t_map_status_t t_map_del(t_map_t *m, t_bytes_t key)
             }
             t_map_release(m, &hd);
         }
-        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }
@@ -883,37 +957,33 @@ t_u32 t_map_cap(const t_map_t *m)
     t_u32 n = 0U;
 
     if (t_map_valid(m) == T_TRUE) {
-        n = (t_u32)T_MAP_CAP;
+        n = t_map_ncap(m);
     }
     return n;
 }
 
+/*
+ * Clear empties the map in memory, then wipes the index (now or, after a
+ * fault, on the next call).
+ */
 t_map_status_t t_map_clear(t_map_t *m)
 {
     t_map_status_t st = T_MAP_ERR_ARG;
 
     if (t_map_valid(m) == T_TRUE) {
-        st = t_map_reserve(m);
-    }
-    if (st == T_MAP_OK) {
         if (t_page_epoch(m->space) == t_map_epoch_max) {
             st = T_MAP_EPOCH_LIMIT;
         } else {
-            t_map_held_t hd;
-
-            t_map_held_init(&hd, T_TRUE);
-            st = t_map_index_clear(m, &hd);
-            t_map_release(m, &hd);
-            if (st == T_MAP_OK) {
-                m->used = 0U;
-                m->len = 0U;
-                m->key_used = 0U;
-                m->key_live = 0U;
-                t_map_bump(m);
-                t_assert(t_map_valid(m));
-            }
+            m->used = 0U;
+            m->len = 0U;
+            m->key_used = 0U;
+            m->key_live = 0U;
+            t_map_job_start(m, t_map_job_wipe);
+            t_map_bump(m);
+            (void)t_map_settle(m);
+            st = T_MAP_OK;
+            t_assert(t_map_valid(m));
         }
-        t_map_drop(m, (t_u32)T_MAP_PAGES);
     }
     return st;
 }
@@ -946,6 +1016,31 @@ static t_map_status_t t_map_key_out(t_map_t *m, t_map_held_t *hd, const t_map_en
     return st;
 }
 
+/*
+ * Find the first live entry at or after *p: OK with it in *e and *p at it,
+ * END when there is none, or the fault that stopped the scan.
+ */
+static t_map_status_t t_map_next_live(t_map_t *m, const t_map_held_t *hd, t_u32 *p,
+                                      t_map_entry_t *e)
+{
+    t_map_status_t st = T_MAP_OK;
+    t_bool live = T_FALSE;
+
+    while ((st == T_MAP_OK) && (live == T_FALSE) && (*p < m->used)) {
+        st = t_map_ent_get(m, hd, *p, e);
+        if ((st == T_MAP_OK) && (e->live == T_TRUE)) {
+            live = T_TRUE;
+        } else {
+            *p = *p + 1U;
+        }
+    }
+    if ((st == T_MAP_OK) && (live == T_FALSE)) {
+        st = T_MAP_END;
+    }
+    t_assert(((st != T_MAP_OK) || (*p < m->used)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
 t_map_status_t t_map_iter_next(t_map_t *m, t_map_iter_t *it, t_u8 *key_out, t_u32 key_cap,
                                t_u32 *key_len, t_u32 *value)
 {
@@ -956,32 +1051,22 @@ t_map_status_t t_map_iter_next(t_map_t *m, t_map_iter_t *it, t_u8 *key_out, t_u3
         if (t_page_check_epoch(m->space, it->epoch) != T_PAGE_OK) {
             st = T_MAP_ITER_INVALIDATED;
         } else {
+            st = t_map_settle(m);
+        }
+        if (st == T_MAP_OK) {
             t_map_held_t hd;
             t_u32 p = it->pos;
-            t_bool live = T_FALSE;
             t_map_entry_t e;
 
             t_map_held_init(&hd, T_FALSE);
-            st = T_MAP_OK;
-            while ((st == T_MAP_OK) && (live == T_FALSE) && (p < m->used)) {
-                st = t_map_ent_get(m, &hd, p, &e);
-                if ((st == T_MAP_OK) && (e.live == T_TRUE)) {
-                    live = T_TRUE;
-                } else {
-                    p = p + 1U;
-                }
-            }
-            if ((st == T_MAP_OK) && (live == T_FALSE)) {
-                st = T_MAP_END;
-            } else if (st == T_MAP_OK) {
+            st = t_map_next_live(m, &hd, &p, &e);
+            if (st == T_MAP_OK) {
                 st = t_map_key_out(m, &hd, &e, key_out, key_cap, key_len);
                 if (st == T_MAP_OK) {
                     *value = e.value;
                     it->pos = p + 1U;
                 }
                 t_assert(((st != T_MAP_OK) || (it->pos <= m->used)) ? T_TRUE : T_FALSE);
-            } else {
-                t_assert((st != T_MAP_OK) ? T_TRUE : T_FALSE);
             }
             t_map_release(m, &hd);
         }

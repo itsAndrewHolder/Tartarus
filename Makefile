@@ -90,7 +90,7 @@ test-timing: build
 # lock verifier, which must have run and passed); L1-L5 on those sources run
 # once, in the slice loop (TestDogfoodRehearsalInputs proves the green copy
 # has no other input). The slice loop copies each slice before the ones that
-# depend on it, spill deps included (CP 7.19: t_pool and t_vec link t_spill).
+# depend on it, spill deps included (CP 7.19, 7.19a: t_pool, t_vec, t_map and t_sb link t_spill).
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
 		mkdir -p "$$TMPD/red_cscan" "$$TMPD/core/red_tjson" "$$TMPD/docs"; \

@@ -40,17 +40,14 @@ func init() {
 
 // generateSbTemplate emits <name>.h and <name>.c for a string builder with
 // --resident-cap pages of 16 chars for paged mode. --type must be char (the
-// builder holds characters, Q39) and --codec none: the spill backend and
-// codecs arrive with CP 7.18.
+// builder holds characters, Q39). A codec (the built-in word codec only) adds
+// a spill binding (CP 7.19a).
 func generateSbTemplate(req ContainerRequest) ([]OutputFile, error) {
 	if req.ElemType != "char" {
 		return nil, fmt.Errorf("%w: sb template needs --type char (got %q)", ErrUsage, req.ElemType)
 	}
 	if req.TypeHeader != "" {
 		return nil, fmt.Errorf("%w: sb template takes no --type-header (char needs none)", ErrUsage)
-	}
-	if req.Codec != "none" {
-		return nil, fmt.Errorf("%w: sb template supports only --codec none until the spill backend (CP 7.18)", ErrUsage)
 	}
 	if req.ResidentCap > sbMaxPages {
 		return nil, fmt.Errorf("%w: sb template --resident-cap must be <= %d (16-bit C89 enum limit)", ErrUsage, sbMaxPages)
@@ -59,7 +56,16 @@ func generateSbTemplate(req ContainerRequest) ([]OutputFile, error) {
 		return nil, fmt.Errorf("%w: sb template --name %q is too long: %s%s exceeds 31 characters (use at most %d)",
 			ErrUsage, req.Name, req.Name, "_append_u32_dec", 31-sbLongestSuffix)
 	}
+	// A spill builder (--codec) keeps @U@_PAGES frames but may have up to
+	// 65536 pages, like a spill vec.
+	logDoc := strings.ToUpper(req.Name) + "_PAGES"
+	logical := "(t_u32)" + logDoc
+	if req.Codec != "none" {
+		logical, logDoc = "(t_u32)65536UL", "65536"
+	}
 	r := strings.NewReplacer(
+		"@LOGICAL@", logical,
+		"@LOGDOC@", logDoc,
 		"@N@", req.Name,
 		"@U@", strings.ToUpper(req.Name),
 		"@PAGES@", strconv.Itoa(req.ResidentCap),
@@ -70,6 +76,9 @@ func generateSbTemplate(req ContainerRequest) ([]OutputFile, error) {
 	hdr := "#ifndef " + guard + "\n#define " + guard + "\n" +
 		wrapLongLines(r.Replace(sbHeaderBody), mapLineLimit) + "\n#endif /* " + guard + " */\n"
 	src := wrapLongLines(r.Replace(sbSourceBody), mapLineLimit)
+	if req.Codec != "none" {
+		return spillContainer(req, hdr, src)
+	}
 	return []OutputFile{
 		{RelPath: req.Name + ".h", Body: hdr},
 		{RelPath: req.Name + ".c", Body: src},
@@ -90,7 +99,7 @@ const sbHeaderBody = `
  *     len < cap, so a buffer one char longer than the longest content
  *     always holds a C string; @N@_view gives it.
  *   - paged: over a resident page space, in pages of @U@_PER_PAGE chars,
- *     capacity min(pages in the space, @U@_PAGES) * @U@_PER_PAGE; the
+ *     capacity min(pages in the space, @LOGDOC@) * @U@_PER_PAGE; the
  *     builder owns the typed frames and is the only user of the space
  *     (set up by the caller with t_page_space_init and T_PAGE_OPS_NONE).
  *     The content is read back with @N@_copy_out. An instance used only
@@ -238,7 +247,7 @@ const sbSourceBody = `#include "@N@.h"
  * String builder (CP 7.11); the contract is in @N@.h. Invariants of an
  * initialised builder: exactly one of buf and space is set; len <= cap;
  * in fixed mode cap >= 1; in paged mode cap is a whole number of pages,
- * 1 to @U@_PAGES of @U@_PER_PAGE chars, and every page below
+ * 1 to @LOGDOC@ of @U@_PER_PAGE chars, and every page below
  * cap / @U@_PER_PAGE exists in the space. Every append checks
  * n <= cap - len before it writes, so no index reaches cap; paged chars
  * are reached only as sb->frames[frame][index] with the frame a pin
@@ -261,7 +270,7 @@ static t_u32 sb_index(t_u32 i)
 static t_bool sb_paged_ok(const @N@_t *sb)
 {
     t_bool ok = T_FALSE;
-    const t_u32 most = (t_u32)@U@_PAGES * (t_u32)@U@_PER_PAGE;
+    const t_u32 most = @LOGICAL@ * (t_u32)@U@_PER_PAGE;
 
     if ((sb->buf == NULL) && (sb->cap >= (t_u32)@U@_PER_PAGE) && (sb->cap <= most)) {
         if (sb_index(sb->cap) == 0U) {
@@ -356,10 +365,10 @@ static @N@_status_t sb_write_paged(@N@_t *sb, const char *src, t_u32 n)
 
     t_assert((n <= (sb->cap - sb->len)) ? T_TRUE : T_FALSE);
     /*
-     * n fits, so it spans at most @U@_PAGES pages: a constant bound. After a
+     * n fits, so it spans at most @LOGDOC@ pages: a constant bound. After a
      * failed pin the remaining passes do nothing.
      */
-    for (pass = 0U; (pass < (t_u32)@U@_PAGES) && (done < n); ++pass) {
+    for (pass = 0U; (pass < @LOGICAL@) && (done < n); ++pass) {
         if (st == @U@_OK) {
             t_u32 at = sb->len + done;
             t_u32 chunk = sb_chunk(at, n - done);
@@ -393,8 +402,8 @@ static @N@_status_t sb_read_paged(@N@_t *sb, t_u32 at, char *dst, t_u32 n)
     t_u32 pass;
 
     t_assert(((at <= sb->len) && (n <= (sb->len - at))) ? T_TRUE : T_FALSE);
-    /* The range is inside the content: at most @U@_PAGES pages, as above. */
-    for (pass = 0U; (pass < (t_u32)@U@_PAGES) && (done < n); ++pass) {
+    /* The range is inside the content: at most @LOGDOC@ pages, as above. */
+    for (pass = 0U; (pass < @LOGICAL@) && (done < n); ++pass) {
         if (st == @U@_OK) {
             t_u32 pos = at + done;
             t_u32 chunk = sb_chunk(pos, n - done);
@@ -512,8 +521,8 @@ static @N@_status_t sb_digits(@N@_t *sb, t_fmt_status_t fs, const t_fmt_digits_t
             /* The one read of a space field: t_page has no page-count accessor. */
             t_u32 pages = space->n_pages;
 
-            if (pages > (t_u32)@U@_PAGES) {
-                pages = (t_u32)@U@_PAGES;
+            if (pages > @LOGICAL@) {
+                pages = @LOGICAL@;
             }
             sb->buf = NULL;
             sb->space = space;

@@ -242,7 +242,7 @@ static t_u32 fzm_model_del(fzm_model_t *md, t_u32 ki, t_u32 klen)
         md->it_valid = T_FALSE;
         r = 0U;
     }
-    t_assert((md->bytes <= ((t_u32)T_MAP_KEY_PAGES * (t_u32)T_MAP_KEY_PAGE_BYTES)) ? T_TRUE
+    t_assert((md->bytes <= ((t_u32)T_MAP_PAGES * (t_u32)T_MAP_KEY_PAGE_BYTES)) ? T_TRUE
                                                                                    : T_FALSE);
     return r;
 }
@@ -296,7 +296,7 @@ static t_u32 fzm_check(const fzm_t *m)
 /* Put pool key ki with val into both maps. */
 static t_u32 fzm_op_put(fzm_t *m, t_u32 ki, t_u32 val)
 {
-    t_u32 room = (t_u32)T_MAP_KEY_PAGES * (t_u32)T_MAP_KEY_PAGE_BYTES;
+    t_u32 room = (t_u32)T_MAP_PAGES * (t_u32)T_MAP_KEY_PAGE_BYTES;
     t_u32 bad = 0U;
     t_u32 want;
 

@@ -108,6 +108,11 @@
       "checkpoint": "7.19",
       "bytes": 644259,
       "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19 (9994de3efb48, 3686870274 bytes, up from 3686226015 on 648db277d6c1). Runner growth only: the L4-spill gate and the doctor probe doc-spill, whose six core slices (t_u64, t_f64, t_os, t_page, t_page_policy, t_spill) are embedded in the runner (core/embed.go). No new tool, layer or external component (ledger entry spill-temp-files, image_bytes 0)."
+    },
+    {
+      "checkpoint": "7.19a",
+      "bytes": 17486,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19a (5dd7ab69fcfb, 3686887760 bytes, up from 3686870274 on 9994de3efb48). Runner growth only: the map stripe-page and finish-on-next-call templates, the map and sb spill glue, the L4-spill rule that every paged container kind declares a workload, and formal site asserts that end the path after a failed site. No new tool, layer or external component."
     }
   ],
   "wine_allowance_bytes": 0

@@ -10,43 +10,54 @@
 #include "t_page.h"
 
 /*
- * Hash map from t_u32 keys to t_u32 values over a resident page space
- * (CP 7.8; Q21, Q39b). Static capacity: at most T_MAP_U32_CAP entries, fixed at
- * generation time; a put of a new key into a full map answers T_MAP_U32_FULL and
- * nothing ever grows or moves out of the map's own arrays.
+ * Hash map from t_u32 keys to t_u32 values over a page space (CP 7.8,
+ * CP 7.19a; Q21, Q39b). Static geometry: a put of a new key into a full map
+ * answers T_MAP_U32_FULL and nothing ever grows.
  *
- * Layout. The space's pages are split into regions: T_MAP_U32_ENTRY_PAGES pages
- * of entries (a dense array in insertion order, 16 per page), then
- * T_MAP_U32_INDEX_PAGES pages of index slots (32 per page: open addressing with
- * linear probing over T_MAP_U32_SLOTS slots, so the load factor stays at or
- * below 1/2,
+ * Layout. Every page of the map is a stripe (t_map_u32_page_t) of
+ * T_MAP_U32_PER_PAGE entries (one dense array in insertion order across the
+ * stripes),
+ * and T_MAP_U32_SLOTS_PER_PAGE index slots (open addressing with linear probing
+ * over all the stripes' slots, so the load factor stays at or below 1/2,
  * deleted entries included).
+ * The capacity is T_MAP_U32_CAP entries over T_MAP_U32_PAGES stripes, fixed at
+ * generation time.
+ * A stripe sits in whichever frame the space gives it: the map reaches a
+ * stripe only through the frame its pin returns and pins one page at a
+ * time, so a space with a single frame is enough.
  *
  * Hashing does not depend on pointer values, so the same operations give
  * the same layout and the same iteration order on every lane:
  * t_map_u32_hash is a fixed integer mix of the key (Wang's hash32shift).
  *
- * Delete marks the entry dead and turns its index slot into a tombstone.
- * When a new key does not fit after the last entry (or, for byte keys,
- * after the last key byte) but would fit without the dead entries, put
- * first compacts: the live entries slide down in their insertion order,
+ * Delete marks the entry dead; a slot whose entry is dead counts as a
+ * deleted slot. When a new key does not fit after the last entry (or, for
+ * byte keys, after the last key byte) but would fit without the dead
+ * entries, put first compacts: the live entries slide down in their
+ * insertion order,
  * and the index is rebuilt. Iteration visits live entries in insertion
  * order.
  *
  * The caller owns the page table and sets up the space
- * (t_page_space_init with T_PAGE_OPS_NONE and at least T_MAP_U32_PAGES pages,
- * none of them used yet); init touches every page in order, so page p sits
- * in frame p, and the map is the only user of the space.
+ * (t_page_space_init with at most T_MAP_U32_PAGES frames, none used yet) and
+ * the map is its only user; the caller must own the space exclusively for
+ * the duration of a call.
  *
- * put of a new key, del and clear are structural changes (a compaction
- * only happens inside a put that adds a key): they bump the space's epoch,
- * so an iterator taken before one answers T_MAP_U32_ITER_INVALIDATED. A put that
- * replaces the value of a key already present is not.
+ * put of a new key, del and clear are structural changes: they bump the
+ * space's epoch, so an iterator taken before one answers
+ * T_MAP_U32_ITER_INVALIDATED. A put that replaces the value of a key already
+ * present is not. A put that must compact first bumps the epoch twice:
+ * when the compaction starts and when the key goes in.
  *
- * Mutators reserve all regions before writing, including compaction
- * and clear. A failed reservation drops its pins without changing keys,
- * values, insertion order or epoch. The caller must own the space
- * exclusively for the duration of a call.
+ * Faults. Over a spill backend every page switch can fail. A call that
+ * answers T_MAP_U32_PAGE_FAULT changed nothing a caller can see (keys, values,
+ * insertion order), and repeating it gives the answer it would have given
+ * without the fault. Work that spans pages (a compaction, the index wipe
+ * of clear) is recorded in the map before it starts, and every call that
+ * reads pages finishes it first: after a fault even get or iter_next may
+ * write pages, and answers PAGE_FAULT while that work cannot finish. clear
+ * needs no page: it empties the map at once and wipes the index then or,
+ * after a fault, at the start of the next call.
  */
 
 /* Status codes. */
@@ -63,16 +74,13 @@ typedef enum t_map_u32_status_e {
 } t_map_u32_status_t;
 
 /*
- * Geometry: pages per region and their first page, entries per page
- * (T_MAP_U32_PER_PAGE = 1 << T_MAP_U32_PAGE_SHIFT), slots per page
- * (T_MAP_U32_SLOTS_PER_PAGE = 1 << T_MAP_U32_SLOT_SHIFT), the capacity and the slot
- * count.
+ * Geometry: stripes (the frame count, and the page count of a resident
+ * map), entries per stripe (T_MAP_U32_PER_PAGE = 1 << T_MAP_U32_PAGE_SHIFT), slots per
+ * stripe (T_MAP_U32_SLOTS_PER_PAGE = 1 << T_MAP_U32_SLOT_SHIFT),
+ * and the capacity and slot count of T_MAP_U32_PAGES stripes.
  */
 enum {
-    T_MAP_U32_ENTRY_PAGES = 1,
-    T_MAP_U32_INDEX_PAGES = 1,
-    T_MAP_U32_INDEX_BASE = 1,
-    T_MAP_U32_PAGES = 2,
+    T_MAP_U32_PAGES = 1,
     T_MAP_U32_PER_PAGE = 16,
     T_MAP_U32_PAGE_SHIFT = 4,
     T_MAP_U32_SLOTS_PER_PAGE = 32,
@@ -89,23 +97,35 @@ typedef struct t_map_u32_entry_s {
     t_u32 value;
 } t_map_u32_entry_t;
 
-/* One page of index slots (a struct, so a page clears in one assignment). */
+/* The index slots of one stripe (a struct, so they clear in one assignment). */
 typedef struct t_map_u32_slot_page_s {
     t_u32 s[T_MAP_U32_SLOTS_PER_PAGE];
 } t_map_u32_slot_page_t;
 
+/* One stripe: entries, index slots and key bytes. Treat the fields as private. */
+typedef struct t_map_u32_page_s {
+    t_map_u32_entry_t e[T_MAP_U32_PER_PAGE];
+    t_map_u32_slot_page_t slots;
+} t_map_u32_page_t;
+
 /*
- * The map. Treat the fields as private. space is the caller's page space;
- * entries 0..used-1 are taken (len of them live); a slot holds 0 (empty),
- * 0xFFFFFFFF (a deleted entry) or p + 1 for entry p.
+ * The map. Treat the fields as private. space is the caller's page space
+ * and frames[f] the stripe frame f holds; stripes is the map's page count;
+ * entries 0..used-1 are taken (len of them live); a slot holds 0 (empty)
+ * or p + 1 for entry p.
+ * job is the unfinished multi-page work (0 none, 1 compaction moving
+ * entries, 2 index wipe, 3 index rebuild) and its cursors are jsrc and
+ * jdst.
  */
 typedef struct t_map_u32_s {
     t_page_space_t *space;
-    t_bool reserved;
-    t_map_u32_entry_t entries[T_MAP_U32_ENTRY_PAGES][T_MAP_U32_PER_PAGE];
-    t_map_u32_slot_page_t slots[T_MAP_U32_INDEX_PAGES];
+    t_map_u32_page_t frames[T_MAP_U32_PAGES];
+    t_u32 stripes;
     t_u32 used;
     t_u32 len;
+    t_u32 job;
+    t_u32 jsrc;
+    t_u32 jdst;
 } t_map_u32_t;
 
 /* An iterator: the next entry to look at and the epoch it was taken at. */
@@ -115,22 +135,24 @@ typedef struct t_map_u32_iter_s {
 } t_map_u32_iter_t;
 
 /*
- * Make m an empty map over space: an initialised page space with at least
- * T_MAP_U32_PAGES pages, none used yet (init places page p in frame p).
- * ERR_ARG when m or space is NULL, space is not an initialised space, it
- * has too few pages or a page is already in a frame; PAGE_FAULT when a page
- * cannot be pinned.
+ * Make m an empty map over space, an initialised page space with no page
+ * at least T_MAP_U32_PAGES pages (the map uses T_MAP_U32_PAGES) and at most
+ * T_MAP_U32_PAGES frames,
+ * used yet, and wipe its index. ERR_ARG when m or space is NULL, space is
+ * not an initialised space, it has too few pages or a page is already in
+ * a frame; PAGE_FAULT when a stripe cannot be pinned or the space gives a
+ * frame past T_MAP_U32_PAGES (m is then not initialised).
  */
 t_map_u32_status_t t_map_u32_init(t_map_u32_t *m, t_page_space_t *space);
 
 /*
  * Map key to a copy of *value: replace the value when key is present,
  * otherwise add the key after the last one (compacting first when only
- * deleted entries are in the way). FULL when the map holds T_MAP_U32_CAP live
- * keys;
- * EPOCH_LIMIT when a new key is refused because the
- * space's epoch cannot advance (checked before FULL); PAGE_FAULT when a
- * page cannot be pinned;
+ * deleted entries are in the way). FULL when the map holds its capacity of
+ * live keys;
+ * EPOCH_LIMIT when a new key is refused because the space's epoch cannot
+ * advance (checked before FULL; a put that must compact needs two epoch
+ * steps); PAGE_FAULT when a page cannot be pinned;
  * ERR_ARG when m is not an initialised map or value is NULL.
  */
 t_map_u32_status_t t_map_u32_put(t_map_u32_t *m, t_u32 key, const t_u32 *value);
@@ -151,13 +173,16 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key);
 /* The number of live keys; 0 when m is not an initialised map. */
 t_u32 t_map_u32_len(const t_map_u32_t *m);
 
-/* The capacity T_MAP_U32_CAP; 0 when m is not an initialised map. */
+/*
+ * The capacity: T_MAP_U32_PER_PAGE entries per stripe; 0 when m is not an
+ * initialised map.
+ */
 t_u32 t_map_u32_cap(const t_map_u32_t *m);
 
 /*
- * Remove every key and bump the epoch, even when m is already empty.
- * EPOCH_LIMIT when the space's epoch cannot advance; PAGE_FAULT when an
- * index page cannot be pinned; ERR_ARG when m is not an initialised map.
+ * Remove every key and bump the epoch, even when m is already empty. Needs
+ * no page (see Faults above). EPOCH_LIMIT when the space's epoch cannot
+ * advance; ERR_ARG when m is not an initialised map.
  */
 t_map_u32_status_t t_map_u32_clear(t_map_u32_t *m);
 
@@ -182,8 +207,8 @@ t_map_u32_status_t t_map_u32_iter_next(t_map_u32_t *m, t_map_u32_iter_t *it, t_u
  * The hash of key (Wang's hash32shift, modular t_u32 arithmetic):
  * x = ~x + (x << 15); x ^= x >> 12; x += x << 2; x ^= x >> 4;
  * x *= 2057; x ^= x >> 16 (the multiplication as shifts and adds).
- * Index slot of a key: hash % T_MAP_U32_SLOTS (probing then walks up, wrapping
- * from the last slot to slot 0).
+ * Index slot of a key: hash % the map's slot count (probing then walks up,
+ * wrapping from the last slot to slot 0).
  */
 t_u32 t_map_u32_hash(t_u32 key);
 

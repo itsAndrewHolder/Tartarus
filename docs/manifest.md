@@ -381,10 +381,9 @@ own). It fails with `T-L4-SPILL-DIVERGENCE`, naming the first differing
 from the all-resident one, or a permanent run diverges before its fault,
 does not end with `fault=5` and `check=1`, or does not report
 `DEGRADED_RESIDENT_ONLY`; with `T-L4-SPILL-VACUOUS` when nothing spilled or
-a fault never fired; and with `T-L4-SPILL-NO-WORKLOAD` when a paged pool or
-vec slice declares no workload. Paged map and sb containers have no spill
-codec yet and skip until CP 7.19a. Every spill file is checked by Layer 1 as
-test code and pinned in the lock (`spill_hashes`, beside the digest).
+a fault never fired; and with `T-L4-SPILL-NO-WORKLOAD` when a slice that
+generates a paged container (pool, vec, map or sb) declares no workload.
+Every spill file is checked by Layer 1 as test code and pinned in the lock (`spill_hashes`, beside the digest).
 
 ## Locking
 
