@@ -1,19 +1,19 @@
-# v0.4.0 checkpoint index (Rev 8.2, plus the cards added since)
+# v0.4.0 checkpoint index (Rev 8.3, 2026-12-12)
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **302 checkpoint rows (296 active, 6 superseded)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 36 · M8 44 · M9 23 · M10 13 · M11 9 · M12 37 · M13 24 (18 active) · M14 11.
+**Totals:** **313 checkpoint rows (287 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 44 (42 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
-- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`, `7.13c`–`7.13e`, `7.15a`, `7.17a`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
+- Ids are final for Rev 8. Letter suffixes (`7.5a`) are used only for cards added after Rev 8 was frozen (`2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, `5.12a`, `6.10a`–`6.10c`, `6.12a`, `7.12a`, `7.13a`, `7.13b`, `7.13c`–`7.13e`, `7.15a`, `7.17a`, `7.19a`, and Rev 8.3's `7.19b`–`7.19l`). If a card turns out not to be atomic, the plan is revised and the index renumbered; `rev7-to-rev8.md` shows how the Rev 7 ids moved.
 - The milestone close (full verification, walkthrough, tag `v0.4.0-m<n>`, EverOS note) is implicit after the last row of each milestone. It is not a checkpoint.
 
 **Columns.**
 - **Depends on:** checkpoints that must be done first. Only the listed ids are dependencies. Every one points backwards in the order (Axiom 9), so working the rows top to bottom always satisfies them; rows in M8–M10 with the same dependencies may be reordered among themselves.
 - **Decisions:** the locked grill-me outcomes (`questions_decisions.md`) the card must restate (`U1`–`U8` are the 2026-12-05 decisions in `research/c23-header-defines_decisions.md` and `research/cxx-tier-and-c-users_decisions.md`, separate from the plan's D1–D20), with a short note where the outcome shapes the card. `Q39b` = the zero-deviation capability design, `GPU` = the GPU map lane, `FFI` = call-plan dispatch, `note` = the "`t_threads` is a v0.4.0 Tier 0 building block" ruling, `D10` = the amended HPC default. **`LR` (lane record)** = the checkpoint adds a lane or an external tool and must record its live `doctor` probe, its Dir 1.1 implementation-defined profile (2.10), its foreign-dependency ledger entry (0.9) and its measured image delta against the cap (0.5) (Axioms 6, 8, 12).
 - **Rev 7 source:** where the work came from: `x.y` (kept, same id), `(renumbered)`, `(modified)`, `(split, part i/n)`, `(replaced)`, `new in Rev 8`, or `new in Rev 8.1` (the Q43 amendment).
-- **Status:** static template (`todo`). Live progress is tracked solely in `STATE.md` (single progress pointer per `RESUME.md`).
+- **Status:** `todo` or `done` (flipped at each checkpoint close; `STATE.md` stays the single progress pointer per `RESUME.md`), `superseded` (the work was absorbed by another card), or `moved` (a plan revision moved the card to a later release; the Decisions cell names the decision and the draft that holds its row). Superseded and moved rows are closed-out: they count in the row total, not as work left.
 
 **Rules the list obeys.**
 - Atomic: one card is one reviewable change that leaves CI green. Rev 7 rows that bundled unrelated work are split (see `rev7-to-rev8.md`); nothing was merged.
@@ -27,7 +27,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 - The `t_os` adapter family (Q39b) is split by capability: core I/O and exit (7.12), clocks and wait/notify (7.14), signal flags (7.15), FP environment (7.16), sockets and event polling (7.17), affinity/NUMA (9.11), MPI (12.26). M7 accepts the POSIX and UART backends; the Win32 backend is accepted under Wine in 12.9.
 - Recursion: the Rule 17.2 ban in Tiers 1–3 (7.7) lands right after `t_vec` (7.6), because its fix hint names the `t_vec` worklist.
 - M8 closes the C90 Mandatory rules with one detector family per gap (8.33–8.38); 8.39 is a verification-only coverage gate.
-- Diff-exec across every execution lane (12.22) comes after the last lane (wasm, AArch64, Thumb-2, RISC-V user, Wine + Win32, ARMv6-M, RISC-V bare metal) and their noise-guard classification (12.2, 12.12). `L4-accel-diff` and the GPU scalar-reference diffs are separate accelerator-vs-scalar checks.
+- Diff-exec across every execution lane (12.22) comes after the last lane v0.4.0 keeps (Wine + Win32, ARMv6-M, RISC-V bare metal) and the Wine noise-guard classification (12.12). Rev 8.3 Q2 moved the wasm, AArch64, Thumb-2 and RISC-V user lanes and the wasm guard (12.1–12.3, 12.5–12.7) to wave 2, so 12.22 is re-cut to 6.5, 12.8, 12.9, 12.12, 12.19 and 12.20. `L4-accel-diff` and the GPU scalar-reference diffs are separate accelerator-vs-scalar checks.
 - The four Dir 4.5/4.6/4.8/4.9 lint rules move from Rev 7's 2.13 into M8 (8.12–8.15) to obey Axiom 7; 2.18 records them as the owners.
 - The `rulebook_rev: 4` bump and its migration fixtures land with 10.1, not with manifest schema v2 (3.1).
 - The runtimes reach full Tier 0 in 13.20; the final self-audit (13.22, full fuzz and mutation per Q28) depends on it, and the release (14.11) re-runs it.
@@ -124,7 +124,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 4.6a | Add the C++ tiers `cxx17_strict`, `cxx20_strict`, `cxx23_strict` and the GNU C++ tiers `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux` to the contract | 3.1, 3.2, 3.10 | U3, U4, U5, U9, U10 | none (Andrew 2026-12-05 reopened Q3) | done |
 | 4.6b | Compile and check C++ slices with C++ drivers | 4.2, 4.6a | U3, U5, U8 | none (Andrew 2026-12-05 reopened Q3) | done |
 | 4.6c | CBMC best effort for C++ and GNU, with honest skips | 4.6b | U6, U7 | none (Andrew 2026-12-05 reopened Q3) | done |
-| 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | done |
+| 4.6d | A C++ reference slice, C++-aware triage and teaching text | 4.6a, 4.6b, 4.6c | U3, U4, U8 | none (Andrew 2026-12-05 reopened Q3) | done |
 | 4.7 | Verify generated sources at their declared tier (pinned bison/flex: ledger entry + measured image delta) | 3.1, 0.5, 0.9 | Q7, Q12, Q26 | 4.7 | done |
 | 4.8 | Import `compile_commands.json` in `triage --compdb` | 3.1 | Q11 | 4.8 | done |
 | 4.9 | Add adopted mode, with C++ TUs as `cxx*_strict` slices (pre-C++17 TUs as passengers) | 4.8 | Q8, Q3, U3 | 4.9 (modified) | done |
@@ -151,7 +151,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 5.10 | Migrate every `T_ASSERT` to `t_assert`, delete the macro and enforce `T-L1-NO-FN-MACRO` on all Tartarus-owned C with an empty allow-list | 5.9 | Q43, Q13, D17 | new in Rev 8.1 | done |
 | 5.11 | Replace the `extern "C"` blocks and the dual-mode inline switch with export-generated `.hpp` wrappers and per-target headers | 5.10, 4.15 | Q44, Q3 (C++ consumer-only), Q14 (`T_RESTRICT` becomes export-generated) | new in Rev 8.1 | done |
 | 5.12 | Remove the remaining conditional directives and enforce `T-L1-PP-ALLOWLIST` with its `explain`/`guide` teaching | 5.11, 2.10, 3.3, 4.15 | Q44, Q39b (no feature-test macros), Q15 (lane types generated) | new in Rev 8.1 | | done |
-| 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | done |
+| 5.12a | Convert the Tier 0 object-like constants to typed `enum`/`const`, `gen table` output and `t_const`, and enforce `T-L1-OBJ-MACRO-ENUM` | 5.12, 5.7, 5.4, 5.3, 5.2, 4.15, 3.3, 2.10, 2.12, 2.14 | GM obj-constants Q1-Q8 | new (GM obj-constants, 2026-12-04) | done |
 
 ## M6: Runtime primitives (zero penalty) (16)
 
@@ -167,14 +167,14 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.8 | Add `t_hot_assert`, removed only by `export --release-hotpath` after a fresh per-site CBMC proof | 5.4, 5.10 | Q13, Q43 (hidden site ids; proof keyed by site id + source/dependency/harness/option digests) | 6.5 (split, part 2/2; modified in Rev 8.1) | done |
 | 6.9 | Add word-wise `t_secure_zero_u32` | 5.4 | — | 6.6 (split, part 1/2) | done |
 | 6.10 | Add `t_emit_f64_bits` and the `-ffp-contract=off` policy | 5.4 | D10, Q35 | 6.6 (split, part 2/2) | done |
-| 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.3) | done |
-| 6.10b | Add the `t_f64` reference divide and route Tier 0 multiply and divide through `t_f64` | 6.10a | D10 | new (Rev 8.3) | done |
-| 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.3) | done |
+| 6.10a | Add the `t_f64` reference multiply and its lane twins | 6.10, 6.4 | D10 | new (Rev 8.2 amendment, 2026-12-09; first labelled Rev 8.3) | done |
+| 6.10b | Add the `t_f64` reference divide and route Tier 0 multiply and divide through `t_f64` | 6.10a | D10 | new (Rev 8.2 amendment, 2026-12-09; first labelled Rev 8.3) | done |
+| 6.10c | Shrink runtime assembly to the minimal port kit | 3.4, 3.5, 5.1 | Q39 | new (Rev 8.2 amendment, 2026-12-09; first labelled Rev 8.3) | done |
 | 6.11 | Add compensated summation `t_f64_sum` | 6.10 | D10 | 6.7 (renumbered) | done |
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | done |
 | 6.12a | Run slice tests on 32-bit DOS too | 6.12, 2.10a | Andrew 2026-12-09 | none (found during CP 6.12) | done |
 
-## M7: Static memory, OS adapters and the Tartarus standard library (36)
+## M7: Static memory, OS adapters and the Tartarus standard library (47)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -206,6 +206,17 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.18 | Add the spill adapter and the lane paging policy | 7.4, 7.12 | Q39b | new in Rev 8 | done |
 | 7.19 | Add the `L4-spill` fault-injection lane (lane record: `doctor` probe, Dir 1.1 profile; no new tool, image delta 0) | 7.5, 7.6, 7.8, 7.11, 7.18, 2.10, 0.5, 0.9 | Q39b, Axioms 6/8/12 | new in Rev 8 | done |
 | 7.19a | Page `t_map` and `t_sb` through the spill store and pass `L4-spill` on them | 7.19, 7.18, 7.6, 7.8 | Andrew 2026-12-12, Q39b | none (inserted during CP 7.19) | done |
+| 7.19b | Run the E2E suite in parallel, build each fixture once, and select affected tests per checkpoint | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.3) | none (Rev 8.3) | todo |
+| 7.19c | Write new E2E tests as transcripts replayed by a small runner | 7.19b | Rev 8.3 Q13, Q14+ | none (Rev 8.3) | todo |
+| 7.19d | Mount the runner from the host and settle the gate key design | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.1) | none (Rev 8.3) | todo |
+| 7.19e | Key each gate on its own code closure | 7.19d | Rev 8.3 Q4 (speed card S.2) | none (Rev 8.3) | todo |
+| 7.19f | Give every L5 harness its own time budget and name slow harnesses | 7.17a, 7.19a | Rev 8.3 Q4 (speed card S.4) | none (Rev 8.3) | todo |
+| 7.19g | Choose the L5 assert form per program by measurement | 7.19f, 7.19a | Rev 8.3 Q5 (speed card S.4b) | none (Rev 8.3) | todo |
+| 7.19h | Add `scripts/checkpoint-close.sh` | 7.15a | Rev 8.3 Q16 | none (Rev 8.3) | todo |
+| 7.19i | Generate the skill command list and the rule docs | 7.19h | Rev 8.3 Q17 | none (Rev 8.3) | todo |
+| 7.19j | Add `scripts/drift-check.sh` for every remaining sync edge | 7.19h, 7.19i | Rev 8.3 Q16, Q17 | none (Rev 8.3) | todo |
+| 7.19k | Add `scripts/card-verify.sh` | 7.19h | Rev 8.3 Q16 | none (Rev 8.3) | todo |
+| 7.19l | Print report figures and the next `/goal` block by script | 7.19h, 7.19k | Rev 8.3 Q15 | none (Rev 8.3) | todo |
 | 7.20 | Build `t_host` on `t_os` (POSIX and UART; the Win32 fixture lands in M12) | 7.9, 7.12 | Q23, Q39 | 7.10 (modified) | todo |
 | 7.21 | Add `t_opt` over `t_host` argv | 7.20 | Q23 | 7.11 (renumbered) | todo |
 | 7.22 | Add `t_topo` | 7.6, 7.8 | — | 7.12 (renumbered) | todo |
@@ -260,8 +271,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.39 | Gate C90 Mandatory coverage: every Mandatory rule has an enforcing owner (verification only, no new detector) | 2.16, 8.16, 8.19, 8.21, 8.33, 8.34, 8.35, 8.36, 8.37, 8.38 | Q39, Q6 | 8.19 (modified) | todo |
 | 8.40 | Add the brace-structure fix producers (15.6, 15.7) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | todo |
 | 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | todo |
-| 8.42 | Extend `tartarus audit` with the tier and contagion report (`--tiers`) | 2.13, 3.11, 8.19 | Q39 | split from 8.19 | todo |
-| 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7 | split from 8.19 | todo |
+| 8.42 | Extend `tartarus audit` with the tier and contagion report (`--tiers`) | 2.13, 3.11, 8.19 | Q39; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
+| 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | todo |
 
 ## M9: Concurrency, threads, embedded safety and bug-class closure (23)
@@ -279,7 +290,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.9 | Guard paging-container handles and pins with `t_spinlock` across threads (cross-thread spill, invalidation; TSan + CBMC) | 7.19, 9.8 | Q39b | new in Rev 8 | todo |
 | 9.10 | Add the cumulative stack call graph | 8.1 | Q27, Q18 | 9.8 (renumbered) | todo |
 | 9.11 | Add `t_os` thread primitives: create/join, affinity and NUMA placement | 7.12 | Q39b | new in Rev 8 | todo |
-| 9.12 | Build the `t_threads` parked pool | 7.14, 7.23, 9.5, 9.8, 9.10, 9.11 | Q25, note | new in Rev 8 | todo |
+| 9.12 | Build the `t_threads` parked pool | 7.14, 7.23, 9.5, 9.8, 9.9, 9.10, 9.11 | Q25, note | new in Rev 8 | todo |
 | 9.13 | Check Dir 5.3 thread creation against `t_threads` | 9.2, 9.3, 9.10, 9.12 | Q25, Q41 | 9.6 (modified) | todo |
 | 9.14 | Build `t_ctx` context switch and coroutines | 3.4, 7.27, 9.10 | Q39b | new in Rev 8 | todo |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | todo |
@@ -328,13 +339,13 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 12.1 | Add the `L4-wasm32` lane (lane record) | 0.5, 0.9, 2.10, 3.3 | Q35, Q12, Q26, LR | 12.1 (split, part 1/2) | todo |
-| 12.2 | Guard against wasm-only false failures (second interpreter: lane record) | 12.1, 0.5, 0.9 | Q35, Q26, LR | 12.1 (split, part 2/2) | todo |
-| 12.3 | Add `export --wasm` | 11.9, 12.1 | Q35 | 12.2 (renumbered) | todo |
+| 12.1 | Add the `L4-wasm32` lane (lane record) | 0.5, 0.9, 2.10, 3.3 | Q35, Q12, Q26, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.1 (split, part 1/2) | moved |
+| 12.2 | Guard against wasm-only false failures (second interpreter: lane record) | 12.1, 0.5, 0.9 | Q35, Q26, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.1 (split, part 2/2) | moved |
+| 12.3 | Add `export --wasm` | 11.9, 12.1 | Q35; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.2 (renumbered) | moved |
 | 12.4 | Share freestanding `memcpy`/`memset`/`memmove` across runtimes | 0.13 | — | 12.3 (renumbered) | todo |
-| 12.5 | Add the AArch64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4 | Q33, LR | 12.4 (renumbered) | todo |
-| 12.6 | Add the Thumb-2 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR | 12.5 (renumbered) | todo |
-| 12.7 | Add the RISC-V 64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR | 12.6 (renumbered) | todo |
+| 12.5 | Add the AArch64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.4 (renumbered) | moved |
+| 12.6 | Add the Thumb-2 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.5 (renumbered) | moved |
+| 12.7 | Add the RISC-V 64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.6 (renumbered) | moved |
 | 12.8 | Add the `L4-win-exec` Wine lane (lane record) | 0.5, 0.9, 2.10, 3.3 | Q42, Q12, Q26, LR | new in Rev 8 | todo |
 | 12.9 | Accept the Win32 `t_os`/`t_host` backend under `L4-win-exec` | 7.20, 12.8 | Q42, Q39 | new in Rev 8 | todo |
 | 12.10 | Add the `--allow-paid-runners` cost guard | 0.3 | Q42 | new in Rev 8 | todo |
@@ -349,17 +360,17 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.19 | Add the `L3-armv6m` strict-alignment lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4, 12.14 | Q33, LR | 12.12 (renumbered) | todo |
 | 12.20 | Add the `L3-riscv64-virt` bare-metal lane (lane record) | 0.5, 0.9, 2.10, 12.14, 12.15 | Q34, LR | 12.13 (renumbered) | todo |
 | 12.21 | Add fixmap windows for runtime-discovered devices | 12.15, 12.20 | Q39 | 12.9 (split, part 3/3) | todo |
-| 12.22 | Run diff-exec across every execution lane and re-baseline `t_u64` (final lane differential) | 6.5, 12.1, 12.2, 12.5, 12.6, 12.7, 12.8, 12.9, 12.12, 12.19, 12.20 | Q33, Q15, Q35, Q42 | 12.7 (modified) | todo |
-| 12.23 | Add `hpc_accel` triage, `scalar_ref` and `L4-accel-diff` | 3.2, 6.11 | D10 | 12.14 (modified) | todo |
-| 12.24 | Accept hand-written SIMD `.S` kernels as Tier 0 | 3.4, 12.23 | D10 | new in Rev 8 | todo |
-| 12.25 | Add NEON `hpc_accel` under `qemu-aarch64` (lane record) | 12.5, 12.23, 0.5, 0.9 | D10, LR | 12.15 (renumbered) | todo |
-| 12.26 | Add the `t_os` MPI adapter (lane record) | 7.12, 7.17, 0.5, 0.9, 2.10 | Q39b, Q26, LR | new in Rev 8 | todo |
-| 12.27 | Define the GPU kernel subset (`kt_step`) and generate its OpenCL C variant with `tartarus gen kernel` | 12.23, 4.15 | GPU, Q43 (no `KT_*` macros, no `#ifdef __OPENCL_VERSION__`) | new in Rev 8 | todo |
-| 12.28 | Add the `L1-kt-opencl` OpenCL C validity check for map-lane kernels | 12.27 | GPU, Q26 | split from 12.27 | todo |
-| 12.29 | Emit SPIR-V with the pinned Clang and validate it with `spirv-val` (lane record) | 0.5, 0.9, 4.15, 12.27, 12.28 | GPU, Q26, LR | new in Rev 8 | todo |
-| 12.30 | Execute GPU kernels through the OpenCL ICD on an opt-in GPU runner (SwiftShader probe recorded; lane record) | 12.10, 12.29, 2.10, 4.15 | GPU, Q42, LR | new in Rev 8 | todo |
-| 12.31 | Add the OpenCL wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | 12.23, 12.27, 12.30, 0.9 | GPU, D10 | new in Rev 8 | todo |
-| 12.32 | Add the CUDA/NVRTC wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | 12.23, 12.27, 12.30, 0.9 | GPU, D10 | new in Rev 8 | todo |
+| 12.22 | Run diff-exec across every execution lane v0.4.0 keeps and re-baseline `t_u64` (final lane differential) | 6.5, 12.8, 12.9, 12.12, 12.19, 12.20 | Q33, Q15, Q35, Q42; Rev 8.3 Q2: re-cut to the lanes v0.4.0 keeps | 12.7 (modified) | todo |
+| 12.23 | Add `hpc_accel` triage, `scalar_ref` and `L4-accel-diff` | 3.2, 6.11 | D10; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.14 (modified) | moved |
+| 12.24 | Accept hand-written SIMD `.S` kernels as Tier 0 | 3.4, 12.23 | D10; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.25 | Add NEON `hpc_accel` under `qemu-aarch64` (lane record) | 12.5, 12.23, 0.5, 0.9 | D10, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.15 (renumbered) | moved |
+| 12.26 | Add the `t_os` MPI adapter (lane record) | 7.12, 7.17, 0.5, 0.9, 2.10 | Q39b, Q26, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.27 | Define the GPU kernel subset (`kt_step`) and generate its OpenCL C variant with `tartarus gen kernel` | 12.23, 4.15 | GPU, Q43 (no `KT_*` macros, no `#ifdef __OPENCL_VERSION__`); Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.28 | Add the `L1-kt-opencl` OpenCL C validity check for map-lane kernels | 12.27 | GPU, Q26; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | split from 12.27 | moved |
+| 12.29 | Emit SPIR-V with the pinned Clang and validate it with `spirv-val` (lane record) | 0.5, 0.9, 4.15, 12.27, 12.28 | GPU, Q26, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.30 | Execute GPU kernels through the OpenCL ICD on an opt-in GPU runner (SwiftShader probe recorded; lane record) | 12.10, 12.29, 2.10, 4.15 | GPU, Q42, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.31 | Add the OpenCL wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | 12.23, 12.27, 12.30, 0.9 | GPU, D10; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
+| 12.32 | Add the CUDA/NVRTC wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | 12.23, 12.27, 12.30, 0.9 | GPU, D10; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
 | 12.33 | Generate the call-gate and thunk family | 3.4, 7.12, 12.22 | Q39b | new in Rev 8 | todo |
 | 12.34 | Add call-plan dispatch for runtime-known signatures | 12.33 | FFI | new in Rev 8 | todo |
 | 12.35 | Support Docker Desktop on macOS and Windows | 0.7, 0.8 | Q36 | new in Rev 8 | todo |
@@ -370,11 +381,11 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 13.1 | Build `examples/hpc_fir_filter` (scalar, SIMD `.S`, NEON, `t_threads`) | 5.5, 9.12, 12.24, 12.25 | D10, Q25 | 13.1 (modified) | todo |
+| 13.1 | Build `examples/hpc_fir_filter` (scalar, SIMD `.S`, NEON, `t_threads`) | 5.5, 9.12, 12.24, 12.25 | D10, Q25; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 13.1 (modified) | moved |
 | 13.2 | Build `examples/embedded_m0` | 5.3, 6.12, 9.22, 9.23, 12.15, 12.19 | Q18, Q39 | 13.2 (modified) | todo |
 | 13.3 | Build `examples/kernel_frames` on `L3-riscv64-virt` | 6.3, 7.5, 12.20, 12.21 | Q34, Q39 | 13.3 (modified) | todo |
 | 13.4 | Build `examples/workspace_pipeline` | 7.21, 11.9, 12.9 | Q23, Q42 | 13.4 (modified) | todo |
-| 13.5 | Build `examples/gpu_map` | 12.30, 12.31, 12.32 | GPU | new in Rev 8 | todo |
+| 13.5 | Build `examples/gpu_map` | 12.30, 12.31, 12.32 | GPU; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
 | 13.6 | Add the `make self-audit` driver | 1.5, 3.12 | — | 13.5 (renumbered) | todo |
 | 13.7 | Bring `t_rtmath` to v0.4.0 | 13.6 | — | 13.6 (renumbered) | todo |
 | 13.8 | Wire `core/t_json` into `L4-bench` (>= 1.00x the reference tokenizer) and v0.4.0 rulebook/coverage | 4.0c, 5.5, 10.1, 13.6 | Rev 8.2 Q6–Q8, Q16 | 13.7–13.10 (consolidated Rev 8.2) | todo |
@@ -389,10 +400,10 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.17 | Bring `t_diff` to v0.4.0 | 13.6 | — | 13.16 (renumbered) | todo |
 | 13.18 | Bring `t_pcheck` to v0.4.0 | 13.6 | — | 13.17 (renumbered) | todo |
 | 13.19 | Bring `t_lock` to v0.4.0 | 13.6 | — | 13.18 (renumbered) | todo |
-| 13.20 | Bring every runtime (`arch/dos`, `arch/leon3`, `include/tartarus_runtime.c`, new lane runtimes) to Tier 0 with zero deviations | 3.5, 5.1, 12.4, 12.15, 12.16, 12.19, 12.20, 13.6 | Q39 | new in Rev 8 | todo |
+| 13.20 | Bring every runtime (`arch/dos`, `arch/leon3`, `include/tartarus_runtime.c`, new lane runtimes) to Tier 0 with zero deviations | 3.5, 5.1, 5.12, 12.4, 12.15, 12.16, 12.19, 12.20, 13.6 | Q39 | new in Rev 8 | todo |
 | 13.21 | Rebuild `tartarus-core` as a `kind: executable` on `t_host` | 7.20, 7.21, 13.17 | Q23, Q39 | 13.19 (modified) | todo |
-| 13.22 | Add the root workspace and `make check-all` with full fuzz (10 s/slice) and mutation (≥ 80% kill) in nightly CI | 11.9, 10.10, 10.12, 13.1, 13.2, 13.3, 13.4, 13.5, 13.7, 13.8, 13.12, 13.16, 13.18, 13.19, 13.20, 13.21 | Q28 | 13.20 (split, part 1/3) | todo |
-| 13.23 | Add the Go hygiene gate (gofmt, vet, staticcheck-class checks; fixed fixture) | 13.22 | Q26 | 13.20 (split, part 2/3) | todo |
+| 13.22 | Add the root workspace and `make check-all` with full fuzz (10 s/slice) and mutation (≥ 80% kill) in nightly CI | 11.9, 10.10, 10.12, 13.2, 13.3, 13.4, 13.7, 13.8, 13.12, 13.16, 13.18, 13.19, 13.20, 13.21 | Q28; Rev 8.3 Q2: re-cut to the examples v0.4.0 keeps | 13.20 (split, part 1/3) | todo |
+| 13.23 | Add the Go hygiene gate (gofmt, vet, staticcheck-class checks; fixed fixture) | 13.22 | Q26; Rev 8.3 Q6: re-cut to the `lint-go` checks (`gofmt -s`, `go vet`), no staticcheck | 13.20 (split, part 2/3) | todo |
 | 13.24 | Add the C++ hygiene gate for `tartarus-lint` (fixed warning set) | 13.22 | Q26 | 13.20 (split, part 3/3) | todo |
 
 ## M14: Forks, reference-verifier readiness and release (11)

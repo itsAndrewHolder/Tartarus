@@ -61,15 +61,15 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 **Purpose.** Give Tier 0 a replacement for everything MISRA bans, with zero deviations: typed static-capacity containers with automatic deterministic paging, strings, formatting, the `t_os` adapter family, `t_host`, options, graphs, rings, lists, sort and PRNG. A ban without a replacement is friction, so this milestone comes before the rule engine.
 **Entry condition.** `v0.4.0-m6` tagged; isolated `.S` slices (3.4), the compliant-mechanism catalogue (2.14) and `t_u64` (6.4) exist.
-**Exit condition.** Every M7 core is Tier 0 with CBMC, bench and fuzz harness (D20); the recursion ban fails a fixture in each of Tiers 1–3 and its hint names the `t_vec` worklist; `L4-spill` passes with forced minimum caches and injected spill faults, matching all-resident runs; `t_host` runs a hosted fixture on the POSIX backend (and its UART backend on a guest lane) with no `<stdio.h>` or `<time.h>`; the replacement invariant test passes. (The Win32 backend is accepted in M12, under Wine.)
-**Checkpoints.** 7.1 … 7.27, plus 7.12a, 7.13a, 7.13b and 7.13c–7.13e (33)
+**Exit condition.** Every M7 core is Tier 0 with CBMC, bench and fuzz harness (D20); the recursion ban fails a fixture in each of Tiers 1–3 and its hint names the `t_vec` worklist; `L4-spill` passes with forced minimum caches and injected spill faults, matching all-resident runs; `t_host` runs a hosted fixture on the POSIX backend (and its UART backend on a guest lane) with no `<stdio.h>` or `<time.h>`; the replacement invariant test passes; the Rev 8.3 speed cards (7.19b–7.19g) record their paired before and after, and the checkpoint scripts (7.19h–7.19l) pass their own tests. (The Win32 backend is accepted in M12, under Wine.)
+**Checkpoints.** 7.1 … 7.27, plus 7.12a, 7.13a, 7.13b, 7.13c–7.13e, 7.15a, 7.17a, 7.19a and Rev 8.3's 7.19b–7.19l (47)
 
 ## M8: Native MISRA C:2025 engine
 
 **Purpose.** Close the C90 coverage gaps with Tartarus's own licence-clean checkers, one rule family per checkpoint with registry entry, explain text, negative fixture and fingerprint (Axiom 7). It ends with a verification-only gate proving every C90 Mandatory rule has an enforcing owner.
 **Entry condition.** `v0.4.0-m7` tagged; every replacement named by a ban exists (7.27); `t_host` and `t_os` exist for the confinement rule.
 **Exit condition.** Every M8 rule's negative fixture fails and its positive fixture passes; `tartarus-core` is clean under 17.7; the directive owners from 2.18 are all `enforced` or review-attested; the coverage gate (8.39) shows each of the 14 C90 Mandatory rules (9.1, 12.5, 17.3, 17.4, 19.1, 21.13, 21.17–21.20, 22.2, 22.4–22.6) with an enforcing owner, and `audit --gcs` shows 0 unenforced Mandatory rules and 0 deviations.
-**Checkpoints.** 8.1 … 8.44 (44)
+**Checkpoints.** 8.1 … 8.44 (44 rows; 42 active, with 8.42 and 8.43 moved past v0.6.0 by Rev 8.3 Q6)
 
 ## M9: Concurrency, threads, embedded safety and bug-class closure
 
@@ -94,17 +94,17 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 ## M12: Platforms, domains and Windows
 
-**Purpose.** Add every new lane (wasm32, ARM and RISC-V user mode, Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, HPC acceleration, the GPU map lane, MPI, call gates and call-plan FFI. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
+**Purpose.** Add the lanes v0.4.0 keeps (Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, call gates and call-plan FFI. Rev 8.3 Q2 (2026-12-12) moved wasm32, the ARM and RISC-V user-mode lanes, HPC acceleration, the GPU map lane and MPI (12.1–12.3, 12.5–12.7, 12.23–12.32) to wave 2 after v0.6.0, as lane-table rows written once in C. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
 **Entry condition.** `v0.4.0-m11` tagged; `export` (11.9), `t_os` (7.12), `t_host` (7.20) and the sync hook contract (9.8) exist.
-**Exit condition.** Each lane-adding checkpoint has recorded its live `doctor` probe, Dir 1.1 profile, ledger entry and measured image delta; the Win32 `t_host` fixture passes under `L4-win-exec`; the final all-lane diff-exec (12.22) passes after wasm and Wine noise-guard classification; MMIO fixtures pass on LEON3 and RISC-V with no integer→pointer conversion; SPIR-V validates; GPU kernels execute through the OpenCL ICD on an opt-in real-GPU runner (or `tartarus remote gpu`) under the tolerance contract; the OpenCL wrapper matches the scalar reference, and the CUDA wrapper does too wherever the user-supplied CUDA toolkit and an NVIDIA GPU are present (otherwise a recorded SKIP with its reason); nothing billable runs without `--allow-paid-runners`; `CC="tartarus cc" make` builds the reference project with 0 orphans.
-**Checkpoints.** 12.1 … 12.37 (37)
+**Exit condition.** Each lane-adding checkpoint has recorded its live `doctor` probe, Dir 1.1 profile, ledger entry and measured image delta; the Win32 `t_host` fixture passes under `L4-win-exec`; the final all-lane diff-exec (12.22, re-cut by Rev 8.3 Q2 to the lanes v0.4.0 keeps) passes after Wine noise-guard classification; MMIO fixtures pass on LEON3 and RISC-V with no integer→pointer conversion; nothing billable runs without `--allow-paid-runners`; `CC="tartarus cc" make` builds the reference project with 0 orphans.
+**Checkpoints.** 12.1 … 12.37 (37 rows; 21 active, 16 moved to wave 2 by Rev 8.3 Q2)
 
 ## M13: Reference domains and self-audit
 
-**Purpose.** Prove the building blocks compose with one reference build per domain (HPC, embedded, OS, hosted workspace, GPU). Then bring every Tartarus-owned C core, runtime and tool to v0.4.0 Tier 0 with Tartarus itself, and gate the Go and C++ code too.
+**Purpose.** Prove the building blocks compose with one reference build per domain v0.4.0 keeps (embedded, OS, hosted workspace with Windows; Rev 8.3 Q2 moved the HPC and GPU examples to wave 2). Then bring every Tartarus-owned C core, runtime and tool to v0.4.0 Tier 0 with Tartarus itself, and gate the Go and C++ code too.
 **Entry condition.** `v0.4.0-m12` tagged; every lane the examples use is live.
-**Exit condition.** All five `examples/*` pass their gates in CI, with `workspace_pipeline` also run under `L4-win-exec` (E3; the WASM domain is proven by `export --wasm` in 12.3); `make self-audit` produces a residue report; every core, every runtime and `tartarus-core` is Tier 0 with zero deviations; the root workspace reports `portable_ratio` = 100% (E6); `make check-all`, with full fuzz (10 s/slice) and full mutation (≥ 80% kill), is green in nightly CI; the Go and C++ hygiene gates are green.
-**Checkpoints.** 13.1 … 13.24 (24 rows; 18 active, with 13.9–13.11 superseded by 4.0c and 13.13–13.15 superseded by 4.0b)
+**Exit condition.** The three remaining `examples/*` (13.2–13.4) pass their gates in CI, with `workspace_pipeline` also run under `L4-win-exec` (E3 as amended by Rev 8.3 Q2: the HPC, GPU and WASM builds moved to wave 2); `make self-audit` produces a residue report; every core, every runtime and `tartarus-core` is Tier 0 with zero deviations; the root workspace reports `portable_ratio` = 100% (E6); `make check-all`, with full fuzz (10 s/slice) and full mutation (≥ 80% kill), is green in nightly CI; the Go and C++ hygiene gates are green.
+**Checkpoints.** 13.1 … 13.24 (24 rows; 16 active: 13.9–13.11 superseded by 4.0c, 13.13–13.15 superseded by 4.0b, 13.1 and 13.5 moved to wave 2 by Rev 8.3 Q2)
 
 ## M14: Forks, reference-verifier readiness and release
 

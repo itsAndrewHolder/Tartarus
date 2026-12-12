@@ -2,6 +2,16 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.6.0, including "RSI scoreboard".
 
+## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
+
+Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions").
+
+- **Diverse double-compiling at the fixed point (Q20b, 1–2 cards).** Milestone 4's bootstrap fixed point also builds C1 from the same source with at least two independent C89 compilers, one an archived pre-project binary release pinned by hash (a binary released before the project began, not old source rebuilt today; a cross compiler of our own is not an independent partner), and requires the resulting hosts to agree. This card must name its partner compilers, and it is where the trust-role column for `docs/foreign-deps.json` (not adopted in Rev 8.3, because today's chain is small and the ledger already lists every foreign tool) is revisited. Not a language feature: the defence against "Reflections on Trusting Trust" is the build chain, and bloat is a trust bug.
+- **M8's C++ checks (Q7).** The v0.4.0 MISRA checks are C++ on libclang with encoding-independent specifications and fixtures; milestone 3 rewrites them over the owned front end with identical lint output, or libclang stays one release with a recorded reason (open question 3).
+- **Cppcheck (Q12).** Its ledger row now targets this release: replace, fork or keep is decided with the front end, with evidence.
+- **Size, measured (2026-12-12):** 63,605 non-test Go lines plus 39,599 test lines (`internal/gates` alone 24,772), and 3,607 lines of C++ in `tartarus-lint` before M8 adds to it; open question 1's "about 43K" is superseded. The port order comes from the import graph by script (`go list -deps`), never by hand.
+- **Breadth after this release:** wave 2 (v0.6.x) and the items moved past v0.6.0 are listed in `docs/v0.6.1/draft.md`, "Moved past v0.6.0 by Rev 8.3".
+
 ## Theme
 
 The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritten in Tier 0 C89. The Tartarus-owned front end replaces libclang in `tartarus-lint`, and a microkernel proof of concept shows the building blocks compose. This is the first full turn of the C RSI loop: Tartarus verifies the code that verifies code.
@@ -14,7 +24,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
   3. C2 verifies itself and rebuilds as C3.
   4. The release requires C2 and C3 to be bit-identical (CP 4.13 reproducibility) with matching reports. The fixed point proves self-verification is stable.
 - **Self-upgrade.** From v0.6.0 the v0.5.0 upgrade path applies to Tartarus's own source, so each later release lifts Tartarus to its new bar automatically.
-- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00×, judged outside the A/A band of two pinned runs, axiom 8b). A gap is a stop-and-report item, exactly as for slices; blocking starts in v0.6.1 with the automated scoreboard.
+- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00× under the paired rule of `internal/timing/timing.go`: old/new ≥ 1 − the larger A/A spread, spread at most 5%; axiom 8b; Rev 8.3 Q17 wording). A gap is a stop-and-report item, exactly as for slices; blocking starts in v0.6.1 with the automated scoreboard.
 - **Ledger.** `go-toolchain` and `libclang-frontend` leave it.
 
 ## Rough milestones

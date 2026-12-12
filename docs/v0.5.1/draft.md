@@ -2,6 +2,15 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.5.1, including "RSI scoreboard".
 
+## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
+
+Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions").
+
+- **The freeze is two-stage and additive (Q1).** This release freezes the core slice APIs and the Standard Library as the base the v0.6.0 port builds on. New slices and functions may land in any later release; a frozen signature or semantic breaks only with a recorded deprecation that lasts one X.Y.1. A strict no-break promise to users starts when Tartarus accepts users, a point Andrew names. The port capabilities (process plane, JSON writer, Tier 0 test harness; Q13) and the regex automaton core (Q14), built in v0.4.1 Part E, freeze here with the library.
+- **v0.5.x after Z6 (Q11):** Zeus stage Z4 (recursion and adopted code, with its recursion fixture) and `t_hot_assert` removal by non-axiomatic proof, whose exit needs a named core with sites first. Not a v0.6.0 blocker: recursion is not on the port path.
+- **Open question 1 below is answered for regex (Q14):** a Tier 0 automaton core with a build-time scanner generator, differential-tested against Go's `regexp` before v0.6.0 deletes Go. JSON-schema validation and Docker control stay open.
+- **Speed levers already placed:** the speed cards S.1–S.4b and the transcript E2E runner land in v0.4.0 (CP 7.19b–7.19g, Q4, Q13), so this release builds on them; E2E tests written since CP 7.19c are transcripts the C harness replays.
+
 ## Theme
 
 v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42.7K non-test lines in `cmd/` and `internal/`, 18.3K of them in `internal/gates`, plus about 23K test lines. v0.5.1 makes that rewrite fast, safe and checkable, and it does not attempt the rewrite itself.
@@ -43,7 +52,7 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 
 ## Open questions
 
-1. Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
+1. *[Regex answered by Rev 8.3 Q14; see above.]* Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
 2. Does the C89 host shell out to `docker`, or speak the API over a socket through `t_os`?
 3. Can goroutine-based gate parallelism map onto the `t_threads` parked pool with zero deviations?
 

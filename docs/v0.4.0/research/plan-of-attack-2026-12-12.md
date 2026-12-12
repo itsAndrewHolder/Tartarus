@@ -1,6 +1,6 @@
-# Plan of attack: reorganizing Tartarus for rapid iteration (rev 2, proposal, 2026-12-12)
+# Plan of attack: reorganizing Tartarus for rapid iteration (rev 2, decided as Rev 8.3, 2026-12-12)
 
-Status: **proposal, rev 2**. Rev 1 (committed with CP 7.19a, 2d1175f) was reviewed
+Status: **decided** (grill-me 2026-12-12, applied as plan revision Rev 8.3; see section 16 for each decision and where it landed). Where section 16 or the decision rows in `STATE.md` ("Rev 8.3 decisions", Q1–Q20) differ from the proposal text below, they win; the text below is kept as the reasoning. Earlier status: **proposal, rev 2**. Rev 1 (committed with CP 7.19a, 2d1175f) was reviewed
 adversarially; rev 2 fixes the errors that review confirmed (section 15) and adds what rev 1
 lacked (the freeze question, per-program assert forms, the port of `tartarus-lint`'s C++, the
 report shape, yardsticks, the review-page cleanup). Nothing here changes a card, an index row
@@ -297,8 +297,9 @@ every move in sections 3.2 and 4.1 would make its domain impossible.
 - **Process plane**: spawn, timeout, kill and output capture. Gates, the Docker layer, the
   CLI, the runner, upgrade and MCP all need it; only a pointer exists (`v0.6.0/draft.md:55`).
 - **JSON writer**: `t_json` parses; reports, SARIF and manifests are written by many packages.
-- **Regex**: 49 non-test Go files import `regexp` (26 in `internal/gates`), 211 compiled
-  patterns. Part E excludes regex (`v0.4.1/draft.md:344`). Decision 14.
+- **Regex**: 49 non-test Go files import `regexp` (26 in `internal/gates`), 155 non-test
+  compile sites (153 `MustCompile`, 2 `Compile`; 213 with tests; recounted for Rev 8.3, rev 2
+  said 211 compiled patterns). Part E excludes regex (`v0.4.1/draft.md:344`). Decision 14.
 - **A Tier 0 test harness**: the 39,599 test lines and the E2E suite need a home once Go is gone.
 - Already foreseen: durable write (`v0.4.1/draft.md:338`), calendar time, `t_sort`, `t_opt`.
 
@@ -581,3 +582,32 @@ The grill-me asks these one at a time (the question pack lives outside the repo)
   lane aliasing by fact tuple, a lane that emits its own goldens, proving the container template
   once with symbolic geometry, re-proving only harnesses whose reached sites changed, gates as data
   rows replayed only at v0.6.0, and the cached-Foundry store as proposed.
+
+## 16. Decided as Rev 8.3 (Andrew, 2026-12-12)
+
+Each row: the decision in one line, and where the plan revision put it. The full rows, with conditions and Andrew's reasons, are in `STATE.md`, "Rev 8.3 decisions".
+
+| # | Decision | Applied in |
+|:-|:-|:-|
+| Q1 | Two-stage, additive freeze in v0.5.1; a strict no-break promise starts when Tartarus accepts users | `roadmap.md` v0.5.1; `v0.5.1/draft.md` |
+| Q2 | Move the 18 breadth cards (12.1–12.3, 12.5–12.7, 12.23–12.32, 13.1, 13.5) to wave 2; E3 and Foundry narrowed (mission change) | `checkpoints/index.md` (status `moved`), the cards, `mission.md`, `plan.md` E3, `v0.6.1/draft.md`; 12.22 and 13.22 re-cut |
+| Q3 | Windows, embedded and OS stay in v0.4.0 after the speed cards; 12.8 gains an msvcrt conformance check | `STATE.md` carry-forward (12.8) |
+| Q4 | Speed cards before CP 7.20: S.3, S.1 with S.2, S.4, S.4b | CP 7.19b, 7.19d–7.19g |
+| Q5 | Assert form per L5 program by measurement; form in the proof key; failures re-run halting | CP 7.19g |
+| Q6 | 8.42, 8.43 past v0.6.0 in C; 13.23 re-cut to `lint-go` | index, cards, `v0.6.1/draft.md`, carry-forward |
+| Q7 | M8 in C++ on libclang now, specs and fixtures encoding-independent | carry-forward (M8); `v0.6.0/draft.md` |
+| Q8 | v0.4.1: one executed lane per uncaught bug class; C3x kept, the other lanes to wave 2 | `v0.4.1/draft.md` and its decision log; `roadmap.md` lane waves |
+| Q9 | v0.4.1 m6 keeps the handholding tools; the rest past v0.6.0 in C | `v0.4.1/draft.md`; `v0.6.1/draft.md` |
+| Q10 | Zeus speed core first in v0.5.0 | `v0.5.0/draft.md`; `roadmap.md` |
+| Q11 | Speculative Zeus features leave v0.5.0, annotation slots kept | `v0.5.0/draft.md`, `v0.5.1/draft.md`, `v0.6.1/draft.md` |
+| Q12 | Cppcheck's ledger row to v0.6.0 | `docs/foreign-deps.json` (and the generated `.md`) |
+| Q13 | Port capabilities into Part E; new E2E tests as transcripts | `v0.4.1/draft.md`; CP 7.19c |
+| Q14 | Regex: one Tier 0 automaton core, build-time scanner generator first | `v0.4.1/draft.md` Part E |
+| Q14+ | Whole plan re-checked against the Ambrosia notes 05 and 06: no decision reopens | `STATE.md`, "Rev 8.3 applied" |
+| Q15 | Three-part reports with script-printed figures and a generated `/goal` block | CP 7.19l (with the agent-brain edit) |
+| Q16 | Checkpoint scripts before CP 7.20 | CP 7.19h, 7.19j, 7.19k |
+| Q17 | Sync edges: generate first, then check; the four drifts fixed | CP 7.19i, 7.19j; drift fixes in index, `M9.md`, `roadmap.md`, `plan.md` E5 |
+| Q18 | Keep the version numbers; one-line goal per release | `roadmap.md` |
+| Q19 | Review page cleaned in the plan-revision goal | the private review page |
+| Q20 | Trust chain: reproducible and hermetic (v0.4.1); diverse double-compiling (v0.6.0); room for proof certificates (v0.5.0) | `v0.4.1/draft.md`, `v0.6.0/draft.md`, `v0.5.0/draft.md` |
+
