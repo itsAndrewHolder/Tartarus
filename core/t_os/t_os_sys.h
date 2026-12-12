@@ -131,4 +131,36 @@ void t_os_sys_sig_alrm(void);
  * handler body. Never call it. */
 void t_os_sys_sigreturn(void);
 
+/*
+ * Floating-point environment (CP 7.16, Q39b). Per CPU, the regop rows of
+ * the table generate arch/<os>/t_os_sys_fp_get.<cpu>.S (the reader and the
+ * bit table below) and arch/<os>/t_os_sys_fp_set.<cpu>.S (the writer). The
+ * environment word is the CPU's own (MXCSR on x86_64; MXCSR with the x87
+ * flags and rounding control on i386; FSR on SPARC): t_os_posix.c only
+ * masks and compares it through t_os_sys_fp_bits.
+ */
+enum {
+    T_OS_SYS_FP_ROUND = 0,
+    T_OS_SYS_FP_ROUND_COUNT = 4,
+    T_OS_SYS_FP_ROUND_MASK = 4,
+    T_OS_SYS_FP_FLAG = 5,
+    T_OS_SYS_FP_FLAG_COUNT = 5,
+    T_OS_SYS_FP_FTZ = 10,
+    T_OS_SYS_FP_BITS_COUNT = 11
+};
+
+/* Where each rounding mode (t_os_fp_round_t order, from
+ * T_OS_SYS_FP_ROUND), the rounding field (T_OS_SYS_FP_ROUND_MASK), each
+ * exception flag (T_OS_FP_INEXACT..T_OS_FP_INVALID bit order, from T_OS_SYS_FP_FLAG) and
+ * flush-to-zero (T_OS_SYS_FP_FTZ; 0: none) sit in the word. */
+extern const t_u32 t_os_sys_fp_bits[T_OS_SYS_FP_BITS_COUNT];
+
+/* The CPU's floating-point environment word. */
+t_u32 t_os_sys_fp_get(void);
+
+/* Write the environment word, flags included; the next FP operation uses
+ * it. A caller changes some bits by reading the word, changing them and
+ * writing it back with no FP operation in between. */
+void t_os_sys_fp_set(t_u32 env);
+
 #endif /* T_OS_SYS_H */

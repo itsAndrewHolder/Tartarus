@@ -123,3 +123,32 @@ t_os_be_pipe_t t_os_be_pipe(void)
     res.wr = 0U;
     return res;
 }
+
+/* No FP environment (CP 7.16): the backend cannot reach the register. */
+t_os_be_res_t t_os_be_fp_round_get(void)
+{
+    return os_none_unsupported();
+}
+
+t_os_status_t t_os_be_fp_round_set(t_u32 mode)
+{
+    (void)mode;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_be_res_t t_os_be_fp_flags_get(void)
+{
+    return os_none_unsupported();
+}
+
+t_os_status_t t_os_be_fp_flags_clear(t_u32 mask)
+{
+    (void)mask;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_fp_ftz_set(t_bool on)
+{
+    (void)on;
+    return T_OS_UNSUPPORTED;
+}

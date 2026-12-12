@@ -200,7 +200,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.14 | Add `t_os` clocks and wait/notify | 7.12, 7.13, 7.13c, 7.13d, 7.13e | Q39b | new in Rev 8 | done |
 | 7.15 | Add `t_os` signal flags | 7.12, 7.13 | Q39b | new in Rev 8 | done |
 | 7.15a | Faster iteration with zero capability or accuracy loss | 7.15, 7.12a | Andrew 2026-12-11 | none (inserted during CP 7.15) | done |
-| 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
+| 7.16 | Add `t_os` floating-point environment control | 7.12, 7.13 | Q39b | new in Rev 8 | done |
 | 7.17 | Add `t_os` sockets and event polling | 7.12, 7.13 | Q39b | new in Rev 8 | todo |
 | 7.18 | Add the spill adapter and the lane paging policy | 7.4, 7.12 | Q39b | new in Rev 8 | todo |
 | 7.19 | Add the `L4-spill` fault-injection lane (lane record: `doctor` probe, Dir 1.1 profile; no new tool, image delta 0) | 7.5, 7.6, 7.8, 7.11, 7.18, 2.10, 0.5, 0.9 | Q39b, Axioms 6/8/12 | new in Rev 8 | todo |

@@ -24,7 +24,8 @@ import (
 // rows of core/t_os and its two dependents testdata/os_bare_ok and
 // testdata/os_hosted_ok were re-recorded from the 7.13 resolver, and no
 // other row changed. CP 7.14 re-records the same rows for the time thunks
-// and the t_u64 dependency. A later change
+// and the t_u64 dependency, CP 7.15 for the signal files, CP 7.16 for the
+// FP environment regops, test_t_os_fp.c and the t_f64 dependency. A later change
 // to any manifest's selection re-records only that manifest's rows, with
 // a note here.
 const selectionGoldenFile = "testdata/selection_golden.json"

@@ -425,3 +425,92 @@ t_os_be_pipe_t t_os_be_pipe(void)
     t_assert(((res.st != T_OS_OK) || (res.rd != res.wr)) ? T_TRUE : T_FALSE);
     return res;
 }
+
+/*
+ * Floating-point environment (CP 7.16, Q39b). t_os_sys_fp_get and
+ * t_os_sys_fp_set read and write the CPU's environment word, and
+ * t_os_sys_fp_bits says where each mode, flag and flush-to-zero sit in it
+ * (all generated per CPU, t_os_sys.h), so this file only masks and
+ * compares. Every write is a read-modify-write of the bits it names.
+ */
+t_os_be_res_t t_os_be_fp_round_get(void)
+{
+    t_os_be_res_t res;
+    t_u32 field = t_os_sys_fp_get() & t_os_sys_fp_bits[T_OS_SYS_FP_ROUND_MASK];
+    t_u32 i;
+
+    res.st = T_OS_ERR_IO;
+    res.val = 0U;
+    for (i = 0U; i < (t_u32)T_OS_SYS_FP_ROUND_COUNT; ++i) {
+        if ((res.st != T_OS_OK) && (field == t_os_sys_fp_bits[(t_u32)T_OS_SYS_FP_ROUND + i])) {
+            res.st = T_OS_OK;
+            res.val = i;
+        }
+    }
+    t_assert((res.val < (t_u32)T_OS_SYS_FP_ROUND_COUNT) ? T_TRUE : T_FALSE);
+    return res;
+}
+
+t_os_status_t t_os_be_fp_round_set(t_u32 mode)
+{
+    t_u32 mask = t_os_sys_fp_bits[T_OS_SYS_FP_ROUND_MASK];
+    t_u32 env;
+
+    t_assert((mode < (t_u32)T_OS_SYS_FP_ROUND_COUNT) ? T_TRUE : T_FALSE);
+    env = t_os_sys_fp_get() & ~mask;
+    t_os_sys_fp_set(env | (t_os_sys_fp_bits[(t_u32)T_OS_SYS_FP_ROUND + mode] & mask));
+    return T_OS_OK;
+}
+
+/* The API's flag for each table flag word, in the table's order. */
+static const t_u32 os_fp_flag_order[T_OS_SYS_FP_FLAG_COUNT] = {
+    (t_u32)T_OS_FP_INEXACT, (t_u32)T_OS_FP_UNDERFLOW, (t_u32)T_OS_FP_OVERFLOW,
+    (t_u32)T_OS_FP_DIVZERO, (t_u32)T_OS_FP_INVALID
+};
+
+t_os_be_res_t t_os_be_fp_flags_get(void)
+{
+    t_os_be_res_t res;
+    t_u32 env = t_os_sys_fp_get();
+    t_u32 i;
+
+    res.st = T_OS_OK;
+    res.val = 0U;
+    for (i = 0U; i < (t_u32)T_OS_SYS_FP_FLAG_COUNT; ++i) {
+        if ((env & t_os_sys_fp_bits[(t_u32)T_OS_SYS_FP_FLAG + i]) != 0U) {
+            res.val |= os_fp_flag_order[i];
+        }
+    }
+    t_assert((res.val <= (t_u32)T_OS_FP_ALL) ? T_TRUE : T_FALSE);
+    return res;
+}
+
+t_os_status_t t_os_be_fp_flags_clear(t_u32 mask)
+{
+    t_u32 clear = 0U;
+    t_u32 i;
+
+    t_assert((mask <= (t_u32)T_OS_FP_ALL) ? T_TRUE : T_FALSE);
+    for (i = 0U; i < (t_u32)T_OS_SYS_FP_FLAG_COUNT; ++i) {
+        if ((mask & os_fp_flag_order[i]) != 0U) {
+            clear |= t_os_sys_fp_bits[(t_u32)T_OS_SYS_FP_FLAG + i];
+        }
+    }
+    if (clear != 0U) {
+        t_os_sys_fp_set(t_os_sys_fp_get() & ~clear);
+    }
+    return T_OS_OK;
+}
+
+t_os_status_t t_os_be_fp_ftz_set(t_bool on)
+{
+    t_u32 bit = t_os_sys_fp_bits[T_OS_SYS_FP_FTZ];
+    t_u32 env;
+
+    if (bit == 0U) {
+        return T_OS_UNSUPPORTED;
+    }
+    env = t_os_sys_fp_get();
+    t_os_sys_fp_set((on == T_TRUE) ? (env | bit) : (env & ~bit));
+    return T_OS_OK;
+}

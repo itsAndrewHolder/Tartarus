@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_os_backend.h"
+#include "t_f64.h"
 
 /*
  * Unit tests for t_os (CP 7.12) on every lane. Refused arguments, modes
@@ -14,7 +15,10 @@
  * the lanes. t_os_halt is checked here only for its refusal (it ends the
  * program); TestOsHalt and the hosted fixture run the real halt. Signal
  * flags (CP 7.15) are raised for real on posix, through each lane's kernel
- * or emulator, and are unsupported on uart and none.
+ * or emulator, and are unsupported on uart and none. The floating-point
+ * environment (CP 7.16) is checked through t_f64_div, the bare divide on
+ * the binary64 posix lanes, and is unsupported on uart and none; the
+ * directed results' bits are test_t_os_fp.c's trace.
  */
 
 /* The two access flags, as t_u32. */
@@ -569,6 +573,146 @@ static void test_signals_without_os(void)
     u32_is(flag, 0U);
 }
 
+/* Operands of the FP environment checks (CP 7.16): run-time values, so
+ * no quotient is folded at build time in the default mode. */
+static volatile double g_fp_one = 1.0;
+static volatile double g_fp_three = 3.0;
+static volatile double g_fp_four = 4.0;
+/* DBL_MIN, the smallest normal double. */
+static volatile double g_fp_min = 2.2250738585072014e-308;
+
+/* 1U when a and b have the same bits (no float ==). */
+static t_u32 fp_same(double a, double b)
+{
+    /* SAFETY: read-only byte views of two local doubles; unsigned char may
+     * read any object (C90 6.3). */
+    const unsigned char *pa = (const unsigned char *)&a;
+    const unsigned char *pb = (const unsigned char *)&b;
+    t_u32 i;
+    t_u32 same = 1U;
+
+    for (i = 0U; i < (t_u32)sizeof(double); ++i) {
+        if (pa[i] != pb[i]) {
+            same = 0U;
+        }
+    }
+    return same;
+}
+
+/* Refusals on every backend, before any backend runs (CP 7.16). */
+static void test_fp_args(void)
+{
+    os_is(t_os_fp_round_get(NULL), T_OS_ERR_ARG);
+    os_is(t_os_fp_round_set((t_os_fp_round_t)4), T_OS_ERR_ARG);
+    os_is(t_os_fp_flags_get(NULL), T_OS_ERR_ARG);
+    os_is(t_os_fp_flags_clear(32U), T_OS_ERR_ARG);
+    os_is(t_os_fp_flags_clear(0xFFFFFFFFU), T_OS_ERR_ARG);
+    os_is(t_os_fp_ftz_set(2), T_OS_ERR_ARG);
+}
+
+/* POSIX (CP 7.16): each mode round-trips through set and get; 1/3 and -1/3
+ * round up above down, nearest and toward zero agree with the right
+ * direction; 1/3 raises inexact, a mode change keeps it and flags_clear
+ * clears it; a clear of one flag keeps another; flush-to-zero where the CPU
+ * has it; the mode and flags are restored before return. */
+static void test_fp_posix(void)
+{
+    static const t_os_fp_round_t modes[4] = {
+        T_OS_FP_NEAREST, T_OS_FP_DOWN, T_OS_FP_UP, T_OS_FP_ZERO
+    };
+    double q[4];
+    double nq[4];
+    double tiny;
+    t_os_fp_round_t got = T_OS_FP_ZERO;
+    t_u32 flags = 99U;
+    t_u32 i;
+    t_os_status_t st;
+
+    os_is(t_os_fp_round_get(&got), T_OS_OK);
+    u32_is((t_u32)got, (t_u32)T_OS_FP_NEAREST);
+    for (i = 0U; i < 4U; ++i) {
+        os_is(t_os_fp_round_set(modes[i]), T_OS_OK);
+        got = modes[(i + 1U) & 3U];
+        os_is(t_os_fp_round_get(&got), T_OS_OK);
+        u32_is((t_u32)got, (t_u32)modes[i]);
+        q[i] = t_f64_div(g_fp_one, g_fp_three);
+        nq[i] = t_f64_div(-g_fp_one, g_fp_three);
+    }
+    os_is(t_os_fp_round_set(T_OS_FP_NEAREST), T_OS_OK);
+    u32_is((q[2] > q[1]) ? 1U : 0U, 1U);
+    u32_is((nq[2] > nq[1]) ? 1U : 0U, 1U);
+    u32_is(fp_same(q[0], q[1]), 1U);
+    u32_is(fp_same(q[3], q[1]), 1U);
+    u32_is(fp_same(nq[0], nq[2]), 1U);
+    u32_is(fp_same(nq[3], nq[2]), 1U);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_ALL), T_OS_OK);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, 0U);
+    q[0] = t_f64_div(g_fp_one, g_fp_three);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, (t_u32)T_OS_FP_INEXACT);
+    /* A mode change keeps the raised flags. */
+    os_is(t_os_fp_round_set(T_OS_FP_UP), T_OS_OK);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, (t_u32)T_OS_FP_INEXACT);
+    os_is(t_os_fp_round_set(T_OS_FP_NEAREST), T_OS_OK);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_INEXACT), T_OS_OK);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, 0U);
+    /* DBL_MIN / 3 is subnormal and inexact: underflow and inexact. A clear
+     * of one flag keeps the other. */
+    tiny = t_f64_div(g_fp_min, g_fp_three);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, (t_u32)T_OS_FP_INEXACT | (t_u32)T_OS_FP_UNDERFLOW);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_INEXACT), T_OS_OK);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, (t_u32)T_OS_FP_UNDERFLOW);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_UNDERFLOW), T_OS_OK);
+    os_is(t_os_fp_flags_get(&flags), T_OS_OK);
+    u32_is(flags, 0U);
+    st = t_os_fp_ftz_set(T_TRUE);
+    u32_is(((st == T_OS_OK) || (st == T_OS_UNSUPPORTED)) ? 1U : 0U, 1U);
+    if (st == T_OS_OK) {
+        tiny = t_f64_div(g_fp_min, g_fp_four);
+        u32_is(fp_same(tiny, 0.0), 1U);
+        os_is(t_os_fp_ftz_set(T_FALSE), T_OS_OK);
+    }
+    tiny = t_f64_div(g_fp_min, g_fp_four);
+    u32_is(((tiny > 0.0) && (tiny < g_fp_min)) ? 1U : 0U, 1U);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_ALL), T_OS_OK);
+    /* The backend directly: field index 1 is down; an empty clear and
+     * flush-to-zero off are no-ops. */
+    os_is(t_os_be_fp_round_set(1U), T_OS_OK);
+    os_is(t_os_fp_round_get(&got), T_OS_OK);
+    u32_is((t_u32)got, (t_u32)T_OS_FP_DOWN);
+    os_is(t_os_be_fp_round_set(0U), T_OS_OK);
+    os_is(t_os_be_fp_flags_clear(0U), T_OS_OK);
+    st = t_os_be_fp_ftz_set(T_FALSE);
+    u32_is(((st == T_OS_OK) || (st == T_OS_UNSUPPORTED)) ? 1U : 0U, 1U);
+    os_is(t_os_fp_round_get(&got), T_OS_OK);
+    u32_is((t_u32)got, (t_u32)T_OS_FP_NEAREST);
+}
+
+/* UART and none (CP 7.16): no FP environment; outputs are untouched. */
+static void test_fp_without_os(void)
+{
+    t_os_fp_round_t got = T_OS_FP_ZERO;
+    t_u32 flags = 99U;
+
+    os_is(t_os_fp_round_get(&got), T_OS_UNSUPPORTED);
+    os_is(t_os_fp_round_set(T_OS_FP_UP), T_OS_UNSUPPORTED);
+    os_is(t_os_fp_flags_get(&flags), T_OS_UNSUPPORTED);
+    os_is(t_os_fp_flags_clear((t_u32)T_OS_FP_INEXACT), T_OS_UNSUPPORTED);
+    os_is(t_os_fp_ftz_set(T_TRUE), T_OS_UNSUPPORTED);
+    os_is(t_os_be_fp_round_get().st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_fp_flags_get().st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_fp_round_set(1U), T_OS_UNSUPPORTED);
+    os_is(t_os_be_fp_flags_clear(0U), T_OS_UNSUPPORTED);
+    os_is(t_os_be_fp_ftz_set(T_FALSE), T_OS_UNSUPPORTED);
+    u32_is((t_u32)got, (t_u32)T_OS_FP_ZERO);
+    u32_is(flags, 99U);
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -609,5 +753,12 @@ int main(void)
         test_signals_without_os();
     }
     section_end("os_signals");
+    test_fp_args();
+    if (kind == T_OS_BACKEND_POSIX) {
+        test_fp_posix();
+    } else {
+        test_fp_without_os();
+    }
+    section_end("os_fp");
     return 0;
 }

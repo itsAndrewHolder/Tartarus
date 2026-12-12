@@ -32,7 +32,8 @@ func osHostFlags(std string) []string {
 		"-I" + filepath.Join(f64Repo, "include", "lanes", lanes.LaneX8664GCC),
 		"-I" + filepath.Join(f64Repo, "include"),
 		"-I" + filepath.Join(f64Repo, "core", "t_os"),
-		"-I" + filepath.Join(f64Repo, "core", "t_u64")}
+		"-I" + filepath.Join(f64Repo, "core", "t_u64"),
+		"-I" + filepath.Join(f64Repo, "core", "t_f64")}
 }
 
 func osHostSources(t *testing.T, backend string) []string {

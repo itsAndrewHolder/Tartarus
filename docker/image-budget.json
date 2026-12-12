@@ -83,6 +83,11 @@
       "checkpoint": "7.15a",
       "bytes": 7189,
       "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.15a (27d97222df0d, 3685756663 bytes, up from 3685749474 on 04982180355b). Runner growth only: the host budget, bench CPU and allow-listed skip code in envcfg and gates. No new external component."
+    },
+    {
+      "checkpoint": "7.16",
+      "bytes": 55854,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.16 (0124da659c0f, 3685812517 bytes, up from 3685756663 on 27d97222df0d). Runner growth (the regop model and emitter in internal/osgen) and 8 generated files under arch/linux (the FP environment reads and writes with their bit tables, on x86_64, i386, sparc and sparc64). No new external component."
     }
   ],
   "wine_allowance_bytes": 0

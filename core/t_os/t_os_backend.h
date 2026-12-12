@@ -94,6 +94,24 @@ typedef struct t_os_be_pipe_s {
  * without pipes. */
 t_os_be_pipe_t t_os_be_pipe(void);
 
+/* Floating-point environment (CP 7.16), arguments checked by t_os.c. */
+
+/* The rounding mode as a t_os_fp_round_t value in val. ERR_IO when the
+ * register holds no mode; UNSUPPORTED without an FP environment. */
+t_os_be_res_t t_os_be_fp_round_get(void);
+
+/* Set the rounding mode (a t_os_fp_round_t value below 4). */
+t_os_status_t t_os_be_fp_round_set(t_u32 mode);
+
+/* The raised flags as T_OS_FP_* bits in val. */
+t_os_be_res_t t_os_be_fp_flags_get(void);
+
+/* Clear the T_OS_FP_* bits of mask (within T_OS_FP_ALL). */
+t_os_status_t t_os_be_fp_flags_clear(t_u32 mask);
+
+/* Flush-to-zero on or off; UNSUPPORTED where the CPU has none. */
+t_os_status_t t_os_be_fp_ftz_set(t_bool on);
+
 /*
  * The backend's program end, called by t_os_halt with the exit status:
  * the C library's _exit (posix), t_rt_halt (uart) or a function that

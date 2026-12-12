@@ -153,6 +153,8 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_sig_usr2.x86_64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_alrm.x86_64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sigreturn.x86_64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `syscall` (rt_sigreturn) |
+| `arch/linux/t_os_sys_fp_get.x86_64.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `stmxcsr` |
+| `arch/linux/t_os_sys_fp_set.x86_64.S` | `t_os_sys_fp_set` | `ldmxcsr` |
 | `arch/linux/t_os_sys_open.i386.S` | `t_os_sys_open` | `int $0x80` (open) |
 | `arch/linux/t_os_sys_read.i386.S` | `t_os_sys_read` | `int $0x80` (read) |
 | `arch/linux/t_os_sys_write.i386.S` | `t_os_sys_write` | `int $0x80` (write) |
@@ -174,6 +176,8 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_sig_usr2.i386.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_alrm.i386.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sigreturn.i386.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `int $0x80` (rt_sigreturn) |
+| `arch/linux/t_os_sys_fp_get.i386.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `stmxcsr`, `fnstsw` |
+| `arch/linux/t_os_sys_fp_set.i386.S` | `t_os_sys_fp_set` | `fnstenv`, `fldenv`, `ldmxcsr` |
 | `arch/linux/t_os_sys_open.sparc.S` | `t_os_sys_open` | `ta 0x10` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc.S` | `t_os_sys_read` | `ta 0x10` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc.S` | `t_os_sys_write` | `ta 0x10` (Linux system call write) |
@@ -195,6 +199,8 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_sig_usr2.sparc.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_alrm.sparc.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sigreturn.sparc.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x10` (Linux system call rt_sigreturn) |
+| `arch/linux/t_os_sys_fp_get.sparc.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `st %fsr` |
+| `arch/linux/t_os_sys_fp_set.sparc.S` | `t_os_sys_fp_set` | `ld %fsr` |
 | `arch/linux/t_os_sys_open.sparc64.S` | `t_os_sys_open` | `ta 0x6d` (Linux system call open) |
 | `arch/linux/t_os_sys_read.sparc64.S` | `t_os_sys_read` | `ta 0x6d` (Linux system call read) |
 | `arch/linux/t_os_sys_write.sparc64.S` | `t_os_sys_write` | `ta 0x6d` (Linux system call write) |
@@ -216,6 +222,8 @@ reports and the negative fixture `testdata/negative/103_thunk_read_overflow`.
 | `arch/linux/t_os_sys_sig_usr2.sparc64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sig_alrm.sparc64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
 | `arch/linux/t_os_sys_sigreturn.sparc64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x6d` (Linux system call rt_sigreturn) |
+| `arch/linux/t_os_sys_fp_get.sparc64.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `st %fsr` |
+| `arch/linux/t_os_sys_fp_set.sparc64.S` | `t_os_sys_fp_set` | `ld %fsr` |
 <!-- osgen:end -->
 
 ## Real-kernel lanes (CP 7.13d)

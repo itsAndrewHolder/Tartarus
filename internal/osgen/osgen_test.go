@@ -370,9 +370,9 @@ func TestManifestMatchesTable(t *testing.T) {
 		}
 		want = append(want, r.ThunkPath())
 		pred := map[string]string{"os_backend": lanes.OSPosix, lanes.OSDeclFactPrefix + r.Func: lanes.OSDeclThunk}
-		if r.Kind == KindHandler {
-			// CP 7.15: handler files have no libc path; every posix lane of
-			// the CPU links them.
+		if r.Kind == KindHandler || r.Kind == KindRegop {
+			// CP 7.15 and 7.16: handler and regop files have no libc path;
+			// every posix lane of the CPU links them.
 			pred = map[string]string{"os_backend": lanes.OSPosix}
 		}
 		if got, _ := m.SourceCondition(r.ThunkPath()); !mapsEqual(got, pred) {
@@ -454,7 +454,7 @@ func TestSeamMatchesOSDecls(t *testing.T) {
 
 // TestParseTable: every kind parses, and malformed rows are refused.
 func TestParseTable(t *testing.T) {
-	good := "# c\n\nlinux x86_64 write syscall write write\nlinux i386 pause regop pause\nlinux sparc sig_usr1 handler flag SIGUSR1\n" +
+	good := "# c\n\nlinux x86_64 write syscall write write\nlinux i386 fp_get regop x87_mxcsr_read\nlinux sparc sig_usr1 handler flag SIGUSR1\n" +
 		"linux sparc sig_pipe handler ignore SIGPIPE\nlinux sparc sigreturn handler restorer rt_sigreturn\n"
 	rows, err := ParseTable([]byte(good))
 	if err != nil || len(rows) != 5 {
@@ -472,7 +472,10 @@ func TestParseTable(t *testing.T) {
 		"linux x86_64 write syscall write",                                               // no hook (CP 7.13c)
 		"linux x86_64 write syscall write write extra",                                   // 7 fields
 		"linux x86_64 write syscall write Write",                                         // hook not a hook name
-		"linux i386 pause regop pause pause",                                             // a hook on a regop row
+		"linux i386 fp_get regop x87_mxcsr_read x87_mxcsr_read",                          // a hook on a regop row
+		"linux i386 pause regop pause",                                                   // not a regop of the model (CP 7.16)
+		"linux x86_64 fp_get regop fsr_read",                                             // another CPU's sequence
+		"linux sparc fp_set regop fsr_read",                                              // fp_get's sequence on fp_set
 		"darwin x86_64 write syscall write write",                                        // unknown os
 		"linux aarch64 write syscall write write",                                        // no lane
 		"linux x86_64 write sysenter write",                                              // unknown kind
@@ -493,27 +496,131 @@ func TestParseTable(t *testing.T) {
 	}
 }
 
-// TestGenerateRefusesUnemittedKinds: a regop row parses but has no emitter
-// until CP 7.14, so Generate stops instead of skipping it.
-func TestGenerateRefusesUnemittedKinds(t *testing.T) {
-	root := t.TempDir()
-	for _, p := range []string{TablePath, NumbersPath, HooksPath, PortKitPath, SliceDir + "/tartarus.json"} {
-		raw, err := os.ReadFile(filepath.Join(repoRoot, p))
-		if err != nil {
-			t.Fatal(err)
+// TestGenerateRegopRowsInOrder (CP 7.16; was TestGenerateRefusesUnemittedKinds
+// until regop rows had an emitter): every CPU needs exactly the model's
+// regop rows, fp_get then fp_set; a missing or extra one stops Generate.
+func TestGenerateRegopRowsInOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(string) string
+	}{
+		{"missing", func(s string) string {
+			return strings.Replace(s, "linux  sparc   fp_set        regop    fsr_write\n", "", 1)
+		}},
+		{"swapped", func(s string) string {
+			s = strings.Replace(s, "linux  i386    fp_get        regop    x87_mxcsr_read\n", "", 1)
+			return strings.Replace(s, "linux  i386    fp_set        regop    x87_mxcsr_write\n",
+				"linux  i386    fp_set        regop    x87_mxcsr_write\nlinux  i386    fp_get        regop    x87_mxcsr_read\n", 1)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, p := range []string{TablePath, NumbersPath, HooksPath, PortKitPath, SliceDir + "/tartarus.json"} {
+				raw, err := os.ReadFile(filepath.Join(repoRoot, p))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p == TablePath {
+					edited := tc.edit(string(raw))
+					if edited == string(raw) {
+						t.Fatal("the edit matched no row")
+					}
+					raw = []byte(edited)
+				}
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, p), raw, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Generate(root); err == nil || !strings.Contains(err.Error(), "regop row") {
+				t.Fatalf("Generate: %v, want a regop row error", err)
+			}
+		})
+	}
+}
+
+// TestFPBitsTable (CP 7.16): each CPU's bit table is consistent: four
+// distinct rounding values inside the field mask, five distinct flag bits
+// outside it, one bit each, and a flush-to-zero bit that is no other's.
+func TestFPBitsTable(t *testing.T) {
+	for _, cpu := range CPUs {
+		b, ok := FPBitsOf[cpu]
+		if !ok {
+			t.Fatalf("%s: no FP bit table", cpu)
 		}
-		if p == TablePath {
-			raw = append(raw, []byte("linux x86_64 pause regop pause\n")...)
+		// The exact words (review): MXCSR (Intel SDM vol. 1) on x86_64 and
+		// i386, FSR (SPARC V8/V9 architecture manuals) on SPARC, in the
+		// order nearest, down, up, zero, mask, inexact, underflow, overflow,
+		// divzero, invalid, flush-to-zero.
+		want := map[string][]uint32{
+			"x86_64":  {0x0, 0x2000, 0x4000, 0x6000, 0x6000, 0x20, 0x10, 0x08, 0x04, 0x01, 0x8000},
+			"i386":    {0x0, 0x2000, 0x4000, 0x6000, 0x6000, 0x20, 0x10, 0x08, 0x04, 0x01, 0x8000},
+			"sparc":   {0x0, 0xC0000000, 0x80000000, 0x40000000, 0xC0000000, 0x20, 0x80, 0x100, 0x40, 0x200, 0},
+			"sparc64": {0x0, 0xC0000000, 0x80000000, 0x40000000, 0xC0000000, 0x20, 0x80, 0x100, 0x40, 0x200, 0},
+		}[cpu]
+		if !slices.Equal(b.Words(), want) {
+			t.Errorf("%s: table %#x, want %#x", cpu, b.Words(), want)
 		}
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, p)), 0o755); err != nil {
-			t.Fatal(err)
+		seen := map[uint32]bool{}
+		for _, v := range b.Round {
+			if v&^b.RoundMask != 0 || seen[v] {
+				t.Errorf("%s: rounding value %#x outside the mask %#x or repeated", cpu, v, b.RoundMask)
+			}
+			seen[v] = true
 		}
-		if err := os.WriteFile(filepath.Join(root, p), raw, 0o644); err != nil {
-			t.Fatal(err)
+		var all uint32
+		for _, f := range b.Flags {
+			if f == 0 || f&(f-1) != 0 || f&b.RoundMask != 0 || all&f != 0 {
+				t.Errorf("%s: flag bit %#x not one free bit", cpu, f)
+			}
+			all |= f
+		}
+		if b.FTZ != 0 && (b.FTZ&(b.FTZ-1) != 0 || b.FTZ&(all|b.RoundMask) != 0) {
+			t.Errorf("%s: flush-to-zero bit %#x", cpu, b.FTZ)
+		}
+		if _, ok := regopTargets[cpu]; !ok {
+			t.Errorf("%s: no regop sequences", cpu)
 		}
 	}
-	if _, err := Generate(root); err == nil || !strings.Contains(err.Error(), "no emitter") {
-		t.Fatalf("Generate with a regop row: %v", err)
+}
+
+// TestFPEnumMatchesModel (CP 7.16, review): the seam header's indexes into
+// t_os_sys_fp_bits are the model's, and t_os.h's t_os_fp_round_t and
+// the T_OS_FP_INEXACT..INVALID constants list the modes and flags in the table's order, so C reads
+// the word the generator wrote for each.
+func TestFPEnumMatchesModel(t *testing.T) {
+	seam := string(SeamHeader("0"))
+	for _, want := range []string{
+		fmt.Sprintf("T_OS_SYS_FP_ROUND = %d,", fpRoundIdx),
+		"T_OS_SYS_FP_ROUND_COUNT = 4,",
+		fmt.Sprintf("T_OS_SYS_FP_ROUND_MASK = %d,", fpRoundMaskIdx),
+		fmt.Sprintf("T_OS_SYS_FP_FLAG = %d,", fpFlagIdx),
+		"T_OS_SYS_FP_FLAG_COUNT = 5,",
+		fmt.Sprintf("T_OS_SYS_FP_FTZ = %d,", fpFTZIdx),
+		fmt.Sprintf("T_OS_SYS_FP_BITS_COUNT = %d", FPBitsCount),
+	} {
+		if !strings.Contains(seam, want) {
+			t.Errorf("seam header lacks %q", want)
+		}
+	}
+	if fpRoundIdx+4 != fpRoundMaskIdx || fpRoundMaskIdx+1 != fpFlagIdx || fpFlagIdx+5 != fpFTZIdx || fpFTZIdx+1 != FPBitsCount {
+		t.Errorf("index layout %d %d %d %d %d", fpRoundIdx, fpRoundMaskIdx, fpFlagIdx, fpFTZIdx, FPBitsCount)
+	}
+	h, err := os.ReadFile(filepath.Join(repoRoot, SliceDir, "t_os.h"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range []string{"NEAREST", "DOWN", "UP", "ZERO"} {
+		if want := fmt.Sprintf("T_OS_FP_%s = %d", m, i); !strings.Contains(string(h), want) {
+			t.Errorf("t_os.h lacks %q", want)
+		}
+	}
+	for i, f := range []string{"INEXACT", "UNDERFLOW", "OVERFLOW", "DIVZERO", "INVALID"} {
+		if want := fmt.Sprintf("T_OS_FP_%s = %d", f, 1<<i); !strings.Contains(string(h), want) {
+			t.Errorf("t_os.h lacks %q", want)
+		}
 	}
 }
 
@@ -586,13 +693,14 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
-// handlerTrees is the handler files (CP 7.15) of cpu in table order: the
+// handlerTrees is the handler files (CP 7.15) and the regop files (CP 7.16)
+// of cpu in table order, the files every posix lane of the CPU links: the
 // flag bodies and the restorer.
 func handlerTrees(t *testing.T, cpu string) []string {
 	t.Helper()
 	var out []string
 	for _, r := range mustRows(t) {
-		if r.CPU == cpu && r.Kind == KindHandler && r.HasFile() {
+		if r.CPU == cpu && (r.Kind == KindHandler || r.Kind == KindRegop) && r.HasFile() {
 			out = append(out, r.ThunkPath())
 		}
 	}

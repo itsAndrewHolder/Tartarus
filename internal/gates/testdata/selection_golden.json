@@ -1196,10 +1196,11 @@
  },
  "core/t_os": {
   "variants": [
-   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_pair.c",
-   "x86_64-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_native.c",
-   "win-llp64-mingw|t_os_none.c+t_u64_pair.c",
-   "dos16|t_os_uart.c+t_u64_pair.c"
+   "i386-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_pair.c+t_f64_binary64.c",
+   "x86_64-gcc|t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_u64_native.c+t_f64_binary64.c",
+   "win-llp64-mingw|t_os_none.c+t_u64_pair.c+t_f64_binary64.c",
+   "dos16|t_os_uart.c+t_u64_pair.c+t_f64_x87.c",
+   "leon3-bare|t_os_uart.c+t_u64_pair.c+t_f64_binary64.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -1219,7 +1220,10 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
-     "core/t_u64/t_u64_native.c"
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_f64/t_f64_x87.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1242,7 +1246,9 @@
      "core/t_os/t_os_none.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1267,7 +1273,9 @@
      "core/t_os/t_os_uart.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1292,7 +1300,9 @@
      "core/t_os/t_os_uart.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1325,7 +1335,9 @@
      "core/t_os/t_os_sys_exit_libc.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.i386.S",
@@ -1340,7 +1352,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.i386.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.i386.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1365,7 +1379,9 @@
      "core/t_os/t_os_uart.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1398,7 +1414,9 @@
      "core/t_os/t_os_sys_exit_libc.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.sparc.S",
@@ -1413,7 +1431,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.sparc.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1438,7 +1458,9 @@
      "core/t_os/t_os_none.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1463,7 +1485,9 @@
      "core/t_os/t_os_none.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_pair.c"
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1496,7 +1520,9 @@
      "core/t_os/t_os_sys_exit_libc.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_native.c"
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
@@ -1511,7 +1537,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1544,7 +1572,9 @@
      "core/t_os/t_os_sys_exit_libc.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_native.c"
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
@@ -1559,7 +1589,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -1592,7 +1624,9 @@
      "core/t_os/t_os_sys_exit_libc.c"
     ],
     "deps": [
-     "core/t_u64/t_u64_native.c"
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c"
     ],
     "asm": [
      "../../../../opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
@@ -1607,7 +1641,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "t_os.c",
@@ -17313,10 +17349,11 @@
  },
  "testdata/os_bare_ok": {
   "variants": [
-   "i386-gcc|t_u64_pair.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "x86_64-gcc|t_u64_native.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "win-llp64-mingw|t_u64_pair.c+t_os_none.c",
-   "dos16|t_u64_pair.c+t_os_uart.c"
+   "i386-gcc|t_u64_pair.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "x86_64-gcc|t_u64_native.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "win-llp64-mingw|t_u64_pair.c+t_f64_binary64.c+t_os_none.c",
+   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c",
+   "leon3-bare|t_u64_pair.c+t_f64_binary64.c+t_os_uart.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -17326,6 +17363,9 @@
     "deps": [
      "core/t_u64/t_u64_pair.c",
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17349,6 +17389,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17362,6 +17404,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17375,6 +17419,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17388,6 +17434,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17412,7 +17460,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.i386.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.i386.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17424,6 +17474,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17437,6 +17489,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17461,7 +17515,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.sparc.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17473,6 +17529,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17486,6 +17544,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17499,6 +17559,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17523,7 +17585,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17535,6 +17599,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17559,7 +17625,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17571,6 +17639,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17595,7 +17665,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osb.c"
@@ -17605,10 +17677,11 @@
  },
  "testdata/os_hosted_ok": {
   "variants": [
-   "i386-gcc|t_u64_pair.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "x86_64-gcc|t_u64_native.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
-   "win-llp64-mingw|t_u64_pair.c+t_os_none.c",
-   "dos16|t_u64_pair.c+t_os_uart.c"
+   "i386-gcc|t_u64_pair.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "x86_64-gcc|t_u64_native.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c",
+   "win-llp64-mingw|t_u64_pair.c+t_f64_binary64.c+t_os_none.c",
+   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c",
+   "leon3-bare|t_u64_pair.c+t_f64_binary64.c+t_os_uart.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -17618,6 +17691,9 @@
     "deps": [
      "core/t_u64/t_u64_pair.c",
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17641,6 +17717,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17654,6 +17732,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17667,6 +17747,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17680,6 +17762,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17704,7 +17788,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.i386.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.i386.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.i386.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.i386.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17716,6 +17802,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_uart.c"
     ],
@@ -17729,6 +17817,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17753,7 +17843,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.sparc.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.sparc.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.sparc.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.sparc.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17765,6 +17857,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17778,6 +17872,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_none.c"
     ],
@@ -17791,6 +17887,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17815,7 +17913,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17827,6 +17927,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17851,7 +17953,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"
@@ -17863,6 +17967,8 @@
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
      "core/t_os/t_os.c",
      "core/t_os/t_os_posix.c",
      "core/t_os/t_os_sys_open_libc.c",
@@ -17887,7 +17993,9 @@
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr1.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_usr2.x86_64.S",
      "../../../../opt/tartarus/arch/linux/t_os_sys_sig_alrm.x86_64.S",
-     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S"
+     "../../../../opt/tartarus/arch/linux/t_os_sys_sigreturn.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_get.x86_64.S",
+     "../../../../opt/tartarus/arch/linux/t_os_sys_fp_set.x86_64.S"
     ],
     "all_kinds": [
      "osh.c"

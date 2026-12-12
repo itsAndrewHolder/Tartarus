@@ -34,9 +34,8 @@ const (
 	PortKitPath    = "docs/port-kit.md"
 )
 
-// Row kinds. Syscall rows have an emitter since CP 7.13 and handler rows
-// since CP 7.15 (handlers.go); regop rows are parsed and validated so a
-// later card adds rows, not syntax, and Generate refuses them until then.
+// Row kinds. Syscall rows have an emitter since CP 7.13, handler rows since
+// CP 7.15 (handlers.go) and regop rows since CP 7.16 (regops.go).
 const (
 	KindSyscall = "syscall"
 	KindRegop   = "regop"
@@ -170,6 +169,7 @@ func (r Row) check() error {
 			return fmt.Errorf("function %s: hook %q is not a compiler-rt system-call hook name (lower-case letters, digits, underscores)", r.Func, r.Hook)
 		}
 	case KindRegop:
+		return r.checkRegop()
 	case KindHandler:
 		if !slices.Contains(handlerTargets, r.Target) {
 			return fmt.Errorf("handler target %q (known: %s)", r.Target, strings.Join(handlerTargets, ", "))
@@ -205,15 +205,16 @@ func (r Row) checkHandler() error {
 }
 
 // HasFile reports whether the row generates an assembly file: every syscall
-// row, and the flag and restorer handler rows.
+// and regop row, and the flag and restorer handler rows.
 func (r Row) HasFile() bool {
-	return r.Kind == KindSyscall || (r.Kind == KindHandler && r.Target != TargetIgnore)
+	return r.Kind == KindSyscall || r.Kind == KindRegop || (r.Kind == KindHandler && r.Target != TargetIgnore)
 }
 
 // ThunkPath is the generated assembly of a row:
-// arch/<os>/t_os_sys_<stem>.<cpu>.S (a handler row's stem is its function).
+// arch/<os>/t_os_sys_<stem>.<cpu>.S (a handler or regop row's stem is its
+// function).
 func (r Row) ThunkPath() string {
-	if r.Kind == KindHandler {
+	if r.Kind == KindHandler || r.Kind == KindRegop {
 		return "arch/" + r.OS + "/t_os_sys_" + r.Func + "." + r.CPU + ".S"
 	}
 	f, _ := FuncByDecl(r.Func)

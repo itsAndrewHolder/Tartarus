@@ -5,7 +5,7 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and a generated isolated .S system-call thunk (tree_sources, arch/linux) where it did not, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals.",
+  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and a generated isolated .S system-call thunk (tree_sources, arch/linux) where it did not, uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals. It reads and sets the rounding mode, reads and clears the exception flags and switches flush-to-zero where the CPU has it through generated register reads and writes of the FP control and status register on POSIX lanes (in place of C99's floating-point environment header); UART and none have no FP environment.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "static",
@@ -144,6 +144,12 @@
     "arch/linux/t_os_sys_sigreturn.x86_64.S": {
       "os_backend": "posix"
     },
+    "arch/linux/t_os_sys_fp_get.x86_64.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_sys_fp_set.x86_64.S": {
+      "os_backend": "posix"
+    },
     "arch/linux/t_os_sys_open.i386.S": {
       "os_backend": "posix",
       "os_decl.open": "thunk"
@@ -219,6 +225,12 @@
       "os_backend": "posix"
     },
     "arch/linux/t_os_sys_sigreturn.i386.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_sys_fp_get.i386.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_sys_fp_set.i386.S": {
       "os_backend": "posix"
     },
     "arch/linux/t_os_sys_open.sparc.S": {
@@ -298,6 +310,12 @@
     "arch/linux/t_os_sys_sigreturn.sparc.S": {
       "os_backend": "posix"
     },
+    "arch/linux/t_os_sys_fp_get.sparc.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_sys_fp_set.sparc.S": {
+      "os_backend": "posix"
+    },
     "arch/linux/t_os_sys_open.sparc64.S": {
       "os_backend": "posix",
       "os_decl.open": "thunk"
@@ -375,7 +393,16 @@
     "arch/linux/t_os_sys_sigreturn.sparc64.S": {
       "os_backend": "posix"
     },
+    "arch/linux/t_os_sys_fp_get.sparc64.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_sys_fp_set.sparc64.S": {
+      "os_backend": "posix"
+    },
     "test_t_os_trace.c": {
+      "os_backend": "posix"
+    },
+    "test_t_os_fp.c": {
       "os_backend": "posix"
     }
   },
@@ -401,6 +428,8 @@
     "arch/linux/t_os_sys_sig_usr2.x86_64.S",
     "arch/linux/t_os_sys_sig_alrm.x86_64.S",
     "arch/linux/t_os_sys_sigreturn.x86_64.S",
+    "arch/linux/t_os_sys_fp_get.x86_64.S",
+    "arch/linux/t_os_sys_fp_set.x86_64.S",
     "arch/linux/t_os_sys_open.i386.S",
     "arch/linux/t_os_sys_read.i386.S",
     "arch/linux/t_os_sys_write.i386.S",
@@ -422,6 +451,8 @@
     "arch/linux/t_os_sys_sig_usr2.i386.S",
     "arch/linux/t_os_sys_sig_alrm.i386.S",
     "arch/linux/t_os_sys_sigreturn.i386.S",
+    "arch/linux/t_os_sys_fp_get.i386.S",
+    "arch/linux/t_os_sys_fp_set.i386.S",
     "arch/linux/t_os_sys_open.sparc.S",
     "arch/linux/t_os_sys_read.sparc.S",
     "arch/linux/t_os_sys_write.sparc.S",
@@ -443,6 +474,8 @@
     "arch/linux/t_os_sys_sig_usr2.sparc.S",
     "arch/linux/t_os_sys_sig_alrm.sparc.S",
     "arch/linux/t_os_sys_sigreturn.sparc.S",
+    "arch/linux/t_os_sys_fp_get.sparc.S",
+    "arch/linux/t_os_sys_fp_set.sparc.S",
     "arch/linux/t_os_sys_open.sparc64.S",
     "arch/linux/t_os_sys_read.sparc64.S",
     "arch/linux/t_os_sys_write.sparc64.S",
@@ -463,11 +496,14 @@
     "arch/linux/t_os_sys_sig_usr1.sparc64.S",
     "arch/linux/t_os_sys_sig_usr2.sparc64.S",
     "arch/linux/t_os_sys_sig_alrm.sparc64.S",
-    "arch/linux/t_os_sys_sigreturn.sparc64.S"
+    "arch/linux/t_os_sys_sigreturn.sparc64.S",
+    "arch/linux/t_os_sys_fp_get.sparc64.S",
+    "arch/linux/t_os_sys_fp_set.sparc64.S"
   ],
   "tests": [
     "test_t_os.c",
-    "test_t_os_trace.c"
+    "test_t_os_trace.c",
+    "test_t_os_fp.c"
   ],
   "test_exit": {
     "test_t_os_trace.c": 3
@@ -476,10 +512,11 @@
     "formal_t_os.c"
   ],
   "cbmc_unwind": 34,
-  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit.",
+  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. The generated FP environment reads and writes and their bit table are outside the proof: L5 checks the argument refusals and the statuses with the register and table nondeterministic, the gate tests set every rounding mode for real (test_t_os_fp.c prints the directed quotients, compared across the posix lanes, the real-kernel rows included), and the hosted FP oracle compares the x86_64 and i386 regops and tables with the C library's C99 floating-point environment; the SPARC tables are checked by the same gate tests on the SPARC user and real-kernel lanes and by the cross-lane comparison of the directed quotients. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit.",
   "max_retries": 10,
-  "max_amendments": 9,
+  "max_amendments": 12,
   "deps": [
-    "../t_u64"
+    "../t_u64",
+    "../t_f64"
   ]
 }

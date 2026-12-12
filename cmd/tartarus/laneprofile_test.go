@@ -19,8 +19,8 @@ import (
 func copyOsCheckSlice(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if out, err := exec.Command("cp", "-a", "../../core/t_os", "../../core/t_u64", dir).CombinedOutput(); err != nil {
-		t.Fatalf("copy t_os and t_u64: %v %s", err, out)
+	if out, err := exec.Command("cp", "-a", "../../core/t_os", "../../core/t_u64", "../../core/t_f64", dir).CombinedOutput(); err != nil {
+		t.Fatalf("copy t_os, t_u64 and t_f64: %v %s", err, out)
 	}
 	return filepath.Join(dir, "t_os")
 }

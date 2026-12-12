@@ -384,6 +384,57 @@ static void prove_pipe(void)
     }
 }
 
+/* FP environment calls (CP 7.16) refuse a mode above T_OS_FP_ZERO, a flag
+ * mask outside T_OS_FP_ALL, a NULL output and an on that is not a t_bool
+ * before any backend runs; otherwise posix answers OK (round_get ERR_IO
+ * when the register holds no mode, ftz_set UNSUPPORTED where the table
+ * has no bit) and uart and none UNSUPPORTED. The generated register reads
+ * and writes and their bit table answer nondeterministically. A refused or
+ * unsupported call leaves its output unchanged, and a read mask is within
+ * T_OS_FP_ALL. */
+static void prove_fp_calls(void)
+{
+    t_u32 raw = t_nondet_u32();
+    t_u32 op = t_nondet_u32() & 7U;
+    t_bool with_out = t_nondet_bool();
+    t_os_backend_t kind = t_os_backend();
+    t_os_fp_round_t mode = T_OS_FP_UP;
+    t_u32 mask = 0xFFFFFFFFU;
+    t_bool bad = T_FALSE;
+    t_os_status_t st;
+
+    if (op == 0U) {
+        bad = (with_out == T_FALSE) ? T_TRUE : T_FALSE;
+        st = t_os_fp_round_get((with_out == T_TRUE) ? &mode : NULL);
+        t_assert(((st == T_OS_OK) || (mode == T_OS_FP_UP)) ? T_TRUE : T_FALSE);
+    } else if (op == 1U) {
+        bad = ((raw & 7U) > 3U) ? T_TRUE : T_FALSE;
+        st = t_os_fp_round_set((t_os_fp_round_t)(raw & 7U));
+    } else if (op == 2U) {
+        bad = (with_out == T_FALSE) ? T_TRUE : T_FALSE;
+        st = t_os_fp_flags_get((with_out == T_TRUE) ? &mask : NULL);
+        t_assert(((st != T_OS_OK) || (mask <= (t_u32)T_OS_FP_ALL)) ? T_TRUE : T_FALSE);
+        t_assert(((st == T_OS_OK) || (mask == 0xFFFFFFFFU)) ? T_TRUE : T_FALSE);
+    } else if (op == 3U) {
+        bad = (raw > (t_u32)T_OS_FP_ALL) ? T_TRUE : T_FALSE;
+        st = t_os_fp_flags_clear(raw);
+    } else {
+        bad = ((raw & 3U) > 1U) ? T_TRUE : T_FALSE;
+        st = t_os_fp_ftz_set((t_bool)(raw & 3U));
+    }
+    if (bad == T_TRUE) {
+        t_assert((st == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    } else if (kind != T_OS_BACKEND_POSIX) {
+        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+    } else if (op == 0U) {
+        t_assert(((st == T_OS_OK) || (st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
+    } else if (op >= 4U) {
+        t_assert(((st == T_OS_OK) || (st == T_OS_UNSUPPORTED)) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert((st == T_OS_OK) ? T_TRUE : T_FALSE);
+    }
+}
+
 int main(void)
 {
     t_u32 step;
@@ -393,6 +444,7 @@ int main(void)
     prove_signal_calls();
     prove_flag_take();
     prove_pipe();
+    prove_fp_calls();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
         t_u32 op = t_nondet_u32();

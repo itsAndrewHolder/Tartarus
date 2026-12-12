@@ -46,7 +46,7 @@ func TestSparc64Lane(t *testing.T) {
 	}
 	byFunc := map[string]Row{}
 	for _, r := range rows {
-		if r.OS == "linux" && r.CPU == "sparc64" && r.Kind != KindHandler {
+		if r.OS == "linux" && r.CPU == "sparc64" && r.Kind != KindHandler && r.Kind != KindRegop {
 			if r.Kind != KindSyscall || r.Hook == "" {
 				t.Errorf("row %s: kind %s, hook %q; want a syscall row with its hook", r.Func, r.Kind, r.Hook)
 			}

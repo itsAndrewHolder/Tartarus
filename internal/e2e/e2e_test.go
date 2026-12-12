@@ -116,6 +116,7 @@ func copyOsSlice(t *testing.T, root, dir string) {
 	t.Helper()
 	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
 	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(filepath.Dir(dir), "t_u64"))
+	copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(filepath.Dir(dir), "t_f64"))
 }
 
 func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
@@ -3028,6 +3029,7 @@ func TestOsFixturesE2E(t *testing.T) {
 			depDir := filepath.Join(tmp, "core", "t_os")
 			copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
 			copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+			copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
 			m, err := contract.LoadManifest(workDir)
 			if err != nil {
 				t.Fatal(err)
@@ -3144,8 +3146,9 @@ func osThunksSparcE2E(t *testing.T, userGate string) {
 			continue
 		}
 		found = true
-		if g.Status != diag.StatusPass || !strings.Contains(g.Summary, "test_t_os_trace.c") {
-			t.Fatalf("%s %s, summary %q: want a pass that ran the trace program", userGate, g.Status, g.Summary)
+		if g.Status != diag.StatusPass || !strings.Contains(g.Summary, "test_t_os_trace.c") ||
+			!strings.Contains(g.Summary, "test_t_os_fp.c") {
+			t.Fatalf("%s %s, summary %q: want a pass that ran the trace and FP rounding programs", userGate, g.Status, g.Summary)
 		}
 		t.Logf("%s: %s", userGate, g.Summary)
 	}
@@ -3172,6 +3175,7 @@ func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) 
 	depDir := filepath.Join(tmp, "core", "t_os")
 	copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
 	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
 	if edit != nil {
 		mpath := filepath.Join(workDir, "tartarus.json")
 		raw, err := os.ReadFile(mpath)
@@ -3392,10 +3396,11 @@ func TestThunkSanitizerE2E(t *testing.T) {
 		if code != 0 || g.Status != diag.StatusPass {
 			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
 		}
-		// Both test programs link all fourteen thunks, each named once per program
-		// (CP 7.15: the signal handler files are not OS calls and are not wrapped).
-		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 2 {
-			t.Fatalf("%s must report %q for both test programs, got %q", g.Name, want, g.Summary)
+		// All three test programs link all fourteen thunks, each named once per
+		// program (CP 7.15: the signal handler files are not OS calls and are not
+		// wrapped; CP 7.16: nor are the fp_get/fp_set register reads and writes).
+		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 3 {
+			t.Fatalf("%s must report %q for all three test programs, got %q", g.Name, want, g.Summary)
 		}
 		if !strings.Contains(g.Summary, "test_t_os_trace.c") {
 			t.Errorf("%s must run the trace program, which calls every seam function: %q", g.Name, g.Summary)
@@ -3423,7 +3428,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 21 x86_64 .S file(s)") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 23 x86_64 .S file(s)") ||
 			strings.Contains(g.Summary, "OS-call thunk") {
 			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
@@ -3431,8 +3436,8 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
 		const want = "wrapped 6 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2"
-		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 2 {
-			t.Fatalf("shipped lane must wrap the six thunk-only calls for both test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
+			t.Fatalf("shipped lane must wrap the six thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
@@ -3576,7 +3581,7 @@ func TestKernelLanesE2E(t *testing.T) {
 		}
 		for i, row := range rows {
 			want := row.Name + ": Linux " + row.Kernel.Release + " ("
-			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 2 test program(s), boot and run "
+			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 3 test program(s), boot and run "
 			if !strings.HasPrefix(parts[i], want) || !strings.Contains(parts[i], machine) {
 				t.Errorf("row %d: got %q, want %q ... %q", i, parts[i], want, machine)
 			}
@@ -3622,8 +3627,8 @@ func TestKernelLanesE2E(t *testing.T) {
 		if !strings.Contains(de.Summary, "matched across") {
 			t.Errorf("L4-diff-exec summary: %q", de.Summary)
 		}
-		if !strings.HasPrefix(de.Summary, "2 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
-			t.Errorf("L4-diff-exec should report only the two test programs: %q", de.Summary)
+		if !strings.HasPrefix(de.Summary, "3 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
+			t.Errorf("L4-diff-exec should report only the three test programs (CP 7.16 adds test_t_os_fp.c): %q", de.Summary)
 		}
 	})
 

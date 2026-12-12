@@ -17,8 +17,8 @@ import (
 // write thunk for its CPU instead of the write wrapper, L5 gets a new
 // variant and havocs t_os_sys_write, and uart/none lanes are unchanged.
 // The thunk-only calls (the three time calls; CP 7.15: rt_sigaction, kill
-// and pipe2) and the signal handler files remain selected with and without
-// a profile.
+// and pipe2), the signal handler files and the FP environment regops
+// (CP 7.16) remain selected with and without a profile.
 func TestLaneProfileSelection(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -31,7 +31,8 @@ func TestLaneProfileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := backendVariants(m)
-	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_futex", "t_os_sys_kill", "t_os_sys_nanosleep",
+	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_fp_bits", "t_os_sys_fp_get", "t_os_sys_fp_set",
+		"t_os_sys_futex", "t_os_sys_kill", "t_os_sys_nanosleep",
 		"t_os_sys_pipe2", "t_os_sys_rt_sigaction", "t_os_sys_sig_alrm", "t_os_sys_sig_hup", "t_os_sys_sig_int",
 		"t_os_sys_sig_term", "t_os_sys_sig_usr1", "t_os_sys_sig_usr2", "t_os_sys_sigact", "t_os_sys_signo",
 		"t_os_sys_sigreturn", "t_os_sys_sigslot"}
@@ -108,7 +109,7 @@ func TestLaneProfileSelection(t *testing.T) {
 func shippedTimeThunks(cpu string) []string {
 	var out []string
 	for _, stem := range []string{"clock_gettime", "nanosleep", "futex", "rt_sigaction", "kill", "pipe2",
-		"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn"} {
+		"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn", "fp_get", "fp_set"} {
 		out = append(out, "arch/linux/t_os_sys_"+stem+"."+cpu+".S")
 	}
 	return out

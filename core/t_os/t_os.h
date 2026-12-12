@@ -8,19 +8,22 @@
 /*
  * The OS boundary of Tier 0 (CP 7.12; Q39, Q39b): file-descriptor I/O, a
  * secure unnamed temporary file, a halt with an exit status, clocks, sleep,
- * wait/notify and signal flags. One backend is compiled per lane, chosen by
+ * wait/notify, signal flags and the floating-point environment. One
+ * backend is compiled per lane, chosen by
  * the lane registry's os_backend (never by a lane macro):
  *
  *   posix  hosted Linux lanes: the C library's open, read, write, close,
  *          lseek, unlink, getpid and _exit, plus clock and futex calls.
  *          The lane's strict-C89 declaration probe selects per-call libc
  *          wrappers or generated kernel thunks. Signals use generated
- *          kernel thunks and handler bodies only (CP 7.15).
+ *          kernel thunks and handler bodies only (CP 7.15); the FP
+ *          environment generated register reads and writes (CP 7.16).
  *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
  *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
  *          read, seek and the temporary file are T_OS_UNSUPPORTED.
  *          Both clocks read the lane counter; sleep, wait/notify and the
- *          signal calls are T_OS_UNSUPPORTED (t_os_flag_take works).
+ *          signal and FP environment calls are T_OS_UNSUPPORTED
+ *          (t_os_flag_take works).
  *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
  *          the halt ends in the lane's trap.
  *
@@ -28,7 +31,8 @@
  * up by t_os_init before file I/O. One t_os_t serves one thread. Clocks,
  * sleep, wait and notify use no file state. Signal flags are words the
  * caller owns; which word each signal sets is process state, as the
- * signal's action is.
+ * signal's action is. The FP environment is the calling thread's CPU
+ * state, as C99's floating-point environment is.
  *
  * Handles. A t_os_fd_t is a handle of one t_os_t, not an OS descriptor.
  * T_OS_STDIN (read only), T_OS_STDOUT and T_OS_STDERR (write only) are
@@ -282,5 +286,56 @@ t_os_status_t t_os_raise(t_os_signal_t sig);
  * between is one this take reports. No OS call; works on every backend.
  * ERR_ARG: a NULL argument (a non-NULL *was_set is then T_FALSE). */
 t_os_status_t t_os_flag_take(volatile t_u32 *flag, t_bool *was_set);
+
+/*
+ * Floating-point environment (CP 7.16, Q39b; replaces C99's floating-point
+ * environment header, which is outside Tier 0). The
+ * posix backend reads and writes the calling thread's FP control and status
+ * register through generated assembly: MXCSR on x86_64 (float and double
+ * arithmetic; the x87 unit, which only long double uses there, is not
+ * touched), MXCSR together with the x87 control and status words on i386
+ * (its lanes build doubles with SSE2; the flags read are the union of both
+ * units, a clear clears both, and flush-to-zero applies to SSE only), FSR
+ * on SPARC. Directed rounding needs operands the compiler cannot fold
+ * at build time (volatile objects or run-time values), as the tests use.
+ * A caller that changes the mode restores it. uart and none backends:
+ * every call is T_OS_UNSUPPORTED after its argument checks.
+ */
+typedef enum t_os_fp_round_e {
+    T_OS_FP_NEAREST = 0,
+    T_OS_FP_DOWN = 1,
+    T_OS_FP_UP = 2,
+    T_OS_FP_ZERO = 3
+} t_os_fp_round_t;
+
+/* Exception flag bits of a t_os_fp_flags_get mask. */
+enum {
+    T_OS_FP_INEXACT = 1,
+    T_OS_FP_UNDERFLOW = 2,
+    T_OS_FP_OVERFLOW = 4,
+    T_OS_FP_DIVZERO = 8,
+    T_OS_FP_INVALID = 16,
+    T_OS_FP_ALL = 31
+};
+
+/* Read the rounding mode into *mode (only OK changes it). ERR_ARG: NULL.
+ * ERR_IO: the register holds a value of no mode (never on these CPUs). */
+t_os_status_t t_os_fp_round_get(t_os_fp_round_t *mode);
+
+/* Set the rounding mode; nothing else changes. ERR_ARG: not a mode. */
+t_os_status_t t_os_fp_round_set(t_os_fp_round_t mode);
+
+/* Read the raised exception flags into *mask (T_OS_FP_* bits; only OK
+ * changes it). ERR_ARG: NULL. */
+t_os_status_t t_os_fp_flags_get(t_u32 *mask);
+
+/* Clear the flags in mask (T_OS_FP_* bits; 0 clears none). ERR_ARG: a
+ * bit outside T_OS_FP_ALL. */
+t_os_status_t t_os_fp_flags_clear(t_u32 mask);
+
+/* Turn flush-to-zero of subnormal results on or off. ERR_ARG: on is
+ * neither T_TRUE nor T_FALSE. UNSUPPORTED also where the CPU has no
+ * flush-to-zero control (SPARC). */
+t_os_status_t t_os_fp_ftz_set(t_bool on);
 
 #endif /* T_OS_H */

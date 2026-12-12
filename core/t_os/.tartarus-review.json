@@ -3,10 +3,10 @@
   "directives": {
     "4.2": {
       "reviewer": "Claude and DeepSeek",
-      "date": "2026-12-11",
-      "evidence": "The generated Linux OS-call thunks, signal handler bodies, restorer and signal tables record their CPU calling conventions, clobbers and position-independence in source and the port kit. The hosted oracles and the real-kernel tests exercise the clock, sleep, futex, rt_sigaction, kill and pipe2 calls and deliver every watched signal.",
+      "date": "2026-12-12",
+      "evidence": "The generated Linux OS-call thunks, signal handler bodies, restorer and signal tables, and the FP environment regops (fp_get, fp_set) with their per-CPU bit tables record their CPU calling conventions, clobbers, stack use and position-independence in source and the port kit. The hosted oracles and the real-kernel tests exercise the clock, sleep, futex, rt_sigaction, kill and pipe2 calls, deliver every watched signal, and set every rounding mode and flag (the FP oracle compares the x86_64 and i386 regops and tables with the C library).",
       "covers": {
-        "manifest_hash": "b1ff8c0818b61716b285aced58158bfc8d51daa40bf3926d84e6305564fee863",
+        "manifest_hash": "458c9e9763e2573e7302c10e80642355bf2bc79c96e9a3f324c8995121ebec29",
         "source_hashes": {
           "arch/linux/t_os_sys_clock_gettime.i386.S": "cd1c51f1ddcec56d952fbf90895ec67e0b1aada0dc3490e3312e7328f2766eee",
           "arch/linux/t_os_sys_clock_gettime.sparc.S": "fc120f1e2f41c8a3d0209c2b12ece558fdc41a5549d9c6079f3f380ed1b9bc1c",
@@ -20,6 +20,14 @@
           "arch/linux/t_os_sys_exit.sparc.S": "e081227326accf47e53831d7a766c411d8c3ca41e757be9d8f50ec13ce4bd8d1",
           "arch/linux/t_os_sys_exit.sparc64.S": "35715fbe0d4ec20b4e3408fdf70977dcbdfd466861b3bb5e6df048d9be166038",
           "arch/linux/t_os_sys_exit.x86_64.S": "dab018f9ddeb8ea4d5fc3056fe4a4aeeb4d5216a82c3a52ad3af7ee93c2a6216",
+          "arch/linux/t_os_sys_fp_get.i386.S": "839013d3d2f1ea38be1557d2836546725169ea91c47d95645fc7db07710d8cc0",
+          "arch/linux/t_os_sys_fp_get.sparc.S": "d13eab7de07e8071e877587098d88454ffc8e7a5d4c21bff8fb524a7fffea4f3",
+          "arch/linux/t_os_sys_fp_get.sparc64.S": "2715e35106f473188c64bd972ba63e7fd33f4adc406e7ea82e7651319c580c10",
+          "arch/linux/t_os_sys_fp_get.x86_64.S": "79bee67ac8a1e47c1e563db97fdb33d19ec1cada1c6dad9a4c9ea5cb3905878b",
+          "arch/linux/t_os_sys_fp_set.i386.S": "d1800b5b08a2e84a726e9cea5aaf2e3bea92a6c64ade41325240b06a141e377a",
+          "arch/linux/t_os_sys_fp_set.sparc.S": "95b19e9d09bd55f7e7e6e61a021d16ad0a43b2d29c6ad49d7c173e45bbf17707",
+          "arch/linux/t_os_sys_fp_set.sparc64.S": "7b1479d0ecd0dd269dae2ebb8957ed96ae5a8253c526419009740525c572361c",
+          "arch/linux/t_os_sys_fp_set.x86_64.S": "631cbd5b7334851d65d32193721c77920ab277d1b4f4b109a218e49cb92c5319",
           "arch/linux/t_os_sys_futex.i386.S": "3dde49239c6ffca5f2dc7a8b3fa38f85c99009f83890d720c7e703aba0c0aa80",
           "arch/linux/t_os_sys_futex.sparc.S": "5eb70e75288f061c9dc920580baf8b65dd382f1612075c83add7646f2884beae",
           "arch/linux/t_os_sys_futex.sparc64.S": "017a51d8c2f8b0719d17a951eb9deb58e7bc115d605327c18e1e1de9a03f6b16",
@@ -92,10 +100,10 @@
           "arch/linux/t_os_sys_write.sparc.S": "1f66cb231ab8841ad4e7050ab9f19cb2e650ca0b8a2094ac11b78d5989049288",
           "arch/linux/t_os_sys_write.sparc64.S": "d0473de6626511ba376f11f765543833d44f9f7a307cba9b74e20d7086431daf",
           "arch/linux/t_os_sys_write.x86_64.S": "3d7791039bb6b7e5500035df6716e9cd5e082a444941830faecceab7e1dd2da2",
-          "t_os.c": "ba0a1f01f8859b3fd093734ddf374d5556e7be3616f19a7947f75084cc699670",
-          "t_os.h": "0961f944dda3c8c7da54651f4d963583ee710ce5440a7af5bc85fe6d2bff15b2",
-          "t_os_none.c": "9b813e58d8bf262d93c248b7ca70ea72b9100e8c893039fd2a6c36b365c89e85",
-          "t_os_posix.c": "6e820dc04ada324a775b7b60343a8835cc74189b690554c1d193fbd91bce10f2",
+          "t_os.c": "559af8267fbd9fc3d626e05df387304958486f96fd64532d710710d0c344babb",
+          "t_os.h": "75a841bde586a7eb96feda184f8d331cd42c7e2b1001948735e913a84e6cabfd",
+          "t_os_none.c": "920e3188b43121a483ab4b9131fb7f4b3e6224c059bf0db32aad36564b8f732b",
+          "t_os_posix.c": "9bdc361e3de62cc279bdda37373fe374b83981c0b05438a346916c70de649f7b",
           "t_os_sys_close_libc.c": "d2ad54534ae0ca1abebf4182d5be26a7abd1df2e1f6af25c869c98c75518055f",
           "t_os_sys_exit_libc.c": "81b587c5c8b0c651dc35fb8627622f9613c6ae83d1f7929f7808c034a37e6b9e",
           "t_os_sys_getpid_libc.c": "738810edd6db6c84b308c39c9e9b73236c7949ced6b561000fe56911e83f1020",
@@ -104,7 +112,7 @@
           "t_os_sys_read_libc.c": "d067f8e097bdd0ed380efcf1e3e097ef95951730279a6acadd029baa988d8cf4",
           "t_os_sys_unlink_libc.c": "4187329e6b17e1d05c48c74111aa154e8b3b0976af5930d60ff671041da55378",
           "t_os_sys_write_libc.c": "8c5e14386cc4d48c06aca95a11131fcf5f8c3c2096812e688949a30a4e84824f",
-          "t_os_uart.c": "38223822eba1e9d7336db872957b315a9e987cf1d547fdfbf602bd3114c8a8de"
+          "t_os_uart.c": "353b09d5a2f45963bc6a145b43749a3b127a8ac002e12f52e652427b0009d0b5"
         }
       }
     }

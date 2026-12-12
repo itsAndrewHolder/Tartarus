@@ -532,3 +532,77 @@ t_os_status_t t_os_flag_take(volatile t_u32 *flag, t_bool *was_set)
     t_assert(((st != T_OS_OK) || ((flag != NULL) && (was_set != NULL))) ? T_TRUE : T_FALSE);
     return st;
 }
+
+/* Floating-point environment (CP 7.16). Arguments are checked here; the
+ * backend maps modes and flags to its CPU's register. */
+t_os_status_t t_os_fp_round_get(t_os_fp_round_t *mode)
+{
+    t_os_be_res_t res;
+
+    if (mode == NULL) {
+        return T_OS_ERR_ARG;
+    }
+    res = t_os_be_fp_round_get();
+    if (res.st == T_OS_OK) {
+        switch (res.val) {
+        case 0U:
+            *mode = T_OS_FP_NEAREST;
+            break;
+        case 1U:
+            *mode = T_OS_FP_DOWN;
+            break;
+        case 2U:
+            *mode = T_OS_FP_UP;
+            break;
+        case 3U:
+            *mode = T_OS_FP_ZERO;
+            break;
+        default:
+            res.st = T_OS_ERR_IO;
+            break;
+        }
+    }
+    t_assert(((res.st != T_OS_OK) || ((t_u32)*mode <= (t_u32)T_OS_FP_ZERO)) ? T_TRUE : T_FALSE);
+    return res.st;
+}
+
+t_os_status_t t_os_fp_round_set(t_os_fp_round_t mode)
+{
+    t_u32 m = (t_u32)mode;
+
+    if (m > (t_u32)T_OS_FP_ZERO) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_fp_round_set(m);
+}
+
+t_os_status_t t_os_fp_flags_get(t_u32 *mask)
+{
+    t_os_be_res_t res;
+
+    if (mask == NULL) {
+        return T_OS_ERR_ARG;
+    }
+    res = t_os_be_fp_flags_get();
+    if (res.st == T_OS_OK) {
+        *mask = res.val & (t_u32)T_OS_FP_ALL;
+    }
+    t_assert(((res.st != T_OS_OK) || (*mask <= (t_u32)T_OS_FP_ALL)) ? T_TRUE : T_FALSE);
+    return res.st;
+}
+
+t_os_status_t t_os_fp_flags_clear(t_u32 mask)
+{
+    if ((mask & ~(t_u32)T_OS_FP_ALL) != 0U) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_fp_flags_clear(mask);
+}
+
+t_os_status_t t_os_fp_ftz_set(t_bool on)
+{
+    if ((on != T_TRUE) && (on != T_FALSE)) {
+        return T_OS_ERR_ARG;
+    }
+    return t_os_be_fp_ftz_set(on);
+}

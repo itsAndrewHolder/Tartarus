@@ -255,7 +255,7 @@ linux x86_64 read   syscall read   read
 linux i386   read   syscall read   read
 linux i386   getpid syscall getpid getpid
 linux sparc  write  syscall write  write
-linux i386   pause  regop   pause
+linux i386   fp_get regop   x87_mxcsr_read
 `
 
 // TestParseHooksHeader (CP 7.13c): the header's macros are counted per hook

@@ -14,8 +14,12 @@
 #            without a hook is refused, and so is a hook the image's header
 #            does not define (arch/os/syscall_hooks.tbl, derived from that
 #            header and re-checked by the doctor probe doc-os-hooks).
-#   regop    target names a fixed, documented instruction sequence (from
-#            CP 7.14 on; parsed and validated, no rows yet).
+#   regop    (CP 7.16) target names a fixed, documented instruction
+#            sequence over the CPU's floating-point control and status
+#            register: function fp_get (whose file also holds the CPU's FP
+#            bit table) then fp_set, the targets fixed per CPU by
+#            osgen.regopTargets. No hook, no number: they enter no kernel.
+#            <fenv.h> is C99, so they have no libc path either.
 #   handler  (CP 7.15) a signal row, function sig_<name>, target flag (a
 #            generated body that only stores 1 into the flag word C
 #            registered for the signal) or ignore (no body: ignore, default
@@ -55,6 +59,8 @@ linux  x86_64  sig_usr2      handler  flag          SIGUSR2
 linux  x86_64  sig_alrm      handler  flag          SIGALRM
 linux  x86_64  sig_pipe      handler  ignore        SIGPIPE
 linux  x86_64  sigreturn     handler  restorer      rt_sigreturn
+linux  x86_64  fp_get        regop    mxcsr_read
+linux  x86_64  fp_set        regop    mxcsr_write
 
 linux  i386    open    syscall  open        open
 linux  i386    read    syscall  read        read
@@ -78,6 +84,8 @@ linux  i386    sig_usr2      handler  flag          SIGUSR2
 linux  i386    sig_alrm      handler  flag          SIGALRM
 linux  i386    sig_pipe      handler  ignore        SIGPIPE
 linux  i386    sigreturn     handler  restorer      rt_sigreturn
+linux  i386    fp_get        regop    x87_mxcsr_read
+linux  i386    fp_set        regop    x87_mxcsr_write
 
 linux  sparc   open    syscall  open        open
 linux  sparc   read    syscall  read        read
@@ -101,6 +109,8 @@ linux  sparc   sig_usr2      handler  flag          SIGUSR2
 linux  sparc   sig_alrm      handler  flag          SIGALRM
 linux  sparc   sig_pipe      handler  ignore        SIGPIPE
 linux  sparc   sigreturn     handler  restorer      rt_sigreturn
+linux  sparc   fp_get        regop    fsr_read
+linux  sparc   fp_set        regop    fsr_write
 
 linux  sparc64 open    syscall  open        open
 linux  sparc64 read    syscall  read        read
@@ -124,3 +134,5 @@ linux  sparc64 sig_usr2      handler  flag          SIGUSR2
 linux  sparc64 sig_alrm      handler  flag          SIGALRM
 linux  sparc64 sig_pipe      handler  ignore        SIGPIPE
 linux  sparc64 sigreturn     handler  restorer      rt_sigreturn
+linux  sparc64 fp_get        regop    fsr_read
+linux  sparc64 fp_set        regop    fsr_write

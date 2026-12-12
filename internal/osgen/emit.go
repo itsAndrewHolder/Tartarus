@@ -48,6 +48,7 @@ func SeamHeader(version string) []byte {
 		fmt.Fprintf(&b, "\n%s%s;\n", seamComment(f.Decl+"(2): "+f.Result+"."), f.Prototype())
 	}
 	b.WriteString(signalSeam())
+	b.WriteString(fpSeam())
 	b.WriteString("\n#endif /* T_OS_SYS_H */\n")
 	return b.Bytes()
 }
@@ -462,6 +463,8 @@ func portKitSection(rows []Row, insns map[string]string) string {
 			sym = f.Symbol()
 		case r.Target == TargetRestorer:
 			sym = RestorerSymbol() + "`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact"
+		case r.Kind == KindRegop && r.Func == FPGetStem:
+			sym = RegopSymbol(FPGetStem) + "`, `t_os_sys_fp_bits"
 		}
 		fmt.Fprintf(&b, "| `%s` | `%s` | %s |\n", r.ThunkPath(), sym, insns[r.ThunkPath()])
 	}
@@ -536,6 +539,9 @@ func Generate(root string) (map[string][]byte, error) {
 	if err := checkHandlerRows(rows); err != nil {
 		return nil, err
 	}
+	if err := checkRegopRows(rows); err != nil {
+		return nil, err
+	}
 	insns := map[string]string{}
 	for _, r := range rows {
 		if r.Kind == KindHandler {
@@ -562,8 +568,17 @@ func Generate(root string) (map[string][]byte, error) {
 			insns[r.ThunkPath()] = insn
 			continue
 		}
+		if r.Kind == KindRegop {
+			src, insn, err := RegopFile(r)
+			if err != nil {
+				return nil, err
+			}
+			out[r.ThunkPath()] = src
+			insns[r.ThunkPath()] = insn
+			continue
+		}
 		if r.Kind != KindSyscall {
-			return nil, fmt.Errorf("%s:%d: kind %s has no emitter yet (CP 7.14 to 7.16 add them)", TablePath, r.Line, r.Kind)
+			return nil, fmt.Errorf("%s:%d: kind %s has no emitter", TablePath, r.Line, r.Kind)
 		}
 		src, insn, err := Thunk(r, nr[[3]string{r.OS, r.CPU, r.Func}])
 		if err != nil {
