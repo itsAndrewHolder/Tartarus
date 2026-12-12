@@ -1,6 +1,6 @@
 # The question-and-answer session after v0.4.0 (the v0.4.1 grill-me): question list
 
-> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
+> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). **Part E (the standard library's scope) was added on 2026-12-12 from Andrew's question during CP 7.16; it is asked at the follow-up pass**, by a high-effort frontier model. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
 >
 > **Options below are as asked on 2026-12-10.** The decision log is authoritative, including its "Later rulings" of the same day, which changed A3 (milestone order), B2b and B9 (our own simulator, a SHARC gen-1 lane) and B12 (CHERIoT first).
 >
@@ -29,7 +29,7 @@ It does not decide the questions that belong to one later release alone. Those a
    - Check each item in `draft.md` against the tree and strike what is already done. v0.4.0 has moved items in before (CP 6.12a, CP 7.12a, CP 7.13a).
    - Re-read the lessons distilled at each milestone close (question C8) for anything that changes a recommendation.
    - Answer from the code, the measurements and the stored decisions every question that is a matter of fact. Only decisions go to Andrew.
-2. **Ask Part A, then B, then C**, in the order given. Later questions are dropped or reworded as earlier answers settle them.
+2. **Ask Part A, then B, then C**, in the order given (the follow-up pass asks Part E and the questions the refresh adds). Later questions are dropped or reworded as earlier answers settle them.
 3. **Write back.** After the session: §6 steps 2, 4 and 5 (roadmap and drafts patched, memory note, summary). After the follow-up pass at the M14 close: all of §6.
 
 **Rules that hold during the session.** Nothing in §4 is re-asked unless Andrew reopens it. No v0.4.1 work starts before v0.4.0 is tagged and the plan pack is signed off. Git writes need Andrew's go-ahead, as always.
@@ -105,6 +105,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 
 **A7. Do the agent tools land in v0.4.1?** `tartarus new` (a correct first lock with zero amendments), an L1 preview before the lock, `tartarus relock`, `tartarus mutate`, first-hour errors that state the next action, and the `gen container` name check.
 - *Refresh 2026-12-10:* none of `new`, `relock` or `mutate` exists in `cmd/tartarus/main.go` today; `init` and `amend` are the nearest. A `--type-header` option for `gen pool` (CP 7.5) joins this group in the draft.
+- *Refresh 2026-12-12:* `amend` guards join the group (`draft.md`, "Proposals from the CP 7.13c–7.16 findings"): CP 7.16 spent two extra `core/t_os` amendments because the review attestation was recorded after the amend and L1 had not run on the amended files.
 - (Recommended) Yes, as their own milestone. They are the friction the frontier agent hit most often while building M6 and M7, and v0.5.0 and v0.6.0 write far more slices than v0.4.0 did.
 - Only `tartarus new` and `relock` now; the rest in v0.5.0.
 - Source: roadmap "Candidates from the agent-handholding audit"; `draft.md`, CP 6.5–7.13 proposals.
@@ -235,6 +236,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Not measured.
 
 **B14. Is the floating-point environment varied?** All lanes run with subnormals on and round-to-nearest.
+- *Refresh 2026-12-12:* CP 7.16 added `t_os_fp_round_set`, `t_os_fp_flags_get`/`_clear` and `t_os_fp_ftz_set` (x86 only; SPARC reports unsupported), so the "port-kit entry" this question assumed now exists as a `t_os` call; the question is only whether the `t_f64` and `t_rtmath` tests run again under it.
 - (Recommended) In v0.4.1, the tests of `t_f64` and `t_rtmath` are run once more with flush-to-zero set through a port-kit entry on x86; AVR and the 32-bit-byte lane bring soft float and a non-IEEE format.
 - Leave it to the new lanes.
 
@@ -289,9 +291,68 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Distill once per release.
 - Source: Andrew, 2026-12-10.
 
+### Part E: the standard library's scope (added 2026-12-12, for the follow-up pass)
+
+Source for every question: `draft.md`, "The standard library's scope", which holds the terms, the cost figures, the fit table for every v0.4.0 slice and the candidate list. Andrew's question: does adding domain after domain turn the library into "primitive spam", what else is needed as a primitive, and are the terms right?
+
+**Order and dependencies.** E1 frames the rest: ask it first. E2, E3, E7 and E10 assume E1's recommended test; if Andrew picks the looser test or none, re-read the fit table under that answer before asking them. E9's numbers move with E7. No answer changes a v0.4.0 card: what concerns a v0.4.0 slice is recorded as a STATE.md carry-forward note (the mechanism notes already use) and applied in v0.4.1 after the tag. Matters of fact (which slices users call, which slices the harness uses) are answered from the fit table, not asked.
+
+**E1. Does the standard library get a written admission test?** No rule today says what qualifies as a slice; the guards (one slice, one prefix; split rather than raise; the strictness ladder) limit a slice's size, not the library's.
+- (Recommended) Yes, three parts, all required: cross-cutting (two domains need it, or it replaces a C library facility Tier 0 bans); a hard edge (undefined behaviour, width, rounding, memory ordering, the OS); small and policy-free. Written into `docs/roadmap.md`. Keeps every slice paying for its verification cost. Cost: one more check at every card that adds a slice, and some useful code lands in kits instead of core.
+- A looser test: cross-cutting only. More slices qualify (codecs, algorithms); the library grows faster and so does every full verification run.
+- No written test; judge each slice when its card is written. Least process, but nothing stops the drift Andrew is asking about.
+
+**E2. Where do the harness's own slices sit?** `t_lock`, `t_pcheck`, `t_cscan` and `t_diff` (and the planned `t_const`, `t_topo`, `t_lower`, `t_cpp`) exist because the harness needs them; no user-facing domain does, so they fail E1's first part.
+- (Recommended) Mark them internal in v0.4.1: a manifest field (for example `audience: internal`) keeps them in `core/` and in every gate, but out of the public library list, its count and its API promise (E8). Cost: a schema field and one re-lock of each of these manifests, with their golden rows, in a v0.4.1 milestone.
+- Move them out of `core/` (for example to `tools/core/`). Clearer on disk; costs every lock, golden file and path that names them.
+- Leave them as they are; the library list stays mixed and E8's promise would cover harness internals.
+- Affects Part D (v0.5.1): the regexp, JSON-schema and Docker-control slices proposed for the harness port would be internal under this answer, not public library.
+
+**E3. Are `t_json` and `t_sha256` the only codec and the only hash in core?** Both pass E1 on their own merits (JSON serves configuration, protocols and tooling; SHA-256 serves integrity and locks, with a constant-time compare), but each is the first of a family that invites siblings (CBOR, msgpack; SHA-512, BLAKE3, AES).
+- (Recommended) Yes: both stay, and further formats and algorithms go to kits (E5). Cost: a user wanting SHA-512 waits for a kit.
+- No: siblings join core whenever E1 passes. Consistent with E1, but cryptography is a field of its own with its own review needs, and core grows with every family.
+
+**E4. How are the planned v0.4.0 slices near the line handled?** `t_topo` (a topological sort the harness needs), `t_const` (internal), the MPI adapter (HPC only) and `kt_step` (a lane subset).
+- (Recommended) Build them as their cards say. A STATE.md carry-forward note records that `t_topo` and `t_const` are internal (E2), the MPI adapter stays a `t_os` lane record, and `kt_step` is described as a gate's subset, not a library slice. Cost: none beyond the note.
+- Reopen those cards to move them to kits. Cleaner, but it reopens the stay-the-course rule (§4), which only Andrew can do.
+
+**E5. Do domain stacks live in kits?** A kit is a domain stack (a TCP state machine, a block layer and journal, a write-ahead log and B-tree) in its own `tartarus-*` repo, built only on the public library, run through the same gates and released on its own cadence, outside `make dogfood`. The existing `tartarus-json` and `tartarus-sha256` repos are standalone mirrors of core slices, so the repo pattern and its procedure (PROCEDURES §2) exist; no kit does yet.
+- (Recommended) Yes. Names when the first one starts: `tartarus-net`, `tartarus-fs`, `tartarus-store`. None in v0.4.1; the first starts when a release needs it, after Zeus (v0.5.x) at the earliest. A kit may not import an internal slice (E2); if one needs it, that slice is promoted to public with E8's promise. Cost: one more repo to sync per kit.
+- Kits as directories in the main repo (`kits/net/`): one tree and one CI, but every kit then rides every release and every dogfood run.
+- No kits: domain stacks only as `examples/`. Least to maintain, but an example carries no release or API promise.
+
+**E6. What does "Tartarus serves a domain" mean?** Andrew asked about HPC, OS development and filesystems in turn; the 2026-12-10 audit found most gaps are gates (crash model, WCET, DMA rules), not slices.
+- (Recommended) A domain is served when four things exist: its primitives, its gates, a kit (E5) and a reference build in `examples/`. `docs/roadmap.md` gets one table, one row per domain (HPC, OS and bare metal, embedded and DSP, filesystems and storage, networking, concurrency, security), one column per part, each cell naming a release or "none yet". The table answers the next "what about networking?". Cost: keeping the table current at each release.
+- Primitives and examples only; gates stay a separate list. Simpler, but it hides that most gaps are gates.
+
+**E7. In which release do the new primitives land?** Eight candidates pass E1 and are not planned (`draft.md` list): checked integer arithmetic, CRC and checksums, UTF-8, durable-write calls in `t_os`, priority queue and bitset, a staged math family (`sqrt` first), OS cryptographic randomness, calendar time. Their order and per-slice scope are v0.5.0's own question (Part D).
+- (Recommended) v0.5.0, as a named library-growth milestone in its draft. v0.4.1 is already full-size (A1 took everything) and front-loaded with lanes. Cost: kits wait until v0.5.0.
+- The four smallest (checked arithmetic, CRC, UTF-8, durable-write calls) in v0.4.1: they unlock kits sooner; v0.4.1 grows by three slices and one `t_os` amendment raise.
+- Decide each candidate only when a kit or example needs it. The least speculative, and the slowest to a complete library.
+
+**E8. Does the public library get an API-stability promise?** Today a slice's header changes through amendments with no version promise to users.
+- (Recommended) From v0.5.0, the public library (E2 excludes internal slices) follows semantic versioning per release: a header change that breaks callers needs a major release or a deprecation release first; amendments stay the in-release mechanism. v0.4.1 writes the rule down and lists the public slices. Cost: breaking cleanups get slower after v0.5.0.
+- From v0.4.1 at once: stronger, but v0.4.1's own runtime split (A9) is a breaking change.
+- No promise before v1.0.
+
+**E9. Is the library's verification cost tracked?** Each slice adds about 30 s to `make dogfood` (579 s for 19 slices, CP 7.16); v0.4.0 plans about 20 more and E7 adds up to eight.
+- (Recommended) A scoreboard row from v0.4.1: full-verification seconds per slice and in total, reported, never blocking (A6). When the total hurts, the answer is cache and proof speed, never fewer gates. Cost: one report row.
+- Reported from v0.4.1 and blocking above a threshold Andrew sets later: a hard ceiling forces the speed work to keep up.
+- Not tracked.
+
+**E10. Is the test retrospective?** The fit table reads every v0.4.0 slice, built and planned, against E1; only E2-E4 act on it.
+- (Recommended) Yes, as a reading, not a gate: every public slice is listed with its E1 reading in `docs/roadmap.md`, and a slice that fails is a candidate for E11, never removed silently. Cost: the list is kept current.
+- Only new slices: past ones are grandfathered.
+
+**E11. May the public library shrink?** The only precedent is subsumption (`t_extmem` folded into `t_page`); E8 covers breaking header changes, not deleting or moving a public slice.
+- (Recommended) Yes, by deprecation: a slice is marked deprecated for one release (its header says where its users go), then moved to a kit or folded into another slice. Cost: one release of overlap.
+- Never: once public, always public. Simple for users, and the library only grows.
+
 ### Part D: for each later release's own grill-me (listed so none is lost)
 
 **v0.5.0.** Upgrade path (`tier0-upgrade-path.md` §7): where the release-level re-baseline lives; previous release as fixture or rebuilt from the tag; the bar for `examples/*`; whether patch releases take the full chain (proposed: move patch-chain support into v0.5.0); who runs the first self-hosted upgrade. Zeus (`draft.md`): ownership or arithmetic first; the `proved` floor and the loop residue caps; the first `t_hot_assert` core; one function per translation unit as the proof unit; the derivation-first slice template. Ledger: Cppcheck replaced, forked or kept as an oracle; bison and flex leave. The C++ boundary models and the four research verdicts in the private findings.
+
+**v0.5.0, library growth (if E7 goes as recommended).** The order and the per-slice scope of the eight candidate primitives; the error bound the math family promises beyond `sqrt` (correctly rounded, or a stated ULP bound per function); whether durable-write calls need a crash-model gate before they ship.
 
 **v0.5.1.** Regexp, JSON-schema validation and Docker control as new Tier 0 slices or behind a call-plan boundary for one release (proposed: named slices here, because v0.6.0's port needs all three); shell out to `docker` or speak the socket through `t_os`; gate parallelism on the `t_threads` parked pool; the one cache key; e2e shard count; whether `L0-reproducible` moves here from v0.6.1.
 

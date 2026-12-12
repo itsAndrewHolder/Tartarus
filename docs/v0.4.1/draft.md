@@ -287,3 +287,69 @@ Andrew asked whether Tartarus covers high-performance computing, operating-syste
 - [new] **OS depth:** no MMU or page-table management beyond the Sv39 PTE codec, no scheduler, no driver model or DMA ownership protocol, no boot loader.
 - [new] **Networking depth:** no packet or PDU parser, TCP state machine or buffer-ownership contract; 7.17 stops at a loopback echo.
 - [new] **Runtimes:** no garbage collector, bytecode VM or W^X policy for generated code (the static and paged memory design makes GC unstated rather than excluded).
+
+## The standard library's scope (Andrew's question, 2026-12-12; not locked, for the follow-up pass)
+
+Andrew asked whether adding domain after domain (HPC, OS development, filesystems, and next perhaps networking or concurrency) would fill the Tartarus standard library with "primitive spam", and what else is needed as a primitive. Research note (private): `~/Work/.research/tartarus-domain-coverage/stdlib-primitive-scope-2026-12-12.md`; inventory by DeepSeek d0f83df391, citations spot-checked. Questions: `grill_me_questions.md` Part E.
+
+**Terms.** A *slice* is one locked, verified C89 module. A *primitive* is a slice every field needs and that is easy to get wrong in C (64-bit arithmetic without helpers, bit-exact floating point, atomics, byte order, the OS boundary). A *domain* (HPC, filesystems, networking) is served by four things: primitives, gates that prove the domain's correctness (a crash model, WCET, DMA rules), a *kit* (a domain stack such as a TCP state machine or a journal, built on the library in its own `tartarus-*` repo; the standalone mirrors `tartarus-json` and `tartarus-sha256` show the repo pattern exists, though no kit does yet) and a reference build in `examples/`. Most of the 2026-12-10 domain gaps above are gates and kits, not slices.
+
+**Cost of a slice.** Every slice runs on every lane through every gate: CP 7.16 measured `make dogfood` at 579 s for 19 slices (about 30 s each), and v0.4.0 plans about 20 more. Each also carries proofs, an amendment budget, a review attestation, lane twins and golden selection rows. Guards today: one slice, one prefix; split rather than raise; the strictness ladder; the subsumption ruling (`t_extmem` folded into `t_page`). Planned for v0.4.1 (A9): one function per translation unit with a used-symbol link, so unused code costs nothing at run time. No written rule says what qualifies as a slice.
+
+**Proposed admission test (Part E1).** A standard-library slice meets all three: (1) **cross-cutting**: at least two domains need it, or it replaces a C library facility Tier 0 bans; (2) **hard edge**: it sits where C or the machine trips people up (undefined behaviour, width, rounding, memory ordering, the OS); (3) **small and policy-free**: one header, no policy a user would want to tune.
+
+**The v0.4.0 slices against the test** (agent's reading; "internal" means the harness needs it and users do not):
+
+| Slice | 1 cross-cutting | 2 hard edge | 3 small, no policy | Reading |
+| :- | :- | :- | :- | :- |
+| `t_u64` | yes | yes (no 64-bit type, no compiler helpers) | yes | primitive |
+| `t_f64` | yes | yes (x87 double rounding) | yes | primitive |
+| `t_fixed` | yes (DSP, control, audio) | yes (saturation, rounding) | yes | primitive |
+| `t_rtmath` | yes | yes | no (wrapping, rotate, wire, compensated sum in one) | primitive once split into `t_wire`/`t_bits` (decided A9); where the compensated sum goes is open |
+| `t_arena` | yes | yes (lifetimes, alignment) | yes | primitive |
+| `t_page` | yes | yes | mostly (pins and epochs are mechanism; eviction is policy) | primitive; keep policy in `t_spill` |
+| `t_pool`, `t_vec` | yes | yes (bounds, stale handles) | yes | primitive |
+| `t_map` | yes | yes | mostly (hash and load factor fixed) | primitive |
+| `t_str`, `t_sb`, `t_fmt` | yes (replace `string.h`, `printf`) | yes | yes | primitive |
+| `t_json` | yes (config, protocols, tooling) | yes (classic parser bugs) | yes | primitive; first of a codec family, so siblings are E3 |
+| `t_os` | yes | yes | yes per function family | primitive (the OS boundary) |
+| `t_sha256` | yes (integrity, locks) | yes (constant-time compare) | yes | primitive; first of an algorithm family, so siblings are E3 |
+| `t_lock`, `t_pcheck`, `t_cscan`, `t_diff` | no | n/a | n/a | internal (E2) |
+| planned `t_const` | no | n/a | n/a | internal |
+| planned `t_spill` | yes | yes | no (lane policy) | primitive mechanism plus a policy record; fine as planned |
+| planned `t_host` | yes (replaces stdio, time) | yes | yes | primitive |
+| planned `t_opt` | yes (every tool) | weak | yes | borderline: replaces non-C89 `getopt`; keep |
+| planned `t_topo` | weak | no | yes | internal or kit (E4) |
+| planned `t_ring`, `t_list` | yes | yes (publication order, dangling links) | yes | primitive |
+| planned `t_sort` | yes (replaces `qsort`, `bsearch`) | yes (recursion, comparator UB) | yes | primitive |
+| planned `t_prng` | yes (replaces `rand`) | yes | yes | primitive |
+| planned `t_atomic_u32`, `t_spinlock`/`t_irq`, `t_threads`, `t_ctx` | yes | yes (the hardest edges) | yes | primitive |
+| planned `t_os` threads/NUMA, MPI | yes / HPC only | yes | yes | OS boundary; the MPI adapter is a lane record, arguably kit (E4) |
+| planned `kt_step` | HPC only | yes | n/a | a lane subset and gate, not a library slice |
+| planned `t_lower`, `t_cpp` | no | n/a | n/a | internal (front end) |
+| `tplibc-*` | n/a | n/a | n/a | its own product (the owned libc), not `t_*` |
+
+v0.4.0 stays the course: no answer changes a v0.4.0 card, so E2 and E4 decide labels and future homes, not the v0.4.0 cards themselves.
+
+**Primitives that pass the test and are not planned** (candidates for E7, agent's judgement):
+1. Checked integer arithmetic (add, subtract, multiply reporting overflow, as C23's `ckd_*`), every width. Every domain; signed overflow is C's classic trap. Nothing in `core/` today.
+2. CRC and checksums (CRC-32, CRC-32C, Adler/Fletcher): filesystems, networking, storage, firmware.
+3. UTF-8 validate, decode, encode: JSON, command lines, networking, file names.
+4. Durable-write calls in `t_os`: `fsync`/`fdatasync`, `rename`, directory sync, `pread`/`pwrite`. The one thing filesystems and storage need from the OS boundary that the plan lacks.
+5. Priority queue (binary heap) and bitset: schedulers, event loops, allocators, graphs.
+6. Elementary math, staged: `sqrt` first (IEEE requires it correctly rounded), then exp, log and trig with a stated error bound. HPC, DSP, graphics; large, its own slice family after `t_f64`.
+7. OS-supplied cryptographic randomness (`getrandom`) beside the non-crypto `t_prng`.
+8. Calendar time (days from civil date, UTC breakdown): logs, filesystems, protocols.
+
+**Not primitives (kits or gates):** TCP/IP, HTTP, DNS, filesystems, journals, B-trees and LSM trees, compression, regex, AES and TLS, garbage collectors and bytecode VMs.
+
+## Proposals from the CP 7.13c–7.16 findings (2026-12-12; not locked, for the follow-up pass)
+
+Pointers only; each item's text is in `docs/v0.4.0/STATE.md` under the named section. The full refresh (§2 step 1 of the question list) still reads every "Found during" section at the M14 close.
+
+- **`amend` guards** ("Found during CP 7.16" (c)): refuse an amendment while the 4.2 review attestation is stale or L1 has not passed on the amended files. Both ordering mistakes of CP 7.16 would have been caught; joins the A7 agent tools.
+- **A semantic model for `regop` rows** (7.16 (a)): a generated C model of each register read and write that CBMC uses instead of havoc; the seed of "machine sequences as modelled declarations" (private Ambrosia research, 04).
+- **A SPARC FP-environment oracle** (7.16 (b)): today only x86_64 and i386 are checked against a C library; SPARC relies on the real-kernel rows and cross-lane comparison.
+- **Whole-core desktop reserve and bench CPU** ("Found during CP 7.15a" (a), (b)), and whether the reserve is on by default for other users ((c), Andrew's call).
+- **ASan findings inside compiler-rt name compiler-rt's file** ("Found during CP 7.13c", gate code): `inSliceTracePath` should prefer the test frame.
+- **Slimmer 32-bit kernel-lane layer** ("Found during CP 7.13d", Image): copy the 32-bit libgcc and start files from a builder stage instead of `lib32gcc-14-dev`'s ~51 MB of unused runtimes.
