@@ -174,7 +174,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 6.12 | Add saturating `t_q15`/`t_q31` fixed point | 5.4 | Q17 | 6.8 (renumbered) | done |
 | 6.12a | Run slice tests on 32-bit DOS too | 6.12, 2.10a | Andrew 2026-12-09 | none (found during CP 6.12) | done |
 
-## M7: Static memory, OS adapters and the Tartarus standard library (29)
+## M7: Static memory, OS adapters and the Tartarus standard library (36)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
