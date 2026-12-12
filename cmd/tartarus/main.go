@@ -1538,7 +1538,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 		return run()
 	}
 	image = id
-	if !cacheProtocol {
+	if cacheProtocol == 0 {
 		return run()
 	}
 	input := func() (gates.CacheInput, error) {
@@ -1569,13 +1569,36 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 		return keyInput, nil
 	}
 	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
-	return gates.RunVerifyCached(ctx, gates.DefaultGateCache(), input, args[0],
+	// CP 7.17a: protocol 2 images also take the slice's L5 proofs for this
+	// image from the host store (never a sandbox mount) and return new ones.
+	proofStore := gates.DefaultProofStore()
+	var proofs *gates.ProofCacheInput
+	if cacheProtocol >= 2 && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
+		proofs = proofStore.Load(id, m.Name)
+	}
+	commit := func(response gates.VerifyCacheResponse) {
+		proofStore.Save(id, m.Name, response.ProofRecords, response.ProofHits)
+	}
+	return gates.RunVerifyCachedWith(ctx, gates.DefaultGateCache(), input, args[0],
 		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
 			if invocations == nil {
 				report, err := run()
 				return gates.VerifyCacheResponse{Report: report}, err
 			}
-			payload, err := json.Marshal(invocations)
+			var payload []byte
+			var err error
+			if cacheProtocol >= 2 {
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs})
+				// The runner reads at most 32 MiB: over 30, send no proofs
+				// rather than lose the whole cache input.
+				if err == nil && len(payload) > 30<<20 && proofs != nil {
+					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
+					proofs = nil
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations})
+				}
+			} else {
+				payload, err = json.Marshal(invocations)
+			}
 			if err != nil {
 				return gates.VerifyCacheResponse{}, err
 			}
@@ -1586,8 +1609,11 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			var response gates.VerifyCacheResponse
 			err = json.Unmarshal(raw, &response)
+			if err == nil && os.Getenv("TARTARUS_PROOF_LOG") == "1" && proofs != nil {
+				fmt.Fprintln(os.Stderr, gates.ProofLogLine(m.Name, len(proofs.Records), len(response.ProofHits), len(response.ProofRecords)))
+			}
 			return response, err
-		})
+		}, commit)
 }
 
 func cmdAmend(args []string) int {
@@ -2773,6 +2799,9 @@ func cmdRatchet(args []string) int {
 func cmdCleanup(args []string) int {
 	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "Emit JSON report")
+	// CP 7.17a: scripts/docker-bounded.sh's exit trap names its own process,
+	// which is still alive while the trap runs, so its leftovers are reaped.
+	exitedOwner := fs.String("exited-owner", "", "treat containers of this owner (<pid>:<start>:<pid-namespace>) as orphaned")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2782,7 +2811,11 @@ func cmdCleanup(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 
-	removed, err := docker.CleanupOrphanedContainers(ctx)
+	var exited []string
+	if *exitedOwner != "" {
+		exited = append(exited, *exitedOwner)
+	}
+	removed, kept, err := docker.CleanupOrphanedContainers(ctx, exited...)
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
@@ -2804,25 +2837,33 @@ func cmdCleanup(args []string) int {
 	// The container gate stays first: scripts/docker-bounded.sh and every card's
 	// Verify block read gates[0]. The tidy gates are best-effort and always pass.
 	now := time.Now()
+	containerSummary := fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed)
+	if kept > 0 {
+		containerSummary += fmt.Sprintf("; kept %d of live runs", kept)
+	}
 	tmp := gates.SweepTempDirs(os.TempDir(), gates.TempMaxIdle, now)
+	runs := gates.SweepRunCaches(gates.RunCacheRoot(), gates.RunCacheMaxIdle, now)
 	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
+	proofs := gates.DefaultProofStore().Sweep(gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
 		Gates: []diag.GateResult{{
 			Name:    "docker-cleanup",
 			Status:  diag.StatusPass,
-			Summary: fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed),
+			Summary: containerSummary,
 		}, {
 			Name:   "temp-cleanup",
 			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s",
-				tmp.Removed, float64(tmp.Bytes)/1e6, gates.TempMaxIdle, os.TempDir()),
+			Summary: fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s; %d run cache(s) (%.1f MB) idle over %s",
+				tmp.Removed, float64(tmp.Bytes)/1e6, gates.TempMaxIdle, os.TempDir(),
+				runs.Removed, float64(runs.Bytes)/1e6, gates.RunCacheMaxIdle),
 		}, {
 			Name:   "cache-cleanup",
 			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s",
-				cache.Removed, float64(cache.Bytes)/1e6, gates.GateCacheMaxAge),
+			Summary: fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s; %d proof-store entries (%.1f MB) unused over %s or over %d GB",
+				cache.Removed, float64(cache.Bytes)/1e6, gates.GateCacheMaxAge,
+				proofs.Removed, float64(proofs.Bytes)/1e6, gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes>>30),
 		}},
 	}, *asJSON)
 }

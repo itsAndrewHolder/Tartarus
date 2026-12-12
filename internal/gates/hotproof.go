@@ -137,10 +137,22 @@ func runAPIBoundary(ctx context.Context, stagedDir string, staged *contract.Mani
 		return rows, err.Error()
 	}
 	nonSite := false
+	// CP 7.17a: both prover runs are proofs like L5's own programs (stored
+	// only on exit 0, replayed on an exact key).
+	scope := proofScopeFrom(ctx).withWork(tmpDir)
+	prove := func(step string, argv []string) cmdResult {
+		cached, hit, run := scope.lookup(ctx, step, "cbmc", []string{"cbmc"}, tmpDir, argv, nil)
+		if hit {
+			return cached
+		}
+		res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", argv...)
+		run.commit(res)
+		return res
+	}
 	for _, vargs := range variantArgs {
 		listed, reached := map[string]bool{}, map[string]bool{}
 		siteFailed := false
-		res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(slices.Clone(vargs), path)...)
+		res := prove("api-boundary", append(slices.Clone(vargs), path))
 		if res.TimedOut {
 			return rows, fmt.Sprintf("timed out after %s", FormalTimeout)
 		}
@@ -177,7 +189,7 @@ func runAPIBoundary(ctx context.Context, stagedDir string, staged *contract.Mani
 		// (CBMC refuses --cover with --unwinding-assertions; the proof run
 		// above already checked the unwinding assertions.)
 		covArgs := slices.DeleteFunc(slices.Clone(vargs), func(a string) bool { return a == "--unwinding-assertions" })
-		cov := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(covArgs, path, "--cover", "assertion")...)
+		cov := prove("api-cover", append(covArgs, path, "--cover", "assertion"))
 		if cov.TimedOut {
 			return rows, fmt.Sprintf("coverage run timed out after %s", FormalTimeout)
 		}

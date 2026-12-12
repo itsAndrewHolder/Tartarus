@@ -61,6 +61,67 @@ func (c GateCache) Sweep(maxAge time.Duration, now time.Time) TidyResult {
 	return res
 }
 
+// RunCacheMaxIdle removes a per-verification run cache (make verify-run,
+// CP 7.17a) nothing has written to for this long: a verification takes
+// about half an hour, and its own trap removes the cache when it ends.
+const RunCacheMaxIdle = 48 * time.Hour
+
+// RunCacheRoot is where make verify-run keeps its run caches.
+func RunCacheRoot() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".cache", "tartarus", "runs")
+}
+
+// SweepRunCaches removes run-* directories under root whose directory and
+// gates/ subdirectory were last written over maxIdle ago.
+func SweepRunCaches(root string, maxIdle time.Duration, now time.Time) TidyResult {
+	var res TidyResult
+	if root == "" {
+		return res
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return res
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "run-") {
+			continue
+		}
+		dir := filepath.Join(root, e.Name())
+		newest := time.Time{}
+		for _, p := range []string{dir, filepath.Join(dir, "gates")} {
+			if info, err := os.Stat(p); err == nil && info.ModTime().After(newest) {
+				newest = info.ModTime()
+			}
+		}
+		if newest.IsZero() || now.Sub(newest) < maxIdle {
+			continue
+		}
+		size := treeSize(dir)
+		if os.RemoveAll(dir) == nil {
+			res.Removed++
+			res.Bytes += size
+		}
+	}
+	return res
+}
+
+func treeSize(dir string) int64 {
+	var n int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				n += info.Size()
+			}
+		}
+		return nil
+	})
+	return n
+}
+
 // tempDirPrefixes are the names Tartarus gives its temp directories
 // (internal/gates MkdirTemp calls and the e2e build of a 0.4.0 CLI).
 var tempDirPrefixes = []string{"tartarus-", "tartarus040-"}
@@ -191,5 +252,7 @@ func AutoTidy(c GateCache, now time.Time) {
 		_ = os.Chtimes(stamp, now, now)
 	}
 	c.Sweep(GateCacheMaxAge, now)
+	DefaultProofStore().Sweep(ProofStoreMaxAge, ProofStoreMaxBytes, now)
+	SweepRunCaches(RunCacheRoot(), RunCacheMaxIdle, now)
 	SweepTempDirs(os.TempDir(), TempMaxIdle, now)
 }

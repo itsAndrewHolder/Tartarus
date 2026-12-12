@@ -144,7 +144,7 @@ Require `"status": "pass"` before trusting verification runs.
    tartarus check ./my_slice --phase verify --fast --json
    ```
    Iterate with `--fast` until all Layer 1 AST, MISRA, provenance, line-width, stack-frame, and `SAFETY:` checks pass.
-2. **Mandatory full 22-gate verification (required before sign-off):**
+2. **Mandatory full verification (required before sign-off):**
    ```bash
    tartarus check ./my_slice --phase verify --json
    ```
@@ -163,10 +163,11 @@ Require `"status": "pass"` before trusting verification runs.
 - **Rerun one gate without spending a retry:** every failed verify gate carries a `repro` command. Run it, or `tartarus check ./my_slice --phase verify --only <gate> --json`. `--only` never counts an attempt, never consults the breaker, never touches the ratchet; an unknown gate exits 2 and lists valid names.
 - **Edit loop without L5:** `tartarus check ./my_slice --no-formal --json` runs every gate but L5-cbmc, which reports `skipped` with `deferred (--no-formal): not a pass`; the report is never a pass (exit 1), counts no attempt, and is never cached. It refuses `--phase contract`, `--fast` and `--only`. Run a full check before commit: a checkpoint never closes on `--no-formal`.
 - **L5 speed knobs (CP 7.12a, no assurance change):** L5 runs its harness x backend programs in parallel, at most `TARTARUS_L5_JOBS` at once (default min(programs, CPUs/2, memory/2g); `1` is the serial path), inside a check container of `TARTARUS_SANDBOX_CPUS`/`TARTARUS_SANDBOX_MEMORY` (default min(8, host CPUs) and 8g, clamped to the host; `doctor` shows the resolved size as `doc-sandbox-resources`). A harness whose program reaches no backend-dependent function is proved on the first backend only; any parse doubt runs it on every backend, and `TARTARUS_L5_SKIP_UNREACHED=0` turns the skip off. A CBMC program killed for memory is `T-L5-OOM` (infrastructure): lower `TARTARUS_L5_JOBS` or raise the memory.
+- **L5 proof cache (CP 7.17a, no assurance change):** a CBMC program that passed is stored in `~/.cache/tartarus/proofs` (`TARTARUS_PROOF_DIR`; refused under `/tmp`; never inside `TARTARUS_CACHE_DIR`) and replayed when its staged sources and headers, dependencies, flags, unwind, formal timeout, image ID and prover version all match exactly; the replay re-runs the classification, so verdicts, summaries and hot-assert records equal a cold run. Failures, timeouts and `--no-cache`/`--only`/`--no-formal` runs never reuse or store; `TARTARUS_PROOF_CACHE=off` turns it off, `TARTARUS_PROOF_LOG=1` prints `proof cache: <slice>: N record(s) sent, N reused, N stored`. Swept after 14 idle days or past 2 GiB by `check` and `tartarus cleanup`.
 - **Mechanical fixes:** `tartarus fix ./my_slice [--json]` shows a diff; `--apply` writes it and re-runs `--fast`. It refuses any fix touching a locked contract file (`T-FIX-LOCKED`). Rules declare `fix_kind` (`machine`/`suggested`/`none`) in `tartarus explain <RULE>`.
 - **SARIF:** `--format sarif` (also `text|json`) emits SARIF 2.1.0 with the gate's repro in `properties.repro`, for code-scanning UIs.
 - **MCP:** `tartarus mcp` serves `check`, `fix`, `explain`, `guide`, `triage`, `doctor`, `cleanup` over stdio; `tartarus mcp --print-config claude|gemini|cursor|codex` prints the client entry to paste.
-- **One sandbox job at a time:** never run two `tartarus` verify/dogfood/e2e jobs concurrently on one host: each run's orphan sweep kills the other's containers (exit 137).
+- **One sandbox job at a time:** run verify, dogfood and e2e serially to stay within the host budget. Cleanup uses the owner PID and start time to keep live containers and remove orphans.
 
 ## 5. Zero-Clobber Contract Amendments & Circuit Breaker
 

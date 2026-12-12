@@ -433,11 +433,21 @@ type VerifyCacheResponse struct {
 	diag.Report
 	Invocations VerifyInvocations `json:"cache_invocations,omitempty"`
 	Uncacheable bool              `json:"cache_unusable,omitempty"`
+	// CP 7.17a: the L5 proofs this run stored and the keys it reused.
+	ProofRecords []ProofRecord `json:"proof_records,omitempty"`
+	ProofHits    []string      `json:"proof_hits,omitempty"`
 }
 
 // RunVerifyCached reuses clean results and checks inputs again before
 // publishing, so an edit during a live verification normally prevents reuse.
 func RunVerifyCached(ctx context.Context, c GateCache, input func() (CacheInput, error), gate string, run func(VerifyInvocations) (VerifyCacheResponse, error)) (diag.Report, error) {
+	return RunVerifyCachedWith(ctx, c, input, gate, run, nil)
+}
+
+// RunVerifyCachedWith is RunVerifyCached with commit (CP 7.17a: the proof
+// store), called under the same rule as the cache writes: no error, no
+// cancellation, and the inputs read again give the same key.
+func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheInput, error), gate string, run func(VerifyInvocations) (VerifyCacheResponse, error), commit func(VerifyCacheResponse)) (diag.Report, error) {
 	before, err := input()
 	if err != nil || ctx.Err() != nil {
 		response, err := run(nil)
@@ -456,8 +466,12 @@ func RunVerifyCached(ctx context.Context, c GateCache, input func() (CacheInput,
 	}
 	response, err := run(inputs)
 	storeReport := !response.Uncacheable && cacheableReport(response.Report)
-	if err == nil && ctx.Err() == nil && (storeReport || len(response.Invocations) > 0) {
+	proofs := commit != nil && (len(response.ProofRecords) > 0 || len(response.ProofHits) > 0)
+	if err == nil && ctx.Err() == nil && (storeReport || len(response.Invocations) > 0 || proofs) {
 		if after, inputErr := input(); inputErr == nil && Key(after, gate) == key {
+			if proofs {
+				commit(response)
+			}
 			for _, name := range verifyInvocationNames {
 				if invocation, ok := response.Invocations[name]; ok && invocation.cacheable() {
 					c.write(Key(before, name), invocation)

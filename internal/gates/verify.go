@@ -42,6 +42,9 @@ type VerifyOptions struct {
 	// it, so every gate builds the thunk version of each function it marks
 	// thunk. Such a run is never cached or replayed.
 	LaneProfile map[string]string
+	// Proofs (CP 7.17a) is the host's proof records for this slice and
+	// image; nil runs every L5 program cold.
+	Proofs *ProofSession
 }
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
@@ -59,6 +62,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		defer restore()
 	}
 	lockedDir, original := sliceDir, m
+	ctx = withProofSession(ctx, opts.Proofs)
 	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
 		return VerifyCacheResponse{Report: openCodeVerifyFailure(ctx, lockedDir, original, err), Uncacheable: true}
@@ -275,6 +279,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 
 		}
 	}
+	response.ProofRecords, response.ProofHits = opts.Proofs.Results()
 	return response
 }
 

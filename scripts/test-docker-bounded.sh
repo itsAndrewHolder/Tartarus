@@ -148,10 +148,16 @@ TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" run --rm -v "$PWD:/src" tartarus:dev true
 require_line "$log" "run mode is not bounded like a sandbox" \
 	"timeout" "--kill-after=30" " 900 " "docker run" \
-	"--init" "--label tartarus.ephemeral=true" "--cpuset-cpus $ISLAND" \
+	"--init" "--label tartarus.ephemeral=true" "--label tartarus.owner=" "--cpuset-cpus $ISLAND" \
 	"--cpus 2" "--memory 4g" "--pids-limit 512" "--ulimit core=1:1"
 require_line "$log" "cleanup binary was not invoked after a run" \
 	"tartarus cleanup --json"
+# CP 7.17a: the trap names its own process, so its own leftovers are reaped
+# while other live runs' containers are kept.
+require_line "$log" "the exit trap did not name its own process to cleanup" \
+	"tartarus cleanup --json --exited-owner "
+grep -Eq -- '--label tartarus\.owner=[0-9]+:[0-9]+:pid:\[[0-9]+\] ' "$log" || fail "run mode's owner label is not <pid>:<start>:pid:[namespace]"
+grep -Eq -- 'cleanup --json --exited-owner [0-9]+:[0-9]+:pid:\[[0-9]+\]$' "$log" || fail "the trap's owner is not <pid>:<start>:pid:[namespace]"
 
 # ------------------------------------ 2. build mode: builder + --load + 3600s
 log="$WORK/build.log"

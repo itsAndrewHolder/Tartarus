@@ -285,6 +285,6 @@ RUN ldconfig \
     && chown -R tartarus:tartarus /workspace /deps
 
 # The host can select the cache transport before starting the runner.
-LABEL org.tartarus.verify-cache-protocol="1"
+LABEL org.tartarus.verify-cache-protocol="2"
 USER tartarus
 WORKDIR /workspace/src

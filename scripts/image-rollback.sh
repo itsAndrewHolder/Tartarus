@@ -4,7 +4,7 @@
 #
 #   begin <cp>    tag the current tartarus:dev as tartarus:pre-<cp>, then run
 #                 `make image` yourself and verify once on tartarus:dev with
-#                 the gate cache off. Any change after that verification:
+#                 a fresh run cache (make verify-run). Any change after that verification:
 #                 `make image` again and the full verification again.
 #   pass <cp>     the verification passed: remove tartarus:pre-<cp> and prune
 #                 the dangling images that carry Tartarus's label at once.
@@ -58,7 +58,7 @@ begin)
 		[ "$ID" = "$dev_id" ] || die "$PRE already exists and is not $DEV: finish (pass or abandon) that rebuild first"
 	fi
 	timeout 60 docker tag "$DEV" "$PRE" || die "tagging $PRE failed"
-	printf 'image-rollback: %s = %s; now run make image and one verification with the gate cache off\n' "$PRE" "${dev_id#sha256:}"
+	printf 'image-rollback: %s = %s; now run make image and one verification on a fresh run cache (make verify-run; L5 proofs reused on an exact key)\n' "$PRE" "${dev_id#sha256:}"
 	;;
 pass)
 	image_id "$DEV" || die "$DEV does not exist"

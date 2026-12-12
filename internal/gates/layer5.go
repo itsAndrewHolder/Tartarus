@@ -183,6 +183,9 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			programs = kept
 		}
 	}
+	// CP 7.17a: the proof cache sees the inputs as staged, before any
+	// program runs (no session: every program cold).
+	ctx = withProofScope(ctx, newProofScope(ctx, origM.Name, l5ProofRoots(tmpDir, sliceDir, origDir, m, origM), m.AssertSites))
 	if total == 1 {
 		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
 		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
@@ -216,6 +219,19 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
 		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
 	return result
+}
+
+// l5ProofRoots names the directories whose paths differ between runs: L5's
+// temp dir, the staged and the mounted slice, and every dependency.
+func l5ProofRoots(tmpDir, sliceDir, origDir string, m, origM *contract.Manifest) []proofRoot {
+	roots := []proofRoot{{"l5tmp", tmpDir}, {"slice", sliceDir}, {"src", origDir}}
+	for _, d := range m.ResolvedDeps {
+		roots = append(roots, proofRoot{"dep:" + d.Name, d.Dir})
+	}
+	for _, d := range origM.ResolvedDeps {
+		roots = append(roots, proofRoot{"srcdep:" + d.Name, d.Dir})
+	}
+	return roots
 }
 
 // skipUnreached drops the programs of later backend variants whose harness
@@ -399,18 +415,34 @@ func backendVariants(m *contract.Manifest) []backendVariant {
 
 func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {
 	var res cmdResult
+	var pending *proofRun
+	scope := proofScopeFrom(ctx).withWork(tmpDir)
 	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
 		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
 		// each assembly symbol a havocing body (any return value, arbitrary
 		// writes through its pointer arguments: a sound over-approximation),
 		// then check the C as usual.
-		var fail *gateOutput
-		res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms)
-		if fail != nil {
-			return *fail
+		// CP 7.17a: the whole pipeline is one proof (its key is the goto-cc
+		// input, the havoced symbols and all three tools' versions).
+		cached, hit, run := scope.lookup(ctx, "asm-prove", "cbmc", []string{"goto-cc", "goto-instrument", "cbmc"}, tmpDir, args, syms)
+		if hit {
+			res = cached
+		} else {
+			var fail *gateOutput
+			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms)
+			if fail != nil {
+				return *fail
+			}
+			pending = run
 		}
 	} else {
-		res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+		cached, hit, run := scope.lookup(ctx, "prove", "cbmc", []string{"cbmc"}, tmpDir, args, nil)
+		if hit {
+			res = cached
+		} else {
+			res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+			pending = run
+		}
 	}
 	durMs := res.Duration.Milliseconds()
 	if res.TimedOut {
@@ -463,6 +495,10 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		})
 		status = diag.StatusFail
 		summary = fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
+	}
+	// Only a program that passed is stored; failures always run again.
+	if status == diag.StatusPass && len(diags) == 0 {
+		pending.commit(res)
 	}
 	return gateOutput{
 		Gate: diag.GateResult{

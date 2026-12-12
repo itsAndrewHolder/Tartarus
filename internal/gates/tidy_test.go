@@ -104,6 +104,10 @@ func TestAutoTidyOncePerDay(t *testing.T) {
 	now := time.Now()
 	base := t.TempDir()
 	t.Setenv("TMPDIR", t.TempDir())
+	// CP 7.17a: AutoTidy also sweeps the proof store and the run caches
+	// under the home directory; keep the test off the real ones.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TARTARUS_PROOF_DIR", "")
 	c := GateCache{Dir: filepath.Join(base, "gates")}
 	writeAged(t, filepath.Join(c.Dir, "a.json"), 20*24*time.Hour, now)
 	AutoTidy(c, now)
@@ -118,5 +122,40 @@ func TestAutoTidyOncePerDay(t *testing.T) {
 	AutoTidy(c, now.Add(25*time.Hour))
 	if _, err := os.Stat(filepath.Join(c.Dir, "b.json")); err == nil {
 		t.Fatal("a run after a day did not sweep")
+	}
+}
+
+// TestSweepRunCaches (CP 7.17a): a make verify-run cache idle for two days is
+// removed; a live one and other directories stay.
+func TestSweepRunCaches(t *testing.T) {
+	root := t.TempDir()
+	now := time.Now()
+	mk := func(name string, age time.Duration) string {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Join(dir, "gates"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "gates", "x.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{filepath.Join(dir, "gates"), dir} {
+			_ = os.Chtimes(p, now.Add(-age), now.Add(-age))
+		}
+		return dir
+	}
+	old := mk("run-old", 3*24*time.Hour)
+	live := mk("run-live", time.Hour)
+	other := mk("keep-me", 9*24*time.Hour)
+	res := SweepRunCaches(root, RunCacheMaxIdle, now)
+	if res.Removed != 1 {
+		t.Fatalf("removed %d, want 1", res.Removed)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatal("the idle run cache stayed")
+	}
+	for _, d := range []string{live, other} {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("%s was removed", d)
+		}
 	}
 }

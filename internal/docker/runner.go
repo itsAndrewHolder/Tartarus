@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,7 +21,11 @@ import (
 )
 
 const (
-	EphemeralLabel          = "tartarus.ephemeral=true"
+	EphemeralLabel = "tartarus.ephemeral=true"
+	// OwnerLabelKey (CP 7.17a) names the process that started a container,
+	// "<pid>:<start ticks>:<pid namespace>" from /proc: cleanup
+	// removes a container only when that process is gone.
+	OwnerLabelKey           = "tartarus.owner"
 	DefaultSandboxTimeout   = 180 * time.Second
 	DefaultSandboxPidsLimit = "256"
 	// The one-off MSVC SDK download keeps the pre-7.12a fixed size.
@@ -43,6 +49,7 @@ func ContainerRunArgs() []string {
 	return []string{
 		"run", "--rm", "--init",
 		"--label", EphemeralLabel,
+		"--label", OwnerLabelKey + "=" + selfOwner(),
 		"--cpuset-cpus=" + envcfg.HostBudget().IslandList(),
 		"--ulimit", NoCoreDumpUlimit,
 	}
@@ -89,30 +96,147 @@ func forceRemoveContainer(cname string) error {
 	return nil
 }
 
-// CleanupOrphanedContainers removes any stray containers labeled tartarus.ephemeral=true.
-func CleanupOrphanedContainers(ctx context.Context) (int, error) {
+var (
+	selfOwnerOnce sync.Once
+	selfOwnerVal  string
+)
+
+// selfOwner is this process's owner label value.
+func selfOwner() string {
+	selfOwnerOnce.Do(func() {
+		pid := os.Getpid()
+		start, _ := processStart("/proc", pid)
+		selfOwnerVal = fmt.Sprintf("%d:%s:%s", pid, start, pidNamespace("self"))
+	})
+	return selfOwnerVal
+}
+
+// processStart reads a process's start time (field 22 of /proc/<pid>/stat,
+// after the parenthesised command name, which may hold spaces).
+func processStart(proc string, pid int) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return "", err
+	}
+	s := string(raw)
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 {
+		return "", fmt.Errorf("malformed /proc/%d/stat", pid)
+	}
+	fields := strings.Fields(s[i+1:])
+	if len(fields) < 20 {
+		return "", fmt.Errorf("malformed /proc/%d/stat", pid)
+	}
+	return fields[19], nil
+}
+
+// PID numbers and /proc are local to a namespace. In particular, cleanup
+// inside an isolated shell cannot infer that a host process has exited.
+func pidNamespace(pid string) string {
+	ns, _ := os.Readlink("/proc/" + pid + "/ns/pid")
+	return ns
+}
+
+// Linux UAPI PID_NS_INIT_INO (linux/nsfs.h, 0xeffffffc). Only the
+// initial namespace can see all nested owners through its /proc.
+const initialPIDNamespace = "pid:[4026531836]"
+
+func ownerAlive(owner, local string) bool {
+	pidText, rest, ok := strings.Cut(owner, ":")
+	pid, err := strconv.Atoi(pidText)
+	start, ns, scoped := strings.Cut(rest, ":")
+	if !ok || err != nil || pid <= 0 {
+		return false
+	}
+	if scoped && (start == "" || ns == "" || local == "") {
+		return true // no reliable identity on this platform
+	}
+	if !scoped && local != initialPIDNamespace {
+		return true // legacy pid:start may name a host process
+	}
+	if scoped && ns != local {
+		return local != initialPIDNamespace || nestedOwnerAlive("/proc", pidText, start, ns)
+	}
+	got, err := processStart("/proc", pid)
+	if err != nil {
+		return !errors.Is(err, os.ErrNotExist)
+	}
+	return got == start
+}
+
+// Match the innermost PID in NSpid, not the PID allocated by the host.
+// Check start ticks first to avoid reading every process's status file.
+func nestedOwnerAlive(proc, pid, start, ns string) bool {
+	entries, err := os.ReadDir(proc)
+	if err != nil {
+		return true
+	}
+	for _, entry := range entries {
+		hostPID, err := strconv.Atoi(entry.Name())
+		if err != nil || !entry.IsDir() {
+			continue
+		}
+		got, err := processStart(proc, hostPID)
+		if errors.Is(err, os.ErrNotExist) || err == nil && got != start {
+			continue
+		}
+		dir := filepath.Join(proc, entry.Name())
+		ownerNS, err := os.Readlink(filepath.Join(dir, "ns/pid"))
+		if err == nil && ownerNS != ns {
+			continue
+		}
+		status, err := os.ReadFile(filepath.Join(dir, "status"))
+		if err != nil {
+			return true
+		}
+		_, tail, ok := strings.Cut(string(status), "\nNSpid:")
+		line, _, _ := strings.Cut(tail, "\n")
+		ids := strings.Fields(line)
+		if !ok || len(ids) == 0 || ids[len(ids)-1] == pid {
+			return true
+		}
+	}
+	return false
+}
+
+// CleanupOrphanedContainers removes the stray containers labeled
+// tartarus.ephemeral=true whose owner process is gone (CP 7.17a: a live
+// run's containers are left alone). exitedOwners are owner values to treat
+// as gone (the docker-bounded.sh exit trap names its own process). It returns
+// how many it removed and how many it kept for live owners.
+func CleanupOrphanedContainers(ctx context.Context, exitedOwners ...string) (int, int, error) {
 	listCtx, cancelList := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelList()
-	psCmd := exec.CommandContext(listCtx, dockerBin, "ps", "-aq", "--filter", "label="+EphemeralLabel)
+	psCmd := exec.CommandContext(listCtx, dockerBin, "ps", "-a", "--filter", "label="+EphemeralLabel,
+		"--format", `{{.ID}} {{.Label "`+OwnerLabelKey+`"}}`)
 	var stdout, stderr bytes.Buffer
 	psCmd.Stdout = &stdout
 	psCmd.Stderr = &stderr
 	if err := psCmd.Run(); err != nil {
-		return 0, formatDockerError(DefaultImage(), err, stderr.String())
+		return 0, 0, formatDockerError(DefaultImage(), err, stderr.String())
 	}
 	raw := strings.TrimSpace(stdout.String())
 	if raw == "" {
-		return 0, nil
+		return 0, 0, nil
 	}
 	var ids []string
+	kept := 0
+	local := pidNamespace("self")
 	for _, line := range strings.Split(raw, "\n") {
-		id := strings.TrimSpace(line)
-		if id != "" {
-			ids = append(ids, id)
+		id, owner, _ := strings.Cut(strings.TrimSpace(line), " ")
+		owner = strings.TrimSpace(owner)
+		if id == "" {
+			continue
 		}
+		exited := slices.Contains(exitedOwners, owner) && strings.HasSuffix(owner, ":"+local)
+		if !exited && ownerAlive(owner, local) {
+			kept++
+			continue
+		}
+		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
-		return 0, nil
+		return 0, kept, nil
 	}
 
 	rmCtx, cancelRm := context.WithTimeout(context.Background(), 20*time.Second)
@@ -122,9 +246,9 @@ func CleanupOrphanedContainers(ctx context.Context) (int, error) {
 	var rmErr bytes.Buffer
 	rmCmd.Stderr = &rmErr
 	if err := rmCmd.Run(); err != nil {
-		return 0, fmt.Errorf("remove orphaned containers (%v): %w (%s)", ids, err, strings.TrimSpace(rmErr.String()))
+		return 0, kept, fmt.Errorf("remove orphaned containers (%v): %w (%s)", ids, err, strings.TrimSpace(rmErr.String()))
 	}
-	return len(ids), nil
+	return len(ids), kept, nil
 }
 
 // DepMount describes a read-only dependency slice bind-mounted at /deps/<Name>.

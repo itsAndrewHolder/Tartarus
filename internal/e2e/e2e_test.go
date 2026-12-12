@@ -24,6 +24,11 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
+// CP 7.17a: no test here passes --no-cache. check --only, --lane-profile and
+// diff never read or write the gate cache, and a full verify replays only a
+// run of identical inputs (slice, flags, image, binary) from the same
+// verification, which shares one fresh TARTARUS_CACHE_DIR with make dogfood;
+// no test reads anything a replay changes (only the " (cached)" suffix).
 func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	t.Helper()
 	if os.Getenv("TARTARUS_E2E") != "1" {
@@ -138,6 +143,22 @@ func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report
 	if uerr := json.Unmarshal(stdout.Bytes(), &rep); uerr != nil {
 		t.Fatalf("unmarshal report for %v: %v\nstdout:\n%s\nstderr:\n%s",
 			args, uerr, stdout.String(), stderr.String())
+	}
+	if os.Getenv("TARTARUS_PROOF_LOG") == "1" {
+		for _, line := range strings.Split(stderr.String(), "\n") {
+			if strings.HasPrefix(line, "proof cache:") {
+				t.Log(line)
+			}
+		}
+		cached := 0
+		for _, g := range rep.Gates {
+			if g.Summary == "cached" || strings.HasSuffix(g.Summary, " (cached)") {
+				cached++
+			}
+		}
+		if cached > 0 {
+			t.Logf("gate cache: %s: %d of %d gates reused", rep.Slice, cached, len(rep.Gates))
+		}
 	}
 	return code, rep, stdout.String()
 }
@@ -270,6 +291,36 @@ func stubConstDefs(src string) string {
 	return b.String()
 }
 
+// Keep the fresh stub lock through the green lock checks. Its timestamp
+// (and optional fields on older locks) differs from the checked-in lock.
+// Then verify the restored sources with dogfood's exact inputs, so a shared
+// run can replay clean gates. Standalone e2e still runs the full verify.
+func verifyRehearsal(t *testing.T, bin, image, dir, original string) {
+	t.Helper()
+	const gate = "L0-core-lock-verify"
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", gate, "--image", image, "--json")
+	verified := false
+	for _, g := range rep.Gates {
+		if g.Name == gate && g.Status == diag.StatusPass {
+			verified = true
+		}
+	}
+	if code != 0 || rep.Status != diag.StatusPass || !verified {
+		t.Fatalf("stub-derived lock did not verify:\n%s", raw)
+	}
+	lock, err := os.ReadFile(filepath.Join(original, contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw = runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+		t.Fatalf("verify phase failed on %s (gates=%d):\n%s", original, len(rep.Gates), raw)
+	}
+}
+
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 
@@ -303,10 +354,7 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 		if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
 			t.Fatal(err)
 		}
-		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass {
-			t.Fatalf("verify phase failed on core/t_cscan:\n%s", raw)
-		}
+		verifyRehearsal(t, bin, image, workDir, filepath.Join(root, "core", "t_cscan"))
 	})
 
 	t.Run("core_t_json", func(t *testing.T) {
@@ -346,10 +394,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 		if err := os.WriteFile(srcPath, realSrc, 0644); err != nil {
 			t.Fatal(err)
 		}
-		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
-			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
-		}
+		verifyRehearsal(t, bin, image, workDir, filepath.Join(root, "core", "t_json"))
 	})
 }
 
@@ -451,6 +496,40 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 		return
 	}
 	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
+}
+
+// Both table tests compute their own locks. Use one timestamp per test
+// process so identical fixtures have identical bytes. Only clean invocations
+// may replay; the failing gate and both sets of assertions still run.
+var negativeFixtureTime = time.Now().UTC().Format(time.RFC3339)
+
+func negativeFixtureDir(t *testing.T, bin, image, root, name, gate string) string {
+	t.Helper()
+	dir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", name), dir)
+	if gate == "L0-manifest" {
+		return dir
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.LegacyOracle != nil {
+		code, _, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 {
+			t.Fatalf("oracle contract lock failed for %s:\n%s", name, raw)
+		}
+		return dir
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.LockedAt = negativeFixtureTime
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func TestNegativeFixturesE2E(t *testing.T) {
@@ -650,30 +729,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
-			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
-
-			if tc.gate != "L0-manifest" {
-				m, err := contract.LoadManifest(workDir)
-				if err != nil {
-					t.Fatalf("load manifest: %v", err)
-				}
-				if m.LegacyOracle != nil {
-					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-					if ccode != 0 {
-						t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
-					}
-				} else {
-					// Lock contract directly for single-defect verify tests
-					lf, err := contract.ComputeLock(workDir, m)
-					if err != nil {
-						t.Fatalf("compute lock: %v", err)
-					}
-					if err := contract.WriteLock(workDir, lf); err != nil {
-						t.Fatalf("write lock: %v", err)
-					}
-				}
-			}
+			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 
 			code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			if code == 0 || rep.Status == diag.StatusPass {
@@ -1785,28 +1841,7 @@ func TestReportSchemaE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
-			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
-			if tc.gate != "L0-manifest" {
-				m, err := contract.LoadManifest(workDir)
-				if err != nil {
-					t.Fatalf("load manifest: %v", err)
-				}
-				if m.LegacyOracle != nil {
-					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-					if ccode != 0 {
-						t.Fatalf("oracle contract lock failed:\n%s", craw)
-					}
-				} else {
-					lf, err := contract.ComputeLock(workDir, m)
-					if err != nil {
-						t.Fatalf("compute lock: %v", err)
-					}
-					if err := contract.WriteLock(workDir, lf); err != nil {
-						t.Fatalf("write lock: %v", err)
-					}
-				}
-			}
+			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			validateAgainstSchema(t, schemaPath, []byte(raw))
 		})
@@ -2760,7 +2795,7 @@ func TestF64BitsDiffExecE2E(t *testing.T) {
 	if err := contract.WriteLock(workDir, lf); err != nil {
 		t.Fatal(err)
 	}
-	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--no-cache", "--image", image, "--json")
+	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
 		t.Fatalf("want f64_bits_ok L4-diff-exec to pass, got code=%d:\n%s", code, raw)
 	}
@@ -3041,7 +3076,7 @@ func TestOsFixturesE2E(t *testing.T) {
 			if err := contract.WriteLock(workDir, lf); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"check", workDir, "--phase", "verify", "--only", tc.gate, "--no-cache", "--image", image, "--json"}
+			args := []string{"check", workDir, "--phase", "verify", "--only", tc.gate, "--image", image, "--json"}
 			if tc.profile != "" {
 				args = append(args, "--lane-profile", filepath.Join(root, "testdata", tc.profile))
 			}
@@ -3131,7 +3166,7 @@ func osThunksSparcE2E(t *testing.T, userGate string) {
 	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
 	sitesBefore, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json"))
 	code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", userGate,
-		"--no-cache", "--image", image, "--lane-profile", profile, "--json")
+		"--image", image, "--lane-profile", profile, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
 		t.Fatalf("want %s to pass with every function a thunk, got code=%d:\n%s", userGate, code, out)
 	}
@@ -3228,7 +3263,7 @@ func TestTestProgramsE2E(t *testing.T) {
 
 	t.Run("test_programs_ok", func(t *testing.T) {
 		dir := mirrorOsFixture(t, root, "test_programs_ok", nil)
-		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json")
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass {
 			t.Fatalf("test_programs_ok verify failed (exit=%d):\n%s", code, raw)
 		}
@@ -3258,7 +3293,7 @@ func TestTestProgramsE2E(t *testing.T) {
 
 	t.Run("101_test_exit_unmet", func(t *testing.T) {
 		dir := mirrorOsFixture(t, root, "negative/101_test_exit_unmet", nil)
-		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json")
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("101 must fail:\n%s", raw)
 		}
@@ -3296,7 +3331,7 @@ func TestCoverageContinuous(t *testing.T) {
 	dir := mirrorOsFixture(t, root, "test_programs_ok", func(m map[string]any) {
 		m["tests"] = []string{"test_tp_halt.c"}
 	})
-	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-coverage", "--no-cache", "--image", image, "--json")
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-coverage", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
 		t.Fatalf("L4-coverage on a program that ends with _exit failed (exit=%d):\n%s", code, raw)
 	}
@@ -3369,7 +3404,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	// only runs one gate of dir, under the all-thunk profile when withProfile.
 	only := func(t *testing.T, dir, gate string, withProfile bool) (int, diag.Report, diag.GateResult, string) {
 		t.Helper()
-		args := []string{"check", dir, "--phase", "verify", "--only", gate, "--no-cache", "--image", image, "--json"}
+		args := []string{"check", dir, "--phase", "verify", "--only", gate, "--image", image, "--json"}
 		if withProfile {
 			args = append(args, "--lane-profile", profile)
 		}
@@ -3563,7 +3598,7 @@ func TestKernelLanesE2E(t *testing.T) {
 	// L3-kernel gate.
 	run := func(t *testing.T, dir string, extra ...string) (int, diag.Report, diag.GateResult, string) {
 		t.Helper()
-		args := append([]string{"check", dir, "--phase", "verify", "--no-cache", "--image", image, "--json"}, extra...)
+		args := append([]string{"check", dir, "--phase", "verify", "--image", image, "--json"}, extra...)
 		code, rep, raw := runTartarusJSON(t, bin, args...)
 		for _, g := range rep.Gates {
 			if g.Name == "L3-kernel" {

@@ -336,15 +336,22 @@ func main() {
 
 		if cacheInput {
 			const maxCacheInput = 32 << 20
-			var inputs gates.VerifyInvocations
 			raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxCacheInput+1))
-			if err != nil || len(raw) > maxCacheInput || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
+			var input gates.VerifyCacheInput
+			if err == nil && len(raw) <= maxCacheInput {
+				input, err = gates.DecodeVerifyCacheInput(raw)
+			}
+			if err != nil || len(raw) > maxCacheInput {
 				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
 				response := gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts)
 				response.Uncacheable = true
 				os.Exit(emitVerifyCacheResponse(response))
 			}
-			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, inputs, verifyOpts)))
+			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
+			if !noFormal {
+				verifyOpts.Proofs = gates.NewProofSession(input.Proofs)
+			}
+			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, input.Invocations, verifyOpts)))
 		}
 
 		var rep diag.Report

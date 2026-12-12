@@ -22,7 +22,7 @@ func TestContainerRunArgs(t *testing.T) {
 	t.Setenv(envcfg.BenchCPUEnv, "")
 	b := envcfg.HostBudget()
 	got := strings.Join(ContainerRunArgs(), " ")
-	want := "run --rm --init --label " + EphemeralLabel + " --cpuset-cpus=" + b.IslandList() + " --ulimit " + NoCoreDumpUlimit
+	want := "run --rm --init --label " + EphemeralLabel + " --label " + OwnerLabelKey + "=" + selfOwner() + " --cpuset-cpus=" + b.IslandList() + " --ulimit " + NoCoreDumpUlimit
 	if got != want {
 		t.Fatalf("ContainerRunArgs = %q, want %q", got, want)
 	}

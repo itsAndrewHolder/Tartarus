@@ -52,6 +52,21 @@ Every mode runs under `timeout --kill-after=30` and an EXIT trap that runs
 EOF
 }
 
+# CP 7.17a: this script's owner label, "<pid>:<start time>:<pid namespace>" (field 22 of
+# /proc/$$/stat, after the parenthesised command name). `tartarus cleanup`
+# removes a container only when its owner is gone; the exit trap names this
+# process as gone, since it is still alive while the trap runs.
+# Computed once (OWNER below), so the label and the trap always agree.
+self_owner() {
+	local stat rest IFS=$' \t\n'
+	stat="$(cat "/proc/$$/stat" 2>/dev/null)" || { printf '%s:' "$$"; return 0; }
+	rest="${stat##*) }"
+	# shellcheck disable=SC2086
+	set -- $rest
+	printf '%s:%s' "$$" "${20:-}"
+}
+OWNER="$(self_owner):$(readlink "/proc/$$/ns/pid" 2>/dev/null || true)"
+
 # Verify the host is free of orphaned ephemeral containers.
 verify_zero_orphans() {
 	if ! command -v jq >/dev/null 2>&1; then
@@ -64,7 +79,7 @@ verify_zero_orphans() {
 	fi
 
 	local report status summary
-	if ! report="$("$TARTARUS" cleanup --json)"; then
+	if ! report="$("$TARTARUS" cleanup --json --exited-owner "$OWNER")"; then
 		warn "ERROR: '$TARTARUS cleanup --json' failed; cannot prove that no orphans remain"
 		return 1
 	fi
@@ -244,7 +259,7 @@ main() {
 		# core_pattern ignores a 0 limit; the kernel skips the dump at 1).
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
 		timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-			docker run --init --label tartarus.ephemeral=true --cpuset-cpus "$(host_island)" \
+			docker run --init --label tartarus.ephemeral=true --label "tartarus.owner=$OWNER" --cpuset-cpus "$(host_island)" \
 			--cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
 		;;
 	pull)

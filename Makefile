@@ -12,7 +12,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-timing test-timing-e2e dogfood check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -84,6 +84,12 @@ test-timing: build
 	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestSiteAssertGate -- go test -v -count=1 -timeout 30m ./internal/gates -run '^TestSiteAssertGate$$'
 	$(MAKE) --no-print-directory test-timing-e2e
 
+# CP 7.17a (Q6): the red-phase rehearsals of t_cscan and t_json keep the
+# red-phase contract run and a green run of the lock and contract gates
+# under the stub-derived lock (host L0 gates incl. VerifyLock, then the core
+# lock verifier, which must have run and passed); L1-L5 on those sources run
+# once, in the slice loop (TestDogfoodRehearsalInputs proves the green copy
+# has no other input).
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
 		mkdir -p "$$TMPD/red_cscan" "$$TMPD/core/red_tjson" "$$TMPD/docs"; \
@@ -95,22 +101,35 @@ dogfood: build
 		grep -E '^const .*=' core/t_cscan/t_cscan_lex.c >> "$$TMPD/red_cscan/t_cscan_lex.c"; \
 		./bin/tartarus check "$$TMPD/red_cscan" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_cscan/t_cscan_lex.c "$$TMPD/red_cscan/t_cscan_lex.c"; \
-		./bin/tartarus check "$$TMPD/red_cscan" --phase verify --image $(IMAGE) || exit 1; \
+		./bin/tartarus check "$$TMPD/red_cscan" --phase verify --only L0-core-lock-verify --image $(IMAGE) --json | jq -e '.status == "pass" and any(.gates[]; .name == "L0-core-lock-verify" and .status == "pass")' >/dev/null || exit 1; \
 		cp -a core/t_json/. "$$TMPD/core/red_tjson/"; \
 		rm -f "$$TMPD/core/red_tjson/.tartarus-lock.json" "$$TMPD/core/red_tjson/.tartarus-state.json"; \
 		printf '/* @tartarus-file version=$(VERSION_NUM) schema=2 env=freestanding mem=no_alloc compliance=portable */\n#include "t_json.h"\nt_json_status_t t_json_init(t_json_parser_t *p) { (void)p; return T_JSON_ERR_ARG; }\nt_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len, t_json_tok_t *tokens, t_u32 max_tokens, t_u32 *out_count) { (void)p; (void)buf; (void)len; (void)tokens; (void)max_tokens; (void)out_count; return T_JSON_ERR_ARG; }\nt_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap, t_u32 *out_len) { (void)src; (void)src_len; (void)dst; (void)dst_cap; (void)out_len; return T_JSON_ERR_ARG; }\nt_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; return 0U; }\n' > "$$TMPD/core/red_tjson/t_json.c"; \
 		grep -E '^const .*=' core/t_json/t_json.c >> "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
-		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --image $(IMAGE) || exit 1; \
+		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --only L0-core-lock-verify --image $(IMAGE) --json | jq -e '.status == "pass" and any(.gates[]; .name == "L0-core-lock-verify" and .status == "pass")' >/dev/null || exit 1; \
 		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_pool t_vec t_map t_str t_fmt t_sb t_os; do \
-			echo "=== Dogfood verifying core/$$s (22 gates) ==="; \
+			echo "=== Dogfood verifying core/$$s (28 gates) ==="; \
 			cp -a "core/$$s" "$$TMPD/core/$$s"; \
 			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \
 			./bin/tartarus check "$$TMPD/core/$$s" --phase verify --image $(IMAGE) || exit 1; \
 		done
 
-check-all: lint-go test-unit doctor dogfood test-e2e lint-runtimes
+# CP 7.17a (Q3): one verification = make dogfood then make test-e2e sharing
+# one fresh gate cache, so e2e never re-runs a gate dogfood already ran and
+# nothing from an earlier run counts for L1-L4 (L5 proofs come from the
+# persistent proof store on an exact key). The run cache lives under
+# ~/.cache/tartarus/runs (never /tmp) and is removed on exit; a killed run's
+# is swept by check's daily tidy and tartarus cleanup after 2 days.
+verify-run: build
+	@mkdir -p "$$HOME/.cache/tartarus/runs" || exit 1; \
+		RUN=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") || exit 1; trap 'rm -rf "$$RUN"' EXIT; \
+		echo "verify-run: gate cache $$RUN" >&2; \
+		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
+		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1
+
+check-all: lint-go test-unit doctor verify-run lint-runtimes
 
 install-skill:
 	mkdir -p $(dir $(SKILL_DST))
