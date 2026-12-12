@@ -316,7 +316,7 @@ func verifyRehearsal(t *testing.T, bin, image, dir, original string) {
 		t.Fatal(err)
 	}
 	code, rep, raw = runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
-	if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+	if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
 		t.Fatalf("verify phase failed on %s (gates=%d):\n%s", original, len(rep.Gates), raw)
 	}
 }
@@ -723,6 +723,34 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		for _, d := range rep.Diagnostics {
 			if d.RuleID == "T-L0-CONTRACT-DRIFT" && !strings.Contains(d.Message, `"stack-oob"`) {
 				t.Fatalf("drift must name the probe: %q", d.Message)
+			}
+		}
+	})
+
+	// 40_spill_divergence (CP 7.19): a pool whose minimum-cache instance
+	// writes each evicted page to its neighbour's place in the spill file.
+	// L4-spill must fail with T-L4-SPILL-DIVERGENCE naming the first
+	// differing T_DIFF line of the minimum-cache run.
+	t.Run("40_spill_divergence", func(t *testing.T) {
+		workDir := mirrorSpillFixture(t, root, "negative/40_spill_divergence")
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected failure:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L4-spill", "T-L4-SPILL-DIVERGENCE")
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L4-SPILL-DIVERGENCE" && strings.HasPrefix(d.Message, "the minimum-cache run diverges from the all-resident run at T_DIFF line ") &&
+				strings.Contains(d.Message, "all-resident `T_DIFF:") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no divergence naming the minimum-cache run's first differing line: %+v", rep.Diagnostics)
+		}
+		for _, g := range rep.Gates {
+			if g.Name != "L4-spill" && g.Status == diag.StatusFail {
+				t.Errorf("only L4-spill may fail on the fixture; %s failed: %s", g.Name, g.Summary)
 			}
 		}
 	})
@@ -1291,7 +1319,7 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
 			t.Fatalf("expected full 28-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
@@ -1404,7 +1432,7 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
 			t.Fatalf("wraptest full 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
@@ -1427,7 +1455,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 28 {
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
 			t.Fatalf("t_lock multi-dep 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
@@ -3238,6 +3266,32 @@ func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+// mirrorSpillFixture (CP 7.19) copies testdata/<rel> under a temp root that
+// mirrors the repository, with the paging and spill core slices its deps
+// and spill deps name (each with its committed lock), and locks the fixture.
+func mirrorSpillFixture(t *testing.T, root, rel string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
+	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+		copyLockedSlice(t, filepath.Join(root, "core", s), filepath.Join(tmp, "core", s))
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.LockedAt = negativeFixtureTime
 	if err := contract.WriteLock(workDir, lf); err != nil {
 		t.Fatal(err)
 	}

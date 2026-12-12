@@ -9,6 +9,7 @@
       "u64_backend": "native",
       "fp_contract": "`-ffp-contract=off` on every compile: no fused multiply-add contraction",
       "float_eval": "binary64",
+      "paging": "8 resident frames of 256 bytes (registry); pages spill to an anonymous temporary file (open of /tmp with O_TMPFILE, no named fallback, gone when closed); a short read or write is retried, 8 tries in all, and any other I/O error or a transfer still short fails the page operation with T_PAGE_BACKEND_FAULT and leaves the page as it was (a dirty victim stays resident, a failed load leaves the page absent); the generated spill glue degrades the lane policy to DEGRADED_RESIDENT_ONLY when the store cannot be opened, and a program degrades it itself after a fault outlasts its retries, as every L4-spill workload does",
       "values": {
         "char_width": 8,
         "char_signed": true,

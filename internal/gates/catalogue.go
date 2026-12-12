@@ -78,6 +78,7 @@ var gateCatalogue = []string{
 	"L4-negprobe",
 	"L4-setup",
 	"L4-size",
+	spillGate, // CP 7.19
 	"L4-tsan",
 	"L4-tysan",
 	"L4-win-llp64",

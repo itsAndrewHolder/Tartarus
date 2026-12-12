@@ -22,8 +22,8 @@ func spillContainer(req ContainerRequest, hdr, src string) ([]OutputFile, error)
         t_spill_encode_u32(&stage[at + 4U], owner->frames[f][i].next);
         `
 		decode = `owner->frames[f][i].meta = t_spill_decode_u32(&stage[at]);
-        owner->frames[f][i].next = t_spill_decode_u32(&stage[at + 4U]);
-        `
+            owner->frames[f][i].next = t_spill_decode_u32(&stage[at + 4U]);
+            `
 	}
 	word, read := item, "t_spill_decode_u32(&stage["+at+"])"
 	if req.Codec != "t_spill_encode_u32,t_spill_decode_u32" {
@@ -44,7 +44,8 @@ const spillHeader = `
 /* One active binding per generated name. Caller owns the typed frames,
  * table and space through stop. Logical capacity can exceed @U@_PAGES.
  * A custom codec maps one element to a t_u32 and back. The store uses
- * little-endian words. Decode must accept every bit pattern. A fresh page decodes from all zeros. */
+ * little-endian words. Decode must accept every bit pattern. A fresh page
+ * decodes from all zeros. */
 t_page_status_t @N@_start(@N@_t *v, t_page_space_t *space, t_page_entry_t *table, t_u32 pages);
 t_page_status_t @N@_stop(void);
 

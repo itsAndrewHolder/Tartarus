@@ -46,6 +46,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
 | `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
+| `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
 
 ### Selecting an implementation per lane (`source_when`)
 
@@ -342,6 +343,48 @@ regions count toward both. Extra address space reserved by a linker symbol
 outside output sections is excluded. Every configured region must appear
 in a measured link map. Ambiguous overlapping memory regions fail measurement.
 The bundled LEON3 script declares `RAM`.
+
+### The L4-spill lane (`spill`)
+
+`L4-spill` proves that paging never changes what a container does. A slice
+with `memory: paged` that generates a pool or vec container declares:
+
+- `workload`: one C program, `spill_<name>.c`, driven by argv: `all` or `min`,
+  then optionally a fault plan of three words (`open-fail`, `read-fail`,
+  `write-fail`, `short-write` or `disk-full`; the call number, from 1; and
+  `transient` or `permanent`). It prints a `T_DIFF` trace, retries an
+  operation that reports a page fault a bounded number of times, and on a
+  fault that outlasts the retries prints `T_DIFF:fault=5`, degrades the
+  paging policy and prints `T_DIFF:check=1` once its invariant check
+  passes. Its exit status is 0 only when that check passes.
+- `generated`: the generator entries (as in `generated`) of the workload's
+  own two container instances: one with a resident cap of 1 and the spill
+  codec (`min`), one whose cap holds every page (`all`). `tartarus gen check`
+  regenerates them; they never become slice sources.
+- `deps`: the slices only the workload program links, normally
+  `../t_spill` (resolved with the slice's deps, mounted by the CLI and
+  passed to the runner as `--spill-dep`; the slice's own deps are
+  unchanged).
+
+The spill store slice declares `fault`: the test-only fault backend
+(`core/t_spill/t_spill_fault.c`, which brings its same-named header). The gate links it into the workload
+program and renames the calls to `t_os_temp_open`, `t_os_read` and
+`t_os_write` in every dependency object except `t_os`'s own (the spill
+store and the paging probe among them) to the backend's functions
+(`objcopy --redefine-sym` on those objects), so no production source holds
+fault injection.
+
+The gate runs `all`, then `min`, then `min` under each fault kind, once
+transient and once permanent (call 2, since call 1 is the paging probe's
+own). It fails with `T-L4-SPILL-DIVERGENCE`, naming the first differing
+`T_DIFF` line, when the minimum-cache or a transient run's trace differs
+from the all-resident one, or a permanent run diverges before its fault,
+does not end with `fault=5` and `check=1`, or does not report
+`DEGRADED_RESIDENT_ONLY`; with `T-L4-SPILL-VACUOUS` when nothing spilled or
+a fault never fired; and with `T-L4-SPILL-NO-WORKLOAD` when a paged pool or
+vec slice declares no workload. Paged map and sb containers have no spill
+codec yet and skip until CP 7.19a. Every spill file is checked by Layer 1 as
+test code and pinned in the lock (`spill_hashes`, beside the digest).
 
 ## Locking
 

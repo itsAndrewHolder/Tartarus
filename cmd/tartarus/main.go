@@ -786,6 +786,33 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 	return mounts, flags, nil
 }
 
+// resolveHostCheckMounts is resolveHostDepMounts plus, for a slice with an
+// L4-spill block (CP 7.19), the spill-only deps: mounted like deps and
+// passed as --spill-dep so the runner keeps them out of the slice's own
+// dependency set.
+func resolveHostCheckMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, []diag.Diagnostic) {
+	mounts, flags, ds := resolveHostDepMounts(dir, m)
+	if len(ds) > 0 || m.Spill == nil || len(m.Spill.Deps) == 0 {
+		return mounts, flags, ds
+	}
+	spill, err := contract.ResolveSpillDeps(dir, m)
+	if err == nil {
+		err = contract.VerifyDepsLocked(spill)
+	}
+	if err != nil {
+		return nil, nil, []diag.Diagnostic{{
+			Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-DEPS", Severity: "error",
+			File: contract.ManifestFilename, Message: err.Error(),
+			Hint: "Fix spill.deps in tartarus.json and lock each spill dependency ('tartarus check --phase contract').",
+		}}
+	}
+	for _, d := range spill {
+		mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
+		flags = append(flags, "--spill-dep="+d.Name)
+	}
+	return mounts, flags, nil
+}
+
 // outputCheckReport attaches the CP 3.11 compliance report (always, for the
 // contract and verify phases once the manifest loads) and emits the report.
 // It never changes the status or the exit code.
@@ -1172,7 +1199,7 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1690,7 +1717,7 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,

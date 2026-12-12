@@ -71,6 +71,9 @@ func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
 	for _, p := range m.NegativeProbes {
 		locked[filepath.Clean(p.File)] = "negative probe"
 	}
+	for _, f := range m.SpillFiles() {
+		locked[filepath.Clean(f)] = "spill file"
+	}
 	for _, g := range m.Generated {
 		for _, in := range g.Inputs {
 			k := filepath.Clean(in)
@@ -158,6 +161,7 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		!reflect.DeepEqual(lf.NegativeProbeHashes, old.NegativeProbeHashes) || lf.AttestationHash != old.AttestationHash ||
 		!reflect.DeepEqual(lf.DepLocks, old.DepLocks) ||
 		!reflect.DeepEqual(lf.GeneratedInputHashes, old.GeneratedInputHashes) ||
+		!reflect.DeepEqual(lf.SpillHashes, old.SpillHashes) ||
 		!reflect.DeepEqual(lf.TreeSourceHashes, old.TreeSourceHashes) ||
 		!generatedOutputsMatchIgnoringHeader(lf.GeneratedOutputHashes, old.GeneratedOutputHashes, relKey(nm.Header)) {
 		return nil, fmt.Errorf("re-pin would change a pinned input beyond the migration, refusing")

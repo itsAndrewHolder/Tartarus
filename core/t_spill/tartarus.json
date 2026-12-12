@@ -30,5 +30,8 @@
   "max_amendments": 3,
   "deps": [
     "../t_page_policy"
-  ]
+  ],
+  "spill": {
+    "fault": "t_spill_fault.c"
+  }
 }

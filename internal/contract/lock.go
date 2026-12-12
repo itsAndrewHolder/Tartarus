@@ -54,6 +54,9 @@ type Lockfile struct {
 	// and core/t_lock keeps its digest recipe.
 	GeneratedInputHashes  map[string]string `json:"generated_input_hashes,omitempty"`
 	GeneratedOutputHashes map[string]string `json:"generated_output_hashes,omitempty"`
+	// CP 7.19: the spill block's files, pinned beside the digest (the locked
+	// C verifier recomputes the digest and must not learn new inputs).
+	SpillHashes map[string]string `json:"spill_hashes,omitempty"`
 	// CP 4.11: SHA-256 of every exec_oracle corpus file, keyed by slice-relative
 	// path. Sits beside the digest like generated_*_hashes so slices without
 	// exec_oracle keep byte-identical locks and core/t_lock keeps its digest recipe.
@@ -220,6 +223,10 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		}
 	}
 	probeHashes, err := negativeProbeHashes(sliceDir, m)
+	if err != nil {
+		return nil, err
+	}
+	spillPins, err := spillHashes(sliceDir, m)
 	if err != nil {
 		return nil, err
 	}
@@ -402,6 +409,7 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		CleanRoomSpecHash:      cleanRoomSpecHash,
 		GeneratedInputHashes:   genInHashes,
 		GeneratedOutputHashes:  genOutHashes,
+		SpillHashes:            spillPins,
 		ExecOracleCorpusHashes: execCorpusHashes,
 		TreeSourceHashes:       treeHashes,
 		Compliance:             compliance,
@@ -496,6 +504,9 @@ func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error 
 		return err
 	}
 	if err := generatedHashDrift("bench file", lf.BenchHashes, cur.BenchHashes); err != nil {
+		return err
+	}
+	if err := generatedHashDrift("spill file", lf.SpillHashes, cur.SpillHashes); err != nil {
 		return err
 	}
 	if err := generatedHashDrift("bench oracle file", lf.BenchOracleHashes, cur.BenchOracleHashes); err != nil {

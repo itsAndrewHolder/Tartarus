@@ -92,6 +92,14 @@ COPY internal/ ./internal/
 COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
 COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
+# CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
+COPY core/embed.go ./core/
+COPY core/t_u64/ ./core/t_u64/
+COPY core/t_f64/ ./core/t_f64/
+COPY core/t_os/ ./core/t_os/
+COPY core/t_page/ ./core/t_page/
+COPY core/t_page_policy/ ./core/t_page_policy/
+COPY core/t_spill/ ./core/t_spill/
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \
     && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
 

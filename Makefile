@@ -89,7 +89,8 @@ test-timing: build
 # under the stub-derived lock (host L0 gates incl. VerifyLock, then the core
 # lock verifier, which must have run and passed); L1-L5 on those sources run
 # once, in the slice loop (TestDogfoodRehearsalInputs proves the green copy
-# has no other input).
+# has no other input). The slice loop copies each slice before the ones that
+# depend on it, spill deps included (CP 7.19: t_pool and t_vec link t_spill).
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
 		mkdir -p "$$TMPD/red_cscan" "$$TMPD/core/red_tjson" "$$TMPD/docs"; \
@@ -109,8 +110,9 @@ dogfood: build
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --only L0-core-lock-verify --image $(IMAGE) --json | jq -e '.status == "pass" and any(.gates[]; .name == "L0-core-lock-verify" and .status == "pass")' >/dev/null || exit 1; \
-		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_pool t_vec t_map t_str t_fmt t_sb t_os t_page_policy t_spill; do \
-			echo "=== Dogfood verifying core/$$s (28 gates) ==="; \
+		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_os t_page_policy t_spill t_pool t_vec t_map t_str t_fmt t_sb; do \
+			n=29; [ "$$s" = t_page_policy ] && n=30; \
+			echo "=== Dogfood verifying core/$$s ($$n gates) ==="; \
 			cp -a "core/$$s" "$$TMPD/core/$$s"; \
 			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \
 			./bin/tartarus check "$$TMPD/core/$$s" --phase verify --image $(IMAGE) || exit 1; \

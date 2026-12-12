@@ -1276,7 +1276,9 @@ func CheckSlice(reg *Registry, sliceDir string) (*CheckResult, error) {
 		Slice:  m.Name,
 	}
 
-	for _, g := range m.Generated {
+	// CP 7.19: the spill workload's container instances are checked the
+	// same way, though they never become slice sources.
+	for _, g := range append(append([]contract.GeneratedEntry(nil), m.Generated...), m.SpillGenerated()...) {
 		if strings.TrimSpace(g.Tool) != ToolName {
 			continue
 		}

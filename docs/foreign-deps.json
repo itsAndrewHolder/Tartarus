@@ -364,6 +364,19 @@
         "apt:make",
         "url:linux-6.18.67.tar.xz"
       ]
+    },
+    {
+      "id": "spill-temp-files",
+      "component": "No foreign component: the L4-spill lane (CP 7.19) and its doctor probe doc-spill use only the Linux kernel's file system calls (open with O_TMPFILE, read, write, lseek, close) through t_os, and the gcc and objcopy the image already ships",
+      "pin": "none (no download; kernel system calls only)",
+      "role": "Spill store backing for the L4-spill gate: each paged container workload pages through an anonymous temporary file in the sandbox's /tmp, and the gate redirects the spill store's t_os calls to the test-only fault backend core/t_spill/t_spill_fault.c by renaming symbols in the objects it links (objcopy --redefine-sym), so no production source holds fault injection.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "The kernel's file system is the spill store's real backing and the oracle its fault kinds model; nothing is installed for it, so the image delta of CP 7.19 is 0 (the runner binary grows only by the embedded probe slices).",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.4.0",
+      "covers": []
     }
   ]
 }

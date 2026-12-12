@@ -187,8 +187,9 @@ func main() {
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
-		var depNames stringListFlag
+		var depNames, spillDepNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+		fs.Var(&spillDepNames, "spill-dep", "mounted slice only the L4-spill program links (repeatable, CP 7.19)")
 		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
 		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
 		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
@@ -236,7 +237,11 @@ func main() {
 			os.Exit(emitReport(rep))
 		}
 
-		for _, dn := range depNames {
+		spillSet := make(map[string]bool, len(spillDepNames))
+		for _, dn := range spillDepNames {
+			spillSet[dn] = true
+		}
+		for _, dn := range append(append([]string(nil), depNames...), spillDepNames...) {
 			depPath := filepath.Join(*depsDir, dn)
 			dm, derr := contract.LoadManifestInSandbox(depPath)
 			if derr != nil || dm.Name != dn {
@@ -258,18 +263,23 @@ func main() {
 				}
 				os.Exit(emitReport(rep))
 			}
-			m.ResolvedDeps = append(m.ResolvedDeps, contract.ResolvedDep{
+			rd := contract.ResolvedDep{
 				Name:     dn,
 				Dir:      depPath,
 				Manifest: dm,
-			})
+			}
+			if spillSet[dn] {
+				m.SpillDeps = append(m.SpillDeps, rd)
+			} else {
+				m.ResolvedDeps = append(m.ResolvedDeps, rd)
+			}
 		}
 		// Tier firewall (CP 3.10) for a runner started directly: the mounts
 		// are the flattened transitive closure, and the root may be no less
 		// portable than any of them (with every edge monotone this is the
 		// same verdict as the host's per-edge check).
 		var tierDiags []diag.Diagnostic
-		for _, rd := range m.ResolvedDeps {
+		for _, rd := range append(append([]contract.ResolvedDep(nil), m.ResolvedDeps...), m.SpillDeps...) {
 			for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
 				tierDiags = append(tierDiags, diag.Diagnostic{
 					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),

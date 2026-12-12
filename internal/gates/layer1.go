@@ -35,7 +35,12 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
 	allC := append(append([]string{}, srcs...), tests...)
-	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
+	// CP 7.19: the L4-spill files are checked as test code, with the
+	// include path of the spill program (its spill deps included).
+	for _, f := range m.SpillLintFiles() {
+		allC = append(allC, filepath.Join(sliceDir, filepath.Clean(f)))
+	}
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, contract.SpillManifest(m), "analysis")
 	resDir := clangResourceDir(ctx)
 
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
@@ -70,6 +75,11 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
 			for _, gh := range m.GeneratedHeaders() {
 				stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(gh)))
+			}
+			for _, f := range m.SpillFiles() {
+				if contract.IsGeneratedHeaderExt(f) {
+					stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(f)))
+				}
 			}
 			return runL1StampJustified(ctx, sliceDir, m, stamped)
 		},
@@ -456,6 +466,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	for _, tf := range m.Tests {
 		args = append(args, "--test-file="+filepath.Clean(tf))
+	}
+	for _, sf := range m.SpillFiles() {
+		args = append(args, "--test-file="+filepath.Clean(sf))
 	}
 	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)

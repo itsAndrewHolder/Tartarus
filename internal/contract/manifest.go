@@ -375,14 +375,19 @@ type Manifest struct {
 	CleanRoom       *CleanRoomConfig `json:"clean_room,omitempty"`
 	Adopted         *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
-	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
-	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
-	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
-	UnverifiedBoundary string        `json:"unverified_boundary"`
-	MaxRetries         int           `json:"max_retries"`
-	MaxAmendments      int           `json:"max_amendments"`
-	ResolvedDeps       []ResolvedDep `json:"-"`
-	AssertSites        *sites.Table  `json:"-"`
+	SizeBudget         *SizeBudget `json:"size_budget,omitempty"`
+	ExecOracle         *ExecOracle `json:"exec_oracle,omitempty"`
+	CBMCUnwind         int         `json:"cbmc_unwind,omitempty"`
+	UnverifiedBoundary string      `json:"unverified_boundary"`
+	MaxRetries         int         `json:"max_retries"`
+	MaxAmendments      int         `json:"max_amendments"`
+	// CP 7.19: the L4-spill workload or fault backend (schema v2 only).
+	Spill        *SpillConfig  `json:"spill,omitempty"`
+	ResolvedDeps []ResolvedDep `json:"-"`
+	// SpillDeps are the spill block's deps not already in ResolvedDeps,
+	// resolved for the L4-spill program only (CP 7.19).
+	SpillDeps   []ResolvedDep `json:"-"`
+	AssertSites *sites.Table  `json:"-"`
 	// Dir is the slice directory the manifest was loaded from (CP 6.11:
 	// lets a build link t_rtmath_f64.c only for a slice that calls
 	// t_f64_sum). Not serialised, so it is not part of the canonical hash.
@@ -618,6 +623,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"source_when", len(m.SourceWhen) > 0},
 			{"test_exit", len(m.TestExit) > 0},
 			{"tree_sources", len(m.TreeSources) > 0},
+			{"spill", m.Spill != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -807,6 +813,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
 		return err
 	}
+	if err := m.validateSpill(sliceDir); err != nil {
+		return err
+	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
@@ -896,6 +905,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		}
 	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if err := m.validateSpill(sliceDir); err != nil {
 		return err
 	}
 	if m.CBMCUnwind < 0 {
@@ -1067,6 +1079,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		}
 	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if err := m.validateSpill(sliceDir); err != nil {
 		return err
 	}
 	if m.Adopted == nil {

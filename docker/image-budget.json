@@ -93,6 +93,21 @@
       "checkpoint": "7.17",
       "bytes": 326417,
       "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.17 (9e42c09a3ce0, 3686138934 bytes, up from 3685812517 on 0124da659c0f). Runner growth (the socket rows, the SOL_SOCKET and SO_ERROR table and its doctor check in internal/osgen and internal/gates), 44 generated thunks under arch/linux (socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl and poll on x86_64, i386, sparc and sparc64) with their sanitizer wrappers, and the kernel guest init bringing lo up. No new external component."
+    },
+    {
+      "checkpoint": "7.17a",
+      "bytes": 63245,
+      "reason": "Recorded at CP 7.19 (missed at 7.17a). Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.17a (bba478c6d76c, 3686202179 bytes, up from 3686138934 on 9e42c09a3ce0). Runner growth only: the persistent per-program L5 proof store and the run-scoped gate cache. No new external component."
+    },
+    {
+      "checkpoint": "7.18",
+      "bytes": 23836,
+      "reason": "Recorded at CP 7.19 (missed at 7.18). Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.18 (648db277d6c1, 3686226015 bytes, up from 3686202179 on bba478c6d76c). Runner growth only: the paging-state report field, the spill glue generator and the sync-backend rule. No new external component."
+    },
+    {
+      "checkpoint": "7.19",
+      "bytes": 644259,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19 (9994de3efb48, 3686870274 bytes, up from 3686226015 on 648db277d6c1). Runner growth only: the L4-spill gate and the doctor probe doc-spill, whose six core slices (t_u64, t_f64, t_os, t_page, t_page_policy, t_spill) are embedded in the runner (core/embed.go). No new tool, layer or external component (ledger entry spill-temp-files, image_bytes 0)."
     }
   ],
   "wine_allowance_bytes": 0

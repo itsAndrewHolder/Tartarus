@@ -52,7 +52,11 @@ type ImplLane struct {
 	// FloatEval is the registry's float_eval record (CP 6.10a): binary64 or
 	// x87. TestFloatEvalProfile checks it against Values.FloatEval, which the
 	// probe measures.
-	FloatEval string      `json:"float_eval"`
+	FloatEval string `json:"float_eval"`
+	// Paging is the lane's spill record (CP 7.19): set on the lane L4-spill
+	// builds on, from the registry's page geometry and the spill store's
+	// temporary-file and I/O-error behaviour.
+	Paging    string      `json:"paging,omitempty"`
 	Values    *ImplValues `json:"values,omitempty"`
 	NotProbed string      `json:"not_probed,omitempty"`
 	Error     string      `json:"error,omitempty"`
@@ -120,7 +124,10 @@ type implLaneSpec struct {
 	FloatOptional bool
 	// FpContract is the lane's float-contraction record (CP 6.10).
 	FpContract string
-	run        func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult)
+	// Spill marks the lane L4-spill runs on (CP 7.19): its profile gets the
+	// paging record (implPagingRecord).
+	Spill bool
+	run   func(ctx context.Context, dir string, m *contract.Manifest) (gateOutput, TraceResult)
 }
 
 func implManifest(env string, float bool) *contract.Manifest {
@@ -175,7 +182,7 @@ const (
 
 func implLanes() []implLaneSpec {
 	return []implLaneSpec{
-		{Lane: "l4-gcc", Registry: lanes.LaneX8664GCC, Gate: "L4-gcc-O2", FpContract: fpContractRecordFlag, Toolchain: "gcc, x86_64 Linux (LP64), glibc", run: implL4("L4-gcc-O2")},
+		{Lane: "l4-gcc", Registry: lanes.LaneX8664GCC, Gate: "L4-gcc-O2", FpContract: fpContractRecordFlag, Toolchain: "gcc, x86_64 Linux (LP64), glibc", Spill: true, run: implL4("L4-gcc-O2")},
 		{Lane: "l4-clang", Registry: lanes.LaneX8664Clang, Gate: "L4-clang-O2", FpContract: fpContractRecordFlag, Toolchain: "clang-20, x86_64 Linux (LP64), glibc", run: implL4("L4-clang-O2")},
 		{Lane: "l4-musl", Registry: lanes.LaneX8664Musl, Gate: "L4-musl", FpContract: fpContractRecordFlag, Toolchain: "musl-gcc, x86_64 Linux (LP64), musl", run: implL4("L4-musl")},
 		{Lane: "l4-win-llp64", Registry: lanes.LaneWinLLP64MinGW, Gate: "L4-win-llp64", FpContract: fpContractRecordWin, Toolchain: "mingw-w64 gcc / clang-cl, Windows x64 (LLP64)",
@@ -219,6 +226,9 @@ func RunImplProfile(ctx context.Context) ImplProfile {
 		if reg, ok := lanes.Get(spec.Registry); ok {
 			lane.U64Backend = reg.U64Backend
 			lane.FloatEval = reg.FloatEval
+			if spec.Spill {
+				lane.Paging = implPagingRecord(reg.Paging)
+			}
 		}
 		switch {
 		case spec.NotProbed != "":
@@ -530,7 +540,11 @@ func RenderImplDoc(l ImplLane) string {
 	fmt.Fprintf(&b, "- Lane gate: `%s`\n- Toolchain: %s\n", l.Gate, l.Toolchain)
 	fmt.Fprintf(&b, "- Registry lane: `%s`; `t_u64` backend: `%s` (native needs a 64-bit `unsigned long` below, CP 6.5)\n", l.Registry, l.U64Backend)
 	fmt.Fprintf(&b, "- Float contraction (CP 6.10): %s; probed (CP 6.10a): %s\n", l.FpContract, contractionProbed(l.Values))
-	fmt.Fprintf(&b, "- Registry `float_eval`: `%s` (selects the `core/t_f64` target; the probed `float_eval` below must agree, CP 6.10a)\n\n", l.FloatEval)
+	fmt.Fprintf(&b, "- Registry `float_eval`: `%s` (selects the `core/t_f64` target; the probed `float_eval` below must agree, CP 6.10a)\n", l.FloatEval)
+	if l.Paging != "" {
+		fmt.Fprintf(&b, "- Paging (CP 7.19, gate `%s`, doctor probe `%s`): %s\n", spillGate, spillDoctorGate, l.Paging)
+	}
+	b.WriteString("\n")
 	verdict := "the probe confirms it"
 	if l.Values == nil || l.Values.ExtNameSignificance.Significant < 31 || !l.Values.ExtNameSignificance.CaseSensitive {
 		verdict = "**the probe found this lane does NOT meet it**"
@@ -546,4 +560,15 @@ func RenderImplDoc(l ImplLane) string {
 	}
 	b.WriteString("\nClause numbers refer to ISO/IEC 9899:1990 and are given only where Tartarus is certain of them.\n")
 	return b.String()
+}
+
+// implPagingRecord is the Dir 1.1 paging record of the L4-spill lane.
+func implPagingRecord(p lanes.Paging) string {
+	return fmt.Sprintf("%d resident frames of %d bytes (registry); pages spill to an anonymous temporary file "+
+		"(open of /tmp with O_TMPFILE, no named fallback, gone when closed); a short read or write is retried, "+
+		"8 tries in all, and any other I/O error or a transfer still short fails the page operation with "+
+		"T_PAGE_BACKEND_FAULT and leaves the page as it was (a dirty victim stays resident, a failed load leaves "+
+		"the page absent); the generated spill glue degrades the lane policy to DEGRADED_RESIDENT_ONLY when the "+
+		"store cannot be opened, and a program degrades it itself after a fault outlasts its retries, as every "+
+		"L4-spill workload does", p.Frames, p.PageBytes)
 }

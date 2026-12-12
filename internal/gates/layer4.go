@@ -99,6 +99,13 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			o, _ := asmSkip(g, "x86_64", "x86_64")
 			gates = append(gates, o.Gate)
 		}
+		// CP 7.19: L4-spill builds on x86_64 too.
+		spillOut, applies := spillApplies(m)
+		if applies {
+			spillOut, _ = asmSkip(spillGate, "x86_64", "x86_64")
+		}
+		gates = append(gates, spillOut.Gate)
+		asm.Diags = append(asm.Diags, spillOut.Diags...)
 		if len(m.NegativeProbes) > 0 {
 			// No native profile is built, so every probe fails as unable to run.
 			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
@@ -141,6 +148,9 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		analyzerIdx = len(profiles) + extra
 		extra++
 	}
+	// CP 7.19: the L4-spill fault-injection lane (a skip unless paged).
+	spillIdx := len(profiles) + extra
+	extra++
 	outputs := make([]gateOutput, len(profiles)+extra)
 	traces := make([][]TraceResult, len(profiles))
 	var wg sync.WaitGroup
@@ -151,6 +161,10 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			outputs[analyzerIdx] = runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
 		}()
 	}
+	go func() {
+		defer wg.Done()
+		outputs[spillIdx] = RunSpill(ctx, sliceDir, tmpDir, m)
+	}()
 	if len(m.NegativeProbes) > 0 {
 		// CP 3.7: probes build with the slice sources but never its tests.
 		var probeInputs []string
@@ -791,7 +805,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
 	}
-	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage"} {
+	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage", spillGate} {
 		gates = append(gates, diag.GateResult{
 			Name:    skipped,
 			Status:  diag.StatusSkipped,

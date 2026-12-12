@@ -269,6 +269,10 @@ int main(void) {
 		rep.Status = diag.StatusFail
 	}
 
+	// 8d2. CP 7.19: one page through the spill store on an anonymous
+	// temporary file (the L4-spill lane's precondition).
+	rep.Gates = append(rep.Gates, runDoctorSpill(ctx, tmpDir, &rep))
+
 	// 8e. CP 7.13d: every real-kernel row boots its kernel and runs a
 	// smoke program on it.
 	for _, row := range lanes.KernelLanes() {
