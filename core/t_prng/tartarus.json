@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_prng",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Seeded PCG32 with bounded sampling and logarithmic jump ahead.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_prng.h",
+  "sources": [
+    "t_prng.c"
+  ],
+  "tests": [
+    "test_t_prng.c"
+  ],
+  "benches": [
+    "bench_t_prng.c"
+  ],
+  "deps": [
+    "../t_u64"
+  ],
+  "formal_harnesses": [
+    "formal_t_prng.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "Seed before use. CBMC covers all positive bounds at the demo seed, concrete rejection and jumps 0 through 7. Additional rejection paths and longer jumps are tested separately.",
+  "max_retries": 10,
+  "max_amendments": 3
+}
