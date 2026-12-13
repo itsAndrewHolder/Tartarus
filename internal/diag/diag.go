@@ -172,6 +172,10 @@ type GateResult struct {
 	// slice: L5-cbmc's proof status under a key that binds the site to its
 	// exact inputs, harnesses and CBMC options.
 	ProvenAsserts []ProvenAssert `json:"proven_asserts,omitempty"`
+	// Notes (CP 7.19f) are facts about how the gate ran, such as an L5
+	// harness past its time budget. A note is never a diagnostic: it changes
+	// no verdict and does not stop the report from being cached.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // ProvenAssert is one t_hot_assert site's L5 proof record (CP 6.8). Status is
@@ -737,6 +741,9 @@ func (r *Report) FormatHuman() string {
 		b.WriteByte('\n')
 		if g.Repro != "" {
 			fmt.Fprintf(&b, "      repro: %s\n", g.Repro)
+		}
+		for _, note := range g.Notes {
+			fmt.Fprintf(&b, "      note: %s\n", note)
 		}
 	}
 

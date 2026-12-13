@@ -159,3 +159,14 @@ func TestHostBudget(t *testing.T) {
 		t.Fatalf("reserve 0: SandboxFor = %d, want 16", got.CPUs)
 	}
 }
+
+// TestL5BudgetShare (CP 7.19f): a whole percentage clamped to [1, 100],
+// the default when unset or unparsable.
+func TestL5BudgetShare(t *testing.T) {
+	for in, want := range map[string]int{"": DefaultL5BudgetShare, "x": DefaultL5BudgetShare, "25": 25, " 80 ": 80, "0": 1, "-5": 1, "250": 100} {
+		t.Setenv(L5BudgetShareEnv, in)
+		if got := L5BudgetShare(); got != want {
+			t.Fatalf("%s=%q: got %d, want %d", L5BudgetShareEnv, in, got, want)
+		}
+	}
+}

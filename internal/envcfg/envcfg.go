@@ -61,6 +61,12 @@ const (
 	// L5SkipUnreachedEnv=0 proves every harness on every backend variant,
 	// even one its program never reaches (the pre-7.12a behaviour).
 	L5SkipUnreachedEnv = "TARTARUS_L5_SKIP_UNREACHED"
+	// L5BudgetShareEnv sets each L5 program's time budget as a percentage
+	// (1 to 100) of the formal timeout (CP 7.19f). A program past it gets a
+	// report note, never a diagnostic, and its deadline does not change.
+	L5BudgetShareEnv = "TARTARUS_L5_BUDGET_SHARE"
+	// DefaultL5BudgetShare is the budget share when no override is set.
+	DefaultL5BudgetShare = 50
 
 	// MaxDefaultSandboxCPUs caps the default CPU count.
 	MaxDefaultSandboxCPUs = 8
@@ -366,4 +372,14 @@ func L5Jobs(programs int, s Sandbox) int {
 // that never reaches the backend's conditional sources; only "0" disables it.
 func L5SkipUnreached() bool {
 	return strings.TrimSpace(os.Getenv(L5SkipUnreachedEnv)) != "0"
+}
+
+// L5BudgetShare returns $TARTARUS_L5_BUDGET_SHARE, a whole percentage
+// clamped to [1, 100]; unset or unparsable gives DefaultL5BudgetShare.
+func L5BudgetShare() int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(L5BudgetShareEnv)))
+	if err != nil {
+		return DefaultL5BudgetShare
+	}
+	return min(max(n, 1), 100)
 }

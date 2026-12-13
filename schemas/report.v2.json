@@ -171,6 +171,11 @@
             }
           }
         },
+        "notes": {
+          "description": "CP 7.19f: facts about how the gate ran (an L5 harness past its time budget). Never diagnostics: a note changes no verdict and a report with notes is still cached.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
         "asm_calls": {
           "description": "Inspected runtime and assertion call targets by lane.",
           "type": "object",

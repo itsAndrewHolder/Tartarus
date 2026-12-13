@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 )
 
 func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
@@ -269,5 +270,95 @@ func TestSandboxForwardsFormalTimeout(t *testing.T) {
 		if strings.HasPrefix(a, "TARTARUS_FORMAL_TIMEOUT=") {
 			t.Fatalf("forwarded an unset override: %v", args)
 		}
+	}
+}
+
+// TestRunInSandboxTimeoutNamesHarness (CP 7.19f): on a sandbox timeout the
+// host reads the container's L5 timing file before removing it and names
+// the unfinished harness, its backend and its elapsed time in the error.
+func TestRunInSandboxTimeoutNamesHarness(t *testing.T) {
+	fakeRunner(t)
+	tmp := t.TempDir()
+	timing := filepath.Join(tmp, "l5-timing.jsonl")
+	start := time.Now().Add(-2 * time.Second).UnixMilli()
+	for _, r := range []l5timing.Record{
+		{ID: 1, Event: l5timing.EventStart, Slice: "t_slow", Harness: "formal_fast.c", Backend: "default", StartMs: start},
+		{ID: 2, Event: l5timing.EventStart, Slice: "t_slow", Harness: "formal_slow.c", Backend: "default", StartMs: start},
+		{ID: 1, Event: l5timing.EventEnd, Slice: "t_slow", Harness: "formal_fast.c", Backend: "default", StartMs: start, EndMs: start + 5, ElapsedMs: 5, Status: "pass"},
+	} {
+		if err := l5timing.Append(timing, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execLog := filepath.Join(tmp, "exec.log")
+	fakeDocker := filepath.Join(tmp, "docker")
+	script := `#!/bin/sh
+if [ "$1" = "exec" ]; then
+  printf '%s\n' "$*" > "` + execLog + `"
+  exec cat "` + timing + `"
+fi
+exec sleep 10
+`
+	if err := os.WriteFile(fakeDocker, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origBin, origTimeout, origRm := dockerBin, sandboxTimeout, removeContainerFn
+	t.Cleanup(func() { dockerBin, sandboxTimeout, removeContainerFn = origBin, origTimeout, origRm })
+	dockerBin = fakeDocker
+	sandboxTimeout = 500 * time.Millisecond
+	var mu sync.Mutex
+	var removed []string
+	readBeforeRemove := true
+	removeContainerFn = func(cname string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		removed = append(removed, cname)
+		if _, err := os.Stat(execLog); err != nil {
+			readBeforeRemove = false
+		}
+		return nil
+	}
+
+	_, err := RunInSandboxRawWithDeps(context.Background(), "tartarus:dev", "", nil, "verify")
+	if err == nil {
+		t.Fatal("expected a timeout error")
+	}
+	msg := err.Error()
+	const named = "unfinished L5 harness: formal_slow.c (slice t_slow, backend default) after "
+	if !strings.Contains(msg, "timed out after 500ms; "+named) {
+		t.Fatalf("timeout error %q does not name the unfinished harness", msg)
+	}
+	if elapsed, perr := time.ParseDuration(msg[strings.Index(msg, named)+len(named):]); perr != nil || elapsed < 2*time.Second || elapsed > 30*time.Second {
+		t.Fatalf("elapsed in %q: %v (%v), want at least the 2s the harness had run", msg, elapsed, perr)
+	}
+	if strings.Contains(msg, "formal_fast.c") {
+		t.Fatalf("finished harness named as unfinished: %q", msg)
+	}
+	got, _ := os.ReadFile(execLog)
+	if !strings.HasPrefix(string(got), "exec tartarus-run-") || !strings.Contains(string(got), " cat "+l5timing.SandboxFile) {
+		t.Fatalf("timing file read as %q, want docker exec <container> cat %s", got, l5timing.SandboxFile)
+	}
+	mu.Lock()
+	if len(removed) == 0 || !readBeforeRemove {
+		t.Fatalf("container removed %v, timing file read first: %v", removed, readBeforeRemove)
+	}
+	mu.Unlock()
+
+	// A cancellation is not a timeout: no read, no harness named.
+	if err := os.Remove(execLog); err != nil {
+		t.Fatal(err)
+	}
+	sandboxTimeout = 5 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+	_, err = RunInSandboxRawWithDeps(ctx, "tartarus:dev", "", nil, "verify")
+	if err == nil || strings.Contains(err.Error(), "unfinished") {
+		t.Fatalf("cancelled run: %v", err)
+	}
+	if _, serr := os.Stat(execLog); serr == nil {
+		t.Fatal("a cancelled run read the timing file")
 	}
 }

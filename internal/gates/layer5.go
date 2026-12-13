@@ -18,6 +18,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -145,8 +146,14 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		vargs = append(vargs, inputs...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
+		backend := l5Backend(variant)
 		if !perHarness {
-			programs = append(programs, l5Program{label: variant.label, args: append(vargs, stagedHarnesses...), variant: vi})
+			names := make([]string, len(harnesses))
+			for i, h := range harnesses {
+				names[i] = filepath.Base(h)
+			}
+			programs = append(programs, l5Program{label: variant.label, args: append(vargs, stagedHarnesses...), variant: vi,
+				harness: strings.Join(names, "+"), backend: backend})
 			continue
 		}
 		// Each declared formal harness supplies its own entry point.
@@ -155,7 +162,8 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			if variant.label != "" {
 				label = variant.label + " " + label
 			}
-			programs = append(programs, l5Program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i]), variant: vi, group: i})
+			programs = append(programs, l5Program{label: label, args: append(slices.Clone(vargs), stagedHarnesses[i]), variant: vi, group: i,
+				harness: filepath.Base(harness), backend: backend})
 		}
 	}
 	total := len(programs)
@@ -187,7 +195,10 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	// program runs (no session: every program cold).
 	ctx = withProofScope(ctx, newProofScope(ctx, origM.Name, l5ProofRoots(tmpDir, sliceDir, origDir, m, origM), m.AssertSites))
 	if total == 1 {
-		out := v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
+		out, elapsed := timeL5Program(m.Name, programs[0], func() gateOutput {
+			return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
+		})
+		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes(programs, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
 		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
 		return out
 	}
@@ -264,30 +275,85 @@ func skipUnreached(programs []l5Program, reaches []bool) ([]l5Program, []string)
 }
 
 // l5Program is one CBMC program of L5: a harness (or every harness, when
-// the slice declares at most one) on one backend variant.
+// the slice declares at most one) on one backend variant. harness and
+// backend name it in the timing file and in budget notes (CP 7.19f).
 type l5Program struct {
 	label   string
 	args    []string
 	variant int
 	group   int
+	harness string
+	backend string
+}
+
+// l5Backend names a backend variant: its conditional sources, or "default"
+// for a slice with a single source selection.
+func l5Backend(v backendVariant) string {
+	if v.label != "" {
+		return v.label
+	}
+	return "default"
+}
+
+// timeL5Program runs one program and records its start and end in the
+// run's timing file (CP 7.19f; l5timing: written per program, never parsed
+// from stdout). It returns the program's output and the wall time this run
+// spent on it (a proof-cache hit is short). A failed write changes nothing.
+func timeL5Program(slice string, p l5Program, run func() gateOutput) (gateOutput, time.Duration) {
+	path := l5timing.Path()
+	rec := l5timing.Record{ID: l5timing.NewID(), Event: l5timing.EventStart, Slice: slice, Harness: p.harness, Backend: p.backend}
+	start := time.Now()
+	rec.StartMs = start.UnixMilli()
+	_ = l5timing.Append(path, rec)
+	out := run()
+	elapsed := time.Since(start)
+	rec.Event = l5timing.EventEnd
+	rec.EndMs = rec.StartMs + elapsed.Milliseconds()
+	rec.ElapsedMs = elapsed.Milliseconds()
+	rec.Status = out.Gate.Status
+	_ = l5timing.Append(path, rec)
+	return out, elapsed
+}
+
+// l5BudgetNotes names, in program order, every program whose wall time
+// passed its budget: share percent of the formal timeout (CP 7.19f). The
+// notes are report notes, never diagnostics, and change no deadline.
+func l5BudgetNotes(programs []l5Program, elapsed []time.Duration, timeout time.Duration, share int) []string {
+	budget := timeout * time.Duration(share) / 100
+	var notes []string
+	for i, p := range programs {
+		if i >= len(elapsed) || elapsed[i] <= budget {
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("L5 harness %s (backend %s) took %s, past its budget of %s (%d%% of the %s formal timeout)",
+			p.harness, p.backend, elapsed[i].Round(100*time.Millisecond), budget, share, timeout))
+	}
+	return notes
 }
 
 // runPrograms proves programs, at most jobs at once, each in its own work
 // directory under tmpDir (goto binaries have fixed names), and merges them
 // in program order.
 func (v *CBMCVerifier) runPrograms(ctx context.Context, sliceDir, tmpDir, stdLabel string, programs []l5Program, m *contract.Manifest, jobs int) gateOutput {
+	elapsed := make([]time.Duration, len(programs))
 	outs := runL5Programs(len(programs), jobs, func(i int) gateOutput {
-		work := filepath.Join(tmpDir, fmt.Sprintf("prog-%d", i))
-		if err := os.MkdirAll(work, 0o700); err != nil {
-			return cbmcSetupFailure(v.Name(), err)
-		}
-		return v.verifyProgram(ctx, sliceDir, work, stdLabel, programs[i].args, m)
+		out, d := timeL5Program(m.Name, programs[i], func() gateOutput {
+			work := filepath.Join(tmpDir, fmt.Sprintf("prog-%d", i))
+			if err := os.MkdirAll(work, 0o700); err != nil {
+				return cbmcSetupFailure(v.Name(), err)
+			}
+			return v.verifyProgram(ctx, sliceDir, work, stdLabel, programs[i].args, m)
+		})
+		elapsed[i] = d
+		return out
 	})
 	labels := make([]string, len(programs))
 	for i, p := range programs {
 		labels[i] = p.label
 	}
-	return mergeL5Programs(v.Name(), labels, outs)
+	result := mergeL5Programs(v.Name(), labels, outs)
+	result.Gate.Notes = append(result.Gate.Notes, l5BudgetNotes(programs, elapsed, FormalTimeout, envcfg.L5BudgetShare())...)
+	return result
 }
 
 // runL5Programs runs programs 0..n-1 with at most jobs at once and returns

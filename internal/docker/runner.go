@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -357,7 +358,10 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		"-e", envcfg.HostReserveCPUsEnv+"=0",
 		"-e", envcfg.HostReserveMemoryEnv+"=0",
 		"-e", envcfg.BenchCPUEnv+"="+strconv.Itoa(budget.BenchCPU))
-	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv} {
+	// CP 7.19f: each L5 program records its start and end in the container's
+	// own /tmp, which the host reads on a timeout (stdout is lost then).
+	args = append(args, "-e", l5timing.FileEnv+"="+l5timing.SandboxFile)
+	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv, envcfg.L5BudgetShareEnv} {
 		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
 			args = append(args, "-e", name+"="+v)
 		}
@@ -421,10 +425,18 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 
 	done := make(chan struct{})
 	watcherDone := make(chan struct{})
+	var unfinished string
+	readTried := false
 	go func() {
 		defer close(watcherDone)
 		select {
 		case <-runCtx.Done():
+			// CP 7.19f: name the L5 harnesses still running before the
+			// container (and its timing file) goes.
+			if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				unfinished = unfinishedL5(cname)
+				readTried = true
+			}
 			_ = removeContainerFn(cname)
 		case <-done:
 		}
@@ -437,8 +449,16 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 	<-watcherDone
 
 	if ctxErr := runCtx.Err(); ctxErr != nil {
+		if !readTried && errors.Is(ctxErr, context.DeadlineExceeded) {
+			// The watcher may have seen done first; the container is
+			// removed only below then.
+			unfinished = unfinishedL5(cname)
+		}
 		_ = removeContainerFn(cname)
 		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			if unfinished != "" {
+				return nil, fmt.Errorf("sandbox container %s timed out after %s; %s", cname, sandboxTimeout, unfinished)
+			}
 			return nil, fmt.Errorf("sandbox container %s timed out after %s", cname, sandboxTimeout)
 		}
 		return nil, fmt.Errorf("sandbox container %s cancelled: %w", cname, ctxErr)
@@ -453,6 +473,26 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 		return nil, formatDockerError(image, runErr, stderr.String())
 	}
 	return nil, fmt.Errorf("empty output from tartarus-runner")
+}
+
+// unfinishedL5Timeout bounds reading the timing file of a timed-out
+// container: the read is best effort (a container out of PIDs or memory
+// cannot start `cat`; `docker cp` cannot read a tmpfs), and the slot is
+// held until the container is removed.
+const unfinishedL5Timeout = 2 * time.Second
+
+// unfinishedL5 reads a running container's L5 timing file and names the
+// programs that never finished (CP 7.19f), or returns "".
+func unfinishedL5(cname string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), unfinishedL5Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, dockerBin, "exec", cname, "cat", l5timing.SandboxFile)
+	cmd.WaitDelay = 500 * time.Millisecond
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return ""
+	}
+	return l5timing.DescribeTimeout(out, time.Now())
 }
 
 func formatDockerError(image string, runErr error, stderr string) error {

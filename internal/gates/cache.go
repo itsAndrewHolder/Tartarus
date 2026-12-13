@@ -388,7 +388,16 @@ func markCached(g *diag.GateResult) {
 	} else if !strings.HasSuffix(g.Summary, " (cached)") && g.Summary != "cached" {
 		g.Summary += " (cached)"
 	}
+	// CP 7.19f: a note measured on the stored run says so on replay.
+	for i, note := range g.Notes {
+		if !strings.HasPrefix(note, cachedNotePrefix) {
+			g.Notes[i] = cachedNotePrefix + note
+		}
+	}
 }
+
+// cachedNotePrefix marks a replayed note as measured on the cached run.
+const cachedNotePrefix = "from the cached run: "
 
 func (c GateCache) write(key string, value any) {
 	if c.Dir == "" {
