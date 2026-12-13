@@ -219,7 +219,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.19l | Print report figures and the next `/goal` block by script | 7.19h, 7.19k | Rev 8.3 Q15 | none (Rev 8.3) | done |
 | 7.20 | Build `t_host` on `t_os` (POSIX and UART; the Win32 fixture lands in M12) | 7.9, 7.12 | Q23, Q39 | 7.10 (modified) | done |
 | 7.21 | Add `t_opt` over `t_host` argv | 7.20 | Q23 | 7.11 (renumbered) | done |
-| 7.22 | Add `t_topo` | 7.6, 7.8 | — | 7.12 (renumbered) | todo |
+| 7.22 | Add `t_topo` | 7.6, 7.8 | — | 7.12 (renumbered) | done |
 | 7.23 | Promote `examples/ringbuf` to `core/t_ring` | 7.1 | — | 7.13 (renumbered) | todo |
 | 7.24 | Add `t_list` over `t_pool` | 7.5 | — | 7.14 (renumbered) | todo |
 | 7.25 | Add `t_sort` | 7.1 | — | 7.15 (renumbered) | todo |
