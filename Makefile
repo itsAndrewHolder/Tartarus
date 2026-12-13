@@ -25,8 +25,13 @@ image: build
 # $HOME/.cache/tartarus/runner/ and mounted read-only into every sandbox;
 # bin/tartarus pins that digest (the runner itself never holds it).
 RUNNER_DIGEST_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.runnerDigest
+# CP 7.19e: the gate code closure table (internal/gates/closure_gen.json and
+# closure_gen.go, docs/gate-keys.md §3) is regenerated first, so the host
+# binary and the runner built next carry the table of their own sources;
+# TestGateClosureTable/fresh fails when a commit leaves it stale.
 build:
 	mkdir -p bin
+	go run ./internal/gates/closuregen || { echo "build: gate code table FAILED" >&2; exit 1; }
 	@RD=$$(go run ./internal/docker/installrunner) || { echo "build: runner build FAILED" >&2; exit 1; }; \
 		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o bin/tartarus ./cmd/tartarus || \
 		{ echo "build: tartarus build FAILED" >&2; exit 1; }; \
@@ -71,8 +76,9 @@ test-unit:
 # TARTARUS_E2E_CONTAINERS (default 2, Andrew 2026-12-12; at most what the host budget holds;
 # above 1 the island and memory are split between them; internal/e2e/run_test.go).
 # Shared fixtures are copied once per run. test-e2e-affected BASE=<commit>
-# runs only the tests the change since BASE reaches (internal/e2e/affected.json;
-# a path the map does not cover selects the whole suite): checkpoint edit
+# runs only the tests the change since BASE reaches (Go code by the closure
+# table, CP 7.19e; other paths by internal/e2e/affected.json; a path neither
+# covers selects the whole suite): checkpoint edit
 # loops only, never a milestone close; make verify-run runs the whole suite.
 # -count=1: go's test cache cannot see what the run reads (the image, the
 # binary's sandboxes, the env TestMain reads), so it would replay a pass.

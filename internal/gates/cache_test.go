@@ -3,7 +3,6 @@ package gates
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -80,8 +79,11 @@ func TestGateCache(t *testing.T) {
 				in.GCCDriver = "g++"
 			},
 			// CP 7.15a: each new field is part of the key.
-			"host_binary": func(_ *testing.T, in *CacheInput, _ string) {
-				in.HostBinary = "another-build"
+			// CP 7.19e: the gate's code digest replaces the host binary's.
+			"code": func(t *testing.T, _ *CacheInput, _ string) {
+				orig := gateCodeDigests
+				t.Cleanup(func() { gateCodeDigests = orig })
+				gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("c", 64)}
 			},
 			"sandbox_cpus": func(_ *testing.T, in *CacheInput, _ string) {
 				in.SandboxCPUs++
@@ -254,41 +256,34 @@ func TestGateCache(t *testing.T) {
 	})
 }
 
-// TestGateCacheHostBinary (CP 7.15a): the key carries the running binary's
-// sha256, an edited binary misses, and a binary that cannot be hashed gives
-// no key at all (so the run is never cached).
-func TestGateCacheHostBinary(t *testing.T) {
+// TestGateCacheCode (CP 7.19e): the key carries the gate's own code digest
+// (a registry invocation's closure, else the whole runner's), another
+// digest misses, and an unusable code table gives no key at all (so the run
+// is never cached).
+func TestGateCacheCode(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := &contract.Manifest{Compliance: contract.ComplianceC89LP64}
+	orig, origUsable := gateCodeDigests, gateCodeUsable
+	t.Cleanup(func() { gateCodeDigests, gateCodeUsable = orig, origUsable })
+	gateCodeUsable = func() error { return nil }
+	gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("a", 64), "layer1": strings.Repeat("1", 64), "layer2": strings.Repeat("2", 64)}
 	in, err := NewCacheInput(root, m, "sha256:one", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exe, _ := os.Executable()
-	raw, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
+	verify, l1, l2 := Key(in, "verify"), Key(in, "layer1"), Key(in, "layer2")
+	if gateCode("verify-fast") != strings.Repeat("a", 64) || gateCode("layer1") != strings.Repeat("1", 64) || gateCode(runnerCodeRoot) != strings.Repeat("a", 64) {
+		t.Fatal("a registry gate keys on its own digest, every other name on the runner's")
 	}
-	if sum := sha256.Sum256(raw); in.HostBinary != hex.EncodeToString(sum[:]) {
-		t.Fatalf("HostBinary %s is not the sha256 of %s", in.HostBinary, exe)
+	gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("b", 64), "layer1": strings.Repeat("1", 64), "layer2": strings.Repeat("9", 64)}
+	if Key(in, "verify") == verify || Key(in, "layer2") == l2 {
+		t.Fatal("a changed code digest must miss")
 	}
-	orig := hostBinaryDigest
-	t.Cleanup(func() { hostBinaryDigest = orig })
-	edited := filepath.Join(t.TempDir(), "tartarus")
-	if err := os.WriteFile(edited, append(raw, 0), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hostBinaryDigest = func() (string, error) {
-		b, err := os.ReadFile(edited)
-		sum := sha256.Sum256(b)
-		return hex.EncodeToString(sum[:]), err
-	}
-	again, err := NewCacheInput(root, m, "sha256:one", nil, nil)
-	if err != nil || Key(again, "verify") == Key(in, "verify") {
-		t.Fatalf("an edited host binary must miss: err %v", err)
+	if Key(in, "layer1") != l1 {
+		t.Fatal("another gate's code change must keep this gate's key")
 	}
 	cache := GateCache{Dir: t.TempDir()}
 	runs := 0
@@ -302,46 +297,14 @@ func TestGateCacheHostBinary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run(func() (CacheInput, error) { return in, nil })
-	run(func() (CacheInput, error) { return again, nil })
+	gateCodeUsable = func() error { return os.ErrNotExist }
+	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
+		t.Fatal("an unusable code table must mean no key")
+	}
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
 	if runs != 2 {
-		t.Fatalf("the edited binary replayed the first binary's verdict (runs %d)", runs)
-	}
-	hostBinaryDigest = func() (string, error) { return "", os.ErrNotExist }
-	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
-		t.Fatal("no host binary digest must mean no key")
-	}
-	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
-	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
-	if runs != 4 {
 		t.Fatalf("a run without a key was cached (runs %d)", runs)
-	}
-}
-
-// TestGateCacheRunner (CP 7.19d): the runner left the image, so the key
-// carries the mounted runner file's digest; another runner misses and no
-// runner gives no key.
-func TestGateCacheRunner(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m := &contract.Manifest{Compliance: contract.ComplianceC89LP64}
-	orig := runnerFileDigest
-	t.Cleanup(func() { runnerFileDigest = orig })
-	runnerFileDigest = func() (string, error) { return strings.Repeat("a", 64), nil }
-	in, err := NewCacheInput(root, m, "sha256:one", nil, nil)
-	if err != nil || in.Runner != strings.Repeat("a", 64) {
-		t.Fatalf("Runner %q, err %v", in.Runner, err)
-	}
-	runnerFileDigest = func() (string, error) { return strings.Repeat("b", 64), nil }
-	again, err := NewCacheInput(root, m, "sha256:one", nil, nil)
-	if err != nil || Key(again, "verify") == Key(in, "verify") {
-		t.Fatalf("another runner must miss: err %v", err)
-	}
-	runnerFileDigest = func() (string, error) { return "", os.ErrNotExist }
-	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
-		t.Fatal("no runner digest must mean no key")
 	}
 }
 

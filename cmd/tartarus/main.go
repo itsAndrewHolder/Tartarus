@@ -1543,7 +1543,10 @@ func deferNoFormal(rep *diag.Report) {
 }
 
 // runCheckGates keeps the persistent cache on the host. The sandbox never
-// gets a writable mount to cached verification evidence.
+// gets a writable mount to cached verification evidence. Every gate's
+// cached verdict passes through it (a shared closure root, CP 7.19e).
+//
+//tartarus:closure host
 func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
 	defer func() {
 		// --no-formal is an edit loop and --lane-profile a test build: they

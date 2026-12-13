@@ -43,6 +43,7 @@ func emitReport(rep diag.Report) int {
 	return 0
 }
 
+//tartarus:closure shared
 func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 	response.Report.Stamp()
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
@@ -55,6 +56,88 @@ func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 	return 0
 }
 
+// loadGateSlice loads the slice and its mounted dependencies as every gate
+// sees them and applies the tier firewall; a non-nil report is the failure
+// to emit (a shared closure root of every gate, CP 7.19e).
+//
+//tartarus:closure shared
+func loadGateSlice(sub, sliceDir, depsDir string, depNames, spillDepNames []string) (*contract.Manifest, *diag.Report) {
+	m, err := contract.LoadManifestInSandbox(sliceDir)
+	if err != nil {
+		rep := diag.Report{
+			Status: diag.StatusFail,
+			Phase:  sub,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus-runner",
+				RuleID:   contract.ManifestRuleID(err),
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}
+		return nil, &rep
+	}
+
+	spillSet := make(map[string]bool, len(spillDepNames))
+	for _, dn := range spillDepNames {
+		spillSet[dn] = true
+	}
+	for _, dn := range append(append([]string(nil), depNames...), spillDepNames...) {
+		depPath := filepath.Join(depsDir, dn)
+		dm, derr := contract.LoadManifestInSandbox(depPath)
+		if derr != nil || dm.Name != dn {
+			msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
+			if derr == nil {
+				msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
+			}
+			rep := diag.Report{
+				Status: diag.StatusFail,
+				Phase:  sub,
+				Slice:  m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L0-deps",
+					Tool:     "tartarus-runner",
+					RuleID:   "T-L0-DEPS",
+					Severity: "error",
+					Message:  msg,
+				}},
+			}
+			return nil, &rep
+		}
+		rd := contract.ResolvedDep{
+			Name:     dn,
+			Dir:      depPath,
+			Manifest: dm,
+		}
+		if spillSet[dn] {
+			m.SpillDeps = append(m.SpillDeps, rd)
+		} else {
+			m.ResolvedDeps = append(m.ResolvedDeps, rd)
+		}
+	}
+	// Tier firewall (CP 3.10) for a runner started directly: the mounts
+	// are the flattened transitive closure, and the root may be no less
+	// portable than any of them (with every edge monotone this is the
+	// same verdict as the host's per-edge check).
+	var tierDiags []diag.Diagnostic
+	for _, rd := range append(append([]contract.ResolvedDep(nil), m.ResolvedDeps...), m.SpillDeps...) {
+		for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
+			tierDiags = append(tierDiags, diag.Diagnostic{
+				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
+				Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
+			})
+		}
+	}
+	if len(tierDiags) > 0 {
+		return nil, &diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}
+	}
+	return m, nil
+}
+
+// main is the runner: the whole runner's code keys every gate name the
+// registry does not hold (CP 7.19e).
+//
+//tartarus:closure runner
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|bench|triage> [--slice-dir=/workspace/src]")
@@ -221,74 +304,9 @@ func main() {
 			verifyOpts.LaneProfile = facts
 		}
 
-		m, err := contract.LoadManifestInSandbox(*sliceDir)
-		if err != nil {
-			rep := diag.Report{
-				Status: diag.StatusFail,
-				Phase:  sub,
-				Diagnostics: []diag.Diagnostic{{
-					Gate:     "L0-manifest",
-					Tool:     "tartarus-runner",
-					RuleID:   contract.ManifestRuleID(err),
-					Severity: "error",
-					Message:  err.Error(),
-				}},
-			}
-			os.Exit(emitReport(rep))
-		}
-
-		spillSet := make(map[string]bool, len(spillDepNames))
-		for _, dn := range spillDepNames {
-			spillSet[dn] = true
-		}
-		for _, dn := range append(append([]string(nil), depNames...), spillDepNames...) {
-			depPath := filepath.Join(*depsDir, dn)
-			dm, derr := contract.LoadManifestInSandbox(depPath)
-			if derr != nil || dm.Name != dn {
-				msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
-				if derr == nil {
-					msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
-				}
-				rep := diag.Report{
-					Status: diag.StatusFail,
-					Phase:  sub,
-					Slice:  m.Name,
-					Diagnostics: []diag.Diagnostic{{
-						Gate:     "L0-deps",
-						Tool:     "tartarus-runner",
-						RuleID:   "T-L0-DEPS",
-						Severity: "error",
-						Message:  msg,
-					}},
-				}
-				os.Exit(emitReport(rep))
-			}
-			rd := contract.ResolvedDep{
-				Name:     dn,
-				Dir:      depPath,
-				Manifest: dm,
-			}
-			if spillSet[dn] {
-				m.SpillDeps = append(m.SpillDeps, rd)
-			} else {
-				m.ResolvedDeps = append(m.ResolvedDeps, rd)
-			}
-		}
-		// Tier firewall (CP 3.10) for a runner started directly: the mounts
-		// are the flattened transitive closure, and the root may be no less
-		// portable than any of them (with every edge monotone this is the
-		// same verdict as the host's per-edge check).
-		var tierDiags []diag.Diagnostic
-		for _, rd := range append(append([]contract.ResolvedDep(nil), m.ResolvedDeps...), m.SpillDeps...) {
-			for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
-				tierDiags = append(tierDiags, diag.Diagnostic{
-					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
-					Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
-				})
-			}
-		}
-		if len(tierDiags) > 0 {
-			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
+		m, failed := loadGateSlice(sub, *sliceDir, *depsDir, depNames, spillDepNames)
+		if failed != nil {
+			os.Exit(emitReport(*failed))
 		}
 
 		if sub == "opencode" {

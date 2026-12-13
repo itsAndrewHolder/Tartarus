@@ -1,12 +1,24 @@
-// Package affected selects the E2E tests a change reaches (CP 7.19b).
+// Package affected selects the E2E tests a change reaches (CP 7.19b,
+// CP 7.19e).
 //
-// The map is data (internal/e2e/affected.json): rules of path globs and the
-// tests each rule's paths reach. A changed path selects the union of the
-// tests of every rule it matches; a rule may instead select the whole suite
-// ("all") or no test ("none", for paths no E2E test reads). A changed path
-// no rule covers selects the whole suite, so a new directory is never
-// skipped by default. Milestone closes and make verify-run always run the
-// whole suite; the affected set is for checkpoint edit loops only.
+// Code is judged by the gate code closure table (internal/closure,
+// internal/gates/closure_gen.json): every file the walk read (Go sources,
+// go.mod, embedded files) is compared by declaration digest between the
+// table committed at BASE and a fresh walk of the working tree, and a test
+// is selected when its root (its own walk from the test function and
+// TestMain, plus every main package when it runs the binary) reaches a
+// changed declaration. No table at BASE selects the whole suite for any
+// code path.
+//
+// Files no walk can see (fixtures, docs, scripts, the image's inputs) are
+// judged by the data map (internal/e2e/affected.json): rules of path globs
+// and the tests each rule's paths reach. A changed path selects the union
+// of the tests of every rule it matches; a rule may instead select the
+// whole suite ("all") or no test ("none", for paths no E2E test reads). A
+// changed path neither the table nor a rule covers selects the whole suite,
+// so a new directory is never skipped by default. Milestone closes and make
+// verify-run always run the whole suite; the affected set is for checkpoint
+// edit loops only.
 package affected
 
 import (
@@ -16,10 +28,13 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/closure"
 )
 
-// Schema is the map's schema string.
-const Schema = "e2e-affected/1"
+// Schema is the map's schema string. 2: CP 7.19e, Go code left the map for
+// the closure table.
+const Schema = "e2e-affected/2"
 
 // Rule maps path globs to the tests they reach.
 type Rule struct {
@@ -49,6 +64,16 @@ type Selection struct {
 	Uncovered []string
 	// AllBy lists the changed paths whose rule selects the whole suite.
 	AllBy []string
+	// CodePaths are the changed paths the closure table judged, and
+	// ChangedUnits the declarations that differ (CP 7.19e).
+	CodePaths    []string
+	ChangedUnits []string
+}
+
+// Code is the closure-table side of a selection: the table committed at
+// BASE (nil when BASE has none) and a fresh walk of the working tree.
+type Code struct {
+	Base, Head *closure.Table
 }
 
 // Load reads and validates a map file.
@@ -166,13 +191,44 @@ func matchAny(globs []string, p string) bool {
 }
 
 // Select returns what the changed paths (slash paths relative to the
-// repository root) select.
+// repository root) select by the data map alone.
 func (m *Map) Select(changed []string) Selection {
+	return m.SelectCode(changed, nil)
+}
+
+// isCode reports whether a path is code a walk would read; with no table
+// at BASE such a path selects the whole suite.
+func isCode(p string) bool {
+	return p == "go.mod" || p == "go.sum" || strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") ||
+		strings.HasPrefix(p, closure.E2EPackage+"/") && strings.HasSuffix(p, "_test.go") && !strings.Contains(strings.TrimPrefix(p, closure.E2EPackage+"/"), "/")
+}
+
+// SelectCode returns what the changed paths select: code by the closure
+// tables (when code is not nil), the rest by the data map.
+func (m *Map) SelectCode(changed []string, code *Code) Selection {
 	var sel Selection
 	tests := map[string]bool{}
+	read := map[string]bool{}
+	if code != nil {
+		for _, t := range []*closure.Table{code.Base, code.Head} {
+			if t != nil {
+				for _, f := range t.Files {
+					read[f] = true
+				}
+			}
+		}
+	}
 	for _, c := range changed {
 		c = strings.TrimPrefix(path.Clean(strings.ReplaceAll(c, "\\", "/")), "./")
 		covered := false
+		if code != nil && (read[c] || code.Base == nil && isCode(c)) {
+			covered = true
+			sel.CodePaths = append(sel.CodePaths, c)
+			if code.Base == nil {
+				sel.All = true
+				sel.AllBy = append(sel.AllBy, c+" (no closure table at BASE)")
+			}
+		}
 		for _, r := range m.Rules {
 			if !matchAny(r.Paths, c) || matchAny(r.Except, c) {
 				continue
@@ -192,6 +248,31 @@ func (m *Map) Select(changed []string) Selection {
 		if !covered {
 			sel.All = true
 			sel.Uncovered = append(sel.Uncovered, c)
+		}
+	}
+	if code != nil && code.Base != nil && len(sel.CodePaths) > 0 {
+		changedUnits := closure.ChangedUnits(code.Base, code.Head)
+		for id := range changedUnits {
+			sel.ChangedUnits = append(sel.ChangedUnits, id)
+		}
+		sort.Strings(sel.ChangedUnits)
+		for _, r := range code.Head.Roots {
+			name, ok := strings.CutPrefix(r.Name, closure.E2EPrefix)
+			if !ok || tests[name] {
+				continue
+			}
+			reached := code.Head.UnitIDs(r.Name)
+			if _, inBase := code.Base.Root(r.Name); inBase {
+				for id := range code.Base.UnitIDs(r.Name) {
+					reached[id] = true
+				}
+			}
+			for id := range changedUnits {
+				if reached[id] {
+					tests[name] = true
+					break
+				}
+			}
 		}
 	}
 	if !sel.All {

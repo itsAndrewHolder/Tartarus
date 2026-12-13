@@ -76,6 +76,8 @@ type VerifyCacheInput struct {
 }
 
 // DecodeVerifyCacheInput reads either protocol's stdin.
+//
+//tartarus:closure shared
 func DecodeVerifyCacheInput(raw []byte) (VerifyCacheInput, error) {
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &probe); err != nil {
@@ -120,6 +122,8 @@ type ProofSession struct {
 
 // NewProofSession returns nil (no proof reuse, every program cold) without
 // an image ID.
+//
+//tartarus:closure shared
 func NewProofSession(in *ProofCacheInput) *ProofSession {
 	// Only an immutable image ID keys a proof (a tag could name another image).
 	if in == nil || !proofKeyRe.MatchString(strings.TrimPrefix(in.ImageID, "sha256:")) {

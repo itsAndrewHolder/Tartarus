@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,29 +22,29 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
+	"github.com/itsAndrewHolder/Tartarus/internal/srcdigest"
 )
 
 // gateCacheVersion 3: CP 6.12a, L2-dos runs dos16 then dos32 and returns two traces.
 // 4: CP 7.15a, the key gains the host binary, the sandbox size, the L5 jobs,
 // the CPU island and the bench CPU, and only allow-listed skips are cached.
 // 5: CP 7.19d, the runner leaves the image; the key gains its file digest.
-const gateCacheVersion = 5
+// 6: CP 7.19e, the host binary and runner digests leave the key: each gate
+// keys on the digest of its own code closure and the Go toolchain.
+const gateCacheVersion = 6
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
-// Image is the immutable image ID, which pins the lane tools; Runner is the
-// sha256 of the host-built runner file every sandbox mounts (CP 7.19d,
-// docs/gate-keys.md).
+// Image is the immutable image ID, which pins the lane tools. The code a
+// gate runs is not here: Key adds the gate's own code digest
+// (closure_gen.go, CP 7.19e, docs/gate-keys.md §3).
 type CacheInput struct {
 	Tree, Image, SDK, Compliance, Std, LintDialect string
 	GCCDriver, ClangDriver                         string
 	Flags                                          []string
 	Dependencies                                   map[string]string
 	Pedantic                                       bool
-	// CP 7.15a: the host binary that judged the run (its gate logic, its
-	// ratchet and its report merge) and the resources it ran with.
-	HostBinary    string
-	Runner        string
+	// CP 7.15a: the resources the run had.
 	SandboxCPUs   int
 	SandboxMemory int64
 	L5Jobs        int
@@ -51,34 +52,46 @@ type CacheInput struct {
 	BenchCPU      int
 }
 
-// hostBinaryDigest is the sha256 of the running tartarus binary, read at key
-// time: a rebuilt binary is another key even when the tree is not committed.
-// Mandatory: without it there is no key, so nothing is read or stored.
-var hostBinaryDigest = func() (string, error) {
-	exe, err := os.Executable()
+// gateCodeUsable reports whether the compiled gate code table describes the
+// code this process runs. Mandatory: without it there is no key, so nothing
+// is read or stored. A make build binary (runner pinned) was built with the
+// table it holds; one run from the source tree (go run, go test) checks the
+// table's source digest against the tree; a release binary outside the
+// tree carries the table of the sources it was built from.
+var gateCodeUsable = func() error {
+	if len(gateCodeDigests) == 0 || gateCodeDigests[runnerCodeRoot] == "" {
+		return fmt.Errorf("gate cache: no gate code table (run `make build`)")
+	}
+	if docker.RunnerPinned() {
+		return nil
+	}
+	root, ok := docker.SourceModuleRoot()
+	if !ok {
+		return nil
+	}
+	d, err := srcdigest.Digest(root, closureEmbedPatterns, func(rel string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	})
 	if err != nil {
-		return "", fmt.Errorf("gate cache: locate the host binary: %w", err)
+		return fmt.Errorf("gate cache: %w", err)
 	}
-	f, err := os.Open(exe)
-	if err != nil {
-		return "", fmt.Errorf("gate cache: read the host binary: %w", err)
+	if d != closureSourceDigest {
+		return fmt.Errorf("gate cache: %s is older than the sources (run `make build`)", srcdigest.GeneratedGo)
 	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("gate cache: hash the host binary: %w", err)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return nil
 }
 
-// runnerFileDigest is the sha256 of the runner file the sandboxes mount
-// (CP 7.19d). Mandatory like the host digest: no runner, no key.
-var runnerFileDigest = func() (string, error) {
-	r, err := docker.ResolveRunner()
-	if err != nil {
-		return "", fmt.Errorf("gate cache: %w", err)
+// runnerCodeRoot keys every gate name the registry does not hold (verify,
+// verify-fast, verify-only: the whole runner's report).
+const runnerCodeRoot = "runner"
+
+// gateCode is the code digest a gate's cache key carries: a registry
+// invocation's own closure, else the whole runner's.
+func gateCode(gate string) string {
+	if d, ok := gateCodeDigests[gate]; ok && gate != runnerCodeRoot {
+		return d
 	}
-	return r.Digest, nil
+	return gateCodeDigests[runnerCodeRoot]
 }
 
 func NewCacheInput(dir string, m *contract.Manifest, image string, flags []string, dependencies map[string]string) (CacheInput, error) {
@@ -93,10 +106,7 @@ func NewCacheInput(dir string, m *contract.Manifest, image string, flags []strin
 	if err != nil {
 		return in, err
 	}
-	if in.HostBinary, err = hostBinaryDigest(); err != nil {
-		return in, err
-	}
-	if in.Runner, err = runnerFileDigest(); err != nil {
+	if err := gateCodeUsable(); err != nil {
 		return in, err
 	}
 	res, budget := envcfg.SandboxResources(), envcfg.HostBudget()
@@ -115,12 +125,18 @@ func cacheLintDialect(m *contract.Manifest, std string) string {
 
 // Key encodes fields unambiguously and keeps filesystem locations and raw
 // flag values out of the on-disk cache index.
+// Code is the gate's own code digest and Go the toolchain that built the
+// host and the runner (make build builds both with one go).
+//
+//tartarus:closure host
 func Key(slice CacheInput, gate string) string {
 	raw, _ := json.Marshal(struct {
 		Version int
 		Slice   CacheInput
 		Gate    string
-	}{gateCacheVersion, slice, gate})
+		Code    string
+		Go      string
+	}{gateCacheVersion, slice, gate, gateCode(gate), runtime.Version()})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -465,6 +481,8 @@ func RunVerifyCached(ctx context.Context, c GateCache, input func() (CacheInput,
 // RunVerifyCachedWith is RunVerifyCached with commit (CP 7.17a: the proof
 // store), called under the same rule as the cache writes: no error, no
 // cancellation, and the inputs read again give the same key.
+//
+//tartarus:closure host
 func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheInput, error), gate string, run func(VerifyInvocations) (VerifyCacheResponse, error), commit func(VerifyCacheResponse)) (diag.Report, error) {
 	before, err := input()
 	if err != nil || ctx.Err() != nil {

@@ -1,7 +1,9 @@
 // Command select prints the go test -run pattern of the E2E tests a change
-// reaches (CP 7.19b; make test-e2e-affected BASE=<commit>). The change is
-// every path that differs between BASE and the working tree (committed,
-// staged or not, deleted, renamed on both sides) plus untracked files. It
+// reaches (CP 7.19b, CP 7.19e; make test-e2e-affected BASE=<commit>). The
+// change is every path that differs between BASE and the working tree
+// (committed, staged or not, deleted, renamed on both sides) plus untracked
+// files. Code is judged by the closure table committed at BASE against a
+// fresh walk of the working tree, every other path by the data map. It
 // prints "." for the whole suite and an empty line when no test is reached,
 // and explains the choice on stderr.
 package main
@@ -15,6 +17,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/closure"
 	"github.com/itsAndrewHolder/Tartarus/internal/e2e/affected"
 )
 
@@ -36,7 +39,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, "select:", err)
 		os.Exit(2)
 	}
-	sel := m.Select(changed)
+	code, err := codeTables(*base)
+	if err != nil {
+		// A tree that does not type-check (an edit loop) cannot be walked:
+		// run the whole suite rather than nothing.
+		fmt.Fprintf(os.Stderr, "e2e-affected: closure walk of the working tree failed (%v); whole suite\n", err)
+		fmt.Println(".")
+		return
+	}
+	sel := m.SelectCode(changed, code)
+	if len(sel.CodePaths) > 0 {
+		fmt.Fprintf(os.Stderr, "e2e-affected: %d changed code paths, %d changed declarations\n", len(sel.CodePaths), len(sel.ChangedUnits))
+	}
 	switch {
 	case sel.All:
 		why := append(append([]string(nil), sel.Uncovered...), sel.AllBy...)
@@ -52,6 +66,37 @@ func main() {
 			len(changed), *base, len(sel.Tests), strings.Join(sel.Tests, " "))
 	}
 	fmt.Println(sel.RunPattern())
+}
+
+// codeTables is the closure table committed at base (nil when base has
+// none or another schema) and a fresh walk of the working tree.
+func codeTables(base string) (*affected.Code, error) {
+	head, err := closure.Generate(".", closure.Options{})
+	if err != nil {
+		return nil, err
+	}
+	code := &affected.Code{Head: head}
+	raw, err := gitBytes("show", base+":"+closure.GeneratedJSON)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "e2e-affected: no closure table at %s; any code path selects the whole suite\n", base)
+		return code, nil
+	}
+	if code.Base, err = closure.Parse(raw); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e-affected: closure table at %s unreadable (%v); any code path selects the whole suite\n", base, err)
+		code.Base = nil
+	}
+	return code, nil
+}
+
+func gitBytes(args ...string) ([]byte, error) {
+	var stderr bytes.Buffer
+	cmd := exec.Command("git", args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
 }
 
 func changedPaths(base string) ([]string, error) {

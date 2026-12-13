@@ -1,12 +1,9 @@
 {
-  "schema": "e2e-affected/1",
-  "note": "CP 7.19b: path globs -> the E2E tests a change there reaches. A changed path no rule covers selects the whole suite. make test-e2e-affected BASE=<commit> runs the selection; make verify-run and every milestone close run the whole suite. Add a rule when a test starts reading a new path.",
+  "schema": "e2e-affected/2",
+  "note": "CP 7.19b, CP 7.19e: Go code is judged by the gate code closure table (internal/gates/closure_gen.json: every Go source, go.mod and embedded file the walk read, by declaration digest); this map judges every other path: path globs -> the E2E tests a change there reaches. A changed path neither the table nor a rule covers selects the whole suite. make test-e2e-affected BASE=<commit> runs the selection; make verify-run and every milestone close run the whole suite. Add a rule when a test starts reading a new non-Go path.",
   "rules": [
     {
       "paths": [
-        "cmd/**",
-        "internal/**",
-        "go.mod",
         "go.sum",
         "Makefile",
         "scripts/host-bounded.sh",
@@ -19,8 +16,6 @@
         "include/**",
         "schemas/**",
         "VERSION",
-        "docs/misra/**",
-        "core/embed.go",
         "core/t_cscan/**",
         "core/t_json/**",
         "core/t_pcheck/**",
@@ -35,161 +30,21 @@
         "core/t_page_policy/**",
         "core/t_spill/**"
       ],
-      "except": [
-        "internal/e2e/**"
-      ],
       "all": true,
-      "why": "the host binary, the image or the run itself: every test runs them (core slices here are embedded in the binary or copied into the image)"
+      "why": "the image, the build or the run itself: every test runs them (these core slices are copied into the image; go.sum would be a dependency; Go code and embedded files are judged by the closure table)"
     },
     {
       "paths": [
-        "internal/e2e/e2e_test.go",
-        "internal/e2e/upgrade_test.go",
-        "internal/e2e/run_test.go"
-      ],
-      "all": true,
-      "why": "shared helpers, TestMain and the run setup"
-    },
-    {
-      "paths": [
-        "internal/e2e/run_test.go"
-      ],
-      "tests": [
-        "TestSandboxSlots",
-        "TestSlotCap"
-      ],
-      "why": "this file's unit test (the file also selects the whole suite)"
-    },
-    {
-      "paths": [
-        "internal/e2e/asm_test.go"
-      ],
-      "tests": [
-        "TestAsmAuditDirs",
-        "TestAsmFixtures",
-        "TestAsmRejectedForNativeTargets"
-      ],
-      "why": "this file's tests and lockSlice"
-    },
-    {
-      "paths": [
-        "internal/e2e/e2e_test.go"
-      ],
-      "tests": [
-        "TestAsmCheckPositiveE2E",
-        "TestBudgetE2E",
-        "TestC23KeywordFixture",
-        "TestCircuitBreakerE2E",
-        "TestCompilerEvidence",
-        "TestContagionFixtures",
-        "TestContagionUpwardAllowed",
-        "TestCoverageContinuous",
-        "TestCppcheckMisraRekeyE2E",
-        "TestDOS16FloatFixture",
-        "TestDOS16LinkFailFixture",
-        "TestDOS32BitFallbackAndSetupMSVCGuardE2E",
-        "TestDeviationFixture",
-        "TestDoctorE2E",
-        "TestDogfoodSelfVerifyE2E",
-        "TestDos32Unlocated",
-        "TestDosFaultLocatedE2E",
-        "TestF64BitsDiffExecE2E",
-        "TestFixApplyUnlockedE2E",
-        "TestFixWritesV2StampE2E",
-        "TestGuestAssertLocatedE2E",
-        "TestImplProfileE2E",
-        "TestKernelLanesE2E",
-        "TestNegProbeBlindE2E",
-        "TestNegProbeOKE2E",
-        "TestNegativeFixturesE2E",
-        "TestOsFixturesE2E",
-        "TestOsThunksSparcE2E",
-        "TestPagingStateE2E",
-        "TestPositiveExamplesE2E",
-        "TestRatchetLifecycleE2E",
-        "TestReportSchemaE2E",
-        "TestReproOnEveryFailedGateE2E",
-        "TestSarifE2E",
-        "TestSizeDOSFallback",
-        "TestStampLazyE2E",
-        "TestStampMemMismatchE2E",
-        "TestStampPortableSkipsGate",
-        "TestStampSchema1OnV2E2E",
-        "TestStampTierMismatchE2E",
-        "TestSuppressionFixtures",
-        "TestTartarusCoreFullDisk",
-        "TestTestProgramsE2E",
-        "TestThunkSanitizerE2E",
-        "TestTriageMixedRepoE2E",
-        "TestV020FeaturesE2E",
-        "TestV030FeaturesE2E"
-      ],
-      "why": "this file's tests (the file also selects the whole suite)"
-    },
-    {
-      "paths": [
-        "internal/e2e/f64op_test.go"
-      ],
-      "tests": [
-        "TestF64OpRule"
-      ],
-      "why": "this file's test"
-    },
-    {
-      "paths": [
-        "internal/e2e/objconst_test.go"
-      ],
-      "tests": [
-        "TestF64OpRule",
-        "TestObjConstZeroCostE2E"
-      ],
-      "why": "this file's test and objConstDocker (used by f64op_test.go)"
-    },
-    {
-      "paths": [
-        "internal/e2e/provenance_test.go"
-      ],
-      "tests": [
-        "TestProvenanceE2E"
-      ],
-      "why": "this file's test"
-    },
-    {
-      "paths": [
-        "internal/e2e/review_test.go"
-      ],
-      "tests": [
-        "TestReviewFixtures",
-        "TestReviewFlowE2E"
-      ],
-      "why": "this file's tests"
-    },
-    {
-      "paths": [
-        "internal/e2e/upgrade_test.go"
-      ],
-      "tests": [
-        "TestUpgradeE2E",
-        "TestUpgradeRefusesModifiedTest",
-        "TestUpgradeStampOnly"
-      ],
-      "why": "this file's tests (the file also selects the whole suite: TestMain)"
-    },
-    {
-      "paths": [
-        "internal/e2e/affected.json",
-        "internal/e2e/affected_test.go",
-        "internal/e2e/affected/**"
+        "internal/e2e/affected.json"
       ],
       "tests": [
         "TestAffectedGlob",
         "TestAffectedMap"
       ],
-      "why": "the map and its selector; no E2E test runs them"
+      "why": "the data map itself (TestAffectedMap reads it)"
     },
     {
       "paths": [
-        "internal/e2e/transcript_test.go",
         "internal/e2e/transcripts/**"
       ],
       "tests": [
@@ -508,6 +363,34 @@
       ],
       "none": true,
       "why": "plans, prose and CI workflows: no E2E test reads them"
+    },
+    {
+      "paths": [
+        "internal/gates/closure_gen.json"
+      ],
+      "none": true,
+      "why": "generated from the Go sources the closure table judges by declaration; no E2E test reads it"
+    },
+    {
+      "paths": [
+        "**/*_test.go"
+      ],
+      "none": true,
+      "why": "unit tests of other Go packages: the E2E suite runs none of them (internal/e2e test files are code the closure table judges)"
+    },
+    {
+      "paths": [
+        "internal/**/testdata/**"
+      ],
+      "none": true,
+      "why": "unit-test data of Go packages; no E2E test reads it (embedded files are judged by the closure table)"
+    },
+    {
+      "paths": [
+        "docs/misra/*.md"
+      ],
+      "none": true,
+      "why": "MISRA prose; the embedded tables beside it are judged by the closure table"
     }
   ]
 }

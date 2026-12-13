@@ -29,6 +29,11 @@ import (
 // run of identical inputs (slice, flags, image, binary) from the same
 // verification, which shares one fresh TARTARUS_CACHE_DIR with make dogfood;
 // no test reads anything a replay changes (only the " (cached)" suffix).
+//
+// A test that reaches it runs the binary, so the closure table makes it
+// depend on every main package's code (CP 7.19e).
+//
+//tartarus:closure binary
 func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	t.Helper()
 	if os.Getenv("TARTARUS_E2E") != "1" {
