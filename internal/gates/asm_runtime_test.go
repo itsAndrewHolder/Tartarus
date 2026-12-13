@@ -29,7 +29,11 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_os/t_os_sys.h"}) {
 		header[sym] = true
 	}
-	for _, sym := range []string{"t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write"} {
+	// CP 7.20: the startup vector accessor belongs to the host slice.
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_host/t_host_env.h"}) {
+		header[sym] = true
+	}
+	for _, sym := range []string{"t_host_env_entry", "t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write"} {
 		if !header[sym] {
 			t.Fatalf("runtime headers do not declare %s", sym)
 		}

@@ -1942,3 +1942,22 @@ func FileSHA256(sliceDir, relPath string) (string, error) {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
 }
+
+// Check resolved names, including shared dependencies reached by a second edge.
+// Page policy owns the OS-facing part of the spill adapter.
+func (m *Manifest) checkHostDependency(dep *Manifest) error {
+	if m.EffectiveKind() == "executable" {
+		return nil
+	}
+	switch dep.Name {
+	case "t_os":
+		switch m.Name {
+		case "t_host", "t_spill", "t_page_policy":
+			return nil
+		}
+	case "t_host":
+	default:
+		return nil
+	}
+	return fmt.Errorf("pure-core rule: %s cannot depend on %s without kind: executable", m.Name, dep.Name)
+}

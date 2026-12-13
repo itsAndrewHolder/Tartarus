@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=freestanding mem=static compliance=portable */
 #ifndef OSB_H
 #define OSB_H
 

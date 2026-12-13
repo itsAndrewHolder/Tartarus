@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=hosted mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=static compliance=portable */
 #include "osh.h"
 
 t_os_status_t os_hosted_ok_roundtrip(t_os_t *os)

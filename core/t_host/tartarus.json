@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_host",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Executable process arguments, bounded environment and descriptor I/O over t_os, monotonic time and exit codes.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "t_host.h",
+  "sources": [
+    "t_host.c",
+    "t_host_bare.c",
+    "t_host_none.c"
+  ],
+  "tests": [
+    "test_t_host.c"
+  ],
+  "benches": [
+    "bench_t_host.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_host.c"
+  ],
+  "cbmc_unwind": 16,
+  "unverified_boundary": "L5 checks file lifetime, mode and capacity against the t_os handle table and nondeterministic OS results for transfers up to three bytes. Startup, environment, clocks and console are checked by lane tests.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../t_os"
+  ],
+  "source_when": {
+    "arch/linux/t_os_env.i386.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_env.sparc.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_env.sparc64.S": {
+      "os_backend": "posix"
+    },
+    "arch/linux/t_os_env.x86_64.S": {
+      "os_backend": "posix"
+    },
+    "t_host_bare.c": {
+      "os_backend": "uart"
+    },
+    "t_host_none.c": {
+      "os_backend": "none"
+    }
+  },
+  "tree_sources": [
+    "arch/linux/t_os_env.i386.S",
+    "arch/linux/t_os_env.sparc.S",
+    "arch/linux/t_os_env.sparc64.S",
+    "arch/linux/t_os_env.x86_64.S"
+  ]
+}

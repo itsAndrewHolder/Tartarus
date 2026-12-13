@@ -25,5 +25,5 @@ var OSDecls embed.FS
 // the export read them here; the gates assemble the image's copy under the
 // arch directory (both come from the same tree).
 //
-//go:embed linux/t_os_sys_*.S
+//go:embed linux/t_os_sys_*.S linux/t_os_env.*.S
 var TreeSources embed.FS

@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=hosted mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=static compliance=portable */
 /*
  * CP 7.12 fixture test, run on SPARC user (posix backend: the C library's
  * _exit) and DOS (uart backend: t_rt_halt).

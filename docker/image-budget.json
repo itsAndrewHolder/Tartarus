@@ -118,6 +118,11 @@
       "checkpoint": "7.19d",
       "bytes": -9575627,
       "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19d (9eb23fdccde5, 3677312133 bytes, down from 3686887760 on 5dd7ab69fcfb). tartarus-runner left the image: the host builds it (make build) and every sandbox mounts it read-only from $HOME/.cache/tartarus/runner/<sha256>/ (docs/gate-keys.md). Recorded as a saving; additions never raise the cap and negative ones are ignored."
+    },
+    {
+      "checkpoint": "7.20",
+      "bytes": 16995,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 7.20 (1edf0f6f82a6, 3677329128 bytes, up from 3677312133). CP 7.20 adds POSIX startup environment accessors to arch/linux for four CPU ABIs."
     }
   ],
   "wine_allowance_bytes": 0

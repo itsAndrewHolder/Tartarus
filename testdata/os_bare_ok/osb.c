@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "osb.h"
 
 t_os_status_t os_bare_ok_roundtrip(t_os_t *os)

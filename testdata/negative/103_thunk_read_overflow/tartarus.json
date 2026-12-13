@@ -1,5 +1,6 @@
 {
   "schema_version": 2,
+  "kind": "executable",
   "name": "t_tro",
   "compliance": "portable",
   "mode": "greenfield",

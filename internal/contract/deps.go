@@ -118,6 +118,11 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 	if err := dfs(rootCanon, m); err != nil {
 		return nil, err
 	}
+	for _, edge := range edges {
+		if err := edge.from.checkHostDependency(edge.to); err != nil {
+			return nil, err
+		}
+	}
 	if bad := checkTierContagion(edges); len(bad) > 0 {
 		return nil, &TierContagionError{Edges: bad}
 	}

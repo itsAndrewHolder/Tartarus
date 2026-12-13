@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=freestanding mem=static compliance=portable */
 /*
  * CP 7.12 fixture test, run on bare-metal LEON3 (uart backend:
  * t_rt_halt).

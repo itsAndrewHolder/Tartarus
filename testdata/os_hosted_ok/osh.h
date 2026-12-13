@@ -1,4 +1,4 @@
-/* @tartarus-file version=0.4.0 schema=1 env=hosted mem=static */
+/* @tartarus-file version=0.4.0 schema=2 env=hosted mem=static compliance=portable */
 #ifndef OSH_H
 #define OSH_H
 
