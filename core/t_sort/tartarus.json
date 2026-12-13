@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_sort",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "In-place sorting and lower bounds over encoded records, and typed index permutations.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_sort.h",
+  "sources": [
+    "t_sort.c"
+  ],
+  "tests": [
+    "test_t_sort.c"
+  ],
+  "benches": [
+    "bench_t_sort.c"
+  ],
+  "deps": [
+    "../t_u64"
+  ],
+  "formal_harnesses": [
+    "formal_t_sort.c",
+    "formal_t_sort_heap.c"
+  ],
+  "cbmc_unwind": 8,
+  "unverified_boundary": "Caller supplies accessible, disjoint storage as documented. CBMC covers zero through six two-byte records with symbolic byte keys and original positions, ascending, including stable ties in merge and lower bounds. Wider encodings, descending order, typed permutations and longer inputs are exercised by tests and differential fuzzing.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

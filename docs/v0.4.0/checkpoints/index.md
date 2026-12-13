@@ -222,7 +222,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.22 | Add `t_topo` | 7.6, 7.8 | — | 7.12 (renumbered) | done |
 | 7.23 | Promote `examples/ringbuf` to `core/t_ring` | 7.1 | — | 7.13 (renumbered) | done |
 | 7.24 | Add `t_list` over `t_pool` | 7.5 | — | 7.14 (renumbered) | done |
-| 7.25 | Add `t_sort` | 7.1 | — | 7.15 (renumbered) | todo |
+| 7.25 | Add `t_sort` | 7.1 | — | 7.15 (renumbered) | done |
 | 7.26 | Add `t_prng` on `t_u64` | 6.4 | Q15 | 7.16 (modified) | todo |
 | 7.27 | Enforce the replacement invariant | 7.14, 7.15, 7.20, 7.25, 7.26 | — | 7.9 (renumbered) | todo |
 
