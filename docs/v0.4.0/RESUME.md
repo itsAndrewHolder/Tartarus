@@ -34,8 +34,8 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
 ## 4. Record and stop
 
-1. Update `STATE.md`: move the checkpoint to *Done* with today's date and a one-line result; set **Current** to none and **Next** to the card's *Next*, and flip the checkpoint's row in `checkpoints/index.md`.
-2. Commit the checkpoint changes, `STATE.md` and `checkpoints/index.md` together under the milestone go-ahead. Put **"Done CP <id>. Next: CP <id>: <title>."** in report part 2 and list anything placed in *Notes for later*.
+1. Close the checkpoint with `scripts/checkpoint-close.sh <id> --next <next id>` (passing `--summary "..."` and, if different, `--current "..."`; add `--image-budget --image-reason "..."` only when the card rebuilt the image, so measured bytes are recorded from `docker image inspect`). The script flips the row in `checkpoints/index.md`, derives all counts (`done`, `todo`, `superseded`, `moved`) into the index totals line, milestone headings and `STATE.md`'s Plan revision field, updates `STATE.md` **Current** and **Next** (from explicit `--next` only, never inferred), and appends the Done log row (or skeleton to fill in) via atomic temp-file renames. Check `git diff` to confirm only the expected lines changed; never commit from inside the script.
+2. Commit the checkpoint changes, `STATE.md`, `checkpoints/index.md` (and `docker/image-budget.json` if updated) together under the milestone go-ahead. Put **"Done CP <id>. Next: CP <id>: <title>."** in report part 2 and list anything placed in *Notes for later*.
 3. End the report with all three, never skipped (agent-brain PROCEDURES §5.3/§5.5):
    - **Your steps** for anything Andrew must do (exact `!`-prefixed commands or click steps), or the line `Your steps: none`.
    - **One fenced block whose first line is `/goal Complete CP <next id>: <title>.`**, the full recipe for the next checkpoint.

@@ -59,7 +59,7 @@ go test ./...                     # always
 
 **Do not.** Guardrails: what is out of scope, which locked decision must not be reopened, which shortcut is forbidden.
 
-**On completion.** Update `STATE.md` (current → this id done, next → <next id>), append one line to the checkpoint log in `STATE.md`, and flip the checkpoint's row in `checkpoints/index.md`. Put "Done CP <id>. Next: CP <next id>: <title>." in report part 2. End with `Goal condition met: <id> (<commit>)` (agent-brain PROCEDURES §5.3).
+**On completion.** Run `scripts/checkpoint-close.sh <id> --next <next id>` (with `--summary` / `--current`, and `--image-budget --image-reason` if the image was rebuilt) to update `STATE.md` (Current → this id done, Next → `<next id>`, Plan revision counts, Done log row) and flip the checkpoint's row and counts in `checkpoints/index.md`; confirm `git diff` shows only the expected lines. Put "Done CP <id>. Next: CP <next id>: <title>." in report part 2. End with `Goal condition met: <id> (<commit>)` (agent-brain PROCEDURES §5.3).
 ```
 
 ## Milestone file format
