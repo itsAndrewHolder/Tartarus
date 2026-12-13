@@ -12,7 +12,7 @@ optional fields, so upgrading is a one-line change.
 | `schema_version` | `1` or `2`. |
 | `tartarus_version` | Optional; the Tartarus release that wrote the file. |
 | `name` | Slice identifier. |
-| `mode` | `greenfield` or `brownfield`. |
+| `mode` | `greenfield`, `brownfield`, or `adopted` (`adopted` requires `schema_version: 2`, CP 4.9). |
 | `triage` | `tartarus_core`, `extract_core` or `foreign_quarantine`. |
 | `purpose` | One sentence stating the slice's exact responsibility. |
 | `env` | `freestanding` or `hosted`. |
@@ -26,6 +26,8 @@ optional fields, so upgrading is a one-line change.
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
 | `quarantine_caps` | Quarantine only; thin-shell limits below the hard ceilings. |
 | `legacy_oracle` | Brownfield only: `dialect` (same enum), `sources`, `include_dirs`, `cflags`. |
+| `static_checks` | Optional compile-time constant expressions checked per lane: `[{"expr", "why", "when"}]`. |
+| `site_salts` | Optional per-file hidden assert-site salt overrides (`{"<file>": <int>}`, CP 5.7). |
 
 ## v2 only
 
@@ -33,7 +35,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 
 | Field | Meaning |
 | :- | :- |
-| `compliance` | The declared tier: `portable` (default), `c89_lp64`, `c99_strict`, `c11_strict`, `c17_strict`, `c23_strict`, `gnu99_linux`, `gnu11_linux`, `gnu17_linux`, `gnu11_kernel`. |
+| `compliance` | The declared tier: `portable` (default), `c89_lp64`, `c99_strict`, `c11_strict`, `c17_strict`, `c23_strict`, `gnu99_linux`, `gnu11_linux`, `gnu17_linux`, `gnu11_kernel`, `cxx17_strict`, `cxx20_strict`, `cxx23_strict`, `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux`. |
 | `compliance_reason` | Required (at least 10 characters) when `compliance` is not `portable`; forbidden when it is. |
 | `kind` | `library` (default), `executable` or `kernel_image`. |
 | `targets` | Lane names, each matching `^[a-z0-9][a-z0-9_-]*$`. Unknown lanes are rejected from 3.3 on. |
@@ -47,6 +49,10 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
 | `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
+| `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
+| `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |
+| `bench_oracle` | Reference benchmark comparator for `L4-bench` (CP 5.5): `{"sources", "command", "min_throughput_ratio", "workload"}`. |
+| `adopted` | Whole-project adopted-mode verification settings (`mode: "adopted"`, CP 4.9, Q8): `{"build_cmd", "compdb", "test_cmd", "env"}`. |
 
 ### Selecting an implementation per lane (`source_when`)
 
