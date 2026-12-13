@@ -206,7 +206,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.18 | Add the spill adapter and the lane paging policy | 7.4, 7.12 | Q39b | new in Rev 8 | done |
 | 7.19 | Add the `L4-spill` fault-injection lane (lane record: `doctor` probe, Dir 1.1 profile; no new tool, image delta 0) | 7.5, 7.6, 7.8, 7.11, 7.18, 2.10, 0.5, 0.9 | Q39b, Axioms 6/8/12 | new in Rev 8 | done |
 | 7.19a | Page `t_map` and `t_sb` through the spill store and pass `L4-spill` on them | 7.19, 7.18, 7.6, 7.8 | Andrew 2026-12-12, Q39b | none (inserted during CP 7.19) | done |
-| 7.19b | Run the E2E suite in parallel, build each fixture once, and select affected tests per checkpoint | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.3) | none (Rev 8.3) | todo |
+| 7.19b | Run the E2E suite in parallel, build each fixture once, and select affected tests per checkpoint | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.3) | none (Rev 8.3) | done |
 | 7.19c | Write new E2E tests as transcripts replayed by a small runner | 7.19b | Rev 8.3 Q13, Q14+ | none (Rev 8.3) | todo |
 | 7.19d | Mount the runner from the host and settle the gate key design | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.1) | none (Rev 8.3) | todo |
 | 7.19e | Key each gate on its own code closure | 7.19d | Rev 8.3 Q4 (speed card S.2) | none (Rev 8.3) | todo |

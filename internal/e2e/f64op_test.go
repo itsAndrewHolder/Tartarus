@@ -65,6 +65,7 @@ func runF64OpLint(t *testing.T, image, sliceName, compliance string) []int {
 // a double operand in a Tier 0 slice and nothing else; core/t_f64 (the slice
 // named t_f64) and non-portable tiers are exempt.
 func TestF64OpRule(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, image, _ := requireE2E(t)
 	t.Run("bare_double_mul_refused", func(t *testing.T) {
 		got := runF64OpLint(t, image, "probe", "portable")

@@ -3,6 +3,7 @@ package e2e
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,13 +20,23 @@ var (
 	bin040Once sync.Once
 	bin040Path string
 	bin040Err  error
+	// bin040Wrapped is bin040Path behind the run's sandbox-slot wrapper.
+	bin040Wrapped string
 )
 
-// TestMain removes the 0.4.0 CLI build directory after the package's tests:
-// it was left in the system temp dir (RAM-backed on many hosts) by every
-// e2e run, about 10 MB each (found 2026-12-11).
+// TestMain sets up the E2E run (CP 7.19b: sandbox slots, the binary
+// wrapper, shared fixtures; run_test.go) and removes it after the package's
+// tests, with the 0.4.0 CLI build directory: that was left in the system
+// temp dir (RAM-backed on many hosts) by every e2e run, about 10 MB each
+// (found 2026-12-11).
 func TestMain(m *testing.M) {
+	if err := setupE2ERun(); err != nil {
+		fmt.Fprintln(os.Stderr, "e2e run setup:", err)
+		teardownE2ERun()
+		os.Exit(1)
+	}
 	code := m.Run()
+	teardownE2ERun()
 	// Only the directory tartarus040() created (its MkdirTemp prefix).
 	if dir := filepath.Dir(bin040Path); bin040Path != "" && strings.HasPrefix(filepath.Base(dir), "tartarus040-") {
 		_ = os.RemoveAll(dir)
@@ -49,10 +60,18 @@ func tartarus040(t *testing.T, root string) string {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			bin040Err = err
 			t.Logf("%s", out)
+			return
+		}
+		if e2eRun.dir != "" {
+			// CP 7.19b: its sandboxes take a slot like the main binary's.
+			bin040Wrapped, bin040Err = slotWrapper(bin040Path, "tartarus040")
 		}
 	})
 	if bin040Err != nil {
 		t.Fatalf("build 0.4.0 binary: %v", bin040Err)
+	}
+	if bin040Wrapped != "" {
+		return bin040Wrapped
 	}
 	return bin040Path
 }
@@ -62,8 +81,8 @@ func tartarus040(t *testing.T, root string) string {
 func ringbufCopy(t *testing.T, root string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "ringbuf")
-	copyDir(t, filepath.Join(root, "examples", "ringbuf"), dir)
-	b, err := os.ReadFile(filepath.Join(root, "examples", "ringbuf", contract.LockFilename))
+	copyDir(t, fixture(root, "examples", "ringbuf"), dir)
+	b, err := os.ReadFile(fixture(root, "examples", "ringbuf", contract.LockFilename))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +132,7 @@ func runUpgrade(t *testing.T, bin, dir string, extra ...string) (int, string) {
 // amendment budget unchanged; a second --apply reports no changes; the v0.3
 // slice itself fails T-L0-VERSION-SKEW on that binary first.
 func TestUpgradeE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, image, root := requireE2E(t)
 	bin := tartarus040(t, root)
 	dir := ringbufCopy(t, root)
@@ -151,6 +171,7 @@ func TestUpgradeE2E(t *testing.T) {
 // TestUpgradeRefusesModifiedTest (CP 3.12): a locked test changed beyond its
 // stamp line makes upgrade exit non-zero and leave every file untouched.
 func TestUpgradeRefusesModifiedTest(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, _, root := requireE2E(t)
 	bin := tartarus040(t, root)
 	dir := ringbufCopy(t, root)
@@ -177,6 +198,7 @@ func TestUpgradeRefusesModifiedTest(t *testing.T) {
 // byte of each locked file is unchanged, and the state logs one mechanical
 // amendment.
 func TestUpgradeStampOnly(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, _, root := requireE2E(t)
 	bin := tartarus040(t, root)
 	dir := ringbufCopy(t, root)

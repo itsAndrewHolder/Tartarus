@@ -84,6 +84,7 @@ func requireGCSRow(t *testing.T, g audit.GCS, id string) audit.Row {
 // edited after the contract lock fails verify as T-L0-REVIEW-DRIFT, and a
 // source edited after the review shows up as a stale directive in the audit.
 func TestReviewFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("80_review_drift", func(t *testing.T) {
@@ -137,10 +138,11 @@ func TestReviewFixtures(t *testing.T) {
 // positive example: review, audit (compliant via review evidence), edit the
 // source, audit again (evidence-missing).
 func TestReviewFlowE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	dir := t.TempDir()
-	copyDir(t, filepath.Join(root, "examples", "ringbuf"), dir)
+	copyDir(t, fixture(root, "examples", "ringbuf"), dir)
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
 		t.Fatalf("load manifest: %v", err)

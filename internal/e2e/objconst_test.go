@@ -83,6 +83,7 @@ func runObjConstJSON(t *testing.T, bin, image string, v any, args ...string) {
 // mounted read-write at /w.
 func objConstDocker(t *testing.T, image, dir, script string) string {
 	t.Helper()
+	defer acquireSlot(t)() // CP 7.19b: the run's sandbox cap
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	// CP 7.15a: ContainerRunArgs adds the cleanup label (a timed-out run used
@@ -106,6 +107,7 @@ func objConstDocker(t *testing.T, image, dir, script string) string {
 // against the pre-conversion tree benched in the same session, and the export ships the same tartarus_types.h as include/.
 // Timing subtests belong on a quiet host (keep other work off the bench CPU).
 func TestObjConstZeroCostE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	raw, err := os.ReadFile(filepath.Join(root, "docs", "bench", "obj-constants-baseline.json"))
 	if err != nil {

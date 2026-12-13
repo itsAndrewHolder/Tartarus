@@ -42,6 +42,10 @@ func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	if err != nil {
 		t.Fatalf("resolve TARTARUS_BIN: %v", err)
 	}
+	if e2eRun.bin != "" {
+		// CP 7.19b: every invocation takes a sandbox slot (run_test.go).
+		absBin = e2eRun.bin
+	}
 	imageName = os.Getenv("TARTARUS_IMAGE")
 	if imageName == "" {
 		imageName = "tartarus:dev"
@@ -119,9 +123,9 @@ func copyLockedSlice(t *testing.T, src, dst string) {
 
 func copyOsSlice(t *testing.T, root, dir string) {
 	t.Helper()
-	copyDir(t, filepath.Join(root, "core", "t_os"), dir)
-	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(filepath.Dir(dir), "t_u64"))
-	copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(filepath.Dir(dir), "t_f64"))
+	copyDir(t, fixture(root, "core", "t_os"), dir)
+	copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(filepath.Dir(dir), "t_u64"))
+	copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(filepath.Dir(dir), "t_f64"))
 }
 
 func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
@@ -175,6 +179,7 @@ func assertHasDiag(t *testing.T, rep diag.Report, gate, ruleID string) {
 }
 
 func TestDoctorE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, _ := requireE2E(t)
 	code, rep, raw := runTartarusJSON(t, bin, "doctor", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
@@ -193,12 +198,13 @@ func TestDoctorE2E(t *testing.T) {
 }
 
 func TestPositiveExamplesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	for _, name := range []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "examples", name), workDir)
+			copyDir(t, fixture(root, "examples", name), workDir)
 
 			// Lock contract via --phase contract on a temporary failing stub first
 			m, err := contract.LoadManifest(workDir)
@@ -263,7 +269,7 @@ void counter_destroy(void) {}
 	for _, name := range []string{"brownfield_legacy_crc", "quarantine_iconv"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "examples", name), workDir)
+			copyDir(t, fixture(root, "examples", name), workDir)
 
 			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
 			if code != 0 || rep.Status != diag.StatusPass {
@@ -322,11 +328,12 @@ func verifyRehearsal(t *testing.T, bin, image, dir, original string) {
 }
 
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("core_t_cscan", func(t *testing.T) {
 		workDir := t.TempDir()
-		copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
+		copyDir(t, fixture(root, "core", "t_cscan"), workDir)
 		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
 		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
@@ -354,12 +361,12 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 		if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
 			t.Fatal(err)
 		}
-		verifyRehearsal(t, bin, image, workDir, filepath.Join(root, "core", "t_cscan"))
+		verifyRehearsal(t, bin, image, workDir, fixture(root, "core", "t_cscan"))
 	})
 
 	t.Run("core_t_json", func(t *testing.T) {
 		workDir := filepath.Join(cleanRoomCoreDir(t, root), "t_json")
-		copyDir(t, filepath.Join(root, "core", "t_json"), workDir)
+		copyDir(t, fixture(root, "core", "t_json"), workDir)
 		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
 		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
@@ -394,7 +401,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 		if err := os.WriteFile(srcPath, realSrc, 0644); err != nil {
 			t.Fatal(err)
 		}
-		verifyRehearsal(t, bin, image, workDir, filepath.Join(root, "core", "t_json"))
+		verifyRehearsal(t, bin, image, workDir, fixture(root, "core", "t_json"))
 	})
 }
 
@@ -533,6 +540,7 @@ func negativeFixtureDir(t *testing.T, bin, image, root, name, gate string) strin
 }
 
 func TestNegativeFixturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("94_extern_c_in_tier0_header", func(t *testing.T) {
@@ -558,6 +566,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	t.Run("68_fn_macro_in_include", func(t *testing.T) {
 		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
+		defer acquireSlot(t)() // CP 7.19b: the run's sandbox cap
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		report, err := docker.RunInSandbox(ctx, image, dir, "verify-fast",
@@ -867,6 +876,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 // not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
 // reports the probe as blind, and the report still matches the v2 schema.
 func TestAsmCheckPositiveE2E(t *testing.T) {
+	// CP 7.19b: serial (never t.Parallel): asserts the hot assembly check takes under 1000 ms, a wall-time bound.
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "positive", "asm_inline"), workDir)
@@ -899,6 +909,7 @@ func TestAsmCheckPositiveE2E(t *testing.T) {
 }
 
 func TestNegProbeBlindE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "71_negprobe_blind")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -927,12 +938,13 @@ func TestNegProbeBlindE2E(t *testing.T) {
 // TestNegProbeOKE2E (CP 3.7): the committed testdata/negprobe_ok slice
 // verifies, and its stack out-of-bounds probe is caught as sanitizer.
 func TestNegProbeOKE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	// copyDir drops lock files; carry the committed lock over so the shipped
 	// lock itself is what verifies.
-	lock, err := os.ReadFile(filepath.Join(root, "testdata", "negprobe_ok", contract.LockFilename))
+	lock, err := os.ReadFile(fixture(root, "testdata", "negprobe_ok", contract.LockFilename))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -961,6 +973,7 @@ func TestNegProbeOKE2E(t *testing.T) {
 }
 
 func TestCircuitBreakerE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "03_recursion"), workDir)
@@ -1001,6 +1014,7 @@ func TestCircuitBreakerE2E(t *testing.T) {
 }
 
 func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("dos_32bit_fallback", func(t *testing.T) {
@@ -1047,6 +1061,7 @@ func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
 }
 
 func TestTriageMixedRepoE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	// CP 7.15a: on a copy, so triage never writes into the repo tree.
 	repoDir := t.TempDir()
@@ -1103,12 +1118,13 @@ func TestTriageMixedRepoE2E(t *testing.T) {
 }
 
 func TestRatchetLifecycleE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	// 1. Greenfield rejection
 	t.Run("greenfield_rejected", func(t *testing.T) {
 		gDir := t.TempDir()
-		copyDir(t, filepath.Join(root, "examples", "ringbuf"), gDir)
+		copyDir(t, fixture(root, "examples", "ringbuf"), gDir)
 		code, rep, _ := runTartarusJSON(t, bin, "ratchet", "init", gDir, "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected ratchet init to reject greenfield slice")
@@ -1215,6 +1231,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 }
 
 func TestV020FeaturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, _ := requireE2E(t)
 
 	t.Run("fast_and_zero_clobber_amend", func(t *testing.T) {
@@ -1439,13 +1456,14 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 }
 
 func TestV030FeaturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("multidep_t_lock_verify", func(t *testing.T) {
 		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
-			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
-			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			copyDir(t, fixture(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(fixture(root, "core", s, contract.LockFilename))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1476,8 +1494,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 	t.Run("dep_unlocked_and_drift", func(t *testing.T) {
 		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
-			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
-			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			copyDir(t, fixture(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(fixture(root, "core", s, contract.LockFilename))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1685,6 +1703,7 @@ int main(void) {
 // The cscan input is fixture 66, which shows the pre-fix unchecked-write shape
 // (no v0.4.0 gate flags it; Rule 17.7 checking lands in M8).
 func TestTartarusCoreFullDisk(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, imageName, repoRoot := requireE2E(t)
 
 	work := t.TempDir()
@@ -1714,6 +1733,7 @@ func TestTartarusCoreFullDisk(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(redirect string) (int, string) {
+				defer acquireSlot(t)() // CP 7.19b: the run's sandbox cap
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
 				args := append(docker.ContainerRunArgs(),
@@ -1795,6 +1815,7 @@ func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
 // carries a repro; running it (plus --json) fails with the same rule, and
 // neither the repro nor --only consumes a retry.
 func TestReproOnEveryFailedGateE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "03_recursion")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -1817,7 +1838,11 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// CP 7.19b: the printed repro names the real binary, not the slot
+	// wrapper, so it takes its sandbox slot here.
+	release := acquireSlot(t)
 	out, err := exec.Command("sh", "-c", repro+" --json").Output()
+	release()
 	if err == nil {
 		t.Fatalf("repro %q passed; expected the same failure", repro)
 	}
@@ -1842,6 +1867,7 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 // negative fixtures 01-30 (01, 02, 25, 26 and the negativeFixtures table) against
 // schemas/report.v2.json, and checks that doctor --json carries report_schema 2.
 func TestReportSchemaE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
 
@@ -1937,6 +1963,7 @@ func lockFixture(t *testing.T, root, name string) string {
 // 27: with a budget of 1 the shown list matches summary.shown and the totals
 // stay complete; with 0 nothing is truncated; the exit code stays non-zero.
 func TestBudgetE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
 	workDir := lockFixture(t, root, "27_line_length")
@@ -1966,6 +1993,7 @@ func TestBudgetE2E(t *testing.T) {
 // are present, URIs are relative. With TARTARUS_SARIF_OUT set it also writes
 // the document there for `make sarif-validate` (pinned check-jsonschema).
 func TestSarifE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "03_recursion")
 	code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--format", "sarif")
@@ -2056,9 +2084,10 @@ func hashTree(t *testing.T, dir string) string {
 // removed from its unlocked source; the dry run changes nothing, --apply
 // writes the stamp back, the fast re-verify passes and no retry is consumed.
 func TestFixApplyUnlockedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "examples", "ringbuf"), workDir)
+	copyDir(t, fixture(root, "examples", "ringbuf"), workDir)
 	stamp := "/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */\n"
 	src := filepath.Join(workDir, "ringbuf.c")
 	b, err := os.ReadFile(src)
@@ -2125,6 +2154,7 @@ var stampFixtures = []string{
 // the manifest, or a non-portable stamp with no reason, fails
 // T-STAMP-TIER-MISMATCH on L1-tartarus-lint, and the report matches the schema.
 func TestStampTierMismatchE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	for _, name := range stampFixtures {
 		t.Run(name, func(t *testing.T) {
@@ -2149,7 +2179,7 @@ func TestStampTierMismatchE2E(t *testing.T) {
 func v2StampSlice(t *testing.T, root, firstLine string) string {
 	t.Helper()
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	src := filepath.Join(workDir, "np.c")
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -2186,6 +2216,7 @@ func lockDir(t *testing.T, dir string) {
 // TestStampSchema1OnV2E2E (CP 3.8): a schema=1 stamp in a schema_version 2
 // slice is T-L1-PROVENANCE-STAMP with the hint to run tartarus upgrade.
 func TestStampSchema1OnV2E2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */")
 	lockDir(t, workDir)
@@ -2208,6 +2239,7 @@ func TestStampSchema1OnV2E2E(t *testing.T) {
 // from the manifest's memory is T-L1-PROVENANCE-STAMP on L1-tartarus-lint,
 // pointing at the mis-stamped file, and is not a tier mismatch.
 func TestStampMemMismatchE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=2 env=freestanding mem=static compliance=portable */")
 	lockDir(t, workDir)
@@ -2234,6 +2266,7 @@ func TestStampMemMismatchE2E(t *testing.T) {
 // slice, compliance=non_portable profile=<tier> reason=<compliance_reason>
 // otherwise. The fixed slice then passes the stamp checks.
 func TestFixWritesV2StampE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cases := []struct {
 		name, dir, want string
@@ -2301,6 +2334,7 @@ func TestFixWritesV2StampE2E(t *testing.T) {
 // non-portable stamps but contain only C89 fails T-STAMP-UNJUSTIFIED on
 // L1-stamp-justified, naming the scanner class found.
 func TestStampLazyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "85_lazy_stamp")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -2326,9 +2360,10 @@ func TestStampLazyE2E(t *testing.T) {
 // TestStampPortableSkipsGate (CP 3.9): a slice with only portable stamps
 // never scans a file; L1-stamp-justified is skipped with the reason.
 func TestStampPortableSkipsGate(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	lockDir(t, workDir)
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
@@ -2356,6 +2391,7 @@ func TestStampPortableSkipsGate(t *testing.T) {
 // naming both slices, before any sandbox gate runs. The C-on-C++ case is
 // checked in memory: no manifest can declare a C++ tier before CP 4.6a.
 func TestContagionFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cases := map[string][2]string{
 		"86_tier_contagion_portable_on_c99": {"cg86_app", "cg86_dep"},
@@ -2394,6 +2430,7 @@ func TestContagionFixtures(t *testing.T) {
 // sandbox gates with no T-L0-TIER-CONTAGION. A cxx17_strict slice on a
 // gnu11_linux slice (one rung apart) is allowed, checked in memory.
 func TestContagionUpwardAllowed(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	work := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "contagion_ok"), work)
@@ -2432,6 +2469,7 @@ func TestContagionUpwardAllowed(t *testing.T) {
 // TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
 // prints a usable Claude config; stdout carries only protocol lines.
 func TestMCPBinaryE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, _, _ := requireE2E(t)
 	out, err := exec.Command(bin, "mcp", "--print-config", "claude").Output()
 	if err != nil {
@@ -2481,6 +2519,7 @@ func TestMCPBinaryE2E(t *testing.T) {
 // line is reported with that file and line by the DOS and LEON3 gates, which
 // read the guest marker through the shared ParseAssertMarker.
 func TestGuestAssertLocatedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "67_guest_assert_located")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -2624,6 +2663,7 @@ func dosOnlyDiag(t *testing.T, fixture string) ([]diag.Diagnostic, string) {
 // TestDosFaultLocatedE2E (CP 2.4): a 16-bit divide by a runtime zero is
 // located through the wlink map and the OMF line records at divz.c:6.
 func TestDosFaultLocatedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	ds, raw := dosOnlyDiag(t, "68_dos_div_located")
 	for _, d := range ds {
 		if d.RuleID != "T-L2-DOS-FAULT" {
@@ -2640,6 +2680,7 @@ func TestDosFaultLocatedE2E(t *testing.T) {
 // TestDos32Unlocated (CP 2.4): the 32-bit DOS/32A fallback has no fault
 // handler, so its divide by zero is reported as unlocated, never as located.
 func TestDos32Unlocated(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	ds, raw := dosOnlyDiag(t, "69_dos32_div_unlocated")
 	if len(ds) == 0 {
 		t.Fatalf("no L2-dos diagnostic:\n%s", raw)
@@ -2657,6 +2698,7 @@ func TestDos32Unlocated(t *testing.T) {
 // The size gate still measures a linked 32-bit fallback whose executable
 // fails the separate DOS runtime gate.
 func TestSizeDOSFallback(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	dir := lockFixture(t, root, "69_dos32_div_unlocated")
 	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-size", "--image", image, "--json")
@@ -2679,6 +2721,7 @@ func TestSizeDOSFallback(t *testing.T) {
 // the report, numbered by MISRA C:2025, and the report never names the
 // addon's legacy edition year (spelled indirectly: only the adapter may).
 func TestCppcheckMisraRekeyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "70_cppcheck_misra_rekey")
 	_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-cppcheck-misra", "--image", image, "--json")
@@ -2698,6 +2741,7 @@ func TestCppcheckMisraRekeyE2E(t *testing.T) {
 // ABIs differ, and every probed lane keeps 31-character external names
 // distinct and case-sensitive.
 func TestImplProfileE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cmd := exec.Command(bin, "doctor", "--image", image, "--impl-profile", "--json")
 	var stdout, stderr bytes.Buffer
@@ -2758,6 +2802,7 @@ func TestImplProfileE2E(t *testing.T) {
 // L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
 // CP 6.12a: it then also runs (and passes) in 32-bit DOS.
 func TestDOS16FloatFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "dos16_float"), workDir)
@@ -2794,17 +2839,18 @@ func TestDOS16FloatFixture(t *testing.T) {
 // host bytes of the same shared printer, so identity means every lane prints
 // the known patterns.
 func TestF64BitsDiffExecE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	// The fixture depends on ../../core/t_f64 (CP 6.10a), which depends on
 	// ../t_u64: mirror the repository layout so both paths resolve.
 	tmp := t.TempDir()
 	workDir := filepath.Join(tmp, "testdata", "f64_bits_ok")
 	copyDir(t, filepath.Join(root, "testdata", "f64_bits_ok"), workDir)
-	copyDir(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
-	copyDir(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	copyDir(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	copyDir(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
 	for _, dep := range []string{"t_f64", "t_u64"} {
 		// copyDir skips lock files; a dependency needs its committed lock.
-		lock, err := os.ReadFile(filepath.Join(root, "core", dep, contract.LockFilename))
+		lock, err := os.ReadFile(fixture(root, "core", dep, contract.LockFilename))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2847,6 +2893,7 @@ func TestF64BitsDiffExecE2E(t *testing.T) {
 // TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit
 // lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
 func TestDOS16LinkFailFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "74_dos16_undef_extern")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
@@ -2877,6 +2924,7 @@ func TestDOS16LinkFailFixture(t *testing.T) {
 // slice fails L1-no-suppress with T-L1-SUPPRESSION at the marker's line,
 // in the full Layer 1 run (--fast) and alone (--only).
 func TestSuppressionFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	for _, tc := range []struct {
 		dir  string
@@ -2912,6 +2960,7 @@ func TestSuppressionFixtures(t *testing.T) {
 // L1-c23-forward with T-C23-FORWARD at that line, in the full Layer 1 run
 // (--fast) and alone (--only), and still passes L1-gcc alone.
 func TestC23KeywordFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "78_c23_keyword_ident")
 	for _, mode := range [][]string{{"--fast"}, {"--only", "L1-c23-forward"}} {
@@ -2941,6 +2990,7 @@ func TestC23KeywordFixture(t *testing.T) {
 // the compiler has a slice under testdata/compiler_evidence that fails the
 // expected compile gate with the expected rule in ev.c.
 func TestCompilerEvidence(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	base := filepath.Join(root, "testdata", "compiler_evidence")
 	raw, err := os.ReadFile(filepath.Join(base, "expect.json"))
@@ -2992,6 +3042,7 @@ func TestCompilerEvidence(t *testing.T) {
 // TestDeviationFixture (CP 2.11, Q39): a deviations/ directory in a Tier 0
 // slice fails before any gate runs, with T-L0-DEVIATION-FORBIDDEN.
 func TestDeviationFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "77_deviation_dir"), workDir)
@@ -3033,6 +3084,7 @@ func assertRecursionDiags(t *testing.T, rep diag.Report, gate string) {
 // from the recursion ban, so an adopted C project with direct and mutual
 // recursion passes `tartarus adopt` (check refuses mode: adopted by design).
 func TestRecursionAdoptedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	work := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "recursion_adopted"), work)
@@ -3065,6 +3117,7 @@ func TestRecursionAdoptedE2E(t *testing.T) {
 // fixtures are run one lane gate at a time: the halt ends the program before
 // a coverage profile is written, so L4-coverage cannot be asked of them.
 func TestOsFixturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	// CP 7.13: the profile case links the generated write thunk
 	// (arch/linux/t_os_sys_write.sparc.S) in place of the libc wrapper and
@@ -3090,9 +3143,9 @@ func TestOsFixturesE2E(t *testing.T) {
 			workDir := filepath.Join(tmp, "testdata", tc.fixture)
 			copyDir(t, filepath.Join(root, "testdata", tc.fixture), workDir)
 			depDir := filepath.Join(tmp, "core", "t_os")
-			copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
-			copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
-			copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+			copyLockedSlice(t, fixture(root, "core", "t_os"), depDir)
+			copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+			copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
 			m, err := contract.LoadManifest(workDir)
 			if err != nil {
 				t.Fatal(err)
@@ -3142,6 +3195,7 @@ func TestOsFixturesE2E(t *testing.T) {
 // untouched. CP 7.13e: the same on L3-sparc64-user with the fourteen sparc64
 // thunks (arch/linux/t_os_sys_<fn>.sparc64.S) under qemu-sparc64.
 func TestOsThunksSparcE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
 		t.Run(userGate, func(t *testing.T) { osThunksSparcE2E(t, userGate) })
 	}
@@ -3236,9 +3290,9 @@ func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) 
 	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
 	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
 	depDir := filepath.Join(tmp, "core", "t_os")
-	copyLockedSlice(t, filepath.Join(root, "core", "t_os"), depDir)
-	copyLockedSlice(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
-	copyLockedSlice(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	copyLockedSlice(t, fixture(root, "core", "t_os"), depDir)
+	copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
 	if edit != nil {
 		mpath := filepath.Join(workDir, "tartarus.json")
 		raw, err := os.ReadFile(mpath)
@@ -3281,7 +3335,7 @@ func mirrorSpillFixture(t *testing.T, root, rel string) string {
 	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
 	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
 	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
-		copyLockedSlice(t, filepath.Join(root, "core", s), filepath.Join(tmp, "core", s))
+		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
 	}
 	m, err := contract.LoadManifest(workDir)
 	if err != nil {
@@ -3306,6 +3360,7 @@ func mirrorSpillFixture(t *testing.T, root, rel string) string {
 // test_tp.c. Negative fixture 101 (test_exit 0) fails with T-TEST-EXIT on
 // the lane gates that run the program and on no other.
 func TestTestProgramsE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	gatesOf := func(rep diag.Report) map[string]diag.GateResult {
 		out := map[string]diag.GateResult{}
@@ -3381,6 +3436,7 @@ func TestTestProgramsE2E(t *testing.T) {
 // The slice's only test reaches both functions and ends through
 // t_os_halt; the default profile runtime would count 0 of 2.
 func TestCoverageContinuous(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	dir := mirrorOsFixture(t, root, "test_programs_ok", func(m map[string]any) {
 		m["tests"] = []string{"test_tp_halt.c"}
@@ -3414,6 +3470,7 @@ func TestCoverageContinuous(t *testing.T) {
 // t_os_sys_read: L4-asan-ubsan must report the overflow from inside the
 // read hook and name the test program.
 func TestThunkSanitizerE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
 	const wrapped = "wrapped 25 OS-call thunk(s) in compiler-rt's system-call hooks: "
@@ -3594,6 +3651,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 // declared test_exit the program does not meet is T-TEST-EXIT on each row.
 // A pure-computation slice is skipped with the reason.
 func TestKernelLanesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	rows := lanes.KernelLanes()
 	if len(rows) != 3 || rows[0].Name != lanes.LaneSPARCKernel || rows[1].Name != lanes.LaneI386Kernel ||
@@ -3614,7 +3672,7 @@ func TestKernelLanesE2E(t *testing.T) {
 		if rel == "core/t_os" {
 			copyOsSlice(t, root, dir)
 		} else {
-			copyDir(t, filepath.Join(root, filepath.FromSlash(rel)), dir)
+			copyDir(t, fixture(root, rel), dir)
 		}
 		if edit != nil {
 			mpath := filepath.Join(dir, contract.ManifestFilename)
@@ -3772,6 +3830,7 @@ func TestKernelLanesE2E(t *testing.T) {
 // The native trace must survive the runner, invocation cache and CLI.
 // Bare targets in the same verification are intentionally resident.
 func TestPagingStateE2E(t *testing.T) {
+	// CP 7.19b: serial (never t.Parallel): checks the repo slice core/t_spill in place (writes its state there).
 	bin, image, root := requireE2E(t)
 	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(root, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {

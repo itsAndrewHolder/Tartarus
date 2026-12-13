@@ -12,7 +12,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-e2e-affected test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -58,13 +58,36 @@ test-unit:
 # CP 7.15a: the objconst pre-conversion commit is fetched first, serially
 # (the test still fetches it itself and fails, never skips, without it); the
 # suite runs; then its timing test runs alone (test-timing-e2e).
+#
+# CP 7.19b: independent tests run in parallel (E2E_PARALLEL at once); the
+# sandbox containers they start are capped run-wide by
+# TARTARUS_E2E_CONTAINERS (default 2, Andrew 2026-12-12; at most what the host budget holds;
+# above 1 the island and memory are split between them; internal/e2e/run_test.go).
+# Shared fixtures are copied once per run. test-e2e-affected BASE=<commit>
+# runs only the tests the change since BASE reaches (internal/e2e/affected.json;
+# a path the map does not cover selects the whole suite): checkpoint edit
+# loops only, never a milestone close; make verify-run runs the whole suite.
+# -count=1: go's test cache cannot see what the run reads (the image, the
+# binary's sandboxes, the env TestMain reads), so it would replay a pass.
 OBJCONST_PRE := 4d27dde860fb2b6fca1313d589f4d6d22d309091
+TARTARUS_E2E_CONTAINERS ?= 2
+E2E_PARALLEL ?= 64
+E2E_ENV = TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" TARTARUS_E2E_CONTAINERS="$(TARTARUS_E2E_CONTAINERS)"
 test-e2e: build
 	git cat-file -e $(OBJCONST_PRE)^{commit} 2>/dev/null || timeout 300 git fetch --no-tags --depth=1 origin $(OBJCONST_PRE) || \
 		echo "warning: $(OBJCONST_PRE) is not available; TestObjConstZeroCostE2E/bench will fail" >&2
-	TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" \
-		go test -v -timeout 55m ./internal/e2e/...
+	$(E2E_ENV) go test -v -count=1 -timeout 55m -parallel $(E2E_PARALLEL) ./internal/e2e
 	$(MAKE) --no-print-directory test-timing-e2e
+
+test-e2e-affected: build
+	@test -n "$(BASE)" || { echo "usage: make test-e2e-affected BASE=<commit>" >&2; exit 2; }
+	@RUN=$$(go run ./internal/e2e/affected/select --base "$(BASE)") || exit 1; \
+		if [ -z "$$RUN" ]; then echo "e2e-affected: no E2E test reads the change; nothing to run"; exit 0; fi; \
+		case "$$RUN" in .|*TestObjConstZeroCostE2E*) \
+			git cat-file -e $(OBJCONST_PRE)^{commit} 2>/dev/null || timeout 300 git fetch --no-tags --depth=1 origin $(OBJCONST_PRE) || \
+				echo "warning: $(OBJCONST_PRE) is not available; TestObjConstZeroCostE2E/bench will fail" >&2;; esac; \
+		$(E2E_ENV) go test -v -count=1 -timeout 55m -parallel $(E2E_PARALLEL) ./internal/e2e -run "$$RUN" || exit 1; \
+		case "$$RUN" in .|*TestObjConstZeroCostE2E*) $(MAKE) --no-print-directory test-timing-e2e;; esac
 
 # CP 7.15a: timing tests run in their own invocation with nothing else of
 # Tartarus running, one at a time, on the bench CPU (TARTARUS_BENCH_CPU,
@@ -74,7 +97,7 @@ test-e2e: build
 # scripts/run-alone.sh fails unless each named test printed --- PASS (a -run
 # that matches nothing, or a skip, exits 0).
 test-timing-e2e: build
-	TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
+	TARTARUS_E2E=1 TARTARUS_E2E_CONTAINERS=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
 		go test -v -count=1 -timeout 55m ./internal/e2e -run '^TestObjConstZeroCostE2E$$/^bench$$'
 
 test-timing: build
