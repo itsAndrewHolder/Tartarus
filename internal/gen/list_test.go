@@ -92,7 +92,7 @@ func TestListTemplate(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, std := range []string{"-std=c89", "-std=c23"} {
+		for _, std := range []string{"-std=c89", gccC23Std(t, gcc)} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			out, err := exec.CommandContext(ctx, gcc, std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 				"-I"+dir, "-I"+filepath.Join(repo, "core", "t_page"),
@@ -122,7 +122,7 @@ func TestListTemplate(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, std := range []string{"-std=c89", "-std=c23"} {
+		for _, std := range []string{"-std=c89", gccC23Std(t, gcc)} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			out, err := exec.CommandContext(ctx, gcc, std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 				"-I"+dir, "-I"+filepath.Join(repo, "core", "t_spill"),

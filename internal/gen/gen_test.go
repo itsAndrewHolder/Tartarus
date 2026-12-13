@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,17 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
+
+// gccC23Std returns gcc's C23 flag (-std=c23 on GCC 14+, -std=c2x before).
+func gccC23Std(t *testing.T, gcc string) string {
+	t.Helper()
+	cmd := exec.Command(gcc, "-std=c23", "-fsyntax-only", "-x", "c", "-")
+	cmd.Stdin = strings.NewReader("int x;\n")
+	if cmd.Run() == nil {
+		return "-std=c23"
+	}
+	return "-std=c2x"
+}
 
 func copyDir(t *testing.T, src, dst string) {
 	t.Helper()

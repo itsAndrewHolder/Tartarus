@@ -28,9 +28,11 @@ import (
 // FP environment regops, test_t_os_fp.c and the t_f64 dependency. CP 7.18
 // re-records core/t_page (t_page_release.c and the generated t_page_lane.c)
 // and its dependents core/t_map, core/t_pool, core/t_vec and core/t_sb in
-// both golden files; no other row changed. A later change
-// to any manifest's selection re-records only that manifest's rows, with
-// a note here.
+// both golden files; no other row changed. Paths outside the checkout
+// (container-absolute /opt/tartarus/... assembly thunks) stay absolute so
+// the golden files do not depend on the checkout directory depth. A later
+// change to any manifest's selection re-records only that manifest's rows,
+// with a note here.
 const selectionGoldenFile = "testdata/selection_golden.json"
 
 // selectionAsmLanes maps each lane that assembled slice sources before CP
@@ -119,12 +121,26 @@ func selectionSynthetic() map[string]*contract.Manifest {
 func selectionRel(root string, paths []string) []string {
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
-		if r, err := filepath.Rel(root, p); err == nil {
+		if r, err := filepath.Rel(root, p); err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
 			p = r
 		}
 		out = append(out, filepath.ToSlash(p))
 	}
 	return out
+}
+
+func TestSelectionRelOutsideRoot(t *testing.T) {
+	got := selectionRel("/home/runner/work/Tartarus/Tartarus", []string{
+		"/home/runner/work/Tartarus/Tartarus/core/t_os/t_os.c",
+		"/opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+	})
+	want := []string{
+		"core/t_os/t_os.c",
+		"/opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("selectionRel = %v, want %v", got, want)
+	}
 }
 
 // selectionManifests loads every tartarus.json under core/, testdata/ and

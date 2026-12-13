@@ -115,7 +115,7 @@ func TestMapTemplate(t *testing.T) {
 			t.Skip("host gcc not found")
 		}
 		for _, src := range []string{"mpbytes.c", "mpu32.c"} {
-			for _, std := range []string{"-std=c89", "-std=c23"} {
+			for _, std := range []string{"-std=c89", gccC23Std(t, gcc)} {
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				out, err := exec.CommandContext(ctx, gcc, std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
 					"-I"+dir, "-I"+filepath.Join(repo, "core", "t_page"),
