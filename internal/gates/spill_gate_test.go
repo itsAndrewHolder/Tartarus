@@ -72,6 +72,7 @@ func TestSpillApplies(t *testing.T) {
 		{"map without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: append(gen("map"), gen("map")...)}, false, diag.StatusFail, "no spill workload"},
 		{"sb without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("sb")}, false, diag.StatusFail, "no spill workload"},
 		{"pool without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("pool")}, false, diag.StatusFail, "no spill workload"},
+		{"list without workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("list")}, false, diag.StatusFail, "no spill workload"},
 		{"stub only", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("stub")}, false, diag.StatusSkipped, "no paged container"},
 		{"vec with workload", contract.Manifest{Memory: contract.MemoryPaged, Generated: gen("vec"), Spill: &contract.SpillConfig{Workload: "spill_x.c"}}, true, "", ""},
 		{"quarantine", contract.Manifest{Memory: contract.MemoryPaged, Triage: "foreign_quarantine"}, false, diag.StatusSkipped, "foreign_quarantine"},
@@ -154,7 +155,7 @@ func requireSpillHost(t *testing.T) {
 // eviction diverges.
 func TestRunSpillHost(t *testing.T) {
 	requireSpillHost(t)
-	for _, s := range []string{"t_pool", "t_vec", "t_map", "t_sb"} {
+	for _, s := range []string{"t_pool", "t_vec", "t_map", "t_sb", "t_list"} {
 		t.Run(s, func(t *testing.T) {
 			dir, err := filepath.Abs(filepath.Join(f64Repo, "core", s))
 			if err != nil {

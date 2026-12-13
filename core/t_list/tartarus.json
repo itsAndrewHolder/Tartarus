@@ -1,0 +1,74 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_list",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Generated doubly linked list of typed payloads stored in a paged generational slot pool over a caller's t_page space, linked exclusively by packed t_u32 handles (20-bit slot, 12-bit generation, 0 = null): push/pop front/back, insert_after, remove, move_to_front (LRU), forward/backward traversal, payload accessors and epoch-checked iteration, with stale handles refused and atomic undo on mid-operation page faults.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "kind": "library",
+  "header": "t_list.h",
+  "sources": [],
+  "generated": [
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_list.h",
+        "t_list.c"
+      ],
+      "command": "tartarus gen container --kind list --type t_u32 --name t_list --resident-cap 2 --codec none --out ."
+    }
+  ],
+  "tests": [
+    "test_t_list.c"
+  ],
+  "benches": [
+    "bench_t_list.c"
+  ],
+  "deps": [
+    "../t_page"
+  ],
+  "formal_harnesses": [
+    "formal_t_list_ops.c",
+    "formal_t_list_remove.c",
+    "formal_t_list_lru.c",
+    "formal_t_list_stale.c"
+  ],
+  "cbmc_unwind": 6,
+  "unverified_boundary": "Caller owns the page table and space and pins or unpins list pages only through t_list calls (one release per successful get_read/get_write, before any mutating call). CBMC covers lists of up to 3 nodes on a resident T_LIST_PAGES space (handles, push/pop/insert_after, remove, move_to_front, arbitrary stale/null handles, iteration); larger lists, LRU capacity-8 100-access workloads, short-space FULL, foreign-frame PAGE_FAULT, EPOCH_LIMIT, undo rollback and multi-page spill fault recovery are covered by unit tests, differential fuzzing and L4-spill.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "spill": {
+    "workload": "spill_t_list.c",
+    "generated": [
+      {
+        "tool": "tartarus gen",
+        "version": "0.3.0",
+        "inputs": [],
+        "outputs": [
+          "t_list_min.h",
+          "t_list_min.c"
+        ],
+        "command": "tartarus gen container --kind list --type t_u32 --name t_list_min --resident-cap 1 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+      },
+      {
+        "tool": "tartarus gen",
+        "version": "0.3.0",
+        "inputs": [],
+        "outputs": [
+          "t_list_all.h",
+          "t_list_all.c"
+        ],
+        "command": "tartarus gen container --kind list --type t_u32 --name t_list_all --resident-cap 8 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+      }
+    ],
+    "deps": [
+      "../t_spill"
+    ]
+  }
+}

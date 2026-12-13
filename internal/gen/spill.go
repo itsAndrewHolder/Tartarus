@@ -9,7 +9,7 @@ import (
 // spillContainer separates logical page numbers from physical frame indices.
 // Each generated name owns one binding, since page callbacks take two indices.
 // Codecs are total functions for a four-byte wire value, including all-zero.
-// Pool and vec pages are arrays of elements; a map page is a stripe of
+// Pool, vec and list pages are arrays of slots/elements; a map page is a stripe of
 // entries, index slots and key bytes (CP 7.19a); an sb page is chars, each
 // spilled as the word of its byte (the built-in codec only).
 func spillContainer(req ContainerRequest, hdr, src string) ([]OutputFile, error) {
@@ -70,6 +70,18 @@ func spillContainer(req ContainerRequest, hdr, src string) ([]OutputFile, error)
         `
 			decode = `owner->frames[f][i].meta = t_spill_decode_u32(&stage[at]);
             owner->frames[f][i].next = t_spill_decode_u32(&stage[at + 4U]);
+            `
+		} else if req.Kind == ListKind {
+			stride, at, item = "20", "at + 16U", item+".rec.payload"
+			encode = `t_spill_encode_u32(&stage[at], owner->frames[f][i].meta);
+        t_spill_encode_u32(&stage[at + 4U], owner->frames[f][i].free_next);
+        t_spill_encode_u32(&stage[at + 8U], owner->frames[f][i].rec.prev);
+        t_spill_encode_u32(&stage[at + 12U], owner->frames[f][i].rec.next);
+        `
+			decode = `owner->frames[f][i].meta = t_spill_decode_u32(&stage[at]);
+            owner->frames[f][i].free_next = t_spill_decode_u32(&stage[at + 4U]);
+            owner->frames[f][i].rec.prev = t_spill_decode_u32(&stage[at + 8U]);
+            owner->frames[f][i].rec.next = t_spill_decode_u32(&stage[at + 12U]);
             `
 		}
 		encode += "t_spill_encode_u32(&stage[" + at + "], " + word(item) + ");"

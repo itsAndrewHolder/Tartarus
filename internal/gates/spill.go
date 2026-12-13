@@ -37,8 +37,8 @@ const (
 )
 
 // spillPagedKinds are the generated container kinds that page through
-// t_page and can spill (CP 7.19a: all four); each needs a workload.
-var spillPagedKinds = []string{"pool", "vec", "map", "sb"}
+// t_page and can spill (CP 7.19a, 7.24); each needs a workload.
+var spillPagedKinds = []string{"pool", "vec", "map", "sb", "list"}
 
 // spillFaultKinds are the fault kinds of t_spill_fault.h, in its order.
 var spillFaultKinds = []string{"open-fail", "read-fail", "write-fail", "short-write", "disk-full"}

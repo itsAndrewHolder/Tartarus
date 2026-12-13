@@ -13,14 +13,14 @@ var gateCodeDigests = map[string]string{
 	"layer3":         "11175aea2646ed4f0e10ecc58688086b1f3efc2a3ad5c50be35eeb8cbc69bffe",
 	"layer3-kernel":  "5486e3819abc3c04516cc1c394b6a15ba5f269eab4b015c5dfb5ebd48b0230da",
 	"layer3-sparc64": "8682f9da95a603ca0e3eec116857aa43a79b1cb082a12e77ad51e7f8e5d536a1",
-	"layer4":         "7e01ee330819ae6c37f567976c959aed60f829111f4e35f4a47b6a98cf10e939",
+	"layer4":         "6220497bb1ec6c93a3b86a8c8403a1beb602be256125f1e215d409cb2463b758",
 	"layer5":         "d72090d4b660894610473c29a6ab8559c958d58398be670b74819faafe870792",
-	"runner":         "e2a03f4c3b512b3e385141465c048836c5efa595e7e9d27803709f12e3e9e4b5",
+	"runner":         "05ed405ad9265b4dead35735ab2663533a932e96a5f58cf068acde0414b209ce",
 }
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "3d219c561f822add634e6291f9c1aceaa4fd30a821774c92d83f027b25d5753f"
+const closureSourceDigest = "0bacd6865ef22bd8c447f13b44de3d97c53e1fb90597bc37bdcff66b034338d8"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.
