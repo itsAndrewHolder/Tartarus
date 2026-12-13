@@ -1,0 +1,175 @@
+#ifndef TARTARUS_LINT_CHECKS_MISRA25_H
+#define TARTARUS_LINT_CHECKS_MISRA25_H
+
+#include "json_out.h"
+
+#include "clang/AST/ASTContext.h"
+#include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/Basic/Diagnostic.h"
+#include "clang/Lex/PPCallbacks.h"
+#include "clang/Lex/Preprocessor.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace tartarus {
+
+struct Misra25Ctx;
+
+// Misra25Rule describes one rule in the native MISRA C:2025 / Tartarus rule
+// table (CP 8.1, D17).
+//
+// Scope convention (Q6):
+//   - SCOPE_ALL:   active in Tiers 0-3 (every MISRA guideline rule; severity
+//                  is promoted in Go under the Tier 0 GRP).
+//   - SCOPE_TIER0: active only in Tier 0 (Tartarus-only rules with no MISRA
+//                  number, e.g. tagged-union and OS-confinement rules).
+//
+// Claim & dialect convention (C23 QC / C++ users):
+//   - CLAIM_MISRA:    lists only C89..C17 (never c23 or cxx*).
+//   - CLAIM_TARTARUS: lists all applicable dialects including c23 / cxx17..23.
+struct Misra25Rule {
+    enum Scope { SCOPE_ALL, SCOPE_TIER0 };
+    enum Claim { CLAIM_MISRA, CLAIM_TARTARUS };
+    static constexpr size_t kMaxDialects = 9;
+
+    const char *id;
+    const char *guideline;
+    Scope scope;
+    Claim claim;
+    const char *dialects[kMaxDialects]; // null-terminated: c89,c99,c11,c17,c23,cxx17,cxx20,cxx23
+    void (*run)(Misra25Ctx &);
+};
+
+// Misra25PPState carries preprocessor events observed during preprocessing so
+// AST-phase rules and PP-phase rules share one slice-filtered record.
+struct Misra25PPState {
+    struct MacroEvent {
+        std::string name;
+        std::string file;
+        unsigned line = 0;
+        unsigned column = 0;
+        bool isFunctionLike = false;
+    };
+    struct IncludeEvent {
+        std::string header;
+        std::string file;
+        unsigned line = 0;
+        unsigned column = 0;
+        bool isAngled = false;
+    };
+    std::vector<MacroEvent> macros;
+    std::vector<IncludeEvent> includes;
+};
+
+// normalizeComplianceTier maps a manifest compliance profile or explicit tier
+// flag ("tier0".."tier3", "portable", "c89_lp64", "c99_strict", "gnu11_linux",
+// "cxx17_strict", etc.) to a canonical tier token. Empty defaults to "tier0".
+std::string normalizeComplianceTier(const std::string &compliance);
+
+// isBareTierFlag returns true when compliance is one of the CLI tier aliases
+// ("tier0", "tier1", "tier2", "tier3") rather than a schema_version 2 profile.
+bool isBareTierFlag(const std::string &compliance);
+
+// detectDialect classifies Clang's active LangOptions into one of:
+// "c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23".
+std::string detectDialect(const clang::LangOptions &langOpts);
+
+// ruleApplies decides whether a rule runs for the given normalized compliance
+// tier and detected dialect.
+bool ruleApplies(const Misra25Rule &rule,
+                 const std::string &complianceTier,
+                 const std::string &dialect);
+
+struct Misra25Ctx {
+    clang::ASTContext &ast;
+    const LintConfig &cfg;
+    std::vector<LintDiagnostic> &diags;
+    CrossTUState &crossTU;
+    const Misra25PPState &ppState;
+    std::string dialect;
+    std::string complianceTier;
+    std::vector<const clang::FunctionDecl *> functions;
+
+    bool locInSlice(clang::SourceLocation loc, bool skipTestFiles = false) const;
+
+    // makeLintFix translates a Clang CharSourceRange into a 1-based LintFix.
+    // Returns false if the range is invalid or outside the slice.
+    bool makeLintFix(clang::CharSourceRange range,
+                     const std::string &replacement,
+                     const std::string &applicability,
+                     const std::string &id,
+                     LintFix &out) const;
+
+    // makeFixFromHint translates a Clang FixItHint into a 1-based LintFix.
+    bool makeFixFromHint(const clang::FixItHint &hint,
+                         const std::string &applicability,
+                         const std::string &id,
+                         LintFix &out) const;
+
+    void addM25Diag(const std::string &ruleId,
+                    clang::SourceLocation loc,
+                    const std::string &msg,
+                    const std::string &hint,
+                    const std::vector<LintFix> &fixes = {});
+};
+
+// Misra25PPCallbacks captures preprocessor events for the MISRA 2025 engine.
+class Misra25PPCallbacks : public clang::PPCallbacks {
+public:
+    Misra25PPCallbacks(clang::Preprocessor &pp,
+                       const LintConfig &cfg,
+                       std::vector<LintDiagnostic> &diags,
+                       std::shared_ptr<Misra25PPState> state);
+
+    void MacroDefined(const clang::Token &macroNameTok,
+                      const clang::MacroDirective *md) override;
+
+    void InclusionDirective(clang::SourceLocation hashLoc,
+                            const clang::Token &includeTok,
+                            llvm::StringRef fileName,
+                            bool isAngled,
+                            clang::CharSourceRange filenameRange,
+                            clang::OptionalFileEntryRef file,
+                            llvm::StringRef searchPath,
+                            llvm::StringRef relativePath,
+                            const clang::Module *suggestedModule,
+                            bool moduleImported,
+                            clang::SrcMgr::CharacteristicKind fileType) override;
+
+    void EndOfMainFile() override;
+
+private:
+    clang::Preprocessor &PP_;
+    const LintConfig &Cfg_;
+    std::vector<LintDiagnostic> &Diags_;
+    std::shared_ptr<Misra25PPState> State_;
+};
+
+// Misra25Visitor traverses the AST once to collect declarations and dispatches
+// every applicable rule in the MISRA C:2025 rule table.
+class Misra25Visitor : public clang::RecursiveASTVisitor<Misra25Visitor> {
+public:
+    Misra25Visitor(clang::ASTContext &ctx,
+                   const LintConfig &cfg,
+                   std::vector<LintDiagnostic> &diags,
+                   CrossTUState &crossTU,
+                   std::shared_ptr<Misra25PPState> ppState);
+
+    bool VisitFunctionDecl(clang::FunctionDecl *fd);
+
+    void runRules();
+
+private:
+    clang::ASTContext &Ctx_;
+    const LintConfig &Cfg_;
+    std::vector<LintDiagnostic> &Diags_;
+    CrossTUState &CrossTU_;
+    std::shared_ptr<Misra25PPState> PPState_;
+    std::vector<const clang::FunctionDecl *> Functions_;
+};
+
+} // namespace tartarus
+
+#endif // TARTARUS_LINT_CHECKS_MISRA25_H

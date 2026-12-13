@@ -497,6 +497,8 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}},
 		}
 	}
+	// CP 8.1: apply MISRA C:2025 tier severity in Go (Tier 0 GRP vs Tiers 1-3).
+	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
 		for _, rel := range sliceSuppressionFiles(m) {

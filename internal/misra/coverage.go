@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 
 	misradoc "github.com/itsAndrewHolder/Tartarus/docs/misra"
 )
@@ -81,14 +82,50 @@ func (r CoverageRow) Evidence() string {
 // category from the re-categorization plan for C90 guidelines (CP 2.9), and
 // its MISRA category for the rest.
 func (t *Table) Severity(id string) (string, bool) {
+	return t.SeverityForCompliance(id, "")
+}
+
+// IsTier0Compliance reports whether a compliance string names Tier 0
+// (empty, "portable", or "tier0").
+func IsTier0Compliance(compliance string) bool {
+	c := strings.TrimSpace(strings.ToLower(compliance))
+	return c == "" || c == "portable" || c == "tier0"
+}
+
+// SeverityForCompliance (CP 8.1) returns the MISRA category for a guideline
+// under the given compliance tier: in Tier 0 ("", "portable", "tier0") it
+// returns the Tier 0 GRP category for C90 guidelines (Required -> Mandatory,
+// Advisory -> Required); in Tiers 1-3 it returns the original MISRA C:2025
+// category.
+func (t *Table) SeverityForCompliance(id, compliance string) (string, bool) {
 	g, ok := t.Lookup(id)
 	if !ok {
 		return "", false
 	}
-	if r, ok := t.tier0()[id]; ok {
-		return r.Tier0, true
+	if IsTier0Compliance(compliance) {
+		if r, ok := t.tier0()[g.ID]; ok {
+			return r.Tier0, true
+		}
 	}
 	return g.Category, true
+}
+
+var (
+	defaultTableOnce sync.Once
+	defaultTable     *Table
+	defaultTableErr  error
+)
+
+// GuidelineSeverity resolves a guideline's category under compliance against
+// the embedded MISRA C:2025 facts table (parsed once and cached).
+func GuidelineSeverity(id, compliance string) (string, bool) {
+	defaultTableOnce.Do(func() {
+		defaultTable, defaultTableErr = Load()
+	})
+	if defaultTableErr != nil || defaultTable == nil {
+		return "", false
+	}
+	return defaultTable.SeverityForCompliance(id, compliance)
 }
 
 // tier0 resolves the embedded plan against this table once; a table the

@@ -142,6 +142,33 @@
     },
     {
       "paths": [
+        "testdata/misra25/**"
+      ],
+      "tests": [
+        "TestMisra25"
+      ],
+      "why": "native MISRA C:2025 rule fixtures (CP 8.1)"
+    },
+    {
+      "paths": [
+        "testdata/dialect_c23/**"
+      ],
+      "tests": [
+        "TestC23ColumnRunsTartarusRulesOnly"
+      ],
+      "why": "C23 dialect fixture used by C23 Tartarus-only claim E2E (CP 8.1)"
+    },
+    {
+      "paths": [
+        "testdata/dialect_cxx17/**"
+      ],
+      "tests": [
+        "TestCxxParseSmoke"
+      ],
+      "why": "C++17 dialect fixture used by C++ parse smoke E2E (CP 8.1)"
+    },
+    {
+      "paths": [
         "testdata/compiler_evidence/**"
       ],
       "tests": [
@@ -306,9 +333,7 @@
         "testdata/compdb_tok/**",
         "testdata/dialect_c11/**",
         "testdata/dialect_c17/**",
-        "testdata/dialect_c23/**",
         "testdata/dialect_c99/**",
-        "testdata/dialect_cxx17/**",
         "testdata/dialect_gnu11/**",
         "testdata/dialect_gnuxx17/**",
         "testdata/exec_oracle/**",

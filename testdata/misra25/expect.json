@@ -1,0 +1,16 @@
+[
+  {
+    "slug": "r0_0",
+    "kind": "neg",
+    "rule": "T-M25-R0-0",
+    "file": "r0_0.c",
+    "line": 5
+  },
+  {
+    "slug": "r0_0",
+    "kind": "pos",
+    "rule": "T-M25-R0-0",
+    "file": "r0_0.c",
+    "line": 0
+  }
+]

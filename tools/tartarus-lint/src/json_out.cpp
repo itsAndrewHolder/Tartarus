@@ -165,8 +165,28 @@ std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags) {
             << "\"line\":" << d.line << ","
             << "\"column\":" << d.column << ","
             << "\"message\":\"" << escapeJSON(d.message) << "\","
-            << "\"hint\":\"" << escapeJSON(d.hint) << "\""
-            << "}";
+            << "\"hint\":\"" << escapeJSON(d.hint) << "\"";
+        if (!d.fixes.empty()) {
+            out << ",\"fixes\":[";
+            for (size_t j = 0; j < d.fixes.size(); ++j) {
+                const auto &fx = d.fixes[j];
+                out << "{"
+                    << "\"id\":\"" << escapeJSON(fx.id) << "\","
+                    << "\"file\":\"" << escapeJSON(fx.file) << "\","
+                    << "\"start_line\":" << fx.startLine << ","
+                    << "\"start_col\":" << fx.startCol << ","
+                    << "\"end_line\":" << fx.endLine << ","
+                    << "\"end_col\":" << fx.endCol << ","
+                    << "\"replacement\":\"" << escapeJSON(fx.replacement) << "\","
+                    << "\"applicability\":\"" << escapeJSON(fx.applicability) << "\""
+                    << "}";
+                if (j + 1 < d.fixes.size()) {
+                    out << ",";
+                }
+            }
+            out << "]";
+        }
+        out << "}";
         if (i + 1 < diags.size()) {
             out << ",";
         }

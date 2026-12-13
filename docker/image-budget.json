@@ -123,6 +123,11 @@
       "checkpoint": "7.20",
       "bytes": 16995,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 7.20 (1edf0f6f82a6, 3677329128 bytes, up from 3677312133). CP 7.20 adds POSIX startup environment accessors to arch/linux for four CPU ABIs."
+    },
+    {
+      "checkpoint": "8.1",
+      "bytes": 343770,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.1 (d2c5fa13a3c5, 3677672898 bytes, up from 3677329128). CP 8.1: native MISRA C:2025 scaffold (checks_misra25.cpp + structured fixes[]) in tartarus-lint."
     }
   ],
   "wine_allowance_bytes": 0

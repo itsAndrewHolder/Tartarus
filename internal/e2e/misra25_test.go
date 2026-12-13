@@ -1,0 +1,461 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
+)
+
+type misra25ExpectRow struct {
+	Slug string `json:"slug"`
+	Kind string `json:"kind"`
+	Dir  string `json:"dir,omitempty"`
+	Rule string `json:"rule"`
+	File string `json:"file"`
+	Line int    `json:"line"`
+}
+
+func (r misra25ExpectRow) fixtureDirName() string {
+	if strings.TrimSpace(r.Dir) != "" {
+		return r.Dir
+	}
+	return r.Kind
+}
+
+func lockSliceDir(t *testing.T, workDir string) {
+	t.Helper()
+	_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
+	_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatalf("load manifest in %s: %v", workDir, err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatalf("compute lock in %s: %v", workDir, err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatalf("write lock in %s: %v", workDir, err)
+	}
+}
+
+// TestMisra25 (CP 8.1) is a Go E2E harness (not a static transcript: it is
+// data-driven over testdata/misra25/expect.json, locks each copied fixture on
+// the fly, runs neg fixtures twice to assert identical non-empty fingerprints,
+// and checks structured fixes[] round-tripping).
+func TestMisra25(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+
+	expectPath := filepath.Join(root, "testdata", "misra25", "expect.json")
+	raw, err := os.ReadFile(expectPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", expectPath, err)
+	}
+	var rows []misra25ExpectRow
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("parse %s: %v", expectPath, err)
+	}
+	if len(rows) == 0 {
+		t.Fatalf("%s has no rows", expectPath)
+	}
+
+	// Group by slug so subtests nest as TestMisra25/<slug>/<fixtureDirName>.
+	var slugs []string
+	bySlug := map[string][]misra25ExpectRow{}
+	for _, r := range rows {
+		if _, seen := bySlug[r.Slug]; !seen {
+			slugs = append(slugs, r.Slug)
+		}
+		bySlug[r.Slug] = append(bySlug[r.Slug], r)
+	}
+
+	for _, slug := range slugs {
+		slug := slug
+		slugRows := bySlug[slug]
+		t.Run(slug, func(t *testing.T) {
+			t.Parallel()
+			for _, r := range slugRows {
+				r := r
+				dirName := r.fixtureDirName()
+				t.Run(dirName, func(t *testing.T) {
+					t.Parallel()
+					workDir := t.TempDir()
+					copyDir(t, filepath.Join(root, "testdata", "misra25", r.Slug, dirName), workDir)
+					lockSliceDir(t, workDir)
+
+					code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+
+					if r.Kind == "pos" {
+						if code != 0 || rep.Status != diag.StatusPass {
+							t.Fatalf("pos fixture %s/%s failed (exit %d):\n%s", r.Slug, dirName, code, out)
+						}
+						for _, d := range rep.Diagnostics {
+							if d.RuleID == r.Rule {
+								t.Fatalf("pos fixture %s/%s unexpectedly reported %s:\n%s", r.Slug, dirName, r.Rule, out)
+							}
+						}
+						return
+					}
+
+					// neg fixture: must fail with r.Rule at r.File:r.Line and a
+					// stable non-empty fingerprint across two runs.
+					if code == 0 || rep.Status == diag.StatusPass {
+						t.Fatalf("neg fixture %s/%s passed, expected failure with %s:\n%s", r.Slug, dirName, r.Rule, out)
+					}
+					var matched *diag.Diagnostic
+					for i := range rep.Diagnostics {
+						d := &rep.Diagnostics[i]
+						if d.RuleID == r.Rule && diag.CleanSlicePath(d.File) == diag.CleanSlicePath(r.File) && d.Line == r.Line {
+							matched = d
+							break
+						}
+					}
+					if matched == nil {
+						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if matched.Fingerprint == "" {
+						t.Fatalf("neg fixture %s/%s has empty fingerprint for %s:\n%s", r.Slug, dirName, r.Rule, out)
+					}
+					fp1 := matched.Fingerprint
+
+					if r.Rule == "T-M25-R0-0" {
+						if len(matched.Fixes) != 1 {
+							t.Fatalf("T-M25-R0-0 expected 1 structured fix, got %d:\n%s", len(matched.Fixes), out)
+						}
+						fx := matched.Fixes[0]
+						if fx.ID != "T-M25-R0-0-rename" || fx.Replacement != "m25_example_ok" || fx.Applicability != diag.ApplicabilitySuggested {
+							t.Fatalf("T-M25-R0-0 unexpected fix: %+v", fx)
+						}
+						if fx.Range.StartLine != r.Line || fx.Range.EndLine != r.Line || fx.Range.StartCol <= 0 || fx.Range.EndCol <= fx.Range.StartCol {
+							t.Fatalf("T-M25-R0-0 unexpected fix range: %+v", fx.Range)
+						}
+					}
+
+					// Second run must produce the exact same fingerprint (`--fast`
+					// does not write .tartarus-state.json or consume retries).
+					code2, rep2, out2 := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+					if code2 == 0 {
+						t.Fatalf("second run on %s/%s passed unexpectedly:\n%s", r.Slug, dirName, out2)
+					}
+					fp2 := ""
+					for _, d := range rep2.Diagnostics {
+						if d.RuleID == r.Rule && diag.CleanSlicePath(d.File) == diag.CleanSlicePath(r.File) && d.Line == r.Line {
+							fp2 = d.Fingerprint
+							break
+						}
+					}
+					if fp2 != fp1 {
+						t.Fatalf("fingerprint changed across runs for %s/%s: run1=%q run2=%q", r.Slug, dirName, fp1, fp2)
+					}
+				})
+			}
+		})
+	}
+}
+
+// TestComplianceTierScopeE2E (CP 8.1) proves that tartarus-lint
+// --compliance=tier0 runs both SCOPE_ALL (T-M25-R0-0) and SCOPE_TIER0
+// (T-L1-SELFTEST-T0), while --compliance=tier1 skips SCOPE_TIER0 and keeps
+// SCOPE_ALL active. Written as a Go test because it invokes tartarus-lint
+// directly inside the sandbox under two compliance flags.
+func TestComplianceTierScopeE2E(t *testing.T) {
+	t.Parallel()
+	_, image, _ := requireE2E(t)
+
+	workDir := t.TempDir()
+	src := `/* @tartarus-file version=` + version.Number + ` schema=1 env=freestanding mem=no_alloc */
+#include "tartarus.h"
+
+static t_u32 m25_example_bad(t_u32 x)
+{
+    t_assert(x <= 100U);
+    return x + 1U;
+}
+
+static t_u32 m25_example_tier0_bad(t_u32 x)
+{
+    t_assert(x <= 100U);
+    return m25_example_bad(x);
+}
+
+t_u32 scope_entry(t_u32 x)
+{
+    t_assert(x <= 100U);
+    return m25_example_tier0_bad(x);
+}
+`
+	if err := os.WriteFile(filepath.Join(workDir, "scope.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runLint := func(tier string) []diag.Diagnostic {
+		// RunToolInSandbox acquires a container-start slot internally; only
+		// take a process-mode slot here to avoid double-acquiring at cap 2.
+		release := acquireProcessSlot(t)
+		defer release()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		stdout, stderr, runErr := docker.RunToolInSandbox(ctx, image, workDir,
+			"tartarus-lint",
+			"--mode=pure",
+			"--env=freestanding",
+			"--memory=no_alloc",
+			"--slice-dir=/workspace/src",
+			"--slice-name=scope",
+			"--slice-mode=greenfield",
+			"--compliance="+tier,
+			"/workspace/src/scope.c",
+			"--",
+			"-std=c89",
+			"-I/opt/tartarus/include/lanes/x86_64-gcc",
+			"-I/opt/tartarus/include",
+		)
+		if ctx.Err() != nil {
+			t.Fatalf("tier=%s RunToolInSandbox context error: %v (runErr=%v)\nstderr=%s", tier, ctx.Err(), runErr, stderr)
+		}
+		if strings.TrimSpace(stdout) == "" {
+			t.Fatalf("tier=%s tartarus-lint returned empty stdout (runErr=%v)\nstderr=%s", tier, runErr, stderr)
+		}
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", stdout)
+		if err != nil {
+			t.Fatalf("tier=%s ParseTartarusLintJSON: %v\nstdout=%s\nstderr=%s", tier, err, stdout, stderr)
+		}
+		return ds
+	}
+
+	hasRule := func(ds []diag.Diagnostic, id string) bool {
+		for _, d := range ds {
+			if d.RuleID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	ds0 := runLint("tier0")
+	if !hasRule(ds0, "T-M25-R0-0") || !hasRule(ds0, "T-L1-SELFTEST-T0") {
+		t.Fatalf("--compliance=tier0 expected both T-M25-R0-0 and T-L1-SELFTEST-T0, got: %+v", ds0)
+	}
+
+	ds1 := runLint("tier1")
+	if !hasRule(ds1, "T-M25-R0-0") {
+		t.Fatalf("--compliance=tier1 must still run SCOPE_ALL rule T-M25-R0-0, got: %+v", ds1)
+	}
+	if hasRule(ds1, "T-L1-SELFTEST-T0") {
+		t.Fatalf("--compliance=tier1 must skip SCOPE_TIER0 rule T-L1-SELFTEST-T0, got: %+v", ds1)
+	}
+}
+
+// TestC23ColumnRunsTartarusRulesOnly (CP 8.1, C23 QC) proves that on the C23
+// slice (testdata/dialect_c23/), Tartarus-claim rules (e.g. T-L1-NO-RECURSION)
+// still report while no MISRA-claim rule (T-M25-R0-0 or T-MISRA-*) appears.
+// Written as a Go test because it mutates a temp copy of dialect_c23, locks it,
+// and inspects Claim metadata on every returned diagnostic.
+func TestC23ColumnRunsTartarusRulesOnly(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "dialect_c23"), workDir)
+	d23Path := filepath.Join(workDir, "d23.c")
+	orig, err := os.ReadFile(d23Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(string(orig),
+		"t_u32 d23_check(const t_u32 *ptr) {",
+		`static t_u32 m25_example_bad(t_u32 x) {
+    t_assert(x <= 1000U);
+    return (x == 0U) ? 0U : m25_example_bad(x - 1U);
+}
+
+t_u32 d23_check(const t_u32 *ptr) {`,
+		1)
+	mutated = strings.Replace(mutated,
+		"return limit;",
+		"return m25_example_bad(limit);",
+		1)
+	if mutated == string(orig) {
+		t.Fatal("failed to inject C23 test function into d23.c")
+	}
+	if err := os.WriteFile(d23Path, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lockSliceDir(t, workDir)
+
+	// Run full --phase verify (which applies the tier matrix so
+	// L1-cppcheck-misra is skipped on c23_strict, unlike --fast) and stops
+	// after L1 failure.
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("expected C23 slice with recursion to fail, got pass:\n%s", out)
+	}
+	sawCppcheckSkipped := false
+	for _, g := range rep.Gates {
+		if g.Name == "L1-cppcheck-misra" && g.Status == diag.StatusSkipped {
+			sawCppcheckSkipped = true
+		}
+	}
+	if !sawCppcheckSkipped {
+		t.Fatalf("expected L1-cppcheck-misra to be skipped on c23_strict:\n%s", out)
+	}
+	sawTartarus := false
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-L1-NO-RECURSION" {
+			sawTartarus = true
+		}
+		doc, ok := diag.LookupRule(d.RuleID)
+		if !ok {
+			t.Fatalf("C23 slice emitted unregistered rule %s (fail closed):\n%s", d.RuleID, out)
+		}
+		if doc.Claim == diag.ClaimMisra {
+			t.Fatalf("C23 slice emitted MISRA-claim rule %s (must never run on c23):\n%s", d.RuleID, out)
+		}
+	}
+	if !sawTartarus {
+		t.Fatalf("C23 slice did not report claim:tartarus rule T-L1-NO-RECURSION:\n%s", out)
+	}
+}
+
+// TestC23ParseSmoke (CP 8.1, C23 QC) verifies that tartarus-lint parses a C23
+// slice using nullptr, constexpr, typeof, _BitInt(33), [[maybe_unused]], and
+// #embed with exit status 0, valid JSON, and no T-LINT-PARSE. Written as a Go
+// test because it creates and locks an ephemeral C23 slice with an embedded
+// binary payload and runs --only L1-tartarus-lint (Clang 20 supports #embed;
+// container GCC 14 does not).
+func TestC23ParseSmoke(t *testing.T) {
+	t.Parallel()
+	bin, image, _ := requireE2E(t)
+
+	workDir := t.TempDir()
+	files := map[string]string{
+		"emb.bin": "abc",
+		"tartarus.json": `{
+  "schema_version": 2,
+  "tartarus_version": "` + version.Number + `",
+  "name": "c23smoke",
+  "purpose": "C23 parse smoke fixture for tartarus-lint (CP 8.1)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 parse smoke test covering nullptr, constexpr, typeof, _BitInt, attributes, and #embed",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "c23smoke.h",
+  "sources": ["c23smoke.c"],
+  "tests": ["test_c23smoke.c"],
+  "formal_harnesses": []
+}
+`,
+		"c23smoke.h": `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c23_strict reason="C23 parse smoke" */
+#ifndef C23SMOKE_H
+#define C23SMOKE_H
+
+#include "tartarus.h"
+
+/* Exercises C23 syntax in tartarus-lint. */
+t_u32 c23smoke_eval(const t_u32 *ptr);
+
+#endif
+`,
+		"c23smoke.c": `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c23_strict reason="C23 parse smoke" */
+#include "c23smoke.h"
+
+static const unsigned char c23smoke_bytes[] = {
+#embed "emb.bin"
+};
+
+t_u32 c23smoke_eval(const t_u32 *ptr)
+{
+    constexpr t_u32 k = 3U;
+    typeof(k) base = k;
+    _BitInt(33) wide = 1;
+    [[maybe_unused]] t_u32 head = (t_u32)c23smoke_bytes[0] + (t_u32)wide;
+    t_assert(base == 3U);
+    if (ptr == nullptr) {
+        return base;
+    }
+    return (*ptr) + base;
+}
+`,
+		"test_c23smoke.c": `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c23_strict reason="C23 parse smoke" */
+#include "c23smoke.h"
+
+int main(void)
+{
+    t_u32 v = c23smoke_eval(nullptr);
+    t_assert(v == 3U);
+    return (v == 3U) ? 0 : 1;
+}
+`,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(workDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lockSliceDir(t, workDir)
+
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-tartarus-lint", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("C23 parse smoke failed (exit %d):\n%s", code, out)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatalf("C23 parse smoke hit T-LINT-PARSE:\n%s", out)
+		}
+	}
+}
+
+// TestCxxParseSmoke (CP 8.1, C++ users) verifies that tartarus-lint parses a
+// cxx17_strict slice using classes, templates, namespaces, lambdas, and auto
+// with exit status 0, valid JSON, and no T-LINT-PARSE. Written as a Go test
+// because it extends a temp copy of testdata/dialect_cxx17 with lambda/auto
+// constructs and locks it before running check --fast.
+func TestCxxParseSmoke(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+
+	workDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "dialect_cxx17"), workDir)
+	cppPath := filepath.Join(workDir, "dcxx17.cpp")
+	orig, err := os.ReadFile(cppPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Extend Accumulator::add to exercise auto + lambda alongside class,
+	// template (clamp_val<t_u32>), and namespace (dcxx17).
+	mutated := strings.Replace(string(orig),
+		"    const t_u32 step = clamp_val<t_u32>(delta, 0U, room);",
+		"    auto bound = [room](t_u32 d) noexcept { return clamp_val<t_u32>(d, 0U, room); };\n    const auto step = bound(delta);",
+		1)
+	if mutated == string(orig) {
+		t.Fatal("failed to inject lambda/auto into dcxx17.cpp")
+	}
+	if err := os.WriteFile(cppPath, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lockSliceDir(t, workDir)
+
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("C++17 parse smoke failed (exit %d):\n%s", code, out)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatalf("C++17 parse smoke hit T-LINT-PARSE:\n%s", out)
+		}
+	}
+}

@@ -19,6 +19,21 @@ struct CrossTUState {
     std::set<std::string> test_referenced_funcs;
 };
 
+// LintFix describes a structured source edit attached to a LintDiagnostic
+// (CP 8.1). startLine/startCol are 1-based inclusive; endLine/endCol are
+// 1-based exclusive (matching Clang CharSourceRange; equal start/end encodes
+// a zero-width insertion).
+struct LintFix {
+    std::string id;
+    std::string file;
+    unsigned startLine = 0;
+    unsigned startCol = 0;
+    unsigned endLine = 0;
+    unsigned endCol = 0;
+    std::string replacement;
+    std::string applicability; // "machine", "suggested", or "none"
+};
+
 struct LintDiagnostic {
     std::string rule_id;
     std::string severity;
@@ -27,6 +42,7 @@ struct LintDiagnostic {
     unsigned column;
     std::string message;
     std::string hint;
+    std::vector<LintFix> fixes;
 };
 
 struct LintConfig {

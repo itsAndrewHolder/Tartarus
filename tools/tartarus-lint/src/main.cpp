@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "checks_misra25.h"
 #include "checks_pp.h"
 #include "json_out.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
@@ -121,8 +122,8 @@ llvm::cl::opt<unsigned> OptMaxComplexity(
 
 llvm::cl::opt<std::string> OptCompliance(
     "compliance",
-    llvm::cl::desc("Compliance tier of a schema_version 2 manifest (CP 3.8): enables the"
-                   " schema=2 provenance stamp checks"),
+    llvm::cl::desc("Compliance tier: tier0|tier1|tier2|tier3 (default tier0) or a"
+                   " schema_version 2 compliance profile (e.g. portable, c89_lp64, c23_strict)"),
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
 
@@ -136,16 +137,21 @@ public:
     TartarusASTConsumer(clang::ASTContext &Ctx,
                         const tartarus::LintConfig &Cfg,
                         std::vector<tartarus::LintDiagnostic> &Diags,
-                        tartarus::CrossTUState &CrossTU)
-        : Visitor_(Ctx, Cfg, Diags, CrossTU) {}
+                        tartarus::CrossTUState &CrossTU,
+                        std::shared_ptr<tartarus::Misra25PPState> M25PPState)
+        : Visitor_(Ctx, Cfg, Diags, CrossTU),
+          M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
+        M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
+        M25Visitor_.runRules();
     }
 
 private:
     tartarus::TartarusASTVisitor Visitor_;
+    tartarus::Misra25Visitor M25Visitor_;
 };
 
 class TartarusLintAction : public clang::ASTFrontendAction {
@@ -158,11 +164,15 @@ public:
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
         (void)InFile;
+        auto m25PPState = std::make_shared<tartarus::Misra25PPState>();
         CI.getPreprocessor().addPPCallbacks(
             std::make_unique<tartarus::TartarusPPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_));
+        CI.getPreprocessor().addPPCallbacks(
+            std::make_unique<tartarus::Misra25PPCallbacks>(
+                CI.getPreprocessor(), Cfg_, Diags_, m25PPState));
         return std::make_unique<TartarusASTConsumer>(
-            CI.getASTContext(), Cfg_, Diags_, CrossTU_);
+            CI.getASTContext(), Cfg_, Diags_, CrossTU_, std::move(m25PPState));
     }
 
 private:

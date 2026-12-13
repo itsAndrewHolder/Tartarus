@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,12 +11,21 @@ import (
 )
 
 func TestEveryRegisteredRuleHasHintAndExplain(t *testing.T) {
-	// 1. Every statically registered RuleDoc must be complete.
-	for _, doc := range AllRules() {
+	// 1. Every statically registered RuleDoc (including selftest rules) must be complete.
+	for _, doc := range AllRegisteredRules() {
 		if doc.ID == "" || doc.Layer == "" || doc.Summary == "" ||
 			doc.Rationale == "" || doc.Hint == "" || doc.Example == "" {
 			t.Fatalf("incomplete RuleDoc in registry: %+v", doc)
 		}
+	}
+	// Selftest rules must never appear in release AllRules() / explain --list.
+	for _, doc := range AllRules() {
+		if doc.Selftest {
+			t.Fatalf("selftest rule %q leaked into AllRules()", doc.ID)
+		}
+	}
+	if doc, ok := LookupRule("T-M25-R0-0"); !ok || !doc.Selftest {
+		t.Fatalf("T-M25-R0-0 must be registered with Selftest=true; got ok=%v doc=%+v", ok, doc)
 	}
 
 	// 2. Scan all Go & C++ sources for emitted "T-*" rule ID literals and assert every single
@@ -126,7 +136,7 @@ var agentNativeSamples = []string{
 // set, a valid fix kind, a reason when there is no mechanical fix, and no
 // copy-pasted reason used for more than 10 rules.
 func TestEveryRuleIsAgentNative(t *testing.T) {
-	docs := AllRules()
+	docs := AllRegisteredRules()
 	for _, id := range agentNativeSamples {
 		doc, ok := LookupRule(id)
 		if !ok {
@@ -238,5 +248,192 @@ func TestRecursionHintNamesVec(t *testing.T) {
 	}
 	if got := strings.Join(parts[2:], ""); got != RecursionHint {
 		t.Errorf("lint hint drifted from diag.RecursionHint:\nlint: %q\ndiag: %q", got, RecursionHint)
+	}
+}
+
+// TestEveryRuleHasDialectTag (CP 8.1, C23 QC / C++ users) verifies every
+// static and dynamic rule declares a valid claim ("misra" or "tartarus") and a
+// non-empty dialect list from {c89,c99,c11,c17,c23,cxx17,cxx20,cxx23}, and
+// that no MISRA-claim rule lists c23 or C++.
+func TestEveryRuleHasDialectTag(t *testing.T) {
+	docs := AllRegisteredRules()
+	for _, id := range agentNativeSamples {
+		doc, ok := LookupRule(id)
+		if !ok {
+			t.Fatalf("dynamic family sample %s does not resolve", id)
+		}
+		docs = append(docs, doc)
+	}
+	for _, doc := range docs {
+		if err := CheckDialectTag(doc); err != nil {
+			t.Errorf("bad dialect tag: %v", err)
+		}
+	}
+	// Non-vacuity: missing claim, empty dialects, unknown dialect, and MISRA on
+	// C23 or C++ must all be rejected.
+	bad := []RuleDoc{
+		{ID: "T-TEST-NOCLAIM", Claim: "", Dialects: []string{"c89"}},
+		{ID: "T-TEST-NODIALECT", Claim: ClaimTartarus, Dialects: nil},
+		{ID: "T-TEST-BADDIALECT", Claim: ClaimTartarus, Dialects: []string{"c98"}},
+		{ID: "T-TEST-MISRA-C23", Claim: ClaimMisra, Dialects: []string{"c89", "c23"}},
+		{ID: "T-TEST-MISRA-CXX", Claim: ClaimMisra, Dialects: []string{"c89", "cxx17"}},
+	}
+	for _, doc := range bad {
+		if CheckDialectTag(doc) == nil {
+			t.Errorf("expected CheckDialectTag to reject %+v", doc)
+		}
+	}
+}
+
+// TestParseTartarusLintJSONFixes (CP 8.1) verifies structured fixes[] emitted
+// by tartarus-lint round-trip into Diagnostic.Fixes and validate against
+// schemas/report.v2.json.
+func TestParseTartarusLintJSONFixes(t *testing.T) {
+	raw := `[
+  {
+    "rule_id": "T-M25-R0-0",
+    "severity": "error",
+    "file": "r0_0.c",
+    "line": 5,
+    "column": 14,
+    "message": "Selftest rule T-M25-R0-0 matched function 'm25_example_bad'.",
+    "hint": "Rename the selftest function from 'm25_example_bad' to 'm25_example_ok'.",
+    "fixes": [
+      {
+        "id": "T-M25-R0-0-rename",
+        "file": "r0_0.c",
+        "start_line": 5,
+        "start_col": 14,
+        "end_line": 5,
+        "end_col": 29,
+        "replacement": "m25_example_ok",
+        "applicability": "suggested"
+      }
+    ]
+  }
+]`
+	ds, err := ParseTartarusLintJSON("L1-tartarus-lint", raw)
+	if err != nil {
+		t.Fatalf("ParseTartarusLintJSON: %v", err)
+	}
+	if len(ds) != 1 {
+		t.Fatalf("got %d diagnostics, want 1", len(ds))
+	}
+	if len(ds[0].Fixes) != 1 {
+		t.Fatalf("got %d fixes, want 1", len(ds[0].Fixes))
+	}
+	fx := ds[0].Fixes[0]
+	if fx.ID != "T-M25-R0-0-rename" || fx.Replacement != "m25_example_ok" || fx.Applicability != ApplicabilitySuggested {
+		t.Fatalf("unexpected fix metadata: %+v", fx)
+	}
+	if fx.Range.StartLine != 5 || fx.Range.StartCol != 14 || fx.Range.EndLine != 5 || fx.Range.EndCol != 29 {
+		t.Fatalf("unexpected fix range: %+v", fx.Range)
+	}
+	rep := Report{
+		Status:      StatusFail,
+		Phase:       PhaseVerify,
+		Gates:       []GateResult{{Name: "L1-tartarus-lint", Status: StatusFail}},
+		Diagnostics: ds,
+	}
+	rep.SortAndDedupe()
+	schemaPath := filepath.Join("..", "..", "schemas", "report.v2.json")
+	schema, err := LoadSchemaFile(schemaPath)
+	if err != nil {
+		t.Fatalf("LoadSchemaFile: %v", err)
+	}
+	rawRep, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatalf("marshal report: %v", err)
+	}
+	var doc any
+	if err := json.Unmarshal(rawRep, &doc); err != nil {
+		t.Fatalf("unmarshal report: %v", err)
+	}
+	if errs := ValidateJSON(schema, doc); len(errs) > 0 {
+		t.Fatalf("report.v2.json rejected diagnostic with fixes[]: %v", errs)
+	}
+}
+
+// TestSortAndDedupeDropsCppcheckWhenNativeCovers (CP 8.1) proves that
+// SortAndDedupe drops a Cppcheck-derived T-MISRA-<g> diagnostic when a native
+// T-M25-* or legacy-owner rule covering the same guideline fires at the same
+// file:line, while preserving findings on other lines or guidelines.
+func TestSortAndDedupeDropsCppcheckWhenNativeCovers(t *testing.T) {
+	// Register a temporary rule with Guidelines=["8.18", "Dir 4.9"] for testing
+	// without adding any real MISRA rule permanently in CP 8.1 (package diag
+	// tests run serially, never t.Parallel while mutating ruleRegistry).
+	const tmpID = "T-M25-TEST-DEDUPE"
+	ruleRegistry[tmpID] = RuleDoc{
+		ID:                tmpID,
+		Layer:             "L1",
+		Summary:           "Test rule",
+		Rationale:         "Test",
+		Hint:              "Test",
+		Example:           "Test",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "test only",
+		FaultClass:        FaultStatic,
+		Guidelines:        []string{"8.18", "Dir 4.9"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+		Selftest:          true,
+	}
+	defer delete(ruleRegistry, tmpID)
+
+	rep := Report{
+		Status: StatusFail,
+		Phase:  PhaseVerify,
+		Diagnostics: []Diagnostic{
+			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: tmpID, Severity: "error", File: "a.c", Line: 10, Column: 1, Message: "native 8.18/Dir 4.9"},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-8.18", Severity: "error", File: "./a.c", Line: 10, Column: 5, Message: "cppcheck 8.18"},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-DIR-4.9", Severity: "error", File: "a.c", Line: 10, Column: 2, Message: "cppcheck dir 4.9"},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-8.18", Severity: "error", File: "a.c", Line: 11, Column: 1, Message: "cppcheck 8.18 other line"},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-10.3", Severity: "error", File: "a.c", Line: 10, Column: 1, Message: "cppcheck other guideline"},
+		},
+	}
+	rep.SortAndDedupe()
+	if len(rep.Diagnostics) != 3 {
+		t.Fatalf("got %d diagnostics, want 3 (same-line 8.18 and Dir 4.9 cppcheck dropped): %+v", len(rep.Diagnostics), rep.Diagnostics)
+	}
+	for _, d := range rep.Diagnostics {
+		if (d.RuleID == "T-MISRA-8.18" || d.RuleID == "T-MISRA-DIR-4.9") && d.Line == 10 {
+			t.Fatalf("duplicate Cppcheck %s at a.c:10 was not dropped: %+v", d.RuleID, rep.Diagnostics)
+		}
+	}
+}
+
+// TestMisraTierSeverityMapping (CP 8.1) proves that a MISRA C:2025 Required
+// guideline is Mandatory in Tier 0 (GRP) and Required in Tier 1, and that
+// ApplyComplianceSeverity maps Advisory to error in Tier 0 vs warning in Tier 1.
+func TestMisraTierSeverityMapping(t *testing.T) {
+	// Rule 8.18 is Required in MISRA C:2025 -> mandatory under Tier 0 GRP, required in Tier 1.
+	cat0, ok := MisraCategoryForCompliance("T-MISRA-8.18", "portable")
+	if !ok || cat0 != "mandatory" {
+		t.Fatalf("Tier 0 (portable) Rule 8.18 = (%q, %v), want (mandatory, true)", cat0, ok)
+	}
+	cat0Alias, ok := MisraCategoryForCompliance("T-MISRA-8.18", "tier0")
+	if !ok || cat0Alias != "mandatory" {
+		t.Fatalf("Tier 0 (tier0) Rule 8.18 = (%q, %v), want (mandatory, true)", cat0Alias, ok)
+	}
+	cat1, ok := MisraCategoryForCompliance("T-MISRA-8.18", "c89_lp64")
+	if !ok || cat1 != "required" {
+		t.Fatalf("Tier 1 (c89_lp64) Rule 8.18 = (%q, %v), want (required, true)", cat1, ok)
+	}
+	cat1Alias, ok := MisraCategoryForCompliance("T-MISRA-8.18", "tier1")
+	if !ok || cat1Alias != "required" {
+		t.Fatalf("Tier 1 (tier1) Rule 8.18 = (%q, %v), want (required, true)", cat1Alias, ok)
+	}
+
+	// Rule 8.9 is Advisory in MISRA C:2025 -> Required (error) in Tier 0, Advisory (warning) in Tier 1.
+	ds0 := []Diagnostic{{RuleID: "T-MISRA-8.9", Severity: "error"}}
+	ApplyComplianceSeverity(ds0, "portable")
+	if ds0[0].Severity != "error" {
+		t.Fatalf("Tier 0 Advisory Rule 8.9 severity = %q, want error", ds0[0].Severity)
+	}
+	ds1 := []Diagnostic{{RuleID: "T-MISRA-8.9", Severity: "error"}}
+	ApplyComplianceSeverity(ds1, "c89_lp64")
+	if ds1[0].Severity != "warning" {
+		t.Fatalf("Tier 1 Advisory Rule 8.9 severity = %q, want warning", ds1[0].Severity)
 	}
 }

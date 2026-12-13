@@ -87,7 +87,10 @@ add_executable(tartarus-lint
     src/json_out.cpp
     src/checks_pp.cpp
     src/checks_ast.cpp
+    src/checks_misra25.cpp
 )
+
+option(TARTARUS_LINT_SELFTEST "Compile in MISRA 2025 harness selftest rules (CP 8.1)" ON)
 
 target_include_directories(tartarus-lint SYSTEM PRIVATE
     ${LLVM_INCLUDE_DIRS}
@@ -103,6 +106,9 @@ target_include_directories(tartarus-lint PRIVATE
 
 separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
 target_compile_definitions(tartarus-lint PRIVATE ${LLVM_DEFINITIONS_LIST})
+if(TARTARUS_LINT_SELFTEST)
+    target_compile_definitions(tartarus-lint PRIVATE TARTARUS_LINT_SELFTEST=1)
+endif()
 
 target_compile_options(tartarus-lint PRIVATE
     -Wall

@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -954,7 +955,7 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         return true;
     }
     std::string cname = Callee->getNameAsString();
-    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+    if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&
         (cname == "t_assert" || cname == "t_hot_assert")) {
         if (CE->getNumArgs() != 1 || !assertionStatement(Ctx_, CE) ||
             !essentiallyBoolean(Ctx_, CE->getArg(0))) {
@@ -1160,7 +1161,7 @@ void TartarusASTVisitor::checkF64Binary(const clang::BinaryOperator *BO) {
         return;
     }
     if (Cfg_.quarantine || Cfg_.slice_name == "t_f64" ||
-        !(Cfg_.compliance.empty() || Cfg_.compliance == "portable") ||
+        normalizeComplianceTier(Cfg_.compliance) != "tier0" ||
         !locInSlice(BO->getOperatorLoc(), false)) {
         return;
     }

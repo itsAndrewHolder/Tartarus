@@ -1,4 +1,5 @@
 #include "checks_pp.h"
+#include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -230,7 +231,7 @@ bool TartarusPPCallbacks::objMacroRuleApplies(const std::string &file) const {
 bool TartarusPPCallbacks::ppAllowlistApplies(const std::string &file) const {
     if (isPathInSlice(file, Cfg_)) {
         return !Cfg_.quarantine && Cfg_.slice_mode == "greenfield" &&
-               (Cfg_.compliance.empty() || Cfg_.compliance == "portable");
+               normalizeComplianceTier(Cfg_.compliance) == "tier0";
     }
     return isTartarusOwnedPath(file, Cfg_);
 }
@@ -392,7 +393,7 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
         }
     }
 
-    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+    if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&
         llvm::StringRef(file).ends_with("/assert.h")) {
         addDiag("T-L1-ASSERT-FORM", SM.getIncludeLoc(SM.getFileID(SpellLoc)),
                 "Tier 0 source includes <assert.h>.",
@@ -522,7 +523,10 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
     // CP 3.8: a schema_version 2 manifest checks the schema=2 stamp instead of
     // the schema=1 presence test, and a parsed stamp line is exempt from the
     // 100-column limit (a non-portable stamp carries a free-text reason).
-    const bool v2Stamps = !Cfg_.quarantine && !Cfg_.compliance.empty();
+    // Bare CLI tier flags (tier0..tier3, CP 8.1) do not name a schema=2
+    // profile and keep the schema=1 check.
+    const bool v2Stamps =
+        !Cfg_.quarantine && !Cfg_.compliance.empty() && !isBareTierFlag(Cfg_.compliance);
     bool stampParsed = false;
     if (v2Stamps) {
         stampParsed = checkStampV2(content, RelPath);
@@ -585,7 +589,7 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
             // CP 5.11 (Q44): only a Tier 0 header must be free of extern "C";
             // brownfield legacy headers and higher tiers keep their guards.
             if (Cfg_.quarantine || Cfg_.slice_mode == "brownfield" ||
-                !(Cfg_.compliance.empty() || Cfg_.compliance == "portable")) {
+                normalizeComplianceTier(Cfg_.compliance) != "tier0") {
                 continue;
             }
             d.rule_id = "T-L1-HEADER-POLYGLOT";

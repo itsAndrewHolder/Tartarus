@@ -230,7 +230,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 8.1 | Scaffold `checks_misra25.cpp` and the rule test harness | 1.6, 2.7 | D17 | 8.1 | todo |
+| 8.1 | Scaffold `checks_misra25.cpp` and the rule test harness | 1.6, 2.7 | D17 | 8.1 | done |
 | 8.2 | Extend the tentative-definition check to Rules 8.18 and 8.19 | 8.1 | D17 | 8.2 | todo |
 | 8.3 | Check Rule 11.11 with a `!= NULL` fix-it | 8.1 | D17 | 8.3 | todo |
 | 8.4 | Check Rule 17.7 with a `(void)` fix-it | 8.1 | D17 | 8.4 | todo |

@@ -23,6 +23,87 @@ type RuleDoc struct {
 	// FaultClass (CP 3.6, D18) is the rule's default fault class, from the
 	// closed set in faultclass.go; gate sites override it from the run result.
 	FaultClass string `json:"fault_class"`
+	// CP 8.1 (D17, C23 QC, C++ users): MISRA C:2025 guidelines enforced by
+	// this rule, its claim ("misra" or "tartarus"), its active language
+	// dialects, and whether it is a harness-only selftest rule excluded from
+	// release `explain --list`.
+	Guidelines []string `json:"guidelines,omitempty"`
+	Claim      string   `json:"claim"`
+	Dialects   []string `json:"dialects"`
+	Selftest   bool     `json:"selftest,omitempty"`
+}
+
+// Rule claim values (CP 8.1): "misra" covers MISRA C:2025 guidelines (C89..C17
+// only, never C23 or C++); "tartarus" covers Tartarus-owned rules.
+const (
+	ClaimMisra    = "misra"
+	ClaimTartarus = "tartarus"
+)
+
+var (
+	dialectsMisraC    = []string{"c89", "c99", "c11", "c17"}
+	dialectsAllCAndCx = []string{"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23"}
+	validDialects     = map[string]bool{
+		"c89": true, "c99": true, "c11": true, "c17": true, "c23": true,
+		"cxx17": true, "cxx20": true, "cxx23": true,
+	}
+)
+
+// CheckDialectTag (CP 8.1) verifies that a RuleDoc carries a valid claim and
+// non-empty dialect list, and that a "misra" claim never lists c23 or C++.
+func CheckDialectTag(doc RuleDoc) error {
+	if doc.ID == "" {
+		return fmt.Errorf("rule without ID")
+	}
+	switch doc.Claim {
+	case ClaimMisra, ClaimTartarus:
+	default:
+		return fmt.Errorf("%s: invalid or missing claim %q", doc.ID, doc.Claim)
+	}
+	if len(doc.Dialects) == 0 {
+		return fmt.Errorf("%s: empty dialect list", doc.ID)
+	}
+	for _, d := range doc.Dialects {
+		if !validDialects[d] {
+			return fmt.Errorf("%s: unknown dialect %q", doc.ID, d)
+		}
+		if doc.Claim == ClaimMisra && (d == "c23" || strings.HasPrefix(d, "cxx")) {
+			return fmt.Errorf("%s: misra-claim rule must not list dialect %q", doc.ID, d)
+		}
+	}
+	return nil
+}
+
+func init() {
+	for id, doc := range ruleRegistry {
+		// Native M8 MISRA rules (T-M25-*) must declare Claim and Dialects
+		// explicitly in ruleRegistry so omissions fail TestEveryRuleHasDialectTag.
+		if strings.HasPrefix(id, "T-M25-") {
+			continue
+		}
+		if doc.Claim == "" {
+			if strings.HasPrefix(id, "T-MISRA-") {
+				doc.Claim = ClaimMisra
+			} else {
+				doc.Claim = ClaimTartarus
+			}
+		}
+		if len(doc.Dialects) == 0 {
+			if doc.Claim == ClaimMisra {
+				doc.Dialects = dialectsMisraC
+			} else {
+				doc.Dialects = dialectsAllCAndCx
+			}
+		}
+		if len(doc.Guidelines) == 0 && strings.HasPrefix(id, "T-MISRA-") {
+			g := strings.TrimPrefix(id, "T-MISRA-")
+			if strings.HasPrefix(g, "DIR-") {
+				g = "Dir " + strings.TrimPrefix(g, "DIR-")
+			}
+			doc.Guidelines = []string{g}
+		}
+		ruleRegistry[id] = doc
+	}
 }
 
 // Fix kinds (RuleDoc.FixKind). "machine" needs a working producer and a test
@@ -2441,6 +2522,37 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "Docker availability and host filesystem permissions are infrastructure issues outside source code",
 	},
+	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
+	"T-M25-R0-0": {
+		ID:                "T-M25-R0-0",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Selftest rule verifying the native MISRA C:2025 lint, fix-it, and fixture pipeline.",
+		Rationale:         "Exercises Misra25Visitor, structured fixes[], fingerprint stability, and TestMisra25 end to end.",
+		Hint:              "Rename the selftest function from 'm25_example_bad' to 'm25_example_ok'.",
+		Example:           "Bad:  static t_u32 m25_example_bad(t_u32 x)\nGood: static t_u32 m25_example_ok(t_u32 x)",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"0.0"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+		Selftest:          true,
+	},
+	"T-L1-SELFTEST-T0": {
+		ID:                "T-L1-SELFTEST-T0",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Selftest rule verifying Tier 0-only scope gating and Tartarus-claim dialect selection.",
+		Rationale:         "Exercises SCOPE_TIER0 skipping under --compliance=tier1 and CLAIM_TARTARUS execution across C23 and C++.",
+		Hint:              "Rename the Tier 0 selftest function from 'm25_example_tier0_bad'.",
+		Example:           "Bad:  static t_u32 m25_example_tier0_bad(t_u32 x)\nGood: static t_u32 m25_example_ok(t_u32 x)",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "selftest fixture identifier rename is controlled by the harness test case",
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		Selftest:          true,
+	},
 }
 
 // LookupRule resolves a Tartarus rule ID (exact or dynamic family like T-MISRA-10.3 / T-CPPCHECK-*)
@@ -2490,6 +2602,9 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "MISRA findings need a reviewed code change; the right rewrite depends on intent.",
 			FaultClass:        FaultStatic,
+			Guidelines:        []string{num},
+			Claim:             ClaimMisra,
+			Dialects:          dialectsMisraC,
 		}, true
 	}
 
@@ -2517,6 +2632,8 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "Cppcheck dataflow findings need the author to decide the intended behavior.",
 			FaultClass:        FaultStatic,
+			Claim:             ClaimTartarus,
+			Dialects:          dialectsAllCAndCx,
 		}, true
 	}
 
@@ -2554,8 +2671,25 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 	return RuleDoc{}, false
 }
 
-// AllRules returns all statically registered RuleDocs sorted by ID.
+// AllRules returns all public statically registered RuleDocs sorted by ID
+// (excluding harness-only Selftest rules, CP 8.1).
 func AllRules() []RuleDoc {
+	out := make([]RuleDoc, 0, len(ruleRegistry))
+	for _, doc := range ruleRegistry {
+		if doc.Selftest {
+			continue
+		}
+		out = append(out, doc)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// AllRegisteredRules returns every statically registered RuleDoc sorted by ID,
+// including harness-only Selftest rules (for test and fixture validation).
+func AllRegisteredRules() []RuleDoc {
 	out := make([]RuleDoc, 0, len(ruleRegistry))
 	for _, doc := range ruleRegistry {
 		out = append(out, doc)
@@ -2572,6 +2706,9 @@ func FormatRuleHuman(doc RuleDoc) string {
 	fmt.Fprintf(&b, "%s [%s]\n", doc.ID, doc.Layer)
 	fmt.Fprintf(&b, "  Summary:   %s\n", doc.Summary)
 	fmt.Fprintf(&b, "  Rationale: %s\n", doc.Rationale)
+	if len(doc.Guidelines) > 0 {
+		fmt.Fprintf(&b, "  Guidelines: %s\n", strings.Join(doc.Guidelines, ", "))
+	}
 	fmt.Fprintf(&b, "  Fix Hint:  %s\n", doc.Hint)
 	if doc.FixKind != "" {
 		fmt.Fprintf(&b, "  Fix kind:  %s\n", doc.FixKind)

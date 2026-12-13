@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
@@ -571,7 +572,37 @@ func (r *Report) SortAndDedupe() {
 
 	seen := make(map[string]struct{}, len(r.Diagnostics))
 	out := make([]Diagnostic, 0, len(r.Diagnostics))
+	// CP 8.1: collect (file, line, guideline) covered by native T-M25-* or
+	// legacy-owner rules so duplicate Cppcheck T-MISRA-<g> findings at the
+	// same location are dropped (one finding per defect).
+	type locGuideKey struct {
+		file      string
+		line      int
+		guideline string
+	}
+	nativeCovered := make(map[locGuideKey]struct{})
 	for _, d := range r.Diagnostics {
+		if strings.HasPrefix(strings.ToUpper(d.RuleID), "T-MISRA-") {
+			continue
+		}
+		doc, ok := LookupRule(d.RuleID)
+		if !ok || len(doc.Guidelines) == 0 {
+			continue
+		}
+		f := CleanSlicePath(d.File)
+		for _, g := range doc.Guidelines {
+			ng := normalizeGuidelineKey(g)
+			if ng != "" {
+				nativeCovered[locGuideKey{file: f, line: d.Line, guideline: ng}] = struct{}{}
+			}
+		}
+	}
+	for _, d := range r.Diagnostics {
+		if g, ok := cppcheckMisraGuideline(d.RuleID); ok {
+			if _, dup := nativeCovered[locGuideKey{file: CleanSlicePath(d.File), line: d.Line, guideline: g}]; dup {
+				continue
+			}
+		}
 		key := fmt.Sprintf("%s|%s|%d|%d|%s|%s", d.Gate, d.File, d.Line, d.Column, d.RuleID, d.Message)
 		if _, ok := seen[key]; ok {
 			continue
@@ -580,6 +611,120 @@ func (r *Report) SortAndDedupe() {
 		out = append(out, d)
 	}
 	r.Diagnostics = out
+}
+
+func normalizeGuidelineKey(g string) string {
+	s := strings.TrimSpace(g)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "rule ") {
+		s = strings.TrimSpace(s[len("rule "):])
+	} else if strings.HasPrefix(lower, "dir ") {
+		s = "Dir " + strings.TrimSpace(s[len("dir "):])
+	} else if strings.HasPrefix(lower, "dir.") {
+		s = "Dir " + strings.TrimSpace(s[len("dir."):])
+	}
+	return s
+}
+
+func cppcheckMisraGuideline(ruleID string) (string, bool) {
+	upper := strings.ToUpper(strings.TrimSpace(ruleID))
+	if !strings.HasPrefix(upper, "T-MISRA-") {
+		return "", false
+	}
+	if strings.HasPrefix(upper, "T-MISRA-DIR-") {
+		rest := strings.TrimPrefix(upper, "T-MISRA-DIR-")
+		if rest == "" {
+			return "", false
+		}
+		return "Dir " + rest, true
+	}
+	rest := strings.TrimPrefix(upper, "T-MISRA-")
+	if rest == "" {
+		return "", false
+	}
+	if to, ok := legacyToC2025(strings.ToLower(rest)); ok {
+		return normalizeGuidelineKey(to), true
+	}
+	return normalizeGuidelineKey(rest), true
+}
+
+// MisraCategoryForCompliance (CP 8.1) resolves the MISRA C:2025 category for a
+// diagnostic's rule ID under the given compliance tier (Tier 0 GRP vs Tiers
+// 1-3 original MISRA category). When a rule enforces multiple guidelines, the
+// strictest category wins (Mandatory > Required > Advisory > Disapplied).
+func MisraCategoryForCompliance(ruleID, compliance string) (string, bool) {
+	var guidelines []string
+	if g, ok := cppcheckMisraGuideline(ruleID); ok {
+		guidelines = []string{g}
+	} else if doc, ok := LookupRule(ruleID); ok && len(doc.Guidelines) > 0 {
+		guidelines = doc.Guidelines
+	}
+	if len(guidelines) == 0 {
+		return "", false
+	}
+	catRank := func(cat string) int {
+		switch strings.ToLower(cat) {
+		case "mandatory":
+			return 0
+		case "required":
+			return 1
+		case "advisory":
+			return 2
+		case "disapplied":
+			return 3
+		default:
+			return 4
+		}
+	}
+	best := ""
+	bestRank := 99
+	for _, g := range guidelines {
+		id := normalizeGuidelineKey(g)
+		if id == "" {
+			continue
+		}
+		if !strings.HasPrefix(id, "Rule ") && !strings.HasPrefix(id, "Dir ") {
+			id = "Rule " + id
+		}
+		cat, ok := misra.GuidelineSeverity(id, compliance)
+		if !ok {
+			continue
+		}
+		if r := catRank(cat); r < bestRank {
+			bestRank = r
+			best = cat
+		}
+	}
+	if best == "" {
+		return "", false
+	}
+	return best, true
+}
+
+// ApplyComplianceSeverity (CP 8.1) maps MISRA C:2025 guideline categories into
+// report.v2.json diagnostic severities in Go (the lint binary itself only
+// decides whether a rule runs, never its severity):
+//   - Tier 0 (GRP): Mandatory and Required (incl. promoted Advisory) -> "error"
+//   - Tiers 1-3:    Mandatory and Required -> "error"; Advisory -> "warning"
+//   - Disapplied:   "note"
+func ApplyComplianceSeverity(diags []Diagnostic, compliance string) {
+	for i := range diags {
+		cat, ok := MisraCategoryForCompliance(diags[i].RuleID, compliance)
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(cat) {
+		case "mandatory", "required":
+			diags[i].Severity = "error"
+		case "advisory":
+			diags[i].Severity = "warning"
+		case "disapplied":
+			diags[i].Severity = "note"
+		}
+	}
 }
 
 // severityRank orders grouped findings for display: error, warning, note, info
@@ -858,14 +1003,25 @@ func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
+	type lintFixItem struct {
+		ID            string `json:"id"`
+		File          string `json:"file"`
+		StartLine     int    `json:"start_line"`
+		StartCol      int    `json:"start_col"`
+		EndLine       int    `json:"end_line"`
+		EndCol        int    `json:"end_col"`
+		Replacement   string `json:"replacement"`
+		Applicability string `json:"applicability"`
+	}
 	type lintItem struct {
-		RuleID   string `json:"rule_id"`
-		Severity string `json:"severity"`
-		File     string `json:"file"`
-		Line     int    `json:"line"`
-		Column   int    `json:"column"`
-		Message  string `json:"message"`
-		Hint     string `json:"hint"`
+		RuleID   string        `json:"rule_id"`
+		Severity string        `json:"severity"`
+		File     string        `json:"file"`
+		Line     int           `json:"line"`
+		Column   int           `json:"column"`
+		Message  string        `json:"message"`
+		Hint     string        `json:"hint"`
+		Fixes    []lintFixItem `json:"fixes,omitempty"`
 	}
 	var items []lintItem
 	if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
@@ -877,16 +1033,55 @@ func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
 		if sev == "" {
 			sev = "error"
 		}
+		var fixes []Fix
+		diagFile := CleanSlicePath(it.File)
+		if len(it.Fixes) > 0 {
+			fixes = make([]Fix, 0, len(it.Fixes))
+			for idx, fx := range it.Fixes {
+				// report.v2.json Fix carries no file field (it applies to the
+				// diagnostic's file); drop any cross-file or inverted range so
+				// a fix is never silently mis-homed.
+				if fx.File != "" && diagFile != "" && CleanSlicePath(fx.File) != diagFile {
+					continue
+				}
+				if fx.StartLine < 0 || fx.StartCol < 0 || fx.EndLine < fx.StartLine ||
+					(fx.EndLine == fx.StartLine && fx.EndCol < fx.StartCol) {
+					continue
+				}
+				id := strings.TrimSpace(fx.ID)
+				if id == "" {
+					id = fmt.Sprintf("%s-fix-%d", it.RuleID, idx+1)
+				}
+				app := strings.TrimSpace(fx.Applicability)
+				switch app {
+				case ApplicabilityMachine, ApplicabilitySuggested, ApplicabilityNone:
+				default:
+					app = ApplicabilitySuggested
+				}
+				fixes = append(fixes, Fix{
+					ID: id,
+					Range: Range{
+						StartLine: fx.StartLine,
+						StartCol:  fx.StartCol,
+						EndLine:   fx.EndLine,
+						EndCol:    fx.EndCol,
+					},
+					Replacement:   fx.Replacement,
+					Applicability: app,
+				})
+			}
+		}
 		diags = append(diags, Diagnostic{
 			Gate:     gate,
 			Tool:     "tartarus-lint",
 			RuleID:   it.RuleID,
 			Severity: sev,
-			File:     CleanSlicePath(it.File),
+			File:     diagFile,
 			Line:     it.Line,
 			Column:   it.Column,
 			Message:  it.Message,
 			Hint:     it.Hint,
+			Fixes:    fixes,
 		})
 	}
 	return diags, nil
