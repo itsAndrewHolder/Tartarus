@@ -216,7 +216,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.19i | Generate the skill command list and the rule docs | 7.19h | Rev 8.3 Q17 | none (Rev 8.3) | done |
 | 7.19j | Add `scripts/drift-check.sh` for every remaining sync edge | 7.19h, 7.19i | Rev 8.3 Q16, Q17 | none (Rev 8.3) | done |
 | 7.19k | Add `scripts/card-verify.sh` | 7.19h | Rev 8.3 Q16 | none (Rev 8.3) | done |
-| 7.19l | Print report figures and the next `/goal` block by script | 7.19h, 7.19k | Rev 8.3 Q15 | none (Rev 8.3) | todo |
+| 7.19l | Print report figures and the next `/goal` block by script | 7.19h, 7.19k | Rev 8.3 Q15 | none (Rev 8.3) | done |
 | 7.20 | Build `t_host` on `t_os` (POSIX and UART; the Win32 fixture lands in M12) | 7.9, 7.12 | Q23, Q39 | 7.10 (modified) | todo |
 | 7.21 | Add `t_opt` over `t_host` argv | 7.20 | Q23 | 7.11 (renumbered) | todo |
 | 7.22 | Add `t_topo` | 7.6, 7.8 | — | 7.12 (renumbered) | todo |
