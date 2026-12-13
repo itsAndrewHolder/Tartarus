@@ -12,7 +12,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -63,6 +63,12 @@ image-report: build
 lint-go:
 	@unfmt=$$(gofmt -s -l .); if [ -n "$$unfmt" ]; then echo "Unformatted Go files:"; echo "$$unfmt"; exit 1; fi
 	go vet ./...
+
+# CP 7.19i (Rev 8.3 Q17): verify generated CLI command list (skills/tartarus/SKILL.md)
+# and human rule reference (docs/rules.md) stay in sync with CLI help and ruleRegistry.
+lint-docs:
+	scripts/gen-skill-commands.sh --check
+	scripts/gen-rules-md.sh --check
 
 test-unit:
 	go test -v ./cmd/... ./internal/...
@@ -177,7 +183,7 @@ verify-run: build
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1
 
-check-all: lint-go test-unit doctor verify-run lint-runtimes
+check-all: lint-go lint-docs test-unit doctor verify-run lint-runtimes
 
 install-skill:
 	mkdir -p $(dir $(SKILL_DST))

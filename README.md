@@ -125,7 +125,7 @@ make check-all
 
 ## Agent Integration
 
-Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic remediation pattern is documented for coding agents in [`skills/tartarus/SKILL.md`](skills/tartarus/SKILL.md). Agents can connect over stdio via `./bin/tartarus mcp` (generate client config with `./bin/tartarus mcp --print-config claude|gemini|cursor|codex`), emit SARIF 2.1.0 with `--format sarif`, rerun a single failed gate with `--only <gate>`, or apply mechanical fixes with `./bin/tartarus fix <dir> --apply`.
+Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic remediation pattern is documented for coding agents in [`skills/tartarus/SKILL.md`](skills/tartarus/SKILL.md), with the generated rule reference in [`docs/rules.md`](docs/rules.md) (`tartarus explain --list`). Agents can connect over stdio via `./bin/tartarus mcp` (generate client config with `./bin/tartarus mcp --print-config claude|gemini|cursor|codex`), emit SARIF 2.1.0 with `--format sarif`, rerun a single failed gate with `--only <gate>`, or apply mechanical fixes with `./bin/tartarus fix <dir> --apply`.
 
 ## Licensing & Hygiene
 

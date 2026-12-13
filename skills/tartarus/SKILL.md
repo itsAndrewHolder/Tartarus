@@ -22,9 +22,10 @@ Require `"status": "pass"` before trusting verification runs.
 
 ### Built-In Teacher Trio (`guide`, `explain`, `hint`)
 - Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
-- Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`)
+- Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`, generated human index in `docs/rules.md`)
 - Guideline Compliance Summary of a slice (every C90 MISRA guideline: compliant, disapplied-by-GRP, finding, unenforced or evidence-missing, with owner; no deviated status): `tartarus audit <dir> --gcs [--json] [--strict]`
 - Every failing diagnostic in `--json` and text output also includes an actionable `hint` automatically.
+- Full CLI command and flag summary: see [§7. CLI Command Reference](#7-cli-command-reference) below (generated from `tartarus help --json`).
 
 ## 1. Layer 0 Contract First (Greenfield Slices)
 
@@ -114,6 +115,7 @@ Require `"status": "pass"` before trusting verification runs.
   - `concurrent`: wrap shared state access with `t_mutex_lock` / `t_mutex_unlock` from `tartarus_sync.h`, unlock on every exit path, and keep lock ordering consistent.
 
 ### Top 5 Layer 1 Gotchas (Zero-Retry Checklist)
+For the full generated rule index, see `docs/rules.md` or run `tartarus explain --list` / `tartarus explain <RULE_ID>`.
 1. **`variableScope`:** Always declare loop counters and temporaries in the tightest inner `{ }` block where they are used.
 2. **`T-MISRA-10.3`:** Use `(t_u32)0U` (not `0UL`) when initializing or assigning `t_u32` variables (`unsigned int` on 64-bit).
 3. **`T-MISRA-10.8`:** Compute composite `t_u32` arithmetic into a typed `t_u32` local variable *before* casting to `t_i32`.
@@ -194,3 +196,39 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 1. **Team A (Spec Extractor):** Extracts abstract behavioral specifications and black-box test requirements *without* copying upstream code or verbatim upstream test strings/issue names.
 2. **Team B (Clean-Room Implementer):** Never sees the upstream source or any code derived from it: isolation is by visibility (the upstream checkout is not readable from the implementer's workspace or subagent jail), not by promise. Passes `--phase contract`, `--fast`, and the full `--phase verify`.
 3. **Team C (Parity, Benchmark & Upgrade Auditor):** Runs an isolated `/tmp` differential parity harness comparing upstream reference behavior against the clean-room slice under ASan/UBSan + polyglot C++ linkage + clean-room overlap audit, **plus** verifies the **Immediate, Unmistakable Upgrade Axiom**: exports standalone 2-file `tartarus export` artifacts and runs a head-to-head `-O2` throughput/binary-size benchmark against upstream (zero performance-cliff regressions accepted; every shipped fork must be an immediate upgrade in capability, safety, API hygiene, or performance).
+
+## 7. CLI Command Reference
+
+<!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
+<!-- source-sha256: 4c0a7e900b794f2c62f6f0be9321459977b1a1ad7a7c53356da49768369e5044 -->
+
+Generated from `tartarus help --json` (25 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
+
+| Command | Summary | Usage |
+| :--- | :--- | :--- |
+| `doctor` | Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan | `tartarus doctor [--image tartarus:dev] [--max-diagnostics 50] [--format text\|json\|sarif] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]` |
+| `image-size` | Report sandbox image layer sizes against docker/image-budget.json | `tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--max-diagnostics 50] [--format text\|json\|sarif] [--json]` |
+| `init` | Scaffold a greenfield Tartarus C89 slice with polyglot header & stub | `tartarus init <dir> [--name <name>] [--env freestanding\|hosted] [--concurrency pure\|concurrent] [--memory no_alloc\|static\|paged]` |
+| `check` | Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification | `tartarus check <dir> [--phase contract\|verify] [--fast \| --only <gate> \| --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]` |
+| `diff` | Compare a slice's test traces across native, DOS and SPARC (L4-diff-exec) | `tartarus diff <dir> [--no-cache] [--image tartarus:dev] [--json]` |
+| `bench` | Build and time locked slice benchmarks on one CPU | `tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--aa] [--no-cache] [--json]` |
+| `amend` | Record a justified Layer 0 contract update against amendment budget | `tartarus amend <dir> --reason "<why>" [--image tartarus:dev] [--json]` |
+| `fix` | Show or apply mechanical fixes for unlocked slice files (dry-run by default) | `tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]` |
+| `triage` | Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist | `tartarus triage <dir> [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]`<br>`tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]` |
+| `adopt` | Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split) | `tartarus adopt <dir> [--fuzz <harness>] [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]`<br>_note: --format sarif emits findings only; use --json for full units/fuzz/baseline output_ |
+| `ratchet` | Initialize or inspect a shrink-only L1 baseline on a brownfield slice | `tartarus ratchet <init\|status> <dir> [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]` |
+| `export` | Export a verified slice as standalone 2-file C89/C++ or --modular bundle | `tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89\|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--image tartarus:dev] [--json]` |
+| `explain` | Show rationale, C89 example, and fix for any Tartarus rule ID | `tartarus explain <RULE_ID> [--misra-texts <file>] [--json]`<br>`tartarus explain --list [--json]`<br>`tartarus explain --tiers [--json]`<br>`tartarus explain --misra <guideline id> [--misra-texts <file>] [--json]`<br>`tartarus explain --misra --list [--json]` |
+| `audit` | Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub) | `tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit --ub [--json]` |
+| `review` | Record a review attestation for a non-mechanical directive | `tartarus review <dir> --directive <id> --evidence "<text>" [--reviewer <name>] [--json]` |
+| `upgrade` | Migrate a slice to a newer release (dry run unless --apply) | `tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]` |
+| `migrate` | Migrate a slice toward a stricter tier with shrink-only TierRatchet | `tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--format text\|json] [--json]` |
+| `build` | Compile a slice for a target lane (native\|dos\|sparc) with BUILD.json provenance | `tartarus build <dir> [--target native\|dos\|sparc] [--out <dir>] [--image tartarus:dev] [--format text\|json] [--json]` |
+| `gen` | Generate plain C89 files from registered templates and verify with gen check | `tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes\|u32] --name <name> --resident-cap <N> [--codec <encode,decode\|none>] [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen check <slice> [--json]`<br>`tartarus gen check --all [--json]`<br>`tartarus gen lanetypes [--force] [--json]`<br>`tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]`<br>`tartarus gen const --rows <file.json> [--std c89\|c99] [--u64] [--json]` |
+| `guide` | Print the compact built-in Tartarus C89 & workflow playbook | `tartarus guide [--persona <name>\|list] [--json]` |
+| `mcp` | Run the stdio MCP server or print client config for a coding harness | `tartarus mcp [--print-config claude\|gemini\|cursor\|codex]` |
+| `cleanup` | Remove any orphaned ephemeral Tartarus sandbox containers | `tartarus cleanup [--json]` |
+| `setup-msvc` | Opt-in download of Windows SDK/UCRT via xwin into local user cache | `tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]` |
+| `version` | Print CLI version | `tartarus version` |
+| `help` | Show help for a command (or --json for machine-readable command catalogue) | `tartarus help [<command>] [--json]` |
+<!-- END GENERATED: skill-commands -->

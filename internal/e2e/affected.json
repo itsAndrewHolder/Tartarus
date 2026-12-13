@@ -353,6 +353,7 @@
         "docs/research/**",
         "docs/zeus/**",
         "docs/roadmap.md",
+        "docs/rules.md",
         "docs/transcripts.md",
         "docs/*.jpg",
         "docs/*.svg",

@@ -1194,7 +1194,7 @@ var ruleRegistry = map[string]RuleDoc{
 	},
 	"T-MISRA-15.4": {
 		ID: "T-MISRA-15.4", Layer: "L1",
-		Summary:           "Loop contains more than one break or goto exit.",
+		Summary:           "Loop has multiple early exit statements (break or goto).",
 		Rationale:         "Multiple loop exits obscure loop invariants and termination proofs.",
 		Hint:              "Fold exit conditions into the loop's while/for predicate or a single status variable.",
 		Example:           "while ((i < n) && (err == 0)) { ... }",

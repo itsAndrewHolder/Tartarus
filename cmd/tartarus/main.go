@@ -44,102 +44,10 @@ func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
-
-const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes|u32] --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen check <slice> [--json]\n" +
-	"       tartarus gen check --all [--json]\n" +
-	"       tartarus gen lanetypes [--force] [--json]\n" +
-	"       tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]\n" +
-	"       tartarus gen const --rows <file.json> [--std c89|c99] [--u64] [--json]"
-
-func printUsage(sub string) {
-	switch sub {
-	case "doctor":
-		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
-	case "image-size":
-		fmt.Println("usage: tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--json]")
-	case "fix":
-		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
-	case "mcp":
-		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
-	case "init":
-		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|static|paged]")
-	case "bench":
-		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
-	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
-	case "diff":
-		fmt.Println(diffUsage)
-	case "amend":
-		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
-	case "triage":
-		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
-		fmt.Println("       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
-	case "adopt":
-		fmt.Println("usage: tartarus adopt <dir> [--fuzz <harness>] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]")
-		fmt.Println("       (note: --format sarif emits findings only; use --json for full units/fuzz/baseline output)")
-	case "ratchet":
-		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
-	case "setup-msvc":
-		fmt.Println("usage: tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]")
-	case "cleanup":
-		fmt.Println("usage: tartarus cleanup [--json]")
-	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
-	case "explain":
-		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
-	case "guide":
-		fmt.Println(guideUsage)
-	case "audit":
-		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit <dir> --clean-room [--upstream <path>] [--json] | tartarus audit --ub [--json]")
-	case "review":
-		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
-	case "upgrade":
-		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
-	case "migrate":
-		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
-	case "build":
-		fmt.Println("usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
-	case "gen":
-		fmt.Println(genUsage)
-	default:
-		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
-
-Usage:
-  tartarus <command> [args...]
-
-Commands:
-  doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
-  init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
-  check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
-  diff        Compare a slice's test traces across native, DOS and SPARC (L4-diff-exec)
-  bench       Build and time locked slice benchmarks on one CPU
-  amend       Record a justified Layer 0 contract update against amendment budget
-  triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
-  adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
-  ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
-  export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
-  explain     Show rationale, C89 example, and fix for any Tartarus rule ID
-  audit       Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)
-  review      Record a review attestation for a non-mechanical directive
-  upgrade     Migrate a slice to a newer release (dry run unless --apply)
-  migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
-  build       Compile a slice for a target lane (native|dos|sparc) with BUILD.json provenance
-  gen         Generate plain C89 files from registered templates and verify with gen check
-  guide       Print the compact built-in Tartarus C89 & workflow playbook
-  cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
-  setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
-  version     Print CLI version (%s)
-  help        Show help for a command
-
-First time here? Run 'tartarus guide' or 'tartarus explain <RULE_ID>'.
-Flags may appear either before or after positional arguments.
-Run 'tartarus help <command>' or 'tartarus <command> --help' for command flags.
-`, Version, Version)
-	}
-}
+var (
+	guideUsage = commandUsageText("guide")
+	genUsage   = commandUsageText("gen")
+)
 
 func splitPositionalAndFlags(args []string, valueFlags map[string]bool) (pos, flagArgs []string) {
 	for i := 0; i < len(args); i++ {
@@ -553,7 +461,7 @@ func cmdInit(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|static|paged]")
+		fmt.Fprintln(os.Stderr, commandUsageText("init"))
 		return 2
 	}
 	dir := pos[0]
@@ -1059,7 +967,7 @@ func runBench(dir, image string, lintOnly, aa bool) gates.BenchReport {
 	return report
 }
 
-const diffUsage = "usage: tartarus diff <dir> [--no-cache] [--image tartarus:dev] [--json]"
+var diffUsage = commandUsageText("diff")
 
 // cmdDiff (CP 6.5) runs the slice's tests on every executing lane it builds
 // for (native gcc/clang/musl, DOS 16/32, SPARC) and reports only the
@@ -1109,7 +1017,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("check"))
 		return 2
 	}
 	dir := pos[0]
@@ -1661,7 +1569,7 @@ func cmdAmend(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("amend"))
 		return 2
 	}
 	dir := pos[0]
@@ -2649,7 +2557,7 @@ func cmdRatchet(args []string) int {
 		return 2
 	}
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json] [--format text|json|sarif]")
+		fmt.Fprintln(os.Stderr, commandUsageText("ratchet"))
 		return 2
 	}
 	action := pos[0]
@@ -2918,7 +2826,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("export"))
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -3112,7 +3020,7 @@ func cmdExplain(args []string) int {
 		return 0
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("explain"))
 		return 2
 	}
 	doc, ok := diag.LookupRule(pos[0])
@@ -3290,12 +3198,7 @@ func runCLI(args []string) int {
 		printUsage("")
 		return 0
 	case "help":
-		topic := ""
-		if len(args) > 1 {
-			topic = args[1]
-		}
-		printUsage(topic)
-		return 0
+		return cmdHelp(args[1:])
 	case "-v", "--version", "version":
 		fmt.Printf("tartarus %s\n", Version)
 		return 0
@@ -4599,7 +4502,7 @@ func cmdReview(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*directive) == "" || strings.TrimSpace(*evidence) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("review"))
 		return 2
 	}
 	dir := pos[0]

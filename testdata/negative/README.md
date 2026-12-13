@@ -1,6 +1,6 @@
 # Adversarial Negative Verification Fixtures
 
-Each directory under `testdata/negative/` injects a single intentional defect to prove Tartarus catches the targeted bug class:
+Each directory under `testdata/negative/` injects a single intentional defect to prove Tartarus catches the targeted bug class (for rule causes and fixes, see [`docs/rules.md`](../../docs/rules.md) or run `tartarus explain <RULE_ID>`):
 
 | Fixture | Phase | Expected Gate | Expected Rule ID |
 | :--- | :--- | :--- | :--- |
