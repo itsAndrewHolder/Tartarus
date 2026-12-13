@@ -70,6 +70,12 @@ func TestAffectedMap(t *testing.T) {
 		if sel := m.Select([]string{"internal/e2e/review_test.go"}); sel.All || !slices.Equal(sel.Tests, []string{"TestReviewFixtures", "TestReviewFlowE2E"}) {
 			t.Errorf("review_test.go: %+v", sel)
 		}
+		// CP 7.19c: a transcript or its fixture selects the runner.
+		for _, p := range []string{"internal/e2e/transcripts/new_case.txt", "testdata/recursion_adopted/tree.c"} {
+			if sel := m.Select([]string{p}); sel.All || !slices.Contains(sel.Tests, "TestTranscripts") {
+				t.Errorf("%s: want TestTranscripts, got %+v", p, sel)
+			}
+		}
 		if sel := m.Select([]string{"docs/v0.4.0/STATE.md"}); sel.All || len(sel.Tests) != 0 || sel.RunPattern() != "" {
 			t.Errorf("STATE.md: %+v", sel)
 		}

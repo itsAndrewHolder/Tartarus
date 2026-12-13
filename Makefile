@@ -12,7 +12,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-e2e-affected test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go test-unit test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -88,6 +88,16 @@ test-e2e-affected: build
 				echo "warning: $(OBJCONST_PRE) is not available; TestObjConstZeroCostE2E/bench will fail" >&2;; esac; \
 		$(E2E_ENV) go test -v -count=1 -timeout 55m -parallel $(E2E_PARALLEL) ./internal/e2e -run "$$RUN" || exit 1; \
 		case "$$RUN" in .|*TestObjConstZeroCostE2E*) $(MAKE) --no-print-directory test-timing-e2e;; esac
+
+# CP 7.19c (Rev 8.3 Q13): new E2E tests are transcripts
+# (internal/e2e/transcripts/*.txt, docs/transcripts.md), replayed by
+# TestTranscripts inside test-e2e. transcripts-regen reruns them, rewrites each
+# file's exit code and normalized stdout, and prints the diff to review.
+transcripts-regen: build
+	$(E2E_ENV) TARTARUS_TRANSCRIPTS_REGEN=1 go test -count=1 -timeout 30m -parallel $(E2E_PARALLEL) ./internal/e2e -run '^TestTranscripts$$'
+	@git status --short -- internal/e2e/transcripts
+	@git diff --stat -- internal/e2e/transcripts
+	@git --no-pager diff -- internal/e2e/transcripts
 
 # CP 7.15a: timing tests run in their own invocation with nothing else of
 # Tartarus running, one at a time, on the bench CPU (TARTARUS_BENCH_CPU,

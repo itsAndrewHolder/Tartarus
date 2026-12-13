@@ -1,0 +1,32 @@
+{
+  "schema": "e2e-normalize/1",
+  "note": "CP 7.19c (Rev 8.3 Q13, Q14+): the reviewed strip list of the E2E transcript normalizer (docs/transcripts.md). timing: report members removed before comparing, each a path in the schema whose property carries \"x-tartarus-timing\": true (TestNormalizer/strip_list_is_the_schema_markers checks both directions). paths: the run's own directories, replaced by exact string match with a fixed token. Nothing else is rewritten; never add an entry for binaries, locks, hashes, digests or generated code.",
+  "timing": [
+    {
+      "schema": "schemas/report.v2.json",
+      "report_schema": 2,
+      "path": "gates[].duration_ms",
+      "why": "wall time of each gate; required in every gate result"
+    },
+    {
+      "schema": "schemas/report.v2.json",
+      "report_schema": 2,
+      "path": "sandbox.deadline_used_max",
+      "why": "the largest fraction of its deadline a sandbox used: wall time over the deadline"
+    }
+  ],
+  "paths": [
+    {
+      "token": "{{WORK}}",
+      "rule": "the transcript's own working directory: a fresh t.TempDir() holding the fixture copy, the command's cwd"
+    },
+    {
+      "token": "{{RUN}}",
+      "rule": "the E2E run directory (TARTARUS_CACHE_DIR/e2e-* or ~/.cache/tartarus/runs/run-e2e-*, run_test.go)"
+    },
+    {
+      "token": "{{CACHE}}",
+      "rule": "TARTARUS_CACHE_DIR when set (make verify-run's fresh run cache)"
+    }
+  ]
+}

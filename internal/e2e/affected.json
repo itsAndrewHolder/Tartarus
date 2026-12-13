@@ -99,7 +99,6 @@
         "TestGuestAssertLocatedE2E",
         "TestImplProfileE2E",
         "TestKernelLanesE2E",
-        "TestMCPBinaryE2E",
         "TestNegProbeBlindE2E",
         "TestNegProbeOKE2E",
         "TestNegativeFixturesE2E",
@@ -108,7 +107,6 @@
         "TestPagingStateE2E",
         "TestPositiveExamplesE2E",
         "TestRatchetLifecycleE2E",
-        "TestRecursionAdoptedE2E",
         "TestReportSchemaE2E",
         "TestReproOnEveryFailedGateE2E",
         "TestSarifE2E",
@@ -188,6 +186,18 @@
         "TestAffectedMap"
       ],
       "why": "the map and its selector; no E2E test runs them"
+    },
+    {
+      "paths": [
+        "internal/e2e/transcript_test.go",
+        "internal/e2e/transcripts/**"
+      ],
+      "tests": [
+        "TestNormalizer",
+        "TestTranscriptParse",
+        "TestTranscripts"
+      ],
+      "why": "CP 7.19c: the transcript runner, its normalizer and the transcripts (docs/transcripts.md)"
     },
     {
       "paths": [
@@ -349,8 +359,7 @@
         "testdata/os_hosted_ok/**"
       ],
       "tests": [
-        "TestOsFixturesE2E",
-        "TestRecursionAdoptedE2E"
+        "TestOsFixturesE2E"
       ],
       "why": "OS adapter fixtures"
     },
@@ -368,9 +377,9 @@
         "testdata/recursion_adopted/**"
       ],
       "tests": [
-        "TestRecursionAdoptedE2E"
+        "TestTranscripts"
       ],
-      "why": "adopted recursion fixture"
+      "why": "adopted recursion fixture (transcripts/recursion_adopted.txt)"
     },
     {
       "paths": [
@@ -489,6 +498,7 @@
         "docs/research/**",
         "docs/zeus/**",
         "docs/roadmap.md",
+        "docs/transcripts.md",
         "docs/*.jpg",
         "docs/*.svg",
         "README.md",
