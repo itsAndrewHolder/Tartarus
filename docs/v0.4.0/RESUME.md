@@ -27,8 +27,8 @@ Follow this procedure exactly. Do not read the whole plan; it is not needed.
 
 ## 3. Verify
 
-- Run the card's **Verify** block as one script under `set -euo pipefail` (conventions in `checkpoints/_TEMPLATE.md`: `! grep … || false` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
-- Run every command in the card's **Verify** block. All must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
+- Run the card's **Verify** block with `scripts/card-verify.sh <id>` (extracts the single fenced `bash` block after `**Verify.**` under `### CP <id>:`, runs it under `bash -euo pipefail` from the repo root with SIGPIPE-safe `grep -q` draining and pipe-backed stdout/stderr so `tee /dev/stderr` never truncates a redirected log, and prints `card-verify <id>: pass` or the failing line; exit 0 = pass, 1 = parse refusal or Verify failure, 2 = usage error; because `grep -q` drains stdin, never pipe an endless producer into it; conventions in `checkpoints/_TEMPLATE.md`: `! grep … || false` for expected-empty searches, exact `-run 'Test/subtest'` filters confirmed by `--- PASS`, Docker only via `scripts/docker-bounded.sh`).
+- Every command in the card's **Verify** block (run via `scripts/card-verify.sh <id>`) must pass, and every **Done when** box must be checked with evidence (command output, file, JSON field).
 - If a check fails twice for the same reason, stop and report the failure with its output. Do not weaken a test, a gate or a rule to make it pass.
 - Keep a `--json` output file valid: timing wrappers inside a Verify script print their timings to stderr, never to a stdout that is redirected into the JSON file.
 
