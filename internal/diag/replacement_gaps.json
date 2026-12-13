@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "policy": "shrink-only: no gap row may be added; remove a row in the same commit its replacement slice lands in core/",
+  "gaps": [
+    {
+      "banned": "atof",
+      "reason": "no decimal-float parser in v0.4.0",
+      "owner": "post-v0.4.0",
+      "planned_slice": ""
+    },
+    {
+      "banned": "longjmp",
+      "reason": "replacement is core/t_ctx (CP 9.14, which removes this row)",
+      "owner": "9.14",
+      "planned_slice": "core/t_ctx"
+    },
+    {
+      "banned": "popen",
+      "reason": "process spawning is adopted/quarantine only",
+      "owner": "adopted-only",
+      "planned_slice": ""
+    },
+    {
+      "banned": "setjmp",
+      "reason": "replacement is core/t_ctx (CP 9.14, which removes this row)",
+      "owner": "9.14",
+      "planned_slice": "core/t_ctx"
+    },
+    {
+      "banned": "system",
+      "reason": "process spawning is adopted/quarantine only",
+      "owner": "adopted-only",
+      "planned_slice": ""
+    }
+  ]
+}
