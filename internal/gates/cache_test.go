@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -314,6 +315,33 @@ func TestGateCacheHostBinary(t *testing.T) {
 	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
 	if runs != 4 {
 		t.Fatalf("a run without a key was cached (runs %d)", runs)
+	}
+}
+
+// TestGateCacheRunner (CP 7.19d): the runner left the image, so the key
+// carries the mounted runner file's digest; another runner misses and no
+// runner gives no key.
+func TestGateCacheRunner(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &contract.Manifest{Compliance: contract.ComplianceC89LP64}
+	orig := runnerFileDigest
+	t.Cleanup(func() { runnerFileDigest = orig })
+	runnerFileDigest = func() (string, error) { return strings.Repeat("a", 64), nil }
+	in, err := NewCacheInput(root, m, "sha256:one", nil, nil)
+	if err != nil || in.Runner != strings.Repeat("a", 64) {
+		t.Fatalf("Runner %q, err %v", in.Runner, err)
+	}
+	runnerFileDigest = func() (string, error) { return strings.Repeat("b", 64), nil }
+	again, err := NewCacheInput(root, m, "sha256:one", nil, nil)
+	if err != nil || Key(again, "verify") == Key(in, "verify") {
+		t.Fatalf("another runner must miss: err %v", err)
+	}
+	runnerFileDigest = func() (string, error) { return "", os.ErrNotExist }
+	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
+		t.Fatal("no runner digest must mean no key")
 	}
 }
 

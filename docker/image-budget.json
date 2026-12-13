@@ -113,6 +113,11 @@
       "checkpoint": "7.19a",
       "bytes": 17486,
       "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19a (5dd7ab69fcfb, 3686887760 bytes, up from 3686870274 on 9994de3efb48). Runner growth only: the map stripe-page and finish-on-next-call templates, the map and sb spill glue, the L4-spill rule that every paged container kind declares a workload, and formal site asserts that end the path after a failed site. No new tool, layer or external component."
+    },
+    {
+      "checkpoint": "7.19d",
+      "bytes": -9575627,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19d (9eb23fdccde5, 3677312133 bytes, down from 3686887760 on 5dd7ab69fcfb). tartarus-runner left the image: the host builds it (make build) and every sandbox mounts it read-only from $HOME/.cache/tartarus/runner/<sha256>/ (docs/gate-keys.md). Recorded as a saving; additions never raise the cap and negative ones are ignored."
     }
   ],
   "wine_allowance_bytes": 0

@@ -284,7 +284,9 @@ func RunInSandboxRaw(ctx context.Context, image, hostPath string, runnerArgs ...
 	return RunInSandboxRawWithDeps(ctx, image, hostPath, nil, runnerArgs...)
 }
 
-func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]string, error) {
+// buildSandboxArgs assembles the sandbox `docker run`. A non-nil runner is
+// mounted read-only at RunnerMountPath (CP 7.19d: the image has none).
+func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, runner *Runner, runnerArgs ...string) ([]string, error) {
 	if image == "" {
 		image = DefaultImage()
 	}
@@ -314,6 +316,14 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 		// the host crash reporter or its desktop notifications.
 		"--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
 	)
+
+	if runner != nil {
+		mount, err := runnerMountArg(*runner)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--mount", mount)
+	}
 
 	if hostPath != "" {
 		absPath, err := filepath.Abs(hostPath)
@@ -376,7 +386,11 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 		image = DefaultImage()
 	}
 	cname := makeContainerName("tartarus-run")
-	args, err := buildSandboxArgs(cname, image, hostPath, deps, runnerArgs...)
+	runner, err := ResolveRunner()
+	if err != nil {
+		return nil, err
+	}
+	args, err := buildSandboxArgs(cname, image, hostPath, deps, &runner, runnerArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -384,6 +398,13 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 	if input != nil {
 		args = append([]string{"run", "-i"}, args[1:]...)
 	}
+
+	// CP 7.19d: the run's sandbox slot, before the deadline starts.
+	release, err := acquireSandboxSlot(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox slot: %w", err)
+	}
+	defer release()
 
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
@@ -547,7 +568,7 @@ func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string
 		image = DefaultImage()
 	}
 	cname := makeContainerName("tartarus-tool")
-	args, err := buildSandboxArgs(cname, image, hostDir, nil)
+	args, err := buildSandboxArgs(cname, image, hostDir, nil, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -555,6 +576,11 @@ func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string
 	args = append(args[:len(args)-1], argv...)
 	args = append(args[:2], append([]string{"-w", "/workspace/src"}, args[2:]...)...)
 
+	release, err := acquireSandboxSlot(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("sandbox slot: %w", err)
+	}
+	defer release()
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, dockerBin, args...)

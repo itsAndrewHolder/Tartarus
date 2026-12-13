@@ -798,12 +798,16 @@ func TestTranscripts(t *testing.T) {
 				a = strings.ReplaceAll(a, "{{WORK}}", work)
 				args = append(args, strings.ReplaceAll(a, "{{IMAGE}}", image))
 			}
+			// The timeout must not count a slot wait, so the slot is taken
+			// here around the whole process (as in CP 7.19b) and the child
+			// takes none of its own (CP 7.19d: no slot env for it).
 			release := acquireSlot(t)
 			defer release()
 			ctx, cancel := context.WithTimeout(context.Background(), tr.Timeout)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, realBin, args...)
 			cmd.Dir = work
+			cmd.Env = withoutSlotEnv(os.Environ())
 			if tr.Stdin != nil {
 				cmd.Stdin = strings.NewReader(*tr.Stdin)
 			}

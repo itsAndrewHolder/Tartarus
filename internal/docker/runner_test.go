@@ -30,6 +30,7 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 		"tartarus:dev",
 		sliceDir,
 		[]DepMount{{Name: "t_json", HostDir: depDir}},
+		nil,
 		"verify", "--dep=t_json",
 	)
 	if err != nil {
@@ -63,6 +64,7 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 }
 
 func TestRunInSandboxCancelsAndRemovesContainer(t *testing.T) {
+	fakeRunner(t)
 	tmp := t.TempDir()
 	fakeDocker := filepath.Join(tmp, "docker")
 	script := "#!/bin/sh\nexec sleep 10\n"
@@ -245,7 +247,7 @@ func TestNestedOwner(t *testing.T) {
 // the in-container runner (slow CI runners raise the CBMC limit with it).
 func TestSandboxForwardsFormalTimeout(t *testing.T) {
 	t.Setenv("TARTARUS_FORMAL_TIMEOUT", "120")
-	args, err := buildSandboxArgs("c", "img", t.TempDir(), nil)
+	args, err := buildSandboxArgs("c", "img", t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +261,7 @@ func TestSandboxForwardsFormalTimeout(t *testing.T) {
 		t.Fatalf("TARTARUS_FORMAL_TIMEOUT not forwarded: %v", args)
 	}
 	t.Setenv("TARTARUS_FORMAL_TIMEOUT", "")
-	args, err = buildSandboxArgs("c", "img", t.TempDir(), nil)
+	args, err = buildSandboxArgs("c", "img", t.TempDir(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

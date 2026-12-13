@@ -17,6 +17,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -25,11 +26,14 @@ import (
 // gateCacheVersion 3: CP 6.12a, L2-dos runs dos16 then dos32 and returns two traces.
 // 4: CP 7.15a, the key gains the host binary, the sandbox size, the L5 jobs,
 // the CPU island and the bench CPU, and only allow-listed skips are cached.
-const gateCacheVersion = 4
+// 5: CP 7.19d, the runner leaves the image; the key gains its file digest.
+const gateCacheVersion = 5
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
-// Image is the immutable image ID, which pins both the runner and lane tools.
+// Image is the immutable image ID, which pins the lane tools; Runner is the
+// sha256 of the host-built runner file every sandbox mounts (CP 7.19d,
+// docs/gate-keys.md).
 type CacheInput struct {
 	Tree, Image, SDK, Compliance, Std, LintDialect string
 	GCCDriver, ClangDriver                         string
@@ -39,6 +43,7 @@ type CacheInput struct {
 	// CP 7.15a: the host binary that judged the run (its gate logic, its
 	// ratchet and its report merge) and the resources it ran with.
 	HostBinary    string
+	Runner        string
 	SandboxCPUs   int
 	SandboxMemory int64
 	L5Jobs        int
@@ -66,6 +71,16 @@ var hostBinaryDigest = func() (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+// runnerFileDigest is the sha256 of the runner file the sandboxes mount
+// (CP 7.19d). Mandatory like the host digest: no runner, no key.
+var runnerFileDigest = func() (string, error) {
+	r, err := docker.ResolveRunner()
+	if err != nil {
+		return "", fmt.Errorf("gate cache: %w", err)
+	}
+	return r.Digest, nil
+}
+
 func NewCacheInput(dir string, m *contract.Manifest, image string, flags []string, dependencies map[string]string) (CacheInput, error) {
 	tree, err := CacheTreeDigest(dir)
 	std, pedantic := contract.StdFlag(m)
@@ -79,6 +94,9 @@ func NewCacheInput(dir string, m *contract.Manifest, image string, flags []strin
 		return in, err
 	}
 	if in.HostBinary, err = hostBinaryDigest(); err != nil {
+		return in, err
+	}
+	if in.Runner, err = runnerFileDigest(); err != nil {
 		return in, err
 	}
 	res, budget := envcfg.SandboxResources(), envcfg.HostBudget()

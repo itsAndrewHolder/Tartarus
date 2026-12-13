@@ -290,7 +290,7 @@
       "id": "go-toolchain",
       "component": "Go toolchain 1.24 (golang:1.24-bookworm)",
       "pin": "sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac",
-      "role": "Builds the tartarus CLI and tartarus-runner; only the static binaries reach the runtime image.",
+      "role": "Builds the tartarus CLI for the cli-export target (make build-docker); since CP 7.19d tartarus-runner is built on the host with the host Go and mounted read-only, so no Go binary reaches the runtime image.",
       "scope": "build_only",
       "disposition": "keep_oracle",
       "reason": "builds the host CLI only; not in the runtime image",

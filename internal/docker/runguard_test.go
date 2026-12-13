@@ -26,7 +26,7 @@ func TestContainerRunArgs(t *testing.T) {
 	if got != want {
 		t.Fatalf("ContainerRunArgs = %q, want %q", got, want)
 	}
-	args, err := buildSandboxArgs("tartarus-run-test-2", "tartarus:dev", "", nil, "verify")
+	args, err := buildSandboxArgs("tartarus-run-test-2", "tartarus:dev", "", nil, nil, "verify")
 	if err != nil {
 		t.Fatal(err)
 	}

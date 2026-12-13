@@ -1,17 +1,17 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
@@ -34,10 +34,18 @@ import (
 // locks; tests copy from there, so every test sees the same snapshot even if
 // the tree changes during the run.
 
+// CP 7.19d: by default the slot is taken at container start inside
+// internal/docker (docker.SandboxSlotDirEnv, set here for this process and
+// every tartarus it runs), so a process holds a slot only while one of its
+// containers runs and host phases overlap other tests' containers.
+// TARTARUS_E2E_SLOT_AT=process restores the CP 7.19b wrapper (a slot around
+// each tartarus process), kept for paired measurement.
+
 // ContainersEnv sets the run's sandbox cap; DefaultSlots applies when unset.
 const (
 	ContainersEnv = "TARTARUS_E2E_CONTAINERS"
 	DefaultSlots  = 2
+	SlotAtEnv     = "TARTARUS_E2E_SLOT_AT"
 )
 
 // minSlotCPUs and minSlotMemory are the smallest sandbox a split slot gets.
@@ -50,7 +58,8 @@ var e2eRun struct {
 	dir      string // run directory (removed by TestMain)
 	slots    string // slot lock files
 	n        int    // slot count
-	bin      string // slot wrapper around TARTARUS_BIN
+	bin      string // slot wrapper around TARTARUS_BIN (process mode only)
+	perProc  bool   // CP 7.19b mode: the slot is held around each process
 	fixtures string // shared fixtures, at their repo-relative paths
 }
 
@@ -99,9 +108,6 @@ func setupE2ERun() error {
 	if err != nil {
 		return err
 	}
-	if _, err := exec.LookPath("flock"); err != nil {
-		return fmt.Errorf("the E2E sandbox cap needs flock(1) (util-linux): %w", err)
-	}
 	parent, prefix := os.Getenv("TARTARUS_CACHE_DIR"), "e2e-"
 	if parent == "" {
 		// Outside make verify-run: a run-* directory, swept by check's tidy if
@@ -140,9 +146,35 @@ func setupE2ERun() error {
 			return err
 		}
 	}
+	switch at := strings.TrimSpace(os.Getenv(SlotAtEnv)); at {
+	case "", "container":
+		// internal/docker takes the slot before each sandbox deadline starts.
+		if err := os.Setenv(docker.SandboxSlotDirEnv, e2eRun.slots); err != nil {
+			return err
+		}
+		if err := os.Setenv(docker.SandboxSlotsEnv, strconv.Itoa(n)); err != nil {
+			return err
+		}
+	case "process":
+		e2eRun.perProc = true
+		if _, err := exec.LookPath("flock"); err != nil {
+			return fmt.Errorf("the process-mode E2E sandbox cap needs flock(1) (util-linux): %w", err)
+		}
+		for _, k := range []string{docker.SandboxSlotDirEnv, docker.SandboxSlotsEnv} {
+			if err := os.Unsetenv(k); err != nil {
+				return err
+			}
+		}
+	default:
+		return fmt.Errorf("%s=%q: want container or process", SlotAtEnv, at)
+	}
 	res := envcfg.SandboxResources()
-	fmt.Fprintf(os.Stderr, "e2e: %d sandbox slot(s) (max %d on this host, %s), sandbox %d CPUs, %s; run dir %s\n",
-		n, maxN, ContainersEnv, res.CPUs, envcfg.FormatMemory(res.MemoryBytes), dir)
+	mode := "at container start"
+	if e2eRun.perProc {
+		mode = "around each tartarus process"
+	}
+	fmt.Fprintf(os.Stderr, "e2e: %d sandbox slot(s) %s (max %d on this host, %s), sandbox %d CPUs, %s; run dir %s\n",
+		n, mode, maxN, ContainersEnv, res.CPUs, envcfg.FormatMemory(res.MemoryBytes), dir)
 
 	binPath := os.Getenv("TARTARUS_BIN")
 	if binPath == "" {
@@ -152,8 +184,10 @@ func setupE2ERun() error {
 	if err != nil {
 		return err
 	}
-	if e2eRun.bin, err = slotWrapper(absBin, "tartarus"); err != nil {
-		return err
+	if e2eRun.perProc {
+		if e2eRun.bin, err = slotWrapper(absBin, "tartarus"); err != nil {
+			return err
+		}
 	}
 
 	wd, err := os.Getwd()
@@ -225,45 +259,46 @@ func slotWrapper(real, name string) (string, error) {
 }
 
 // acquireSlot takes one sandbox slot for a container the test starts itself
-// (or a command that starts one outside the wrapper) and returns its release.
-// Without a run (no TARTARUS_E2E setup) it takes nothing.
+// with a raw `docker run` and returns its release. Without a run (no
+// TARTARUS_E2E setup) it takes nothing. A container started through
+// internal/docker takes its own slot: use acquireProcessSlot there. Never
+// run a child tartarus while holding this slot unless its env drops the
+// slot variables (withoutSlotEnv): at a cap of 1 it would wait on itself.
 func acquireSlot(t *testing.T) func() {
 	t.Helper()
 	if e2eRun.slots == "" {
 		return func() {}
 	}
-	if e2eRun.n == 1 {
-		f, err := os.OpenFile(filepath.Join(e2eRun.slots, "slot0"), os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-			_ = f.Close()
-			t.Fatal(err)
-		}
-		return func() { _ = f.Close() }
-	}
-	q, err := os.OpenFile(filepath.Join(e2eRun.slots, "queue"), os.O_CREATE|os.O_WRONLY, 0o644)
+	release, err := docker.AcquireSlot(context.Background(), e2eRun.slots, e2eRun.n)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer q.Close()
-	if err := syscall.Flock(int(q.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
-	for {
-		for i := 0; i < e2eRun.n; i++ {
-			f, err := os.OpenFile(filepath.Join(e2eRun.slots, "slot"+strconv.Itoa(i)), os.O_CREATE|os.O_WRONLY, 0o644)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-				return func() { _ = f.Close() }
-			}
-			_ = f.Close()
+	return release
+}
+
+// withoutSlotEnv drops the container-start slot variables from env, for a
+// child whose slot the test already holds around the whole process.
+func withoutSlotEnv(env []string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if strings.HasPrefix(kv, docker.SandboxSlotDirEnv+"=") || strings.HasPrefix(kv, docker.SandboxSlotsEnv+"=") {
+			continue
 		}
-		time.Sleep(50 * time.Millisecond)
+		out = append(out, kv)
 	}
+	return out
+}
+
+// acquireProcessSlot is for a tartarus process run outside the wrapper, or an
+// in-process internal/docker call: it takes a slot only in the CP 7.19b
+// process mode; at container start (the default) internal/docker takes it,
+// and taking one here too would deadlock at a cap of 1.
+func acquireProcessSlot(t *testing.T) func() {
+	t.Helper()
+	if !e2eRun.perProc {
+		return func() {}
+	}
+	return acquireSlot(t)
 }
 
 // snapshotFixture copies src (lock and ratchet kept, state dropped) to dst

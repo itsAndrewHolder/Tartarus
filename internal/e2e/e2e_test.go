@@ -566,8 +566,10 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	t.Run("68_fn_macro_in_include", func(t *testing.T) {
 		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
-		defer acquireSlot(t)() // CP 7.19b: the run's sandbox cap
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer acquireProcessSlot(t)() // in-process internal/docker: CP 7.19d
+		// CP 7.19d: internal/docker now waits for its slot inside this
+		// context, so the bound covers the wait as well as the run.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
 		report, err := docker.RunInSandbox(ctx, image, dir, "verify-fast",
 			"--slice-dir=/workspace/src/slice")
@@ -1840,7 +1842,7 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 	}
 	// CP 7.19b: the printed repro names the real binary, not the slot
 	// wrapper, so it takes its sandbox slot here.
-	release := acquireSlot(t)
+	release := acquireProcessSlot(t)
 	out, err := exec.Command("sh", "-c", repro+" --json").Output()
 	release()
 	if err == nil {

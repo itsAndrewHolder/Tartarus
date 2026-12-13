@@ -100,8 +100,12 @@ COPY core/t_os/ ./core/t_os/
 COPY core/t_page/ ./core/t_page/
 COPY core/t_page_policy/ ./core/t_page_policy/
 COPY core/t_spill/ ./core/t_spill/
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
+# CP 7.19d: tartarus-runner is no longer built here. The host builds it
+# (`make build`, internal/docker.RunnerBuildArgs) and mounts it read-only at
+# /usr/local/bin/tartarus-runner from $HOME/.cache/tartarus/runner/<sha256>/,
+# so a runner or generator-template change needs no image rebuild. This stage
+# only serves the cli-export target (`make build-docker`).
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
 
 FROM scratch AS cli-export
 COPY --from=go-builder /out/tartarus /tartarus
@@ -247,7 +251,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=lint-builder /out/tartarus-lint /usr/local/bin/tartarus-lint
 COPY --from=lint-builder /out/tartarus-core /usr/local/bin/tartarus-core
 COPY --from=lint-builder /out/tartarus-cscan /usr/local/bin/tartarus-cscan
-COPY --from=go-builder /out/tartarus-runner /usr/local/bin/tartarus-runner
 COPY --from=watcom-extractor /out/watcom /opt/watcom
 COPY --from=freedos-extractor /out/freedos-boot.img /opt/tartarus/dos/freedos-boot.img
 COPY --from=xwin-extractor /out/xwin /usr/local/bin/xwin
@@ -292,7 +295,8 @@ RUN ldconfig \
     && mkdir -p /workspace/src /deps \
     && chown -R tartarus:tartarus /workspace /deps
 
-# The host can select the cache transport before starting the runner.
+# The host can select the cache transport before starting the runner (since
+# CP 7.19d the runner is the host's own, mounted at run time).
 LABEL org.tartarus.verify-cache-protocol="2"
 USER tartarus
 WORKDIR /workspace/src

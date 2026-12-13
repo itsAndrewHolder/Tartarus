@@ -21,9 +21,16 @@ all: build image
 image: build
 	scripts/docker-bounded.sh build --build-arg TARTARUS_VERSION=$(VERSION_TAG) -t $(IMAGE) -f docker/Dockerfile .
 
+# CP 7.19d: the runner is built on the host, installed by digest under
+# $HOME/.cache/tartarus/runner/ and mounted read-only into every sandbox;
+# bin/tartarus pins that digest (the runner itself never holds it).
+RUNNER_DIGEST_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.runnerDigest
 build:
 	mkdir -p bin
-	go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG)" -o bin/tartarus ./cmd/tartarus
+	@RD=$$(go run ./internal/docker/installrunner) || { echo "build: runner build FAILED" >&2; exit 1; }; \
+		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o bin/tartarus ./cmd/tartarus || \
+		{ echo "build: tartarus build FAILED" >&2; exit 1; }; \
+		echo "build: bin/tartarus pins runner $$RD" >&2
 
 build-docker:
 	mkdir -p bin
