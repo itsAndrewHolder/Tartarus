@@ -92,7 +92,18 @@ else
 fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/tartarus-install.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+tmp_runner=
+tmp_bin=
+cleanup() {
+	rm -rf "$tmp"
+	if [ -n "$tmp_runner" ]; then
+		rm -f "$tmp_runner"
+	fi
+	if [ -n "$tmp_bin" ]; then
+		rm -f "$tmp_bin"
+	fi
+}
+trap cleanup EXIT HUP INT TERM
 mkdir -p "$tmp/dl" "$tmp/ex"
 
 printf 'install: tartarus for %s/%s\n' "$os" "$arch"
@@ -132,12 +143,22 @@ esac
 
 src=$tmp/ex/$bin_name
 [ -f "$src" ] || die "archive $asset does not contain $bin_name"
+runner_src=$tmp/ex/tartarus-runner
+[ -f "$runner_src" ] || die "archive $asset does not contain tartarus-runner"
 
 mkdir -p "$bin_dir"
-cp "$src" "$bin_dir/$bin_name"
-chmod 755 "$bin_dir/$bin_name"
+tmp_runner="$bin_dir/.tartarus-runner.tmp.$$"
+tmp_bin="$bin_dir/.$bin_name.tmp.$$"
+cp "$runner_src" "$tmp_runner"
+chmod 755 "$tmp_runner"
+cp "$src" "$tmp_bin"
+chmod 755 "$tmp_bin"
+mv -f "$tmp_runner" "$bin_dir/tartarus-runner"
+tmp_runner=
+mv -f "$tmp_bin" "$bin_dir/$bin_name"
+tmp_bin=
 
-printf 'install: installed %s\n' "$bin_dir/$bin_name"
+printf 'install: installed %s and %s\n' "$bin_dir/$bin_name" "$bin_dir/tartarus-runner"
 case ":${PATH:-}:" in
 *":$bin_dir:"*) ;;
 *)
