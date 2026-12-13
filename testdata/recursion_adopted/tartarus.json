@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "name": "recursion_adopted",
+  "mode": "adopted",
+  "triage": "adopted",
+  "purpose": "Adopted C project with direct and mutual recursion: adopted code is the one exemption from the recursion ban (CP 7.7, Q22)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "explicit_allocator",
+  "adopted": {
+    "compdb": "compile_commands.json",
+    "test_cmd": "./test_tree"
+  },
+  "unverified_boundary": "Whole adopted C project verified via its own test oracle and sanitizers; never Tier 0"
+}

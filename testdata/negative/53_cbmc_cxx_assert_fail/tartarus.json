@@ -10,7 +10,7 @@
   "compliance_reason": "Negative fixture exercising CBMC --cpp11 assertion failure detection (CP 4.6c)",
   "concurrency": "pure",
   "env": "hosted",
-  "memory": "explicit_allocator",
+  "memory": "no_alloc",
   "header": "cbmc_cxx.hpp",
   "sources": ["cbmc_cxx.cpp"],
   "tests": ["test_cbmc_cxx.cpp"],

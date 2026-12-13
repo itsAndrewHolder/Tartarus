@@ -28,14 +28,181 @@ func skippedInvocation(name, reason string) VerifyInvocation {
 	return optionalInvocation(gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: reason}}, true)
 }
 
+// NoFormalSummary is L5-cbmc's summary under check --no-formal (CP 7.12a).
+const NoFormalSummary = "deferred (--no-formal): not a pass"
+
+// VerifyOptions changes what a verify run does.
+type VerifyOptions struct {
+	// NoFormal defers L5-cbmc (check --no-formal): the gate is skipped as
+	// deferred, its invocation is never cached or replayed, and the report
+	// never passes.
+	NoFormal bool
+	// LaneProfile (check --lane-profile, CP 7.13, tests only) overrides the
+	// posix lanes' os_decl.<fn> facts for this run: selectionLane applies
+	// it, so every gate builds the thunk version of each function it marks
+	// thunk. Such a run is never cached or replayed.
+	LaneProfile map[string]string
+	// Proofs (CP 7.17a) is the host's proof records for this slice and
+	// image; nil runs every L5 program cold.
+	Proofs *ProofSession
+}
+
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
 func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
+	return RunVerifyInvocationsWith(ctx, sliceDir, m, inputs, VerifyOptions{})
+}
+
+// invocationArgs is what every verify invocation reads: the staged slice
+// (sliceDir, m), the locked one (lockedDir, original) and the options.
+type invocationArgs struct {
+	sliceDir, lockedDir string
+	m, original         *contract.Manifest
+	compliance          string
+	opts                VerifyOptions
+}
+
+type invocationCall func(context.Context, invocationArgs, *sizeRun) VerifyInvocation
+
+// verifyInvocationCalls is the gate registry (CP 7.19e): each cached verify
+// invocation's entry function, keyed like verifyInvocationNames. The closure
+// generator (internal/gates/closuregen) reads both literals and keys each
+// invocation's cache entries on the code its entry function reaches; keep
+// every entry a named function.
+var verifyInvocationCalls = [...]invocationCall{
+	cacheCoreLock:      invokeCoreLock,
+	cacheExecOracle:    invokeExecOracle,
+	cacheLayer1:        invokeLayer1,
+	cacheLayer2:        invokeLayer2,
+	cacheLayer3:        invokeLayer3,
+	cacheLayer3Kernel:  invokeLayer3Kernel,
+	cacheLayer3SPARC64: invokeLayer3SPARC64,
+	cacheLayer4:        invokeLayer4,
+	cacheLayer5:        invokeLayer5,
+}
+
+func invokeCoreLock(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	out, ran := VerifyLockIntegrityWithCore(ctx, a.lockedDir)
+	return optionalInvocation(out, ran)
+}
+
+func invokeExecOracle(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	out, ran := RunExecOracle(ctx, a.sliceDir, a.m)
+	return optionalInvocation(out, ran)
+}
+
+func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	gs, ds := RunLayer1(ctx, a.lockedDir, a.original)
+	return VerifyInvocation{Gates: gs, Diags: ds}
+}
+
+func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
+	if c := Classify("L2-dos", a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
+		return skippedInvocation("L2-dos", c.Reason)
+	}
+	out, traces := runLayer2DOSBoth(ctx, a.sliceDir, a.m, sizes)
+	v := optionalInvocation(out, true)
+	v.Traces = traces
+	return v
+}
+
+func invokeLayer3(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
+	if a.compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", a.compliance).Mode == ModeSkip && Classify("L3-sparc-user", a.compliance).Mode == ModeSkip {
+		name := "L3-sparc-leon3"
+		if a.m.Env == "hosted" {
+			name = "L3-sparc-user"
+		}
+		return skippedInvocation(name, Classify(name, a.compliance).Reason)
+	}
+	out, traces := RunLayer3SPARC(ctx, a.sliceDir, a.m, sizes)
+	v := optionalInvocation(out, true)
+	v.Traces = traces
+	return v
+}
+
+func invokeLayer3Kernel(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	if c := Classify(kernelGate, a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
+		return skippedInvocation(kernelGate, c.Reason)
+	}
+	out, traces := RunLayer3Kernel(ctx, a.sliceDir, a.m)
+	v := optionalInvocation(out, true)
+	v.Traces = traces
+	return v
+}
+
+func invokeLayer3SPARC64(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
+	if c := Classify(sparc64UserGate, a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
+		return skippedInvocation(sparc64UserGate, c.Reason)
+	}
+	out, traces := RunLayer3SPARC64(ctx, a.sliceDir, a.m, sizes)
+	v := optionalInvocation(out, true)
+	v.Traces = traces
+	return v
+}
+
+func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
+	gs, ds, traces := RunLayer4(ctx, a.sliceDir, a.m, sizes)
+	return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
+}
+
+func invokeLayer5(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	if a.opts.NoFormal {
+		v := skippedInvocation("L5-cbmc", NoFormalSummary)
+		v.Deferred = true
+		return v
+	}
+	gs, ds := RunLayer5(ctx, a.lockedDir, a.original)
+	return VerifyInvocation{Gates: gs, Diags: ds}
+}
+
+// prepareVerify applies the lane profile, the proof session and the staged
+// assertions every invocation then reads (CP 7.19e: a shared root of every
+// gate's code key). restore is never nil.
+//
+//tartarus:closure shared
+func prepareVerify(ctx context.Context, sliceDir string, m *contract.Manifest, opts VerifyOptions) (context.Context, invocationArgs, func(), error) {
+	restore := func() {}
+	if len(opts.LaneProfile) > 0 {
+		r, err := SetLaneProfile(opts.LaneProfile)
+		if err != nil {
+			return ctx, invocationArgs{}, restore, err
+		}
+		restore = r
+	}
 	lockedDir, original := sliceDir, m
-	sliceDir, m, cleanup, err := stageAssertions(ctx, sliceDir, m)
+	ctx = withProofSession(ctx, opts.Proofs)
+	staged, sm, cleanup, err := stageAssertions(ctx, sliceDir, m)
+	if err != nil {
+		return ctx, invocationArgs{}, restore, err
+	}
+	return ctx, invocationArgs{sliceDir: staged, lockedDir: lockedDir, m: sm, original: original, compliance: sm.EffectiveCompliance(), opts: opts},
+		func() { cleanup(); restore() }, nil
+}
+
+// runInvocation replays a cacheable input or runs the invocation, noting an
+// interrupted tool and the size probes it took (a shared root, CP 7.19e).
+//
+//tartarus:closure shared
+func runInvocation(ctx context.Context, call invocationCall, a invocationArgs, cached VerifyInvocation, haveCached, noFormalL5 bool) (VerifyInvocation, bool) {
+	if haveCached && cached.cacheable() && !noFormalL5 {
+		return cached, true
+	}
+	sizes := &sizeRun{budget: a.m.SizeBudget}
+	callCtx, interrupted := trackCacheInterruption(ctx)
+	v := call(callCtx, a, sizes)
+	v.Interrupted = interrupted.Load()
+	v.Sizes, v.SizeDiags = sizes.sizes, sizes.diags
+	return v, false
+}
+
+// RunVerifyInvocationsWith is RunVerifyInvocations with options.
+func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations, opts VerifyOptions) VerifyCacheResponse {
+	lockedDir, original := sliceDir, m
+	ctx, args, done, err := prepareVerify(ctx, sliceDir, m, opts)
+	defer done()
 	if err != nil {
 		return VerifyCacheResponse{Report: openCodeVerifyFailure(ctx, lockedDir, original, err), Uncacheable: true}
 	}
-	defer cleanup()
+	sliceDir, m = args.sliceDir, args.m
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
@@ -45,75 +212,23 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	compliance := m.EffectiveCompliance()
-	calls := [...]func(context.Context, *sizeRun) VerifyInvocation{
-		cacheCoreLock: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			out, ran := VerifyLockIntegrityWithCore(ctx, lockedDir)
-			return optionalInvocation(out, ran)
-		},
-		cacheExecOracle: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			out, ran := RunExecOracle(ctx, sliceDir, m)
-			return optionalInvocation(out, ran)
-		},
-		cacheLayer1: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			gs, ds := RunLayer1(ctx, lockedDir, original)
-			return VerifyInvocation{Gates: gs, Diags: ds}
-		},
-		cacheLayer2: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
-			if c := Classify("L2-dos", compliance); compliance != contract.CompliancePortable && c.Mode == ModeSkip {
-				return skippedInvocation("L2-dos", c.Reason)
-			}
-			out, traces := runLayer2DOSBoth(ctx, sliceDir, m, sizes)
-			v := optionalInvocation(out, true)
-			v.Traces = traces
-			return v
-		},
-		cacheLayer3: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
-			if compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", compliance).Mode == ModeSkip && Classify("L3-sparc-user", compliance).Mode == ModeSkip {
-				name := "L3-sparc-leon3"
-				if m.Env == "hosted" {
-					name = "L3-sparc-user"
-				}
-				return skippedInvocation(name, Classify(name, compliance).Reason)
-			}
-			out, trace := RunLayer3SPARC(ctx, sliceDir, m, sizes)
-			v := optionalInvocation(out, true)
-			v.Traces = []TraceResult{trace}
-			return v
-		},
-		cacheLayer4: func(ctx context.Context, sizes *sizeRun) VerifyInvocation {
-			gs, ds, traces := RunLayer4(ctx, sliceDir, m, sizes)
-			return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
-		},
-		cacheLayer5: func(ctx context.Context, _ *sizeRun) VerifyInvocation {
-			gs, ds := RunLayer5(ctx, lockedDir, original)
-			return VerifyInvocation{Gates: gs, Diags: ds}
-		},
-	}
-
-	results := make([]VerifyInvocation, len(calls))
-	hits := make([]bool, len(calls))
+	compliance := args.compliance
+	results := make([]VerifyInvocation, len(verifyInvocationCalls))
+	hits := make([]bool, len(verifyInvocationCalls))
 	var wg sync.WaitGroup
-	for i, call := range calls {
+	for i, call := range verifyInvocationCalls {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if cached, ok := inputs[verifyInvocationNames[i]]; ok && cached.cacheable() {
-				results[i], hits[i] = cached, true
-				return
-			}
-			sizes := &sizeRun{budget: m.SizeBudget}
-			callCtx, interrupted := trackCacheInterruption(ctx)
-			results[i] = call(callCtx, sizes)
-			results[i].Interrupted = interrupted.Load()
-			results[i].Sizes, results[i].SizeDiags = sizes.sizes, sizes.diags
+			cached, ok := inputs[verifyInvocationNames[i]]
+			results[i], hits[i] = runInvocation(ctx, call, args, cached, ok, opts.NoFormal && i == cacheLayer5)
 		}()
 	}
 	wg.Wait()
 
 	sizes := &sizeRun{budget: m.SizeBudget}
 	var allTraces []TraceResult
-	for _, i := range []int{cacheLayer4, cacheLayer2, cacheLayer3} {
+	for _, i := range []int{cacheLayer4, cacheLayer2, cacheLayer3, cacheLayer3Kernel, cacheLayer3SPARC64} {
 		allTraces = append(allTraces, results[i].Traces...)
 		sizes.sizes = append(sizes.sizes, results[i].Sizes...)
 		sizes.diags = append(sizes.diags, results[i].SizeDiags...)
@@ -202,12 +317,19 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 		rep.Status = diag.StatusFail
 	}
 
+	rep.PagingState = pagingState(allTraces)
 	applyFloorAndClaim(&rep, m)
+	if opts.NoFormal && rep.Status == diag.StatusPass {
+		rep.Status = diag.StatusSkipped
+	}
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(reportCtx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
+	if len(opts.LaneProfile) > 0 {
+		rep.LaneProfile = EncodeLaneProfile(opts.LaneProfile)
+	}
 	rep.SortAndDedupe()
-	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load()}
+	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load() || len(opts.LaneProfile) > 0}
 	if inputs != nil {
 		response.Invocations = make(VerifyInvocations)
 		for i, result := range results {
@@ -218,6 +340,7 @@ func RunVerifyInvocations(ctx context.Context, sliceDir string, m *contract.Mani
 
 		}
 	}
+	response.ProofRecords, response.ProofHits = opts.Proofs.Results()
 	return response
 }
 
@@ -267,8 +390,8 @@ var VerifyGateNames = []string{
 	"L0-core-lock-verify", "L0-exec-oracle",
 	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
-	"L3-sparc-leon3", "L3-sparc-user",
-	"L4-setup", "L4-asan-ubsan", asmCheckGate, "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-size", "L4-tsan", "L4-tysan", "L4-win-llp64",
+	kernelGate, "L3-sparc-leon3", "L3-sparc-user", sparc64UserGate,
+	"L4-setup", "L4-asan-ubsan", asmCheckGate, "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-size", spillGate, "L4-tsan", "L4-tysan", "L4-win-llp64",
 	"L5-cbmc",
 }
 
@@ -317,6 +440,12 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		gs, ds = RunLayer1(ctx, sliceDir, m)
 	case gate == "L2-dos":
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
+		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+	case gate == kernelGate:
+		out, _ := RunLayer3Kernel(ctx, sliceDir, m)
+		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+	case gate == sparc64UserGate:
+		out, _ := RunLayer3SPARC64(ctx, sliceDir, m, nil)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
 	case strings.HasPrefix(gate, "L3-"):
 		out, _ := RunLayer3SPARC(ctx, sliceDir, m, nil)
@@ -484,4 +613,32 @@ func claimReason(tier string) string {
 	default:
 		return ""
 	}
+}
+
+// A degraded probe must remain visible even when another test succeeds.
+func pagingState(traces []TraceResult) string {
+	state := ""
+	for _, t := range traces {
+		switch t.PagingState {
+		case "DEGRADED_RESIDENT_ONLY":
+			return t.PagingState
+		case "SPILL_ALLOWED":
+			state = t.PagingState
+		case "RESIDENT_ONLY":
+			if state == "" {
+				state = t.PagingState
+			}
+		}
+	}
+	return state
+}
+
+func parsePagingState(stdout string) string {
+	var states []TraceResult
+	for line := range strings.Lines(stdout) {
+		if s, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), "T_PAGING:state="); ok {
+			states = append(states, TraceResult{PagingState: s})
+		}
+	}
+	return pagingState(states)
 }

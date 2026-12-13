@@ -422,3 +422,89 @@ func Reaching(graph map[string][]string, exported []string, fn string) []string 
 	}
 	return out
 }
+
+// FileShape is what one C source or header holds at file scope, for the
+// CP 7.12a reachability skip, which must only ever err towards running.
+type FileShape struct {
+	// Functions are the names of the parsed function definitions.
+	Functions []string
+	// Doubt is non-empty when the text may hide a definition or a call
+	// from CallGraph: a brace in a literal, a // comment, a top-level
+	// block CallGraph did not take as a function body, or a macro that
+	// pastes tokens.
+	Doubt string
+	// Data is set when the file scope holds anything but function
+	// definitions and prototypes (objects, function pointers, types).
+	Data bool
+	// Macros are the replacement texts of every #define with one.
+	Macros []string
+}
+
+var (
+	reLiteral = regexp.MustCompile(`'(\\.|[^'\\\n])*'|"(\\.|[^"\\\n])*"`)
+	reDefine  = regexp.MustCompile(`(?m)^\s*#\s*define\s+[A-Za-z_][A-Za-z0-9_]*(\([^)]*\))?(.*)$`)
+)
+
+// Shape reads one source's file scope (see FileShape).
+func Shape(source string) FileShape {
+	var s FileShape
+	text := stripComments(source)
+	for _, lit := range reLiteral.FindAllString(text, -1) {
+		if strings.ContainsAny(lit, "{}") {
+			s.Doubt = "brace in a literal"
+		}
+	}
+	if strings.Contains(reLiteral.ReplaceAllString(text, `""`), "//") {
+		s.Doubt = "// comment"
+	}
+	for _, m := range reDefine.FindAllStringSubmatch(text, -1) {
+		if body := strings.TrimSpace(m[2]); body != "" {
+			s.Macros = append(s.Macros, body)
+			if strings.Contains(body, "##") {
+				s.Doubt = "token-pasting macro"
+			}
+		}
+	}
+	bodies, outside := splitBodies([]string{source})
+	for name := range bodies {
+		s.Functions = append(s.Functions, name)
+	}
+	sort.Strings(s.Functions)
+	out := outside[0]
+	reProto := regexp.MustCompile(`^[^=]*\b[A-Za-z_][A-Za-z0-9_]*\s*\([^{}]*\)$`)
+	isProto := func(piece string) bool {
+		return reProto.MatchString(piece) && !strings.Contains(piece, "(*")
+	}
+	depth, last := 0, 0
+	for i := 0; i < len(out); i++ {
+		switch out[i] {
+		case '{':
+			if depth == 0 && strings.HasPrefix(out[i:], "{}") {
+				// A parsed function body: its head needs no check.
+				last = i + 2
+				i++
+				continue
+			}
+			if depth == 0 {
+				prev := strings.TrimRight(out[:i], " \t\r\n")
+				if prev == "" || strings.HasSuffix(prev, ")") || strings.HasSuffix(prev, ";") || strings.HasSuffix(prev, "}") {
+					s.Doubt = "top-level block that is not a parsed function body"
+				}
+			}
+			depth++
+		case '}':
+			depth--
+		case ';':
+			if depth == 0 {
+				if piece := strings.TrimSpace(out[last:i]); piece != "" && !isProto(piece) {
+					s.Data = true
+				}
+				last = i + 1
+			}
+		}
+	}
+	if strings.TrimSpace(out[last:]) != "" {
+		s.Data = true
+	}
+	return s
+}

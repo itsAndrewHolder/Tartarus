@@ -182,3 +182,61 @@ func TestAgentNativeDetectsMissingReason(t *testing.T) {
 		t.Fatal("entry without fingerprint inputs passed the checker")
 	}
 }
+
+// TestRecursionHintNamesVec (CP 7.7, Q22) pins the T-L1-NO-RECURSION fix
+// guidance: the hint names the t_vec worklist and how to generate a vec for a
+// frame struct, the no-mechanical-fix reason names the frame struct, the
+// explain text states the tier scope and the C23 case, and tartarus-lint emits
+// the registry hint verbatim with its message (a fingerprint input) unchanged.
+func TestRecursionHintNamesVec(t *testing.T) {
+	doc, ok := LookupRule("T-L1-NO-RECURSION")
+	if !ok {
+		t.Fatal("T-L1-NO-RECURSION missing from the registry")
+	}
+	for _, want := range []string{
+		"worklist", "t_vec", "core/t_vec", "frame struct",
+		"tartarus gen container --kind vec --type <frame_t> --type-header <file.h>",
+		"push that frame back", "before pushing the child", "FULL",
+	} {
+		if !strings.Contains(doc.Hint, want) {
+			t.Errorf("hint lacks %q: %q", want, doc.Hint)
+		}
+	}
+	if doc.NoMechanicalFix != "needs a frame struct for the locals" {
+		t.Errorf("no_mechanical_fix = %q", doc.NoMechanicalFix)
+	}
+	for _, want := range []string{"Rule 17.2", "Tiers 0-3", "foreign_quarantine", "mode: adopted", "C23", "C89 terms"} {
+		if !strings.Contains(doc.Rationale, want) {
+			t.Errorf("explain text lacks %q", want)
+		}
+	}
+	for _, want := range []string{"walk_vec_push", "walk_vec_pop", "--type-header"} {
+		if !strings.Contains(doc.Example, want) {
+			t.Errorf("example lacks %q", want)
+		}
+	}
+	if strings.Join(doc.FingerprintInputs, ",") != "rule,gate,file,message" {
+		t.Errorf("fingerprint inputs changed: %v", doc.FingerprintInputs)
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "..", "tools", "tartarus-lint", "src", "checks_ast.cpp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := regexp.MustCompile(`(?s)addDiag\("T-L1-NO-RECURSION",(.*?)\);`).FindSubmatch(src)
+	if call == nil {
+		t.Fatal("no T-L1-NO-RECURSION addDiag call in checks_ast.cpp")
+	}
+	lits := regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`).FindAllSubmatch(call[1], -1)
+	var parts []string
+	for _, l := range lits {
+		parts = append(parts, string(l[1]))
+	}
+	// Literals: the message prefix, the message suffix, then the hint pieces.
+	if len(parts) < 3 || parts[0] != "Recursion detected involving function '" || parts[1] != "'." {
+		t.Fatalf("lint message changed (fingerprint input): %q", parts)
+	}
+	if got := strings.Join(parts[2:], ""); got != RecursionHint {
+		t.Errorf("lint hint drifted from diag.RecursionHint:\nlint: %q\ndiag: %q", got, RecursionHint)
+	}
+}

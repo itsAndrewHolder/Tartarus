@@ -120,7 +120,7 @@
       "id": "sparc-cross-toolchain",
       "component": "SPARC cross toolchain (sparc64-linux-gnu GCC, multilib, SPARC glibc)",
       "pin": "debian trixie apt",
-      "role": "Cross-compiles the LEON3/SPARC32 lanes that QEMU executes.",
+      "role": "Cross-compiles the LEON3/SPARC32 lanes and the 64-bit SPARC lanes (sparc64-user, sparc64-kernel; CP 7.13e) that QEMU executes.",
       "scope": "image",
       "disposition": "keep_oracle",
       "reason": "target coverage for the SPARC/LEON3 lane; Tartarus owns no compiler for that ISA",
@@ -188,8 +188,8 @@
       "role": "Legacy Layer 1 input mapped to Tartarus rules (D17; never the label).",
       "scope": "image",
       "disposition": "replace",
-      "target_version": "v0.5.0",
-      "reason": "legacy input in v0.4.0 next to the native MISRA C:2025 engine (M8); retired once the native engine covers its findings; candidate for fork and ingestion in the distant future (Andrew 2026-12-04: repeated friction — addon edition labels, read-only build dir, unused-object rules)",
+      "target_version": "v0.6.0",
+      "reason": "legacy input in v0.4.0 next to the native MISRA C:2025 engine (M8); retired once the native engine covers its findings; candidate for fork and ingestion in the distant future (Andrew 2026-12-04: repeated friction — addon edition labels, read-only build dir, unused-object rules); target moved from v0.5.0 to v0.6.0 by Rev 8.3 Q12 (Andrew 2026-12-12): Zeus speed core first; replace, fork or keep is decided with the v0.6.0 front end",
       "llvm_based": false,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",
@@ -290,7 +290,7 @@
       "id": "go-toolchain",
       "component": "Go toolchain 1.24 (golang:1.24-bookworm)",
       "pin": "sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac",
-      "role": "Builds the tartarus CLI and tartarus-runner; only the static binaries reach the runtime image.",
+      "role": "Builds the tartarus CLI for the cli-export target (make build-docker); since CP 7.19d tartarus-runner is built on the host with the host Go and mounted read-only, so no Go binary reaches the runtime image.",
       "scope": "build_only",
       "disposition": "keep_oracle",
       "reason": "builds the host CLI only; not in the runtime image",
@@ -330,6 +330,53 @@
         "apt:bison",
         "apt:flex"
       ]
+    },
+    {
+      "id": "gcc-multilib-i386",
+      "component": "GCC 14 32-bit runtime development files (lib32gcc-14-dev and the multilib libraries Debian makes it depend on)",
+      "pin": "debian trixie apt",
+      "role": "Lets the image's gcc link -m32 programs (crtbegin, libgcc), which the i386-kernel lane of gate L3-kernel builds statically and runs on a real i386 kernel (CP 7.13d, risk review Q6).",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "part of the GCC oracle: without it no gate can run an i386 program. Measured 2026-12-11 on tartarus:dev (afd4cb0df9d1): the apt layer grew by 69308416 bytes against the previous image's. The package's dependencies bring the 32-bit and x32 sanitizer, OpenMP and C++ runtimes and the x32 C library, which no gate uses; copying only the 32-bit libgcc and start files would shrink this (noted for a later image change).",
+      "llvm_based": false,
+      "image_bytes": 69308416,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:lib32gcc-14-dev"
+      ]
+    },
+    {
+      "id": "linux-kernel",
+      "component": "Linux kernel 6.18.67 (kernel.org long-term release, GPL-2.0-only), built from source for sparc64 and i386",
+      "pin": "sha256:5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c",
+      "role": "The kernels the real-kernel lanes boot under QEMU (gate L3-kernel, CP 7.13d): a sparc64 kernel on sun4u that runs the 32-bit SPARC programs and, natively, the 64-bit ones (CP 7.13e), and a native i386 kernel. Run-only oracle: built in the kernel-builder stage by docker/build-kernels.sh from the full configs in arch/kernel/, and only the two bootable images reach the image (/opt/tartarus/kernels); the source and the build tools (make, bc, ELF and OpenSSL headers) stay in the builder stage. No downloaded binary kernel is ever run.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "A real kernel's system-call entry, error returns and signal frames are the oracle for Tartarus's own system-call code on SPARC and i386, which QEMU's user mode only models (CP 7.13 risk review Q2, Q7). The pin is linux-6.18.67.tar.xz's line in kernel.org's sha256sums.asc; its signature by the Kernel.org checksum autosigner (key fingerprint B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1, signature of 2026-12-05) was checked on 2026-12-11. A version bump is deliberate and repeats that check. Measured 2026-12-11 on tartarus:dev (afd4cb0df9d1): the two images are one layer of 32612352 bytes (linux-sparc64 21114856, linux-i386 11493888), byte-identical to a separate hand build of the same source and configs.",
+      "llvm_based": false,
+      "image_bytes": 32612352,
+      "introduced_in": "v0.4.0",
+      "covers": [
+        "apt:bc",
+        "apt:libelf-dev",
+        "apt:libssl-dev",
+        "apt:make",
+        "url:linux-6.18.67.tar.xz"
+      ]
+    },
+    {
+      "id": "spill-temp-files",
+      "component": "No foreign component: the L4-spill lane (CP 7.19) and its doctor probe doc-spill use only the Linux kernel's file system calls (open with O_TMPFILE, read, write, lseek, close) through t_os, and the gcc and objcopy the image already ships",
+      "pin": "none (no download; kernel system calls only)",
+      "role": "Spill store backing for the L4-spill gate: each paged container workload pages through an anonymous temporary file in the sandbox's /tmp, and the gate redirects the spill store's t_os calls to the test-only fault backend core/t_spill/t_spill_fault.c by renaming symbols in the objects it links (objcopy --redefine-sym), so no production source holds fault injection.",
+      "scope": "image",
+      "disposition": "keep_oracle",
+      "reason": "The kernel's file system is the spill store's real backing and the oracle its fault kinds model; nothing is installed for it, so the image delta of CP 7.19 is 0 (the runner binary grows only by the embedded probe slices).",
+      "llvm_based": false,
+      "image_bytes": 0,
+      "introduced_in": "v0.4.0",
+      "covers": []
     }
   ]
 }

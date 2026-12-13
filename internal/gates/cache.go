@@ -10,38 +10,117 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
+	"github.com/itsAndrewHolder/Tartarus/internal/srcdigest"
 )
 
 // gateCacheVersion 3: CP 6.12a, L2-dos runs dos16 then dos32 and returns two traces.
-const gateCacheVersion = 3
+// 4: CP 7.15a, the key gains the host binary, the sandbox size, the L5 jobs,
+// the CPU island and the bench CPU, and only allow-listed skips are cached.
+// 5: CP 7.19d, the runner leaves the image; the key gains its file digest.
+// 6: CP 7.19e, the host binary and runner digests leave the key: each gate
+// keys on the digest of its own code closure and the Go toolchain.
+const gateCacheVersion = 6
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
-// Image is the immutable image ID, which pins both the runner and lane tools.
+// Image is the immutable image ID, which pins the lane tools. The code a
+// gate runs is not here: Key adds the gate's own code digest
+// (closure_gen.go, CP 7.19e, docs/gate-keys.md §3).
 type CacheInput struct {
 	Tree, Image, SDK, Compliance, Std, LintDialect string
 	GCCDriver, ClangDriver                         string
 	Flags                                          []string
 	Dependencies                                   map[string]string
 	Pedantic                                       bool
+	// CP 7.15a: the resources the run had.
+	SandboxCPUs   int
+	SandboxMemory int64
+	L5Jobs        int
+	Island        string
+	BenchCPU      int
+	// CP 7.19g: L5 assert form / measurement overrides, omitted in default runs.
+	L5AssertForm  string `json:",omitempty"`
+	L5OnlyProgram string `json:",omitempty"`
+	L5NoFallback  bool   `json:",omitempty"`
+}
+
+// gateCodeUsable reports whether the compiled gate code table describes the
+// code this process runs. Mandatory: without it there is no key, so nothing
+// is read or stored. A make build binary (runner pinned) was built with the
+// table it holds; one run from the source tree (go run, go test) checks the
+// table's source digest against the tree; a release binary outside the
+// tree carries the table of the sources it was built from.
+var gateCodeUsable = func() error {
+	if len(gateCodeDigests) == 0 || gateCodeDigests[runnerCodeRoot] == "" {
+		return fmt.Errorf("gate cache: no gate code table (run `make build`)")
+	}
+	if docker.RunnerPinned() {
+		return nil
+	}
+	root, ok := docker.SourceModuleRoot()
+	if !ok {
+		return nil
+	}
+	d, err := srcdigest.Digest(root, closureEmbedPatterns, func(rel string) ([]byte, error) {
+		return os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	})
+	if err != nil {
+		return fmt.Errorf("gate cache: %w", err)
+	}
+	if d != closureSourceDigest {
+		return fmt.Errorf("gate cache: %s is older than the sources (run `make build`)", srcdigest.GeneratedGo)
+	}
+	return nil
+}
+
+// runnerCodeRoot keys every gate name the registry does not hold (verify,
+// verify-fast, verify-only: the whole runner's report).
+const runnerCodeRoot = "runner"
+
+// gateCode is the code digest a gate's cache key carries: a registry
+// invocation's own closure, else the whole runner's.
+func gateCode(gate string) string {
+	if d, ok := gateCodeDigests[gate]; ok && gate != runnerCodeRoot {
+		return d
+	}
+	return gateCodeDigests[runnerCodeRoot]
 }
 
 func NewCacheInput(dir string, m *contract.Manifest, image string, flags []string, dependencies map[string]string) (CacheInput, error) {
 	tree, err := CacheTreeDigest(dir)
 	std, pedantic := contract.StdFlag(m)
 	tier := m.EffectiveCompliance()
-	return CacheInput{
+	in := CacheInput{
 		Tree: tree, Image: image, Compliance: tier, Std: std, LintDialect: cacheLintDialect(m, std),
 		GCCDriver: driverForCompliance("gcc", tier), ClangDriver: driverForCompliance("clang", tier),
 		Flags: flags, Dependencies: dependencies, Pedantic: pedantic,
-	}, err
+	}
+	if err != nil {
+		return in, err
+	}
+	if err := gateCodeUsable(); err != nil {
+		return in, err
+	}
+	res, budget := envcfg.SandboxResources(), envcfg.HostBudget()
+	in.SandboxCPUs, in.SandboxMemory = res.CPUs, res.MemoryBytes
+	in.L5Jobs = envcfg.L5Jobs(1<<20, res)
+	in.Island, in.BenchCPU = budget.IslandList(), budget.BenchCPU
+	in.L5AssertForm = envcfg.L5AssertForm()
+	in.L5OnlyProgram = envcfg.L5OnlyProgram()
+	in.L5NoFallback = envcfg.L5NoFallback()
+	return in, nil
 }
 
 func cacheLintDialect(m *contract.Manifest, std string) string {
@@ -53,12 +132,18 @@ func cacheLintDialect(m *contract.Manifest, std string) string {
 
 // Key encodes fields unambiguously and keeps filesystem locations and raw
 // flag values out of the on-disk cache index.
+// Code is the gate's own code digest and Go the toolchain that built the
+// host and the runner (make build builds both with one go).
+//
+//tartarus:closure host
 func Key(slice CacheInput, gate string) string {
 	raw, _ := json.Marshal(struct {
 		Version int
 		Slice   CacheInput
 		Gate    string
-	}{gateCacheVersion, slice, gate})
+		Code    string
+		Go      string
+	}{gateCacheVersion, slice, gate, gateCode(gate), runtime.Version()})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -163,8 +248,94 @@ type gateCacheRecord struct {
 	Report  json.RawMessage
 }
 
+// timingGates are never cached: a timing verdict belongs to the moment it
+// was measured (CP 7.15a).
+var timingGates = map[string]bool{"L4-bench": true}
+
 func cacheableGate(g diag.GateResult) bool {
-	return g.Status == diag.StatusPass || g.Status == diag.StatusSkipped && strings.TrimSpace(g.Summary) != ""
+	if timingGates[g.Name] {
+		return false
+	}
+	return g.Status == diag.StatusPass || g.Status == diag.StatusSkipped && keyedSkip(g.Summary)
+}
+
+// keyedSkipReasons are the skip reasons that follow from keyed inputs alone
+// (the manifest, the compliance tier, the image's toolchain and the lane
+// selection). A skip whose reason can come from a tool's output, a timeout
+// or how a run went (the CBMC front-end skip, "no lane produced a measurable
+// artifact", "no Linux reference execution completed") is not here and runs
+// again (CP 7.15a).
+var keyedSkipReasons = func() map[string]bool {
+	set := map[string]bool{
+		"skipped (foreign_quarantine thin shell)":                                     true,
+		"skipped (concurrent hosted slice requires POSIX threads)":                    true,
+		"skipped (concurrent hosted slice without formal_harnesses)":                  true,
+		"skipped (no test program selected on this lane)":                             true,
+		"x86_64-w64-mingw32-g++ not installed in image":                               true,
+		"schema_version 1 slice: no Stamp v2 to justify":                              true,
+		"no non-portable stamps: nothing to justify":                                  true,
+		"gate does not run for this slice (its env, triage or toolchain excludes it)": true,
+		sparc64FreestandingReason:                                                     true,
+		reasonMuslNoCxxDriver:                                                         true,
+		kernelNoOSReason:                                                              true,
+	}
+	tierReason := func(reason string) {
+		set[reason] = true
+		for _, comp := range contract.ComplianceNames {
+			set["skipped for "+comp+": "+reason] = true
+		}
+	}
+	tierReason("not applicable to this compliance tier")
+	for _, row := range Matrix {
+		for _, cell := range row {
+			if cell.Mode == ModeSkip && strings.TrimSpace(cell.Reason) != "" {
+				tierReason(strings.TrimSpace(cell.Reason))
+			}
+		}
+	}
+	return set
+}()
+
+// asmVariantSkip is asmSkip's reason: the slice has no variant for an arch.
+var asmVariantSkip = regexp.MustCompile(`^skipped \(no [a-z0-9_]+ variant\)$`)
+
+// keyedSkip reports whether every part of a skip summary is an allow-listed
+// reason. Merged gates join their programs' or rows' lines ("<name>:
+// <reason>") with "; ", so each part may carry one name prefix; a cached
+// replay's " (cached)" suffix is ignored.
+func keyedSkip(summary string) bool {
+	summary = strings.TrimSuffix(strings.TrimSpace(summary), " (cached)")
+	if summary == "" {
+		return false
+	}
+	one := func(part string) bool {
+		if keyedSkipReasons[part] || asmVariantSkip.MatchString(part) {
+			return true
+		}
+		if _, rest, ok := strings.Cut(part, ": "); ok {
+			return keyedSkipReasons[rest] || asmVariantSkip.MatchString(rest)
+		}
+		return false
+	}
+	// A reason may itself contain "; " (kernelNoOSReason), so try every
+	// split: reach[p] says summary[:p] is "; "-joined keyed parts followed
+	// by a separator (reach[0] is the start).
+	reach := map[int]bool{0: true}
+	for end := 0; end <= len(summary); end++ {
+		if end != len(summary) && !strings.HasPrefix(summary[end:], "; ") {
+			continue
+		}
+		for start := range reach {
+			if start <= end && one(summary[start:end]) {
+				if end == len(summary) {
+					return true
+				}
+				reach[end+2] = true
+				break
+			}
+		}
+	}
+	return false
 }
 
 func cacheableReport(r diag.Report) bool {
@@ -200,6 +371,10 @@ func (c GateCache) read(key string, dest any) bool {
 		json.Unmarshal(entry.Report, dest) != nil {
 		return false
 	}
+	// A hit refreshes the entry, so the age-based sweep (tidy.go) keeps
+	// entries in use and evicts only those no run has read for a while.
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
 	return true
 }
 
@@ -220,7 +395,16 @@ func markCached(g *diag.GateResult) {
 	} else if !strings.HasSuffix(g.Summary, " (cached)") && g.Summary != "cached" {
 		g.Summary += " (cached)"
 	}
+	// CP 7.19f: a note measured on the stored run says so on replay.
+	for i, note := range g.Notes {
+		if !strings.HasPrefix(note, cachedNotePrefix) {
+			g.Notes[i] = cachedNotePrefix + note
+		}
+	}
 }
+
+// cachedNotePrefix marks a replayed note as measured on the cached run.
+const cachedNotePrefix = "from the cached run: "
 
 func (c GateCache) write(key string, value any) {
 	if c.Dir == "" {
@@ -256,11 +440,13 @@ func (c GateCache) Put(key string, report diag.Report) {
 // Traces and sizes are needed to recompute diff-exec and size-budget verdicts.
 type VerifyInvocation struct {
 	Interrupted bool
-	Gates       []diag.GateResult
-	Diags       []diag.Diagnostic
-	Traces      []TraceResult
-	Sizes       []diag.LaneSize
-	SizeDiags   []diag.Diagnostic
+	// Deferred marks L5 under check --no-formal (CP 7.12a): never cached.
+	Deferred  bool
+	Gates     []diag.GateResult
+	Diags     []diag.Diagnostic
+	Traces    []TraceResult
+	Sizes     []diag.LaneSize
+	SizeDiags []diag.Diagnostic
 }
 
 type VerifyInvocations map[string]VerifyInvocation
@@ -271,14 +457,16 @@ const (
 	cacheLayer1
 	cacheLayer2
 	cacheLayer3
+	cacheLayer3Kernel
+	cacheLayer3SPARC64
 	cacheLayer4
 	cacheLayer5
 )
 
-var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer4: "layer4", cacheLayer5: "layer5"}
+var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer3Kernel: "layer3-kernel", cacheLayer3SPARC64: "layer3-sparc64", cacheLayer4: "layer4", cacheLayer5: "layer5"}
 
 func (v VerifyInvocation) cacheable() bool {
-	if v.Interrupted || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {
+	if v.Interrupted || v.Deferred || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {
 		return false
 	}
 	for _, gate := range v.Gates {
@@ -295,11 +483,23 @@ type VerifyCacheResponse struct {
 	diag.Report
 	Invocations VerifyInvocations `json:"cache_invocations,omitempty"`
 	Uncacheable bool              `json:"cache_unusable,omitempty"`
+	// CP 7.17a: the L5 proofs this run stored and the keys it reused.
+	ProofRecords []ProofRecord `json:"proof_records,omitempty"`
+	ProofHits    []string      `json:"proof_hits,omitempty"`
 }
 
 // RunVerifyCached reuses clean results and checks inputs again before
 // publishing, so an edit during a live verification normally prevents reuse.
 func RunVerifyCached(ctx context.Context, c GateCache, input func() (CacheInput, error), gate string, run func(VerifyInvocations) (VerifyCacheResponse, error)) (diag.Report, error) {
+	return RunVerifyCachedWith(ctx, c, input, gate, run, nil)
+}
+
+// RunVerifyCachedWith is RunVerifyCached with commit (CP 7.17a: the proof
+// store), called under the same rule as the cache writes: no error, no
+// cancellation, and the inputs read again give the same key.
+//
+//tartarus:closure host
+func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheInput, error), gate string, run func(VerifyInvocations) (VerifyCacheResponse, error), commit func(VerifyCacheResponse)) (diag.Report, error) {
 	before, err := input()
 	if err != nil || ctx.Err() != nil {
 		response, err := run(nil)
@@ -318,8 +518,12 @@ func RunVerifyCached(ctx context.Context, c GateCache, input func() (CacheInput,
 	}
 	response, err := run(inputs)
 	storeReport := !response.Uncacheable && cacheableReport(response.Report)
-	if err == nil && ctx.Err() == nil && (storeReport || len(response.Invocations) > 0) {
+	proofs := commit != nil && (len(response.ProofRecords) > 0 || len(response.ProofHits) > 0)
+	if err == nil && ctx.Err() == nil && (storeReport || len(response.Invocations) > 0 || proofs) {
 		if after, inputErr := input(); inputErr == nil && Key(after, gate) == key {
+			if proofs {
+				commit(response)
+			}
 			for _, name := range verifyInvocationNames {
 				if invocation, ok := response.Invocations[name]; ok && invocation.cacheable() {
 					c.write(Key(before, name), invocation)

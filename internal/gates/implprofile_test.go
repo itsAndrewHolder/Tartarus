@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -149,9 +150,27 @@ func TestU64BackendProfile(t *testing.T) {
 		}
 	}
 	for _, l := range lanes.All() {
-		if l.U64Backend == lanes.U64Native && !probed64[l.Name] {
+		probed := l.Name
+		if l.Kernel != nil {
+			// A real-kernel lane is not probed itself: it compiles with the
+			// compiler and data model of its user-mode twin
+			// (selectionLaterLanes), whose probe is its record.
+			twin, ok := lanes.Get(selectionLaterLanes[l.Name])
+			if !ok || twin.Toolchain != l.Toolchain || twin.DataModel != l.DataModel || twin.Endian != l.Endian ||
+				twin.UnsignedLongBits != l.UnsignedLongBits || twin.U64Backend != l.U64Backend {
+				t.Errorf("real-kernel lane %s: its twin %q (selectionLaterLanes) is missing or does not share its compiler, data model and t_u64 backend", l.Name, selectionLaterLanes[l.Name])
+				continue
+			}
+			probed = twin.Name
+		}
+		if l.U64Backend == lanes.U64Native && !probed64[probed] {
 			t.Errorf("lane %s selects the native t_u64 backend without a probe-recorded 64-bit unsigned long", l.Name)
 		}
+	}
+	// CP 7.13e: the 64-bit kernel row builds with exactly the ABI flags of
+	// the probed sparc64-user build.
+	if k, ok := lanes.Get(lanes.LaneSPARC64Kernel); !ok || k.Kernel == nil || !slices.Equal(k.Kernel.CFlags, sparcUser64.machine) {
+		t.Errorf("sparc64-kernel must compile with sparc64-user's ABI flags %v", sparcUser64.machine)
 	}
 }
 

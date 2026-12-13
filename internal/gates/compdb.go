@@ -1184,7 +1184,7 @@ func buildManifest(s *ProposedSlice, rootDir, sliceDir, name string) contract.Ma
 		Purpose:            fmt.Sprintf("Draft slice extracted from compile_commands.json (%s)", s.Dialect),
 		Env:                "hosted",
 		Concurrency:        "pure",
-		Memory:             "explicit_allocator",
+		Memory:             contract.MemoryStatic,
 		Compliance:         compliance,
 		ComplianceReason:   reason,
 		Kind:               "library",

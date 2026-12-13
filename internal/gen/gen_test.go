@@ -2,7 +2,9 @@ package gen
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +13,17 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
+
+// gccC23Std returns gcc's C23 flag (-std=c23 on GCC 14+, -std=c2x before).
+func gccC23Std(t *testing.T, gcc string) string {
+	t.Helper()
+	cmd := exec.Command(gcc, "-std=c23", "-fsyntax-only", "-x", "c", "-")
+	cmd.Stdin = strings.NewReader("int x;\n")
+	if cmd.Run() == nil {
+		return "-std=c23"
+	}
+	return "-std=c2x"
+}
 
 func copyDir(t *testing.T, src, dst string) {
 	t.Helper()
@@ -66,7 +79,7 @@ func TestGenCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.Pass() || res.CheckedFiles != len(lanes.All())+2 {
+		if !res.Pass() || res.CheckedFiles != len(lanes.All())+3 {
 			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
 		}
 		for _, l := range lanes.All() {
@@ -320,14 +333,14 @@ func TestGenFramework(t *testing.T) {
 	t.Run("rejects_unknown_kind_and_bad_args", func(t *testing.T) {
 		outDir := t.TempDir()
 		if _, err := GenerateContainer(DefaultRegistry, ContainerRequest{
-			Kind:        "vec",
+			Kind:        "map",
 			ElemType:    "t_u32",
 			Name:        "my_vec",
 			ResidentCap: 4,
 			Codec:       "none",
 			OutDir:      outDir,
 		}, outDir); !errors.Is(err, ErrUsage) {
-			t.Fatalf("expected ErrUsage for unregistered M7 kind vec, got %v", err)
+			t.Fatalf("expected ErrUsage for unregistered M7 kind map, got %v", err)
 		}
 		if _, err := ValidateContainerRequest(ContainerRequest{
 			Kind:        "stub",
@@ -554,4 +567,20 @@ func TestGenFramework(t *testing.T) {
 			t.Fatalf("empty file diff line = %d, want 1", line)
 		}
 	})
+}
+
+func TestPagingLaneNumbers(t *testing.T) {
+	rows := strings.Split(PagingTable(), "\n")
+	for i, l := range lanes.All() {
+		body, err := LaneTypesBody(l)
+		if err != nil || !strings.Contains(body, fmt.Sprintf("T_PAGING_LANE = %d }", i+1)) {
+			t.Fatalf("%s index: %v", l.Name, err)
+		}
+		if l.Paging.Frames < 1 || l.Paging.PageBytes < 12*poolPerPage || l.Paging.PageBytes < 4*vecPerPage {
+			t.Fatalf("undersized cache on %s", l.Name)
+		}
+		if !strings.Contains(rows[i+8], "/* "+l.Name+" */") {
+			t.Fatalf("paging row %d: %s", i+1, rows[i+8])
+		}
+	}
 }

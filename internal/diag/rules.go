@@ -38,6 +38,15 @@ const (
 // hashes rule_id|gate|file|normalized message (no line or column).
 var fpStd = []string{"rule", "gate", "file", "message"}
 
+// RecursionHint is the T-L1-NO-RECURSION fix hint (CP 7.7, Q22). tartarus-lint
+// emits the same text (checks_ast.cpp), so a diagnostic and `tartarus explain`
+// agree; TestRecursionHintNamesVec pins both. The hint is not a fingerprint
+// input, so changing it moves no fingerprint.
+const RecursionHint = "Replace the recursion with an explicit worklist on t_vec (core/t_vec): put the locals of one call in a frame struct, " +
+	"generate a vec instance for it (tartarus gen container --kind vec --type <frame_t> --type-header <file.h>), " +
+	"then loop while the worklist is not empty: pop a frame, and to descend push that frame back with its next step before pushing the child " +
+	"(see the worklist comment in the generated t_vec.h). A full worklist returns FULL instead of overflowing the stack."
+
 // validFingerprintInputs is the fixed vocabulary for FingerprintInputs.
 var validFingerprintInputs = map[string]bool{"rule": true, "gate": true, "file": true, "message": true, "symbol": true}
 
@@ -169,6 +178,16 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "slice \"app\" (portable) depends on slice \"fast\" (c99_strict): a dependency may not be less portable than its dependent (rank 2 > 0)",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "raising a tier or restructuring the dependency graph is a design decision",
+	},
+	"T-L0-MEMORY-POLICY": {
+		ID:         "T-L0-MEMORY-POLICY",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A no_alloc slice depends on a static or paged slice.",
+		Rationale:         "CP 7.1 (Q39): memory declares the storage policy. no_alloc promises fixed arrays only, no containers; static admits typed static-capacity containers and t_arena over caller-supplied storage; paged adds page spaces that may spill on hosted lanes. A no_alloc slice that depends on a static or paged slice would hide containers behind its own claim. Adopted projects make no storage claim. There is no override.",
+		Hint:              "Declare the dependent's memory as static or paged (it uses containers through the dependency), or depend on a no_alloc slice instead (compliant-mechanism catalogue mech-static-containers).",
+		Example:           "slice \"app\" (memory no_alloc) depends on slice \"vec\" (memory static): a no_alloc slice may not depend on a static slice, which would hide containers",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "choosing a storage policy is a design decision",
 	},
 	"T-L0-DEP-UNLOCKED": {
 		ID:         "T-L0-DEP-UNLOCKED",
@@ -547,8 +566,8 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-PROVENANCE-STAMP": {
 		ID:         "T-L1-PROVENANCE-STAMP",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp.",
-		Rationale:         "Embeds Tartarus version, schema, env, and memory contract directly in every source file.",
+		Summary:           "Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp, or its mem= differs from the manifest's memory.",
+		Rationale:         "Embeds Tartarus version, schema, env, and memory contract directly in every source file. In a schema_version 2 slice the stamp's mem= must equal tartarus.json memory (no_alloc, static or paged; CP 7.1).",
 		Hint:              "Add line 1: /* @tartarus-file version=" + version.Number + " schema=1 env=<env> mem=<mem> */ (schema_version 2 manifests: schema=2 ... compliance=<portable|non_portable profile=<tier> reason=<why>>; a schema=1 stamp there means run tartarus upgrade).",
 		Example:           "/* @tartarus-file version=" + version.Number + " schema=1 env=freestanding mem=no_alloc */",
 		FingerprintInputs: fpStd, FixKind: FixKindMachine,
@@ -688,8 +707,8 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "<signal.h>, signal(), or raise() used in a non-quarantine slice.",
 		Rationale:         "Asynchronous signal handlers introduce UB and nondeterminism.",
-		Hint:              "Return explicit error status codes synchronously instead of using signals.",
-		Example:           "Bad:  #include <signal.h>\nGood: return MY_ERR_ABORT;",
+		Hint:              replacementHintForRule("T-L1-NO-SIGNAL", "Return explicit error status codes synchronously instead of signal handlers; for watched signals (INT, TERM, HUP, USR1, USR2, ALRM) use ", " and poll with t_os_flag_take."),
+		Example:           "Bad:  #include <signal.h>\nGood: t_os_signal_watch(T_OS_SIG_TERM, &g_stop); ... t_os_flag_take(&g_stop, &stop);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "propagating error codes instead of signals changes the error-handling contract",
 	},
@@ -698,8 +717,8 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Unsafe or nondeterministic libc function (strcpy, sprintf, atoi, rand, system, etc.) called.",
 		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution.",
-		Hint:              "Use bounded C89 alternatives with explicit length checks (e.g., strtol with errno/endptr).",
-		Example:           "Bad:  atoi(s)\nGood: strtol(s, &endp, 10)",
+		Hint:              replacementHintForRule("T-L1-BANNED-LIBC", "Use bounded Tier 0 core/ replacements: ", "."),
+		Example:           "Bad:  atoi(s)\nGood: t_str_parse_i32(t_str_from_cstr(s), 10U, &val);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "selecting a bounded replacement changes semantics and needs developer judgement",
 	},
@@ -707,8 +726,8 @@ var ruleRegistry = map[string]RuleDoc{
 		ID:         "T-L1-NO-MALLOC",
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used.",
-		Rationale:         "no_alloc slices use caller-owned buffers; explicit_allocator slices inject an explicit allocator.",
-		Hint:              "Pass caller-owned bounded buffers and capacity parameters.",
+		Rationale:         "Q39: no heap, no permits. no_alloc slices use caller-owned buffers; static and paged slices use typed static-capacity containers and t_arena over caller-supplied storage (compliant-mechanism catalogue mech-static-containers).",
+		Hint:              replacementHintForRule("T-L1-NO-MALLOC", "Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): ", "."),
 		Example:           "Bad:  p = malloc(64);\nGood: t_i32 fn(t_u8 *buf, t_u32 cap);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "introducing caller-owned buffers alters every related API signature by design",
@@ -949,15 +968,39 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "asm_add.x86_64.S: .globl t_asm_add32\nasm.h: unsigned long t_asm_add32(unsigned long a, unsigned long b);",
 		FingerprintInputs: fpStd, FixKind: FixKindSuggested,
 	},
+	"T-L1-ASM-TREE-DRIFT": {
+		ID:         "T-L1-ASM-TREE-DRIFT",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "A tree source (arch/ assembly a manifest lists in tree_sources) in the image's arch directory is missing or differs from the copy built into Tartarus, which the lock pins.",
+		Rationale:         "The gates assemble and check the image's arch/ copy, while the lock's tree_source_hashes, review covers and the export use the copy embedded in the binary (CP 7.13). If the two differ, L1 would attest a file other than the one the contract pins.",
+		Hint:              "Rebuild the image from the same tree as the tartarus binary (make image), or point --image at the image built with it.",
+		Example:           "tree source arch/linux/t_os_sys_write.x86_64.S in /opt/tartarus/arch differs from the copy built into Tartarus (the bytes the lock pins)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the image and the binary come from different builds; only rebuilding one from the other's tree reconciles them",
+	},
 	"T-L1-NO-RECURSION": {
 		ID:         "T-L1-NO-RECURSION",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Direct or mutual recursion detected.",
-		Rationale:         "NASA JPL Rule 1: recursion risks unbounded stack growth on 16-bit DOS and embedded targets.",
-		Hint:              "Rewrite using an explicit bounded loop and fixed-size stack array if needed.",
-		Example:           "Replace recursive descent with an explicit iterative state/stack loop.",
+		Summary: "Direct or mutual recursion detected.",
+		Rationale: "MISRA C:2025 Rule 17.2 and NASA JPL Rule 1: recursion risks unbounded stack growth on 16-bit DOS and embedded targets. " +
+			"Q22: banned in Tiers 0-3 (portable, c89_lp64, the strict C99-C23 tiers, the GNU tiers) and in foreign_quarantine shells; " +
+			"only mode: adopted code is exempt, and there is no bounded-recursion exception. " +
+			"A C23 slice gets the same t_vec worklist hint written in C89 terms: the hint teaches a design, and core/t_vec is a Tartarus library every C tier can depend on.",
+		Hint: RecursionHint,
+		Example: "/* visit(n) { use(n); for each child c: visit(c); } becomes a worklist of walk_frame_t { t_u32 node; t_u32 next; }\n" +
+			"   on a vec generated with: tartarus gen container --kind vec --type walk_frame_t --type-header walk.h --name walk_vec */\n" +
+			"f.node = root; f.next = 0U; st = walk_vec_push(&wl, &f);\n" +
+			"while ((st == WALK_VEC_OK) && (walk_vec_len(&wl) > 0U)) {\n" +
+			"    st = walk_vec_pop(&wl, &f);\n" +
+			"    if ((st == WALK_VEC_OK) && (f.next == 0U)) { use(f.node); }\n" +
+			"    if ((st == WALK_VEC_OK) && (f.next < child_count(f.node))) {\n" +
+			"        c.node = child(f.node, f.next); c.next = 0U; f.next = f.next + 1U;\n" +
+			"        st = walk_vec_push(&wl, &f);                          /* frame back first */\n" +
+			"        if (st == WALK_VEC_OK) { st = walk_vec_push(&wl, &c); } /* then the child */\n" +
+			"    }\n" +
+			"}   /* ends OK when complete, FULL when deeper than the worklist holds */",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "rewriting recursion iteratively requires an explicit stack design chosen by hand",
+		NoMechanicalFix: "needs a frame struct for the locals",
 	},
 	"T-L1-PURE-GLOBALS": {
 		ID:         "T-L1-PURE-GLOBALS",
@@ -1151,7 +1194,7 @@ var ruleRegistry = map[string]RuleDoc{
 	},
 	"T-MISRA-15.4": {
 		ID: "T-MISRA-15.4", Layer: "L1",
-		Summary:           "Loop contains more than one break or goto exit.",
+		Summary:           "Loop has multiple early exit statements (break or goto).",
 		Rationale:         "Multiple loop exits obscure loop invariants and termination proofs.",
 		Hint:              "Fold exit conditions into the loop's while/for predicate or a single status variable.",
 		Example:           "while ((i < n) && (err == 0)) { ... }",
@@ -1403,6 +1446,69 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "32-bit word assumptions on SPARC must be diagnosed by a human developer",
 	},
+	"T-L3-KERNEL-ASM": {
+		ID:         "T-L3-KERNEL-ASM",
+		FaultClass: FaultCompile, Layer: "L3",
+		Summary:           "A real-kernel lane failed to assemble the slice's isolated assembly or an OS-call thunk (CP 7.13d).",
+		Rationale:         "L3-kernel links the assembly of the row's asm_arch with the row's compiler and ABI flags, as the user-mode lane of the same CPU does.",
+		Hint:              "Fix the reported assembler error; a generated thunk is regenerated with go generate ./internal/osgen.",
+		Example:           "tartarus check --only L3-kernel",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "an assembler error needs a change to the assembly source or its generator",
+	},
+	"T-L3-KERNEL-COMPILE": {
+		ID:         "T-L3-KERNEL-COMPILE",
+		FaultClass: FaultCompile, Layer: "L3",
+		Summary:           "A real-kernel lane failed to build a static test program or the guest init (CP 7.13d).",
+		Rationale:         "L3-kernel links each selected test program statically as strict C89 with the row's compiler, so the program runs on the booted kernel with nothing but the kernel beneath it.",
+		Hint:              "Fix the reported compiler or linker error; run 'tartarus doctor' if the row's static C library is missing.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "compiler diagnostics on a 32-bit Linux lane need target-specific understanding",
+	},
+	"T-L3-KERNEL-BOOT": {
+		ID:         "T-L3-KERNEL-BOOT",
+		FaultClass: FaultInfrastructure, Layer: "L3",
+		Summary:           "A real-kernel lane's kernel did not start the guest init (CP 7.13d).",
+		Rationale:         "Init prints T_KERNEL_BOOT before the first test program; without it no slice code ran, so the kernel image, the emulator or the initramfs is at fault, not the slice.",
+		Hint:              "Run 'tartarus doctor' (doc-kernel-<row>) and read the console lines in the message.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a kernel that does not boot is an image or emulator fault, not a source edit",
+	},
+	"T-L3-KERNEL-TIMEOUT": {
+		ID:         "T-L3-KERNEL-TIMEOUT",
+		FaultClass: FaultTimeout, Layer: "L3",
+		Summary:           "A test program did not report its end on a real-kernel lane: the boot ran over its budget or ended early (CP 7.13d).",
+		Rationale:         "Init prints T_KERNEL_EXIT or T_KERNEL_SIGNAL after each program; a missing marker means the program hung, waits for something the guest lacks (it has no network), or took the kernel down.",
+		Hint:              "Check loop bounds and blocking calls in the named test program; the message holds the last lines of its output and of the console.",
+		Example:           "Ensure every loop and every wait in the test program is bounded.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a hang on a real kernel needs manual investigation of the program's blocking calls",
+	},
+	"T-L3-KERNEL-RUNTIME": {
+		ID:         "T-L3-KERNEL-RUNTIME",
+		FaultClass: FaultTestFailure, Layer: "L3",
+		Summary:           "A test program failed on a real-kernel lane: an unexpected exit status, an assert, or a signal (CP 7.13d).",
+		Rationale:         "The real-kernel lanes run the slice's own system-call code against a real Linux kernel's system-call entry, signal frames and error returns, which QEMU's user mode only models.",
+		Hint:              "Compare with the user-mode lane of the same CPU: a failure only here points at an OS-call thunk or at a kernel behaviour the user-mode emulator models differently.",
+		Example:           "tartarus check --only L3-kernel --lane-profile testdata/lane_all_thunk",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a kernel-only failure must be diagnosed against the kernel's ABI by a human developer",
+	},
+
+	// CP 7.13b: a test program's declared exit status, judged on every lane
+	// gate that runs it (L2, L3, L4).
+	"T-TEST-EXIT": {
+		ID:         "T-TEST-EXIT",
+		FaultClass: FaultTestFailure, Layer: "L4",
+		Summary:           "A test program ended cleanly with a status other than the one its test_exit entry names.",
+		Rationale:         "A program that must end the process (a halt, an exit path) declares the status it ends with; any other status means the code under test misbehaved or never reached its end.",
+		Hint:              "Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong.",
+		Example:           "\"test_exit\": {\"test_t_os_trace.c\": 3} for a program that ends with t_os_sys_exit(3).",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "Whether the code or the expectation is wrong is a judgement about the contract",
+	},
 
 	// --- Layer 4: Linux Compilers, Sanitizers, musl, Win LLP64, Diff-Exec, Coverage ---
 	"T-L4-SETUP": {
@@ -1620,6 +1726,46 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "size trade-offs and budget changes need an engineering decision",
 	},
+	"T-L4-SPILL-DIVERGENCE": {
+		ID:         "T-L4-SPILL-DIVERGENCE",
+		FaultClass: FaultTestFailure, Layer: "L4",
+		Summary:           "Paging changed what a container does: a minimum-cache or spill-fault run of its L4-spill workload differs from the all-resident run, or left the container inconsistent (CP 7.19).",
+		Rationale:         "A paged container must behave as if every page were resident. L4-spill runs the workload with one resident frame and under each spill fault kind, transient and permanent; transient faults must be invisible and a permanent one must end in T_PAGE_BACKEND_FAULT with the invariants intact and the paging policy degraded.",
+		Hint:              "Read the first differing T_DIFF line the message names and the generated spill glue (write_frame, read_frame) or the page cache around it; a permanent fault must leave every acknowledged value readable.",
+		Example:           "tartarus check core/t_pool --phase verify --only L4-spill",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a paging divergence needs reasoning about eviction, write-back and fault recovery",
+	},
+	"T-L4-SPILL-VACUOUS": {
+		ID:         "T-L4-SPILL-VACUOUS",
+		FaultClass: FaultTestFailure, Layer: "L4",
+		Summary:           "An L4-spill run proved nothing: the minimum-cache run evicted no page, a fault never fired, or spilling was not available (CP 7.19).",
+		Rationale:         "Matching traces only show paging is invisible when pages really spilled and every injected fault really happened.",
+		Hint:              "Make the workload touch more pages than the minimum cache holds and reach the spill store after the paging probe; check doctor doc-spill when spilling is unavailable.",
+		Example:           "Fill all eight pages of the container before reading them back.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a workload that never spills needs a new access pattern",
+	},
+	"T-L4-SPILL-NO-WORKLOAD": {
+		ID:         "T-L4-SPILL-NO-WORKLOAD",
+		FaultClass: FaultContract, Layer: "L4",
+		Summary:           "A paged pool or vec slice declares no L4-spill workload, or no spill dependency offers a fault backend (CP 7.19).",
+		Rationale:         "Every paged container must prove that paging never changes its behaviour; the proof needs a workload and the test-only fault backend of the spill store.",
+		Hint:              "Add a spill block to tartarus.json: a workload, its generated minimum-cache and all-resident instances, and deps on ../t_spill (see core/t_pool and docs/manifest.md).",
+		Example:           "\"spill\": {\"workload\": \"spill_t_pool.c\", \"generated\": [...], \"deps\": [\"../t_spill\"]}",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a spill workload is new test code",
+	},
+	"T-L4-SPILL-COMPILE": {
+		ID:         "T-L4-SPILL-COMPILE",
+		FaultClass: FaultCompile, Layer: "L4",
+		Summary:           "The L4-spill program did not compile, link or take its fault redirection (CP 7.19).",
+		Rationale:         "The spill workload is built with the slice, its deps, its spill deps and the fault backend on x86_64-gcc; a build failure leaves paging unproven.",
+		Hint:              "Fix the compiler or linker error the message quotes; the workload includes its generated instances' headers and links t_spill through spill.deps.",
+		Example:           "#include \"t_pool_min.h\"",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "build errors need the code fixed",
+	},
 	"T-L4-SIZE-MEASURE": {
 		FaultClass: FaultInfrastructure,
 		ID:         "T-L4-SIZE-MEASURE", Layer: "L4",
@@ -1743,6 +1889,17 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "making harness bounds concrete requires formal-modelling choices by the verifier",
 	},
 
+	"T-L5-OOM": {
+		ID:         "T-L5-OOM",
+		FaultClass: FaultInfrastructure, Layer: "L5",
+		Summary:           "A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory.",
+		Rationale:         "A program the kernel killed proved nothing; it is a resource failure of the sandbox, never a counterexample.",
+		Hint:              "Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again.",
+		Example:           "TARTARUS_L5_JOBS=1 tartarus check core/t_str",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the sandbox's memory budget is a host setting, not a source change",
+	},
+
 	// --- Doctor / Cleanup / Ratchet / Export ---
 	"T-DOCTOR-SANDBOX": {
 		ID:         "T-DOCTOR-SANDBOX",
@@ -1773,6 +1930,66 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "tartarus doctor --json",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "container /tmp permissions require host or daemon intervention, not code edits",
+	},
+	"T-DOCTOR-KERNEL": {
+		ID:         "T-DOCTOR-KERNEL",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "A real-kernel row's kernel did not boot and run the doctor's smoke program (CP 7.13d).",
+		Rationale:         "doc-kernel-<row> boots the image's own kernel under QEMU's system emulation exactly as L3-kernel does and needs the init's exit marker and the program's T_DIFF line.",
+		Hint:              "Rebuild the image (the kernels are built by docker/build-kernels.sh from the pinned kernel.org source): TARTARUS_IMAGE=tartarus:dev make image.",
+		Example:           "TARTARUS_IMAGE=tartarus:dev make image",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a kernel that does not boot is an image or emulator fault, not a source edit",
+	},
+	"T-DOCTOR-OS-DECLS": {
+		ID:         "T-DOCTOR-OS-DECLS",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "A posix lane's strict-C89 OS declaration table does not match the lane's headers (CP 7.12).",
+		Rationale:         "core/t_os calls the C library directly only where a strict C89 compile with no feature-test macro declares the function; arch/<lane>/os_decls.json records that per function and must equal a fresh probe of the image's headers.",
+		Hint:              "Re-derive the table with TARTARUS_UPDATE_OSDECLS=1 go test ./internal/gates -run TestOsDeclsProbeFixture; a function the headers lack is supplied by its generated thunk (T-DOCTOR-OS-THUNK).",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the table follows the image's system headers; a header change needs a toolchain decision, not a source edit",
+	},
+	"T-DOCTOR-OS-THUNK": {
+		ID:         "T-DOCTOR-OS-THUNK",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "A posix lane's table marks a function thunk, but no generated OS-call thunk serves the lane's CPU (CP 7.13).",
+		Rationale:         "core/t_os links arch/<os>/t_os_sys_<fn>.<cpu>.S for every function a lane's os_decls.json marks thunk; that needs a syscalls.tbl row for the lane's (OS, CPU) and the generated file, or the lane cannot link the function.",
+		Hint:              "Add the row to arch/os/syscalls.tbl, re-derive arch/os/syscall_numbers.tbl and run go generate ./internal/osgen.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a new thunk row is an assembly-surface decision (Q39 leftover 2), not a source edit",
+	},
+	"T-DOCTOR-OS-SYSCALLS": {
+		ID:         "T-DOCTOR-OS-SYSCALLS",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "The committed system-call numbers do not match the image's kernel UAPI headers (CP 7.13).",
+		Rationale:         "The OS-call thunks' numbers are never typed by hand: arch/os/syscall_numbers.tbl is derived from the image's UAPI unistd headers and must equal a fresh derivation byte for byte.",
+		Hint:              "Re-derive the file from the probe output (or go run ./internal/osgen/gen -numbers-from <copy of the image's /usr/include root>) and run go generate ./internal/osgen.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the numbers follow the image's kernel headers; a mismatch needs a toolchain decision",
+	},
+	"T-DOCTOR-SPILL": {
+		ID:         "T-DOCTOR-SPILL",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "The sandbox cannot spill a page: the doc-spill probe could not create an anonymous temporary file, or write one page and read it back through t_spill and t_os (CP 7.19).",
+		Rationale:         "The L4-spill lane pages container data through an O_TMPFILE file in /tmp; without one, every paged container would only run resident and its proof would be vacuous.",
+		Hint:              "Check that the sandbox's /tmp is writable and its file system supports O_TMPFILE (tmpfs and ext4 do).",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a sandbox file system problem needs the environment fixed",
+	},
+	"T-DOCTOR-OS-HOOKS": {
+		ID:         "T-DOCTOR-OS-HOOKS",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "The committed sanitizer system-call hooks do not match the image's sanitizer header or runtimes (CP 7.13c).",
+		Rationale:         "The sanitizer gates call every OS-call thunk between compiler-rt's __sanitizer_syscall_pre_<call> and _post_<call>, so the sanitizer sees the memory the call reads and writes. arch/os/syscall_hooks.tbl is derived from the image's sanitizer/linux_syscall_hooks.h and must equal a fresh derivation byte for byte, and the hooks must link under exactly the sanitizers whose gates wrap the thunks.",
+		Hint:              "Re-derive the file from the probe output (or go run ./internal/osgen/gen -hooks-from <copy of the image's root>) and run go generate ./internal/osgen.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the hooks follow the image's LLVM; a mismatch needs a toolchain decision",
 	},
 	"T-DOCTOR-MISRA": {
 		ID:         "T-DOCTOR-MISRA",
@@ -1883,6 +2100,26 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "TARTARUS_IMAGE=tartarus:dev make image",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "qemu-sparc32plus user-mode emulation failures are environmental, not source defects",
+	},
+	"T-DOCTOR-SPARC64-BUILD": {
+		ID:         "T-DOCTOR-SPARC64-BUILD",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "64-bit SPARC user-mode probe failed to compile.",
+		Rationale:         "Validates 64-bit SPARC glibc cross-compilation (the LP64 big-endian lane).",
+		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
+		Example:           "TARTARUS_IMAGE=tartarus:dev make image",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "64-bit SPARC cross toolchain provisioning is an image concern, not a source concern",
+	},
+	"T-DOCTOR-SPARC64-RUN": {
+		ID:         "T-DOCTOR-SPARC64-RUN",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "qemu-sparc64 user-mode probe failed.",
+		Rationale:         "Validates 64-bit big-endian SPARC execution and the lane's 64-bit unsigned long.",
+		Hint:              "Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image.",
+		Example:           "TARTARUS_IMAGE=tartarus:dev make image",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "qemu-sparc64 user-mode emulation failures are environmental, not source defects",
 	},
 	"T-DOCTOR-CBMC": {
 		ID:         "T-DOCTOR-CBMC",

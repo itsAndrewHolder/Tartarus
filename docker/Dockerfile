@@ -6,6 +6,14 @@ ARG LLVM_KEY_SHA256=8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8
 ARG OW_SHA256=89e90b7544cf3ea4a38124ec4c104a5027f31101405d7115c3f833daa465bb48
 ARG FREEDOS_SHA256=45b1fa7c52dd996c3bfa5e352ffcd410781b952a6ad629f15a4c9ec4bbaefc5a
 ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+# CP 7.13d: the kernel.org source of the kernels the real-kernel lanes boot.
+# The value is the tarball's line in kernel.org's sha256sums.asc, whose
+# signature (Kernel.org checksum autosigner, key fingerprint
+# B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1) was checked when the pin was set;
+# docs/foreign-deps.json (linux-kernel) records both. A bump is deliberate:
+# verify the new sums file, then change the version in the URL below, this
+# value, the ledger entry and the configs in arch/kernel/ together.
+ARG LINUX_SHA256=5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS lint-builder
 ARG LLVM_KEY_SHA256
@@ -84,8 +92,22 @@ COPY internal/ ./internal/
 COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
 COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/tartarus-runner ./cmd/tartarus-runner \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
+# CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
+COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
+# CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
+COPY core/embed.go ./core/
+COPY core/t_u64/ ./core/t_u64/
+COPY core/t_f64/ ./core/t_f64/
+COPY core/t_os/ ./core/t_os/
+COPY core/t_page/ ./core/t_page/
+COPY core/t_page_policy/ ./core/t_page_policy/
+COPY core/t_spill/ ./core/t_spill/
+# CP 7.19d: tartarus-runner is no longer built here. The host builds it
+# (`make build`, internal/docker.RunnerBuildArgs) and mounts it read-only at
+# /usr/local/bin/tartarus-runner from $HOME/.cache/tartarus/runner/<sha256>/,
+# so a runner or generator-template change needs no image rebuild. This stage
+# only serves the cli-export target (`make build-docker`).
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.Version=${TARTARUS_VERSION}" -o /out/tartarus ./cmd/tartarus
 
 FROM scratch AS cli-export
 COPY --from=go-builder /out/tartarus /tartarus
@@ -148,6 +170,42 @@ RUN curl -4 -fSL --retry 5 --retry-delay 2 --max-time 60 -o /tmp/xwin.tar.gz \
     && chmod +x /out/xwin \
     && rm -rf /tmp/xwin*
 
+# CP 7.13d (risk review Q7): the kernels of the real-kernel lanes (gate
+# L3-kernel) are built here from the pinned kernel.org long-term release,
+# one per full config in arch/kernel/. A downloaded binary kernel is never
+# run. Only the bootable images leave this stage; the source tree and the
+# build tools (make, bc, the ELF and OpenSSL headers) stay behind.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS kernel-builder
+ARG LINUX_SHA256
+# The bounded builder has two CPUs and 6 GB: four jobs keep the compilers inside it.
+ENV KERNEL_JOBS=4
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bc \
+    bison \
+    ca-certificates \
+    flex \
+    gcc \
+    gcc-sparc64-linux-gnu \
+    libc6-dev \
+    libelf-dev \
+    libssl-dev \
+    make \
+    wget \
+    xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+COPY docker/build-kernels.sh /src/build-kernels.sh
+COPY arch/kernel/linux-sparc64.config arch/kernel/linux-i386.config /src/config/
+RUN wget -qO /tmp/linux.tar.xz https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.67.tar.xz \
+    && echo "${LINUX_SHA256}  /tmp/linux.tar.xz" | sha256sum -c - \
+    && mkdir -p /src/linux \
+    && tar -xJf /tmp/linux.tar.xz -C /src/linux --strip-components=1 \
+    && rm -f /tmp/linux.tar.xz \
+    && sh /src/build-kernels.sh /src/linux /src/config /out/build \
+    && mkdir -p /out/kernels \
+    && cp /out/build/linux-sparc64 /out/build/linux-i386 /out/kernels/ \
+    && rm -rf /src/linux /out/build
+
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runtime
 ARG LLVM_KEY_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
@@ -165,6 +223,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-multilib-sparc64-linux-gnu \
     gcc-sparc64-linux-gnu \
     gnupg \
+    lib32gcc-14-dev \
     libc6-dev \
     libc6-dev-i386 \
     libc6-dev-sparc-sparc64-cross \
@@ -194,10 +253,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=lint-builder /out/tartarus-lint /usr/local/bin/tartarus-lint
 COPY --from=lint-builder /out/tartarus-core /usr/local/bin/tartarus-core
 COPY --from=lint-builder /out/tartarus-cscan /usr/local/bin/tartarus-cscan
-COPY --from=go-builder /out/tartarus-runner /usr/local/bin/tartarus-runner
 COPY --from=watcom-extractor /out/watcom /opt/watcom
 COPY --from=freedos-extractor /out/freedos-boot.img /opt/tartarus/dos/freedos-boot.img
 COPY --from=xwin-extractor /out/xwin /usr/local/bin/xwin
+COPY --from=kernel-builder /out/kernels /opt/tartarus/kernels
 COPY include/ /opt/tartarus/include/
 RUN mkdir -p /opt/tartarus/include_lp64 && mv /opt/tartarus/include/tartarus_u64opt.h /opt/tartarus/include_lp64/tartarus_u64opt.h
 COPY core/t_rtmath/t_rtmath.c /opt/tartarus/include/t_rtmath.c
@@ -222,8 +281,13 @@ RUN ldconfig \
     && wcc386 -\? >/dev/null || true \
     && sparc64-linux-gnu-gcc --version >/dev/null \
     && qemu-system-i386 --version >/dev/null \
+    && qemu-system-sparc64 --version >/dev/null \
+    && test -s /opt/tartarus/kernels/linux-sparc64 \
+    && test -s /opt/tartarus/kernels/linux-i386 \
     && qemu-system-sparc --version >/dev/null \
     && qemu-sparc32plus --version >/dev/null \
+    && qemu-sparc64 --version >/dev/null \
+    && test -e /usr/sparc64-linux-gnu/lib64/ld-linux.so.2 \
     && x86_64-w64-mingw32-gcc --version >/dev/null \
     && cbmc --version >/dev/null \
     && bison --version >/dev/null \
@@ -233,7 +297,8 @@ RUN ldconfig \
     && mkdir -p /workspace/src /deps \
     && chown -R tartarus:tartarus /workspace /deps
 
-# The host can select the cache transport before starting the runner.
-LABEL org.tartarus.verify-cache-protocol="1"
+# The host can select the cache transport before starting the runner (since
+# CP 7.19d the runner is the host's own, mounted at run time).
+LABEL org.tartarus.verify-cache-protocol="2"
 USER tartarus
 WORKDIR /workspace/src

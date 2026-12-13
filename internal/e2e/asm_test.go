@@ -34,6 +34,7 @@ func lockSlice(t *testing.T, root, rel string) string {
 // the native lanes and a skip reason on SPARC and DOS; fixtures 82-84 fail
 // with the three T-L1-ASM-* rules.
 func TestAsmFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("asm_ok", func(t *testing.T) {
@@ -82,6 +83,7 @@ func TestAsmFixtures(t *testing.T) {
 // TestAsmRejectedForNativeTargets (CP 3.4): a .asm source is accepted only
 // when every target is a DOS lane.
 func TestAsmRejectedForNativeTargets(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, _, root := requireE2E(t)
 	for _, tc := range []struct {
 		targets string
@@ -129,6 +131,7 @@ func TestAsmRejectedForNativeTargets(t *testing.T) {
 // through L1-asm-isolation and Dir 4.2 evidence-missing until review attests
 // it, then compliant.
 func TestAsmAuditDirs(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	dir := lockSlice(t, root, "asm_ok")
 

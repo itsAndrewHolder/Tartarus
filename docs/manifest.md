@@ -12,20 +12,22 @@ optional fields, so upgrading is a one-line change.
 | `schema_version` | `1` or `2`. |
 | `tartarus_version` | Optional; the Tartarus release that wrote the file. |
 | `name` | Slice identifier. |
-| `mode` | `greenfield` or `brownfield`. |
+| `mode` | `greenfield`, `brownfield`, or `adopted` (`adopted` requires `schema_version: 2`, CP 4.9). |
 | `triage` | `tartarus_core`, `extract_core` or `foreign_quarantine`. |
 | `purpose` | One sentence stating the slice's exact responsibility. |
 | `env` | `freestanding` or `hosted`. |
 | `concurrency` | `pure` or `concurrent`. |
-| `memory` | `no_alloc` or `explicit_allocator`. |
+| `memory` | Storage policy (CP 7.1, Q39: no heap, no permits): `no_alloc` (fixed arrays only, no containers), `static` (typed static-capacity containers and `t_arena` over caller-supplied storage, resident only) or `paged` (`static` plus page spaces that may spill on hosted lanes under the lane policy). Stamp v2 repeats it as `mem=`, the lock pins it, and a `no_alloc` slice may not depend on a `static` or `paged` one (`T-L0-MEMORY-POLICY`). The removed `explicit_allocator`, `arena` and `pool` are refused with a pointer to [`mech-static-containers`](misra/mechanisms.md#mech-static-containers); `tartarus upgrade <dir> --to 0.4.0` rewrites them to `static`. Adopted projects (no compliance claim) may still declare `explicit_allocator`. |
 | `header` | The single public `.h`, relative to the slice. |
-| `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). |
+| `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). Each test defines `main`. In a v2 greenfield slice each test is its own program (see "Test programs" below); otherwise every test links into one program. |
 | `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
 | `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
 | `quarantine_caps` | Quarantine only; thin-shell limits below the hard ceilings. |
 | `legacy_oracle` | Brownfield only: `dialect` (same enum), `sources`, `include_dirs`, `cflags`. |
+| `static_checks` | Optional compile-time constant expressions checked per lane: `[{"expr", "why", "when"}]`. |
+| `site_salts` | Optional per-file hidden assert-site salt overrides (`{"<file>": <int>}`, CP 5.7). |
 
 ## v2 only
 
@@ -33,7 +35,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 
 | Field | Meaning |
 | :- | :- |
-| `compliance` | The declared tier: `portable` (default), `c89_lp64`, `c99_strict`, `c11_strict`, `c17_strict`, `c23_strict`, `gnu99_linux`, `gnu11_linux`, `gnu17_linux`, `gnu11_kernel`. |
+| `compliance` | The declared tier: `portable` (default), `c89_lp64`, `c99_strict`, `c11_strict`, `c17_strict`, `c23_strict`, `gnu99_linux`, `gnu11_linux`, `gnu17_linux`, `gnu11_kernel`, `cxx17_strict`, `cxx20_strict`, `cxx23_strict`, `gnu++17_linux`, `gnu++20_linux`, `gnu++23_linux`. |
 | `compliance_reason` | Required (at least 10 characters) when `compliance` is not `portable`; forbidden when it is. |
 | `kind` | `library` (default), `executable` or `kernel_image`. |
 | `targets` | Lane names, each matching `^[a-z0-9][a-z0-9_-]*$`. Unknown lanes are rejected from 3.3 on. |
@@ -43,6 +45,125 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 | `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
+| `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
+| `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
+| `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
+| `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
+| `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
+| `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |
+| `bench_oracle` | Reference benchmark comparator for `L4-bench` (CP 5.5): `{"sources", "command", "min_throughput_ratio", "workload"}`. |
+| `adopted` | Whole-project adopted-mode verification settings (`mode: "adopted"`, CP 4.9, Q8): `{"build_cmd", "compdb", "test_cmd", "env"}`. |
+
+### Selecting an implementation per lane (`source_when`)
+
+Every build in every gate, and the export, picks a slice's files (and its
+dependencies' files) with one rule over the lane's **facts** (CP 7.13a). A
+lane's facts are its record in `arch/lanes.json` plus one derived fact per
+function of the lane's `arch/<lane>/os_decls.json` table. There is no
+`#ifdef` and no run-time lane test: one file per implementation, chosen by
+the lane.
+
+A `source_when` predicate names a listed source and a set of facts, all of
+which must hold for the lane to compile or link it. A source with no
+predicate is on every lane. The keys a predicate may name are the
+**selection facts** only:
+
+| Fact | Values | Meaning |
+| :- | :- | :- |
+| `u64_backend` | `native`, `pair` | The lane's `t_u64` backend (CP 6.5). |
+| `float_eval` | `binary64`, `x87` | How the lane evaluates `double` (CP 6.10a). |
+| `os_backend` | `posix`, `uart`, `none` | The lane's `core/t_os` backend (CP 7.12). |
+| `asm_arch` | `x86_64`, `i386`, `sparc`, `dos` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. |
+| `os_decl.<fn>` | `libc`, `thunk` | Whether the lane's headers declare `<fn>` under strict C89 (`libc`) or not (`thunk`), for each `<fn>` the `os_decls.json` tables list (`open`, `read`, `write`, `close`, `lseek`, `unlink`, `getpid`, `_exit`). Empty on a lane with no table, so a predicate on it never holds there. |
+
+A lane's name, toolchain, emulator and other identity fields are not
+selection facts: a slice selects by what a lane is, never by which lane it
+is. Each value must be nonempty, and each predicate must hold on at least one
+executing lane, or the manifest is refused at load time. For assembly this
+check reads the predicate without the arch term, so assembly for an arch no
+lane has yet (`aarch64`, `riscv64`, `thumb`) may still carry a predicate; no
+lane links it until a lane with that `asm_arch` exists. The check also reads
+the predicate without its `os_decl.<fn>` terms (CP 7.13), whose values must be
+`libc` or `thunk`: no shipped lane marks a function `thunk`, but a test-only
+lane profile (`tartarus check --lane-profile <dir>`, below) may give any posix
+lane either value.
+
+**Assembly.** An isolated assembly file (`<name>.<arch>.S`, or `.asm` for
+the DOS lanes, CP 3.4) is already selected by the arch token in its name: its
+effective predicate is `asm_arch=<token>` AND its own `source_when`, if it
+has one. An explicit `asm_arch` that contradicts the file name is an error.
+The export still ships every arch's assembly whose own predicate holds, so an
+exported tree can be built for any arch; only the lane's builds link just
+their own.
+
+**Tree sources (CP 7.13).** `tree_sources` lists files of the Tartarus arch
+tree, outside the slice: today `core/t_os`'s generated OS-call thunks
+`arch/linux/t_os_sys_<fn>.<cpu>.S` (`docs/port-kit.md`). Each entry must be a
+clean `arch/...` path to isolated GNU assembly with a valid arch token, must
+exist in the arch tree built into Tartarus, must not share a file name with a
+slice source, and must have a `source_when` predicate: a tree source is never
+linked by default. It is selected by the same decision as a slice source
+(the arch token plus its predicate). The lock pins each file's SHA-256 in
+`tree_source_hashes` (beside the digest), a review attestation's `covers`
+includes it, `L1-asm-isolation` checks its `@tartarus-asm` header against the
+slice's headers, and the export copies the files the lane's set selects.
+`core/t_os` pairs each thunk (`{"os_backend": "posix", "os_decl.<fn>":
+"thunk"}`) with a generated libc wrapper (`{"os_backend": "posix",
+"os_decl.<fn>": "libc"}`), so exactly one of the two serves each function on
+each posix lane.
+
+**Lane profiles (CP 7.13, tests only).** `tartarus check <dir> --lane-profile
+<profile-dir>` reads `<profile-dir>/os_decls.json` (the committed table form)
+and gives every posix lane those `os_decl.<fn>` facts for the run, so every
+gate builds the thunk version of each function the profile marks `thunk`
+(`testdata/lane_nodecl_write` marks `write`; `testdata/lane_all_thunk` marks
+every function, and the sanitizer gates then wrap each thunk in compiler-rt's
+system-call hooks, CP 7.13c, `docs/port-kit.md`). The facts are applied in one
+place, the gates' lane resolver; shipped lanes never change. A profile run is
+never cached, consumes no retry, writes no `assert_sites.json`, and its report
+names the profile (`lane_profile`).
+
+### Test programs (`tests`, `test_exit`)
+
+In a v2 greenfield slice each listed test is its own program with its own
+`main` (CP 7.13b). Every gate that links and runs the tests (L0 contract
+compile, red phase and amend; L2 DOS; L3 SPARC; the L4 profiles and
+coverage) builds one binary per program the lane selects:
+
+- **Per lane.** A test may carry a `source_when` predicate, decided by the
+  same selection facts and the same rule as a source's. A program that tests
+  code only some lanes have (the posix backend of `core/t_os`, a thunk) runs
+  only on those lanes; a predicate that holds on no lane is refused, and so
+  is a set of tests none of which runs on `x86_64-gcc`, the lane where L0,
+  the L4 profiles and `L4-coverage` judge the slice. Test predicates never
+  create L5 backend variants.
+- **Expected status.** `test_exit` gives a program the status it must end
+  with (default 0), for a program that ends the process itself, such as
+  through `t_os_halt`. A clean run (no signal, sanitizer report, assert or
+  timeout) that ends with another status fails with `T-TEST-EXIT`; without a
+  `test_exit` entry the gates' own diagnostics stay as they are. The red
+  phase passes when a program run against the stub ends with any status
+  other than its expected one.
+- **Results.** One program reports exactly as before. With several, each
+  gate's summary lists them, and each diagnostic starts with `[<test>]`.
+  `L4-diff-exec` compares each program only with its own runs on other lanes;
+  a program that ran on one lane is compared with nothing, and the summary
+  says so. `L4-coverage` builds every program with continuous-mode profiling,
+  so a program that ends with `_exit` still counts, merges all of them, and
+  judges the totals (100% of functions, 85% of lines).
+- **L5.** With no `formal_harnesses`, CBMC uses the tests as harnesses: one
+  CBMC program per test program.
+
+Schema v1, brownfield and adopted slices and `foreign_quarantine` shells keep
+one program of every test, exit 0, on every lane, and refuse `test_exit` and
+test predicates: a brownfield slice compares that one program with one
+recorded oracle trace.
+
+```json
+"tests": ["test_tp.c", "test_tp_halt.c"],
+"source_when": {"test_tp_halt.c": {"os_backend": "posix"}},
+"test_exit": {"test_tp_halt.c": 3}
+```
 
 `portable` (Tier 0) slices may not `define` a feature-test macro
 (`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
@@ -228,6 +349,47 @@ regions count toward both. Extra address space reserved by a linker symbol
 outside output sections is excluded. Every configured region must appear
 in a measured link map. Ambiguous overlapping memory regions fail measurement.
 The bundled LEON3 script declares `RAM`.
+
+### The L4-spill lane (`spill`)
+
+`L4-spill` proves that paging never changes what a container does. A slice
+with `memory: paged` that generates a pool or vec container declares:
+
+- `workload`: one C program, `spill_<name>.c`, driven by argv: `all` or `min`,
+  then optionally a fault plan of three words (`open-fail`, `read-fail`,
+  `write-fail`, `short-write` or `disk-full`; the call number, from 1; and
+  `transient` or `permanent`). It prints a `T_DIFF` trace, retries an
+  operation that reports a page fault a bounded number of times, and on a
+  fault that outlasts the retries prints `T_DIFF:fault=5`, degrades the
+  paging policy and prints `T_DIFF:check=1` once its invariant check
+  passes. Its exit status is 0 only when that check passes.
+- `generated`: the generator entries (as in `generated`) of the workload's
+  own two container instances: one with a resident cap of 1 and the spill
+  codec (`min`), one whose cap holds every page (`all`). `tartarus gen check`
+  regenerates them; they never become slice sources.
+- `deps`: the slices only the workload program links, normally
+  `../t_spill` (resolved with the slice's deps, mounted by the CLI and
+  passed to the runner as `--spill-dep`; the slice's own deps are
+  unchanged).
+
+The spill store slice declares `fault`: the test-only fault backend
+(`core/t_spill/t_spill_fault.c`, which brings its same-named header). The gate links it into the workload
+program and renames the calls to `t_os_temp_open`, `t_os_read` and
+`t_os_write` in every dependency object except `t_os`'s own (the spill
+store and the paging probe among them) to the backend's functions
+(`objcopy --redefine-sym` on those objects), so no production source holds
+fault injection.
+
+The gate runs `all`, then `min`, then `min` under each fault kind, once
+transient and once permanent (call 2, since call 1 is the paging probe's
+own). It fails with `T-L4-SPILL-DIVERGENCE`, naming the first differing
+`T_DIFF` line, when the minimum-cache or a transient run's trace differs
+from the all-resident one, or a permanent run diverges before its fault,
+does not end with `fault=5` and `check=1`, or does not report
+`DEGRADED_RESIDENT_ONLY`; with `T-L4-SPILL-VACUOUS` when nothing spilled or
+a fault never fired; and with `T-L4-SPILL-NO-WORKLOAD` when a slice that
+generates a paged container (pool, vec, map or sb) declares no workload.
+Every spill file is checked by Layer 1 as test code and pinned in the lock (`spill_hashes`, beside the digest).
 
 ## Locking
 

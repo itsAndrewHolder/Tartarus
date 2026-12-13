@@ -25,6 +25,9 @@ const (
 	DefaultTidyConfig     = "/opt/tartarus/clang-tidy.yaml"
 	DefaultDOSImage       = "/opt/tartarus/dos/freedos-boot.img"
 	DefaultSPARC32Sysroot = "/opt/tartarus/sparc32-sysroot"
+	// DefaultSPARC64Sysroot (CP 7.13e) is the cross toolchain's own 64-bit
+	// SPARC glibc tree, where qemu-sparc64 finds the dynamic loader.
+	DefaultSPARC64Sysroot = "/usr/sparc64-linux-gnu"
 	DefaultMSVCSDKDir     = "/opt/tartarus/msvc-sdk"
 	DefaultCoreBin        = "/usr/local/bin/tartarus-core"
 	CompileTimeout        = 30 * time.Second
@@ -159,20 +162,34 @@ func depIncludeArgs(m *contract.Manifest) []string {
 	return args
 }
 
+// selectionLane is the one resolver of the selection model (CP 7.13a): the
+// lane facts every file-selection helper (sliceSourcePaths, depSourcePaths,
+// laneAsmPaths, sourcePathOnLane, backendVariants, collectBuildUnits) reads
+// for the lane called name. CP 7.13 applies its test-only lane profile here
+// and nowhere else (posix lanes only, through lanes.Lane.WithFacts). "" is
+// the parse-only view (every source).
+func selectionLane(name string) lanes.Lane {
+	if name == "" {
+		return lanes.Facts(name)
+	}
+	return applyLaneProfile(lanes.Facts(name))
+}
+
 // depSourcePaths returns the dependencies' C sources compiled on lane (CP 6.5:
 // a dependency's source_when predicates apply; lane "" keeps every source).
 func depSourcePaths(m *contract.Manifest, lane string) []string {
 	if m == nil || len(m.ResolvedDeps) == 0 {
 		return nil
 	}
+	l := selectionLane(lane)
 	var out []string
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, s := range d.Manifest.SourcesForLane(lane) {
-			if contract.IsAsmSource(s) {
-				continue // assembled per lane by sliceAsmPaths (CP 3.4)
+		for _, s := range d.Manifest.AllSources() {
+			if contract.IsAsmSource(s) || !d.Manifest.SourceOnLaneFacts(s, l) {
+				continue // assembly is linked per lane by laneAsmPaths (CP 3.4)
 			}
 			out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 		}
@@ -262,10 +279,11 @@ func syncBackendSourcePath(lane string) string {
 	return filepath.Join(includeDir(), "tartarus_sync_"+laneSyncBackend(lane)+".c")
 }
 
-// syncBackendInputs links the lane's sync backend into a concurrent slice's
-// build; other slices never call t_mutex_* and link no backend.
+// syncBackendInputs links the lane's sync backend into the build of a slice
+// that is concurrent or depends on a concurrent slice (contract.UsesSync);
+// other builds never call t_mutex_* and link no backend.
 func syncBackendInputs(m *contract.Manifest, lane string) []string {
-	if m == nil || m.Concurrency != "concurrent" {
+	if m == nil || !contract.UsesSync(m, m.ResolvedDeps) {
 		return nil
 	}
 	return []string{syncBackendSourcePath(lane)}
@@ -278,7 +296,7 @@ func cIncludeRuntimeArgs(sliceDir string, m *contract.Manifest, lane string) []s
 		"-I" + sliceDir,
 	}
 	args = append(args, depIncludeArgs(m)...)
-	if m.Concurrency == "concurrent" && laneSyncBackend(lane) == lanes.SyncPthreads {
+	if contract.UsesSync(m, m.ResolvedDeps) && laneSyncBackend(lane) == lanes.SyncPthreads {
 		args = append(args, "-pthread")
 	}
 	return args
@@ -397,14 +415,15 @@ func clangClStdArgs(m *contract.Manifest) []string {
 
 // sliceSourcePaths returns the slice's C (or quarantined C++) sources only.
 // Isolated assembly (CP 3.4) never reaches the C-only gates; the build gates
-// add it per lane through sliceAsmPaths. lane selects the sources a build for
+// add it per lane through laneAsmPaths. lane selects the sources a build for
 // that lane compiles (CP 6.5 source_when: one t_u64 backend per lane); lane ""
 // is for parse-only gates, which see every source.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string {
-	all := m.SourcesForLane(lane)
+	l := selectionLane(lane)
+	all := m.AllSources()
 	out := make([]string, 0, len(all))
 	for _, s := range all {
-		if contract.IsAsmSource(s) {
+		if contract.IsAsmSource(s) || !m.SourceOnLaneFacts(s, l) {
 			continue
 		}
 		out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
@@ -412,12 +431,21 @@ func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []stri
 	return out
 }
 
-// sliceAsmPaths returns the assembly sources for one arch ("x86_64", "sparc",
-// or "dos" for .asm) from the slice and its resolved dependencies.
-func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string {
+// laneAsmPaths returns the isolated assembly a build for lane links, from the
+// slice and its resolved dependencies (CP 3.4; CP 7.13a: the same decision
+// as every C source, so the file's arch token must equal the lane's asm_arch
+// fact and its source_when, if any, must hold). A lane with no asm_arch links
+// none, and neither does lane "": no parse-only consumer assembles anything.
+// CP 7.13: the selected tree sources (arch/ thunks) follow, from the image's
+// arch directory.
+func laneAsmPaths(sliceDir string, m *contract.Manifest, lane string) []string {
+	if lane == "" {
+		return nil
+	}
+	l := selectionLane(lane)
 	var out []string
 	for _, s := range m.AllSources() {
-		if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+		if contract.IsAsmSource(s) && m.SourceOnLaneFacts(s, l) {
 			out = append(out, filepath.Join(sliceDir, filepath.Clean(s)))
 		}
 	}
@@ -426,12 +454,12 @@ func sliceAsmPaths(sliceDir string, m *contract.Manifest, arch string) []string 
 			continue
 		}
 		for _, s := range d.Manifest.AllSources() {
-			if contract.IsAsmSource(s) && contract.AsmArch(s) == arch {
+			if contract.IsAsmSource(s) && d.Manifest.SourceOnLaneFacts(s, l) {
 				out = append(out, filepath.Join(d.Dir, filepath.Clean(s)))
 			}
 		}
 	}
-	return out
+	return append(out, treeAsmPaths(m, l)...)
 }
 
 // hasAsm reports whether the slice or a dependency carries any assembly.
@@ -504,6 +532,26 @@ func f64RuntimeFor(fileLists ...[]string) []string {
 	return nil
 }
 
+// rtHaltCall matches a use of t_rt_halt: a call or, as core/t_os's uart
+// backend has it, the function named as the value of a pointer.
+var rtHaltCall = regexp.MustCompile(`\bt_rt_halt\b`)
+
+// rtHaltRuntimeFor returns the UART lane's t_rt_halt source,
+// arch/<dir>/t_os_uart.c (dir "dos" or "leon3"; CP 7.12), when any of the
+// file lists uses t_rt_halt (core/t_os's uart backend), else nothing. An
+// unreadable file counts as a caller, as for f64RuntimeNeeded.
+func rtHaltRuntimeFor(dir string, fileLists ...[]string) []string {
+	for _, l := range fileLists {
+		for _, f := range l {
+			b, err := os.ReadFile(f)
+			if err != nil || rtHaltCall.Match(b) {
+				return []string{filepath.Join(archDir(), dir, "t_os_uart.c")}
+			}
+		}
+	}
+	return nil
+}
+
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
 // and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
 // variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
@@ -520,9 +568,12 @@ func runtimeAsmPath(lane, arch string) string {
 func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", arch)}
 	lane := lanes.LaneSPARCUser
-	if arch == "x86_64" {
+	switch arch {
+	case "x86_64":
 		lane = lanes.LaneX8664GCC
 		inputs = append(inputs, cycleSourcePaths(lanes.LaneX8664GCC)...)
+	case "sparc64":
+		lane = lanes.LaneSPARC64User // CP 7.13e: the lane's own sync backend
 	}
 	return append(inputs, syncBackendInputs(m, lane)...)
 }

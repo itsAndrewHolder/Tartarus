@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "rec",
+  "purpose": "Negative fixture 100_recursion_c23: direct and mutual recursion must fail T-L1-NO-RECURSION (CP 7.7, Q22)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 strict recursion ban fixture (CP 7.7, Q22)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "rec.h",
+  "sources": [
+    "rec.c"
+  ],
+  "tests": [
+    "test_rec.c"
+  ],
+  "formal_harnesses": []
+}

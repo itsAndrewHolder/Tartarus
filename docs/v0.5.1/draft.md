@@ -2,6 +2,15 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.5.1, including "RSI scoreboard".
 
+## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
+
+Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions").
+
+- **The freeze is two-stage and additive (Q1).** This release freezes the core slice APIs and the Standard Library as the base the v0.6.0 port builds on. New slices and functions may land in any later release; a frozen signature or semantic breaks only with a recorded deprecation that lasts one X.Y.1. A strict no-break promise to users starts when Tartarus accepts users, a point Andrew names. The port capabilities (process plane, JSON writer, Tier 0 test harness; Q13) and the regex automaton core (Q14), built in v0.4.1 Part E, freeze here with the library.
+- **v0.5.x after Z6 (Q11):** Zeus stage Z4 (recursion and adopted code, with its recursion fixture) and `t_hot_assert` removal by non-axiomatic proof, whose exit needs a named core with sites first. Not a v0.6.0 blocker: recursion is not on the port path.
+- **Open question 1 below is answered for regex (Q14):** a Tier 0 automaton core with a build-time scanner generator, differential-tested against Go's `regexp` before v0.6.0 deletes Go. JSON-schema validation and Docker control stay open.
+- **Speed levers already placed:** the speed cards S.1–S.4b and the transcript E2E runner land in v0.4.0 (CP 7.19b–7.19g, Q4, Q13), so this release builds on them; E2E tests written since CP 7.19c are transcripts the C harness replays.
+
 ## Theme
 
 v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42.7K non-test lines in `cmd/` and `internal/`, 18.3K of them in `internal/gates`, plus about 23K test lines. v0.5.1 makes that rewrite fast, safe and checkable, and it does not attempt the rewrite itself.
@@ -38,12 +47,12 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 - Scoreboard: verify wall time is down against v0.5.0 by more than the A/A band of two pinned runs (reports; blocks from v0.6.1), and handholding does not regress.
 - Zeus verifies every pilot package with no axiomatic annotation, and the per-function cache hit is shown in the inner loop.
 - Zeus's measured run over one full mid-size package is within the inner-loop target (gates v0.6.0 self-verification).
-- Total L5 wall time of all cores is at least 40% below `docs/bench/l5-baseline.json` (proposed; the grill-me confirms).
+- Total L5 wall time of all cores is down against the frozen v0.4.1 baseline. **Decided (Andrew, 2026-12-10, grill-me C5):** superseded by grill-me C5. The target is set from the measured share of each remaining lever against the v0.4.1 frozen baseline, not carried over as 40%, and the opt-in lanes are outside it.
 - Loop latency is recorded per lane, including the 16-bit DOS lane's boot-versus-work split (today one 15 s budget hides it), so a later freestanding 16-bit lane (roadmap, "Later or undecided") starts from measured numbers.
 
 ## Open questions
 
-1. Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
+1. *[Regex answered by Rev 8.3 Q14; see above.]* Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
 2. Does the C89 host shell out to `docker`, or speak the API over a socket through `t_os`?
 3. Can goroutine-based gate parallelism map onto the `t_threads` parked pool with zero deviations?
 
@@ -70,10 +79,10 @@ Drafted by the frontier. Zeus (v0.5.0) is a core feature for all C; v0.5.1 is th
 ### Reconciliation after the adversarial review (2026-12-08)
 
 - [amend] **One cache key, defined once.** The two key proposals above (used-symbol/TU set; function-granular Zeus verdicts) and the per-harness L5 key (v0.4.1) are one shape: content digests of everything the verdict reads (sources reached, abstracts of callees, harness), plus engine and gate version, options (unwind, profile), toolchain, image, used-symbol set and lemma-library digest. The shape is fixed in v0.5.0 when per-function verdicts first exist; v0.5.1 adds grains, never fields, so the format the C89 host inherits does not change under it. A stale verdict is a false pass, so a key test proves each field invalidates.
-- [new] **The harness-structure wins, scheduled.** The research estimate puts harness structure and caching (30–50% of L5 wall time) ahead of the engine (10–25%). v0.4.1 lands per-harness unwind; v0.5.1 adds harness concurrency on the bounded runner and concrete-prefix splitting of wide symbolic inputs. Each lands with its before/after row in `docs/bench/l5-baseline.json`.
+- [new] **The harness-structure wins, scheduled.** The research estimate puts harness structure and caching (30–50% of L5 wall time) ahead of the engine (10–25%). v0.4.1 lands per-harness unwind; v0.5.1 adds concrete-prefix splitting of wide symbolic inputs. Harness concurrency on the bounded runner landed early, in v0.4.0 as CP 7.12a (Andrew's ruling, 2026-12-10): the L5 sum over the cores fell from 924 s to 467 s. Each lands with its before/after row in `docs/bench/l5-baseline.json`.
 - [amend] **The port inventory includes the prover path.** Zeus and the front end are already Tier 0 C89 (v0.5.0) and need no port; the inventory states it, and lists what does: the L5 driver that launches `cbmc`, `goto-cc` and `goto-instrument`, solver timeouts, and the container control it needs. Open question 2 (shell out to `docker` or speak the socket API) gets a milestone here, because v0.6.0 self-verification depends on it.
-- [new] **Measure Zeus's share.** Report the L5 wall-time drop per rung against the v0.4.1 baseline, so the 10–25% estimate is confirmed or corrected before v0.6.0 plans on it.
-- [amend] Exit criteria: "verify wall time is down against v0.5.0" becomes "down by more than the A/A band of two pinned runs"; it reports rather than blocks until v0.6.1 (roadmap, RSI scoreboard).
+- [new] **Measure Zeus's share.** Report the L5 wall-time drop per rung against the v0.4.1 baseline [**Decided (Andrew, 2026-12-10, grill-me C4):** this release decides CBMC's retirement from the automatic nightly audit record. Until then CBMC leaves the gate per property class as Zeus covers it and keeps auditing nightly; a disagreement between the engines opens a blocking finding], so the 10–25% estimate is confirmed or corrected before v0.6.0 plans on it.
+- [amend] Exit criteria: "verify wall time is down against v0.5.0" becomes "down by more than the A/A band of two pinned runs"; it reports rather than blocks until v0.6.1 (roadmap, RSI scoreboard). **Decided (Andrew, 2026-12-10, grill-me C6):** the noise band comes from the bench-verdict tool built in v0.4.1. The round count is a recorded parameter, starting at the 20 proposed, and every gate that says two runs reads the tool's verdict.
 - Note: the abstracts-first port is a method, not a new gate, so it does not conflict with holding claim and derivation gates until after v0.6.0.
 - [amend] The CP 6.2 proposals above gain acceptance checks: shards — `TARTARUS_SHARD=i/n` partitions the suite exactly (every test in one shard) and full width runs nightly; cache key includes the used-symbol set — a selector change invalidates the affected verdicts in a key test; dual-run compares size reports and symbol sets byte for byte on the pilots; incremental size check — under 60 s on the reference measurement; port inventory — every package row names its TU, slice and runtime membership.
-- [amend] **The 40% speed target lands here.** After harness concurrency and prefix splitting, total L5 wall time of all cores is at least 40% below `docs/bench/l5-baseline.json` (proposed; the grill-me confirms), outside the A/A band, with each rung's share reported.
+- [amend] **The 40% speed target lands here.** After harness concurrency and prefix splitting, total L5 wall time of all cores is at least 40% below `docs/bench/l5-baseline.json` (proposed; the grill-me confirms), outside the A/A band, with each rung's share reported. *Note 2026-12-10:* the concurrency half of this was spent in v0.4.0 (CP 7.12a, about 49% off the L5 sum), before the baseline is frozen in v0.4.1. A further 40% below that baseline is a harder target than the one proposed here, so the grill-me restates it (`docs/v0.4.1/grill_me_questions.md`, Part C).

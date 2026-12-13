@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -43,102 +44,10 @@ func signalContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-const guideUsage = "usage: tartarus guide [--persona <name>|list] [--json]"
-
-const genUsage = "usage: tartarus gen container --kind <kind> --type <elem_type> --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen check <slice> [--json]\n" +
-	"       tartarus gen check --all [--json]\n" +
-	"       tartarus gen lanetypes [--force] [--json]\n" +
-	"       tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]\n" +
-	"       tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]\n" +
-	"       tartarus gen const --rows <file.json> [--std c89|c99] [--u64] [--json]"
-
-func printUsage(sub string) {
-	switch sub {
-	case "doctor":
-		fmt.Println("usage: tartarus doctor [--image tartarus:dev] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]")
-	case "image-size":
-		fmt.Println("usage: tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--json]")
-	case "fix":
-		fmt.Println("usage: tartarus fix <dir> [--apply] [--image tartarus:dev] [--json]")
-	case "mcp":
-		fmt.Println("usage: tartarus mcp [--print-config claude|gemini|cursor|codex]")
-	case "init":
-		fmt.Println("usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
-	case "bench":
-		fmt.Println("usage: tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--no-cache] [--json]")
-	case "check":
-		fmt.Println("usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
-	case "diff":
-		fmt.Println(diffUsage)
-	case "amend":
-		fmt.Println("usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
-	case "triage":
-		fmt.Println("usage: tartarus triage <dir> [--max-diagnostics 50] [--image tartarus:dev] [--json]")
-		fmt.Println("       tartarus triage --compdb <compile_commands.json> [--write] [--json] [<dir>]")
-	case "adopt":
-		fmt.Println("usage: tartarus adopt <dir> [--fuzz <harness>] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]")
-		fmt.Println("       (note: --format sarif emits findings only; use --json for full units/fuzz/baseline output)")
-	case "ratchet":
-		fmt.Println("usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json]")
-	case "setup-msvc":
-		fmt.Println("usage: tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]")
-	case "cleanup":
-		fmt.Println("usage: tartarus cleanup [--json]")
-	case "export":
-		fmt.Println("usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99] [--lane <id>] [--no-verify] [--json]")
-	case "explain":
-		fmt.Println("usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json] | tartarus explain --tiers [--json]")
-	case "guide":
-		fmt.Println(guideUsage)
-	case "audit":
-		fmt.Println("usage: tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json] | tartarus audit <dir> --clean-room [--upstream <path>] [--json] | tartarus audit --ub [--json]")
-	case "review":
-		fmt.Println("usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
-	case "upgrade":
-		fmt.Println("usage: tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]")
-	case "migrate":
-		fmt.Println("usage: tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--json]")
-	case "build":
-		fmt.Println("usage: tartarus build <dir> [--target native|dos|sparc] [--out <dir>] [--image tartarus:dev] [--json] [--format text|json]")
-	case "gen":
-		fmt.Println(genUsage)
-	default:
-		fmt.Printf(`Tartarus %s — agent-agnostic Docker-sandboxed C89 verification harness
-
-Usage:
-  tartarus <command> [args...]
-
-Commands:
-  doctor      Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan
-  init        Scaffold a greenfield Tartarus C89 slice with polyglot header & stub
-  check       Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification
-  diff        Compare a slice's test traces across native, DOS and SPARC (L4-diff-exec)
-  bench       Build and time locked slice benchmarks on one CPU
-  amend       Record a justified Layer 0 contract update against amendment budget
-  triage      Classify a brownfield repo (Tier 0/1A/1B/1C/2) with C99-C23 checklist
-  adopt       Verify an existing project as-is in sandbox (oracle, ASan/UBSan/LSan, C++ split)
-  ratchet     Initialize or inspect a shrink-only L1 baseline on a brownfield slice
-  export      Export a verified slice as standalone 2-file C89/C++ or --modular bundle
-  explain     Show rationale, C89 example, and fix for any Tartarus rule ID
-  audit       Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)
-  review      Record a review attestation for a non-mechanical directive
-  upgrade     Migrate a slice to a newer release (dry run unless --apply)
-  migrate     Migrate a slice toward a stricter tier with shrink-only TierRatchet
-  build       Compile a slice for a target lane (native|dos|sparc) with BUILD.json provenance
-  gen         Generate plain C89 files from registered templates and verify with gen check
-  guide       Print the compact built-in Tartarus C89 & workflow playbook
-  cleanup     Remove any orphaned ephemeral Tartarus sandbox containers
-  setup-msvc  Opt-in download of Windows SDK/UCRT via xwin into local user cache
-  version     Print CLI version (%s)
-  help        Show help for a command
-
-First time here? Run 'tartarus guide' or 'tartarus explain <RULE_ID>'.
-Flags may appear either before or after positional arguments.
-Run 'tartarus help <command>' or 'tartarus <command> --help' for command flags.
-`, Version, Version)
-	}
-}
+var (
+	guideUsage = commandUsageText("guide")
+	genUsage   = commandUsageText("gen")
+)
 
 func splitPositionalAndFlags(args []string, valueFlags map[string]bool) (pos, flagArgs []string) {
 	for i := 0; i < len(args); i++ {
@@ -385,6 +294,7 @@ func cmdDoctor(args []string) int {
 	}
 	// CP 2.6: host-side, never inside the image; always passes.
 	rep.Gates = append(rep.Gates, diag.MisraTextsDoctorGate(diag.MisraTextsPath("")))
+	rep.Gates = append(rep.Gates, sandboxDoctorGate())
 	if wsRoot := cleanroom.DefaultWorkspaceRoot(); wsRoot != "" {
 		if violations := cleanroom.CheckVisibility(wsRoot, nil); len(violations) > 0 {
 			rep.Gates = append(rep.Gates, diag.GateResult{
@@ -543,7 +453,7 @@ func cmdInit(args []string) int {
 	name := fs.String("name", "", "Slice name")
 	env := fs.String("env", "freestanding", "freestanding or hosted")
 	conc := fs.String("concurrency", "pure", "pure or concurrent")
-	mem := fs.String("memory", "no_alloc", "no_alloc or explicit_allocator")
+	mem := fs.String("memory", "no_alloc", "no_alloc, static or paged")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -551,7 +461,7 @@ func cmdInit(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus init <dir> [--name <name>] [--env freestanding|hosted] [--concurrency pure|concurrent] [--memory no_alloc|explicit_allocator]")
+		fmt.Fprintln(os.Stderr, commandUsageText("init"))
 		return 2
 	}
 	dir := pos[0]
@@ -568,10 +478,8 @@ func cmdInit(args []string) int {
 		fmt.Fprintf(os.Stderr, "invalid --concurrency %q (expected pure or concurrent)\n", *conc)
 		return 2
 	}
-	switch *mem {
-	case "no_alloc", "explicit_allocator":
-	default:
-		fmt.Fprintf(os.Stderr, "invalid --memory %q (expected no_alloc or explicit_allocator)\n", *mem)
+	if err := contract.ValidateMemoryPolicy(*mem); err != nil {
+		fmt.Fprintf(os.Stderr, "invalid --memory: %v\n", err)
 		return 2
 	}
 
@@ -742,7 +650,7 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 				file = filepath.ToSlash(filepath.Join(rel, contract.ManifestFilename))
 			}
 			ds = append(ds, diag.Diagnostic{
-				Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-TIER-CONTAGION", Severity: "error",
+				Gate: "L0-deps", Tool: "tartarus", RuleID: e.RuleID(), Severity: "error",
 				File: file, Message: e.Message(), Hint: e.Hint(),
 			})
 		}
@@ -782,6 +690,33 @@ func resolveHostDepMounts(dir string, m *contract.Manifest) ([]docker.DepMount, 
 	for _, d := range deps {
 		mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
 		flags = append(flags, "--dep="+d.Name)
+	}
+	return mounts, flags, nil
+}
+
+// resolveHostCheckMounts is resolveHostDepMounts plus, for a slice with an
+// L4-spill block (CP 7.19), the spill-only deps: mounted like deps and
+// passed as --spill-dep so the runner keeps them out of the slice's own
+// dependency set.
+func resolveHostCheckMounts(dir string, m *contract.Manifest) ([]docker.DepMount, []string, []diag.Diagnostic) {
+	mounts, flags, ds := resolveHostDepMounts(dir, m)
+	if len(ds) > 0 || m.Spill == nil || len(m.Spill.Deps) == 0 {
+		return mounts, flags, ds
+	}
+	spill, err := contract.ResolveSpillDeps(dir, m)
+	if err == nil {
+		err = contract.VerifyDepsLocked(spill)
+	}
+	if err != nil {
+		return nil, nil, []diag.Diagnostic{{
+			Gate: "L0-deps", Tool: "tartarus", RuleID: "T-L0-DEPS", Severity: "error",
+			File: contract.ManifestFilename, Message: err.Error(),
+			Hint: "Fix spill.deps in tartarus.json and lock each spill dependency ('tartarus check --phase contract').",
+		}}
+	}
+	for _, d := range spill {
+		mounts = append(mounts, docker.DepMount{Name: d.Name, HostDir: d.Dir})
+		flags = append(flags, "--spill-dep="+d.Name)
 	}
 	return mounts, flags, nil
 }
@@ -1032,7 +967,7 @@ func runBench(dir, image string, lintOnly, aa bool) gates.BenchReport {
 	return report
 }
 
-const diffUsage = "usage: tartarus diff <dir> [--no-cache] [--image tartarus:dev] [--json]"
+var diffUsage = commandUsageText("diff")
 
 // cmdDiff (CP 6.5) runs the slice's tests on every executing lane it builds
 // for (native gcc/clang/musl, DOS 16/32, SPARC) and reports only the
@@ -1062,7 +997,7 @@ func cmdDiff(args []string) int {
 func cmdCheck(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"max-diagnostics": true, "format": true,
-		"phase": true, "image": true, "only": true,
+		"phase": true, "image": true, "only": true, "lane-profile": true,
 	})
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	addBudgetFlag(fs)
@@ -1071,6 +1006,8 @@ func cmdCheck(args []string) int {
 	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
+	noFormal := fs.Bool("no-formal", false, "Edit-loop mode: run every gate but L5-cbmc, which is deferred; never a pass, never cached, no retry consumed")
+	laneProfile := fs.String("lane-profile", "", "Tests only (CP 7.13): build every gate with <dir>/os_decls.json's os_decl facts on the posix lanes (the OS-call thunks); never the lane's result, never cached, no retry consumed")
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -1080,7 +1017,7 @@ func cmdCheck(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus check <dir> [--phase contract|verify] [--fast | --only <gate>] [--no-cache] [--max-diagnostics 50] [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("check"))
 		return 2
 	}
 	dir := pos[0]
@@ -1104,8 +1041,25 @@ func cmdCheck(args []string) int {
 			return 2
 		}
 	}
-	// --fast and --only are previews: no attempt, breaker or ratchet writes.
-	noCount := *fast || *only != ""
+	if *noFormal && (*phase != diag.PhaseVerify || *only != "" || *fast) {
+		fmt.Fprintln(os.Stderr, "--no-formal is only valid with --phase verify, without --fast or --only (L5-cbmc included)")
+		return 2
+	}
+	var profileFacts map[string]string
+	if *laneProfile != "" {
+		if *phase != diag.PhaseVerify || *fast {
+			fmt.Fprintln(os.Stderr, "--lane-profile is only valid with --phase verify, without --fast")
+			return 2
+		}
+		var err error
+		if profileFacts, err = gates.ReadLaneProfile(*laneProfile); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
+	// --fast, --only, --no-formal and --lane-profile are previews: no
+	// attempt, breaker, ratchet or cache writes.
+	noCount := *fast || *only != "" || *noFormal || *laneProfile != ""
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
@@ -1153,7 +1107,7 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1172,7 +1126,7 @@ func cmdCheck(args []string) int {
 
 	ctx, stop := signalContext()
 	defer stop()
-	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
 		return outputCheckReport(dir, m, imagePullReport(*phase, m.Name, err), *asJSON)
 	}
 
@@ -1286,8 +1240,33 @@ func cmdCheck(args []string) int {
 	}
 	if *only != "" {
 		runnerArgs = append([]string{"verify-only", "--gate=" + *only}, depFlags...)
+	} else if *noFormal {
+		// CP 7.12a: the flag is part of the runner args, so of any cache
+		// key; noCount already bypasses the cache entirely.
+		runnerArgs = append(runnerArgs, "--no-formal")
 	}
-	rep, err := runCheckGates(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+	if profileFacts != nil {
+		// CP 7.13: noCount bypasses the cache; the runner applies the facts
+		// in selectionLane for every gate.
+		runnerArgs = append(runnerArgs, "--lane-profile="+gates.EncodeLaneProfile(profileFacts))
+	}
+	// CP 7.15a: the run's budget, logged before any gate starts; a plan
+	// whose caps exceed it never starts.
+	budget, planned := envcfg.HostBudget(), envcfg.SandboxResources()
+	planErr := envcfg.CheckPlan(budget, planned)
+	budgetMem := "unknown"
+	if budget.MemoryBytes > 0 {
+		budgetMem = envcfg.FormatMemory(budget.MemoryBytes)
+	}
+	fmt.Fprintf(os.Stderr, "host budget: %d CPUs (island %s, bench CPU %d, %d kept for the desktop), %s memory; sandbox %d CPUs, %s, up to %d L5 programs\n",
+		budget.CPUs, budget.IslandList(), budget.BenchCPU, budget.ReserveCPUs, budgetMem,
+		planned.CPUs, envcfg.FormatMemory(planned.MemoryBytes), envcfg.L5Jobs(1<<20, planned))
+	var rep diag.Report
+	if planErr != nil {
+		err = fmt.Errorf("host budget: %w", planErr)
+	} else {
+		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+	}
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -1318,8 +1297,9 @@ func cmdCheck(args []string) int {
 	}
 
 	// --only reruns one gate: the ratchet compares whole reports, so it is
-	// skipped rather than judged on a one-gate subset.
-	if *only == "" && m.Mode == "brownfield" && contract.RatchetExists(dir) {
+	// skipped rather than judged on a one-gate subset; --no-formal has no
+	// L5 verdict to judge.
+	if *only == "" && !*noFormal && m.Mode == "brownfield" && contract.RatchetExists(dir) {
 		rf, rerr := contract.LoadRatchet(dir)
 		if rerr != nil {
 			rep.Status = diag.StatusFail
@@ -1375,6 +1355,27 @@ func cmdCheck(args []string) int {
 		}
 	}
 
+	res := envcfg.SandboxResources()
+	rep.Sandbox = &diag.SandboxInfo{CPUs: res.CPUs, MemoryBytes: res.MemoryBytes, L5JobsMax: envcfg.L5Jobs(1<<20, res),
+		Island: budget.IslandList(), BenchCPU: &budget.BenchCPU}
+	// CP 7.15a: how close a container came to its deadline is reported,
+	// never a failure; only a real expiry fails (T-L0-SANDBOX).
+	if used, deadline := docker.DeadlineUsedMax(); used > 0 {
+		rep.Sandbox.DeadlineUsedMax = &used
+		fmt.Fprintf(os.Stderr, "sandbox deadline: the longest container used %.0f%% of its %s\n", 100*used, deadline)
+	}
+
+	if profileFacts != nil {
+		rep.LaneProfile = *laneProfile + " (" + gates.EncodeLaneProfile(profileFacts) + ")"
+		fmt.Fprintf(os.Stderr, "lane profile %s: a test build, not the lanes' result\n", *laneProfile)
+	}
+	// CP 7.12a: a run with L5 deferred is never a pass, whatever the other
+	// gates say (status skipped, exit code 1).
+	if *noFormal {
+		deferNoFormal(&rep)
+		fmt.Fprintln(os.Stderr, "L5 deferred: run a full check before commit")
+	}
+
 	// After the ratchet verdict, so a gate it turned green gets no repro.
 	stampRepro(&rep, dir, *image)
 
@@ -1408,11 +1409,58 @@ func cmdCheck(args []string) int {
 	return outputCheckReport(dir, m, rep, *asJSON)
 }
 
+// sandboxDoctorGate reports the resolved check-container size (CP 7.12a):
+// host-side, always passes, since a value above the host is clamped.
+func sandboxDoctorGate() diag.GateResult {
+	host, res := envcfg.HostResources(), envcfg.SandboxResources()
+	return diag.GateResult{
+		Name:   "doc-sandbox-resources",
+		Status: diag.StatusPass,
+		Summary: fmt.Sprintf("check container: %d CPUs, %s memory, up to %d L5 programs at once (host: %d CPUs, %d MiB; %s, %s, %s)",
+			res.CPUs, envcfg.FormatMemory(res.MemoryBytes), envcfg.L5Jobs(1<<20, res), host.CPUs, host.MemoryBytes>>20,
+			envcfg.SandboxCPUsEnv, envcfg.SandboxMemoryEnv, envcfg.L5JobsEnv),
+	}
+}
+
+// Test seams for cmdCheck's sandbox steps.
+var (
+	ensureImage     = docker.EnsureImage
+	runCheckGatesFn = runCheckGates
+)
+
+// deferNoFormal makes a --no-formal report unmistakable: L5-cbmc is
+// skipped as deferred (added if the runner left it out) and a report that
+// would pass is skipped instead.
+func deferNoFormal(rep *diag.Report) {
+	found := false
+	for i := range rep.Gates {
+		if rep.Gates[i].Name == "L5-cbmc" {
+			found = true
+			rep.Gates[i].Status = diag.StatusSkipped
+			rep.Gates[i].Summary = gates.NoFormalSummary
+			rep.Gates[i].AssertProperties = nil
+			rep.Gates[i].ProvenAsserts = nil
+		}
+	}
+	if !found {
+		rep.Gates = append(rep.Gates, diag.GateResult{Name: "L5-cbmc", Status: diag.StatusSkipped, Summary: gates.NoFormalSummary})
+	}
+	if rep.Status == diag.StatusPass {
+		rep.Status = diag.StatusSkipped
+	}
+}
+
 // runCheckGates keeps the persistent cache on the host. The sandbox never
-// gets a writable mount to cached verification evidence.
+// gets a writable mount to cached verification evidence. Every gate's
+// cached verdict passes through it (a shared closure root, CP 7.19e).
+//
+//tartarus:closure host
 func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, args []string, bypass bool) (report diag.Report, runErr error) {
 	defer func() {
-		if runErr == nil && report.AssertSites != nil && args[0] == "verify" {
+		// --no-formal is an edit loop and --lane-profile a test build: they
+		// write nothing into the slice.
+		profiled := slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--lane-profile=") })
+		if runErr == nil && report.AssertSites != nil && args[0] == "verify" && !slices.Contains(args, "--no-formal") && !profiled {
 			runErr = report.AssertSites.Write(dir)
 		}
 	}()
@@ -1428,7 +1476,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 		return run()
 	}
 	image = id
-	if !cacheProtocol {
+	if cacheProtocol == 0 {
 		return run()
 	}
 	input := func() (gates.CacheInput, error) {
@@ -1440,7 +1488,10 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			dependencies[dep.Name] = tree
 		}
-		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String())
+		// CP 7.12a: a run with the reachability skip off is its own entry,
+		// so an audit run never replays a skip-mode report.
+		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String(),
+			fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
 		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
 		if err != nil {
 			return gates.CacheInput{}, err
@@ -1455,13 +1506,37 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 		}
 		return keyInput, nil
 	}
-	return gates.RunVerifyCached(ctx, gates.DefaultGateCache(), input, args[0],
+	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
+	// CP 7.17a: protocol 2 images also take the slice's L5 proofs for this
+	// image from the host store (never a sandbox mount) and return new ones.
+	proofStore := gates.DefaultProofStore()
+	var proofs *gates.ProofCacheInput
+	if cacheProtocol >= 2 && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
+		proofs = proofStore.Load(id, m.Name)
+	}
+	commit := func(response gates.VerifyCacheResponse) {
+		proofStore.Save(id, m.Name, response.ProofRecords, response.ProofHits)
+	}
+	return gates.RunVerifyCachedWith(ctx, gates.DefaultGateCache(), input, args[0],
 		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
 			if invocations == nil {
 				report, err := run()
 				return gates.VerifyCacheResponse{Report: report}, err
 			}
-			payload, err := json.Marshal(invocations)
+			var payload []byte
+			var err error
+			if cacheProtocol >= 2 {
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs})
+				// The runner reads at most 32 MiB: over 30, send no proofs
+				// rather than lose the whole cache input.
+				if err == nil && len(payload) > 30<<20 && proofs != nil {
+					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
+					proofs = nil
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations})
+				}
+			} else {
+				payload, err = json.Marshal(invocations)
+			}
 			if err != nil {
 				return gates.VerifyCacheResponse{}, err
 			}
@@ -1472,8 +1547,11 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			var response gates.VerifyCacheResponse
 			err = json.Unmarshal(raw, &response)
+			if err == nil && os.Getenv("TARTARUS_PROOF_LOG") == "1" && proofs != nil {
+				fmt.Fprintln(os.Stderr, gates.ProofLogLine(m.Name, len(proofs.Records), len(response.ProofHits), len(response.ProofRecords)))
+			}
 			return response, err
-		})
+		}, commit)
 }
 
 func cmdAmend(args []string) int {
@@ -1491,7 +1569,7 @@ func cmdAmend(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus amend <dir> --reason \"<why>\" [--image tartarus:dev] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("amend"))
 		return 2
 	}
 	dir := pos[0]
@@ -1550,7 +1628,7 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
-	depMounts, depFlags, depDiags := resolveHostDepMounts(dir, m)
+	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
@@ -2479,7 +2557,7 @@ func cmdRatchet(args []string) int {
 		return 2
 	}
 	if len(pos) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus ratchet <init|status> <dir> [--image tartarus:dev] [--json] [--format text|json|sarif]")
+		fmt.Fprintln(os.Stderr, commandUsageText("ratchet"))
 		return 2
 	}
 	action := pos[0]
@@ -2659,6 +2737,9 @@ func cmdRatchet(args []string) int {
 func cmdCleanup(args []string) int {
 	fs := flag.NewFlagSet("cleanup", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "Emit JSON report")
+	// CP 7.17a: scripts/docker-bounded.sh's exit trap names its own process,
+	// which is still alive while the trap runs, so its leftovers are reaped.
+	exitedOwner := fs.String("exited-owner", "", "treat containers of this owner (<pid>:<start>:<pid-namespace>) as orphaned")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2668,7 +2749,11 @@ func cmdCleanup(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 
-	removed, err := docker.CleanupOrphanedContainers(ctx)
+	var exited []string
+	if *exitedOwner != "" {
+		exited = append(exited, *exitedOwner)
+	}
+	removed, kept, err := docker.CleanupOrphanedContainers(ctx, exited...)
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
@@ -2687,13 +2772,36 @@ func cmdCleanup(args []string) int {
 			}},
 		}, *asJSON)
 	}
+	// The container gate stays first: scripts/docker-bounded.sh and every card's
+	// Verify block read gates[0]. The tidy gates are best-effort and always pass.
+	now := time.Now()
+	containerSummary := fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed)
+	if kept > 0 {
+		containerSummary += fmt.Sprintf("; kept %d of live runs", kept)
+	}
+	tmp := gates.SweepTempDirs(os.TempDir(), gates.TempMaxIdle, now)
+	runs := gates.SweepRunCaches(gates.RunCacheRoot(), gates.RunCacheMaxIdle, now)
+	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
+	proofs := gates.DefaultProofStore().Sweep(gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
 		Gates: []diag.GateResult{{
 			Name:    "docker-cleanup",
 			Status:  diag.StatusPass,
-			Summary: fmt.Sprintf("removed %d orphaned ephemeral container(s)", removed),
+			Summary: containerSummary,
+		}, {
+			Name:   "temp-cleanup",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s; %d run cache(s) (%.1f MB) idle over %s",
+				tmp.Removed, float64(tmp.Bytes)/1e6, gates.TempMaxIdle, os.TempDir(),
+				runs.Removed, float64(runs.Bytes)/1e6, gates.RunCacheMaxIdle),
+		}, {
+			Name:   "cache-cleanup",
+			Status: diag.StatusPass,
+			Summary: fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s; %d proof-store entries (%.1f MB) unused over %s or over %d GB",
+				cache.Removed, float64(cache.Bytes)/1e6, gates.GateCacheMaxAge,
+				proofs.Removed, float64(proofs.Bytes)/1e6, gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes>>30),
 		}},
 	}, *asJSON)
 }
@@ -2718,7 +2826,7 @@ func cmdExport(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*outDir) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("export"))
 		return 2
 	}
 	m, err := contract.LoadManifest(pos[0])
@@ -2912,7 +3020,7 @@ func cmdExplain(args []string) int {
 		return 0
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: tartarus explain <RULE_ID> [--json] | tartarus explain --list [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("explain"))
 		return 2
 	}
 	doc, ok := diag.LookupRule(pos[0])
@@ -3090,12 +3198,7 @@ func runCLI(args []string) int {
 		printUsage("")
 		return 0
 	case "help":
-		topic := ""
-		if len(args) > 1 {
-			topic = args[1]
-		}
-		printUsage(topic)
-		return 0
+		return cmdHelp(args[1:])
 	case "-v", "--version", "version":
 		fmt.Printf("tartarus %s\n", Version)
 		return 0
@@ -4058,6 +4161,8 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 // per MISRA C:2025 finding in --file, through the same parser, rekeying and
 // GRP Disapplication as L1-cppcheck-misra. --root is the directory paths are
 // relative to; --header scopes the 8.7 disapplication like a slice header.
+// A Rule 2.3 finding on a public header's type is checked against the whole
+// tree under --root (misraFindingLines).
 func cmdMisraFindings(args []string) int {
 	fs := flag.NewFlagSet("misra-findings", flag.ContinueOnError)
 	root := fs.String("root", ".", "directory the XML paths are relative to")
@@ -4076,19 +4181,60 @@ func cmdMisraFindings(args []string) int {
 		fmt.Fprintln(os.Stderr, "misra-findings:", err)
 		return 2
 	}
-	want := filepath.ToSlash(filepath.Clean(*file))
+	lines, err := misraFindingLines(*root, *file, ds)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "misra-findings:", err)
+		return 2
+	}
+	for _, ln := range lines {
+		fmt.Println(ln)
+	}
+	return 0
+}
+
+// misraFindingLines renders the findings of cmdMisraFindings, one
+// "file|line|guideline" line each, in order. Rule 2.3 (an unused type) on a
+// type a public header declares (include/*.h) is judged against the whole
+// tree under root, not the one translation unit Cppcheck saw: the finding is
+// dropped when anything in the tree uses the type and kept when nothing does
+// (Andrew's ruling of 2026-12-11; diag.PublicTypesUsedInTree).
+func misraFindingLines(root, file string, ds []diag.Diagnostic) ([]string, error) {
+	type finding struct {
+		file, guideline string
+		line            int
+	}
+	want := filepath.ToSlash(filepath.Clean(file))
+	var found []finding
+	var sites []diag.TypeSite
 	for _, d := range ds {
 		g, ok := diag.MisraGuideline(d.RuleID)
 		if !ok {
 			continue
 		}
 		f := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(d.File, "/src/")))
-		if *file != "" && f != want {
+		if file != "" && f != want {
 			continue
 		}
-		fmt.Printf("%s|%d|%s\n", f, d.Line, g)
+		found = append(found, finding{f, g, d.Line})
+		if g == "Rule 2.3" && diag.IsPublicHeader(f) {
+			sites = append(sites, diag.TypeSite{File: f, Line: d.Line})
+		}
 	}
-	return 0
+	used := map[diag.TypeSite]bool{}
+	if len(sites) > 0 {
+		var err error
+		if used, err = diag.PublicTypesUsedInTree(root, sites); err != nil {
+			return nil, err
+		}
+	}
+	var out []string
+	for _, f := range found {
+		if f.guideline == "Rule 2.3" && used[diag.TypeSite{File: f.file, Line: f.line}] {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s|%d|%s", f.file, f.line, f.guideline))
+	}
+	return out, nil
 }
 
 // cmdAudit (CP 2.13) prints the Guideline Compliance Summary of a slice:
@@ -4356,7 +4502,7 @@ func cmdReview(args []string) int {
 		return 2
 	}
 	if len(pos) < 1 || strings.TrimSpace(*directive) == "" || strings.TrimSpace(*evidence) == "" {
-		fmt.Fprintln(os.Stderr, "usage: tartarus review <dir> --directive <id> --evidence \"<text>\" [--reviewer <name>] [--json]")
+		fmt.Fprintln(os.Stderr, commandUsageText("review"))
 		return 2
 	}
 	dir := pos[0]
@@ -4449,6 +4595,8 @@ func cmdGenContainer(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{
 		"kind":         true,
 		"type":         true,
+		"type-header":  true,
+		"key":          true,
 		"name":         true,
 		"resident-cap": true,
 		"codec":        true,
@@ -4459,6 +4607,8 @@ func cmdGenContainer(args []string) int {
 	fs.SetOutput(io.Discard)
 	kind := fs.String("kind", "", "registered template kind")
 	elemType := fs.String("type", "", "C89 element type")
+	typeHeader := fs.String("type-header", "", "header that declares --type (emitted as #include)")
+	key := fs.String("key", "", "map key kind: bytes or u32 (--kind map only)")
 	name := fs.String("name", "", "C89 identifier prefix and base filename")
 	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
 	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
@@ -4488,6 +4638,8 @@ func cmdGenContainer(args []string) int {
 	req := gen.ContainerRequest{
 		Kind:        *kind,
 		ElemType:    *elemType,
+		TypeHeader:  *typeHeader,
+		Key:         *key,
 		Name:        *name,
 		ResidentCap: *residentCap,
 		Codec:       *codec,

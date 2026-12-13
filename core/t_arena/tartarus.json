@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_arena",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Bump allocator over one caller-supplied buffer for C89: aligned, bounded sub-blocks with mark, rewind and reset, overflow-safe t_u32 offsets, no system calls and no hidden allocation.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "t_arena.h",
+  "sources": [
+    "t_arena.c"
+  ],
+  "tests": [
+    "test_t_arena.c"
+  ],
+  "benches": [
+    "bench_t_arena.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_arena.c"
+  ],
+  "cbmc_unwind": 26,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

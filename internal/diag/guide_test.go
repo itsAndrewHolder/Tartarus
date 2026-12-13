@@ -424,119 +424,71 @@ func TestPersonaNamesExistingSubcommands(t *testing.T) {
 	})
 }
 
-// collectPrintUsageSubcommands parses printUsage from cmd/tartarus/main.go and
-// returns the switch cases plus the "Commands:" block in its default branch.
+// collectPrintUsageSubcommands parses cliCommands from cmd/tartarus/help.go and
+// returns every public CLI command name (CP 7.19i moved printUsage onto the
+// single-source cliCommands catalogue, parity-checked against runCLI by
+// TestHelpCoversRunCLI).
 func collectPrintUsageSubcommands(t *testing.T) map[string]bool {
 	t.Helper()
 	fset := token.NewFileSet()
-	src := "../../cmd/tartarus/main.go"
+	src := "../../cmd/tartarus/help.go"
 	f, err := parser.ParseFile(fset, src, nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatalf("parse %s: %v", src, err)
 	}
 
-	var fn *ast.FuncDecl
+	var comp *ast.CompositeLit
 	for _, d := range f.Decls {
-		fd, ok := d.(*ast.FuncDecl)
-		if !ok || fd.Recv != nil || fd.Name == nil || fd.Name.Name != "printUsage" {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
 			continue
 		}
-		fn = fd
-		break
-	}
-	if fn == nil || fn.Body == nil {
-		t.Fatalf("func printUsage not found in %s", src)
-	}
-
-	var sw *ast.SwitchStmt
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if sw != nil {
-			return false
-		}
-		if s, ok := n.(*ast.SwitchStmt); ok {
-			if ident, ok := s.Tag.(*ast.Ident); ok && ident.Name == "sub" {
-				sw = s
-				return false
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			for i, ident := range vs.Names {
+				if ident.Name == "cliCommands" && i < len(vs.Values) {
+					if cl, ok := vs.Values[i].(*ast.CompositeLit); ok {
+						comp = cl
+					}
+				}
 			}
 		}
-		return true
-	})
-	if sw == nil {
-		t.Fatalf("no switch statement in printUsage")
+	}
+	if comp == nil {
+		t.Fatalf("var cliCommands not found in %s", src)
 	}
 
 	valid := map[string]bool{}
-	var defaultClause *ast.CaseClause
-	for _, stmt := range sw.Body.List {
-		cc, ok := stmt.(*ast.CaseClause)
+	for _, elt := range comp.Elts {
+		entry, ok := elt.(*ast.CompositeLit)
 		if !ok {
 			continue
 		}
-		if cc.List == nil {
-			defaultClause = cc
-			continue
-		}
-		for _, e := range cc.List {
-			lit, ok := e.(*ast.BasicLit)
+		for _, field := range entry.Elts {
+			kv, ok := field.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok || key.Name != "Name" {
+				continue
+			}
+			lit, ok := kv.Value.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
 				continue
 			}
 			name, uerr := strconv.Unquote(lit.Value)
 			if uerr != nil {
-				t.Fatalf("unquote usage case %s: %v", lit.Value, uerr)
+				t.Fatalf("unquote command name %s: %v", lit.Value, uerr)
+			}
+			if !personaCmdTokenRe.MatchString(name) {
+				t.Fatalf("unexpected command name %q in cliCommands", name)
 			}
 			valid[name] = true
 		}
-	}
-	if defaultClause == nil {
-		t.Fatalf("printUsage has no default branch with the Commands: list")
-	}
-
-	// The default branch prints one raw string template holding the Commands:
-	// table; the `%s` slots are filled with the CLI version at run time.
-	var template string
-	for _, stmt := range defaultClause.Body {
-		ast.Inspect(stmt, func(n ast.Node) bool {
-			if template != "" {
-				return false
-			}
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			s, uerr := strconv.Unquote(lit.Value)
-			if uerr != nil || !strings.Contains(s, "Commands:") {
-				return true
-			}
-			template = s
-			return false
-		})
-	}
-	if template == "" {
-		t.Fatalf("printUsage default branch has no template containing \"Commands:\"")
-	}
-
-	inCommands := false
-	for _, line := range strings.Split(template, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !inCommands {
-			if trimmed == "Commands:" {
-				inCommands = true
-			}
-			continue
-		}
-		// The table ends at the first blank line.
-		if trimmed == "" {
-			break
-		}
-		fields := strings.Fields(trimmed)
-		if len(fields) == 0 || !personaCmdTokenRe.MatchString(fields[0]) {
-			break
-		}
-		valid[fields[0]] = true
-	}
-	if !inCommands {
-		t.Fatalf("printUsage default branch has no \"Commands:\" line")
 	}
 	return valid
 }

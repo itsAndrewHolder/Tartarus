@@ -9,6 +9,8 @@ docs
 !docs/misra/mechanisms.json
 !docs/misra/ub-ledger.json
 !docs/misra/directives.json
+!docs/bench/embed.go
+!docs/bench/l5-assert-forms.json
 examples
 testdata
 skills

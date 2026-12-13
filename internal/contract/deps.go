@@ -118,6 +118,11 @@ func ResolveDeps(sliceDir string, m *Manifest) ([]ResolvedDep, error) {
 	if err := dfs(rootCanon, m); err != nil {
 		return nil, err
 	}
+	for _, edge := range edges {
+		if err := edge.from.checkHostDependency(edge.to); err != nil {
+			return nil, err
+		}
+	}
 	if bad := checkTierContagion(edges); len(bad) > 0 {
 		return nil, &TierContagionError{Edges: bad}
 	}
@@ -192,4 +197,23 @@ func VerifyMountedLock(dir string, m *Manifest) error {
 		}
 	}
 	return verifyLock(dir, m, pins)
+}
+
+// UsesSync reports whether a build of m calls t_mutex_* and so links the
+// lane's sync backend: m is concurrent or any resolved dependency is (CP
+// 7.18: a pure slice such as t_spill may depend on a concurrent one such as
+// t_page_policy). deps is the transitive list ResolveDeps returns.
+func UsesSync(m *Manifest, deps []ResolvedDep) bool {
+	if m == nil {
+		return false
+	}
+	if m.Concurrency == "concurrent" {
+		return true
+	}
+	for _, d := range deps {
+		if d.Manifest != nil && d.Manifest.Concurrency == "concurrent" {
+			return true
+		}
+	}
+	return false
 }

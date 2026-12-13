@@ -53,6 +53,76 @@
       "checkpoint": "6.1-6.12a",
       "bytes": 275308,
       "reason": "Measured 2026-12-09 on tartarus:dev at M6 close (ccd85cd; total 3537016354 minus previous allowance 3536741046): Go runner growth for the M6 runtime primitives (wire, bits, t_u64 backends, hot asserts, f64 bits, Kahan sum, fixed point, dos32 runs) and the copied runtime source core/t_rtmath/t_rtmath_f64.c (CP 6.11). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "7.1-7.13c",
+      "bytes": 764129,
+      "reason": "Measured 2026-12-11 on tartarus:dev at CP 7.13c (9aea5f835b1b; total 3537780483 minus previous allowance 3537016354): Go runner growth and new arch/ files for M7 so far (static memory, t_os, the OS-call seam and generated thunks, sanitizer hook wrappers). Code growth only; no new component, so no ledger entry. Recorded with CP 7.13d so the ratchet measures that card alone."
+    },
+    {
+      "checkpoint": "7.13d",
+      "bytes": 147500608,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.13d (afd4cb0df9d1; total 3685281091 minus the image before the card, 3537780483). Two new components, both in docs/foreign-deps.json and both decided in the CP 7.13 risk review (Q6, Q7): the Linux 6.18.67 kernels of the real-kernel lanes (linux-kernel: one layer of 32612352 bytes) and the 32-bit GCC runtime files that let gcc link -m32 (gcc-multilib-i386: the apt layer grew by 69308416 bytes, which includes a Debian point update of the C library). The rest is the runner (+659456 bytes in its layer), arch/ and include/ growth, and the difference between this total and the sum of the layers, which also grew. Possible later saving: copy only the 32-bit libgcc and start files instead of the package's dependencies."
+    },
+    {
+      "checkpoint": "7.13e",
+      "bytes": 99804,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.13e (12dd60655c96; total 3685380895 minus the previous allowance 3685281091): Go runner growth (the sparc64-user and sparc64-kernel lanes, gate L3-sparc64-user, the sparc64 thunk emitter and doctor probe), nine new files under arch/linux (eight generated 64-bit SPARC thunks and the hosted runtime), two os_decls.json tables and two lane header directories. The 64-bit SPARC compiler, C library and emulator were already in the image. Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "7.14",
+      "bytes": 82535,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.14 (0a5361224984, 3685463430 bytes, up from 3685380895 on 12dd60655c96). Runner and generated OS adapters for clock_gettime, nanosleep and futex on the existing Linux toolchains. No new external component."
+    },
+    {
+      "checkpoint": "7.15",
+      "bytes": 286044,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.15 (04982180355b, 3685749474 bytes, up from 3685463430 on 0a5361224984). Runner growth and 40 generated files under arch/linux (rt_sigaction, kill and pipe2 thunks, the six signal handler bodies and the restorer with the signal tables, on x86_64, i386, sparc and sparc64), three sanitizer wrappers and the os_decls.json rows. No new external component."
+    },
+    {
+      "checkpoint": "7.15a",
+      "bytes": 7189,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.15a (27d97222df0d, 3685756663 bytes, up from 3685749474 on 04982180355b). Runner growth only: the host budget, bench CPU and allow-listed skip code in envcfg and gates. No new external component."
+    },
+    {
+      "checkpoint": "7.16",
+      "bytes": 55854,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.16 (0124da659c0f, 3685812517 bytes, up from 3685756663 on 27d97222df0d). Runner growth (the regop model and emitter in internal/osgen) and 8 generated files under arch/linux (the FP environment reads and writes with their bit tables, on x86_64, i386, sparc and sparc64). No new external component."
+    },
+    {
+      "checkpoint": "7.17",
+      "bytes": 326417,
+      "reason": "Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.17 (9e42c09a3ce0, 3686138934 bytes, up from 3685812517 on 0124da659c0f). Runner growth (the socket rows, the SOL_SOCKET and SO_ERROR table and its doctor check in internal/osgen and internal/gates), 44 generated thunks under arch/linux (socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl and poll on x86_64, i386, sparc and sparc64) with their sanitizer wrappers, and the kernel guest init bringing lo up. No new external component."
+    },
+    {
+      "checkpoint": "7.17a",
+      "bytes": 63245,
+      "reason": "Recorded at CP 7.19 (missed at 7.17a). Measured 2026-12-11 on tartarus:dev rebuilt for CP 7.17a (bba478c6d76c, 3686202179 bytes, up from 3686138934 on 9e42c09a3ce0). Runner growth only: the persistent per-program L5 proof store and the run-scoped gate cache. No new external component."
+    },
+    {
+      "checkpoint": "7.18",
+      "bytes": 23836,
+      "reason": "Recorded at CP 7.19 (missed at 7.18). Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.18 (648db277d6c1, 3686226015 bytes, up from 3686202179 on bba478c6d76c). Runner growth only: the paging-state report field, the spill glue generator and the sync-backend rule. No new external component."
+    },
+    {
+      "checkpoint": "7.19",
+      "bytes": 644259,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19 (9994de3efb48, 3686870274 bytes, up from 3686226015 on 648db277d6c1). Runner growth only: the L4-spill gate and the doctor probe doc-spill, whose six core slices (t_u64, t_f64, t_os, t_page, t_page_policy, t_spill) are embedded in the runner (core/embed.go). No new tool, layer or external component (ledger entry spill-temp-files, image_bytes 0)."
+    },
+    {
+      "checkpoint": "7.19a",
+      "bytes": 17486,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19a (5dd7ab69fcfb, 3686887760 bytes, up from 3686870274 on 9994de3efb48). Runner growth only: the map stripe-page and finish-on-next-call templates, the map and sb spill glue, the L4-spill rule that every paged container kind declares a workload, and formal site asserts that end the path after a failed site. No new tool, layer or external component."
+    },
+    {
+      "checkpoint": "7.19d",
+      "bytes": -9575627,
+      "reason": "Measured 2026-12-12 on tartarus:dev rebuilt for CP 7.19d (9eb23fdccde5, 3677312133 bytes, down from 3686887760 on 5dd7ab69fcfb). tartarus-runner left the image: the host builds it (make build) and every sandbox mounts it read-only from $HOME/.cache/tartarus/runner/<sha256>/ (docs/gate-keys.md). Recorded as a saving; additions never raise the cap and negative ones are ignored."
+    },
+    {
+      "checkpoint": "7.20",
+      "bytes": 16995,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 7.20 (1edf0f6f82a6, 3677329128 bytes, up from 3677312133). CP 7.20 adds POSIX startup environment accessors to arch/linux for four CPU ABIs."
     }
   ],
   "wine_allowance_bytes": 0

@@ -2,6 +2,16 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.6.0, including "RSI scoreboard".
 
+## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
+
+Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions").
+
+- **Diverse double-compiling at the fixed point (Q20b, 1–2 cards).** Milestone 4's bootstrap fixed point also builds C1 from the same source with at least two independent C89 compilers, one an archived pre-project binary release pinned by hash (a binary released before the project began, not old source rebuilt today; a cross compiler of our own is not an independent partner), and requires the resulting hosts to agree. This card must name its partner compilers, and it is where the trust-role column for `docs/foreign-deps.json` (not adopted in Rev 8.3, because today's chain is small and the ledger already lists every foreign tool) is revisited. Not a language feature: the defence against "Reflections on Trusting Trust" is the build chain, and bloat is a trust bug.
+- **M8's C++ checks (Q7).** The v0.4.0 MISRA checks are C++ on libclang with encoding-independent specifications and fixtures; milestone 3 rewrites them over the owned front end with identical lint output, or libclang stays one release with a recorded reason (open question 3).
+- **Cppcheck (Q12).** Its ledger row now targets this release: replace, fork or keep is decided with the front end, with evidence.
+- **Size, measured (2026-12-12):** 63,605 non-test Go lines plus 39,599 test lines (`internal/gates` alone 24,772), and 3,607 lines of C++ in `tartarus-lint` before M8 adds to it; open question 1's "about 43K" is superseded. The port order comes from the import graph by script (`go list -deps`), never by hand.
+- **Breadth after this release:** wave 2 (v0.6.x) and the items moved past v0.6.0 are listed in `docs/v0.6.1/draft.md`, "Moved past v0.6.0 by Rev 8.3".
+
 ## Theme
 
 The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritten in Tier 0 C89. The Tartarus-owned front end replaces libclang in `tartarus-lint`, and a microkernel proof of concept shows the building blocks compose. This is the first full turn of the C RSI loop: Tartarus verifies the code that verifies code.
@@ -14,13 +24,13 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
   3. C2 verifies itself and rebuilds as C3.
   4. The release requires C2 and C3 to be bit-identical (CP 4.13 reproducibility) with matching reports. The fixed point proves self-verification is stable.
 - **Self-upgrade.** From v0.6.0 the v0.5.0 upgrade path applies to Tartarus's own source, so each later release lifts Tartarus to its new bar automatically.
-- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00×, judged outside the A/A band of two pinned runs, axiom 8b). A gap is a stop-and-report item, exactly as for slices; blocking starts in v0.6.1 with the automated scoreboard.
+- **Zero penalty applied to Tartarus itself.** The C89 host must be at least as fast as the Go host on the dual-run corpus (≥ 1.00× under the paired rule of `internal/timing/timing.go`: old/new ≥ 1 − the larger A/A spread, spread at most 5%; axiom 8b; Rev 8.3 Q17 wording). A gap is a stop-and-report item, exactly as for slices; blocking starts in v0.6.1 with the automated scoreboard.
 - **Ledger.** `go-toolchain` and `libclang-frontend` leave it.
 
 ## Rough milestones
 
 1. Port the leaves (diag, contract, fix, export, gen), each report-identical through the dual-run harness.
-2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5). L2/L3 are ported as one table-driven bare-metal runner (QEMU machine, compiler, crt0, linker script, UART, exit, trap marker per row), so the architecture lane plan's later lanes are rows, not code (`docs/roadmap.md`, "Architecture lane plan").
+2. Port `gates` (18.3K Go lines) layer group by layer group (L0, L1, L2/L3 lanes, L4, L5). L2/L3 are ported as one table-driven bare-metal runner (QEMU machine or our own simulator for the DSP lanes, which is C89 already and needs no port, compiler, crt0, linker script, UART, exit, trap marker per row), so the architecture lane plan's later lanes are rows, not code [**Decided (Andrew, 2026-12-10, grill-me B2a to B12):** the lanes added in v0.4.1 are ported as table rows: `L2-x86-bare32`, `L3-avr`, the C28x and C3x machines, and CHERI-RISC-V. The row shape gains a compile-only kind for the opt-in `cl2000` lane, which runs no code and stays outside CI] (`docs/roadmap.md`, "Architecture lane plan").
 3. Front end, stage 2: it replaces libclang in `tartarus-lint`, and lint output stays identical on the fixture corpus.
 4. Bootstrap fixed point, then delete the Go code, as its own commit after the fixed point holds.
 5. Microkernel PoC from the v0.4.0 blocks (`t_threads`, `t_pool`, linker-placed MMIO, riscv64-virt), verified by Zeus on the host. Zeus verifies the kernel; it is not linked into it, so the freestanding link-map criterion applies to the kernel only.
@@ -38,6 +48,12 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 1. **Size.** About 43K Go lines likely becomes 60–90K C89 lines (a guess; measure it on the v0.5.1 pilots). The port lands in v0.6.0 and hardening in v0.6.1.
 2. Does the bootstrapped host or the last Go binary run the first upgrade? This is upgrade-path question 5.
 3. Is the front end required in v0.6.0, or can libclang stay one more release if the port runs late? Slipping a ledger target needs a recorded reason. (This is the C++ libclang dependency, not Go: "no Go code is left" does not slip.)
+
+## Proposals from the owned-compiler ruling (2026-12-10; not locked, for the grill-me)
+
+Roadmap axiom 10 (Andrew, 2026-12-10): on a long enough timeframe Tartarus owns its C89 compiler as well as its libc, portable to every place C89 exists. The compiler itself comes after the C mastery gate, but v0.6.0's front end is its seed, so cheap choices now avoid a rewrite later.
+- [new] **The front end ends at a target-neutral boundary.** It produces a typed AST, or an IR, that a code generator could consume later; `tartarus-lint` is its first client, not its only one.  (acceptance: the front end's output types name no host or lint concept, and one fixture dumps that output)
+- [new] **The data model is a parameter, never a constant.** Type widths, `CHAR_BIT` (at least 8, axiom 9), signedness and byte order come from a target row, the same registry the lanes use [**Decided (Andrew, 2026-12-10, grill-me B2a):** the row also carries a char-width fact, which v0.4.1 already sets for its lanes, so the front end reads it and never a constant], so a 16-bit-byte reach target such as TI C2000 is one row.  (acceptance: a test runs the front end's constant folding and `sizeof` under `CHAR_BIT = 16` and under 8)
 
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 

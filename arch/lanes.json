@@ -3,25 +3,36 @@
   "comment": "Generated from internal/lanes/lanes.go; do not edit (TARTARUS_UPDATE_LANES=1 go test ./internal/lanes).",
   "lanes": [
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "analysis",
       "data_model": "LP64",
       "endian": "little",
       "align_faults": "none",
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
+      "asm_arch": "",
       "toolchain": "tartarus",
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "i386-gcc",
       "data_model": "ILP32",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "i386",
+      "asm_arch": "i386",
       "toolchain": "gcc",
       "disassembler": "objdump",
       "sync_backend": "pthreads",
@@ -29,15 +40,21 @@
       "mutex_align": 4,
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-gcc",
       "data_model": "LP64",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
+      "asm_arch": "x86_64",
       "toolchain": "gcc",
       "disassembler": "objdump",
       "cycle_sources": [
@@ -48,15 +65,21 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-clang",
       "data_model": "LP64",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
+      "asm_arch": "x86_64",
       "toolchain": "clang-20",
       "cycle_sources": [
         "native/cycles.x86_64.S"
@@ -66,15 +89,21 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "x86_64-musl",
       "data_model": "LP64",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
+      "asm_arch": "x86_64",
       "toolchain": "musl-gcc",
       "cycle_sources": [
         "native/cycles.x86_64.S"
@@ -84,41 +113,59 @@
       "mutex_align": 8,
       "u64_backend": "native",
       "unsigned_long_bits": 64,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "win-llp64-mingw",
       "data_model": "LLP64",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "x86_64",
+      "asm_arch": "",
       "toolchain": "x86_64-w64-mingw32-gcc",
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "win-llp64-clang-cl",
       "data_model": "LLP64",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "user_supplied",
       "arch": "x86_64",
+      "asm_arch": "",
       "toolchain": "clang-cl-20",
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "none"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "dos16",
       "data_model": "I16LP32",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "i8086",
+      "asm_arch": "dos",
       "toolchain": "wcc",
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
@@ -129,15 +176,21 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "x87"
+      "float_eval": "x87",
+      "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "dos32",
       "data_model": "ILP32",
       "endian": "little",
       "align_faults": "lenient",
       "toolchain_source": "pinned_image",
       "arch": "i386",
+      "asm_arch": "dos",
       "toolchain": "wcc386",
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
@@ -148,15 +201,21 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "x87"
+      "float_eval": "x87",
+      "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 2,
+        "page_bytes": 192
+      },
       "name": "leon3-bare",
       "data_model": "ILP32",
       "endian": "big",
       "align_faults": "trap",
       "toolchain_source": "pinned_image",
       "arch": "sparc-v8",
+      "asm_arch": "sparc",
       "toolchain": "sparc64-linux-gnu-gcc",
       "disassembler": "sparc64-linux-gnu-objdump",
       "emulator": "qemu-system-sparc",
@@ -166,15 +225,21 @@
       "sync_backend": "single",
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "uart"
     },
     {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
       "name": "sparc-user",
       "data_model": "ILP32",
       "endian": "big",
       "align_faults": "trap",
       "toolchain_source": "pinned_image",
       "arch": "sparc-v8",
+      "asm_arch": "sparc",
       "toolchain": "sparc64-linux-gnu-gcc",
       "disassembler": "sparc64-linux-gnu-objdump",
       "emulator": "qemu-sparc32plus",
@@ -183,7 +248,154 @@
       "mutex_align": 4,
       "u64_backend": "pair",
       "unsigned_long_bits": 32,
-      "float_eval": "binary64"
+      "float_eval": "binary64",
+      "os_backend": "posix"
+    },
+    {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
+      "name": "sparc-kernel",
+      "data_model": "ILP32",
+      "endian": "big",
+      "align_faults": "trap",
+      "toolchain_source": "pinned_image",
+      "arch": "sparc-v8",
+      "asm_arch": "sparc",
+      "toolchain": "sparc64-linux-gnu-gcc",
+      "disassembler": "sparc64-linux-gnu-objdump",
+      "emulator": "qemu-system-sparc64",
+      "sync_backend": "pthreads",
+      "mutex_size": 24,
+      "mutex_align": 4,
+      "u64_backend": "pair",
+      "unsigned_long_bits": 32,
+      "float_eval": "binary64",
+      "os_backend": "posix",
+      "kernel": {
+        "image": "linux-sparc64",
+        "release": "6.18.67",
+        "machine": [
+          "-M",
+          "sun4u",
+          "-m",
+          "512"
+        ],
+        "console": "ttyS0",
+        "output": "ttyS0",
+        "cflags": [
+          "-m32",
+          "-mcpu=v8"
+        ],
+        "trace_arch": "sparc32-linux",
+        "boot_budget_s": 60
+      }
+    },
+    {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
+      "name": "i386-kernel",
+      "data_model": "ILP32",
+      "endian": "little",
+      "align_faults": "lenient",
+      "toolchain_source": "pinned_image",
+      "arch": "i386",
+      "asm_arch": "i386",
+      "toolchain": "gcc",
+      "disassembler": "objdump",
+      "emulator": "qemu-system-i386",
+      "sync_backend": "pthreads",
+      "mutex_size": 24,
+      "mutex_align": 4,
+      "u64_backend": "pair",
+      "unsigned_long_bits": 32,
+      "float_eval": "binary64",
+      "os_backend": "posix",
+      "kernel": {
+        "image": "linux-i386",
+        "release": "6.18.67",
+        "machine": [
+          "-M",
+          "pc",
+          "-m",
+          "512"
+        ],
+        "console": "ttyS0",
+        "output": "ttyS1",
+        "cflags": [
+          "-m32",
+          "-msse2",
+          "-mfpmath=sse"
+        ],
+        "trace_arch": "i386-linux",
+        "boot_budget_s": 60
+      }
+    },
+    {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
+      "name": "sparc64-user",
+      "data_model": "LP64",
+      "endian": "big",
+      "align_faults": "trap",
+      "toolchain_source": "pinned_image",
+      "arch": "sparc-v9",
+      "asm_arch": "sparc64",
+      "toolchain": "sparc64-linux-gnu-gcc",
+      "disassembler": "sparc64-linux-gnu-objdump",
+      "emulator": "qemu-sparc64",
+      "sync_backend": "pthreads",
+      "mutex_size": 40,
+      "mutex_align": 8,
+      "u64_backend": "native",
+      "unsigned_long_bits": 64,
+      "float_eval": "binary64",
+      "os_backend": "posix"
+    },
+    {
+      "paging": {
+        "frames": 8,
+        "page_bytes": 256
+      },
+      "name": "sparc64-kernel",
+      "data_model": "LP64",
+      "endian": "big",
+      "align_faults": "trap",
+      "toolchain_source": "pinned_image",
+      "arch": "sparc-v9",
+      "asm_arch": "sparc64",
+      "toolchain": "sparc64-linux-gnu-gcc",
+      "disassembler": "sparc64-linux-gnu-objdump",
+      "emulator": "qemu-system-sparc64",
+      "sync_backend": "pthreads",
+      "mutex_size": 40,
+      "mutex_align": 8,
+      "u64_backend": "native",
+      "unsigned_long_bits": 64,
+      "float_eval": "binary64",
+      "os_backend": "posix",
+      "kernel": {
+        "image": "linux-sparc64",
+        "release": "6.18.67",
+        "machine": [
+          "-M",
+          "sun4u",
+          "-m",
+          "512"
+        ],
+        "console": "ttyS0",
+        "output": "ttyS0",
+        "cflags": [
+          "-m64"
+        ],
+        "trace_arch": "sparc64-linux",
+        "boot_budget_s": 60
+      }
     }
   ]
 }

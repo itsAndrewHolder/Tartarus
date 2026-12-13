@@ -32,7 +32,7 @@ struct LintDiagnostic {
 struct LintConfig {
     std::string mode;       // "pure" or "concurrent"
     std::string env;        // "freestanding" or "hosted"
-    std::string memory;     // "no_alloc" or "explicit_allocator"
+    std::string memory;     // "no_alloc", "static", "paged"; "explicit_allocator" (adopted)
     std::string slice_dir;  // canonical directory prefix for slice files
     std::vector<std::string> owned_roots;
     std::string slice_name;

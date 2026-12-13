@@ -242,6 +242,10 @@ func asmCheckLanes(m *contract.Manifest) []string {
 			if m.Env != "hosted" || Classify("L3-sparc-user", compliance).Mode == ModeSkip {
 				continue
 			}
+		case lanes.LaneSPARC64User:
+			if m.Env != "hosted" || Classify(sparc64UserGate, compliance).Mode == ModeSkip {
+				continue
+			}
 		}
 		names = append(names, lane)
 	}
@@ -309,6 +313,8 @@ func asmCompileArgs(sliceDir, src, obj string, lane lanes.Lane, m *contract.Mani
 		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
+	case lanes.LaneSPARC64User:
+		args = append(args, "-m64")
 	}
 	compiler := lane.Toolchain
 	if compiler == "gcc" {
@@ -370,14 +376,14 @@ func asmAssertCall(symbol string) bool {
 // compiled on lane (CP 6.5 source_when); headers and unknown paths are.
 func sourcePathOnLane(sliceDir string, m *contract.Manifest, path, lane string) bool {
 	if rel, err := filepath.Rel(sliceDir, path); err == nil && !strings.HasPrefix(rel, "..") {
-		return m.SourceOnLane(rel, lane)
+		return m.SourceInLaneSet(rel, selectionLane(lane))
 	}
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest == nil {
 			continue
 		}
 		if rel, err := filepath.Rel(d.Dir, path); err == nil && !strings.HasPrefix(rel, "..") {
-			return d.Manifest.SourceOnLane(rel, lane)
+			return d.Manifest.SourceInLaneSet(rel, selectionLane(lane))
 		}
 	}
 	return true

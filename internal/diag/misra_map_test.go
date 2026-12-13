@@ -91,6 +91,34 @@ func TestNoC2012InUserFacingText(t *testing.T) {
 			t.Errorf("translated addon %s output mentions 2012: %s %s %s", n, id, desc, hint)
 		}
 	}
+	rulesDocPath := filepath.Join(root, "docs", "rules.md")
+	b, err := os.ReadFile(rulesDocPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", rulesDocPath, err)
+	}
+	if re.Match(b) {
+		t.Errorf("docs/rules.md mentions 2012")
+	}
+
+	skillPath := filepath.Join(root, "skills", "tartarus", "SKILL.md")
+	sb, err := os.ReadFile(skillPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", skillPath, err)
+	}
+	s := string(sb)
+	const begin = "<!-- BEGIN GENERATED: skill-commands"
+	const end = "<!-- END GENERATED: skill-commands -->"
+	bi := strings.Index(s, begin)
+	if bi < 0 {
+		t.Errorf("%s missing begin marker %q", skillPath, begin)
+	} else {
+		ei := strings.Index(s[bi:], end)
+		if ei < 0 {
+			t.Errorf("%s missing end marker %q", skillPath, end)
+		} else if re.MatchString(s[bi : bi+ei]) {
+			t.Errorf("skills/tartarus/SKILL.md generated command block mentions 2012")
+		}
+	}
 }
 
 // TestSuppressedDerivedFromGRP (CP 2.11, Q39): an addon finding is silenced

@@ -1,0 +1,43 @@
+package opencode
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
+)
+
+// CP 7.19a: a formal site evaluates its condition once, asserts it on the
+// path that reaches the statement (the hot-assert coverage run must reach
+// it), then ends the path when it was false (a failed t_assert traps
+// natively). The compound statement replaces the whole t_assert statement.
+func TestWriteFormalAssertion(t *testing.T) {
+	site := sites.Site{CondText: "t_map_put(&m, k, &v) == 0", ID: 0x5f28fbc3}
+	var b bytes.Buffer
+	writeFormalAssertion(&b, site, FormalAssertHalting)
+	want := `{ int t_site_5f28fbc3 = (t_map_put(&m, k, &v) == 0) ? 1 : 0; ` +
+		`__CPROVER_assert(t_site_5f28fbc3 != 0, "tartarus-site-5f28fbc3"); __CPROVER_assume(t_site_5f28fbc3 != 0); }`
+	if b.String() != want {
+		t.Fatalf("halting: got  %s\nwant %s", b.String(), want)
+	}
+	if n := strings.Count(b.String(), "t_map_put("); n != 1 {
+		t.Errorf("halting: condition evaluated %d times, want 1", n)
+	}
+	if strings.Index(b.String(), "__CPROVER_assert(") > strings.Index(b.String(), "__CPROVER_assume(") {
+		t.Error("the assume must follow the assertion")
+	}
+
+	var bare bytes.Buffer
+	writeFormalAssertion(&bare, site, FormalAssertBare)
+	wantBare := `__CPROVER_assert((t_map_put(&m, k, &v) == 0), "tartarus-site-5f28fbc3");`
+	if bare.String() != wantBare {
+		t.Fatalf("bare: got  %s\nwant %s", bare.String(), wantBare)
+	}
+	if n := strings.Count(bare.String(), "t_map_put("); n != 1 {
+		t.Errorf("bare: condition evaluated %d times, want 1", n)
+	}
+	if strings.Contains(bare.String(), "__CPROVER_assume") {
+		t.Error("bare form must not emit __CPROVER_assume")
+	}
+}

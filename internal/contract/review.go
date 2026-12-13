@@ -122,7 +122,7 @@ func LoadReview(dir string) (*Review, error) {
 
 // ComputeCovers computes the content binding an attestation records: the
 // manifest digest the lock uses (Manifest.CanonicalHash) plus the SHA-256 hex of
-// the header and of every manifest source.
+// the header, of every manifest source and of every tree source (CP 7.13).
 func ComputeCovers(dir string, m *Manifest) (ReviewCovers, error) {
 	if m == nil {
 		return ReviewCovers{}, fmt.Errorf("review covers: nil manifest")
@@ -149,6 +149,15 @@ func ComputeCovers(dir string, m *Manifest) (ReviewCovers, error) {
 			return ReviewCovers{}, fmt.Errorf("hash source %s: %w", src, err)
 		}
 		cov.SourceHashes[src] = sHash
+	}
+	// CP 7.13: an attestation (Dir 4.2: assembly documented) also covers the
+	// tree sources the slice links, keyed by their arch/ path.
+	treeHashes, err := treeSourceHashes(m)
+	if err != nil {
+		return ReviewCovers{}, err
+	}
+	for t, h := range treeHashes {
+		cov.SourceHashes[t] = h
 	}
 	return cov, nil
 }

@@ -1,0 +1,18 @@
+# Converted from TestMCPBinaryE2E (M1 close), 1 of 3: the built binary prints
+# a usable Claude config (server "tartarus", command "tartarus").
+name: mcp_print_config_claude
+fixture: none
+timeout: 60
+$ tartarus mcp --print-config claude
+exit: 0
+--- stdout
+{
+  "mcpServers": {
+    "tartarus": {
+      "args": [
+        "mcp"
+      ],
+      "command": "tartarus"
+    }
+  }
+}

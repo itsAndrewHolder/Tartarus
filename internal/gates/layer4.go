@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,11 @@ type buildProfile struct {
 	// Compiler -c into per-gate objects and linked with the C inputs.
 	AsmInputs []string
 	Sizes     *sizeRun
+	// Program (CP 7.13b) is the test program this build runs and judges
+	// (the zero value: a program that must exit 0); BinSuffix names its
+	// build products ("" for the first program).
+	Program   testProgram
+	BinSuffix string
 }
 
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
@@ -53,19 +59,26 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	defer os.RemoveAll(tmpDir)
 
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "x86_64-gcc")
-	cInputs := make([]string, 0, len(m.AllSources())+len(m.Tests)+len(m.ResolvedDeps)+2)
 	// Every layer4Profiles lane (gcc, clang, musl) is x86_64 LP64 and selects
-	// the same sources as x86_64-gcc (TestL4ProfilesShareSources).
-	cInputs = append(cInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
-	cInputs = append(cInputs, sliceTestPaths(sliceDir, m)...)
-	cInputs = append(cInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
-	cInputs = append(cInputs, rtMathSourcePath(m)...)
-	cInputs = append(cInputs, runtimeSourcePath(), runtimeAssertSourcePath())
-	cInputs = append(cInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), sliceTestPaths(sliceDir, m), depSourcePaths(m, lanes.LaneX8664GCC))...)
-	cInputs = append(cInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
+	// the same sources (and test programs) as x86_64-gcc
+	// (TestL4ProfilesShareSources). CP 7.13b: one link per test program.
+	progs := testPrograms(sliceDir, m, lanes.LaneX8664GCC)
+	l4Srcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
+	l4Deps := depSourcePaths(m, lanes.LaneX8664GCC)
+	inputsFor := func(p testProgram) []string {
+		in := make([]string, 0, len(l4Srcs)+len(p.tests)+len(l4Deps)+4)
+		in = append(in, l4Srcs...)
+		in = append(in, p.tests...)
+		in = append(in, l4Deps...)
+		in = append(in, rtMathSourcePath(m)...)
+		in = append(in, runtimeSourcePath(), runtimeAssertSourcePath())
+		in = append(in, f64RuntimeFor(l4Srcs, p.tests, l4Deps)...)
+		in = append(in, syncBackendInputs(m, lanes.LaneX8664GCC)...)
+		return in
+	}
 
 	profiles := layer4ProfilesFor(m)
-	asmX86 := sliceAsmPaths(sliceDir, m, "x86_64")
+	asmX86 := laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)
 	if hasAsm(m) && len(asmX86) == 0 {
 		asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
@@ -86,6 +99,13 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			o, _ := asmSkip(g, "x86_64", "x86_64")
 			gates = append(gates, o.Gate)
 		}
+		// CP 7.19: L4-spill builds on x86_64 too.
+		spillOut, applies := spillApplies(m)
+		if applies {
+			spillOut, _ = asmSkip(spillGate, "x86_64", "x86_64")
+		}
+		gates = append(gates, spillOut.Gate)
+		asm.Diags = append(asm.Diags, spillOut.Diags...)
 		if len(m.NegativeProbes) > 0 {
 			// No native profile is built, so every probe fails as unable to run.
 			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
@@ -128,8 +148,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		analyzerIdx = len(profiles) + extra
 		extra++
 	}
+	// CP 7.19: the L4-spill fault-injection lane (a skip unless paged).
+	spillIdx := len(profiles) + extra
+	extra++
 	outputs := make([]gateOutput, len(profiles)+extra)
-	traces := make([]TraceResult, len(profiles))
+	traces := make([][]TraceResult, len(profiles))
 	var wg sync.WaitGroup
 	wg.Add(len(profiles) + extra)
 	if hasAnalyzer {
@@ -138,9 +161,13 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			outputs[analyzerIdx] = runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
 		}()
 	}
+	go func() {
+		defer wg.Done()
+		outputs[spillIdx] = RunSpill(ctx, sliceDir, tmpDir, m)
+	}()
 	if len(m.NegativeProbes) > 0 {
 		// CP 3.7: probes build with the slice sources but never its tests.
-		probeInputs := make([]string, 0, len(cInputs))
+		var probeInputs []string
 		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
 		probeInputs = append(probeInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
 		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
@@ -156,9 +183,20 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
 			defer wg.Done()
-			out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, cInputs, p, m.AssertSites)
-			outputs[idx] = out
-			traces[idx] = tr
+			outs := make([]gateOutput, len(progs))
+			var trs []TraceResult
+			for j, prog := range progs {
+				q := p
+				q.Program, q.BinSuffix = prog, progSuffix(j)
+				if j > 0 {
+					q.Sizes = nil // one size row per lane: the first program's
+				}
+				out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, inputsFor(prog), q, m.AssertSites)
+				outs[j] = out
+				trs = append(trs, labelTraces(prog, tr)...)
+			}
+			outputs[idx] = mergeProgramOutputs(p.Gate, progs, outs)
+			traces[idx] = trs
 		}(i, prof)
 	}
 	go func() {
@@ -173,7 +211,9 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}()
 	go func() {
 		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, append(append(append(append([]string{}, cInputs...), runtimeAsmPath("linux", "x86_64")), cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))
+		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, progs, func(p testProgram) []string {
+			return append(append(append(inputsFor(p), runtimeAsmPath("linux", "x86_64")), cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...)
+		})
 	}()
 	wg.Wait()
 
@@ -188,9 +228,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		diags = append(diags, o.Diags...)
 	}
 	var collectedTraces []TraceResult
-	for _, tr := range traces {
-		if tr.Ran {
-			collectedTraces = append(collectedTraces, tr)
+	for _, trs := range traces {
+		for _, tr := range trs {
+			if tr.Ran {
+				collectedTraces = append(collectedTraces, tr)
+			}
 		}
 	}
 	return gates, diags, collectedTraces
@@ -228,7 +270,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}
 		}
 	}
-	binPath := filepath.Join(tmpDir, p.Gate)
+	binPath := filepath.Join(tmpDir, p.Gate+p.BinSuffix)
 
 	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
 	// CP 3.5: the runtime's own `.S` (t_rt_write, t_rt_trap) comes first.
@@ -238,8 +280,13 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if isCxxCompiler(asmCompiler) {
 		asmCompiler = cCompanionCompiler(asmCompiler)
 	}
-	for i, src := range append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), p.AsmInputs...) {
-		obj := filepath.Join(tmpDir, fmt.Sprintf("%s-asm%d.o", p.Gate, i))
+	// CP 7.13c: a sanitizer build links each selected OS-call thunk under its
+	// _raw name behind the generated hook wrapper (thunksan.go); every other
+	// profile links the thunk as assembled.
+	var wrappedThunks, unwrappedThunks []string
+	fixedAsm := append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...)
+	for i, src := range append(fixedAsm, p.AsmInputs...) {
+		obj := filepath.Join(tmpDir, fmt.Sprintf("%s%s-asm%d.o", p.Gate, p.BinSuffix, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
 		if ares.ExitCode != 0 {
@@ -253,7 +300,30 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, obj)
+		w, isThunk := thunkSanWrap(src)
+		if i < len(fixedAsm) || !isThunk || p.Sanitizer == "" {
+			continue
+		}
+		if !thunkHookSanitizers[p.Sanitizer] {
+			unwrappedThunks = append(unwrappedThunks, w.Decl)
+			continue
+		}
+		wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, asmCompiler, p.CompileArgs, incArgs)
+		asmMs += wres.Duration.Milliseconds()
+		if failed != "" {
+			return gateOutput{
+				Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "sanitizer wrapper of an OS-call thunk failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
+					Severity: "error", File: filepath.Base(src), Message: failed + ": " + strings.TrimSpace(wres.Stderr),
+				}},
+				RunClass: diag.FaultCompile,
+			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+		}
+		asmObjs = append(asmObjs, wobj)
+		wrappedThunks = append(wrappedThunks, w.Decl)
 	}
+	thunkNote := thunkWrapNote(p.Sanitizer, wrappedThunks, unwrappedThunks)
 
 	var compRes cmdResult
 	if isCxxCompiler(p.Compiler) {
@@ -263,7 +333,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		objs = append(objs, asmObjs...)
 		var totalDur time.Duration
 		for i, src := range cInputs {
-			obj := filepath.Join(tmpDir, fmt.Sprintf("%s-obj%d.o", p.Gate, i))
+			obj := filepath.Join(tmpDir, fmt.Sprintf("%s%s-obj%d.o", p.Gate, p.BinSuffix, i))
 			var args []string
 			bin := p.Compiler
 			if isCppPath(src) {
@@ -338,11 +408,12 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	var tr TraceResult
 	if p.RecordTrace && !runRes.TimedOut {
 		tr = TraceResult{
-			Gate:      p.Gate,
-			Arch:      p.Arch,
-			Ran:       true,
-			ExitCode:  runRes.ExitCode,
-			DiffLines: ExtractDiffLines(runRes.Stdout),
+			Gate:        p.Gate,
+			Arch:        p.Arch,
+			Ran:         true,
+			ExitCode:    runRes.ExitCode,
+			DiffLines:   ExtractDiffLines(runRes.Stdout),
+			PagingState: parsePagingState(runRes.Stdout),
 		}
 	}
 
@@ -370,8 +441,21 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, tr
 	}
 
-	if runRes.ExitCode != 0 || sanHit {
+	if runRes.ExitCode != p.Program.exit || sanHit {
 		runClass := runFaultClass(runRes, sanHit)
+		if runClass == "" && testExitMismatch(p.Program, runRes.ExitCode) {
+			// CP 7.13b: a clean run that missed its declared status.
+			return gateOutput{
+				Gate: diag.GateResult{
+					Name:       p.Gate,
+					Status:     diag.StatusFail,
+					DurationMs: totalMs,
+					Summary:    fmt.Sprintf("exited %d, test_exit expects %d", runRes.ExitCode, p.Program.exit),
+				},
+				Diags:    []diag.Diagnostic{testExitDiagnostic(p.Gate, p.Compiler, p.Program, runRes.ExitCode, runRes.Stdout+"\n"+runRes.Stderr)},
+				RunClass: diag.FaultTestFailure,
+			}, tr
+		}
 		if runClass == "" {
 			runClass = diag.FaultTestFailure
 		}
@@ -380,7 +464,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Name:       p.Gate,
 				Status:     diag.StatusFail,
 				DurationMs: totalMs,
-				Summary:    fmt.Sprintf("failed (exit %d)", runRes.ExitCode),
+				Summary:    joinNote(fmt.Sprintf("failed (exit %d)", runRes.ExitCode), thunkNote),
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
 				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(runRes, sanHit))},
@@ -390,7 +474,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 
 	passSummary := ""
 	if len(p.AsmInputs) > 0 {
-		passSummary = fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler)
+		passSummary = joinNote(fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler), thunkNote)
 	}
 	return gateOutput{
 		Gate: diag.GateResult{
@@ -423,7 +507,9 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
 	mingwFiles := sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)
 	if m.Concurrency != "concurrent" {
-		mingwFiles = append(mingwFiles, sliceTestPaths(sliceDir, m)...)
+		// CP 7.13b: compile-only, so every test the lane selects is one more
+		// object; nothing links two mains.
+		mingwFiles = append(mingwFiles, selectedTestPaths(sliceDir, m, lanes.LaneWinLLP64MinGW)...)
 	}
 	depIncs := depIncludeArgs(m)
 	mingwBin := "x86_64-w64-mingw32-gcc"
@@ -719,7 +805,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
 	}
-	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage"} {
+	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage", spillGate} {
 		gates = append(gates, diag.GateResult{
 			Name:    skipped,
 			Status:  diag.StatusSkipped,
@@ -846,14 +932,13 @@ func extractUncoveredFunctions(fullJSON []byte) []string {
 	return out
 }
 
-func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, incArgs, cInputs []string) gateOutput {
+// coverageProgram (CP 7.13b) builds and runs one test program with
+// coverage instrumentation. It returns the binary, the build and run time,
+// and ok; on failure the gateOutput says why.
+func coverageProgram(ctx context.Context, sliceDir, covTmp string, m *contract.Manifest, incArgs, cInputs []string, p testProgram, suffix string) (string, gateOutput, int64, bool) {
 	const gateName = "L4-coverage"
-	covTmp := filepath.Join(tmpDir, "cov")
-	_ = os.MkdirAll(covTmp, 0755)
-
-	binPath := filepath.Join(covTmp, "cov_bin")
-	profrawPath := filepath.Join(covTmp, "default.profraw")
-	profdataPath := filepath.Join(covTmp, "default.profdata")
+	binPath := filepath.Join(covTmp, "cov_bin"+suffix)
+	profrawPattern := filepath.Join(covTmp, "prog"+suffix+".%c.profraw")
 
 	var compRes cmdResult
 	covCompiler := "clang-20"
@@ -862,17 +947,17 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		var objs []string
 		var totalDur time.Duration
 		for i, src := range cInputs {
-			obj := filepath.Join(covTmp, fmt.Sprintf("cov_%d.o", i))
+			obj := filepath.Join(covTmp, fmt.Sprintf("cov%s_%d.o", suffix, i))
 			var args []string
 			bin := "clang-20"
 			if isCppPath(src) {
 				bin = "clang++-20"
-				args = append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-mllvm", "-runtime-counter-relocation")
 				args = append(args, incArgs...)
 			} else if strings.HasSuffix(src, ".S") {
 				args = []string{"-c"}
 			} else {
-				args = append(cStdArgs(nil), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+				args = append(cStdArgs(nil), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-mllvm", "-runtime-counter-relocation")
 				args = append(args, incArgs...)
 			}
 			if !strings.HasSuffix(src, ".S") {
@@ -900,7 +985,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			compRes.Duration += totalDur
 		}
 	} else {
-		compArgs := append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping")
+		compArgs := append(cStdArgs(m), fpContractOff, "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping", "-mllvm", "-runtime-counter-relocation")
 		compArgs = append(compArgs, incArgs...)
 		compArgs = append(compArgs, cInputs...)
 		compArgs = append(compArgs, "-o", binPath)
@@ -915,24 +1000,34 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
 			}}
 		}
-		return gateOutput{
+		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "compile failed"},
 			Diags: ds,
-		}
+		}, totalMs, false
 	}
 
-	runRes := runCmd(ctx, TestRunTimeout, []string{"LLVM_PROFILE_FILE=" + profrawPath}, covTmp, binPath)
+	// Continuous mode (%c, with -runtime-counter-relocation above): the
+	// counters live in the mapped profile file, so a program that ends
+	// with _exit still counts.
+	runRes := runCmd(ctx, TestRunTimeout, []string{"LLVM_PROFILE_FILE=" + profrawPattern}, covTmp, binPath)
 	totalMs += runRes.Duration.Milliseconds()
 	if runRes.TimedOut {
-		return gateOutput{
+		return binPath, gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "timeout"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "clang-20", RuleID: "T-L4-TIMEOUT",
 				Severity: "error", Message: fmt.Sprintf("Coverage test binary timed out after %s.", TestRunTimeout),
 			}},
-		}
+		}, totalMs, false
 	}
-	if runRes.ExitCode != 0 {
+	if runRes.ExitCode != p.exit {
+		if runFaultClass(runRes, false) == "" && testExitMismatch(p, runRes.ExitCode) {
+			return binPath, gateOutput{
+				Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d, test_exit expects %d", runRes.ExitCode, p.exit)},
+				Diags:    []diag.Diagnostic{testExitDiagnostic(gateName, "clang-20", p, runRes.ExitCode, runRes.Stdout+"\n"+runRes.Stderr)},
+				RunClass: diag.FaultTestFailure,
+			}, totalMs, false
+		}
 		d := diag.Diagnostic{
 			Gate: gateName, Tool: "clang-20", RuleID: "T-L4-COVERAGE-RUN",
 			Severity: "error", Message: fmt.Sprintf("Coverage test binary exited with code %d%s.", runRes.ExitCode, signalSuffix(runRes)),
@@ -941,13 +1036,54 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		if f, l, expr, ok := ParseAssertMarker(runRes.Stdout+"\n"+runRes.Stderr, m.AssertSites); ok {
 			d.File, d.Line, d.Message = diag.CleanSlicePath(strings.TrimPrefix(f, covTmp+"/")), l, assertMessage(expr)
 		}
-		return gateOutput{
+		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d%s)", runRes.ExitCode, signalSuffix(runRes))},
 			Diags: []diag.Diagnostic{d},
-		}
+		}, totalMs, false
 	}
 
-	mergeRes := runCmd(ctx, CompileTimeout, nil, covTmp, "llvm-profdata-20", "merge", "-sparse", profrawPath, "-o", profdataPath)
+	return binPath, gateOutput{}, totalMs, true
+}
+
+func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, incArgs []string, progs []testProgram, inputsFor func(testProgram) []string) gateOutput {
+	const gateName = "L4-coverage"
+	covTmp := filepath.Join(tmpDir, "cov")
+	_ = os.MkdirAll(covTmp, 0755)
+	profdataPath := filepath.Join(covTmp, "default.profdata")
+	if len(progs) == 0 {
+		return gateOutput{Gate: diag.GateResult{Name: gateName, Status: diag.StatusSkipped,
+			Summary: "skipped (no test program selected on this lane)"}}
+	}
+
+	// CP 7.13b: one instrumented binary per test program; their counts are
+	// merged, and llvm-cov reads every binary at once (a function linked
+	// into several programs is one function).
+	var bins []string
+	var totalMs int64
+	for i, p := range progs {
+		bin, fail, ms, ok := coverageProgram(ctx, sliceDir, covTmp, m, incArgs, inputsFor(p), p, progSuffix(i))
+		totalMs += ms
+		if !ok {
+			fail.Gate.DurationMs = totalMs
+			if len(progs) > 1 {
+				for k := range fail.Diags {
+					fail.Diags[k].Message = "[" + progName(p, i) + "] " + fail.Diags[k].Message
+				}
+				fail.Gate.Summary = progName(p, i) + ": " + fail.Gate.Summary
+			}
+			return fail
+		}
+		bins = append(bins, bin)
+	}
+	profraws, _ := filepath.Glob(filepath.Join(covTmp, "prog*.profraw"))
+	sort.Strings(profraws)
+	objectArgs := []string{bins[0]}
+	for _, b := range bins[1:] {
+		objectArgs = append(objectArgs, "-object", b)
+	}
+
+	mergeArgs := append([]string{"merge", "-sparse"}, profraws...)
+	mergeRes := runCmd(ctx, CompileTimeout, nil, covTmp, "llvm-profdata-20", append(mergeArgs, "-o", profdataPath)...)
 	totalMs += mergeRes.Duration.Milliseconds()
 	if mergeRes.ExitCode != 0 {
 		return gateOutput{
@@ -960,7 +1096,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	}
 
 	prodSrcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664Clang)
-	covArgs := []string{"export", "--summary-only", "-instr-profile=" + profdataPath, binPath}
+	covArgs := append([]string{"export", "--summary-only", "-instr-profile=" + profdataPath}, objectArgs...)
 	covArgs = append(covArgs, prodSrcs...)
 	covRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", covArgs...)
 	totalMs += covRes.Duration.Milliseconds()
@@ -986,7 +1122,7 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	}
 
 	if metrics.FunctionsCovered < metrics.FunctionsCount {
-		fullArgs := []string{"export", "-instr-profile=" + profdataPath, binPath}
+		fullArgs := append([]string{"export", "-instr-profile=" + profdataPath}, objectArgs...)
 		fullArgs = append(fullArgs, prodSrcs...)
 		fullRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", fullArgs...)
 		totalMs += fullRes.Duration.Milliseconds()

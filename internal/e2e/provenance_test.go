@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -10,10 +9,11 @@ import (
 // TestProvenanceE2E (CP 3.3): a verify report of examples/ringbuf carries lane
 // provenance on every gate, and gates that ran tools carry real versions.
 func TestProvenanceE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	dir := t.TempDir()
-	copyDir(t, filepath.Join(root, "examples", "ringbuf"), dir)
+	copyDir(t, fixture(root, "examples", "ringbuf"), dir)
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
 		t.Fatalf("load manifest: %v", err)

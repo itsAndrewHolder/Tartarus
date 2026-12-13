@@ -973,7 +973,7 @@ func verifyAdoptedCxxSlice(ctx context.Context, workDir, hostDir, projectName, s
 		Purpose:            fmt.Sprintf("Adopted sibling C++ slice from %s", projectName),
 		Env:                "hosted",
 		Concurrency:        "pure",
-		Memory:             "explicit_allocator",
+		Memory:             contract.MemoryStatic,
 		Compliance:         tier,
 		ComplianceReason:   fmt.Sprintf("Adopted C++ translation unit(s) from %s verified at %s", projectName, tier),
 		IncludeDirs:        incDirs,

@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "host_cat",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "executable",
+  "purpose": "Copy one file of at most 4096 bytes from argv to stdout or print a UART banner.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "host_cat.h",
+  "sources": [
+    "host_cat.c"
+  ],
+  "formal_harnesses": ["formal_host_cat.c"],
+  "cbmc_unwind": 22,
+  "tests": [
+    "test_host_cat.c"
+  ],
+  "unverified_boundary": "OS files and startup are exercised by TestHostCatByteForByte and console output by the guest lanes.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../core/t_host"
+  ]
+}

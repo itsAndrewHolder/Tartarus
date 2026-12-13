@@ -490,8 +490,10 @@ func sortedResolvedDeps(m *contract.Manifest) []contract.ResolvedDep {
 }
 
 // collectBuildUnits lists the slice and dependency sources the build for lane
-// compiles (CP 6.5 source_when: one backend per lane; lane "" keeps all).
-func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch, lane string) []buildSourceUnit {
+// compiles and assembles (CP 6.5 source_when: one backend per lane; CP 7.13a:
+// C and assembly by the one decision, SourceOnLaneFacts on selectionLane).
+func collectBuildUnits(sliceDir string, m *contract.Manifest, lane string) []buildSourceUnit {
+	sel := selectionLane(lane)
 	used := map[string]int{}
 	uniqueStem := func(raw string) string {
 		s := strings.TrimSuffix(filepath.Base(raw), filepath.Ext(raw))
@@ -513,17 +515,18 @@ func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch, lane stri
 	}
 
 	var units []buildSourceUnit
-	for _, src := range m.SourcesForLane(lane) {
+	for _, src := range m.AllSources() {
+		if !m.SourceOnLaneFacts(src, sel) {
+			continue
+		}
 		if contract.IsAsmSource(src) {
-			if asmArch != "" && contract.AsmArch(src) == asmArch {
-				units = append(units, buildSourceUnit{
-					DisplayPath: filepath.ToSlash(filepath.Clean(src)),
-					SrcDir:      sliceDir,
-					RelPath:     src,
-					ObjStem:     uniqueStem("asm_" + filepath.Base(src)),
-					IsAsm:       true,
-				})
-			}
+			units = append(units, buildSourceUnit{
+				DisplayPath: filepath.ToSlash(filepath.Clean(src)),
+				SrcDir:      sliceDir,
+				RelPath:     src,
+				ObjStem:     uniqueStem("asm_" + filepath.Base(src)),
+				IsAsm:       true,
+			})
 			continue
 		}
 		units = append(units, buildSourceUnit{
@@ -533,21 +536,33 @@ func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch, lane stri
 			ObjStem:     uniqueStem(src),
 		})
 	}
+	// CP 7.13: the slice's selected tree sources (arch/ thunks), from the
+	// image's arch directory.
+	for _, t := range m.TreeSourcesOnLaneFacts(sel) {
+		units = append(units, buildSourceUnit{
+			DisplayPath: t,
+			SrcDir:      archDir(),
+			RelPath:     contract.TreeSourceArchRel(t),
+			ObjStem:     uniqueStem("asm_" + filepath.Base(t)),
+			IsAsm:       true,
+		})
+	}
 	for _, d := range sortedResolvedDeps(m) {
 		if d.Manifest == nil {
 			continue
 		}
-		for _, src := range d.Manifest.SourcesForLane(lane) {
+		for _, src := range d.Manifest.AllSources() {
+			if !d.Manifest.SourceOnLaneFacts(src, sel) {
+				continue
+			}
 			if contract.IsAsmSource(src) {
-				if asmArch != "" && contract.AsmArch(src) == asmArch {
-					units = append(units, buildSourceUnit{
-						DisplayPath: filepath.ToSlash(filepath.Join("deps", d.Name, filepath.Clean(src))),
-						SrcDir:      d.Dir,
-						RelPath:     src,
-						ObjStem:     uniqueStem("dep_asm_" + d.Name + "_" + filepath.Base(src)),
-						IsAsm:       true,
-					})
-				}
+				units = append(units, buildSourceUnit{
+					DisplayPath: filepath.ToSlash(filepath.Join("deps", d.Name, filepath.Clean(src))),
+					SrcDir:      d.Dir,
+					RelPath:     src,
+					ObjStem:     uniqueStem("dep_asm_" + d.Name + "_" + filepath.Base(src)),
+					IsAsm:       true,
+				})
 				continue
 			}
 			units = append(units, buildSourceUnit{
@@ -555,6 +570,15 @@ func collectBuildUnits(sliceDir string, m *contract.Manifest, asmArch, lane stri
 				SrcDir:      d.Dir,
 				RelPath:     src,
 				ObjStem:     uniqueStem("dep_" + d.Name + "_" + filepath.Base(src)),
+			})
+		}
+		for _, t := range d.Manifest.TreeSourcesOnLaneFacts(sel) {
+			units = append(units, buildSourceUnit{
+				DisplayPath: t,
+				SrcDir:      archDir(),
+				RelPath:     contract.TreeSourceArchRel(t),
+				ObjStem:     uniqueStem("dep_asm_" + d.Name + "_" + filepath.Base(t)),
+				IsAsm:       true,
 			})
 		}
 	}
@@ -599,6 +623,26 @@ func hashBuildInputs(sliceDir string, m *contract.Manifest) (map[string]string, 
 			return nil, err
 		}
 	}
+	// CP 7.13 (review B3): tree sources (arch/ OS-call thunks) are hashed
+	// from the arch tree built into Tartarus, the bytes the lock pins in
+	// tree_source_hashes, keyed by their arch/... path.
+	addTree := func(key, p string) error {
+		if _, dup := hashes[key]; dup {
+			return fmt.Errorf("duplicate build input key %q", key)
+		}
+		b, err := contract.TreeSourceBytes(p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		hashes[key] = hex.EncodeToString(sum[:])
+		return nil
+	}
+	for _, t := range m.TreeSources {
+		if err := addTree(t, t); err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range sortedResolvedDeps(m) {
 		if d.Manifest == nil {
 			continue
@@ -625,6 +669,11 @@ func hashBuildInputs(sliceDir string, m *contract.Manifest) (map[string]string, 
 		for _, src := range d.Manifest.AllSources() {
 			key := filepath.ToSlash(filepath.Join("deps", d.Name, filepath.Clean(src)))
 			if err := addFile(key, filepath.Join(d.Dir, src)); err != nil {
+				return nil, err
+			}
+		}
+		for _, t := range d.Manifest.TreeSources {
+			if err := addTree(filepath.ToSlash(filepath.Join("deps", d.Name, t)), t); err != nil {
 				return nil, err
 			}
 		}
@@ -655,7 +704,7 @@ func buildNativeTarget(
 	flags = append(flags, reproFlags...)
 	flags = append(flags, cIncludeRuntimeArgsForLane(sliceDir, m, ln.Name)...)
 
-	units := collectBuildUnits(sliceDir, m, "x86_64", ln.Name)
+	units := collectBuildUnits(sliceDir, m, ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, fmt.Errorf("slice %q has no source files to build", m.Name)
 	}
@@ -756,7 +805,6 @@ func compileDOSTarget(
 	cc := "wcc"
 	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos"}
 	asmFlags := []string{"-ml", "-zq", "-we", "-bt=dos"}
-	asmArch := "dos"
 	if use32 {
 		cc = "wcc386"
 		baseFlags = []string{"-za", "-wx", "-we", "-zq", "-bt=dos"}
@@ -780,7 +828,7 @@ func compileDOSTarget(
 		"epoch-mtime-before-wlib",
 	}
 
-	units := collectBuildUnits(sliceDir, m, asmArch, ln.Name)
+	units := collectBuildUnits(sliceDir, m, ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, "", fmt.Errorf("slice %q has no source files to build", m.Name)
 	}
@@ -869,7 +917,7 @@ func buildSPARCTarget(
 	flags = append(flags, reproFlags...)
 	flags = append(flags, cIncludeRuntimeArgs(sliceDir, m, ln.Name)...)
 
-	units := collectBuildUnits(sliceDir, m, "sparc", ln.Name)
+	units := collectBuildUnits(sliceDir, m, ln.Name)
 	if len(units) == 0 {
 		return ln, cc, flags, reproFlags, nil, nil, fmt.Errorf("slice %q has no source files to build", m.Name)
 	}

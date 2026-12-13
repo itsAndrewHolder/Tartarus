@@ -1,5 +1,7 @@
 # v0.4.1 plan refinement input (2026-12-09)
 
+> A dated snapshot. Its `STATE.md` line numbers no longer match (the file has grown), and three of its facts have moved: `t_rtmath` is at 7 of 7 amendments (CP 6.11), the harness-concurrency work landed in v0.4.0 as CP 7.12a, and the findings of CP 6.8 to CP 7.13 came later (`draft.md`, "Proposals from the CP 6.5–7.13 findings"). Its questions in §4 are carried in `grill_me_questions.md`, which governs where the two differ.
+
 > DeepSeek review (job e59f96688a), spot-checked by the frontier: the stale 16->32 item (draft:20 vs roadmap:69), the stale t_rtmath budget and the missing CP 6.5-6.7 leftovers hold. Not locked: input for the v0.4.1 grill-me.
 
 <!-- job e59f96688a status=completed model=deepseek-v4.1-flash seconds=127 -->

@@ -1,0 +1,83 @@
+# Converted from TestRecursionAdoptedE2E (CP 7.7, Q22): adopted code is the
+# one exemption from the recursion ban, so an adopted C project with direct
+# and mutual recursion passes `tartarus adopt` (check refuses mode: adopted by
+# design): status pass and no T-L1-NO-RECURSION count.
+name: recursion_adopted
+fixture: testdata/recursion_adopted
+timeout: 600
+$ tartarus adopt {{WORK}} --image {{IMAGE}} --json
+exit: 0
+--- stdout
+{
+  "report_schema": 2,
+  "status": "pass",
+  "phase": "adopt",
+  "project": "recursion_adopted",
+  "dir": "{{WORK}}",
+  "claim": "none",
+  "claim_reason": "adopted projects carry no compliance tier or MISRA claim",
+  "oracle_exit": 0,
+  "leak_count": 0,
+  "rule_counts": {},
+  "baseline_path": "{{WORK}}/.tartarus-adopted.json",
+  "ratchet": {
+    "baseline_before": 0,
+    "baseline_after": 0,
+    "shrunk_by": 0,
+    "debt_cleared": true
+  },
+  "units": [
+    {
+      "name": "recursion_adopted_c",
+      "kind": "adopted_c",
+      "language": "c",
+      "claim": "none",
+      "claim_reason": "adopted C code carries no compliance tier or MISRA claim",
+      "sources": [
+        "test_tree.c",
+        "tree.c"
+      ],
+      "status": "pass"
+    }
+  ],
+  "fuzz": {
+    "enabled": false,
+    "crashes": 0,
+    "exit_code": 0
+  },
+  "gates": [
+    {
+      "name": "adopt-build",
+      "status": "pass",
+      "summary": "built 2 TU(s) from compile_commands.json inside sandbox"
+    },
+    {
+      "name": "adopt-oracle",
+      "status": "pass",
+      "summary": "test_cmd exited 0"
+    },
+    {
+      "name": "adopt-sanitizers",
+      "status": "pass",
+      "summary": "ASan/UBSan/LSan passed (leak_count=0)"
+    },
+    {
+      "name": "adopt-gcc-analyzer",
+      "status": "pass",
+      "summary": "analyzed 2 C TU(s), 0 analyzer finding(s) recorded"
+    },
+    {
+      "name": "adopt-ratchet",
+      "status": "pass",
+      "summary": "adopted ratchet unchanged (leak_count=0, total_rules=0)"
+    }
+  ],
+  "diagnostics": [],
+  "summary": {
+    "by_rule": {},
+    "by_gate": {},
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  }
+}

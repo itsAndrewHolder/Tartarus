@@ -4,18 +4,29 @@
 // emulator that executes it, and the provenance of that toolchain (D18:
 // pinned_image, user_supplied and substitute entries are never merged).
 //
-// The package deliberately imports nothing from the rest of Tartarus: diag,
-// contract and gates all depend on it, and a plain data registry must not grow
-// an import edge back into the pipeline (lanes -> gates -> contract -> lanes
-// would be a cycle). Toolchain and Emulator therefore name the binary probed
-// with --version by internal/gates/toolversions.go; an empty Emulator means the
-// lane needs no emulator.
+// The package imports nothing from the rest of Tartarus except the leaf asset
+// package arch (embedded files, no imports of its own): diag, contract and gates
+// all depend on lanes, and a plain data registry must not grow an import edge
+// back into the pipeline (lanes -> gates -> contract -> lanes would be a cycle).
+// Toolchain and Emulator therefore name the binary probed with --version by
+// internal/gates/toolversions.go; an empty Emulator means the lane needs no
+// emulator.
+//
+// CP 7.13a: a lane is also the set of facts every build selects its files by.
+// Fact reads any registry field by its JSON key, plus the derived facts
+// os_decl.<fn> from the committed arch/<lane>/os_decls.json; manifest
+// source_when predicates may name the SelectionFactKeys only.
 package lanes
 
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/arch"
 )
 
 // Toolchain sources (D18). A user_supplied or substitute toolchain is always
@@ -62,6 +73,10 @@ const (
 	LaneDOS32           = "dos32"
 	LaneLeon3Bare       = "leon3-bare"
 	LaneSPARCUser       = "sparc-user"
+	LaneSPARCKernel     = "sparc-kernel"
+	LaneI386Kernel      = "i386-kernel"
+	LaneSPARC64User     = "sparc64-user"
+	LaneSPARC64Kernel   = "sparc64-kernel"
 )
 
 // Sync backends a lane may declare (CP 5.12).
@@ -78,6 +93,21 @@ const (
 const (
 	U64Native = "native"
 	U64Pair   = "pair"
+)
+
+// core/t_os backends a lane may declare (CP 7.12). posix compiles a
+// slice's os_backend=posix sources, which call the C library's open, read,
+// write, close, lseek, unlink, getpid and _exit through the lane's own
+// headers (the lane's arch/<lane>/os_decls.json, written by the doctor probe
+// doc-os-decls, must say libc for every one of them); uart compiles the
+// os_backend=uart sources, whose write goes to the lane console through
+// t_rt_write and whose halt is the lane's arch/<dir>/t_os_uart.c; none
+// compiles the os_backend=none sources, where every call is unsupported
+// (lanes that run no slice code, and Windows until its backend in M12).
+const (
+	OSPosix = "posix"
+	OSUart  = "uart"
+	OSNone  = "none"
 )
 
 // How a lane evaluates double operations (CP 6.10a, D10). binary64 lanes
@@ -109,16 +139,22 @@ const GateWinLLP64 = "L4-win-llp64"
 // Lane is one execution lane. Toolchain and Emulator name the binaries probed
 // with --version; Emulator is empty when the lane needs none.
 type Lane struct {
-	Name            string   `json:"name"`
-	DataModel       string   `json:"data_model"`
-	Endian          string   `json:"endian"`
-	AlignFaults     string   `json:"align_faults"`
-	ToolchainSource string   `json:"toolchain_source"`
-	Arch            string   `json:"arch"`
-	Toolchain       string   `json:"toolchain"`
-	Disassembler    string   `json:"disassembler,omitempty"`
-	Emulator        string   `json:"emulator,omitempty"`
-	CycleSources    []string `json:"cycle_sources,omitempty"` // cycle-counter sources relative to arch/ (assembly only where C has no syntax for the instruction, CP 6.10c)
+	Paging          Paging `json:"paging"`
+	Name            string `json:"name"`
+	DataModel       string `json:"data_model"`
+	Endian          string `json:"endian"`
+	AlignFaults     string `json:"align_faults"`
+	ToolchainSource string `json:"toolchain_source"`
+	Arch            string `json:"arch"`
+	// AsmArch is the arch token of the isolated assembly the lane assembles
+	// (CP 7.13a): a slice's `<name>.<asm_arch>.S` (or, for "dos", its .asm)
+	// is linked on the lane, every other arch's assembly is not. Empty for a
+	// lane that assembles no slice source (analysis, the Windows lanes).
+	AsmArch      string   `json:"asm_arch"`
+	Toolchain    string   `json:"toolchain"`
+	Disassembler string   `json:"disassembler,omitempty"`
+	Emulator     string   `json:"emulator,omitempty"`
+	CycleSources []string `json:"cycle_sources,omitempty"` // cycle-counter sources relative to arch/ (assembly only where C has no syntax for the instruction, CP 6.10c)
 	// SyncBackend is the lane's sync adapter record (CP 5.12): "pthreads"
 	// links include/tartarus_sync_pthreads.c, "single" links
 	// include/tartarus_sync_single.c. For pthreads, MutexSize and MutexAlign
@@ -138,52 +174,340 @@ type Lane struct {
 	// FloatEval is how the lane evaluates double operations (CP 6.10a):
 	// FloatEvalBinary64 or FloatEvalX87.
 	FloatEval string `json:"float_eval"`
+	// OSBackend is the lane's core/t_os backend (CP 7.12): OSPosix, OSUart
+	// or OSNone. The build compiles a slice source whose manifest
+	// source_when says os_backend=<this>.
+	OSBackend string `json:"os_backend"`
+	// Kernel is the kernel record of a real-kernel lane (CP 7.13d), nil on
+	// every other lane: gate L3-kernel boots it under Emulator and runs the
+	// slice's test programs on it. As a fact its value is the image name.
+	Kernel *Kernel `json:"kernel,omitempty"`
+	// osDecls is the lane's os_decl.<fn> facts (CP 7.13a): function ->
+	// OSDeclLibc or OSDeclThunk, from the committed arch/<lane>/os_decls.json
+	// (nil for a lane with no table); WithFacts overrides it on a copy.
+	osDecls map[string]string
 }
 
-// Field resolves a manifest lane predicate by its JSON record key.
-func (l Lane) Field(key string) (string, bool) {
-	switch key {
-	case "name":
-		return l.Name, true
-	case "data_model":
-		return l.DataModel, true
-	case "endian":
-		return l.Endian, true
-	case "align_faults":
-		return l.AlignFaults, true
-	case "toolchain_source":
-		return l.ToolchainSource, true
-	case "arch":
-		return l.Arch, true
-	case "toolchain":
-		return l.Toolchain, true
-	case "disassembler":
-		return l.Disassembler, true
-	case "emulator":
-		return l.Emulator, true
-	case "cycle_sources":
-		return strings.Join(l.CycleSources, ","), true
-	case "sync_backend":
-		return l.SyncBackend, true
-	case "u64_backend":
-		return l.U64Backend, true
-	case "float_eval":
-		return l.FloatEval, true
-	default:
+// Kernel is the kernel record of a real-kernel lane (CP 7.13d; risk review
+// Q2): a CPU family whose own system-call code must meet a real kernel is
+// one registry row with this record, never new gate code. The kernels are
+// built from one pinned kernel.org release by docker/build-kernels.sh.
+type Kernel struct {
+	// Image is the kernel image file under KernelDir in the image.
+	Image string `json:"image"`
+	// Release is the kernel release the image reports about itself (uname);
+	// the doctor requires the booted kernel to say exactly this, so it
+	// moves with the source pin in docker/Dockerfile.
+	Release string `json:"release"`
+	// Machine are the emulator arguments that describe the guest machine
+	// (model and memory). Acceleration, network and display are the
+	// gate's to set (software emulation, none, none), never a row's.
+	Machine []string `json:"machine,omitempty"`
+	// Console is the kernel console device (console=<this>): the first
+	// serial port, which carries kernel messages only.
+	Console string `json:"console"`
+	// Output is the guest serial device that carries the init's markers
+	// and the programs' output: a second port where the machine and its
+	// kernel driver offer one, else the console itself. On a shared
+	// console the kernel is booted silent, so only panics can mix in.
+	Output string `json:"output"`
+	// CFlags are the compiler flags that select the row's ABI; its
+	// programs are linked statically with them.
+	CFlags []string `json:"cflags"`
+	// TraceArch names the row's runs in L4-diff-exec.
+	TraceArch string `json:"trace_arch"`
+	// BootBudgetS bounds one boot, the programs' run included, in seconds.
+	BootBudgetS int `json:"boot_budget_s"`
+}
+
+// KernelDir is where the image keeps the kernels of the real-kernel lanes.
+const KernelDir = "/opt/tartarus/kernels"
+
+// KernelLanes returns the real-kernel lanes in registry order.
+func KernelLanes() []Lane {
+	var out []Lane
+	for _, l := range registry {
+		if l.Kernel != nil {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// Values of an os_decl.<fn> fact (CP 7.12 table values): libc when the
+// lane's headers declare the function under strict C89, thunk when not.
+const (
+	OSDeclLibc  = "libc"
+	OSDeclThunk = "thunk"
+)
+
+// OSDeclFactPrefix starts every derived per-function fact key.
+const OSDeclFactPrefix = "os_decl."
+
+// OSDeclFunc is one POSIX seam function and the header that declares it.
+// An empty header means there is no libc wrapper to probe.
+type OSDeclFunc struct {
+	Name   string
+	Header string
+}
+
+// OSDeclFuncs lists, in table order, every function an os_decls.json table
+// records and so every os_decl.<fn> fact (CP 7.12; moved here from the
+// doctor in CP 7.13a so the facts and the probe share one list).
+var OSDeclFuncs = []OSDeclFunc{
+	{"open", "fcntl.h"},
+	{"read", "unistd.h"},
+	{"write", "unistd.h"},
+	{"close", "unistd.h"},
+	{"lseek", "unistd.h"},
+	{"unlink", "unistd.h"},
+	{"getpid", "unistd.h"},
+	{"_exit", "unistd.h"},
+	{"clock_gettime", "time.h"},
+	{"nanosleep", "time.h"},
+	{"futex", ""},
+	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-NO-SIGNAL) and pipe2 is
+	// a GNU extension, so these have no libc path on any lane.
+	{"rt_sigaction", ""},
+	{"kill", ""},
+	{"pipe2", ""},
+	// CP 7.17: Tier 0 never includes <sys/socket.h> (the card's "Do not"),
+	// so the socket calls have no libc path on any lane, and neither does
+	// poll (its libc path would convert void * back to struct pollfd);
+	// fcntl does where the lane's headers declare it under strict C89.
+	{"socket", ""},
+	{"bind", ""},
+	{"listen", ""},
+	{"accept4", ""},
+	{"connect", ""},
+	{"sendto", ""},
+	{"recvfrom", ""},
+	{"shutdown", ""},
+	{"getsockopt", ""},
+	{"fcntl", "fcntl.h"},
+	{"poll", ""},
+}
+
+// isOSDeclFunc reports whether fn is in OSDeclFuncs.
+func isOSDeclFunc(fn string) bool {
+	for _, f := range OSDeclFuncs {
+		if f.Name == fn {
+			return true
+		}
+	}
+	return false
+}
+
+// recordKeys are the JSON keys of every registry field, in struct order.
+var recordKeys = func() []string {
+	t := reflect.TypeOf(Lane{})
+	var out []string
+	for i := 0; i < t.NumField(); i++ {
+		if k := jsonKey(t.Field(i)); k != "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}()
+
+// jsonKey is a struct field's JSON key ("" for an unexported or skipped field).
+func jsonKey(f reflect.StructField) string {
+	if !f.IsExported() {
+		return ""
+	}
+	k, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if k == "-" {
+		return ""
+	}
+	return k
+}
+
+// FactKeys returns every fact key: each registry JSON key, then
+// os_decl.<fn> for every OSDeclFuncs entry.
+func FactKeys() []string {
+	out := slices.Clone(recordKeys)
+	for _, f := range OSDeclFuncs {
+		out = append(out, OSDeclFactPrefix+f.Name)
+	}
+	return out
+}
+
+// SelectionFactKeys returns the facts a manifest source_when predicate may
+// name (CP 7.13a): the implementation choices a lane makes, never its
+// identity or tooling (name, toolchain, emulator, comment-like fields), so a
+// slice selects by what a lane is, not by which lane it is.
+func SelectionFactKeys() []string {
+	out := []string{"u64_backend", "float_eval", "os_backend", "asm_arch"}
+	for _, f := range OSDeclFuncs {
+		out = append(out, OSDeclFactPrefix+f.Name)
+	}
+	return out
+}
+
+// Fact returns the lane's value for fact key: any registry field by its
+// JSON key (a list joins with ",", a number in decimal), or a derived
+// os_decl.<fn> fact ("" when the lane has no table). ok is false for a key
+// that is not a fact. A new choice point is one struct field.
+func (l Lane) Fact(key string) (string, bool) {
+	if fn, ok := strings.CutPrefix(key, OSDeclFactPrefix); ok {
+		if !isOSDeclFunc(fn) {
+			return "", false
+		}
+		return l.osDecls[fn], true
+	}
+	if key == "" {
 		return "", false
 	}
+	v := reflect.ValueOf(l)
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		if jsonKey(t.Field(i)) != key {
+			continue
+		}
+		f := v.Field(i)
+		switch f.Kind() {
+		case reflect.String:
+			return f.String(), true
+		case reflect.Int:
+			return strconv.FormatInt(f.Int(), 10), true
+		case reflect.Slice:
+			if f.Type().Elem().Kind() != reflect.String {
+				break
+			}
+			parts := make([]string, f.Len())
+			for j := range parts {
+				parts[j] = f.Index(j).String()
+			}
+			return strings.Join(parts, ","), true
+		case reflect.Struct:
+			if p, ok := f.Interface().(Paging); ok {
+				return fmt.Sprintf("%d/%d", p.Frames, p.PageBytes), true
+			}
+		case reflect.Ptr:
+			if k, ok := f.Interface().(*Kernel); ok {
+				if k == nil {
+					return "", true
+				}
+				return k.Image, true
+			}
+		}
+		panic(fmt.Sprintf("lanes: field %s has unsupported kind %s", t.Field(i).Name, f.Kind()))
+	}
+	return "", false
+}
+
+// Field resolves a manifest lane predicate key; it is Fact (kept for the
+// static_checks "when" callers).
+func (l Lane) Field(key string) (string, bool) {
+	return l.Fact(key)
 }
 
 // Matches reports whether the lane satisfies every key of a manifest lane
 // predicate (static_checks "when", source_when); an unknown key never matches.
 func (l Lane) Matches(when map[string]string) bool {
 	for key, want := range when {
-		got, ok := l.Field(key)
+		got, ok := l.Fact(key)
 		if !ok || got != want {
 			return false
 		}
 	}
 	return true
+}
+
+// WithFacts returns a copy of the lane whose os_decl.<fn> facts are
+// overridden by over (CP 7.13a; the one hook a test-only lane profile uses).
+// Any other key, or a value other than libc or thunk, is an error: a
+// profile may change how a function is reached, never what the lane is.
+func (l Lane) WithFacts(over map[string]string) (Lane, error) {
+	decls := make(map[string]string, len(OSDeclFuncs))
+	for k, v := range l.osDecls {
+		decls[k] = v
+	}
+	keys := make([]string, 0, len(over))
+	for k := range over {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		fn, ok := strings.CutPrefix(k, OSDeclFactPrefix)
+		if !ok || !isOSDeclFunc(fn) {
+			return Lane{}, fmt.Errorf("lane %s: fact %q cannot be overridden (only %s<fn> for a function in the os_decls list)", l.Name, k, OSDeclFactPrefix)
+		}
+		if v := over[k]; v != OSDeclLibc && v != OSDeclThunk {
+			return Lane{}, fmt.Errorf("lane %s: fact %q = %q, want %s or %s", l.Name, k, v, OSDeclLibc, OSDeclThunk)
+		}
+		decls[fn] = over[k]
+	}
+	out := l
+	out.CycleSources = slices.Clone(l.CycleSources)
+	out.osDecls = decls
+	return out, nil
+}
+
+// Facts returns the lane a file selection reads (CP 7.13a): the registry
+// lane called name; the zero Lane for "" (the parse-only view, which sees
+// every source); and, for a name that is no lane, a lane with only that
+// name, on which no source_when predicate holds and no assembly is linked.
+func Facts(name string) Lane {
+	if name == "" {
+		return Lane{}
+	}
+	if l, ok := Get(name); ok {
+		return l
+	}
+	return Lane{Name: name}
+}
+
+// osDeclsFile is the committed table of lane inside the arch asset tree.
+func osDeclsFile(lane string) string { return lane + "/os_decls.json" }
+
+// loadOSDecls reads every committed arch/<lane>/os_decls.json into the
+// registry's os_decl facts. A malformed table is a broken build, not a
+// runtime condition, so it panics (TestLaneFacts reads the same files).
+func loadOSDecls() {
+	for i := range registry {
+		b, err := arch.OSDecls.ReadFile(osDeclsFile(registry[i].Name))
+		if err != nil {
+			if registry[i].OSBackend == OSPosix {
+				// Every posix lane has a table (doc-os-decls); a missing one
+				// would silently turn every os_decl.<fn> predicate off.
+				panic(fmt.Sprintf("lanes: posix lane %s has no committed arch/%s: %v", registry[i].Name, osDeclsFile(registry[i].Name), err))
+			}
+			continue
+		}
+		var doc map[string]string
+		if err := json.Unmarshal(b, &doc); err != nil {
+			panic(fmt.Sprintf("lanes: arch/%s: %v", osDeclsFile(registry[i].Name), err))
+		}
+		if doc["lane"] != registry[i].Name {
+			panic(fmt.Sprintf("lanes: arch/%s names lane %q", osDeclsFile(registry[i].Name), doc["lane"]))
+		}
+		decls := make(map[string]string, len(OSDeclFuncs))
+		for _, f := range OSDeclFuncs {
+			v := doc[f.Name]
+			if v != OSDeclLibc && v != OSDeclThunk {
+				panic(fmt.Sprintf("lanes: arch/%s: %s = %q", osDeclsFile(registry[i].Name), f.Name, v))
+			}
+			decls[f.Name] = v
+		}
+		registry[i].osDecls = decls
+	}
+}
+
+type Paging struct {
+	Frames    int `json:"frames"`
+	PageBytes int `json:"page_bytes"`
+}
+
+func init() {
+	loadOSDecls()
+	for i := range registry {
+		l := &registry[i]
+		l.Paging = Paging{Frames: 8, PageBytes: 256}
+		if l.OSBackend == OSUart {
+			l.Paging = Paging{Frames: 2, PageBytes: 192}
+		}
+	}
 }
 
 // registry is the closed set of lanes, in All()/Names() order. The order is
@@ -203,14 +527,14 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       ToolchainTartarus,
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
+		U64Backend:      U64Pair, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSNone,
 	},
 	{
 		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
-		Arch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+		Arch: "i386", AsmArch: "i386", Toolchain: "gcc", Disassembler: "objdump",
 		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
-		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneX8664GCC,
@@ -221,9 +545,10 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
+		AsmArch:         "x86_64",
 		Toolchain:       "gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneX8664Clang,
@@ -233,9 +558,10 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
+		AsmArch:         "x86_64",
 		Toolchain:       "clang-20",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneX8664Musl,
@@ -245,9 +571,10 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "x86_64",
+		AsmArch:         "x86_64",
 		Toolchain:       "musl-gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -258,7 +585,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "x86_64-w64-mingw32-gcc",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSNone,
 	},
 	{
 		Name:            LaneWinLLP64ClangCL,
@@ -269,7 +596,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		Toolchain:       "clang-cl-20",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSNone,
 	},
 	{
 		Name:            LaneDOS16,
@@ -280,10 +607,11 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "i8086",
+		AsmArch:         "dos",
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87, OSBackend: OSUart,
 	},
 	{
 		Name:            LaneDOS32,
@@ -294,10 +622,11 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "i386",
+		AsmArch:         "dos",
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalX87, OSBackend: OSUart,
 	},
 	{
 		Name:            LaneLeon3Bare,
@@ -308,10 +637,11 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsTrap,
 		ToolchainSource: SourcePinned,
 		Arch:            "sparc-v8",
+		AsmArch:         "sparc",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc",
 		SyncBackend:     SyncSingle,
-		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
+		U64Backend:      U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSUart,
 	},
 	{
 		Name:            LaneSPARCUser,
@@ -321,10 +651,97 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsTrap,
 		ToolchainSource: SourcePinned,
 		Arch:            "sparc-v8",
+		AsmArch:         "sparc",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
 		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
-		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+	},
+	// The real-kernel lanes (CP 7.13d): the same programs as the user-mode
+	// lane of their CPU family, linked statically and run on a Linux kernel
+	// Tartarus builds and boots under QEMU's system emulation. sparc-kernel
+	// is a sparc64 kernel on sun4u running 32-bit SPARC programs through
+	// the kernel's 32-bit system-call path; i386-kernel is a native kernel.
+	{
+		Name:            LaneSPARCKernel,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelILP32,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v8",
+		AsmArch:         "sparc",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-system-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			// Measured (CP 7.13d): on QEMU's sun4u this kernel registers
+			// only ttyS0; a second -serial port receives nothing and its
+			// device node cannot be opened. The output shares the console.
+			Image: "linux-sparc64", Release: "6.18.67", Machine: []string{"-M", "sun4u", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS0",
+			CFlags: []string{"-m32", "-mcpu=v8"}, TraceArch: "sparc32-linux", BootBudgetS: 60,
+		},
+	},
+	{
+		Name: LaneI386Kernel, DataModel: DataModelILP32, Endian: EndianLittle,
+		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
+		Arch: "i386", AsmArch: "i386", Toolchain: "gcc", Disassembler: "objdump",
+		Emulator:    "qemu-system-i386",
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			Image: "linux-i386", Release: "6.18.67", Machine: []string{"-M", "pc", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS1",
+			// SSE2 arithmetic keeps double operations binary64 (float_eval);
+			// the x87 default would evaluate them in extended precision.
+			CFlags: []string{"-m32", "-msse2", "-mfpmath=sse"}, TraceArch: "i386-linux", BootBudgetS: 60,
+		},
+	},
+	// The 64-bit SPARC lanes (CP 7.13e; risk review Q9): the first lanes
+	// that are both LP64 and big-endian. sparc64-user runs hosted slices
+	// against 64-bit SPARC glibc under QEMU's user mode. Measured in the
+	// image with the lane's compiler: pthread_mutex_t is 40 bytes aligned
+	// to 8, unsigned long is 64 bits, and an unaligned load raises SIGBUS.
+	// They are appended, so the order of the earlier lanes is unchanged.
+	{
+		Name:            LaneSPARC64User,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelLP64,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v9",
+		AsmArch:         "sparc64",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+	},
+	// sparc64-kernel is the native 64-bit ABI of the same sun4u kernel
+	// image sparc-kernel boots (a second kernel ABI, so the Q2 rule admits
+	// the row; no second kernel is built): system calls enter through
+	// ta 0x6d instead of the 32-bit ta 0x10. One serial port, like
+	// sparc-kernel, so the output shares the console.
+	{
+		Name:            LaneSPARC64Kernel,
+		Disassembler:    "sparc64-linux-gnu-objdump",
+		DataModel:       DataModelLP64,
+		Endian:          EndianBig,
+		AlignFaults:     AlignFaultsTrap,
+		ToolchainSource: SourcePinned,
+		Arch:            "sparc-v9",
+		AsmArch:         "sparc64",
+		Toolchain:       "sparc64-linux-gnu-gcc",
+		Emulator:        "qemu-system-sparc64",
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		Kernel: &Kernel{
+			Image: "linux-sparc64", Release: "6.18.67", Machine: []string{"-M", "sun4u", "-m", "512"},
+			Console: "ttyS0", Output: "ttyS0",
+			CFlags: []string{"-m64"}, TraceArch: "sparc64-linux", BootBudgetS: 60,
+		},
 	},
 }
 
@@ -420,6 +837,10 @@ var gateLanes = map[string][]string{
 	// Layer 3: the SPARC lanes.
 	"L3-sparc-leon3": {LaneLeon3Bare},
 	"L3-sparc-user":  {LaneSPARCUser},
+	// CP 7.13e: the hosted 64-bit SPARC lane (LP64, big-endian).
+	"L3-sparc64-user": {LaneSPARC64User},
+	// The real-kernel lanes (CP 7.13d): one gate, one lane per kernel row.
+	"L3-kernel": {LaneSPARCKernel, LaneI386Kernel, LaneSPARC64Kernel},
 
 	// Layer 4: sanitiser, coverage and optimisation gates compile with clang-20;
 	// the -O0/-O2 and trace-diff gates pair gcc with clang on the native lanes.
@@ -433,8 +854,8 @@ var gateLanes = map[string][]string{
 	"L4-msan":         {LaneX8664Clang},
 	"L4-musl":         {LaneX8664Musl},
 	"L4-setup":        {LaneAnalysis},
-	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
-	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser},
+	"L4-asm-check":    {LaneX8664GCC, LaneI386, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser, LaneSPARC64User},
+	"L4-size":         {LaneX8664GCC, LaneX8664Clang, LaneX8664Musl, LaneWinLLP64MinGW, LaneDOS16, LaneDOS32, LaneLeon3Bare, LaneSPARCUser, LaneSPARC64User},
 	"L4-tsan":         {LaneX8664Clang},
 	"L4-tysan":        {LaneX8664Clang},
 	"L4-negprobe":     {LaneX8664Clang},

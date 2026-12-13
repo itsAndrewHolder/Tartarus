@@ -23,12 +23,14 @@ func staticCheckLanes(m *contract.Manifest) []lanes.Lane {
 	crossLanes := asmCheckLanes(m)
 	var selected []lanes.Lane
 	for _, lane := range lanes.All() {
-		if lane.Name == lanes.LaneAnalysis ||
+		if lane.Name == lanes.LaneAnalysis || lane.Kernel != nil ||
 			(len(m.Targets) > 0 && !slices.Contains(m.Targets, lane.Name)) {
+			// A real-kernel lane (CP 7.13d) compiles with the compiler and
+			// data model of its family's user-mode lane, which is probed.
 			continue
 		}
 		switch lane.Name {
-		case lanes.LaneI386, lanes.LaneDOS16, lanes.LaneDOS32, lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
+		case lanes.LaneI386, lanes.LaneDOS16, lanes.LaneDOS32, lanes.LaneLeon3Bare, lanes.LaneSPARCUser, lanes.LaneSPARC64User:
 			if !slices.Contains(crossLanes, lane.Name) {
 				continue
 			}
@@ -114,6 +116,8 @@ func staticCheckCommand(sliceDir, src string, lane lanes.Lane, m *contract.Manif
 		args = append(append(args, "-m32"), i386FloatArgs...)
 	case lanes.LaneLeon3Bare, lanes.LaneSPARCUser:
 		args = append(args, "-m32", "-mcpu=v8")
+	case lanes.LaneSPARC64User:
+		args = append(args, "-m64")
 	}
 	if m.Env == "freestanding" || m.Env == "kernel" {
 		args = append(args, "-ffreestanding")

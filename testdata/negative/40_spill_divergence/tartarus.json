@@ -1,0 +1,51 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_sd",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture (CP 7.19): a pool whose minimum-cache instance writes each evicted page to the wrong place in the spill file, so L4-spill must fail with T-L4-SPILL-DIVERGENCE.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "header": "t_sd.h",
+  "sources": [
+    "t_sd.c"
+  ],
+  "tests": [
+    "test_t_sd.c"
+  ],
+  "deps": [
+    "../../../core/t_page"
+  ],
+  "unverified_boundary": "none",
+  "spill": {
+    "workload": "spill_t_sd.c",
+    "generated": [
+      {
+        "tool": "tartarus gen",
+        "version": "0.3.0",
+        "inputs": [],
+        "outputs": [
+          "t_sd_min.h",
+          "t_sd_min.c"
+        ],
+        "command": "tartarus gen container --kind pool --type t_u32 --name t_sd_min --resident-cap 1 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+      },
+      {
+        "tool": "tartarus gen",
+        "version": "0.3.0",
+        "inputs": [],
+        "outputs": [
+          "t_sd_all.h",
+          "t_sd_all.c"
+        ],
+        "command": "tartarus gen container --kind pool --type t_u32 --name t_sd_all --resident-cap 8 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+      }
+    ],
+    "deps": [
+      "../../../core/t_spill"
+    ]
+  }
+}

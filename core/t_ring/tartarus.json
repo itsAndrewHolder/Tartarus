@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_ring",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Bounded fixed-capacity SPSC-structured ring buffer over caller-supplied storage with fixed element size and reserve/commit + peek/release publication points.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "t_ring.h",
+  "sources": [
+    "t_ring.c"
+  ],
+  "tests": [
+    "test_t_ring.c"
+  ],
+  "benches": [
+    "bench_t_ring.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_ring.c",
+    "formal_t_ring_wrap.c",
+    "formal_t_ring_args.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Caller owns backing[0 .. capacity * elem_size - 1] (within the target single-object limit) and must keep elem/out_elem disjoint from backing (not runtime-checkable in C89). Single-producer/single-consumer ownership is structural only in CP 7.23 (plain t_u32 indices, NOT thread-safe; CP 9.5 adds t_atomic_u32 acquire/release publication at t_ring_commit/t_ring_release and load_acquire on peer/getter reads plus TSan verification for CP 9.12 t_threads queues). CBMC proves FIFO invariants, split reserve/commit state machine across step boundaries, index bounds, count == writes - reads, no read of an unwritten slot, state-seeded wrap-around transitions across arbitrary capacities 1..4 (including non-power-of-two cap=3), argument validation and reservation misuse guards across three parallel harnesses (unwind 12, elem_size 1..2). Larger capacities (up to 32), wider elem_size (up to 16), and long sequences are covered by test_t_ring.c, L4-diff-exec across lanes and the 40000-step model fuzzer.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

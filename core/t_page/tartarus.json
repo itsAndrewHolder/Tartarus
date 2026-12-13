@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_page",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Deterministic checked paging with static frames, optional codec operations, secret frame release and lane policy limits.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "paged",
+  "compliance": "portable",
+  "header": "t_page.h",
+  "sources": [
+    "t_page.c",
+    "t_page_release.c",
+    "t_page_lane.c"
+  ],
+  "tests": [
+    "test_t_page.c"
+  ],
+  "benches": [
+    "bench_t_page.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_page.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

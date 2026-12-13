@@ -13,6 +13,34 @@ slice may be ported or ratcheted, and the controls below are opt-in.
 > public `README.md` files focused strictly on the library's own capabilities
 > and performance.
 
+## Choosing the route: spec build, clean room, private reference (2026-12-10)
+
+Three separate things, easily confused:
+
+1. **Spec build.** A public specification defines the behaviour: a standard, an RFC, a vendor's
+   instruction-set manual. The implementer works from that specification and never reads another
+   implementation's source. No behavioural spec has to be extracted from code. Typical fits: a hash
+   defined by a standard, a C library function defined by the C standard, a CPU simulator written
+   from the vendor's manual.
+2. **Clean room (Teams A, B and C; sections 1 to 5).** Required when the aim is to match one
+   particular implementation beyond what any public specification says (its API, edge cases,
+   error behaviour, performance), or when our code, or a session that will write it, has already
+   seen that implementation (for example a fork being replaced). Team A reads the implementation
+   and writes the code-free behavioural spec; Team B implements from it behind the visibility wall;
+   Team C checks mechanically.
+3. **Private reference (black-box oracle).** An existing implementation that is run, never read by
+   implementers: parity vectors, differential tests, head-to-head benchmarks. It is never vendored,
+   linked or named in the public tree (`BENCH.md` says "the reference implementation"). It is a
+   testing aid, allowed in either route, never a way to write code: reading an implementation in
+   private does not make code written after it independent.
+
+Both routes keep the same wall: the implementing session never opens `~/Reference/` or the code
+being replaced. When a spec build has a private reference, the similarity audit (section 4) runs
+against it before the slice is published. When a specification leaves a gap that only an
+implementation answers, that part takes the clean-room route: a Team A session reads the
+implementation and specifies the gap alone. The Tartarus project's own code always takes one of
+the two routes; users' slices may also be ported or ratcheted.
+
 ## 1. Visibility boundary (Q1)
 
 Upstream reference checkouts (`the reference JSON tokenizer`, `the reference verifier`, `the reference SHA-256`, etc.) live **outside**

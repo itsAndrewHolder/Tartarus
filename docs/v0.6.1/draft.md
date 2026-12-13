@@ -52,3 +52,46 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 
 - [new] **Two verification rows on the automated scoreboard:** properties settled per rung of the cost ladder (the SAT share should fall release over release), and declared-gap ledger rows (shrink-only).  (acceptance: both rows generated from `settled_by` and the ledger, compared against v0.6.0)
 - [new] **The fault sweep covers Zeus.** Zeus runs inside the host, so its allocation and file failure points are swept like any other host code; a Zeus crash under fault is a refusal (`not_checked`), never a pass.  (acceptance: a fault-injected Zeus run yields `not_checked` with the fault named, never `proved`)
+
+## Moved past v0.6.0 by Rev 8.3 (Andrew, 2026-12-12; rows, not yet placed in a release)
+
+Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q20 in `docs/v0.4.0/STATE.md`; plan `docs/v0.4.0/research/plan-of-attack-2026-12-12.md`) moved these items out of v0.4.0, v0.4.1 and v0.5.0. Each keeps a row here so nothing is dropped silently; the grill-me of the release that takes them (wave 2 is v0.6.x, `docs/roadmap.md` "Architecture lane plan") places them. All are admissible because the v0.5.1 freeze is additive (Q1): they join the library and the lane table after the freeze instead of shaping it. Lanes land as rows of the table-driven runner, written once in C. A bug-class-to-lane table is reviewed at each release (Q8), so a class whose lane moved here is never left without evidence unnoticed.
+
+**Wave 2 lanes and domains, from v0.4.0 (Q2; the v0.4.0 cards stay in `docs/v0.4.0/checkpoints/` as the specification, status `moved`):**
+
+| v0.4.0 card | What | Note |
+| :- | :- | :- |
+| 12.1 | `L4-wasm32` lane | E3 WASM build and Foundry's WASM domain move with it (a mission change by Andrew) |
+| 12.2 | wasm-only false-failure guard (second interpreter) | |
+| 12.3 | `export --wasm` | |
+| 12.5 | AArch64 user-mode lane | 64-bit non-x86 coverage meanwhile: `L3-riscv64-virt`, the real-kernel lanes |
+| 12.6 | Thumb-2 user-mode lane | 32-bit non-x86 meanwhile: `L3-armv6m`, LEON3 |
+| 12.7 | RISC-V 64 user-mode lane | |
+| 12.23 | `hpc_accel` triage, `scalar_ref`, `L4-accel-diff` | E3 HPC build and Foundry's HPC domain move with the chain |
+| 12.24 | Hand-written SIMD `.S` kernels as Tier 0 | not Tier -1 (`docs/roadmap.md`, Tier -1) |
+| 12.25 | NEON `hpc_accel` under `qemu-aarch64` | needs 12.5 |
+| 12.26 | `t_os` MPI adapter | had no consumer in v0.4.0 |
+| 12.27 | GPU kernel subset (`kt_step`) and `tartarus gen kernel` | E3 GPU map lane moves with the chain |
+| 12.28 | `L1-kt-opencl` validity check | |
+| 12.29 | SPIR-V emit and `spirv-val` | |
+| 12.30 | GPU execution through the OpenCL ICD (opt-in GPU runner) | needs a real GPU machine |
+| 12.31 | OpenCL wrapper in `hpc_accel` | |
+| 12.32 | CUDA/NVRTC wrapper in `hpc_accel` | |
+| 13.1 | `examples/hpc_fir_filter` | |
+| 13.5 | `examples/gpu_map` | |
+
+When these land, 12.22's all-lane differential and 13.22's root workspace extend to them (both were re-cut in v0.4.0).
+
+**Wave 2 lanes, from v0.4.1 (Q8; reverses A1 and A3 (reordered) for these items, and B2a, B2b, B3, B4, B9 (SHARC), B12):** `L2-x86-bare32` (B4); the executed `L3-avr` lane with its `I16P16` execution (B3; the `I16P16` row stays in v0.4.1 as an audit target); the C2000 spike and the opt-in `cl2000` compile lane (B2a); the executed C28x on our own simulator (B2b); the `g21k` compiler spike and the SHARC gen-1 lane with our own clean-room assembler and linker (B9 SHARC); the capability-hardware lane, CHERIoT first (B12). The C3x lane stays in v0.4.1, executed before the freeze.
+
+**Tools and reports past v0.6.0, written in C:**
+
+| Item | From | Decision |
+| :- | :- | :- |
+| `tartarus audit --tiers` (tier and contagion report) | v0.4.0 card 8.42 | Q6 |
+| `tartarus audit --ai-trace` (AI-provenance report) | v0.4.0 card 8.43 | Q6 |
+| `tartarus new`, the L1 preview before the lock, `tartarus relock`, `tartarus mutate`, `gen pool`/`gen container --type-header` | v0.4.1 A7 (m6) | Q9; the handholding part (next-action errors, the `gen container` name check, the amend guards) stays in v0.4.1 |
+
+**Zeus features past v0.6.0 (Q11; their annotation slots land in v0.5.0, and a lint counts unchecked annotations at every release):** `t_lower` for C99 to C23, GNU and kernel C, and C++ through lowering (reverses C3); checking code under other byte widths (B2 amended; the v0.4.1 lint and audit stay); the constant-time property (B15's v0.4.1 gate stays); reference and target twins as a second projection customer go with `tplibc`, behind the mastery gate. Z4 recursion and `t_hot_assert` removal are v0.5.x after Z6 (`docs/v0.5.1/draft.md`).
+
+**Trust-chain candidates from the Rev 8.3 re-check against the private Ambrosia notes (not decided; for this release's grill-me):** count the trusted base (lines in the bootstrap chain and the generators the build trusts) as a scoreboard row, since a small trusted base is what keeps independent rebuilds and an auditable seed possible; signed history and independent rebuilders for the source supply chain, which the compiler-side defence does not cover; a formal semantics of Tier 0 C89 as the specification a second, independent implementation is written from, which diverse double-compiling needs over the long run.

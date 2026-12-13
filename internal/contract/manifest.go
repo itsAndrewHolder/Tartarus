@@ -355,36 +355,110 @@ type Manifest struct {
 	// "when" keys): the source is compiled only on lanes whose registry
 	// record matches every key, e.g. {"t_u64_native.c": {"u64_backend":
 	// "native"}}. Parse-only tools (lint, the lock, cppcheck) still see it.
-	SourceWhen      map[string]map[string]string `json:"source_when,omitempty"`
-	Generated       []GeneratedEntry             `json:"generated,omitempty"`
-	Tests           []string                     `json:"tests"`
-	BenchOracle     *BenchOracle                 `json:"bench_oracle,omitempty"`
-	Benches         []string                     `json:"benches,omitempty"`
-	Deps            []string                     `json:"deps,omitempty"`
-	FormalHarnesses []string                     `json:"formal_harnesses,omitempty"`
-	StaticChecks    []StaticCheck                `json:"static_checks,omitempty"`
-	SiteSalts       map[string]int               `json:"site_salts,omitempty"`
-	NegativeProbes  []NegativeProbe              `json:"negative_probes,omitempty"`
-	CleanRoom       *CleanRoomConfig             `json:"clean_room,omitempty"`
-	Adopted         *AdoptedConfig               `json:"adopted,omitempty"`
+	SourceWhen map[string]map[string]string `json:"source_when,omitempty"`
+	// CP 7.13: TreeSources names isolated assembly in the Tartarus arch tree
+	// (arch/<os>/<name>.<arch>.S, e.g. core/t_os's generated OS-call thunks)
+	// that the slice links on the lanes its source_when predicate selects.
+	// Every entry needs a predicate; the lock pins each file's bytes
+	// (tree_source_hashes) and the export copies the selected ones.
+	TreeSources     []string         `json:"tree_sources,omitempty"`
+	Generated       []GeneratedEntry `json:"generated,omitempty"`
+	Tests           []string         `json:"tests"`
+	TestExit        map[string]int   `json:"test_exit,omitempty"`
+	BenchOracle     *BenchOracle     `json:"bench_oracle,omitempty"`
+	Benches         []string         `json:"benches,omitempty"`
+	Deps            []string         `json:"deps,omitempty"`
+	FormalHarnesses []string         `json:"formal_harnesses,omitempty"`
+	StaticChecks    []StaticCheck    `json:"static_checks,omitempty"`
+	SiteSalts       map[string]int   `json:"site_salts,omitempty"`
+	NegativeProbes  []NegativeProbe  `json:"negative_probes,omitempty"`
+	CleanRoom       *CleanRoomConfig `json:"clean_room,omitempty"`
+	Adopted         *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
-	SizeBudget         *SizeBudget   `json:"size_budget,omitempty"`
-	ExecOracle         *ExecOracle   `json:"exec_oracle,omitempty"`
-	CBMCUnwind         int           `json:"cbmc_unwind,omitempty"`
-	UnverifiedBoundary string        `json:"unverified_boundary"`
-	MaxRetries         int           `json:"max_retries"`
-	MaxAmendments      int           `json:"max_amendments"`
-	ResolvedDeps       []ResolvedDep `json:"-"`
-	AssertSites        *sites.Table  `json:"-"`
+	SizeBudget         *SizeBudget `json:"size_budget,omitempty"`
+	ExecOracle         *ExecOracle `json:"exec_oracle,omitempty"`
+	CBMCUnwind         int         `json:"cbmc_unwind,omitempty"`
+	UnverifiedBoundary string      `json:"unverified_boundary"`
+	MaxRetries         int         `json:"max_retries"`
+	MaxAmendments      int         `json:"max_amendments"`
+	// CP 7.19: the L4-spill workload or fault backend (schema v2 only).
+	Spill        *SpillConfig  `json:"spill,omitempty"`
+	ResolvedDeps []ResolvedDep `json:"-"`
+	// SpillDeps are the spill block's deps not already in ResolvedDeps,
+	// resolved for the L4-spill program only (CP 7.19).
+	SpillDeps   []ResolvedDep `json:"-"`
+	AssertSites *sites.Table  `json:"-"`
 	// Dir is the slice directory the manifest was loaded from (CP 6.11:
 	// lets a build link t_rtmath_f64.c only for a slice that calls
 	// t_f64_sum). Not serialised, so it is not part of the canonical hash.
 	Dir string `json:"-"`
 }
 
+// Storage policies (CP 7.1, Q39: no permits, no heap). no_alloc: fixed
+// arrays only, no containers. static: typed static-capacity containers and
+// t_arena over caller-supplied storage, resident only. paged: static plus
+// paged page spaces (CP 7.4), which may spill on hosted lanes under the lane
+// policy. None of them needs a permit.
+const (
+	MemoryNoAlloc = "no_alloc"
+	MemoryStatic  = "static"
+	MemoryPaged   = "paged"
+	// MemoryExplicitAllocator is the pre-Q39 heap policy. Greenfield slices
+	// reject it; adopted projects (no compliance claim) keep it.
+	MemoryExplicitAllocator = "explicit_allocator"
+	// MemoryMechanism is the compliant-mechanism catalogue entry (CP 2.14)
+	// that replaces every heap policy.
+	MemoryMechanism = "mech-static-containers"
+)
+
+// legacyMemory maps each removed storage policy to the value tartarus
+// upgrade writes in its place: all of them become static, whose containers
+// and t_arena replace the heap (mech-static-containers).
+var legacyMemory = map[string]string{
+	MemoryExplicitAllocator: MemoryStatic,
+	"arena":                 MemoryStatic,
+	"pool":                  MemoryStatic,
+}
+
+// UpgradeMemoryPolicy returns the storage policy tartarus upgrade writes in
+// place of a removed one, and false for a value that needs no change.
+func UpgradeMemoryPolicy(mem string) (string, bool) {
+	next, ok := legacyMemory[mem]
+	return next, ok
+}
+
+// IsContainerMemory reports a storage policy that admits containers.
+func IsContainerMemory(mem string) bool {
+	return mem == MemoryStatic || mem == MemoryPaged
+}
+
+// ValidateMemoryPolicy accepts exactly no_alloc, static and paged. A removed
+// policy is refused with the compliant mechanism that replaces it and the
+// upgrade command that rewrites it.
+func ValidateMemoryPolicy(mem string) error {
+	switch mem {
+	case MemoryNoAlloc, MemoryStatic, MemoryPaged:
+		return nil
+	}
+	if next, ok := legacyMemory[mem]; ok {
+		return fmt.Errorf("memory %q was removed (Q39: no heap, no permits): use %q, whose typed static-capacity containers and t_arena over caller-supplied storage replace it (compliant-mechanism catalogue %s, docs/misra/mechanisms.md#%s); run 'tartarus upgrade <dir> --to 0.4.0' to rewrite the manifest and stamps",
+			mem, next, MemoryMechanism, MemoryMechanism)
+	}
+	return fmt.Errorf("invalid memory %q (expected no_alloc, static or paged)", mem)
+}
+
 // LoadManifest reads, normalizes defaults, and validates tartarus.json inside sliceDir.
 func LoadManifest(sliceDir string) (*Manifest, error) {
-	return loadManifest(sliceDir, true)
+	return loadManifest(sliceDir, true, false)
+}
+
+// LoadManifestLegacy is LoadManifest for tartarus upgrade and the mechanical
+// re-pin (CP 7.1): a greenfield manifest that still declares a removed
+// storage policy (explicit_allocator, arena, pool) is validated as the
+// policy upgrade will write, but keeps its declared value, so the lock it
+// was pinned under still verifies.
+func LoadManifestLegacy(sliceDir string) (*Manifest, error) {
+	return loadManifest(sliceDir, true, true)
 }
 
 // LoadManifestInSandbox is LoadManifest for tartarus-runner, where only the
@@ -392,10 +466,10 @@ func LoadManifest(sliceDir string) (*Manifest, error) {
 // repository-level docs outside the mount, so they are checked for shape only.
 // The host CLI resolves them against the repository (L0-cleanroom-spec).
 func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
-	return loadManifest(sliceDir, false)
+	return loadManifest(sliceDir, false, false)
 }
 
-func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
+func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -414,9 +488,16 @@ func loadManifest(sliceDir string, resolveCleanRoom bool) (*Manifest, error) {
 	if m.MaxAmendments == 0 {
 		m.MaxAmendments = DefaultMaxAmendments
 	}
+	declared := m.Memory
+	if legacyMemory && !(m.Mode == ModeAdopted && declared == MemoryExplicitAllocator) {
+		if next, ok := UpgradeMemoryPolicy(declared); ok {
+			m.Memory = next
+		}
+	}
 	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
 		return nil, err
 	}
+	m.Memory = declared
 	m.Dir = sliceDir
 	return &m, nil
 }
@@ -540,6 +621,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"exec_oracle", m.ExecOracle != nil},
 			{"size_budget", m.SizeBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
+			{"test_exit", len(m.TestExit) > 0},
+			{"tree_sources", len(m.TreeSources) > 0},
+			{"spill", m.Spill != nil},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -582,10 +666,8 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	default:
 		return fmt.Errorf("invalid concurrency %q (expected pure or concurrent)", m.Concurrency)
 	}
-	switch m.Memory {
-	case "no_alloc", "explicit_allocator":
-	default:
-		return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+	if err := ValidateMemoryPolicy(m.Memory); err != nil {
+		return err
 	}
 	// CP 3.1: declare a compliance tier (default portable), justify it when it is
 	// not portable, and validate the v2-only contract fields.
@@ -731,6 +813,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
 		return err
 	}
+	if err := m.validateSpill(sliceDir); err != nil {
+		return err
+	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
@@ -781,8 +866,15 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			return fmt.Errorf("source %q must have .c extension", s)
 		}
 	}
+	// CP 7.13: tree sources, after the v2-only fields and the slice sources.
+	if err := m.validateTreeSources(); err != nil {
+		return err
+	}
 	if len(m.Tests) == 0 {
 		return fmt.Errorf("manifest requires at least one test file")
+	}
+	if err := m.validateTestPrograms(); err != nil {
+		return err
 	}
 	for _, t := range m.Tests {
 		if err := validateRelPath(sliceDir, t); err != nil {
@@ -813,6 +905,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		}
 	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if err := m.validateSpill(sliceDir); err != nil {
 		return err
 	}
 	if m.CBMCUnwind < 0 {
@@ -913,10 +1008,12 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		}
 	}
 	if m.Memory != "" {
-		switch m.Memory {
-		case "no_alloc", "explicit_allocator":
-		default:
-			return fmt.Errorf("invalid memory %q (expected no_alloc or explicit_allocator)", m.Memory)
+		// Adopted code carries no compliance claim (Q8), so its legacy heap
+		// policy stays valid; the Q39 storage policies are accepted too.
+		if m.Memory != MemoryExplicitAllocator {
+			if err := ValidateMemoryPolicy(m.Memory); err != nil {
+				return err
+			}
 		}
 	}
 	if m.Compliance != "" {
@@ -982,6 +1079,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		}
 	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
+		return err
+	}
+	if err := m.validateSpill(sliceDir); err != nil {
 		return err
 	}
 	if m.Adopted == nil {
@@ -1093,9 +1193,12 @@ func validateDefine(def string, portable bool) error {
 	return nil
 }
 
-// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4).
-// The DOS lanes cannot assemble GNU `.S`, so they use `<name>.asm` for wasm.
-var AsmArches = []string{"x86_64", "sparc", "aarch64", "riscv64", "thumb"}
+// AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4;
+// i386 from CP 7.13a, the i386-gcc lane's asm_arch; sparc64 from CP 7.13e,
+// the 64-bit SPARC lanes'). The DOS lanes cannot
+// assemble GNU `.S`, so they use `<name>.asm` for wasm. A lane links the
+// assembly whose token equals its asm_arch fact (SourceOnLaneFacts).
+var AsmArches = []string{"x86_64", "i386", "sparc", "sparc64", "aarch64", "riscv64", "thumb"}
 
 // IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
 func IsAsmSource(rel string) bool {
@@ -1512,14 +1615,30 @@ func (m *Manifest) AllSources() []string {
 	return out
 }
 
-// validateSourceWhen checks source_when (CP 6.5): every key is a listed C
-// source, every predicate is nonempty and names registry fields only, and
-// every conditional source is compiled on at least one executing lane (a
-// predicate no lane matches would silently drop the file).
+// validateSourceWhen checks source_when (CP 6.5; CP 7.13a): every key is a
+// listed source, every predicate is nonempty and names selection facts only
+// (lanes.SelectionFactKeys) with nonempty values, an assembly file's explicit
+// asm_arch agrees with its name, and every conditional source is selected on
+// at least one executing lane (a predicate no lane matches would silently
+// drop the file; for assembly the predicate is checked as SourceInLaneSet
+// does, so assembly for an arch no lane has yet may still be conditional).
 func (m *Manifest) validateSourceWhen() error {
-	listed := make(map[string]bool, len(m.Sources))
+	allowed := map[string]bool{}
+	for _, k := range lanes.SelectionFactKeys() {
+		allowed[k] = true
+	}
+	listed := make(map[string]bool, len(m.Sources)+len(m.TreeSources))
 	for _, s := range m.Sources {
 		listed[filepath.ToSlash(filepath.Clean(s))] = true
+	}
+	inTree := make(map[string]bool, len(m.TreeSources))
+	for _, s := range m.TreeSources {
+		listed[filepath.ToSlash(filepath.Clean(s))] = true
+		inTree[filepath.ToSlash(filepath.Clean(s))] = true
+	}
+	tests := make(map[string]bool, len(m.Tests))
+	for _, t := range m.Tests {
+		tests[filepath.ToSlash(filepath.Clean(t))] = true
 	}
 	keys := make([]string, 0, len(m.SourceWhen))
 	for src := range m.SourceWhen {
@@ -1528,23 +1647,52 @@ func (m *Manifest) validateSourceWhen() error {
 	sort.Strings(keys)
 	for _, src := range keys {
 		when := m.SourceWhen[src]
-		if !listed[filepath.ToSlash(filepath.Clean(src))] {
-			return fmt.Errorf("source_when: %q is not listed in sources", src)
+		key := filepath.ToSlash(filepath.Clean(src))
+		if tests[key] && !listed[key] && !m.PerProgramTests() {
+			return fmt.Errorf("source_when: test %q may carry a predicate only where each test is its own program (schema_version 2, greenfield)", src)
 		}
-		if IsAsmSource(src) {
-			return fmt.Errorf("source_when: %q is assembly; assembly is already selected per lane by its extension", src)
+		if !listed[key] && !tests[key] {
+			return fmt.Errorf("source_when: %q is not listed in sources, tree_sources or tests", src)
 		}
 		if len(when) == 0 {
 			return fmt.Errorf("source_when[%q] must name at least one lane field", src)
 		}
+		whenKeys := make([]string, 0, len(when))
 		for key := range when {
-			if _, ok := (lanes.Lane{}).Field(key); !ok {
-				return fmt.Errorf("source_when[%q]: unknown lane field %q", src, key)
+			whenKeys = append(whenKeys, key)
+		}
+		sort.Strings(whenKeys)
+		for _, key := range whenKeys {
+			if !allowed[key] {
+				return fmt.Errorf("source_when[%q]: unknown lane field %q (selection facts: %s)", src, key, strings.Join(lanes.SelectionFactKeys(), ", "))
+			}
+			if when[key] == "" {
+				return fmt.Errorf("source_when[%q]: %s needs a nonempty value", src, key)
+			}
+			if strings.HasPrefix(key, lanes.OSDeclFactPrefix) && when[key] != lanes.OSDeclLibc && when[key] != lanes.OSDeclThunk {
+				return fmt.Errorf("source_when[%q]: %s is %q, want %s or %s", src, key, when[key], lanes.OSDeclLibc, lanes.OSDeclThunk)
 			}
 		}
+		if IsAsmSource(src) {
+			if a, ok := when["asm_arch"]; ok && a != AsmArch(src) {
+				return fmt.Errorf("source_when[%q]: asm_arch %q contradicts the file name, which selects asm_arch %q", src, a, AsmArch(src))
+			}
+		}
+		// CP 7.13: for a tree source (a generated OS-call thunk) the
+		// os_decl.<fn> terms are left out of this check: a lane profile
+		// (check --lane-profile) may give any posix lane either value, and
+		// no shipped lane needs a thunk, so a thunk's predicate would
+		// otherwise never match. Their values are checked above. A slice
+		// source or test keeps the whole predicate (review B4), so one that
+		// only a profile could select is still refused.
+		probeWhen := when
+		if inTree[key] {
+			probeWhen = withoutOSDecl(when)
+		}
+		probe := &Manifest{SourceWhen: map[string]map[string]string{src: probeWhen}}
 		selected := false
 		for _, l := range lanes.All() {
-			if l.Name != lanes.LaneAnalysis && l.Matches(when) {
+			if l.Name != lanes.LaneAnalysis && probe.SourceInLaneSet(src, l) {
 				selected = true
 				break
 			}
@@ -1556,20 +1704,57 @@ func (m *Manifest) validateSourceWhen() error {
 	return nil
 }
 
-// SourceOnLane reports whether source s (as listed in sources) is compiled on
-// lane (CP 6.5). A source without a source_when predicate is on every lane;
-// lane "" means every source (parse-only consumers); an unknown lane gets
-// only the unconditional sources.
-func (m *Manifest) SourceOnLane(s, lane string) bool {
-	if lane == "" || len(m.SourceWhen) == 0 {
+// withoutOSDecl is a predicate without its os_decl.<fn> terms.
+func withoutOSDecl(when map[string]string) map[string]string {
+	out := make(map[string]string, len(when))
+	for k, v := range when {
+		if !strings.HasPrefix(k, lanes.OSDeclFactPrefix) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// SourceOnLaneFacts is the one decision function of the selection model
+// (CP 7.13a): it reports whether a build for the lane with facts l compiles
+// or links source s (as listed in sources). The effective predicate of a
+// source is its source_when predicate (none: always true), and, for
+// assembly, also asm_arch=<the arch token of its name> (an assembly file
+// whose name carries no valid token is never selected). The zero Lane is
+// the parse-only view, which sees every source.
+func (m *Manifest) SourceOnLaneFacts(s string, l lanes.Lane) bool {
+	if l.Name == "" {
 		return true
+	}
+	if IsAsmSource(s) {
+		a := AsmArch(s)
+		if a == "" || l.AsmArch != a {
+			return false
+		}
 	}
 	when, conditional := m.SourceCondition(s)
-	if !conditional {
-		return true
+	return !conditional || l.Matches(when)
+}
+
+// SourceInLaneSet reports whether s belongs to the file set of the lane with
+// facts l: the files export ships and sourcePathOnLane asks about. It is
+// SourceOnLaneFacts, except that assembly of every arch stays in the set
+// when its own predicate holds (the decision is asked as if the lane had the
+// file's arch), so an exported tree still carries every arch's assembly, as
+// before CP 7.13a. Narrowing the export to the lane's own assembly is a
+// separate, deliberate change (STATE.md, v0.4.1 candidates).
+func (m *Manifest) SourceInLaneSet(s string, l lanes.Lane) bool {
+	if IsAsmSource(s) && l.Name != "" {
+		l.AsmArch = AsmArch(s)
 	}
-	l, ok := lanes.Get(lane)
-	return ok && l.Matches(when)
+	return m.SourceOnLaneFacts(s, l)
+}
+
+// SourceOnLane is SourceInLaneSet for the lane called lane (CP 6.5): lane ""
+// means every source (parse-only consumers); an unknown lane gets only the
+// unconditional sources.
+func (m *Manifest) SourceOnLane(s, lane string) bool {
+	return m.SourceInLaneSet(s, lanes.Facts(lane))
 }
 
 // SourceCondition returns the source_when predicate of source s, if any.
@@ -1584,12 +1769,19 @@ func (m *Manifest) SourceCondition(s string) (map[string]string, bool) {
 }
 
 // SourcesForLane returns AllSources() without the sources whose source_when
-// predicate does not match lane (lane "" keeps them all).
+// predicate does not match lane (lane "" keeps them all): the lane's file
+// set, SourcesForLaneFacts of the lane called lane.
 func (m *Manifest) SourcesForLane(lane string) []string {
+	return m.SourcesForLaneFacts(lanes.Facts(lane))
+}
+
+// SourcesForLaneFacts returns the sources in the file set of the lane with
+// facts l (SourceInLaneSet), in AllSources order.
+func (m *Manifest) SourcesForLaneFacts(l lanes.Lane) []string {
 	all := m.AllSources()
 	out := make([]string, 0, len(all))
 	for _, s := range all {
-		if m.SourceOnLane(s, lane) {
+		if m.SourceInLaneSet(s, l) {
 			out = append(out, s)
 		}
 	}
@@ -1749,4 +1941,23 @@ func FileSHA256(sliceDir, relPath string) (string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Check resolved names, including shared dependencies reached by a second edge.
+// Page policy owns the OS-facing part of the spill adapter.
+func (m *Manifest) checkHostDependency(dep *Manifest) error {
+	if m.EffectiveKind() == "executable" {
+		return nil
+	}
+	switch dep.Name {
+	case "t_os":
+		switch m.Name {
+		case "t_host", "t_spill", "t_page_policy":
+			return nil
+		}
+	case "t_host":
+	default:
+		return nil
+	}
+	return fmt.Errorf("pure-core rule: %s cannot depend on %s without kind: executable", m.Name, dep.Name)
 }

@@ -992,6 +992,13 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
             addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
                     "Dynamic allocation '" + cname + "' is forbidden in no_alloc mode.",
                     "Pass caller-owned bounded buffers instead of heap allocation.");
+        } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
+            // CP 7.1 (Q39): no heap under any storage policy; containers live
+            // on caller-supplied or static storage.
+            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
+                    "Dynamic allocation '" + cname + "' is forbidden in " + Cfg_.memory + " mode.",
+                    "Use t_arena or a typed static-capacity container over caller-supplied storage "
+                    "(compliant-mechanism catalogue mech-static-containers).");
         } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
             addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
                     "Direct libc heap call '" + cname + "' is forbidden in explicit_allocator mode.",
@@ -1626,7 +1633,12 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
         }
     }
 
-    // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION
+    // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION. Q22 (CP 7.7): it
+    // runs for every tier and for foreign_quarantine shells (the call graph is
+    // collected before the quarantine early return); only adopted C, which
+    // never reaches tartarus-lint, is exempt. The hint matches
+    // diag.RecursionHint (internal/diag/rules.go); the message is a
+    // fingerprint input and must not change.
     std::map<const clang::FunctionDecl *, int> indexMap;
     std::map<const clang::FunctionDecl *, int> lowLink;
     std::set<const clang::FunctionDecl *> onStack;
@@ -1677,7 +1689,13 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
                             addDiag("T-L1-NO-RECURSION", fn->getLocation(),
                                     "Recursion detected involving function '" +
                                         fn->getNameAsString() + "'.",
-                                    "Rewrite recursive calls as an explicit bounded iterative loop.");
+                                    "Replace the recursion with an explicit worklist on t_vec (core/t_vec): "
+                                    "put the locals of one call in a frame struct, generate a vec instance "
+                                    "for it (tartarus gen container --kind vec --type <frame_t> "
+                                    "--type-header <file.h>), then loop while the worklist is not empty: "
+                                    "pop a frame, and to descend push that frame back with its next step "
+                                    "before pushing the child (see the worklist comment in the generated "
+                                    "t_vec.h). A full worklist returns FULL instead of overflowing the stack.");
                         }
                     }
                 }

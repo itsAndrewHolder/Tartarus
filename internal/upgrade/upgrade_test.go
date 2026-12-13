@@ -207,3 +207,83 @@ func TestMigrateManifestRefusesOddLayout(t *testing.T) {
 		}
 	}
 }
+
+// TestUpgradeLegacyMemory (CP 7.1): a locked slice that declares the removed
+// explicit_allocator policy upgrades mechanically to static in the manifest
+// and every stamp, re-pins without spending the budget, and is idempotent.
+func TestUpgradeLegacyMemory(t *testing.T) {
+	dir := copySlice(t, filepath.Join("..", "..", "examples", "ringbuf"))
+	mp := filepath.Join(dir, contract.ManifestFilename)
+	raw, err := os.ReadFile(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(raw), `"memory": "no_alloc"`, `"memory": "explicit_allocator"`, 1)
+	if legacy == string(raw) {
+		t.Fatal("fixture has no memory line to rewrite")
+	}
+	if err := os.WriteFile(mp, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contract.LoadManifest(dir); err == nil {
+		t.Fatal("explicit_allocator must be rejected by the normal loader")
+	}
+	m, err := contract.LoadManifestLegacy(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := append([]string{m.Header}, m.AllSources()...)
+	files = append(files, m.Tests...)
+	files = append(files, m.Benches...)
+	for _, f := range files {
+		p := filepath.Join(dir, f)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(strings.Replace(string(b), " mem=no_alloc ", " mem=explicit_allocator ", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := Build(dir, Target, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(p); err != nil {
+		t.Fatal(err)
+	}
+	nm, err := contract.LoadManifest(dir)
+	if err != nil || nm.Memory != contract.MemoryStatic {
+		t.Fatalf("upgraded manifest memory: %+v %v", nm, err)
+	}
+	if err := contract.VerifyLock(dir, nm); err != nil {
+		t.Fatalf("re-pinned lock must verify: %v", err)
+	}
+	nl, err := contract.LoadLock(dir)
+	if err != nil || nl.Memory != contract.MemoryStatic {
+		t.Fatalf("lock memory pin: %+v %v", nl, err)
+	}
+	for _, f := range files {
+		b, _ := os.ReadFile(filepath.Join(dir, f))
+		first, _, _ := strings.Cut(string(b), "\n")
+		if err := contract.CheckStampMem(first, contract.MemoryStatic); err != nil || !strings.Contains(first, " mem=static ") {
+			t.Fatalf("%s stamp not upgraded: %q %v", f, first, err)
+		}
+	}
+	st, _ := contract.LoadState(dir)
+	if st.BudgetedAmendments() != 0 {
+		t.Fatalf("upgrade must not spend the budget: %+v", st)
+	}
+	p2, err := Build(dir, Target, false)
+	if err != nil || !p2.NoChanges {
+		t.Fatalf("second run must be a no-op: %+v %v", p2, err)
+	}
+}

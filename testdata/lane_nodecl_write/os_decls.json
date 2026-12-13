@@ -1,0 +1,12 @@
+{
+  "lane": "lane_nodecl_write",
+  "comment": "Test-only lane profile (CP 7.13), never a shipped lane: the x86_64 host lane's table with write marked thunk, as on a lane whose headers lack write's strict-C89 declaration. Used by tartarus check --lane-profile and internal/osgen's TestThunkTraceEqualsLibcTrace.",
+  "open": "libc",
+  "read": "libc",
+  "write": "thunk",
+  "close": "libc",
+  "lseek": "libc",
+  "unlink": "libc",
+  "getpid": "libc",
+  "_exit": "libc"
+}

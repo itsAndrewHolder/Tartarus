@@ -1,6 +1,6 @@
 # Adversarial Negative Verification Fixtures
 
-Each directory under `testdata/negative/` injects a single intentional defect to prove Tartarus catches the targeted bug class:
+Each directory under `testdata/negative/` injects a single intentional defect to prove Tartarus catches the targeted bug class (for rule causes and fixes, see [`docs/rules.md`](../../docs/rules.md) or run `tartarus explain <RULE_ID>`):
 
 | Fixture | Phase | Expected Gate | Expected Rule ID |
 | :--- | :--- | :--- | :--- |
@@ -8,6 +8,12 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `02_contract_drift` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` |
 | `57_negprobe_tamper` | `verify` | `L0-contract-lock` | `T-L0-CONTRACT-DRIFT` (locked, then the negative probe file is weakened; the message names probe `stack-oob`; CP 3.7) |
 | `03_recursion` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` |
+| `36_recursion_tier0` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (portable; direct and mutual recursion, hint names `t_vec`; CP 7.7) |
+| `37_recursion_tier1` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c89_lp64`; CP 7.7) |
+| `38_recursion_tier2` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c99_strict`; CP 7.7) |
+| `100_recursion_c23` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`c23_strict`, Tier 2, with `nullptr`/`constexpr`; CP 7.7) |
+| `39_recursion_tier3` | `verify` | `L1-tartarus-lint` | `T-L1-NO-RECURSION` (`gnu11_linux`; CP 7.7) |
+| `43_recursion_quarantine` | `verify` | `L1-quarantine-shell` | `T-L1-NO-RECURSION` (`foreign_quarantine` is no exemption; only `mode: adopted` is, see `testdata/recursion_adopted`; CP 7.7) |
 | `04_fn_macro` | `verify` | `L1-tartarus-lint` | `T-L1-NO-FN-MACRO` |
 | `05_backward_goto` | `verify` | `L1-tartarus-lint` | `T-L1-GOTO-POLICY` |
 | `06_no_assert` | `verify` | `L1-tartarus-lint` | `T-L1-ASSERT-DENSITY` |
@@ -32,6 +38,9 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `69_dos32_div_unlocated` | `verify --only L2-dos` | `L2-dos` | 32-bit fallback: `T-L2-DOS-CRASH`/`TIMEOUT` with the "unlocated (no fault handler in 32-bit mode)" prefix and no `file`/`line` (`TestDos32Unlocated`, CP 2.4) |
 | `70_cppcheck_misra_rekey` | `verify --only L1-cppcheck-misra` | `L1-cppcheck-misra` | `T-MISRA-7.1` at `octal.c`, report never names the addon's legacy edition (`TestCppcheckMisraRekeyE2E`, CP 2.8) |
 | `74_dos16_undef_extern` | `verify --only L2-dos` | `L2-dos` | `T-L2-DOS16-LINK` naming `t_missing_symbol` from wlink; 16-bit only, no 32-bit fallback (`TestDOS16LinkFailFixture`, CP 2.10a) |
+| `101_test_exit_unmet` | `verify` | every posix-lane gate that runs `test_tp_halt.c` (`L3-sparc-user`, `L3-kernel` on both rows, the `L4` profiles, `L4-coverage`) | `T-TEST-EXIT` (the program ends with 3, `test_exit` expects 0; the uart lanes never run it; `TestTestProgramsE2E`, CP 7.13b) |
+| `102_test_exit_not_a_test` | load | manifest | refused: `test_exit: "test_missing.c" is not listed in tests` (`TestTestProgramsFixture`, CP 7.13b) |
+| `103_thunk_read_overflow` | `verify` | `L4-asan-ubsan` | `T-L4-ASAN-UBSAN` (`test_tro_read.c` asks for 64 bytes into an 8-byte buffer through `t_os_sys_read`; a `stack-buffer-overflow` naming the program, also under `--lane-profile testdata/lane_all_thunk`, where it is reported from `__sanitizer_syscall_pre_impl_read` inside the generated wrapper; `TestThunkSanitizerE2E`, CP 7.13c) |
 | `75_suppress_cppcheck_comment` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at the `cppcheck-suppress` comment, `clamp.c:8` (`TestSuppressionFixtures`, CP 2.11) |
 | `76_suppress_gcc_pragma` | `verify --fast`, `verify --only L1-no-suppress` | `L1-no-suppress` | `T-L1-SUPPRESSION` at `#pragma GCC diagnostic`, `clamp.c:4` (`TestSuppressionFixtures`, CP 2.11) |
 | `77_deviation_dir` | `contract`, `verify` | `L0-manifest` | `T-L0-DEVIATION-FORBIDDEN` from the `deviations/` directory (`TestDeviationFixture`, CP 2.11) |
@@ -73,6 +82,7 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `32_kernel_float_fail` | `verify` | `L1-tartarus-lint` | `T-L1-KERNEL-NO-FLOAT` |
 | `33_size_budget` | `verify` | `L4-size` | `T-L4-SIZE-BUDGET` |
 | `35_u64_repr` | `verify` | `L1-tartarus-lint` | `T-L1-U64-OPAQUE`: one `t_u64` representation dependence per file, each at line 7: member `a.lo` (`u64_member.c`), pointer cast `*(const t_u32 *)&a` (`u64_cast.c`), operator `a + b` (`u64_op.c`, also a compile error in C), `sizeof(t_u64)` (`u64_sizeof.c`). `t_u64.h` copies only the handle typedef (CP 6.6); the passing twin is `testdata/u64_repr_ok` |
+| `40_spill_divergence` | `verify` | `L4-spill` | `T-L4-SPILL-DIVERGENCE` naming the minimum-cache run's first differing `T_DIFF` line: the generated minimum-cache pool `t_sd_min.c` is mutated so its `write_frame` stores each evicted page at its neighbour's place in the spill file (CP 7.19). Its deps are `../../../core/...`, so the E2E test copies it under a mirror of the repository (`mirrorSpillFixture`) |
 | `41_dialect_c99_as_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` |
 | `42_gnu_analyzer_double_free` | `verify` | `L4-gcc-analyzer` | `T-L4-GCC-ANALYZER` |
 | `52_cxx_source_as_c_tier` | `verify` | `L0-manifest` | `T-L0-MANIFEST` |

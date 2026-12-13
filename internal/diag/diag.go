@@ -172,6 +172,10 @@ type GateResult struct {
 	// slice: L5-cbmc's proof status under a key that binds the site to its
 	// exact inputs, harnesses and CBMC options.
 	ProvenAsserts []ProvenAssert `json:"proven_asserts,omitempty"`
+	// Notes (CP 7.19f) are facts about how the gate ran, such as an L5
+	// harness past its time budget. A note is never a diagnostic: it changes
+	// no verdict and does not stop the report from being cached.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // ProvenAssert is one t_hot_assert site's L5 proof record (CP 6.8). Status is
@@ -255,6 +259,7 @@ func ReproCommand(bin, dir, gate, image string) string {
 
 // Report is the unified machine- and human-readable output emitted by tartarus.
 type Report struct {
+	PagingState     string          `json:"paging_state,omitempty"`
 	ReportSchema    int             `json:"report_schema"`
 	Status          string          `json:"status"`
 	Phase           string          `json:"phase"`
@@ -274,12 +279,32 @@ type Report struct {
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
 	// Claim (CP 4.4, Q6): top-level MISRA claim status (e.g. "none" for c23_strict and C++ tiers).
 	Claim string `json:"claim,omitempty"`
+	// LaneProfile (CP 7.13) names the test-only lane profile of a
+	// check --lane-profile run: the profile directory and its os_decl
+	// facts. Such a report is never cached as the lane's result.
+	LaneProfile string `json:"lane_profile,omitempty"`
 	// ClaimReason (CP 4.6d): human-readable reason when Claim is "none".
 	ClaimReason string `json:"claim_reason,omitempty"`
 	// Coverage (CP 4.3, Q6): per-dialect MISRA C:2025 floor summary.
 	Coverage *FloorCoverage `json:"coverage,omitempty"`
 	// GNUInventory (CP 4.5, U7): GNU extension counts and locations for Tier 3.
 	GNUInventory []GNUInventoryEntry `json:"gnu_inventory,omitempty"`
+	// Sandbox (CP 7.12a): the check container's resolved size.
+	Sandbox *SandboxInfo `json:"sandbox,omitempty"`
+}
+
+// SandboxInfo is the check container size (TARTARUS_SANDBOX_CPUS and
+// TARTARUS_SANDBOX_MEMORY, clamped to the host) and the most L5 programs that
+// run at once (TARTARUS_L5_JOBS or its default).
+type SandboxInfo struct {
+	CPUs        int   `json:"cpus"`
+	MemoryBytes int64 `json:"memory_bytes"`
+	L5JobsMax   int   `json:"l5_jobs_max"`
+	// CP 7.15a: the CPU island the containers were pinned to, the bench CPU,
+	// and the largest fraction of its deadline any sandbox container used.
+	Island          string   `json:"island,omitempty"`
+	BenchCPU        *int     `json:"bench_cpu,omitempty"`
+	DeadlineUsedMax *float64 `json:"deadline_used_max,omitempty"`
 }
 
 // GNUInventoryEntry records one GNU extension kind counted by L1-gnu-inventory.
@@ -698,6 +723,10 @@ func (r *Report) FormatHuman() string {
 	if c := r.ComplianceReport; c != nil && !c.Loud() {
 		fmt.Fprintf(&b, "  portable_ratio=%d%%\n", c.RatioPercent())
 	}
+	if r.Sandbox != nil {
+		fmt.Fprintf(&b, "  sandbox: %d CPUs, %d MiB, up to %d L5 programs at once\n",
+			r.Sandbox.CPUs, r.Sandbox.MemoryBytes>>20, r.Sandbox.L5JobsMax)
+	}
 	if r.Ratchet != nil {
 		fmt.Fprintf(&b, "  Ratchet: debt %d -> %d (shrunk_by=%d, suppressed=%d, cleared=%v)\n",
 			r.Ratchet.BaselineBefore, r.Ratchet.BaselineAfter,
@@ -712,6 +741,9 @@ func (r *Report) FormatHuman() string {
 		b.WriteByte('\n')
 		if g.Repro != "" {
 			fmt.Fprintf(&b, "      repro: %s\n", g.Repro)
+		}
+		for _, note := range g.Notes {
+			fmt.Fprintf(&b, "      note: %s\n", note)
 		}
 	}
 

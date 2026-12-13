@@ -10,7 +10,7 @@
   "compliance_reason": "Tier 3 gnu11_linux negative fixture for -fanalyzer double-free (CP 4.5)",
   "concurrency": "pure",
   "env": "hosted",
-  "memory": "explicit_allocator",
+  "memory": "no_alloc",
   "header": "g11df.h",
   "sources": ["g11df.c"],
   "tests": ["test_g11df.c"],

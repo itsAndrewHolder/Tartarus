@@ -1,0 +1,398 @@
+{
+  "schema": "e2e-affected/2",
+  "note": "CP 7.19b, CP 7.19e: Go code is judged by the gate code closure table (internal/gates/closure_gen.json: every Go source, go.mod and embedded file the walk read, by declaration digest); this map judges every other path: path globs -> the E2E tests a change there reaches. A changed path neither the table nor a rule covers selects the whole suite. make test-e2e-affected BASE=<commit> runs the selection; make verify-run and every milestone close run the whole suite. Add a rule when a test starts reading a new non-Go path.",
+  "rules": [
+    {
+      "paths": [
+        "go.sum",
+        "Makefile",
+        "scripts/host-bounded.sh",
+        "scripts/host-budget.sh",
+        "scripts/run-alone.sh",
+        "scripts/docker-bounded.sh",
+        "tools/**",
+        "docker/**",
+        "arch/**",
+        "include/**",
+        "schemas/**",
+        "VERSION",
+        "core/t_cscan/**",
+        "core/t_json/**",
+        "core/t_pcheck/**",
+        "core/t_rtmath/**",
+        "core/t_sha256/**",
+        "core/t_diff/**",
+        "core/t_lock/**",
+        "core/t_u64/**",
+        "core/t_f64/**",
+        "core/t_os/**",
+        "core/t_page/**",
+        "core/t_page_policy/**",
+        "core/t_spill/**"
+      ],
+      "all": true,
+      "why": "the image, the build or the run itself: every test runs them (these core slices are copied into the image; go.sum would be a dependency; Go code and embedded files are judged by the closure table)"
+    },
+    {
+      "paths": [
+        "internal/e2e/affected.json"
+      ],
+      "tests": [
+        "TestAffectedGlob",
+        "TestAffectedMap"
+      ],
+      "why": "the data map itself (TestAffectedMap reads it)"
+    },
+    {
+      "paths": [
+        "internal/e2e/transcripts/**"
+      ],
+      "tests": [
+        "TestNormalizer",
+        "TestTranscriptParse",
+        "TestTranscripts"
+      ],
+      "why": "CP 7.19c: the transcript runner, its normalizer and the transcripts (docs/transcripts.md)"
+    },
+    {
+      "paths": [
+        "core/**"
+      ],
+      "tests": [
+        "TestObjConstZeroCostE2E"
+      ],
+      "why": "TestObjConstZeroCostE2E copies the whole core tree and checks every core in its baseline"
+    },
+    {
+      "paths": [
+        "examples/ringbuf/**"
+      ],
+      "tests": [
+        "TestFixApplyUnlockedE2E",
+        "TestObjConstZeroCostE2E",
+        "TestPositiveExamplesE2E",
+        "TestProvenanceE2E",
+        "TestRatchetLifecycleE2E",
+        "TestReviewFlowE2E",
+        "TestUpgradeE2E",
+        "TestUpgradeRefusesModifiedTest",
+        "TestUpgradeStampOnly"
+      ],
+      "why": "copied by these tests"
+    },
+    {
+      "paths": [
+        "examples/brownfield_legacy_crc/**",
+        "examples/concurrent_counter/**",
+        "examples/cxx_ringbuf/**",
+        "examples/quarantine_iconv/**"
+      ],
+      "tests": [
+        "TestPositiveExamplesE2E"
+      ],
+      "why": "positive examples"
+    },
+    {
+      "paths": [
+        "testdata/negative/**"
+      ],
+      "tests": [
+        "TestAsmFixtures",
+        "TestBudgetE2E",
+        "TestC23KeywordFixture",
+        "TestCircuitBreakerE2E",
+        "TestContagionFixtures",
+        "TestCppcheckMisraRekeyE2E",
+        "TestDOS16LinkFailFixture",
+        "TestDeviationFixture",
+        "TestDogfoodSelfVerifyE2E",
+        "TestDos32Unlocated",
+        "TestDosFaultLocatedE2E",
+        "TestFixApplyUnlockedE2E",
+        "TestFixWritesV2StampE2E",
+        "TestGuestAssertLocatedE2E",
+        "TestNegProbeBlindE2E",
+        "TestNegativeFixturesE2E",
+        "TestRatchetLifecycleE2E",
+        "TestReportSchemaE2E",
+        "TestReproOnEveryFailedGateE2E",
+        "TestReviewFixtures",
+        "TestSarifE2E",
+        "TestSizeDOSFallback",
+        "TestStampLazyE2E",
+        "TestStampTierMismatchE2E",
+        "TestSuppressionFixtures",
+        "TestTartarusCoreFullDisk",
+        "TestTestProgramsE2E",
+        "TestThunkSanitizerE2E",
+        "TestTriageMixedRepoE2E"
+      ],
+      "why": "negative fixtures, grouped: every test that reads any of them"
+    },
+    {
+      "paths": [
+        "testdata/asm_ok/**"
+      ],
+      "tests": [
+        "TestAsmAuditDirs",
+        "TestAsmFixtures",
+        "TestAsmRejectedForNativeTargets"
+      ],
+      "why": "assembly fixtures"
+    },
+    {
+      "paths": [
+        "testdata/compiler_evidence/**"
+      ],
+      "tests": [
+        "TestC23KeywordFixture",
+        "TestCompilerEvidence"
+      ],
+      "why": "compiler-evidence fixtures"
+    },
+    {
+      "paths": [
+        "testdata/contagion_ok/**"
+      ],
+      "tests": [
+        "TestContagionUpwardAllowed"
+      ],
+      "why": "upward contagion fixture"
+    },
+    {
+      "paths": [
+        "testdata/dos16_float/**"
+      ],
+      "tests": [
+        "TestDOS16FloatFixture"
+      ],
+      "why": "DOS16 float fixture"
+    },
+    {
+      "paths": [
+        "testdata/dos_32bit_fallback/**"
+      ],
+      "tests": [
+        "TestDOS32BitFallbackAndSetupMSVCGuardE2E"
+      ],
+      "why": "DOS32 fallback fixture"
+    },
+    {
+      "paths": [
+        "testdata/f64_bits_ok/**"
+      ],
+      "tests": [
+        "TestDOS16FloatFixture",
+        "TestF64BitsDiffExecE2E"
+      ],
+      "why": "f64 bit-pattern fixture"
+    },
+    {
+      "paths": [
+        "testdata/lane_all_thunk/**"
+      ],
+      "tests": [
+        "TestCoverageContinuous",
+        "TestKernelLanesE2E",
+        "TestOsThunksSparcE2E",
+        "TestThunkSanitizerE2E"
+      ],
+      "why": "all-thunk lane fixture"
+    },
+    {
+      "paths": [
+        "testdata/lane_nodecl_write/**"
+      ],
+      "tests": [
+        "TestOsFixturesE2E"
+      ],
+      "why": "lane fixture"
+    },
+    {
+      "paths": [
+        "testdata/os_bare_ok/**",
+        "testdata/os_hosted_ok/**"
+      ],
+      "tests": [
+        "TestOsFixturesE2E"
+      ],
+      "why": "OS adapter fixtures"
+    },
+    {
+      "paths": [
+        "testdata/positive/**"
+      ],
+      "tests": [
+        "TestAsmCheckPositiveE2E"
+      ],
+      "why": "positive inline-assembly fixture"
+    },
+    {
+      "paths": [
+        "testdata/recursion_adopted/**"
+      ],
+      "tests": [
+        "TestTranscripts"
+      ],
+      "why": "adopted recursion fixture (transcripts/recursion_adopted.txt)"
+    },
+    {
+      "paths": [
+        "testdata/negprobe_ok/**"
+      ],
+      "tests": [
+        "TestFixWritesV2StampE2E",
+        "TestNegProbeBlindE2E",
+        "TestNegProbeOKE2E",
+        "TestStampMemMismatchE2E",
+        "TestStampPortableSkipsGate",
+        "TestStampSchema1OnV2E2E",
+        "TestStampTierMismatchE2E"
+      ],
+      "why": "negative-probe and stamp fixtures"
+    },
+    {
+      "paths": [
+        "testdata/test_programs_ok/**"
+      ],
+      "tests": [
+        "TestCoverageContinuous",
+        "TestTestProgramsE2E"
+      ],
+      "why": "test-program fixture"
+    },
+    {
+      "paths": [
+        "docs/bench/**"
+      ],
+      "tests": [
+        "TestObjConstZeroCostE2E"
+      ],
+      "why": "obj-constants baseline"
+    },
+    {
+      "paths": [
+        "docs/impl/**"
+      ],
+      "tests": [
+        "TestImplProfileE2E"
+      ],
+      "why": "implementation profile"
+    },
+    {
+      "paths": [
+        "docs/specs/**",
+        "docs/cleanroom/**"
+      ],
+      "tests": [
+        "TestDogfoodSelfVerifyE2E",
+        "TestObjConstZeroCostE2E",
+        "TestV030FeaturesE2E"
+      ],
+      "why": "copied beside clean-room slices"
+    },
+    {
+      "paths": [
+        "testdata/adopted_fuzz/**",
+        "testdata/adopted_kv/**",
+        "testdata/adopted_mixed/**",
+        "testdata/adopted_newleak/**",
+        "testdata/bench_ok/**",
+        "testdata/cbmc_cxx_ok/**",
+        "testdata/cleanroom_ok/**",
+        "testdata/compdb_c23_mixed/**",
+        "testdata/compdb_cxx_mixed/**",
+        "testdata/compdb_make/**",
+        "testdata/compdb_tok/**",
+        "testdata/dialect_c11/**",
+        "testdata/dialect_c17/**",
+        "testdata/dialect_c23/**",
+        "testdata/dialect_c99/**",
+        "testdata/dialect_cxx17/**",
+        "testdata/dialect_gnu11/**",
+        "testdata/dialect_gnuxx17/**",
+        "testdata/exec_oracle/**",
+        "testdata/floor_c11/**",
+        "testdata/floor_c17/**",
+        "testdata/floor_c99/**",
+        "testdata/gen_container/**",
+        "testdata/generated_bison/**",
+        "testdata/hot_assert/**",
+        "testdata/hot_assert_refuse/**",
+        "testdata/kernel_ok/**",
+        "testdata/migrate_c99/**",
+        "testdata/migrate_c99_weaker/**",
+        "testdata/migrate_cxx_extract/**",
+        "testdata/nonportable_c99/**",
+        "testdata/runtime_recursion/**",
+        "testdata/runtime_stubs/**",
+        "testdata/site_assert_bench/**",
+        "testdata/static_checks_ok/**",
+        "testdata/tier1_lp64_ok/**",
+        "testdata/u64_repr_ok/**"
+      ],
+      "none": true,
+      "why": "read by unit tests only, never by an E2E test"
+    },
+    {
+      "paths": [
+        "scripts/**"
+      ],
+      "except": [
+        "scripts/host-bounded.sh",
+        "scripts/host-budget.sh",
+        "scripts/run-alone.sh",
+        "scripts/docker-bounded.sh"
+      ],
+      "none": true,
+      "why": "checkpoint and repo scripts; the E2E run uses only the four scripts the first rule lists"
+    },
+    {
+      "paths": [
+        "docs/v0.*/**",
+        "docs/research/**",
+        "docs/zeus/**",
+        "docs/roadmap.md",
+        "docs/manifest.md",
+        "docs/rules.md",
+        "docs/transcripts.md",
+        "docs/*.jpg",
+        "docs/*.svg",
+        "README.md",
+        "LICENSE-*",
+        "skills/**",
+        ".github/**"
+      ],
+      "none": true,
+      "why": "plans, prose and CI workflows: no E2E test reads them"
+    },
+    {
+      "paths": [
+        "internal/gates/closure_gen.json"
+      ],
+      "none": true,
+      "why": "generated from the Go sources the closure table judges by declaration; no E2E test reads it"
+    },
+    {
+      "paths": [
+        "**/*_test.go"
+      ],
+      "none": true,
+      "why": "unit tests of other Go packages: the E2E suite runs none of them (internal/e2e test files are code the closure table judges)"
+    },
+    {
+      "paths": [
+        "internal/**/testdata/**"
+      ],
+      "none": true,
+      "why": "unit-test data of Go packages; no E2E test reads it (embedded files are judged by the closure table)"
+    },
+    {
+      "paths": [
+        "docs/misra/*.md"
+      ],
+      "none": true,
+      "why": "MISRA prose; the embedded tables beside it are judged by the closure table"
+    }
+  ]
+}

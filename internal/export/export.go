@@ -92,7 +92,14 @@ func (e *ExportError) Unwrap() error { return e.Err }
 func depRuleError(fallback string, err error) error {
 	var tc *contract.TierContagionError
 	if errors.As(err, &tc) {
-		return &ExportError{RuleID: "T-L0-TIER-CONTAGION", Err: err}
+		rule := "T-L0-MEMORY-POLICY"
+		for _, e := range tc.Edges {
+			if e.RuleID() != rule {
+				rule = e.RuleID()
+				break
+			}
+		}
+		return &ExportError{RuleID: rule, Err: err}
 	}
 	return &ExportError{RuleID: fallback, Err: err}
 }
@@ -660,7 +667,7 @@ func Export(opts Options) (Result, error) {
 			hppFile = m.Name + ".hpp"
 		}
 		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile,
-			m.Concurrency == "concurrent" && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
+			contract.UsesSync(m, deps) && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
 		res.VerifyLog = logOut
 		if verr != nil {
 			return res, verr
@@ -1055,7 +1062,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		}
 	}
 	rtSrc := TartarusRuntimeCBase + ExportSiteRuntime
-	if m.Concurrency == "concurrent" {
+	if contract.UsesSync(m, deps) {
 		if err := writeFile("tartarus_sync.h", TartarusSyncH); err != nil {
 			return nil, nil, err
 		}
@@ -1098,6 +1105,19 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 				return err
 			}
 			cFiles = append(cFiles, cName)
+		}
+		// CP 7.13: the lane's tree sources (arch/ OS-call thunks), from the
+		// arch tree built into Tartarus, beside the slice's own files.
+		for _, t := range sm.TreeSourcesForLaneFacts(lanes.Facts(opts.Lane)) {
+			tName := filepath.Base(t)
+			tRaw, err := contract.TreeSourceBytes(t)
+			if err != nil {
+				return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+			}
+			if err := writeFile(tName, string(tRaw)); err != nil {
+				return err
+			}
+			cFiles = append(cFiles, tName)
 		}
 		return nil
 	}
@@ -1265,5 +1285,15 @@ func laneBuildsOnHost(lane string) bool {
 	l, _ := lanes.Get(lane)
 	a, errA := gen.LaneTypesBody(host)
 	b, errB := gen.LaneTypesBody(l)
-	return errA == nil && errB == nil && strings.ReplaceAll(a, "lane "+host.Name, "") == strings.ReplaceAll(b, "lane "+l.Name, "")
+	return errA == nil && errB == nil && hostNeutralTypes(a, host.Name) == hostNeutralTypes(b, l.Name)
+}
+
+// pagingLaneLine is the per-lane paging table index (CP 7.18); it selects a
+// row of t_page_lane.c and says nothing about the data model.
+var pagingLaneLine = regexp.MustCompile(`(?m)^enum \{ T_PAGING_LANE = [0-9]+ \};$`)
+
+// hostNeutralTypes drops what differs between lanes with the same data model:
+// the lane name and the paging table index.
+func hostNeutralTypes(body, lane string) string {
+	return pagingLaneLine.ReplaceAllString(strings.ReplaceAll(body, "lane "+lane, ""), "")
 }

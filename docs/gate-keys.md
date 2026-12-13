@@ -1,0 +1,175 @@
+# Gate keys: what the caches key on, the runner's place, per-gate code keys
+
+Hand-written design note (CP 7.19d, Rev 8.3 Q4: S.1 with S.2 under one key design).
+CP 7.19d implemented the runner part; CP 7.19e implemented the per-gate code key (§3).
+Cards 7.19d and 7.19e name `docs/impl/gate-keys.md`; that folder holds only generated
+lane profiles (`TestImplProfile` refuses any other file there), so the note lives here.
+
+## 1. The two caches today (after CP 7.19e)
+
+**Gate cache** (`internal/gates/cache.go`). One entry per gate and per layer invocation,
+`<cache>/gates/<key>.json`, where `<cache>` is `TARTARUS_CACHE_DIR` or
+`$HOME/.cache/tartarus`. `Key(in, gate)` is the sha256 of the JSON of
+`{Version: gateCacheVersion, Slice: CacheInput, Gate: name, Code, Go}`, where `Code` is the
+gate's own code digest (§3; cache version 6) and `Go` the toolchain (`runtime.Version()`;
+`make build` builds the host and the runner with one `go`). `CacheInput` holds:
+
+| Field | Source | Covers |
+| :- | :- | :- |
+| `Tree` | `CacheTreeDigest(slice)`: every file and mode, `.tartarus-state.json` and `assert_sites.json` skipped | the slice inputs (including `tartarus.json`) |
+| `Image` | `docker.InspectVerifyImage`: the immutable image ID | the pinned lane toolchains |
+| `SDK` | `CacheSDKDigest(~/.cache/tartarus/msvc-sdk)` when present | the opt-in Windows SDK lane |
+| `Dependencies` | `CacheTreeDigest` of each `/deps/<name>` mount | dependency slices |
+| `Compliance`, `Std`, `LintDialect`, `GCCDriver`, `ClangDriver`, `Pedantic`, `Flags` | the manifest and the verify argv (plus formal timeout and the L5 skip mode) | the gate's configuration |
+| `SandboxCPUs`, `SandboxMemory`, `L5Jobs`, `Island`, `BenchCPU` | `envcfg` | the resources the verdict was reached with |
+
+Only a passing report with no diagnostics is stored (`cacheableReport`); `L4-bench` never is;
+skips only with an allow-listed reason. A missing key part (an unusable code table, §3) means
+no key: nothing is read or stored. `HostBinary` (CP 7.15a) and `Runner` (CP 7.19d) left the
+key at CP 7.19e: the per-gate `Code` covers both.
+
+**Proof cache** (`internal/gates/proofcache.go`). One entry per L5 program run,
+`<proofs>/v1/<image>/<slice>/<key>.json` under `TARTARUS_PROOF_DIR` or
+`$HOME/.cache/tartarus/proofs`. `proofKeyInput` holds the schema, the engine and its
+`--version` output, the image ID, the formal timeout, the step, the root-tree digests taken
+before any program ran (`Roots`, the generated harness files included), the sites table, the
+normalized argv and extra arguments, and the digest of every file or outside tree the argv
+names (`Files`). Only exit 0 without timeout or signal is stored.
+
+## 2. The runner's place (S.1, CP 7.19d)
+
+- **Built on the host.** `make build` runs `go run ./internal/docker/installrunner`, which
+  builds `cmd/tartarus-runner` with the one definition of the flags
+  (`internal/docker.RunnerBuildEnv`, `RunnerBuildArgs`: `CGO_ENABLED=0 GOOS=linux
+  GOARCH=amd64 go build -trimpath -ldflags=-s -w`, the flags the image's `go-builder`
+  stage used), installs it at `$HOME/.cache/tartarus/runner/<sha256>/tartarus-runner`
+  (mode 0555, atomic rename) and prints the digest. `bin/tartarus` is then linked with
+  `-X .../internal/docker.runnerDigest=<sha256>`: the host pins the runner; the runner
+  never holds its own digest.
+- **Mounted, never baked.** Every sandbox `docker run` that runs the runner adds
+  `--mount type=bind,source=<path>,target=/usr/local/bin/tartarus-runner,readonly`
+  (`buildSandboxArgs`; `--mount` so a Windows drive letter is no separator, and a missing
+  source fails instead of being created). Image tool runs (`RunToolInSandbox`) and the raw
+  `docker run` sites in the E2E suite run image tools only and mount nothing. The image no longer contains the runner
+  (`docker/Dockerfile`; `scripts/check-image-contents.sh` fails if it does).
+- **The file read is the file hashed.** `ResolveRunner` re-hashes the file before every
+  sandbox start and compares it with the digest that names its directory; a missing,
+  non-regular or changed file fails the run with a next-action error (run `make build`).
+  Resolution order: the build-time pin (when its file is missing, a `tartarus-runner`
+  beside the executable with that digest is installed), else `TARTARUS_RUNNER_DIGEST`;
+  else, inside the Tartarus source tree (tests, `go run`), build from that tree with the
+  same flags; else a `tartarus-runner` beside the executable (a release archive),
+  installed by its digest. A pin always wins over the env. What the check does not catch:
+  a `bin/tartarus` that was not rebuilt after a source change still mounts its old, intact
+  runner (`make build` is the step); and the hash is checked on the path just before
+  `docker run`, so a process rewriting the user's own read-only cache file in that instant
+  would not be seen (the cache is the user's, mode 0555).
+- **Keys.** The image ID no longer covers the runner, so the gate key gained `Runner`
+  (cache version 5), replaced at CP 7.19e by each gate's code digest (§3). The proof
+  key gains nothing: a proof is about the generated harness files, the argv and the prover,
+  all already hashed, and a reused record replays the raw prover output, which the current
+  runner classifies again (`proofcache.go`, CP 7.17a contract), so a runner change in how
+  output is read still takes effect; a runner change that produces the same files and argv
+  reuses the proof. Proof stores stay per image ID, so a runner or template
+  edit (no image change) keeps every unaffected proof, where an image rebuild used to drop
+  them all.
+- **Toolchain.** The runner is now compiled by the host's Go (`go.mod` sets the language
+  version), not the image's pinned `golang:1.24`; the digest records whichever compiler
+  built it. Reproducible-build checks of the host binary and generators are Q20 (v0.4.1).
+- **Image label.** `org.tartarus.verify-cache-protocol` stays: it still tells the host the
+  image is cache-capable. An older image that still ships a runner works too: the mount
+  shadows its copy.
+
+## 3. Per-gate code keys (S.2, CP 7.19e, implemented)
+
+**Goal.** Each gate key carries `Code`, the digest of the code that gate's verdict depends
+on, so a host edit outside it keeps the cached result. The proof key is unchanged (it
+already keys on generated files and prover inputs). Andrew chose the declaration walk plus
+E2E reuse (STATE.md, "Andrew's ruling on CP 7.19e"); the package closure the card names
+would have been one closure for every gate (measured at CP 7.19d: `internal/gates` alone is
+20 of the runner's 21 module packages).
+
+**What is keyed.** The cached units are the runner's verify invocations, one per entry of
+the gate registry `verifyInvocationCalls` (`internal/gates/verify.go`, keyed like
+`verifyInvocationNames`: `core-lock`, `exec-oracle`, `layer1` … `layer5`), and the whole
+report under the subcommand name (`verify`, `verify-fast`, `verify-only`). An invocation
+keys on its own closure; every other name keys on `runner`, the whole runner's closure. A
+whole-report miss with invocation hits still replays the unaffected layers.
+
+**The walk** (`internal/closure`, stdlib `go/build`, `go/parser`, `go/types`; the
+generator is `go run ./internal/gates/closuregen`, run first by `make build`):
+
+1. Every module package is type-checked for `linux/amd64` (the runner's target; files other
+   targets would build are hashed whole as file units of their package). The E2E package
+   is checked with its test files.
+2. The unit is the top-level declaration: function, method, type spec, variable spec,
+   constant group; `init` functions are numbered per file. A unit's digest is the sha256 of
+   its source text from its keyword to its end (no doc comment, no position), so a line
+   shift or a comment between declarations changes nothing. Embedded files (`//go:embed`,
+   resolved like the go command) and `go.mod` are file units hashed by content.
+3. Edges (conservative): every identifier that names a module declaration (`types.Info.Uses`,
+   generic instantiations by their origin); a reached type brings all its methods (a call
+   through an interface reaches the methods of every reached type: a value's dynamic type
+   is built by code that names it); a unit brings its package's `init` functions and the
+   files its build constraints leave out, and a blank import the imported package's `init`
+   functions; a reached package-level variable brings every
+   declaration that may write it (assignment, `&v`, `v.M()`, `delete`/`clear`/`copy`,
+   any use of a map, slice, pointer, channel or interface variable other than an index read,
+   `len`/`cap`, `range`, a comparison or an argument of a listed read-only stdlib call),
+   but only writers linked into the same binary (the runner side and the host side are
+   walked separately; a host-only writer cannot change what the runner reads); a variable's
+   `//go:embed` files; `go.mod` in every root.
+4. Roots come from the source, never from a list in the generator: the registry entries;
+   declarations marked `//tartarus:closure shared` (runner side: `prepareVerify`,
+   `runInvocation`, `loadGateSlice`, `emitVerifyCacheResponse`, `DecodeVerifyCacheInput`,
+   `NewProofSession`, `RunnerBuildEnv`, `RunnerBuildArgs`) and `//tartarus:closure host`
+   (`runCheckGates`, `RunVerifyCachedWith`, `Key`) are in every gate's closure;
+   `//tartarus:closure runner` marks the runner's `main` (root `runner`).
+5. The table (`internal/gates/closure_gen.json`, schema `tartarus-closure/1`) is language-
+   neutral: `files` (every file the walk read), `units` (id, file, sha256), `roots` (name,
+   sha256 over the sorted id/digest lines, unit indexes, includes), `dynamic` (reflect method
+   lookups a root reaches; must stay empty). `internal/gates/closure_gen.go` holds the gate
+   digests, the source digest and the `//go:embed` patterns (the walk type-checks a fixed
+   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Zeus's
+   per-function verdict cache can read the same format.
+
+**Which table a run trusts.** `gateCodeUsable`: a `make build` binary (runner pinned) was
+built right after its table; a run from the source tree (`go run`, `go test`) recomputes
+`srcdigest.Digest` (every non-test `.go` file, `go.mod`, the files the `//go:embed` patterns
+match now, so a file added to an embedded directory counts) and has no key
+when the table is older than the sources; a release binary outside the tree carries the
+table of the sources it was built from. `TestGateClosureTable/fresh` fails on a stale
+committed table.
+
+**Measured shape (CP 7.19e, this tree).** 2934 units; each registry gate reaches 738 to 947
+of them, 733 shared by all nine (cache machinery, assertion staging, size probes, the tier
+matrix, manifest loading); a gate's own share is 5 (`core-lock`) to 214 (`layer4`). The
+MISRA tables reach `layer1` only.
+
+**What the walk cannot see**, and the guards: a call made only through `reflect` (the
+`dynamic` list, `TestGateClosureTable/no_dynamic`); an `init` function whose only effect is
+outside module variables (none today: the `init` functions of `internal/gen` and
+`internal/lanes` write their registries, so they are writers); writes through an alias the
+write rule does not see (an element of an index read kept and changed later); the runner's
+flag parsing in `main` (only the `runner` root has it; the flags themselves are in the key).
+Tests: `TestGateClosureKey/{outside_edit_keeps,inside_edit_misses,misra_table_misses,
+seeded_mutant_per_gate}` (a `panic` mutant in a function only that gate reaches changes that
+gate's key and no other); every milestone close runs the whole verification uncached.
+
+**E2E selection** (`make test-e2e-affected`): the table also has a root per E2E test (its
+own walk from the test function and `TestMain`; a test that reaches `requireE2E`, marked
+`//tartarus:closure binary`, also includes `binary`, every main package's walk). A changed
+file the table read is judged by declaration digests (the table committed at `BASE`
+against a fresh walk of the working tree; no table at `BASE` selects the whole suite);
+other paths by the data map `internal/e2e/affected.json` (schema 2, fixtures, docs,
+scripts, the image's inputs). Another test is never a test's writer (one test's writes
+reach another only when both run).
+
+**Options considered at CP 7.19d.**
+
+| Option | Gain | Cost | Risk |
+| :- | :- | :- | :- |
+| Declaration closure (chosen) | template and generator edits miss only the gates that reach them | about 1.5 cards (a stdlib type walk) | missed dynamic reference (guarded above) |
+| Package closure, as card 7.19e words it | edits in 5 host-only packages only; every gate shares one closure today | under 1 card | none, but near zero gain |
+| Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port |
+| Creative: key on executed code (coverage profile of a reference run per gate) | the tightest key | about 1 card | an input that takes a path the reference run did not is a wrong cache hit; needs the static walk as a floor anyway |

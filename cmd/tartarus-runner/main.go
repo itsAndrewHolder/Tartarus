@@ -13,6 +13,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
@@ -30,6 +31,7 @@ func (s *stringListFlag) Set(v string) error {
 }
 
 func emitReport(rep diag.Report) int {
+	l5timing.FlushToStderr(l5timing.Path())
 	rep.Stamp()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -43,7 +45,9 @@ func emitReport(rep diag.Report) int {
 	return 0
 }
 
+//tartarus:closure shared
 func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
+	l5timing.FlushToStderr(l5timing.Path())
 	response.Report.Stamp()
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		fmt.Fprintf(os.Stderr, "encode cache response: %v\n", err)
@@ -55,6 +59,88 @@ func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 	return 0
 }
 
+// loadGateSlice loads the slice and its mounted dependencies as every gate
+// sees them and applies the tier firewall; a non-nil report is the failure
+// to emit (a shared closure root of every gate, CP 7.19e).
+//
+//tartarus:closure shared
+func loadGateSlice(sub, sliceDir, depsDir string, depNames, spillDepNames []string) (*contract.Manifest, *diag.Report) {
+	m, err := contract.LoadManifestInSandbox(sliceDir)
+	if err != nil {
+		rep := diag.Report{
+			Status: diag.StatusFail,
+			Phase:  sub,
+			Diagnostics: []diag.Diagnostic{{
+				Gate:     "L0-manifest",
+				Tool:     "tartarus-runner",
+				RuleID:   contract.ManifestRuleID(err),
+				Severity: "error",
+				Message:  err.Error(),
+			}},
+		}
+		return nil, &rep
+	}
+
+	spillSet := make(map[string]bool, len(spillDepNames))
+	for _, dn := range spillDepNames {
+		spillSet[dn] = true
+	}
+	for _, dn := range append(append([]string(nil), depNames...), spillDepNames...) {
+		depPath := filepath.Join(depsDir, dn)
+		dm, derr := contract.LoadManifestInSandbox(depPath)
+		if derr != nil || dm.Name != dn {
+			msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
+			if derr == nil {
+				msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
+			}
+			rep := diag.Report{
+				Status: diag.StatusFail,
+				Phase:  sub,
+				Slice:  m.Name,
+				Diagnostics: []diag.Diagnostic{{
+					Gate:     "L0-deps",
+					Tool:     "tartarus-runner",
+					RuleID:   "T-L0-DEPS",
+					Severity: "error",
+					Message:  msg,
+				}},
+			}
+			return nil, &rep
+		}
+		rd := contract.ResolvedDep{
+			Name:     dn,
+			Dir:      depPath,
+			Manifest: dm,
+		}
+		if spillSet[dn] {
+			m.SpillDeps = append(m.SpillDeps, rd)
+		} else {
+			m.ResolvedDeps = append(m.ResolvedDeps, rd)
+		}
+	}
+	// Tier firewall (CP 3.10) for a runner started directly: the mounts
+	// are the flattened transitive closure, and the root may be no less
+	// portable than any of them (with every edge monotone this is the
+	// same verdict as the host's per-edge check).
+	var tierDiags []diag.Diagnostic
+	for _, rd := range append(append([]contract.ResolvedDep(nil), m.ResolvedDeps...), m.SpillDeps...) {
+		for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
+			tierDiags = append(tierDiags, diag.Diagnostic{
+				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
+				Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
+			})
+		}
+	}
+	if len(tierDiags) > 0 {
+		return nil, &diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}
+	}
+	return m, nil
+}
+
+// main is the runner: the whole runner's code keys every gate name the
+// registry does not hold (CP 7.19e).
+//
+//tartarus:closure runner
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: tartarus-runner <doctor|contract|amend|verify|verify-fast|verify-only|bench|triage> [--slice-dir=/workspace/src]")
@@ -187,78 +273,43 @@ func main() {
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)
 		sliceDir := fs.String("slice-dir", "/workspace/src", "slice directory inside container")
 		depsDir := fs.String("deps-dir", "/deps", "mounted dependencies base directory inside container")
-		var depNames stringListFlag
+		var depNames, spillDepNames stringListFlag
 		fs.Var(&depNames, "dep", "mounted dependency slice name (repeatable)")
+		fs.Var(&spillDepNames, "spill-dep", "mounted slice only the L4-spill program links (repeatable, CP 7.19)")
 		lintBench := fs.Bool("lint-only", false, "bench: lint the shared Tier 0 harness without timing")
 		benchAA := fs.Bool("aa", false, "bench: measure 20 paired runs of the same binary")
 		assertFixes := fs.Bool("assert-fixes", false, "collect assertion migration type information")
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
-		var cacheInput bool
+		var cacheInput, noFormal bool
+		var laneProfile string
 		if sub == "verify" {
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
+			fs.BoolVar(&noFormal, "no-formal", false, "defer L5-cbmc (check --no-formal, CP 7.12a)")
+		}
+		if sub == "verify" || sub == "verify-only" {
+			fs.StringVar(&laneProfile, "lane-profile", "", "os_decl facts of a test-only lane profile (check --lane-profile, CP 7.13)")
 		}
 		_ = fs.Parse(os.Args[2:])
-
-		m, err := contract.LoadManifestInSandbox(*sliceDir)
-		if err != nil {
-			rep := diag.Report{
-				Status: diag.StatusFail,
-				Phase:  sub,
-				Diagnostics: []diag.Diagnostic{{
-					Gate:     "L0-manifest",
-					Tool:     "tartarus-runner",
-					RuleID:   contract.ManifestRuleID(err),
-					Severity: "error",
-					Message:  err.Error(),
-				}},
+		verifyOpts := gates.VerifyOptions{NoFormal: noFormal}
+		if laneProfile != "" {
+			facts, err := gates.DecodeLaneProfile(laneProfile)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
 			}
-			os.Exit(emitReport(rep))
+			restore, err := gates.SetLaneProfile(facts)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			defer restore()
+			verifyOpts.LaneProfile = facts
 		}
 
-		for _, dn := range depNames {
-			depPath := filepath.Join(*depsDir, dn)
-			dm, derr := contract.LoadManifestInSandbox(depPath)
-			if derr != nil || dm.Name != dn {
-				msg := fmt.Sprintf("load mounted dep %q from %s: %v", dn, depPath, derr)
-				if derr == nil {
-					msg = fmt.Sprintf("mounted dep name mismatch: expected %q, got %q", dn, dm.Name)
-				}
-				rep := diag.Report{
-					Status: diag.StatusFail,
-					Phase:  sub,
-					Slice:  m.Name,
-					Diagnostics: []diag.Diagnostic{{
-						Gate:     "L0-deps",
-						Tool:     "tartarus-runner",
-						RuleID:   "T-L0-DEPS",
-						Severity: "error",
-						Message:  msg,
-					}},
-				}
-				os.Exit(emitReport(rep))
-			}
-			m.ResolvedDeps = append(m.ResolvedDeps, contract.ResolvedDep{
-				Name:     dn,
-				Dir:      depPath,
-				Manifest: dm,
-			})
-		}
-		// Tier firewall (CP 3.10) for a runner started directly: the mounts
-		// are the flattened transitive closure, and the root may be no less
-		// portable than any of them (with every edge monotone this is the
-		// same verdict as the host's per-edge check).
-		var tierDiags []diag.Diagnostic
-		for _, rd := range m.ResolvedDeps {
-			for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
-				tierDiags = append(tierDiags, diag.Diagnostic{
-					Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
-					Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
-				})
-			}
-		}
-		if len(tierDiags) > 0 {
-			os.Exit(emitReport(diag.Report{Status: diag.StatusFail, Phase: sub, Slice: m.Name, Diagnostics: tierDiags}))
+		m, failed := loadGateSlice(sub, *sliceDir, *depsDir, depNames, spillDepNames)
+		if failed != nil {
+			os.Exit(emitReport(*failed))
 		}
 
 		if sub == "opencode" {
@@ -316,15 +367,22 @@ func main() {
 
 		if cacheInput {
 			const maxCacheInput = 32 << 20
-			var inputs gates.VerifyInvocations
 			raw, err := io.ReadAll(io.LimitReader(os.Stdin, maxCacheInput+1))
-			if err != nil || len(raw) > maxCacheInput || json.Unmarshal(raw, &inputs) != nil || inputs == nil {
+			var input gates.VerifyCacheInput
+			if err == nil && len(raw) <= maxCacheInput {
+				input, err = gates.DecodeVerifyCacheInput(raw)
+			}
+			if err != nil || len(raw) > maxCacheInput {
 				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
-				response := gates.RunVerifyInvocations(ctx, *sliceDir, m, nil)
+				response := gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts)
 				response.Uncacheable = true
 				os.Exit(emitVerifyCacheResponse(response))
 			}
-			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocations(ctx, *sliceDir, m, inputs)))
+			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
+			if !noFormal {
+				verifyOpts.Proofs = gates.NewProofSession(input.Proofs)
+			}
+			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, input.Invocations, verifyOpts)))
 		}
 
 		var rep diag.Report
@@ -341,8 +399,11 @@ func main() {
 				os.Exit(2)
 			}
 			rep = gates.RunVerifyOnly(ctx, *sliceDir, m, *onlyGate)
+			if laneProfile != "" {
+				rep.LaneProfile = laneProfile
+			}
 		default:
-			rep = gates.RunVerify(ctx, *sliceDir, m)
+			rep = gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts).Report
 		}
 		os.Exit(emitReport(rep))
 
@@ -445,7 +506,7 @@ func runBuildCommand(ctx context.Context, args []string) int {
 	for _, rd := range m.ResolvedDeps {
 		for _, e := range contract.CheckDepEdge(m, rd.Manifest) {
 			tierDiags = append(tierDiags, diag.Diagnostic{
-				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: "T-L0-TIER-CONTAGION",
+				Gate: "L0-deps", Tool: "tartarus-runner", RuleID: e.RuleID(),
 				Severity: "error", File: contract.ManifestFilename, Message: e.Message(), Hint: e.Hint(),
 			})
 		}

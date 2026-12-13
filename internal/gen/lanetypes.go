@@ -88,6 +88,21 @@ extern int t_sa_u16_size_2[(sizeof(t_u16) == 2U) ? 1 : -1];
 extern int t_sa_i16_size_2[(sizeof(t_i16) == 2U) ? 1 : -1];
 extern int t_sa_u32_size_4[(sizeof(t_u32) == 4U) ? 1 : -1];
 extern int t_sa_i32_size_4[(sizeof(t_i32) == 4U) ? 1 : -1];
+
+/*
+ * Byte-string views (CP 7.9, Q30): len bytes starting at ptr, not
+ * NUL-terminated and not owned. A view is valid when ptr is not NULL or len
+ * is 0. core/t_str reads t_bytes_t; t_bytes_mut_t is the writable form.
+ */
+typedef struct {
+    const t_u8 *ptr;
+    t_u32 len;
+} t_bytes_t;
+
+typedef struct {
+    t_u8 *ptr;
+    t_u32 len;
+} t_bytes_mut_t;
 `, l.Name, l.DataModel, l.Endian, l.SyncBackend, w.u16, w.i16, w.u32, w.i32)
 
 	switch l.SyncBackend {
@@ -119,6 +134,14 @@ typedef struct {
 	default:
 		return "", fmt.Errorf("%w: lane %s has unknown sync backend %q", ErrUsage, l.Name, l.SyncBackend)
 	}
+	// Zero is a conservative fallback for an unregistered target.
+	id := 0
+	for i, name := range lanes.Names() {
+		if name == l.Name {
+			id = i + 1
+		}
+	}
+	fmt.Fprintf(&b, "\nenum { T_PAGING_LANE = %d };\n", id)
 	return b.String(), nil
 }
 
@@ -188,6 +211,7 @@ func renderLaneTypes() ([]RenderedFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	files = append(files, RenderedFile{RelPath: "core/t_page/t_page_lane.c", Content: PagingTable()})
 	files = append(files, RenderedFile{RelPath: LaneTypesManifest, Content: string(js) + "\n"})
 	return files, nil
 }

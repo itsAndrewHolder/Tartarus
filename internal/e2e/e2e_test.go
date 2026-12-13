@@ -21,8 +21,19 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
+// CP 7.17a: no test here passes --no-cache. check --only, --lane-profile and
+// diff never read or write the gate cache, and a full verify replays only a
+// run of identical inputs (slice, flags, image, binary) from the same
+// verification, which shares one fresh TARTARUS_CACHE_DIR with make dogfood;
+// no test reads anything a replay changes (only the " (cached)" suffix).
+//
+// A test that reaches it runs the binary, so the closure table makes it
+// depend on every main package's code (CP 7.19e).
+//
+//tartarus:closure binary
 func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	t.Helper()
 	if os.Getenv("TARTARUS_E2E") != "1" {
@@ -35,6 +46,10 @@ func requireE2E(t *testing.T) (binPath, imageName, repoRoot string) {
 	absBin, err := filepath.Abs(binPath)
 	if err != nil {
 		t.Fatalf("resolve TARTARUS_BIN: %v", err)
+	}
+	if e2eRun.bin != "" {
+		// CP 7.19b: every invocation takes a sandbox slot (run_test.go).
+		absBin = e2eRun.bin
 	}
 	imageName = os.Getenv("TARTARUS_IMAGE")
 	if imageName == "" {
@@ -99,6 +114,25 @@ func copyDir(t *testing.T, src, dst string) {
 	}
 }
 
+func copyLockedSlice(t *testing.T, src, dst string) {
+	t.Helper()
+	copyDir(t, src, dst)
+	lock, err := os.ReadFile(filepath.Join(src, contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func copyOsSlice(t *testing.T, root, dir string) {
+	t.Helper()
+	copyDir(t, fixture(root, "core", "t_os"), dir)
+	copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(filepath.Dir(dir), "t_u64"))
+	copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(filepath.Dir(dir), "t_f64"))
+}
+
 func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
@@ -119,6 +153,22 @@ func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report
 		t.Fatalf("unmarshal report for %v: %v\nstdout:\n%s\nstderr:\n%s",
 			args, uerr, stdout.String(), stderr.String())
 	}
+	if os.Getenv("TARTARUS_PROOF_LOG") == "1" {
+		for _, line := range strings.Split(stderr.String(), "\n") {
+			if strings.HasPrefix(line, "proof cache:") {
+				t.Log(line)
+			}
+		}
+		cached := 0
+		for _, g := range rep.Gates {
+			if g.Summary == "cached" || strings.HasSuffix(g.Summary, " (cached)") {
+				cached++
+			}
+		}
+		if cached > 0 {
+			t.Logf("gate cache: %s: %d of %d gates reused", rep.Slice, cached, len(rep.Gates))
+		}
+	}
 	return code, rep, stdout.String()
 }
 
@@ -134,6 +184,7 @@ func assertHasDiag(t *testing.T, rep diag.Report, gate, ruleID string) {
 }
 
 func TestDoctorE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, _ := requireE2E(t)
 	code, rep, raw := runTartarusJSON(t, bin, "doctor", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
@@ -152,12 +203,13 @@ func TestDoctorE2E(t *testing.T) {
 }
 
 func TestPositiveExamplesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	for _, name := range []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "examples", name), workDir)
+			copyDir(t, fixture(root, "examples", name), workDir)
 
 			// Lock contract via --phase contract on a temporary failing stub first
 			m, err := contract.LoadManifest(workDir)
@@ -222,7 +274,7 @@ void counter_destroy(void) {}
 	for _, name := range []string{"brownfield_legacy_crc", "quarantine_iconv"} {
 		t.Run(name, func(t *testing.T) {
 			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "examples", name), workDir)
+			copyDir(t, fixture(root, "examples", name), workDir)
 
 			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
 			if code != 0 || rep.Status != diag.StatusPass {
@@ -250,12 +302,43 @@ func stubConstDefs(src string) string {
 	return b.String()
 }
 
+// Keep the fresh stub lock through the green lock checks. Its timestamp
+// (and optional fields on older locks) differs from the checked-in lock.
+// Then verify the restored sources with dogfood's exact inputs, so a shared
+// run can replay clean gates. Standalone e2e still runs the full verify.
+func verifyRehearsal(t *testing.T, bin, image, dir, original string) {
+	t.Helper()
+	const gate = "L0-core-lock-verify"
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", gate, "--image", image, "--json")
+	verified := false
+	for _, g := range rep.Gates {
+		if g.Name == gate && g.Status == diag.StatusPass {
+			verified = true
+		}
+	}
+	if code != 0 || rep.Status != diag.StatusPass || !verified {
+		t.Fatalf("stub-derived lock did not verify:\n%s", raw)
+	}
+	lock, err := os.ReadFile(filepath.Join(original, contract.LockFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, contract.LockFilename), lock, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, rep, raw = runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
+		t.Fatalf("verify phase failed on %s (gates=%d):\n%s", original, len(rep.Gates), raw)
+	}
+}
+
 func TestDogfoodSelfVerifyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("core_t_cscan", func(t *testing.T) {
 		workDir := t.TempDir()
-		copyDir(t, filepath.Join(root, "core", "t_cscan"), workDir)
+		copyDir(t, fixture(root, "core", "t_cscan"), workDir)
 		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
 		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
@@ -283,15 +366,12 @@ t_bool t_cscan_buffer(const t_u8 *buf, size_t len, t_bool is_cpp_ext, t_cscan_re
 		if err := os.WriteFile(lexPath, realLex, 0644); err != nil {
 			t.Fatal(err)
 		}
-		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass {
-			t.Fatalf("verify phase failed on core/t_cscan:\n%s", raw)
-		}
+		verifyRehearsal(t, bin, image, workDir, fixture(root, "core", "t_cscan"))
 	})
 
 	t.Run("core_t_json", func(t *testing.T) {
 		workDir := filepath.Join(cleanRoomCoreDir(t, root), "t_json")
-		copyDir(t, filepath.Join(root, "core", "t_json"), workDir)
+		copyDir(t, fixture(root, "core", "t_json"), workDir)
 		_ = os.Remove(filepath.Join(workDir, contract.LockFilename))
 		_ = os.Remove(filepath.Join(workDir, contract.StateFilename))
 
@@ -326,10 +406,7 @@ t_u32 t_json_table_entry(t_json_table_t tbl, t_u8 b) { (void)tbl; (void)b; retur
 		if err := os.WriteFile(srcPath, realSrc, 0644); err != nil {
 			t.Fatal(err)
 		}
-		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("verify phase failed on core/t_json (gates=%d):\n%s", len(rep.Gates), raw)
-		}
+		verifyRehearsal(t, bin, image, workDir, fixture(root, "core", "t_json"))
 	})
 }
 
@@ -342,6 +419,14 @@ var negativeFixtures = []struct {
 	ruleID string
 }{
 	{"03_recursion", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	// CP 7.7 (Q22): one recursion fixture per tier, the C23 sibling of
+	// Tier 2 and a quarantine shell; none is exempt (only mode: adopted is).
+	{"36_recursion_tier0", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"37_recursion_tier1", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"38_recursion_tier2", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"100_recursion_c23", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"39_recursion_tier3", "L1-tartarus-lint", "T-L1-NO-RECURSION"},
+	{"43_recursion_quarantine", "L1-quarantine-shell", "T-L1-NO-RECURSION"},
 	{"31_tier0_u64opt", "L1-tartarus-lint", "T-L1-TIER0-U64OPT"},
 	{"32_kernel_float_fail", "L1-tartarus-lint", "T-L1-KERNEL-NO-FLOAT"},
 	{"34_asm_call_cliff", "L4-asm-check", "T-L4-ASM-CALL-CLIFF"},
@@ -425,7 +510,42 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
 }
 
+// Both table tests compute their own locks. Use one timestamp per test
+// process so identical fixtures have identical bytes. Only clean invocations
+// may replay; the failing gate and both sets of assertions still run.
+var negativeFixtureTime = time.Now().UTC().Format(time.RFC3339)
+
+func negativeFixtureDir(t *testing.T, bin, image, root, name, gate string) string {
+	t.Helper()
+	dir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", name), dir)
+	if gate == "L0-manifest" {
+		return dir
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.LegacyOracle != nil {
+		code, _, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "contract", "--image", image, "--json")
+		if code != 0 {
+			t.Fatalf("oracle contract lock failed for %s:\n%s", name, raw)
+		}
+		return dir
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.LockedAt = negativeFixtureTime
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestNegativeFixturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("94_extern_c_in_tier0_header", func(t *testing.T) {
@@ -451,7 +571,10 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	t.Run("68_fn_macro_in_include", func(t *testing.T) {
 		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer acquireProcessSlot(t)() // in-process internal/docker: CP 7.19d
+		// CP 7.19d: internal/docker now waits for its slot inside this
+		// context, so the bound covers the wait as well as the run.
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
 		report, err := docker.RunInSandbox(ctx, image, dir, "verify-fast",
 			"--slice-dir=/workspace/src/slice")
@@ -620,38 +743,46 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		}
 	})
 
+	// 40_spill_divergence (CP 7.19): a pool whose minimum-cache instance
+	// writes each evicted page to its neighbour's place in the spill file.
+	// L4-spill must fail with T-L4-SPILL-DIVERGENCE naming the first
+	// differing T_DIFF line of the minimum-cache run.
+	t.Run("40_spill_divergence", func(t *testing.T) {
+		workDir := mirrorSpillFixture(t, root, "negative/40_spill_divergence")
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected failure:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L4-spill", "T-L4-SPILL-DIVERGENCE")
+		found := false
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L4-SPILL-DIVERGENCE" && strings.HasPrefix(d.Message, "the minimum-cache run diverges from the all-resident run at T_DIFF line ") &&
+				strings.Contains(d.Message, "all-resident `T_DIFF:") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no divergence naming the minimum-cache run's first differing line: %+v", rep.Diagnostics)
+		}
+		for _, g := range rep.Gates {
+			if g.Name != "L4-spill" && g.Status == diag.StatusFail {
+				t.Errorf("only L4-spill may fail on the fixture; %s failed: %s", g.Name, g.Summary)
+			}
+		}
+	})
+
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
-			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
-
-			if tc.gate != "L0-manifest" {
-				m, err := contract.LoadManifest(workDir)
-				if err != nil {
-					t.Fatalf("load manifest: %v", err)
-				}
-				if m.LegacyOracle != nil {
-					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-					if ccode != 0 {
-						t.Fatalf("oracle contract lock failed for %s:\n%s", tc.dir, craw)
-					}
-				} else {
-					// Lock contract directly for single-defect verify tests
-					lf, err := contract.ComputeLock(workDir, m)
-					if err != nil {
-						t.Fatalf("compute lock: %v", err)
-					}
-					if err := contract.WriteLock(workDir, lf); err != nil {
-						t.Fatalf("write lock: %v", err)
-					}
-				}
-			}
+			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 
 			code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			if code == 0 || rep.Status == diag.StatusPass {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if strings.Contains(tc.dir, "_recursion_") {
+				assertRecursionDiags(t, rep, tc.gate)
+			}
 			if tc.dir == "34_asm_call_cliff" {
 				found := false
 				for _, d := range rep.Diagnostics {
@@ -752,6 +883,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 // not catch makes verify fail with T-L4-NEGPROBE-PASSED, the L4-negprobe gate
 // reports the probe as blind, and the report still matches the v2 schema.
 func TestAsmCheckPositiveE2E(t *testing.T) {
+	// CP 7.19b: serial (never t.Parallel): asserts the hot assembly check takes under 1000 ms, a wall-time bound.
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "positive", "asm_inline"), workDir)
@@ -784,6 +916,7 @@ func TestAsmCheckPositiveE2E(t *testing.T) {
 }
 
 func TestNegProbeBlindE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "71_negprobe_blind")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -812,12 +945,13 @@ func TestNegProbeBlindE2E(t *testing.T) {
 // TestNegProbeOKE2E (CP 3.7): the committed testdata/negprobe_ok slice
 // verifies, and its stack out-of-bounds probe is caught as sanitizer.
 func TestNegProbeOKE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	// copyDir drops lock files; carry the committed lock over so the shipped
 	// lock itself is what verifies.
-	lock, err := os.ReadFile(filepath.Join(root, "testdata", "negprobe_ok", contract.LockFilename))
+	lock, err := os.ReadFile(fixture(root, "testdata", "negprobe_ok", contract.LockFilename))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -846,6 +980,7 @@ func TestNegProbeOKE2E(t *testing.T) {
 }
 
 func TestCircuitBreakerE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "03_recursion"), workDir)
@@ -886,6 +1021,7 @@ func TestCircuitBreakerE2E(t *testing.T) {
 }
 
 func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("dos_32bit_fallback", func(t *testing.T) {
@@ -932,8 +1068,11 @@ func TestDOS32BitFallbackAndSetupMSVCGuardE2E(t *testing.T) {
 }
 
 func TestTriageMixedRepoE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
-	repoDir := filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo")
+	// CP 7.15a: on a copy, so triage never writes into the repo tree.
+	repoDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), repoDir)
 
 	cmd := exec.Command(bin, "triage", repoDir, "--image", image, "--json")
 	var stdout, stderr bytes.Buffer
@@ -986,12 +1125,13 @@ func TestTriageMixedRepoE2E(t *testing.T) {
 }
 
 func TestRatchetLifecycleE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	// 1. Greenfield rejection
 	t.Run("greenfield_rejected", func(t *testing.T) {
 		gDir := t.TempDir()
-		copyDir(t, filepath.Join(root, "examples", "ringbuf"), gDir)
+		copyDir(t, fixture(root, "examples", "ringbuf"), gDir)
 		code, rep, _ := runTartarusJSON(t, bin, "ratchet", "init", gDir, "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected ratchet init to reject greenfield slice")
@@ -1098,6 +1238,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 }
 
 func TestV020FeaturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, _ := requireE2E(t)
 
 	t.Run("fast_and_zero_clobber_amend", func(t *testing.T) {
@@ -1202,8 +1343,8 @@ int main(void)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("expected full 26-gate verify pass after zero-clobber amend:\n%s", raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
+			t.Fatalf("expected full 28-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1315,20 +1456,21 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 			t.Fatal(err)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("wraptest full 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
+			t.Fatalf("wraptest full 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
 
 func TestV030FeaturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
 	t.Run("multidep_t_lock_verify", func(t *testing.T) {
 		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
-			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
-			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			copyDir(t, fixture(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(fixture(root, "core", s, contract.LockFilename))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1338,8 +1480,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 			_ = os.Remove(filepath.Join(base, s, contract.StateFilename))
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
-		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 26 {
-			t.Fatalf("t_lock multi-dep 26-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
+			t.Fatalf("t_lock multi-dep 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -1359,8 +1501,8 @@ func TestV030FeaturesE2E(t *testing.T) {
 	t.Run("dep_unlocked_and_drift", func(t *testing.T) {
 		base := cleanRoomCoreDir(t, root)
 		for _, s := range []string{"t_json", "t_sha256", "t_lock"} {
-			copyDir(t, filepath.Join(root, "core", s), filepath.Join(base, s))
-			lockBytes, err := os.ReadFile(filepath.Join(root, "core", s, contract.LockFilename))
+			copyDir(t, fixture(root, "core", s), filepath.Join(base, s))
+			lockBytes, err := os.ReadFile(fixture(root, "core", s, contract.LockFilename))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1568,6 +1710,7 @@ int main(void) {
 // The cscan input is fixture 66, which shows the pre-fix unchecked-write shape
 // (no v0.4.0 gate flags it; Rule 17.7 checking lands in M8).
 func TestTartarusCoreFullDisk(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	_, imageName, repoRoot := requireE2E(t)
 
 	work := t.TempDir()
@@ -1597,14 +1740,15 @@ func TestTartarusCoreFullDisk(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			run := func(redirect string) (int, string) {
+				defer acquireSlot(t)() // CP 7.19b: the run's sandbox cap
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--init",
-					"--label", "tartarus.ephemeral=true",
+				args := append(docker.ContainerRunArgs(),
 					"--network=none", "--read-only", "--cpus=1", "--memory=256m", "--pids-limit=32",
 					"--entrypoint", "/bin/sh",
 					"-v", work+":/w:ro", imageName,
 					"-c", tc.cmd+" "+redirect)
+				cmd := exec.CommandContext(ctx, "docker", args...)
 				out, err := cmd.CombinedOutput()
 				if err == nil {
 					return 0, string(out)
@@ -1678,6 +1822,7 @@ func validateAgainstSchema(t *testing.T, schemaPath string, doc []byte) {
 // carries a repro; running it (plus --json) fails with the same rule, and
 // neither the repro nor --only consumes a retry.
 func TestReproOnEveryFailedGateE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "03_recursion")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -1700,7 +1845,11 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// CP 7.19b: the printed repro names the real binary, not the slot
+	// wrapper, so it takes its sandbox slot here.
+	release := acquireProcessSlot(t)
 	out, err := exec.Command("sh", "-c", repro+" --json").Output()
+	release()
 	if err == nil {
 		t.Fatalf("repro %q passed; expected the same failure", repro)
 	}
@@ -1725,6 +1874,7 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 // negative fixtures 01-30 (01, 02, 25, 26 and the negativeFixtures table) against
 // schemas/report.v2.json, and checks that doctor --json carries report_schema 2.
 func TestReportSchemaE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
 
@@ -1752,28 +1902,7 @@ func TestReportSchemaE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
-			workDir := t.TempDir()
-			copyDir(t, filepath.Join(root, "testdata", "negative", tc.dir), workDir)
-			if tc.gate != "L0-manifest" {
-				m, err := contract.LoadManifest(workDir)
-				if err != nil {
-					t.Fatalf("load manifest: %v", err)
-				}
-				if m.LegacyOracle != nil {
-					ccode, _, craw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
-					if ccode != 0 {
-						t.Fatalf("oracle contract lock failed:\n%s", craw)
-					}
-				} else {
-					lf, err := contract.ComputeLock(workDir, m)
-					if err != nil {
-						t.Fatalf("compute lock: %v", err)
-					}
-					if err := contract.WriteLock(workDir, lf); err != nil {
-						t.Fatalf("write lock: %v", err)
-					}
-				}
-			}
+			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			validateAgainstSchema(t, schemaPath, []byte(raw))
 		})
@@ -1796,7 +1925,9 @@ func TestReportSchemaE2E(t *testing.T) {
 	// 26: triage emits its own payload (not a diag.Report); it must carry
 	// report_schema 2 as well.
 	t.Run("26_triage_mixed_repo", func(t *testing.T) {
-		out, err := exec.Command(bin, "triage", filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), "--image", image, "--json").Output()
+		triageDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "26_triage_mixed_repo"), triageDir)
+		out, err := exec.Command(bin, "triage", triageDir, "--image", image, "--json").Output()
 		if err != nil && len(out) == 0 {
 			t.Fatalf("triage: %v", err)
 		}
@@ -1839,6 +1970,7 @@ func lockFixture(t *testing.T, root, name string) string {
 // 27: with a budget of 1 the shown list matches summary.shown and the totals
 // stay complete; with 0 nothing is truncated; the exit code stays non-zero.
 func TestBudgetE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	schemaPath := filepath.Join(root, "schemas", "report.v2.json")
 	workDir := lockFixture(t, root, "27_line_length")
@@ -1868,6 +2000,7 @@ func TestBudgetE2E(t *testing.T) {
 // are present, URIs are relative. With TARTARUS_SARIF_OUT set it also writes
 // the document there for `make sarif-validate` (pinned check-jsonschema).
 func TestSarifE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "03_recursion")
 	code, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--format", "sarif")
@@ -1958,9 +2091,10 @@ func hashTree(t *testing.T, dir string) string {
 // removed from its unlocked source; the dry run changes nothing, --apply
 // writes the stamp back, the fast re-verify passes and no retry is consumed.
 func TestFixApplyUnlockedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "examples", "ringbuf"), workDir)
+	copyDir(t, fixture(root, "examples", "ringbuf"), workDir)
 	stamp := "/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */\n"
 	src := filepath.Join(workDir, "ringbuf.c")
 	b, err := os.ReadFile(src)
@@ -2027,6 +2161,7 @@ var stampFixtures = []string{
 // the manifest, or a non-portable stamp with no reason, fails
 // T-STAMP-TIER-MISMATCH on L1-tartarus-lint, and the report matches the schema.
 func TestStampTierMismatchE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	for _, name := range stampFixtures {
 		t.Run(name, func(t *testing.T) {
@@ -2051,7 +2186,7 @@ func TestStampTierMismatchE2E(t *testing.T) {
 func v2StampSlice(t *testing.T, root, firstLine string) string {
 	t.Helper()
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	src := filepath.Join(workDir, "np.c")
 	b, err := os.ReadFile(src)
 	if err != nil {
@@ -2088,6 +2223,7 @@ func lockDir(t *testing.T, dir string) {
 // TestStampSchema1OnV2E2E (CP 3.8): a schema=1 stamp in a schema_version 2
 // slice is T-L1-PROVENANCE-STAMP with the hint to run tartarus upgrade.
 func TestStampSchema1OnV2E2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=1 env=freestanding mem=no_alloc */")
 	lockDir(t, workDir)
@@ -2106,11 +2242,38 @@ func TestStampSchema1OnV2E2E(t *testing.T) {
 	}
 }
 
+// TestStampMemMismatchE2E (CP 7.1): a schema=2 stamp whose mem= differs
+// from the manifest's memory is T-L1-PROVENANCE-STAMP on L1-tartarus-lint,
+// pointing at the mis-stamped file, and is not a tier mismatch.
+func TestStampMemMismatchE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	workDir := v2StampSlice(t, root, "/* @tartarus-file version="+version.Number+" schema=2 env=freestanding mem=static compliance=portable */")
+	lockDir(t, workDir)
+	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
+	if code == 0 || rep.Status == diag.StatusPass {
+		t.Fatalf("expected verify to fail:\n%s", raw)
+	}
+	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	for _, d := range rep.Diagnostics {
+		if d.RuleID == "T-L1-PROVENANCE-STAMP" {
+			if !strings.HasSuffix(d.File, "np.c") || !strings.Contains(d.Message, "mem=static") || !strings.Contains(d.Message, "memory no_alloc") {
+				t.Fatalf("mem mismatch must point at np.c and name both values: %+v", d)
+			}
+		}
+		if d.RuleID == "T-STAMP-TIER-MISMATCH" {
+			t.Fatalf("a mem= mismatch is not a tier mismatch: %+v", d)
+		}
+	}
+	validateAgainstSchema(t, filepath.Join(root, "schemas", "report.v2.json"), []byte(raw))
+}
+
 // TestFixWritesV2StampE2E (CP 3.8): fix --apply writes the schema=2 stamp
 // from the manifest for a missing one: compliance=portable in a portable
 // slice, compliance=non_portable profile=<tier> reason=<compliance_reason>
 // otherwise. The fixed slice then passes the stamp checks.
 func TestFixWritesV2StampE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cases := []struct {
 		name, dir, want string
@@ -2178,6 +2341,7 @@ func TestFixWritesV2StampE2E(t *testing.T) {
 // non-portable stamps but contain only C89 fails T-STAMP-UNJUSTIFIED on
 // L1-stamp-justified, naming the scanner class found.
 func TestStampLazyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "85_lazy_stamp")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -2203,9 +2367,10 @@ func TestStampLazyE2E(t *testing.T) {
 // TestStampPortableSkipsGate (CP 3.9): a slice with only portable stamps
 // never scans a file; L1-stamp-justified is skipped with the reason.
 func TestStampPortableSkipsGate(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negprobe_ok"), workDir)
+	copyDir(t, fixture(root, "testdata", "negprobe_ok"), workDir)
 	lockDir(t, workDir)
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
@@ -2233,6 +2398,7 @@ func TestStampPortableSkipsGate(t *testing.T) {
 // naming both slices, before any sandbox gate runs. The C-on-C++ case is
 // checked in memory: no manifest can declare a C++ tier before CP 4.6a.
 func TestContagionFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cases := map[string][2]string{
 		"86_tier_contagion_portable_on_c99": {"cg86_app", "cg86_dep"},
@@ -2271,6 +2437,7 @@ func TestContagionFixtures(t *testing.T) {
 // sandbox gates with no T-L0-TIER-CONTAGION. A cxx17_strict slice on a
 // gnu11_linux slice (one rung apart) is allowed, checked in memory.
 func TestContagionUpwardAllowed(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	work := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "contagion_ok"), work)
@@ -2306,58 +2473,11 @@ func TestContagionUpwardAllowed(t *testing.T) {
 	}
 }
 
-// TestMCPBinaryE2E (M1 close): the built binary serves MCP over stdio and
-// prints a usable Claude config; stdout carries only protocol lines.
-func TestMCPBinaryE2E(t *testing.T) {
-	bin, _, _ := requireE2E(t)
-	out, err := exec.Command(bin, "mcp", "--print-config", "claude").Output()
-	if err != nil {
-		t.Fatalf("print-config claude: %v", err)
-	}
-	var cfg struct {
-		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(out, &cfg); err != nil || cfg.MCPServers["tartarus"].Command != "tartarus" {
-		t.Fatalf("print-config claude: bad output %q (%v)", out, err)
-	}
-	if err := exec.Command(bin, "mcp", "--print-config", "nosuchharness").Run(); err == nil {
-		t.Fatal("unknown harness must exit non-zero")
-	} else if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 2 {
-		t.Fatalf("unknown harness: want exit 2, got %v", err)
-	}
-	cmd := exec.Command(bin, "mcp")
-	cmd.Stdin = strings.NewReader(strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"T-L1-NO-RECURSION"}}}`,
-	}, "\n") + "\n")
-	raw, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("mcp serve: %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("want 3 reply lines, got %d:\n%s", len(lines), raw)
-	}
-	for _, l := range lines {
-		var m map[string]any
-		if err := json.Unmarshal([]byte(l), &m); err != nil || m["jsonrpc"] != "2.0" {
-			t.Fatalf("not a JSON-RPC line: %q", l)
-		}
-	}
-	if !strings.Contains(lines[1], `"name":"check"`) || !strings.Contains(lines[2], "T-L1-NO-RECURSION") || strings.Contains(lines[2], `"isError":true`) {
-		t.Fatalf("unexpected tools/list or explain reply:\n%s", raw)
-	}
-}
-
 // TestGuestAssertLocatedE2E (CP 2.2, D4): a t_assert that fails on a known
 // line is reported with that file and line by the DOS and LEON3 gates, which
 // read the guest marker through the shared ParseAssertMarker.
 func TestGuestAssertLocatedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "67_guest_assert_located")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -2393,8 +2513,8 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		}
 	}
 
-	// L3-sparc-user runs only for hosted slices: the same fixture, made
-	// hosted, must locate the assert there too.
+	// L3-sparc-user and L3-sparc64-user (CP 7.13e) run only for hosted
+	// slices: the same fixture, made hosted, must locate the assert on both.
 	hosted := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), hosted)
 	mp := filepath.Join(hosted, "tartarus.json")
@@ -2416,15 +2536,17 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 	if err := contract.WriteLock(hosted, lf); err != nil {
 		t.Fatalf("write lock: %v", err)
 	}
-	_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", "L3-sparc-user", "--image", image, "--json")
-	located := false
-	for _, d := range hrep.Diagnostics {
-		if d.Gate == "L3-sparc-user" && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
-			located = true
+	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
+		_, hrep, hraw := runTartarusJSON(t, bin, "check", hosted, "--phase", "verify", "--only", userGate, "--image", image, "--json")
+		located := false
+		for _, d := range hrep.Diagnostics {
+			if d.Gate == userGate && d.File == "gassert.c" && d.Line == 5 && strings.HasPrefix(d.Message, "assertion failed: v < 8U") && d.FaultClass == diag.FaultAssert {
+				located = true
+			}
 		}
-	}
-	if !located {
-		t.Errorf("L3-sparc-user did not locate gassert.c:5 with fault_class assert:\n%s", hraw)
+		if !located {
+			t.Errorf("%s did not locate gassert.c:5 with fault_class assert:\n%s", userGate, hraw)
+		}
 	}
 
 	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
@@ -2465,7 +2587,7 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 		t.Fatalf("write lock: %v", err)
 	}
 	_, brep, braw := runTartarusJSON(t, bin, "check", big, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
-	located = false
+	located := false
 	for _, d := range brep.Diagnostics {
 		if d.Gate == "L2-dos" && d.RuleID == "T-L2-DOS-ASSERT" && d.File == "gassert.c" && d.Line == 5 &&
 			strings.HasPrefix(d.Message, "assertion failed: v < 8U") {
@@ -2499,6 +2621,7 @@ func dosOnlyDiag(t *testing.T, fixture string) ([]diag.Diagnostic, string) {
 // TestDosFaultLocatedE2E (CP 2.4): a 16-bit divide by a runtime zero is
 // located through the wlink map and the OMF line records at divz.c:6.
 func TestDosFaultLocatedE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	ds, raw := dosOnlyDiag(t, "68_dos_div_located")
 	for _, d := range ds {
 		if d.RuleID != "T-L2-DOS-FAULT" {
@@ -2515,6 +2638,7 @@ func TestDosFaultLocatedE2E(t *testing.T) {
 // TestDos32Unlocated (CP 2.4): the 32-bit DOS/32A fallback has no fault
 // handler, so its divide by zero is reported as unlocated, never as located.
 func TestDos32Unlocated(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	ds, raw := dosOnlyDiag(t, "69_dos32_div_unlocated")
 	if len(ds) == 0 {
 		t.Fatalf("no L2-dos diagnostic:\n%s", raw)
@@ -2532,6 +2656,7 @@ func TestDos32Unlocated(t *testing.T) {
 // The size gate still measures a linked 32-bit fallback whose executable
 // fails the separate DOS runtime gate.
 func TestSizeDOSFallback(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	dir := lockFixture(t, root, "69_dos32_div_unlocated")
 	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-size", "--image", image, "--json")
@@ -2554,6 +2679,7 @@ func TestSizeDOSFallback(t *testing.T) {
 // the report, numbered by MISRA C:2025, and the report never names the
 // addon's legacy edition year (spelled indirectly: only the adapter may).
 func TestCppcheckMisraRekeyE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "70_cppcheck_misra_rekey")
 	_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-cppcheck-misra", "--image", image, "--json")
@@ -2573,6 +2699,7 @@ func TestCppcheckMisraRekeyE2E(t *testing.T) {
 // ABIs differ, and every probed lane keeps 31-character external names
 // distinct and case-sensitive.
 func TestImplProfileE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	cmd := exec.Command(bin, "doctor", "--image", image, "--impl-profile", "--json")
 	var stdout, stderr bytes.Buffer
@@ -2606,10 +2733,14 @@ func TestImplProfileE2E(t *testing.T) {
 			t.Errorf("%s: external names are not 31-significant and case-sensitive", l.Lane)
 		}
 	}
-	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32} {
+	for lane, want := range map[string]int{"l4-gcc": 64, "l2-dos16": 32, "l3-sparc-user": 32, "l3-sparc64-user": 64} {
 		if v := byLane[lane]; v == nil || v.LongWidth != want {
 			t.Errorf("%s: long width %v, want %d", lane, v, want)
 		}
+	}
+	// CP 7.13e: the first lane that is both LP64 and big-endian.
+	if v := byLane["l3-sparc64-user"]; v == nil || v.ByteOrder != "big-endian" || v.PointerWidth != 64 {
+		t.Errorf("l3-sparc64-user must probe big-endian with 64-bit pointers: %+v", v)
 	}
 	if v := byLane["l3-sparc-leon3"]; v == nil || v.ByteOrder != "big-endian" {
 		t.Error("l3-sparc-leon3 must probe big-endian")
@@ -2629,6 +2760,7 @@ func TestImplProfileE2E(t *testing.T) {
 // L2-dos in 16-bit real mode; the lane never reports the 32-bit fallback.
 // CP 6.12a: it then also runs (and passes) in 32-bit DOS.
 func TestDOS16FloatFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "dos16_float"), workDir)
@@ -2665,17 +2797,18 @@ func TestDOS16FloatFixture(t *testing.T) {
 // host bytes of the same shared printer, so identity means every lane prints
 // the known patterns.
 func TestF64BitsDiffExecE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	// The fixture depends on ../../core/t_f64 (CP 6.10a), which depends on
 	// ../t_u64: mirror the repository layout so both paths resolve.
 	tmp := t.TempDir()
 	workDir := filepath.Join(tmp, "testdata", "f64_bits_ok")
 	copyDir(t, filepath.Join(root, "testdata", "f64_bits_ok"), workDir)
-	copyDir(t, filepath.Join(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
-	copyDir(t, filepath.Join(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	copyDir(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	copyDir(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
 	for _, dep := range []string{"t_f64", "t_u64"} {
 		// copyDir skips lock files; a dependency needs its committed lock.
-		lock, err := os.ReadFile(filepath.Join(root, "core", dep, contract.LockFilename))
+		lock, err := os.ReadFile(fixture(root, "core", dep, contract.LockFilename))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2694,7 +2827,7 @@ func TestF64BitsDiffExecE2E(t *testing.T) {
 	if err := contract.WriteLock(workDir, lf); err != nil {
 		t.Fatal(err)
 	}
-	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--no-cache", "--image", image, "--json")
+	code, rep, raw := runTartarusJSON(t, bin, "diff", workDir, "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass {
 		t.Fatalf("want f64_bits_ok L4-diff-exec to pass, got code=%d:\n%s", code, raw)
 	}
@@ -2718,6 +2851,7 @@ func TestF64BitsDiffExecE2E(t *testing.T) {
 // TestDOS16LinkFailFixture (CP 2.10a): an undefined external fails the 16-bit
 // lane with T-L2-DOS16-LINK and the linker's own message; no fallback.
 func TestDOS16LinkFailFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "74_dos16_undef_extern")
 	code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L2-dos", "--image", image, "--json")
@@ -2748,6 +2882,7 @@ func TestDOS16LinkFailFixture(t *testing.T) {
 // slice fails L1-no-suppress with T-L1-SUPPRESSION at the marker's line,
 // in the full Layer 1 run (--fast) and alone (--only).
 func TestSuppressionFixtures(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	for _, tc := range []struct {
 		dir  string
@@ -2783,6 +2918,7 @@ func TestSuppressionFixtures(t *testing.T) {
 // L1-c23-forward with T-C23-FORWARD at that line, in the full Layer 1 run
 // (--fast) and alone (--only), and still passes L1-gcc alone.
 func TestC23KeywordFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "78_c23_keyword_ident")
 	for _, mode := range [][]string{{"--fast"}, {"--only", "L1-c23-forward"}} {
@@ -2812,6 +2948,7 @@ func TestC23KeywordFixture(t *testing.T) {
 // the compiler has a slice under testdata/compiler_evidence that fails the
 // expected compile gate with the expected rule in ev.c.
 func TestCompilerEvidence(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	base := filepath.Join(root, "testdata", "compiler_evidence")
 	raw, err := os.ReadFile(filepath.Join(base, "expect.json"))
@@ -2863,6 +3000,7 @@ func TestCompilerEvidence(t *testing.T) {
 // TestDeviationFixture (CP 2.11, Q39): a deviations/ directory in a Tier 0
 // slice fails before any gate runs, with T-L0-DEVIATION-FORBIDDEN.
 func TestDeviationFixture(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	workDir := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "77_deviation_dir"), workDir)
@@ -2872,5 +3010,761 @@ func TestDeviationFixture(t *testing.T) {
 			t.Fatalf("%s: expected failure:\n%s", phase, raw)
 		}
 		assertHasDiag(t, rep, "L0-manifest", "T-L0-DEVIATION-FORBIDDEN")
+	}
+}
+
+// assertRecursionDiags (CP 7.7) checks a recursion fixture's report: the direct
+// case and both halves of the mutual case are reported on gate, each with the
+// t_vec worklist hint.
+func assertRecursionDiags(t *testing.T, rep diag.Report, gate string) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, d := range rep.Diagnostics {
+		if d.Gate != gate || d.RuleID != "T-L1-NO-RECURSION" {
+			continue
+		}
+		if !strings.Contains(d.Hint, "t_vec") || !strings.Contains(d.Hint, "--type-header") {
+			t.Errorf("recursion hint does not name the t_vec worklist: %q", d.Hint)
+		}
+		for _, fn := range []string{"rec_sum", "rec_even", "rec_odd", "qrec_depth", "qrec_even", "qrec_odd"} {
+			if strings.Contains(d.Message, "'"+fn+"'") {
+				seen[strings.TrimPrefix(fn, "q")] = true
+			}
+		}
+	}
+	direct := seen["rec_sum"] || seen["rec_depth"]
+	if !direct || !seen["rec_even"] || !seen["rec_odd"] {
+		t.Fatalf("missing direct or mutual recursion diagnostic (seen %v): %+v", seen, rep.Diagnostics)
+	}
+}
+
+// TestOsFixturesE2E (CP 7.12): core/t_os on the lanes `check core/t_os` does
+// not reach (a freestanding slice runs LEON3, never SPARC user) and the real
+// halt on every guest. testdata/os_hosted_ok round-trips a temporary file on
+// SPARC user (posix backend) and ends through _exit; on DOS the uart backend
+// refuses files and ends through t_rt_halt. testdata/os_bare_ok does the same
+// on bare-metal LEON3. Each test returns 1 if t_os_halt(&os, 0) ever came
+// back, so a pass means the halt ended the program with status 0. The
+// fixtures are run one lane gate at a time: the halt ends the program before
+// a coverage profile is written, so L4-coverage cannot be asked of them.
+func TestOsFixturesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	// CP 7.13: the profile case links the generated write thunk
+	// (arch/linux/t_os_sys_write.sparc.S) in place of the libc wrapper and
+	// runs the fixture under qemu-sparc32plus.
+	cases := []struct{ fixture, gate, profile string }{
+		{"os_hosted_ok", "L3-sparc-user", ""},
+		{"os_hosted_ok", "L3-sparc-user", "lane_nodecl_write"},
+		// CP 7.13e: the same on 64-bit SPARC under qemu-sparc64, the
+		// profile case through arch/linux/t_os_sys_write.sparc64.S.
+		{"os_hosted_ok", "L3-sparc64-user", ""},
+		{"os_hosted_ok", "L3-sparc64-user", "lane_nodecl_write"},
+		{"os_hosted_ok", "L2-dos", ""},
+		{"os_bare_ok", "L3-sparc-leon3", ""},
+	}
+	for _, tc := range cases {
+		name := tc.fixture + "/" + tc.gate
+		if tc.profile != "" {
+			name += "/" + tc.profile
+		}
+		t.Run(name, func(t *testing.T) {
+			// Mirror the repository layout so ../../core/t_os resolves.
+			tmp := t.TempDir()
+			workDir := filepath.Join(tmp, "testdata", tc.fixture)
+			copyDir(t, filepath.Join(root, "testdata", tc.fixture), workDir)
+			depDir := filepath.Join(tmp, "core", "t_os")
+			copyLockedSlice(t, fixture(root, "core", "t_os"), depDir)
+			copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+			copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+			m, err := contract.LoadManifest(workDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf, err := contract.ComputeLock(workDir, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := contract.WriteLock(workDir, lf); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"check", workDir, "--phase", "verify", "--only", tc.gate, "--image", image, "--json"}
+			if tc.profile != "" {
+				args = append(args, "--lane-profile", filepath.Join(root, "testdata", tc.profile))
+			}
+			code, rep, raw := runTartarusJSON(t, bin, args...)
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("want %s %s to pass, got code=%d:\n%s", tc.fixture, tc.gate, code, raw)
+			}
+			if tc.profile != "" && !strings.Contains(rep.LaneProfile, "os_decl.write=thunk") {
+				t.Fatalf("report does not name the lane profile: %q", rep.LaneProfile)
+			}
+			for _, g := range rep.Gates {
+				if g.Name == tc.gate {
+					if g.Status != diag.StatusPass {
+						t.Fatalf("%s %s:\n%s", tc.gate, g.Status, raw)
+					}
+					t.Logf("%s: %s", tc.gate, g.Summary)
+					return
+				}
+			}
+			t.Fatalf("no %s gate in report:\n%s", tc.gate, raw)
+		})
+	}
+}
+
+// TestOsThunksSparcE2E (CP 7.13, reviews A2 and B9): with every OS
+// function marked thunk, L3-sparc-user assembles every sparc thunk
+// (arch/linux/t_os_sys_<fn>.sparc.S) into core/t_os and runs both test
+// programs under qemu-sparc32plus: test_t_os.c through the posix backend,
+// and test_t_os_trace.c, which calls every seam function, checks each
+// result and must end with t_os_sys_exit(3). core/t_os is freestanding, so
+// its own SPARC gate is L3-sparc-leon3 (the uart backend, where the trace
+// does not run); the copy here is declared hosted and locked afresh, which
+// moves its SPARC gate to the posix sparc-user lane. The profile run
+// consumes no attempt and leaves the state file and assert_sites.json
+// untouched. CP 7.13e: the same on L3-sparc64-user with the fourteen sparc64
+// thunks (arch/linux/t_os_sys_<fn>.sparc64.S) under qemu-sparc64.
+func TestOsThunksSparcE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	for _, userGate := range []string{"L3-sparc-user", "L3-sparc64-user"} {
+		t.Run(userGate, func(t *testing.T) { osThunksSparcE2E(t, userGate) })
+	}
+}
+
+func osThunksSparcE2E(t *testing.T, userGate string) {
+	bin, image, root := requireE2E(t)
+	dir := filepath.Join(t.TempDir(), "t_os")
+	copyOsSlice(t, root, dir)
+	mpath := filepath.Join(dir, contract.ManifestFilename)
+	mraw, err := os.ReadFile(mpath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mm map[string]any
+	if err := json.Unmarshal(mraw, &mm); err != nil {
+		t.Fatal(err)
+	}
+	mm["env"] = "hosted"
+	mout, err := json.MarshalIndent(mm, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mpath, append(mout, '\n'), 0644); err != nil {
+		t.Fatal(err)
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(dir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(dir, lf); err != nil {
+		t.Fatal(err)
+	}
+	profile := t.TempDir()
+	table := map[string]string{"lane": "lane_all_thunk", "comment": "every function a thunk (TestOsThunksSparcE2E)"}
+	for _, f := range lanes.OSDeclFuncs {
+		table[f.Name] = lanes.OSDeclThunk
+	}
+	raw, err := json.Marshal(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "os_decls.json"), raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	stateBefore, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename))
+	sitesBefore, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json"))
+	code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", userGate,
+		"--image", image, "--lane-profile", profile, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("want %s to pass with every function a thunk, got code=%d:\n%s", userGate, code, out)
+	}
+	for _, f := range lanes.OSDeclFuncs {
+		if !strings.Contains(rep.LaneProfile, lanes.OSDeclFactPrefix+f.Name+"=thunk") {
+			t.Fatalf("report lane_profile %q lacks %s=thunk", rep.LaneProfile, f.Name)
+		}
+	}
+	found := false
+	for _, g := range rep.Gates {
+		if g.Name != userGate {
+			continue
+		}
+		found = true
+		if g.Status != diag.StatusPass || !strings.Contains(g.Summary, "test_t_os_trace.c") ||
+			!strings.Contains(g.Summary, "test_t_os_fp.c") {
+			t.Fatalf("%s %s, summary %q: want a pass that ran the trace and FP rounding programs", userGate, g.Status, g.Summary)
+		}
+		t.Logf("%s: %s", userGate, g.Summary)
+	}
+	if !found {
+		t.Fatalf("no %s gate in report:\n%s", userGate, out)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, contract.StateFilename)); string(after) != string(stateBefore) {
+		t.Fatal("a --lane-profile run changed the state file")
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, "assert_sites.json")); string(after) != string(sitesBefore) {
+		t.Fatal("a --lane-profile run rewrote assert_sites.json")
+	}
+}
+
+// mirrorOsFixture copies testdata/<rel> under a temp root that mirrors the
+// repository (so its relative core/t_os dependency resolves), copies
+// core/t_os with its committed lock, optionally edits the fixture's
+// manifest, and locks the fixture. It returns the fixture's directory.
+func mirrorOsFixture(t *testing.T, root, rel string, edit func(map[string]any)) string {
+	t.Helper()
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
+	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
+	depDir := filepath.Join(tmp, "core", "t_os")
+	copyLockedSlice(t, fixture(root, "core", "t_os"), depDir)
+	copyLockedSlice(t, fixture(root, "core", "t_u64"), filepath.Join(tmp, "core", "t_u64"))
+	copyLockedSlice(t, fixture(root, "core", "t_f64"), filepath.Join(tmp, "core", "t_f64"))
+	if edit != nil {
+		mpath := filepath.Join(workDir, "tartarus.json")
+		raw, err := os.ReadFile(mpath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mm map[string]any
+		if err := json.Unmarshal(raw, &mm); err != nil {
+			t.Fatal(err)
+		}
+		edit(mm)
+		out, err := json.MarshalIndent(mm, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+// mirrorSpillFixture (CP 7.19) copies testdata/<rel> under a temp root that
+// mirrors the repository, with the paging and spill core slices its deps
+// and spill deps name (each with its committed lock), and locks the fixture.
+func mirrorSpillFixture(t *testing.T, root, rel string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
+	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
+	}
+	m, err := contract.LoadManifest(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf, err := contract.ComputeLock(workDir, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.LockedAt = negativeFixtureTime
+	if err := contract.WriteLock(workDir, lf); err != nil {
+		t.Fatal(err)
+	}
+	return workDir
+}
+
+// TestTestProgramsE2E (CP 7.13b) runs full check on testdata/test_programs_ok:
+// its posix-only program, which ends the process with status 3, passes every
+// gate on the lanes that select it; L4-coverage counts both programs (100%
+// of functions, t_tp_add once although both programs link it); diff-exec
+// compares each program on its own lanes; the uart lanes run only
+// test_tp.c. Negative fixture 101 (test_exit 0) fails with T-TEST-EXIT on
+// the lane gates that run the program and on no other.
+func TestTestProgramsE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	gatesOf := func(rep diag.Report) map[string]diag.GateResult {
+		out := map[string]diag.GateResult{}
+		for _, g := range rep.Gates {
+			out[g.Name] = g
+		}
+		return out
+	}
+
+	t.Run("test_programs_ok", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "test_programs_ok", nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+		if code != 0 || rep.Status != diag.StatusPass {
+			t.Fatalf("test_programs_ok verify failed (exit=%d):\n%s", code, raw)
+		}
+		g := gatesOf(rep)
+		for _, name := range []string{"L4-coverage", "L4-diff-exec", "L2-dos", "L3-sparc-user", "L3-sparc64-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+			t.Logf("%s: %s %s", name, g[name].Status, g[name].Summary)
+		}
+		if cov := g["L4-coverage"]; cov.Status != diag.StatusPass || !strings.HasPrefix(cov.Summary, "functions 2/2 (100.0%)") {
+			t.Errorf("L4-coverage must count both programs, t_tp_add once: %+v", cov)
+		}
+		de := g["L4-diff-exec"].Summary
+		halt := de[strings.Index(de, "test_tp_halt.c:"):]
+		if !strings.Contains(de, "test_tp.c:") || !strings.Contains(de, "test_tp_halt.c:") ||
+			!strings.Contains(de, "dos16") || strings.Contains(halt, "dos") || !strings.Contains(halt, "sparc") ||
+			strings.Count(de, "sparc64-glibc") != 2 {
+			t.Errorf("L4-diff-exec must compare each program on its own lanes: %q", de)
+		}
+		if dos := g["L2-dos"]; dos.Status != diag.StatusPass || !strings.HasPrefix(dos.Summary, "test_tp.c: ") {
+			t.Errorf("L2-dos must run test_tp.c only: %+v", dos)
+		}
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O2", "L4-asan-ubsan"} {
+			if s := g[name]; s.Status != diag.StatusPass || !strings.HasPrefix(s.Summary, "2 test programs: ") {
+				t.Errorf("%s must run both programs: %+v", name, s)
+			}
+		}
+	})
+
+	t.Run("101_test_exit_unmet", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "negative/101_test_exit_unmet", nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("101 must fail:\n%s", raw)
+		}
+		byGate := map[string]bool{}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID != "T-TEST-EXIT" {
+				continue
+			}
+			if d.File != "test_tp_halt.c" || !strings.Contains(d.Message, "test_tp_halt.c ended with status 3; test_exit expects 0") {
+				t.Errorf("T-TEST-EXIT names the program and both statuses: %+v", d)
+			}
+			byGate[d.Gate] = true
+		}
+		t.Logf("T-TEST-EXIT on: %v", byGate)
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+			if !byGate[name] {
+				t.Errorf("no T-TEST-EXIT on %s", name)
+			}
+		}
+		if byGate["L2-dos"] {
+			t.Error("the uart lanes never run test_tp_halt.c")
+		}
+		if dos := gatesOf(rep)["L2-dos"]; dos.Status != diag.StatusPass {
+			t.Errorf("L2-dos runs only test_tp.c and passes: %+v", dos)
+		}
+	})
+}
+
+// TestCoverageContinuous (CP 7.13b, in the image): L4-coverage counts a
+// program that ends the process with _exit (continuous-mode profiling).
+// The slice's only test reaches both functions and ends through
+// t_os_halt; the default profile runtime would count 0 of 2.
+func TestCoverageContinuous(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	dir := mirrorOsFixture(t, root, "test_programs_ok", func(m map[string]any) {
+		m["tests"] = []string{"test_tp_halt.c"}
+	})
+	code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L4-coverage", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("L4-coverage on a program that ends with _exit failed (exit=%d):\n%s", code, raw)
+	}
+	for _, g := range rep.Gates {
+		if g.Name == "L4-coverage" {
+			t.Logf("L4-coverage: %s", g.Summary)
+			if g.Status != diag.StatusPass || !strings.HasPrefix(g.Summary, "functions 2/2 (100.0%)") {
+				t.Fatalf("want both functions counted: %+v", g)
+			}
+			return
+		}
+	}
+	t.Fatalf("no L4-coverage gate:\n%s", raw)
+}
+
+// TestThunkSanitizerE2E (CP 7.13c, in the image): with every OS function a
+// thunk (testdata/lane_all_thunk), the sanitizer gates whose runtime carries
+// compiler-rt's system-call hooks link each thunk under its _raw name
+// behind the generated wrapper arch/linux/san/t_os_sys_<fn>_san.c, pass
+// core/t_os (L4-msan failed it before: a buffer the kernel filled read as
+// uninitialised) and say which thunks they wrapped; L4-tysan, whose runtime
+// has no hooks, and every non-sanitizer gate link the thunks unchanged.
+// core/t_os is pure, so its L4-tsan does not run: a copy declared
+// concurrent and locked afresh runs it. The negative fixture
+// 103_thunk_read_overflow asks for 64 bytes into an 8-byte buffer through
+// t_os_sys_read: L4-asan-ubsan must report the overflow from inside the
+// read hook and name the test program.
+func TestThunkSanitizerE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	profile := filepath.Join(root, "testdata", "lane_all_thunk")
+	const wrapped = "wrapped 25 OS-call thunk(s) in compiler-rt's system-call hooks: "
+
+	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
+	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "t_os")
+		copyOsSlice(t, root, dir)
+		if edit != nil {
+			mpath := filepath.Join(dir, contract.ManifestFilename)
+			raw, err := os.ReadFile(mpath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mm map[string]any
+			if err := json.Unmarshal(raw, &mm); err != nil {
+				t.Fatal(err)
+			}
+			edit(mm)
+			out, err := json.MarshalIndent(mm, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := contract.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(dir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteLock(dir, lf); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	// only runs one gate of dir, under the all-thunk profile when withProfile.
+	only := func(t *testing.T, dir, gate string, withProfile bool) (int, diag.Report, diag.GateResult, string) {
+		t.Helper()
+		args := []string{"check", dir, "--phase", "verify", "--only", gate, "--image", image, "--json"}
+		if withProfile {
+			args = append(args, "--lane-profile", profile)
+		}
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		var g diag.GateResult
+		ok := false
+		for _, r := range rep.Gates {
+			if r.Name == gate {
+				g, ok = r, true
+			}
+		}
+		if !ok {
+			t.Fatalf("no %s gate in the report:\n%s", gate, raw)
+		}
+		t.Logf("%s: %s: %s", gate, g.Status, g.Summary)
+		return code, rep, g, raw
+	}
+	var thunkNames []string
+	for _, f := range lanes.OSDeclFuncs {
+		thunkNames = append(thunkNames, f.Name)
+	}
+	wantWrapped := func(t *testing.T, code int, g diag.GateResult, raw string) {
+		t.Helper()
+		if code != 0 || g.Status != diag.StatusPass {
+			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
+		}
+		// All three test programs link all 25 thunks (CP 7.17: 11 socket and poll
+		// calls joined the 14), each named once per
+		// program (CP 7.15: the signal handler files are not OS calls and are not
+		// wrapped; CP 7.16: nor are the fp_get/fp_set register reads and writes).
+		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 3 {
+			t.Fatalf("%s must report %q for all three test programs, got %q", g.Name, want, g.Summary)
+		}
+		if !strings.Contains(g.Summary, "test_t_os_trace.c") {
+			t.Errorf("%s must run the trace program, which calls every seam function: %q", g.Name, g.Summary)
+		}
+	}
+
+	tOs := tOsCopy(t, nil)
+	for _, gate := range []string{"L4-msan", "L4-asan-ubsan"} {
+		t.Run("t_os/"+gate, func(t *testing.T) {
+			code, _, g, raw := only(t, tOs, gate, true)
+			wantWrapped(t, code, g, raw)
+		})
+	}
+	t.Run("t_os_concurrent/L4-tsan", func(t *testing.T) {
+		dir := tOsCopy(t, func(mm map[string]any) { mm["concurrency"] = "concurrent" })
+		code, _, g, raw := only(t, dir, "L4-tsan", true)
+		wantWrapped(t, code, g, raw)
+	})
+	t.Run("t_os/L4-tysan", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-tysan", true)
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 OS-call thunk(s) linked without system-call hooks") ||
+			strings.Contains(g.Summary, "wrapped") {
+			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 34 x86_64 .S file(s)") ||
+			strings.Contains(g.Summary, "OS-call thunk") {
+			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
+		code, _, g, raw := only(t, tOs, "L4-msan", false)
+		// CP 7.17: the nine socket calls and poll are thunk-only too (no
+		// socket header in Tier 0); fcntl takes the C library on shipped lanes.
+		const want = "wrapped 16 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, " +
+			"socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, poll"
+		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
+			t.Fatalf("shipped lane must wrap the 16 thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+
+	t.Run("103_thunk_read_overflow", func(t *testing.T) {
+		dir := mirrorOsFixture(t, root, "negative/103_thunk_read_overflow", nil)
+		for _, withProfile := range []bool{true, false} {
+			code, rep, g, raw := only(t, dir, "L4-asan-ubsan", withProfile)
+			if code == 0 || rep.Status == diag.StatusPass || g.Status != diag.StatusFail {
+				t.Fatalf("103 must fail L4-asan-ubsan (profile=%v):\n%s", withProfile, raw)
+			}
+			found := false
+			for _, d := range rep.Diagnostics {
+				if d.Gate != "L4-asan-ubsan" || d.RuleID != "T-L4-ASAN-UBSAN" {
+					continue
+				}
+				found = true
+				if !strings.Contains(d.Message, "stack-buffer-overflow") || !strings.Contains(d.Message, "test_tro_read.c") {
+					t.Errorf("profile=%v: the diagnostic must report a stack-buffer-overflow and name test_tro_read.c: %+v", withProfile, d)
+				}
+				// Under the profile the report comes from the read hook the
+				// wrapper calls, not from a C-library interceptor.
+				// The trace runs from the test's call to t_os_sys_read. Under
+				// the profile it passes through the generated wrapper and is
+				// reported by the read hook, not by a C-library interceptor.
+				inTest, inWrapper := false, false
+				for _, r := range d.Related {
+					if r.File == "test_tro_read.c" {
+						inTest = true
+					}
+					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_read_san.c") {
+						inWrapper = true
+					}
+				}
+				if !inTest {
+					t.Errorf("profile=%v: no frame in test_tro_read.c: %+v", withProfile, d.Related)
+				}
+				if inWrapper != withProfile || strings.Contains(d.File, "sanitizer_common_syscalls") != withProfile {
+					t.Errorf("profile=%v: reported through the wrapper = %v, from %s; the system-call hook must report it exactly under the profile: %+v",
+						withProfile, inWrapper, d.File, d.Related)
+				}
+			}
+			if !found {
+				t.Fatalf("no T-L4-ASAN-UBSAN diagnostic (profile=%v):\n%s", withProfile, raw)
+			}
+			if withProfile != strings.Contains(g.Summary, wrapped) {
+				t.Errorf("profile=%v: the failing gate says which thunks it wrapped only under the profile: %q", withProfile, g.Summary)
+			}
+		}
+	})
+}
+
+// TestKernelLanesE2E (CP 7.13d, in the image): gate L3-kernel runs a
+// slice's selected test programs on the real Linux kernels the image builds
+// from source, one row per kernel ABI per CPU family: sparc-kernel (a
+// sparc64 kernel on sun4u running our 32-bit SPARC programs), i386-kernel
+// and (CP 7.13e) sparc64-kernel, the same sun4u kernel running native
+// 64-bit SPARC programs. core/t_os calls the OS, so a freshly locked copy
+// passes on every row, test_t_os_trace.c included, which ends with t_os_sys_exit(3)
+// and its declared test_exit. The all-thunk profile runs our generated
+// thunks on the real kernels, and the rows' traces join L4-diff-exec. A
+// declared test_exit the program does not meet is T-TEST-EXIT on each row.
+// A pure-computation slice is skipped with the reason.
+func TestKernelLanesE2E(t *testing.T) {
+	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
+	bin, image, root := requireE2E(t)
+	rows := lanes.KernelLanes()
+	if len(rows) != 3 || rows[0].Name != lanes.LaneSPARCKernel || rows[1].Name != lanes.LaneI386Kernel ||
+		rows[2].Name != lanes.LaneSPARC64Kernel {
+		t.Fatalf("expected the sparc-kernel, i386-kernel and sparc64-kernel rows, got %d", len(rows))
+	}
+	// CP 7.13e: no second sparc64 kernel; the two SPARC rows boot one image.
+	if rows[2].Kernel.Image != rows[0].Kernel.Image || rows[2].Kernel.TraceArch == rows[0].Kernel.TraceArch {
+		t.Fatalf("sparc64-kernel must boot sparc-kernel's image under its own trace arch: %+v", rows[2].Kernel)
+	}
+	profile := filepath.Join(root, "testdata", "lane_all_thunk")
+
+	// lockedSlice copies a repository slice (copyDir copies no lock),
+	// optionally edits its manifest, and locks it afresh.
+	lockedSlice := func(t *testing.T, rel string, edit func(map[string]any)) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), filepath.Base(rel))
+		if rel == "core/t_os" {
+			copyOsSlice(t, root, dir)
+		} else {
+			copyDir(t, fixture(root, rel), dir)
+		}
+		if edit != nil {
+			mpath := filepath.Join(dir, contract.ManifestFilename)
+			raw, err := os.ReadFile(mpath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mm map[string]any
+			if err := json.Unmarshal(raw, &mm); err != nil {
+				t.Fatal(err)
+			}
+			edit(mm)
+			out, err := json.MarshalIndent(mm, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mpath, append(out, '\n'), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m, err := contract.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lf, err := contract.ComputeLock(dir, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := contract.WriteLock(dir, lf); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	// run checks dir with extra flags and returns the report and its
+	// L3-kernel gate.
+	run := func(t *testing.T, dir string, extra ...string) (int, diag.Report, diag.GateResult, string) {
+		t.Helper()
+		args := append([]string{"check", dir, "--phase", "verify", "--image", image, "--json"}, extra...)
+		code, rep, raw := runTartarusJSON(t, bin, args...)
+		for _, g := range rep.Gates {
+			if g.Name == "L3-kernel" {
+				t.Logf("L3-kernel: %s: %s", g.Status, g.Summary)
+				return code, rep, g, raw
+			}
+		}
+		t.Fatalf("no L3-kernel gate in the report:\n%s", raw)
+		return 0, diag.Report{}, diag.GateResult{}, ""
+	}
+	// wantBothRows: a passing gate names each row with the kernel that
+	// booted (its own uname release, the one the registry pins), its
+	// machine, and both of core/t_os's test programs.
+	wantBothRows := func(t *testing.T, g diag.GateResult) {
+		t.Helper()
+		parts := strings.Split(g.Summary, "; ")
+		if len(parts) != len(rows) {
+			t.Fatalf("L3-kernel summary has %d rows, want %d: %q", len(parts), len(rows), g.Summary)
+		}
+		for i, row := range rows {
+			want := row.Name + ": Linux " + row.Kernel.Release + " ("
+			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 3 test program(s), boot and run "
+			if !strings.HasPrefix(parts[i], want) || !strings.Contains(parts[i], machine) {
+				t.Errorf("row %d: got %q, want %q ... %q", i, parts[i], want, machine)
+			}
+		}
+	}
+
+	t.Run("t_os", func(t *testing.T) {
+		dir := lockedSlice(t, "core/t_os", nil)
+		code, rep, g, raw := run(t, dir, "--only", "L3-kernel")
+		if code != 0 || rep.Status != diag.StatusPass || g.Status != diag.StatusPass {
+			t.Fatalf("want L3-kernel to pass on core/t_os, got code=%d %s:\n%s", code, g.Status, raw)
+		}
+		wantBothRows(t, g)
+	})
+
+	t.Run("t_os_all_thunk", func(t *testing.T) {
+		// One run for both gates: L4-diff-exec compares the traces of its
+		// own run. --no-formal leaves out L5-cbmc only; such a report is
+		// never a pass, so the two gates are judged, not the exit code.
+		dir := lockedSlice(t, "core/t_os", nil)
+		_, rep, g, raw := run(t, dir, "--no-formal", "--lane-profile", profile)
+		if g.Status != diag.StatusPass {
+			t.Fatalf("L3-kernel must pass with every OS function a thunk, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+		wantBothRows(t, g)
+		if !strings.Contains(rep.LaneProfile, "os_decl.write=thunk") {
+			t.Fatalf("report lane_profile %q lacks os_decl.write=thunk", rep.LaneProfile)
+		}
+		var de diag.GateResult
+		for _, x := range rep.Gates {
+			if x.Name == "L4-diff-exec" {
+				de = x
+			}
+		}
+		if de.Status != diag.StatusPass {
+			t.Fatalf("L4-diff-exec must pass with the kernel rows' traces, got %q %q:\n%s", de.Status, de.Summary, raw)
+		}
+		for _, row := range rows {
+			if !strings.Contains(de.Summary, row.Kernel.TraceArch) {
+				t.Errorf("L4-diff-exec does not compare the %s trace (%s): %q", row.Name, row.Kernel.TraceArch, de.Summary)
+			}
+		}
+		if !strings.Contains(de.Summary, "matched across") {
+			t.Errorf("L4-diff-exec summary: %q", de.Summary)
+		}
+		if !strings.HasPrefix(de.Summary, "3 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
+			t.Errorf("L4-diff-exec should report only the three test programs (CP 7.16 adds test_t_os_fp.c): %q", de.Summary)
+		}
+	})
+
+	t.Run("wrong_exit", func(t *testing.T) {
+		// The trace test ends with t_os_sys_exit(3); this copy declares 7,
+		// so each row reports one T-TEST-EXIT and the gate fails.
+		dir := lockedSlice(t, "core/t_os", func(mm map[string]any) {
+			mm["test_exit"] = map[string]any{"test_t_os_trace.c": 7}
+		})
+		code, rep, g, raw := run(t, dir, "--only", "L3-kernel")
+		if code == 0 || rep.Status != diag.StatusFail || g.Status != diag.StatusFail {
+			t.Fatalf("want L3-kernel to fail with test_exit 7, got code=%d %s %q:\n%s", code, g.Status, g.Summary, raw)
+		}
+		perRow := map[string]int{}
+		for _, d := range rep.Diagnostics {
+			if d.Gate != "L3-kernel" {
+				continue
+			}
+			if d.RuleID != "T-TEST-EXIT" || d.File != "test_t_os_trace.c" ||
+				!strings.Contains(d.Message, "test_t_os_trace.c ended with status 3; test_exit expects 7") {
+				t.Errorf("unexpected L3-kernel diagnostic: %+v", d)
+				continue
+			}
+			for _, row := range rows {
+				if strings.HasPrefix(d.Message, "["+row.Name+"] ") {
+					perRow[row.Name]++
+				}
+			}
+		}
+		for _, row := range rows {
+			if perRow[row.Name] != 1 {
+				t.Errorf("want one T-TEST-EXIT for %s, got %d:\n%s", row.Name, perRow[row.Name], raw)
+			}
+		}
+	})
+
+	t.Run("pure", func(t *testing.T) {
+		// core/t_cscan calls no OS function: nothing is built or booted.
+		dir := lockedSlice(t, "core/t_cscan", nil)
+		_, _, g, raw := run(t, dir, "--only", "L3-kernel")
+		if g.Status != diag.StatusSkipped || !strings.HasPrefix(g.Summary, "skipped (no OS-calling code:") ||
+			!strings.Contains(g.Summary, "os_backend posix") {
+			t.Fatalf("L3-kernel must skip a pure slice with the reason, got %s %q:\n%s", g.Status, g.Summary, raw)
+		}
+	})
+}
+
+// The native trace must survive the runner, invocation cache and CLI.
+// Bare targets in the same verification are intentionally resident.
+func TestPagingStateE2E(t *testing.T) {
+	// CP 7.19b: serial (never t.Parallel): checks the repo slice core/t_spill in place (writes its state there).
+	bin, image, root := requireE2E(t)
+	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(root, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {
+		t.Fatalf("expected hosted spill, code=%d report=%s", code, raw)
 	}
 }

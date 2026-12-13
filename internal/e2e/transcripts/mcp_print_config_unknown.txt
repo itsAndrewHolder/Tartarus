@@ -1,0 +1,8 @@
+# Converted from TestMCPBinaryE2E (M1 close), 2 of 3: an unknown harness
+# exits 2 and writes nothing to stdout (the message goes to stderr).
+name: mcp_print_config_unknown
+fixture: none
+timeout: 60
+$ tartarus mcp --print-config nosuchharness
+exit: 2
+--- stdout

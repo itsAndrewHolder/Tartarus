@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_page_policy",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Lane paging capability and a synchronized last probe result.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "paged",
+  "compliance": "portable",
+  "header": "t_page_policy.h",
+  "sources": [
+    "t_page_policy.c"
+  ],
+  "tests": [
+    "test_t_page_policy.c"
+  ],
+  "benches": [
+    "bench_t_page_policy.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_page_policy.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "Initialize once before workers and destroy after join. File capability and trace output are checked by target tests.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../t_os",
+    "../t_page"
+  ]
+}

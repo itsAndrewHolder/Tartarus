@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 )
 
 func TestGateCache(t *testing.T) {
@@ -75,6 +77,38 @@ func TestGateCache(t *testing.T) {
 			},
 			"driver": func(_ *testing.T, in *CacheInput, _ string) {
 				in.GCCDriver = "g++"
+			},
+			// CP 7.15a: each new field is part of the key.
+			// CP 7.19e: the gate's code digest replaces the host binary's.
+			"code": func(t *testing.T, _ *CacheInput, _ string) {
+				orig := gateCodeDigests
+				t.Cleanup(func() { gateCodeDigests = orig })
+				gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("c", 64)}
+			},
+			"sandbox_cpus": func(_ *testing.T, in *CacheInput, _ string) {
+				in.SandboxCPUs++
+			},
+			"sandbox_memory": func(_ *testing.T, in *CacheInput, _ string) {
+				in.SandboxMemory += 1 << 30
+			},
+			"l5_jobs": func(_ *testing.T, in *CacheInput, _ string) {
+				in.L5Jobs++
+			},
+			"island": func(_ *testing.T, in *CacheInput, _ string) {
+				in.Island = "0-15"
+			},
+			"bench_cpu": func(_ *testing.T, in *CacheInput, _ string) {
+				in.BenchCPU = 15
+			},
+			"sandbox_env": func(t *testing.T, in *CacheInput, path string) {
+				t.Setenv(envcfg.SandboxCPUsEnv, "2")
+				t.Setenv(envcfg.L5JobsEnv, "1")
+				t.Setenv(envcfg.HostReserveCPUsEnv, "0")
+				var err error
+				*in, err = NewCacheInput(filepath.Dir(path), &contract.Manifest{Compliance: contract.ComplianceC89LP64}, in.Image, in.Flags, in.Dependencies)
+				if err != nil {
+					t.Fatal(err)
+				}
 			},
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -187,8 +221,12 @@ func TestGateCache(t *testing.T) {
 		if err != nil || readErr != nil || len(entries) != 0 {
 			t.Fatalf("interrupted result persisted: entries=%v, errors=%v/%v", entries, err, readErr)
 		}
-		if !cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "inapplicable lane"}) {
+		// CP 7.15a: deterministic means allow-listed (TestCachedSkipAllowList).
+		if !cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "skipped (no test program selected on this lane)"}) {
 			t.Fatal("deterministic skip should be cacheable")
+		}
+		if cacheableGate(diag.GateResult{Status: diag.StatusSkipped, Summary: "optional lane unavailable"}) {
+			t.Fatal("a skip reason outside the allow-list must not be cacheable")
 		}
 	})
 
@@ -216,4 +254,102 @@ func TestGateCache(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestGateCacheCode (CP 7.19e): the key carries the gate's own code digest
+// (a registry invocation's closure, else the whole runner's), another
+// digest misses, and an unusable code table gives no key at all (so the run
+// is never cached).
+func TestGateCacheCode(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &contract.Manifest{Compliance: contract.ComplianceC89LP64}
+	orig, origUsable := gateCodeDigests, gateCodeUsable
+	t.Cleanup(func() { gateCodeDigests, gateCodeUsable = orig, origUsable })
+	gateCodeUsable = func() error { return nil }
+	gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("a", 64), "layer1": strings.Repeat("1", 64), "layer2": strings.Repeat("2", 64)}
+	in, err := NewCacheInput(root, m, "sha256:one", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify, l1, l2 := Key(in, "verify"), Key(in, "layer1"), Key(in, "layer2")
+	if gateCode("verify-fast") != strings.Repeat("a", 64) || gateCode("layer1") != strings.Repeat("1", 64) || gateCode(runnerCodeRoot) != strings.Repeat("a", 64) {
+		t.Fatal("a registry gate keys on its own digest, every other name on the runner's")
+	}
+	gateCodeDigests = map[string]string{runnerCodeRoot: strings.Repeat("b", 64), "layer1": strings.Repeat("1", 64), "layer2": strings.Repeat("9", 64)}
+	if Key(in, "verify") == verify || Key(in, "layer2") == l2 {
+		t.Fatal("a changed code digest must miss")
+	}
+	if Key(in, "layer1") != l1 {
+		t.Fatal("another gate's code change must keep this gate's key")
+	}
+	cache := GateCache{Dir: t.TempDir()}
+	runs := 0
+	run := func(input func() (CacheInput, error)) {
+		_, err := RunVerifyCached(context.Background(), cache, input, "verify", func(VerifyInvocations) (VerifyCacheResponse, error) {
+			runs++
+			return VerifyCacheResponse{Report: diag.Report{Phase: diag.PhaseVerify, Status: diag.StatusPass,
+				Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	gateCodeUsable = func() error { return os.ErrNotExist }
+	if _, err := NewCacheInput(root, m, "sha256:one", nil, nil); err == nil {
+		t.Fatal("an unusable code table must mean no key")
+	}
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
+	run(func() (CacheInput, error) { return NewCacheInput(root, m, "sha256:one", nil, nil) })
+	if runs != 2 {
+		t.Fatalf("a run without a key was cached (runs %d)", runs)
+	}
+}
+
+// TestCachedSkipAllowList (CP 7.15a): a skip is cached only when every part
+// of its reason follows from keyed inputs; timing gates are never cached.
+func TestCachedSkipAllowList(t *testing.T) {
+	skip := func(name, summary string) diag.GateResult {
+		return diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: summary}
+	}
+	var tierSkip string
+	for _, row := range Matrix {
+		for comp, cell := range row {
+			if cell.Mode == ModeSkip && cell.Reason != "" {
+				tierSkip = "skipped for " + comp + ": " + cell.Reason
+			}
+		}
+	}
+	if tierSkip == "" {
+		t.Fatal("the tier matrix has no skip cell to test with")
+	}
+	for _, g := range []diag.GateResult{
+		skip("L3-sparc64-user", sparc64FreestandingReason),
+		skip("L3-kernel", kernelNoOSReason),
+		skip("L3-kernel", kernelNoOSReason+" (cached)"),
+		skip("L2-dos", "skipped (no dos variant)"),
+		skip("L4-musl", tierSkip),
+		skip("L4-asan-ubsan", "test_a: skipped (no test program selected on this lane); test_b: skipped (no test program selected on this lane)"),
+		skip("L4-tsan", "gate does not run for this slice (its env, triage or toolchain excludes it)"),
+		{Name: "L1-gcc", Status: diag.StatusPass},
+	} {
+		if !cacheableGate(g) {
+			t.Errorf("keyed skip not cached: %s %q", g.Name, g.Summary)
+		}
+	}
+	for _, g := range []diag.GateResult{
+		skip("L5-cbmc", "skipped (cbmc front-end: unsupported construct at x.c:3; raw: boom)"),
+		skip("L4-size", "no lane produced a measurable artifact"),
+		skip("L4-diff-exec", "skipped (no Linux reference execution completed)"),
+		skip("L5-cbmc", NoFormalSummary),
+		skip("L4-asan-ubsan", "test_a: skipped (no test program selected on this lane); test_b: timed out"),
+		skip("L1-gcc", ""),
+		{Name: "L4-bench", Status: diag.StatusPass, Summary: "ratio 1.02x"},
+	} {
+		if cacheableGate(g) {
+			t.Errorf("skip or timing gate cached: %s %q", g.Name, g.Summary)
+		}
+	}
 }

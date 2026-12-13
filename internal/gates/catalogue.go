@@ -57,9 +57,11 @@ var gateCatalogue = []string{
 	// Layer 2: 16/32-bit DOS lane.
 	"L2-dos",
 
-	// Layer 3: SPARC lanes.
+	// Layer 3: SPARC lanes and the real-kernel lanes (CP 7.13d).
+	kernelGate,
 	"L3-sparc-leon3",
 	"L3-sparc-user",
+	sparc64UserGate, // CP 7.13e
 
 	// Layer 4: optimisation, sanitizer, data-model and trace-diff gates.
 	"L4-asan-ubsan",
@@ -76,6 +78,7 @@ var gateCatalogue = []string{
 	"L4-negprobe",
 	"L4-setup",
 	"L4-size",
+	spillGate, // CP 7.19
 	"L4-tsan",
 	"L4-tysan",
 	"L4-win-llp64",

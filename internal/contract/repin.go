@@ -28,12 +28,13 @@ var MechanicalManifestKeys = []string{"schema_version", "tartarus_version", "com
 //	    tests, harnesses hash exactly as locked), or nothing is written;
 //	(b)/(c) a locked header or test may change only by the stamp-only
 //	    substitution (line 1 v1 stamp -> v2 stamp, every other byte equal);
-//	    the manifest only in MechanicalManifestKeys; formal harnesses and
+//	    the manifest only in MechanicalManifestKeys (and a removed memory
+//	    policy to its replacement, CP 7.1); formal harnesses and
 //	    negative probes not at all; every check runs before any write;
 //	(d) the files are written (each atomically), the lock is recomputed, and
 //	    an Amendment with Mechanical: true is logged.
 func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
-	m, err := LoadManifest(dir)
+	m, err := LoadManifestLegacy(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +70,9 @@ func Repin(dir, reason string, changes []FileChange) (*Lockfile, error) {
 	}
 	for _, p := range m.NegativeProbes {
 		locked[filepath.Clean(p.File)] = "negative probe"
+	}
+	for _, f := range m.SpillFiles() {
+		locked[filepath.Clean(f)] = "spill file"
 	}
 	for _, g := range m.Generated {
 		for _, in := range g.Inputs {
@@ -157,6 +161,8 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		!reflect.DeepEqual(lf.NegativeProbeHashes, old.NegativeProbeHashes) || lf.AttestationHash != old.AttestationHash ||
 		!reflect.DeepEqual(lf.DepLocks, old.DepLocks) ||
 		!reflect.DeepEqual(lf.GeneratedInputHashes, old.GeneratedInputHashes) ||
+		!reflect.DeepEqual(lf.SpillHashes, old.SpillHashes) ||
+		!reflect.DeepEqual(lf.TreeSourceHashes, old.TreeSourceHashes) ||
 		!generatedOutputsMatchIgnoringHeader(lf.GeneratedOutputHashes, old.GeneratedOutputHashes, relKey(nm.Header)) {
 		return nil, fmt.Errorf("re-pin would change a pinned input beyond the migration, refusing")
 	}
@@ -208,8 +214,16 @@ func mechanicalManifestChange(cur, next []byte) error {
 		delete(a, k)
 		delete(b, k)
 	}
+	// CP 7.1: a removed storage policy may become exactly the policy that
+	// replaces it, and nothing else.
+	if from, ok := a["memory"].(string); ok {
+		if want, legacy := UpgradeMemoryPolicy(from); legacy && b["memory"] == want {
+			delete(a, "memory")
+			delete(b, "memory")
+		}
+	}
 	if !reflect.DeepEqual(a, b) {
-		return fmt.Errorf("manifest would change beyond %v, refusing (nothing written)", MechanicalManifestKeys)
+		return fmt.Errorf("manifest would change beyond %v (and a removed memory policy to static), refusing (nothing written)", MechanicalManifestKeys)
 	}
 	return nil
 }

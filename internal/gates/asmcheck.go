@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -73,6 +74,25 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 		nAsm++
 		ds = append(ds, checkAsmFile(sliceDir, s, header)...)
 	}
+	// CP 7.13: every tree source is checked the same way, wherever it is
+	// linked; its symbols may be declared in any header of the slice (the
+	// OS-call seam t_os_sys.h is internal to core/t_os).
+	if len(m.TreeSources) > 0 {
+		decls := sliceHeaderDecls(sliceDir, m, header)
+		for _, t := range m.TreeSources {
+			nAsm++
+			// Review B8: the gates read the image's arch copy, the lock pins
+			// the embedded one; they must be the same bytes.
+			if d, drift := treeSourceDrift(t); drift {
+				ds = append(ds, d)
+				continue
+			}
+			for _, d := range checkAsmFile(archDir(), contract.TreeSourceArchRel(t), decls) {
+				d.File = t
+				ds = append(ds, d)
+			}
+		}
+	}
 	g := diag.GateResult{Name: asmGate, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds()}
 	switch {
 	case len(ds) > 0:
@@ -82,6 +102,27 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 		g.Summary = fmt.Sprintf("%d isolated assembly file(s) documented and declared", nAsm)
 	}
 	return gateOutput{Gate: g, Diags: ds}
+}
+
+// treeSourceDrift reports a tree source whose copy in the image's arch
+// directory (what the gates assemble and check) is missing or differs from
+// the copy embedded in Tartarus (what the lock's tree_source_hashes pin).
+func treeSourceDrift(t string) (diag.Diagnostic, bool) {
+	mk := func(msg string) (diag.Diagnostic, bool) {
+		return diag.Diagnostic{Gate: asmGate, Tool: "tartarus", RuleID: "T-L1-ASM-TREE-DRIFT", Severity: "error", File: t, Message: msg}, true
+	}
+	want, err := contract.TreeSourceBytes(t)
+	if err != nil {
+		return mk(fmt.Sprintf("tree source %s is not in the arch tree built into Tartarus: %v", t, err))
+	}
+	got, err := os.ReadFile(treeSourcePath(t))
+	if err != nil {
+		return mk(fmt.Sprintf("tree source %s is missing from the image's arch directory %s: %v", t, archDir(), err))
+	}
+	if !bytes.Equal(got, want) {
+		return mk(fmt.Sprintf("tree source %s in %s differs from the copy built into Tartarus (the bytes the lock pins)", t, archDir()))
+	}
+	return diag.Diagnostic{}, false
 }
 
 // findInlineAsm reports inline assembly in the slice's C files and header.
@@ -136,6 +177,25 @@ func readHeaderDecls(sliceDir string, m *contract.Manifest) map[string]bool {
 		inBlock = still
 		for _, id := range idRe.FindAllString(code, -1) {
 			out[id] = true
+		}
+	}
+	return out
+}
+
+// sliceHeaderDecls adds the identifiers declared in every .h file directly in
+// the slice directory to the slice header's.
+func sliceHeaderDecls(sliceDir string, m *contract.Manifest, header map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(header))
+	for k := range header {
+		out[k] = true
+	}
+	hs, _ := filepath.Glob(filepath.Join(sliceDir, "*.h"))
+	sort.Strings(hs)
+	for _, h := range hs {
+		hm := *m
+		hm.Header = filepath.Base(h)
+		for k := range readHeaderDecls(sliceDir, &hm) {
+			out[k] = true
 		}
 	}
 	return out
@@ -285,6 +345,14 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 			scan(d.Dir, d.Manifest.AllSources())
 		}
 	}
+	// CP 7.13: tree sources count only when some lane links them (a lane
+	// profile); a havoc body is generated only for a function without a C
+	// body, and the hot-proof's API boundary keeps running without them.
+	var trees []string
+	for _, t := range selectedTreeSources(m) {
+		trees = append(trees, contract.TreeSourceArchRel(t))
+	}
+	scan(archDir(), trees)
 	out := make([]string, 0, len(set))
 	for s := range set {
 		out = append(out, s)

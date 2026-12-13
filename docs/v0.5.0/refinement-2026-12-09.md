@@ -1,5 +1,7 @@
 # v0.5.0-v0.7.0 plan refinement input (2026-12-09)
 
+> A dated snapshot; line numbers in its citations have drifted. Its decisions for Andrew in §5 and its sequencing proposals in §4 are carried in `docs/v0.4.1/grill_me_questions.md` (Parts C and D), which governs where the two differ.
+
 > DeepSeek cross-examination (job 9fcf0f17e8), spot-checked by the frontier: no `docs/bench/l5-baseline.json` yet, no riscv lane in `arch/lanes.json`. Not locked: input for the v0.4.1 grill-me and later plan revisions.
 
 <!-- job 9fcf0f17e8 status=completed model=deepseek-v4.1-flash seconds=469 -->
