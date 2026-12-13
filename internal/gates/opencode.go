@@ -22,7 +22,11 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 }
 
 func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, formal bool) (string, *contract.Manifest, func(), error) {
-	return stageAssertionModeHotpath(ctx, dir, m, formal, nil)
+	return stageAssertionModeHotpath(ctx, dir, m, formal, opencode.FormalAssertHalting, nil)
+}
+
+func stageAssertionForm(ctx context.Context, dir string, m *contract.Manifest, form opencode.FormalAssertForm) (string, *contract.Manifest, func(), error) {
+	return stageAssertionModeHotpath(ctx, dir, m, true, opencode.NormalizeFormalAssertForm(form), nil)
 }
 
 // hotpathRequest (CP 6.8) asks the native lowering to delete the listed
@@ -33,7 +37,7 @@ type hotpathRequest struct {
 	kept    map[string]opencode.KeptSite
 }
 
-func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Manifest, formal bool, hp *hotpathRequest) (string, *contract.Manifest, func(), error) {
+func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Manifest, formal bool, form opencode.FormalAssertForm, hp *hotpathRequest) (string, *contract.Manifest, func(), error) {
 	noop := func() {}
 	staged := *m
 	staged.AssertSites = sites.NewTable(m.Name)
@@ -57,7 +61,10 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 	flags := append(cStdArgs(m), cIncludeRuntimeArgsForLane(dir, m, lanes.LaneX8664GCC)...)
 	rewrite := opencode.OpenCodeAssertFile
 	if formal {
-		rewrite = opencode.FormalAssertFile
+		formalForm := opencode.NormalizeFormalAssertForm(form)
+		rewrite = func(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
+			return opencode.FormalAssertFileWithForm(ctx, path, rel, source, flags, salts, formalForm)
+		}
 		// CP 6.1: formal harnesses see the L5-injected helper prototypes.
 		flags = append(flags, "-D__CPROVER__", "-include", cproverHeaderPath())
 		for _, arg := range cbmcStdArgs(m) {
@@ -288,7 +295,7 @@ func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (op
 }
 
 func assertionOverlay(ctx context.Context, dir string, m *contract.Manifest, hp *hotpathRequest) (opencode.Overlay, error) {
-	stage, manifest, cleanup, err := stageAssertionModeHotpath(ctx, dir, m, false, hp)
+	stage, manifest, cleanup, err := stageAssertionModeHotpath(ctx, dir, m, false, opencode.FormalAssertHalting, hp)
 	if err != nil {
 		return opencode.Overlay{}, err
 	}

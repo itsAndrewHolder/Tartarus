@@ -27,6 +27,12 @@ const (
 	// SandboxFile is the timing file in every sandbox container: in the
 	// container's writable /tmp, so it needs no host mount.
 	SandboxFile = "/tmp/tartarus-out/l5-timing.jsonl"
+	// StderrEnv=1 asks the runner to echo the timing file's JSONL lines to
+	// stderr prefixed by StderrPrefix on exit, so a host caller that sets
+	// FileEnv receives every record without mounting a host file writable.
+	StderrEnv = "TARTARUS_L5_TIMING_STDERR"
+	// StderrPrefix marks echoed timing records on runner stderr.
+	StderrPrefix = "TARTARUS_L5_TIMING:"
 )
 
 // Event values of a Record.
@@ -44,6 +50,7 @@ type Record struct {
 	Slice     string `json:"slice"`
 	Harness   string `json:"harness"`
 	Backend   string `json:"backend"`
+	Form      string `json:"form,omitempty"`
 	StartMs   int64  `json:"start_unix_ms"`
 	EndMs     int64  `json:"end_unix_ms,omitempty"`
 	ElapsedMs int64  `json:"elapsed_ms,omitempty"`
@@ -152,4 +159,44 @@ func DescribeTimeout(data []byte, now time.Time) string {
 		noun = "harnesses"
 	}
 	return fmt.Sprintf("unfinished L5 %s: %s", noun, strings.Join(parts, "; "))
+}
+
+// FlushToStderr echoes each line of path to os.Stderr prefixed with
+// StderrPrefix when StderrEnv is "1". A missing file is a no-op.
+func FlushToStderr(path string) {
+	if path == "" || strings.TrimSpace(os.Getenv(StderrEnv)) != "1" {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	sc.Buffer(make([]byte, 0, 4096), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line != "" {
+			fmt.Fprintln(os.Stderr, StderrPrefix+line)
+		}
+	}
+}
+
+// ForwardFromStderr parses StderrPrefix-marked records from runner stderr and
+// appends them to hostPath.
+func ForwardFromStderr(hostPath string, stderr []byte) {
+	if hostPath == "" || len(stderr) == 0 {
+		return
+	}
+	sc := bufio.NewScanner(bytes.NewReader(stderr))
+	sc.Buffer(make([]byte, 0, 4096), 1<<20)
+	for sc.Scan() {
+		raw, ok := strings.CutPrefix(sc.Text(), StderrPrefix)
+		if !ok {
+			continue
+		}
+		var r Record
+		if json.Unmarshal([]byte(raw), &r) == nil {
+			_ = Append(hostPath, r)
+		}
+	}
 }

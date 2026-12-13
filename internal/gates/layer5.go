@@ -50,18 +50,7 @@ var (
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
 	origDir, origM := sliceDir, m
-	sliceDir, m, cleanup, err := stageAssertionMode(ctx, sliceDir, m, true)
-	if err != nil {
-		return cbmcSetupFailure(v.Name(), err)
-	}
-	defer cleanup()
-	harnesses := sliceTestPaths(sliceDir, m)
-	if len(m.FormalHarnesses) > 0 {
-		harnesses = make([]string, 0, len(m.FormalHarnesses))
-		for _, fh := range m.FormalHarnesses {
-			harnesses = append(harnesses, sliceDir+"/"+fh)
-		}
-	} else if m.Env == "hosted" && m.Concurrency == "concurrent" {
+	if len(origM.FormalHarnesses) == 0 && origM.Env == "hosted" && origM.Concurrency == "concurrent" {
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:    v.Name(),
@@ -71,17 +60,196 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		}
 	}
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l5-*")
+	stages := newL5StageCache(origDir, origM)
+	defer stages.cleanup()
+
+	firstForm := initialL5Form(origM)
+	first, err := stages.get(ctx, firstForm)
 	if err != nil {
-		return gateOutput{
-			Gate: diag.GateResult{Name: v.Name(), Status: diag.StatusFail, Summary: err.Error()},
-			Diags: []diag.Diagnostic{{
-				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-SETUP",
-				Severity: "error", Message: err.Error(),
-			}},
+		return cbmcSetupFailure(v.Name(), err)
+	}
+	programs := make([]l5Program, len(first.programs))
+	for i, p := range first.programs {
+		p.form = string(assertFormForProgram(origM.Name, p.harness, p.backend))
+		programs[i] = p
+	}
+
+	if only := envcfg.L5OnlyProgram(); only != "" {
+		if only == "list" {
+			path := l5timing.Path()
+			for _, p := range programs {
+				_ = l5timing.Append(path, l5timing.Record{
+					ID: l5timing.NewID(), Event: l5timing.EventEnd,
+					Slice: origM.Name, Harness: p.harness, Backend: p.backend, Form: p.form,
+					Status: "listed",
+				})
+			}
+			return gateOutput{
+				Gate: diag.GateResult{
+					Name:    v.Name(),
+					Status:  diag.StatusSkipped,
+					Summary: fmt.Sprintf("listed %d L5 programs", len(programs)),
+				},
+			}
+		}
+		var matchIdx int = -1
+		var available []string
+		for i, p := range programs {
+			key := p.harness + "@" + p.backend
+			available = append(available, key)
+			if key == only {
+				matchIdx = i
+				break
+			}
+		}
+		if matchIdx < 0 {
+			return cbmcSetupFailure(v.Name(), fmt.Errorf("no L5 program matches %q (available: %s)", only, strings.Join(available, ", ")))
+		}
+		p := programs[matchIdx]
+		out, elapsed := timeL5Program(origM.Name, p, func() (gateOutput, string) {
+			return v.runProgramAt(ctx, stages, matchIdx, p, false)
+		})
+		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes([]l5Program{p}, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
+		return out
+	}
+
+	if first.total == 1 {
+		out, elapsed := timeL5Program(origM.Name, programs[0], func() (gateOutput, string) {
+			return v.runProgramAt(ctx, stages, 0, programs[0], true)
+		})
+		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes(programs, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
+		out.Gate.ProvenAsserts = hotAssertRecordsForStages(ctx, origDir, origM, stages, first, out.Gate)
+		return out
+	}
+
+	// Pre-stage every form actually requested by programs before launching
+	// workers so parallel L5 jobs never serialize on staging or charge staging
+	// time to the first program of the second form.
+	for _, p := range programs {
+		if _, err := stages.get(ctx, opencode.FormalAssertForm(p.form)); err != nil {
+			return cbmcSetupFailure(v.Name(), err)
 		}
 	}
-	defer os.RemoveAll(tmpDir)
+
+	// Run the programs (at most L5Jobs at once, each in its own work
+	// directory) and merge them in program order without collapsing a
+	// failure; the merge is the serial one whatever the completion order.
+	start := time.Now()
+	jobs := envcfg.L5Jobs(len(programs), envcfg.SandboxResources())
+	result := v.runProgramsWith(origM.Name, programs, jobs, func(i int) (gateOutput, string) {
+		return v.runProgramAt(ctx, stages, i, programs[i], false)
+	})
+	result.Gate.DurationMs = time.Since(start).Milliseconds()
+	result.Gate.ProvenAsserts = hotAssertRecordsForStages(ctx, origDir, origM, stages, first, result.Gate)
+	harnessCount := len(first.harnesses)
+	if len(origM.FormalHarnesses) <= 1 {
+		harnessCount = 1
+	}
+	if len(first.variants) > 1 {
+		labels := make([]string, 0, len(first.variants))
+		for _, variant := range first.variants {
+			labels = append(labels, variant.label)
+		}
+		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
+			result.Gate.Status, harnessCount, len(first.variants), strings.Join(labels, ", "), first.stdLabel, origM.EffectiveCBMCUnwind())
+		if len(first.skipped) > 0 {
+			result.Gate.Summary += fmt.Sprintf("; %d programs, %d skipped as unreachable [%s]",
+				first.total, len(first.skipped), strings.Join(first.skipped, ", "))
+		}
+		return result
+	}
+	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
+		result.Gate.Status, harnessCount, first.stdLabel, origM.EffectiveCBMCUnwind())
+	return result
+}
+
+type l5Stage struct {
+	form          opencode.FormalAssertForm
+	sliceDir      string
+	m             *contract.Manifest
+	tmpDir        string
+	stageCleanup  func()
+	stdLabel      string
+	harnesses     []string
+	variants      []backendVariant
+	variantArgs   [][]string
+	variantInputs [][]string
+	programs      []l5Program
+	total         int
+	skipped       []string
+	scope         *proofScope
+}
+
+type l5StageCache struct {
+	origDir  string
+	origM    *contract.Manifest
+	mu       sync.Mutex
+	byForm   map[opencode.FormalAssertForm]*l5Stage
+	hasMask  bool
+	keptMask []bool
+	skipped  []string
+	total    int
+}
+
+func newL5StageCache(origDir string, origM *contract.Manifest) *l5StageCache {
+	return &l5StageCache{
+		origDir: origDir,
+		origM:   origM,
+		byForm:  make(map[opencode.FormalAssertForm]*l5Stage, 2),
+	}
+}
+
+func (c *l5StageCache) cleanup() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, st := range c.byForm {
+		if st.tmpDir != "" {
+			_ = os.RemoveAll(st.tmpDir)
+		}
+		if st.stageCleanup != nil {
+			st.stageCleanup()
+		}
+	}
+}
+
+func (c *l5StageCache) get(ctx context.Context, form opencode.FormalAssertForm) (*l5Stage, error) {
+	form = opencode.NormalizeFormalAssertForm(form)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if st, ok := c.byForm[form]; ok {
+		return st, nil
+	}
+	st, err := c.buildLocked(ctx, form)
+	if err != nil {
+		return nil, err
+	}
+	c.byForm[form] = st
+	return st, nil
+}
+
+func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAssertForm) (*l5Stage, error) {
+	sliceDir, m, stageCleanup, err := stageAssertionForm(ctx, c.origDir, c.origM, form)
+	if err != nil {
+		return nil, err
+	}
+	tmpDir, err := os.MkdirTemp("", "tartarus-l5-*")
+	if err != nil {
+		stageCleanup()
+		return nil, err
+	}
+	fail := func(err error) (*l5Stage, error) {
+		_ = os.RemoveAll(tmpDir)
+		stageCleanup()
+		return nil, err
+	}
+
+	harnesses := sliceTestPaths(sliceDir, m)
+	if len(m.FormalHarnesses) > 0 {
+		harnesses = make([]string, 0, len(m.FormalHarnesses))
+		for _, fh := range m.FormalHarnesses {
+			harnesses = append(harnesses, sliceDir+"/"+fh)
+		}
+	}
 
 	stdArgs := cbmcStdArgs(m)
 	stdLabel := cbmcStdLabel(stdArgs)
@@ -100,7 +268,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	)
 	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
 	if err != nil {
-		return cbmcSetupFailure(v.Name(), err)
+		return fail(err)
 	}
 	runtimeInputs := append(rtMathSourcePath(m), verifyInputs...)
 	// CP 5.12: a concurrent slice links the analysis lane's sync backend.
@@ -108,9 +276,9 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 	var runtimeArgs []string
 	for _, input := range runtimeInputs {
 		if m.EffectiveCompliance() == contract.CompliancePortable {
-			input, err = rewriteCBMCRuntime(ctx, tmpDir, input, m)
+			input, err = rewriteCBMCRuntimeWithForm(ctx, tmpDir, input, m, form)
 			if err != nil {
-				return cbmcSetupFailure(v.Name(), err)
+				return fail(err)
 			}
 		}
 		runtimeArgs = append(runtimeArgs, input)
@@ -122,7 +290,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		(len(m.FormalHarnesses) == 0 && m.PerProgramTests() && len(harnesses) > 1)
 	stagedHarnesses, harnessIncludes, err := cbmcHarnessInputs(tmpDir, harnesses)
 	if err != nil {
-		return cbmcSetupFailure(v.Name(), err)
+		return fail(err)
 	}
 
 	// CP 6.5: a slice whose sources carry source_when predicates is proved
@@ -139,7 +307,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		// against the nondeterministic OS.
 		osModel, err := osModelInputs(tmpDir, variant.lane, inputs)
 		if err != nil {
-			return cbmcSetupFailure(v.Name(), err)
+			return fail(err)
 		}
 		inputs = append(inputs, osModel...)
 		variantInputs = append(variantInputs, slices.Clone(inputs))
@@ -166,70 +334,163 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 				harness: filepath.Base(harness), backend: backend})
 		}
 	}
-	total := len(programs)
-	var skipped []string
-	if len(variants) > 1 && envcfg.L5SkipUnreached() {
-		// CP 7.12a: a harness whose program reaches no variant-dependent
-		// function runs once, on the first variant.
-		groups := [][]string{harnesses}
-		if perHarness {
-			groups = make([][]string, len(harnesses))
-			for i, h := range harnesses {
-				groups[i] = []string{h}
+	if !c.hasMask {
+		c.total = len(programs)
+		c.hasMask = true
+		if len(variants) > 1 && envcfg.L5SkipUnreached() {
+			// CP 7.12a: a harness whose program reaches no variant-dependent
+			// function runs once, on the first variant.
+			groups := [][]string{harnesses}
+			if perHarness {
+				groups = make([][]string, len(harnesses))
+				for i, h := range harnesses {
+					groups[i] = []string{h}
+				}
+			}
+			var includeDirs []string
+			for _, a := range append(slices.Clone(args), harnessIncludes...) {
+				if strings.HasPrefix(a, "-I") {
+					includeDirs = append(includeDirs, strings.TrimPrefix(a, "-I"))
+				}
+			}
+			reaches, doubt := l5Reaching(groups, variantInputs, includeDirs)
+			if doubt == "" {
+				mask, kept, skipped := skipUnreachedMask(programs, reaches)
+				c.keptMask, c.skipped = mask, skipped
+				programs = kept
 			}
 		}
-		var includeDirs []string
-		for _, a := range append(slices.Clone(args), harnessIncludes...) {
-			if strings.HasPrefix(a, "-I") {
-				includeDirs = append(includeDirs, strings.TrimPrefix(a, "-I"))
+	} else if c.keptMask != nil {
+		var kept []l5Program
+		for i, p := range programs {
+			if i < len(c.keptMask) && c.keptMask[i] {
+				kept = append(kept, p)
 			}
 		}
-		reaches, doubt := l5Reaching(groups, variantInputs, includeDirs)
-		if doubt == "" {
-			var kept []l5Program
-			kept, skipped = skipUnreached(programs, reaches)
-			programs = kept
-		}
-	}
-	// CP 7.17a: the proof cache sees the inputs as staged, before any
-	// program runs (no session: every program cold).
-	ctx = withProofScope(ctx, newProofScope(ctx, origM.Name, l5ProofRoots(tmpDir, sliceDir, origDir, m, origM), m.AssertSites))
-	if total == 1 {
-		out, elapsed := timeL5Program(m.Name, programs[0], func() gateOutput {
-			return v.verifyProgram(ctx, sliceDir, tmpDir, stdLabel, programs[0].args, m)
-		})
-		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes(programs, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
-		out.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, out.Gate)
-		return out
+		programs = kept
 	}
 
-	// Run the programs (at most L5Jobs at once, each in its own work
-	// directory) and merge them in program order without collapsing a
-	// failure; the merge is the serial one whatever the completion order.
-	start := time.Now()
-	result := v.runPrograms(ctx, sliceDir, tmpDir, stdLabel, programs, m, envcfg.L5Jobs(len(programs), envcfg.SandboxResources()))
-	result.Gate.DurationMs = time.Since(start).Milliseconds()
-	result.Gate.ProvenAsserts = hotAssertRecords(ctx, origDir, origM, sliceDir, m, tmpDir, variantArgs, result.Gate)
-	harnessCount := len(harnesses)
-	if len(m.FormalHarnesses) <= 1 {
-		harnessCount = 1
-	}
-	if len(variants) > 1 {
-		labels := make([]string, 0, len(variants))
-		for _, variant := range variants {
-			labels = append(labels, variant.label)
+	// CP 7.17a / 7.19g: the proof cache sees the inputs as staged for this
+	// form, before any program runs, and keys explicitly on the form.
+	scope := newProofScope(ctx, c.origM.Name, l5ProofRoots(tmpDir, sliceDir, c.origDir, m, c.origM), m.AssertSites).withAssertForm(form)
+	return &l5Stage{
+		form: form, sliceDir: sliceDir, m: m, tmpDir: tmpDir, stageCleanup: stageCleanup,
+		stdLabel: stdLabel, harnesses: harnesses, variants: variants,
+		variantArgs: variantArgs, variantInputs: variantInputs,
+		programs: programs, total: c.total, skipped: c.skipped, scope: scope,
+	}, nil
+}
+
+// initialL5Form picks which assert form to stage first so slices whose
+// programs all select bare avoid building an unused halting stage.
+func initialL5Form(m *contract.Manifest) opencode.FormalAssertForm {
+	if env := envcfg.L5AssertForm(); env != "" {
+		if form, ok := opencode.ParseFormalAssertForm(env); ok {
+			return form
 		}
-		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
-			result.Gate.Status, harnessCount, len(variants), strings.Join(labels, ", "), stdLabel, m.EffectiveCBMCUnwind())
-		if len(skipped) > 0 {
-			result.Gate.Summary += fmt.Sprintf("; %d programs, %d skipped as unreachable [%s]",
-				total, len(skipped), strings.Join(skipped, ", "))
-		}
-		return result
 	}
-	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		result.Gate.Status, harnessCount, stdLabel, m.EffectiveCBMCUnwind())
-	return result
+	harnesses := m.Tests
+	if len(m.FormalHarnesses) > 0 {
+		harnesses = m.FormalHarnesses
+	}
+	perHarness := len(m.FormalHarnesses) > 1 ||
+		(len(m.FormalHarnesses) == 0 && m.PerProgramTests() && len(harnesses) > 1)
+	for _, variant := range backendVariants(m) {
+		backend := l5Backend(variant)
+		if !perHarness {
+			names := make([]string, len(harnesses))
+			for i, h := range harnesses {
+				names[i] = filepath.Base(h)
+			}
+			if assertFormForProgram(m.Name, strings.Join(names, "+"), backend) == opencode.FormalAssertBare {
+				return opencode.FormalAssertBare
+			}
+			continue
+		}
+		for _, h := range harnesses {
+			if assertFormForProgram(m.Name, filepath.Base(h), backend) == opencode.FormalAssertBare {
+				return opencode.FormalAssertBare
+			}
+		}
+	}
+	return opencode.FormalAssertHalting
+}
+
+// programArgs finds the program matching (idx, p.harness, p.backend) in st.
+func (st *l5Stage) programArgs(idx int, p l5Program) ([]string, error) {
+	if idx >= 0 && idx < len(st.programs) && st.programs[idx].harness == p.harness && st.programs[idx].backend == p.backend {
+		return st.programs[idx].args, nil
+	}
+	for _, cand := range st.programs {
+		if cand.harness == p.harness && cand.backend == p.backend {
+			return cand.args, nil
+		}
+	}
+	return nil, fmt.Errorf("L5 %s stage missing program %s (%s)", st.form, p.harness, p.backend)
+}
+
+// runProgramAt proves program idx under its configured assert form; if bare
+// fails (and single-program measurement no-fallback is not set), it re-runs
+// that program under halting so reported sites name the true first failing
+// site (CP 7.19g). Returns the output and the effective form label for timing.
+func (v *CBMCVerifier) runProgramAt(ctx context.Context, stages *l5StageCache, idx int, p l5Program, single bool) (gateOutput, string) {
+	form := opencode.NormalizeFormalAssertForm(opencode.FormalAssertForm(p.form))
+	st, err := stages.get(ctx, form)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err), string(form)
+	}
+	pargs, err := st.programArgs(idx, p)
+	if err != nil {
+		return cbmcSetupFailure(v.Name(), err), string(form)
+	}
+	work := st.tmpDir
+	if !single {
+		work = filepath.Join(st.tmpDir, fmt.Sprintf("prog-%d", idx))
+		if err := os.MkdirAll(work, 0o700); err != nil {
+			return cbmcSetupFailure(v.Name(), err), string(form)
+		}
+	}
+	out := v.verifyProgram(withProofScope(ctx, st.scope), st.sliceDir, work, st.stdLabel, pargs, st.m)
+	noFallback := envcfg.L5OnlyProgram() != "" && envcfg.L5NoFallback()
+	if form == opencode.FormalAssertBare && out.Gate.Status == diag.StatusFail && !noFallback {
+		hst, herr := stages.get(ctx, opencode.FormalAssertHalting)
+		if herr != nil {
+			return cbmcSetupFailure(v.Name(), herr), "bare->halting"
+		}
+		hargs, herr := hst.programArgs(idx, p)
+		if herr != nil {
+			return cbmcSetupFailure(v.Name(), herr), "bare->halting"
+		}
+		rerunWork := filepath.Join(hst.tmpDir, fmt.Sprintf("prog-%d-halting", idx))
+		if err := os.MkdirAll(rerunWork, 0o700); err != nil {
+			return cbmcSetupFailure(v.Name(), err), "bare->halting"
+		}
+		out = v.verifyProgram(withProofScope(ctx, hst.scope), hst.sliceDir, rerunWork, hst.stdLabel, hargs, hst.m)
+		return out, "bare->halting"
+	}
+	return out, string(form)
+}
+
+func hotAssertRecordsForStages(ctx context.Context, origDir string, origM *contract.Manifest, stages *l5StageCache, first *l5Stage, gate diag.GateResult) []diag.ProvenAssert {
+	hasHot := false
+	for _, site := range first.m.AssertSites.Sites {
+		if site.Kind == "hot" && slices.Contains(origM.AllSources(), strings.TrimPrefix(site.File, origM.Name+"/")) {
+			hasHot = true
+			break
+		}
+	}
+	if !hasHot {
+		return nil
+	}
+	hotForm := opencode.FormalAssertHalting
+	if envcfg.L5AssertForm() == string(opencode.FormalAssertBare) {
+		hotForm = opencode.FormalAssertBare
+	}
+	st, err := stages.get(ctx, hotForm)
+	if err != nil {
+		st = first
+	}
+	return hotAssertRecords(withProofScope(ctx, st.scope), origDir, origM, st.sliceDir, st.m, st.tmpDir, st.variantArgs, gate)
 }
 
 // l5ProofRoots names the directories whose paths differ between runs: L5's
@@ -251,6 +512,11 @@ func l5ProofRoots(tmpDir, sliceDir, origDir string, m, origM *contract.Manifest)
 // variant's own sources only in that variant's programs, so each variant
 // keeps the property list the serial run had.
 func skipUnreached(programs []l5Program, reaches []bool) ([]l5Program, []string) {
+	_, kept, skipped := skipUnreachedMask(programs, reaches)
+	return kept, skipped
+}
+
+func skipUnreachedMask(programs []l5Program, reaches []bool) ([]bool, []l5Program, []string) {
 	keep := make([]bool, len(programs))
 	hasKept := map[int]bool{}
 	for i, p := range programs {
@@ -271,7 +537,7 @@ func skipUnreached(programs []l5Program, reaches []bool) ([]l5Program, []string)
 			skipped = append(skipped, p.label)
 		}
 	}
-	return kept, skipped
+	return keep, kept, skipped
 }
 
 // l5Program is one CBMC program of L5: a harness (or every harness, when
@@ -284,6 +550,7 @@ type l5Program struct {
 	group   int
 	harness string
 	backend string
+	form    string
 }
 
 // l5Backend names a backend variant: its conditional sources, or "default"
@@ -299,15 +566,18 @@ func l5Backend(v backendVariant) string {
 // run's timing file (CP 7.19f; l5timing: written per program, never parsed
 // from stdout). It returns the program's output and the wall time this run
 // spent on it (a proof-cache hit is short). A failed write changes nothing.
-func timeL5Program(slice string, p l5Program, run func() gateOutput) (gateOutput, time.Duration) {
+func timeL5Program(slice string, p l5Program, run func() (gateOutput, string)) (gateOutput, time.Duration) {
 	path := l5timing.Path()
-	rec := l5timing.Record{ID: l5timing.NewID(), Event: l5timing.EventStart, Slice: slice, Harness: p.harness, Backend: p.backend}
+	rec := l5timing.Record{ID: l5timing.NewID(), Event: l5timing.EventStart, Slice: slice, Harness: p.harness, Backend: p.backend, Form: p.form}
 	start := time.Now()
 	rec.StartMs = start.UnixMilli()
 	_ = l5timing.Append(path, rec)
-	out := run()
+	out, finalForm := run()
 	elapsed := time.Since(start)
 	rec.Event = l5timing.EventEnd
+	if finalForm != "" {
+		rec.Form = finalForm
+	}
 	rec.EndMs = rec.StartMs + elapsed.Milliseconds()
 	rec.ElapsedMs = elapsed.Milliseconds()
 	rec.Status = out.Gate.Status
@@ -335,14 +605,20 @@ func l5BudgetNotes(programs []l5Program, elapsed []time.Duration, timeout time.D
 // directory under tmpDir (goto binaries have fixed names), and merges them
 // in program order.
 func (v *CBMCVerifier) runPrograms(ctx context.Context, sliceDir, tmpDir, stdLabel string, programs []l5Program, m *contract.Manifest, jobs int) gateOutput {
+	return v.runProgramsWith(m.Name, programs, jobs, func(i int) (gateOutput, string) {
+		work := filepath.Join(tmpDir, fmt.Sprintf("prog-%d", i))
+		if err := os.MkdirAll(work, 0o700); err != nil {
+			return cbmcSetupFailure(v.Name(), err), programs[i].form
+		}
+		return v.verifyProgram(ctx, sliceDir, work, stdLabel, programs[i].args, m), programs[i].form
+	})
+}
+
+func (v *CBMCVerifier) runProgramsWith(slice string, programs []l5Program, jobs int, run func(i int) (gateOutput, string)) gateOutput {
 	elapsed := make([]time.Duration, len(programs))
 	outs := runL5Programs(len(programs), jobs, func(i int) gateOutput {
-		out, d := timeL5Program(m.Name, programs[i], func() gateOutput {
-			work := filepath.Join(tmpDir, fmt.Sprintf("prog-%d", i))
-			if err := os.MkdirAll(work, 0o700); err != nil {
-				return cbmcSetupFailure(v.Name(), err)
-			}
-			return v.verifyProgram(ctx, sliceDir, work, stdLabel, programs[i].args, m)
+		out, d := timeL5Program(slice, programs[i], func() (gateOutput, string) {
+			return run(i)
 		})
 		elapsed[i] = d
 		return out
@@ -623,6 +899,10 @@ func cbmcSetupFailure(gate string, err error) gateOutput {
 }
 
 func rewriteCBMCRuntime(ctx context.Context, tmpDir, input string, m *contract.Manifest) (string, error) {
+	return rewriteCBMCRuntimeWithForm(ctx, tmpDir, input, m, opencode.FormalAssertHalting)
+}
+
+func rewriteCBMCRuntimeWithForm(ctx context.Context, tmpDir, input string, m *contract.Manifest, form opencode.FormalAssertForm) (string, error) {
 	body, err := os.ReadFile(input)
 	if err != nil || !opencode.MayContainAssertions(body) {
 		return input, err
@@ -630,7 +910,7 @@ func rewriteCBMCRuntime(ctx context.Context, tmpDir, input string, m *contract.M
 	base := filepath.Base(input)
 	rel := filepath.ToSlash(filepath.Join("include", base))
 	flags := append(cStdArgs(m), "-D__CPROVER__", "-I"+laneIncludeDir(lanes.LaneAnalysis), "-I"+includeDir())
-	output, found, err := opencode.FormalAssertFile(ctx, input, rel, body, flags, m.SiteSalts)
+	output, found, err := opencode.FormalAssertFileWithForm(ctx, input, rel, body, flags, m.SiteSalts, form)
 	if err != nil || len(found) == 0 {
 		return input, err
 	}

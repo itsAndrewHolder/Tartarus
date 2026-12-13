@@ -361,10 +361,16 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 	// CP 7.19f: each L5 program records its start and end in the container's
 	// own /tmp, which the host reads on a timeout (stdout is lost then).
 	args = append(args, "-e", l5timing.FileEnv+"="+l5timing.SandboxFile)
-	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv, envcfg.L5BudgetShareEnv} {
+	if l5timing.Path() != "" {
+		args = append(args, "-e", l5timing.StderrEnv+"=1")
+	}
+	for _, name := range []string{envcfg.L5JobsEnv, envcfg.L5SkipUnreachedEnv, envcfg.L5BudgetShareEnv, envcfg.L5AssertFormEnv, envcfg.L5OnlyProgramEnv} {
 		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
 			args = append(args, "-e", name+"="+v)
 		}
+	}
+	if envcfg.L5OnlyProgram() != "" && envcfg.L5NoFallback() {
+		args = append(args, "-e", envcfg.L5NoFallbackEnv+"=1")
 	}
 
 	if sdkDir, err := HostMSVCSDKDir(); err == nil {
@@ -447,6 +453,9 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 	recordDeadlineUse(time.Since(started))
 	close(done)
 	<-watcherDone
+	if hostTiming := l5timing.Path(); hostTiming != "" && stderr.Len() > 0 {
+		l5timing.ForwardFromStderr(hostTiming, stderr.Bytes())
+	}
 
 	if ctxErr := runCtx.Err(); ctxErr != nil {
 		if !readTried && errors.Is(ctxErr, context.DeadlineExceeded) {

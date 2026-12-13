@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
@@ -184,11 +185,12 @@ type proofRoot struct{ token, path string }
 // proofScope is one L5 gate's view of the session: its roots, the digest of
 // their content taken after staging and before any program ran, and the slice.
 type proofScope struct {
-	s     *ProofSession
-	slice string
-	roots []proofRoot
-	base  string
-	sites string
+	s          *ProofSession
+	slice      string
+	assertForm string
+	roots      []proofRoot
+	base       string
+	sites      string
 	// live are the digests of the roots a run does not write to (all but
 	// L5's temp dir), read again before a proof is stored.
 	live map[string]string
@@ -335,6 +337,17 @@ func (p *proofScope) withWork(work string) *proofScope {
 	return &q
 }
 
+// withAssertForm returns a copy of p keyed on the selected L5 assert form
+// (CP 7.19g, Rev 8.3 Q5), so bare and halting runs never share a proof key.
+func (p *proofScope) withAssertForm(form opencode.FormalAssertForm) *proofScope {
+	if p == nil {
+		return nil
+	}
+	q := *p
+	q.assertForm = string(opencode.NormalizeFormalAssertForm(form))
+	return &q
+}
+
 func (p *proofScope) normalize(s string) string {
 	for _, r := range p.roots {
 		s = strings.ReplaceAll(s, r.path, "<<"+r.token+">>")
@@ -384,6 +397,7 @@ type proofKeyInput struct {
 	ImageID       string            `json:"image_id"`
 	FormalTimeout string            `json:"formal_timeout"`
 	Step          string            `json:"step"`
+	AssertForm    string            `json:"assert_form"`
 	Roots         string            `json:"roots"`
 	Sites         string            `json:"sites"`
 	Work          string            `json:"work"`
@@ -408,9 +422,13 @@ func (p *proofScope) key(ctx context.Context, step, engine string, versionBins [
 		}
 		versions = append(versions, b+": "+v)
 	}
+	form := p.assertForm
+	if form == "" {
+		form = string(opencode.FormalAssertHalting)
+	}
 	in := proofKeyInput{
 		Schema: proofSchema, Engine: engine, EngineVersion: strings.Join(versions, "\n"),
-		ImageID: p.s.imageID, FormalTimeout: FormalTimeout.String(), Step: step,
+		ImageID: p.s.imageID, FormalTimeout: FormalTimeout.String(), Step: step, AssertForm: form,
 		Roots: p.base, Sites: p.sites, Work: p.normalize(work), Extra: extra, Files: map[string]string{},
 	}
 	for _, a := range argv {

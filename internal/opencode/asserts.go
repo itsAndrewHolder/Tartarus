@@ -40,10 +40,44 @@ func MayContainAssertions(source []byte) bool {
 	return bytes.Contains(source, []byte("t_assert")) || bytes.Contains(source, []byte("t_hot_assert"))
 }
 
+// FormalAssertForm selects how L5 rewrites t_assert and t_hot_assert for CBMC
+// (CP 7.19g, Rev 8.3 Q5).
+type FormalAssertForm string
+
+const (
+	// FormalAssertHalting evaluates the condition once, asserts it, then assumes
+	// it so impossible post-failure continuations are pruned (CP 7.19a). Default.
+	FormalAssertHalting FormalAssertForm = "halting"
+	// FormalAssertBare emits a bare __CPROVER_assert without assuming it
+	// afterward; faster where the added assume hurts the solver.
+	FormalAssertBare FormalAssertForm = "bare"
+)
+
+// ParseFormalAssertForm parses a form name ("bare" or "halting").
+func ParseFormalAssertForm(s string) (FormalAssertForm, bool) {
+	switch FormalAssertForm(strings.TrimSpace(s)) {
+	case FormalAssertHalting:
+		return FormalAssertHalting, true
+	case FormalAssertBare:
+		return FormalAssertBare, true
+	default:
+		return "", false
+	}
+}
+
+// NormalizeFormalAssertForm returns FormalAssertBare for "bare" and
+// FormalAssertHalting for anything else.
+func NormalizeFormalAssertForm(form FormalAssertForm) FormalAssertForm {
+	if form == FormalAssertBare {
+		return FormalAssertBare
+	}
+	return FormalAssertHalting
+}
+
 // OpenCodeAssertFile lowers AST-identified assertion statements and returns
 // their original locations. rel is the stable slash-separated source path.
 func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, nil)
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, nil)
 }
 
 // DeleteAndOpenCodeAssertFile is OpenCodeAssertFile that deletes, whole and
@@ -51,15 +85,22 @@ func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, fl
 // (CP 6.8). The deleted statement keeps its line count, so later lines keep
 // their numbers. Deleted sites are returned with Kind "removed".
 func DeleteAndOpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, del map[uint32]bool) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, del)
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, del)
 }
 
-// FormalAssertFile rewrites the same AST statements as the native lowering.
+// FormalAssertFile rewrites the same AST statements as the native lowering
+// using the default halting form.
 func FormalAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true, nil)
+	return FormalAssertFileWithForm(ctx, path, rel, source, flags, salts, FormalAssertHalting)
 }
 
-func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, del map[uint32]bool) ([]byte, []sites.Site, error) {
+// FormalAssertFileWithForm rewrites AST assertion statements for CBMC using
+// the selected form (FormalAssertBare or FormalAssertHalting; CP 7.19g).
+func FormalAssertFileWithForm(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, form FormalAssertForm) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true, NormalizeFormalAssertForm(form), nil)
+}
+
+func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, form FormalAssertForm, del map[uint32]bool) ([]byte, []sites.Site, error) {
 	args := []string{"--opencode-asserts"}
 	if formal {
 		args = append(args, "--formal-asserts")
@@ -111,7 +152,7 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 			}
 			site.Kind = "removed"
 		} else if formal {
-			writeFormalAssertion(&rewritten, site)
+			writeFormalAssertion(&rewritten, site, form)
 		} else {
 			writeNativeAssertion(&rewritten, span, site, source)
 		}
@@ -127,18 +168,20 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 	return rewritten.Bytes(), found, nil
 }
 
-// writeFormalAssertion writes a site for CBMC as the native form behaves: the
-// condition is evaluated once, a false one fails the site's property, and the
-// path ends there, because a failed t_assert traps natively (t_rt_trap) and
-// no code after it runs (CP 7.19a). A bare __CPROVER_assert let CBMC explore
-// those impossible continuations, which made the byte-key t_map proofs run
-// past the sandbox deadline. The assertion stays on the path that reaches the
-// statement, so the hot-assert coverage run (--cover assertion) still reaches
-// every site whose statement is reached; the assume after it only prunes
-// paths on which the site has already failed, so a passing proof proves the
-// same properties. The statement replaces the whole t_assert statement, so a
-// compound statement fits wherever it stood.
-func writeFormalAssertion(rewritten *bytes.Buffer, site sites.Site) {
+// writeFormalAssertion writes a site for CBMC under form (CP 7.19a, CP 7.19g):
+// neither form evaluates the condition twice. Under halting (the default), a
+// false condition fails the site's property and ends the path with
+// __CPROVER_assume, matching the native trap (t_rt_trap). Under bare, the
+// condition is passed straight to __CPROVER_assert without pruning later paths;
+// pass and fail verdicts agree with halting, and L5 re-runs any bare failure
+// under halting so reported sites name the true first failure. In both forms
+// the assertion stays on the reaching path, so hot-assert coverage
+// (--cover assertion) reaches every site whose statement is reached.
+func writeFormalAssertion(rewritten *bytes.Buffer, site sites.Site, form FormalAssertForm) {
+	if form == FormalAssertBare {
+		fmt.Fprintf(rewritten, "__CPROVER_assert((%s), \"tartarus-site-%08x\");", site.CondText, site.ID)
+		return
+	}
 	fmt.Fprintf(rewritten, "{ int t_site_%08x = (%s) ? 1 : 0; __CPROVER_assert(t_site_%08x != 0, \"tartarus-site-%08x\"); __CPROVER_assume(t_site_%08x != 0); }",
 		site.ID, site.CondText, site.ID, site.ID, site.ID)
 }

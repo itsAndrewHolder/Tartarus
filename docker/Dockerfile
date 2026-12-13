@@ -92,6 +92,8 @@ COPY internal/ ./internal/
 COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
 COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
+# CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
+COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
 # CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
 COPY core/embed.go ./core/
 COPY core/t_u64/ ./core/t_u64/

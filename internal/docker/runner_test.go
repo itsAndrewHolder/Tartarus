@@ -21,6 +21,7 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 	t.Setenv(envcfg.SandboxCPUsEnv, "100000")
 	t.Setenv(envcfg.SandboxMemoryEnv, "100000g")
 	t.Setenv(envcfg.L5JobsEnv, "3")
+	t.Setenv(envcfg.L5AssertFormEnv, "bare")
 	res := envcfg.SandboxResources()
 	if host := envcfg.HostResources(); res.CPUs > host.CPUs || host.MemoryBytes > 0 && res.MemoryBytes > host.MemoryBytes/2 {
 		t.Fatalf("resources %+v not clamped to host %+v", res, host)
@@ -52,6 +53,7 @@ func TestBuildSandboxArgsResourceCapsAndLabels(t *testing.T) {
 		"-e " + envcfg.SandboxCPUsEnv + "=" + strconv.Itoa(res.CPUs),
 		"-e " + envcfg.SandboxMemoryEnv + "=" + strconv.FormatInt(res.MemoryBytes, 10),
 		"-e " + envcfg.L5JobsEnv + "=3",
+		"-e " + envcfg.L5AssertFormEnv + "=bare",
 		"--pids-limit=" + DefaultSandboxPidsLimit,
 		"--ulimit " + NoCoreDumpUlimit,
 		":/workspace/src:ro",

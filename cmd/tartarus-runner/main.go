@@ -13,6 +13,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 )
 
@@ -30,6 +31,7 @@ func (s *stringListFlag) Set(v string) error {
 }
 
 func emitReport(rep diag.Report) int {
+	l5timing.FlushToStderr(l5timing.Path())
 	rep.Stamp()
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -45,6 +47,7 @@ func emitReport(rep diag.Report) int {
 
 //tartarus:closure shared
 func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
+	l5timing.FlushToStderr(l5timing.Path())
 	response.Report.Stamp()
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		fmt.Fprintf(os.Stderr, "encode cache response: %v\n", err)

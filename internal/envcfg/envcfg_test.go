@@ -170,3 +170,12 @@ func TestL5BudgetShare(t *testing.T) {
 		}
 	}
 }
+
+func TestL5AssertFormEnv(t *testing.T) {
+	for in, want := range map[string]string{"": "", "bare": "bare", " halting ": "halting", "other": ""} {
+		t.Setenv(L5AssertFormEnv, in)
+		if got := L5AssertForm(); got != want {
+			t.Fatalf("%s=%q: got %q, want %q", L5AssertFormEnv, in, got, want)
+		}
+	}
+}

@@ -50,6 +50,10 @@ type CacheInput struct {
 	L5Jobs        int
 	Island        string
 	BenchCPU      int
+	// CP 7.19g: L5 assert form / measurement overrides, omitted in default runs.
+	L5AssertForm  string `json:",omitempty"`
+	L5OnlyProgram string `json:",omitempty"`
+	L5NoFallback  bool   `json:",omitempty"`
 }
 
 // gateCodeUsable reports whether the compiled gate code table describes the
@@ -113,6 +117,9 @@ func NewCacheInput(dir string, m *contract.Manifest, image string, flags []strin
 	in.SandboxCPUs, in.SandboxMemory = res.CPUs, res.MemoryBytes
 	in.L5Jobs = envcfg.L5Jobs(1<<20, res)
 	in.Island, in.BenchCPU = budget.IslandList(), budget.BenchCPU
+	in.L5AssertForm = envcfg.L5AssertForm()
+	in.L5OnlyProgram = envcfg.L5OnlyProgram()
+	in.L5NoFallback = envcfg.L5NoFallback()
 	return in, nil
 }
 

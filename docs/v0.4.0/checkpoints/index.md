@@ -211,7 +211,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.19d | Mount the runner from the host and settle the gate key design | 7.17a, 7.15a | Rev 8.3 Q4 (speed card S.1) | none (Rev 8.3) | done |
 | 7.19e | Key each gate on its own code closure | 7.19d | Rev 8.3 Q4 (speed card S.2) | none (Rev 8.3) | done |
 | 7.19f | Give every L5 harness its own time budget and name slow harnesses | 7.17a, 7.19a | Rev 8.3 Q4 (speed card S.4) | none (Rev 8.3) | done |
-| 7.19g | Choose the L5 assert form per program by measurement | 7.19f, 7.19a | Rev 8.3 Q5 (speed card S.4b) | none (Rev 8.3) | todo |
+| 7.19g | Choose the L5 assert form per program by measurement | 7.19f, 7.19a | Rev 8.3 Q5 (speed card S.4b) | none (Rev 8.3) | done |
 | 7.19h | Add `scripts/checkpoint-close.sh` | 7.15a | Rev 8.3 Q16 | none (Rev 8.3) | todo |
 | 7.19i | Generate the skill command list and the rule docs | 7.19h | Rev 8.3 Q17 | none (Rev 8.3) | todo |
 | 7.19j | Add `scripts/drift-check.sh` for every remaining sync edge | 7.19h, 7.19i | Rev 8.3 Q16, Q17 | none (Rev 8.3) | todo |

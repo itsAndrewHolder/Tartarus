@@ -67,6 +67,17 @@ const (
 	L5BudgetShareEnv = "TARTARUS_L5_BUDGET_SHARE"
 	// DefaultL5BudgetShare is the budget share when no override is set.
 	DefaultL5BudgetShare = 50
+	// L5AssertFormEnv forces every L5 program (and API-boundary coverage) to
+	// "bare" or "halting" instead of looking up docs/bench/l5-assert-forms.json
+	// (CP 7.19g).
+	L5AssertFormEnv = "TARTARUS_L5_ASSERT_FORM"
+	// L5OnlyProgramEnv limits L5-cbmc to a single "<harness>@<backend>" program
+	// or "list" for scripts/measure-assert-forms.sh (CP 7.19g).
+	L5OnlyProgramEnv = "TARTARUS_L5_ONLY_PROGRAM"
+	// L5NoFallbackEnv=1 disables the bare-failure -> halting rerun during
+	// measurement so scripts/measure-assert-forms.sh sees bare's true verdict
+	// and timing (CP 7.19g).
+	L5NoFallbackEnv = "TARTARUS_L5_NO_FALLBACK"
 
 	// MaxDefaultSandboxCPUs caps the default CPU count.
 	MaxDefaultSandboxCPUs = 8
@@ -382,4 +393,27 @@ func L5BudgetShare() int {
 		return DefaultL5BudgetShare
 	}
 	return min(max(n, 1), 100)
+}
+
+// L5AssertForm returns $TARTARUS_L5_ASSERT_FORM when it is "bare" or "halting",
+// else "" (use the per-program table, defaulting to halting; CP 7.19g).
+func L5AssertForm() string {
+	switch strings.TrimSpace(os.Getenv(L5AssertFormEnv)) {
+	case "bare":
+		return "bare"
+	case "halting":
+		return "halting"
+	default:
+		return ""
+	}
+}
+
+// L5OnlyProgram returns $TARTARUS_L5_ONLY_PROGRAM trimmed ("" in normal runs).
+func L5OnlyProgram() string {
+	return strings.TrimSpace(os.Getenv(L5OnlyProgramEnv))
+}
+
+// L5NoFallback reports whether $TARTARUS_L5_NO_FALLBACK=1 (measurement only).
+func L5NoFallback() bool {
+	return strings.TrimSpace(os.Getenv(L5NoFallbackEnv)) == "1"
 }

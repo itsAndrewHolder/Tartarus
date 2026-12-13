@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/hotproof"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
@@ -29,9 +30,11 @@ var (
 // test binary) and returns its proof records.
 func freshProofs(t *testing.T, image, dir string) []diag.ProvenAssert {
 	t.Helper()
+	form := opencode.NormalizeFormalAssertForm(opencode.FormalAssertForm(envcfg.L5AssertForm()))
+	key := dir + "\x00" + string(form)
 	hotProofsMu.Lock()
 	defer hotProofsMu.Unlock()
-	if recs, ok := hotProofs[dir]; ok {
+	if recs, ok := hotProofs[key]; ok {
 		return recs
 	}
 	if err := os.Chmod(dir, 0o755); err != nil {
@@ -43,7 +46,7 @@ func freshProofs(t *testing.T, image, dir string) []diag.ProvenAssert {
 	if err != nil {
 		t.Fatalf("fresh L5 run on %s: %v", dir, err)
 	}
-	hotProofs[dir] = recs
+	hotProofs[key] = recs
 	return recs
 }
 
@@ -324,6 +327,25 @@ func TestReleaseHotpath(t *testing.T) {
 		checked := exportChecked(t, hotFixture)
 		if a, b := run(t, checked), run(t, release); a == "" || a != b {
 			t.Fatalf("release and checked builds differ on the vector set\nchecked:\n%.400s\nrelease:\n%.400s", a, b)
+		}
+	})
+
+	// CP 7.19g (Rev 8.3 Q5): the hot-assert proof and --cover assertion run
+	// must yield the exact same per-site verdicts under bare and halting.
+	t.Run("both_assert_forms_agree", func(t *testing.T) {
+		t.Setenv(envcfg.L5AssertFormEnv, string(opencode.FormalAssertHalting))
+		haltingRecs := freshProofs(t, image, hotFixture)
+		t.Setenv(envcfg.L5AssertFormEnv, string(opencode.FormalAssertBare))
+		bareRecs := freshProofs(t, image, hotFixture)
+		if len(bareRecs) != len(haltingRecs) {
+			t.Fatalf("bare produced %d proof records, halting %d", len(bareRecs), len(haltingRecs))
+		}
+		for _, cond := range []string{condClamp, condLimit, condSum, condOdd} {
+			h := siteByCond(t, haltingRecs, cond)
+			b := siteByCond(t, bareRecs, cond)
+			if b.Site != h.Site || b.Status != h.Status || b.Reason != h.Reason {
+				t.Fatalf("site %q differs across forms: halting=%+v bare=%+v", cond, h, b)
+			}
 		}
 	})
 }
