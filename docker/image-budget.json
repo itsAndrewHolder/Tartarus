@@ -128,6 +128,11 @@
       "checkpoint": "8.1",
       "bytes": 343770,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.1 (d2c5fa13a3c5, 3677672898 bytes, up from 3677329128). CP 8.1: native MISRA C:2025 scaffold (checks_misra25.cpp + structured fixes[]) in tartarus-lint."
+    },
+    {
+      "checkpoint": "8.2",
+      "bytes": 4546,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.2 (38988d002261, 3677677444 bytes, up from 3677672898). CP 8.2: extended T-L1-NO-TENTATIVE-DEF in tartarus-lint for Rules 8.18 and 8.19."
     }
   ],
   "wine_allowance_bytes": 0

@@ -800,29 +800,29 @@
   },
   {
    "id": "Rule 8.18",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
     "T-L1-NO-TENTATIVE-DEF"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.2",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/r8_18_19/neg_8_18",
+   "owner_checkpoint": "",
+   "note": "Headers, non-static .c and duplicate tentative definitions fail T-L1-NO-TENTATIVE-DEF."
   },
   {
    "id": "Rule 8.19",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
     "T-L1-NO-TENTATIVE-DEF"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.2",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/r8_18_19/neg_8_19_obj",
+   "owner_checkpoint": "",
+   "note": "Extern object and function declarations in .c files fail T-L1-NO-TENTATIVE-DEF."
   },
   {
    "id": "Rule 9.1",

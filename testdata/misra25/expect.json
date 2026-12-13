@@ -12,5 +12,37 @@
     "rule": "T-M25-R0-0",
     "file": "r0_0.c",
     "line": 0
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_18",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_19_obj",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_19_fn",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "pos",
+    "dir": "pos",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 0
   }
 ]

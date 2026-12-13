@@ -437,3 +437,43 @@ func TestMisraTierSeverityMapping(t *testing.T) {
 		t.Fatalf("Tier 1 Advisory Rule 8.9 severity = %q, want warning", ds1[0].Severity)
 	}
 }
+
+// TestTentativeDefRuleGuidelinesAndDedupe (CP 8.2) verifies that
+// T-L1-NO-TENTATIVE-DEF declares Guidelines 8.18 and 8.19, renders both in
+// explain output, and deduplicates Cppcheck T-MISRA-8.18/8.19 at the same
+// file:line.
+func TestTentativeDefRuleGuidelinesAndDedupe(t *testing.T) {
+	doc, ok := LookupRule("T-L1-NO-TENTATIVE-DEF")
+	if !ok {
+		t.Fatal("T-L1-NO-TENTATIVE-DEF not found in ruleRegistry")
+	}
+	wantGuidelines := []string{"8.18", "8.19"}
+	if len(doc.Guidelines) != len(wantGuidelines) ||
+		doc.Guidelines[0] != wantGuidelines[0] ||
+		doc.Guidelines[1] != wantGuidelines[1] {
+		t.Fatalf("T-L1-NO-TENTATIVE-DEF Guidelines = %v, want %v", doc.Guidelines, wantGuidelines)
+	}
+	human := FormatRuleHuman(doc)
+	if !strings.Contains(human, "8.18") || !strings.Contains(human, "8.19") {
+		t.Fatalf("FormatRuleHuman(T-L1-NO-TENTATIVE-DEF) missing 8.18/8.19:\n%s", human)
+	}
+
+	rep := Report{
+		Phase: PhaseVerify,
+		Diagnostics: []Diagnostic{
+			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-NO-TENTATIVE-DEF", Severity: "error", File: "a.c", Line: 5, Column: 13, Message: "Tentative definition 'x' in .c file is forbidden."},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-8.18", Severity: "error", File: "a.c", Line: 5, Column: 1, Message: "cppcheck 8.18"},
+			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-NO-TENTATIVE-DEF", Severity: "error", File: "b.c", Line: 7, Column: 20, Message: "Explicit extern object declaration 'y' inside .c file is forbidden."},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-8.19", Severity: "error", File: "b.c", Line: 7, Column: 1, Message: "cppcheck 8.19"},
+		},
+	}
+	rep.SortAndDedupe()
+	if len(rep.Diagnostics) != 2 {
+		t.Fatalf("got %d diagnostics, want 2 (duplicate Cppcheck 8.18 and 8.19 dropped): %+v", len(rep.Diagnostics), rep.Diagnostics)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID != "T-L1-NO-TENTATIVE-DEF" {
+			t.Fatalf("unexpected surviving diagnostic %+v", d)
+		}
+	}
+}

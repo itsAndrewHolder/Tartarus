@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r8_18_19",
+  "purpose": "Negative fixture for Rule 8.18 tentative object definition in .c (CP 8.2)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r8_18_19.h",
+  "sources": ["r8_18_19.c"],
+  "tests": ["test_r8_18_19.c"],
+  "formal_harnesses": []
+}

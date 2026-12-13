@@ -795,11 +795,32 @@ bool TartarusASTVisitor::VisitVarDecl(clang::VarDecl *VD) {
                 "Tentative definition '" + vname + "' in header file is forbidden.",
                 "Use 'extern' in the header and define the object in exactly one .c file.");
     }
-    if (endsWith(file, ".c") && VD->isFileVarDecl() &&
-        VD->getStorageClass() == clang::SC_Extern) {
+    if (endsWith(file, ".c") &&
+        !llvm::isa<clang::ParmVarDecl>(VD) &&
+        VD->getStorageClass() == clang::SC_Extern &&
+        VD->isThisDeclarationADefinition() == clang::VarDecl::DeclarationOnly) {
         addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
-                "Explicit extern declaration '" + vname + "' inside .c file is forbidden.",
-                "Place shared extern declarations in the slice .h header.");
+                "Explicit extern object declaration '" + vname + "' inside .c file is forbidden.",
+                "Move the extern declaration of '" + vname + "' into the slice .h header.");
+    }
+    if (endsWith(file, ".c") && VD->isFileVarDecl() &&
+        VD->isThisDeclarationADefinition() == clang::VarDecl::TentativeDefinition) {
+        bool hasPriorDef = false;
+        for (const clang::VarDecl *prev = VD->getPreviousDecl(); prev; prev = prev->getPreviousDecl()) {
+            if (prev->isThisDeclarationADefinition() != clang::VarDecl::DeclarationOnly) {
+                hasPriorDef = true;
+                break;
+            }
+        }
+        if (hasPriorDef) {
+            addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                    "Duplicate tentative definition '" + vname + "' in .c file is forbidden.",
+                    "Keep a single explicit definition with an initializer in one .c file.");
+        } else if (VD->getStorageClass() == clang::SC_None) {
+            addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                    "Tentative definition '" + vname + "' in .c file is forbidden.",
+                    "Add an explicit initializer, or declare the object 'static' if it is internal to this file.");
+        }
     }
 
     if ((VD->isFileVarDecl() || VD->isStaticLocal()) &&
