@@ -527,3 +527,51 @@ func TestR177RuleMetadataAndDedupe(t *testing.T) {
 		t.Fatalf("expected only T-M25-R17-7 after dedupe, got %+v", rep.Diagnostics)
 	}
 }
+
+// TestR193RuleMetadataAndDedupe (CP 8.5) verifies T-M25-R19-3 guidelines,
+// FixKindNone rationale, symbol-keyed fingerprinting, tier severity, and
+// Cppcheck deduplication for Rule 19.3.
+func TestR193RuleMetadataAndDedupe(t *testing.T) {
+	doc, ok := LookupRule("T-M25-R19-3")
+	if !ok {
+		t.Fatal("T-M25-R19-3 not found in ruleRegistry")
+	}
+	if doc.FixKind != FixKindNone {
+		t.Fatalf("T-M25-R19-3 FixKind = %q, want %q", doc.FixKind, FixKindNone)
+	}
+	if doc.NoMechanicalFix == "" {
+		t.Fatal("T-M25-R19-3 missing NoMechanicalFix reason")
+	}
+	if len(doc.Guidelines) != 1 || doc.Guidelines[0] != "19.3" {
+		t.Fatalf("T-M25-R19-3 Guidelines = %v, want [19.3]", doc.Guidelines)
+	}
+	if strings.Join(doc.FingerprintInputs, ",") != "rule,file,symbol" {
+		t.Fatalf("T-M25-R19-3 FingerprintInputs = %v, want [rule file symbol]", doc.FingerprintInputs)
+	}
+	if cat0, ok := MisraCategoryForCompliance("T-M25-R19-3", "portable"); !ok || cat0 != "mandatory" {
+		t.Fatalf("Tier 0 T-M25-R19-3 = (%q, %v), want (mandatory, true)", cat0, ok)
+	}
+	if cat1, ok := MisraCategoryForCompliance("T-M25-R19-3", "c89_lp64"); !ok || cat1 != "required" {
+		t.Fatalf("Tier 1 T-M25-R19-3 = (%q, %v), want (required, true)", cat1, ok)
+	}
+	d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R19-3", File: "a.c", Line: 10, Message: "Union member read through inactive member in 'u': wrote 'as_u32', read 'as_i32'."}
+	d2 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R19-3", File: "a.c", Line: 24, Message: "Union member read through inactive member in 'u': wrote 'as_i32', read 'as_u32'."}
+	d3 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R19-3", File: "a.c", Line: 30, Message: "Union member read through inactive member in 'v.u': wrote 'as_u32', read 'as_i32'."}
+	if computeFingerprint(d1) != computeFingerprint(d2) {
+		t.Fatalf("same union object in one file should share fingerprint: %q vs %q", computeFingerprint(d1), computeFingerprint(d2))
+	}
+	if computeFingerprint(d1) == computeFingerprint(d3) {
+		t.Fatalf("distinct union objects should not share fingerprint: %q", computeFingerprint(d1))
+	}
+	rep := Report{
+		Phase: PhaseVerify,
+		Diagnostics: []Diagnostic{
+			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-M25-R19-3", Severity: "error", File: "a.c", Line: 12, Column: 12, Message: "Union member read through inactive member in 'u': wrote 'as_u32', read 'as_i32'."},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-19.3", Severity: "error", File: "a.c", Line: 12, Column: 12, Message: "Union member read without prior write."},
+		},
+	}
+	rep.SortAndDedupe()
+	if len(rep.Diagnostics) != 1 || rep.Diagnostics[0].RuleID != "T-M25-R19-3" {
+		t.Fatalf("expected only T-M25-R19-3 after dedupe, got %+v", rep.Diagnostics)
+	}
+}

@@ -132,5 +132,37 @@
     "rule": "T-M25-R17-7",
     "file": "r17_7.c",
     "line": 0
+  },
+  {
+    "slug": "r19_3",
+    "kind": "neg",
+    "dir": "neg_cross_read",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 14
+  },
+  {
+    "slug": "r19_3",
+    "kind": "neg",
+    "dir": "neg_init_read",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 16
+  },
+  {
+    "slug": "r19_3",
+    "kind": "pos",
+    "dir": "pos_same_member",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 0
+  },
+  {
+    "slug": "r19_3",
+    "kind": "pos",
+    "dir": "pos_tagged",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 0
   }
 ]

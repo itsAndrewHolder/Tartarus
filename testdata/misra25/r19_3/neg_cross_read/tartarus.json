@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r19_3",
+  "purpose": "Check inactive union member read after assignment for Rule 19.3",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r19_3.h",
+  "sources": ["r19_3.c"],
+  "tests": ["test_r19_3.c"],
+  "formal_harnesses": []
+}

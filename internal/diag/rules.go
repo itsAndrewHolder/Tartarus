@@ -2551,6 +2551,21 @@ var ruleRegistry = map[string]RuleDoc{
 		Claim:             ClaimMisra,
 		Dialects:          dialectsMisraC,
 	},
+	"T-M25-R19-3": {
+		ID:                "T-M25-R19-3",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Union member read after a different member was stored (Rule 19.3).",
+		Rationale:         "Reading a union through a member other than the one last written relies on representation layout and is forbidden by MISRA C:2025 Rule 19.3 (Required; Mandatory in Tier 0). Pointer and parameter cases are closed by the tagged-union rule.",
+		Hint:              "Keep reading the member that was last stored, or use the tagged-union pattern (checked tag on every read).",
+		Example:           "Bad:  u.as_u32 = x; return u.as_i32;\nGood: u.as_u32 = x; return u.as_u32;  /* or use a tagged-union struct */",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the intended union member is a design decision",
+		Guidelines:        []string{"19.3"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
 	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
 	"T-M25-R0-0": {
 		ID:                "T-M25-R0-0",

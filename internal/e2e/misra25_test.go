@@ -139,6 +139,19 @@ func TestMisra25(t *testing.T) {
 					if r.Rule == "T-M25-R17-7" {
 						checkR177Fixes(t, dirName, rep.Diagnostics)
 					}
+					if r.Rule == "T-M25-R19-3" {
+						if !strings.Contains(matched.Message, "'u'") ||
+							!strings.Contains(matched.Message, "'as_u32'") ||
+							!strings.Contains(matched.Message, "'as_i32'") {
+							t.Fatalf("T-M25-R19-3 message missing object/written/read names: %q", matched.Message)
+						}
+						if !strings.Contains(matched.Hint, "tagged-union") {
+							t.Fatalf("T-M25-R19-3 hint missing tagged-union guidance: %q", matched.Hint)
+						}
+						if len(matched.Fixes) != 0 {
+							t.Fatalf("T-M25-R19-3 expected no fixes, got %+v", matched.Fixes)
+						}
+					}
 
 					if r.Rule == "T-M25-R0-0" {
 						if len(matched.Fixes) != 1 {

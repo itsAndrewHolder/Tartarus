@@ -466,6 +466,16 @@ func computeFingerprint(d Diagnostic) string {
 		}
 		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
 	}
+	// Rule 19.3 groups inactive-member reads of the same union object in one file.
+	if d.RuleID == "T-M25-R19-3" {
+		sym := fingerprintMessage(d.Message)
+		if rest, ok := strings.CutPrefix(d.Message, "Union member read through inactive member in '"); ok {
+			if i := strings.IndexByte(rest, '\''); i > 0 {
+				sym = rest[:i]
+			}
+		}
+		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
+	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:16]
 }

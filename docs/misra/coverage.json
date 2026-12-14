@@ -1684,14 +1684,17 @@
   },
   {
    "id": "Rule 19.3",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.5",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R19-3"
+   ],
+   "fixture": "testdata/misra25/r19_3/neg_cross_read",
+   "owner_checkpoint": "8.6",
+   "note": "Same-function union tracking via T-M25-R19-3; pointer/param cases closed by 8.6."
   },
   {
    "id": "Rule 20.1",

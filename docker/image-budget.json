@@ -143,6 +143,11 @@
       "checkpoint": "8.4",
       "bytes": 13770,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.4 (25f1468ebf95, 3677711584 bytes, up from 3677697814). T-M25-R17-7 native Rule 17.7 detector in tartarus-lint and checked printf in tartarus-core"
+    },
+    {
+      "checkpoint": "8.5",
+      "bytes": 46921,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.5 (012fa56d4c9b, 3677758505 bytes, up from 3677711584). Native Rule 19.3 detector T-M25-R19-3 in tartarus-lint"
     }
   ],
   "wine_allowance_bytes": 0
