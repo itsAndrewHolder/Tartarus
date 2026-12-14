@@ -1,0 +1,1016 @@
+#!/bin/sh
+# scripts/strictness-check.sh (CP 8.11a, Andrew 2026-12-14, option B): the
+# strictness ratchet. Any loosening of a test, gate, rule, coverage status,
+# manifest cap or threshold since the base commit fails unless
+# docs/loosening-ledger.json carries an entry signed with Andrew's SSH key.
+#
+# Usage:
+#   scripts/strictness-check.sh [--root <dir>] [--base <commit>]
+#       [--ledger <file>] [--allowed-signers <file>] [--json]
+#
+#   --root             repository to check (default: this script's repo)
+#   --base             commit to compare with (default: git merge-base HEAD main;
+#                      main moves only through PRs Andrew approves)
+#   --ledger           default <root>/docs/loosening-ledger.json
+#   --allowed-signers  default docs/allowed_signers as of the base commit when
+#                      it exists there (the key is pinned by main), else the
+#                      tree's docs/allowed_signers
+#   --json             one JSON document on stdout instead of lines
+#
+# Compares the working tree (every file on disk, ignored ones too) with the base
+# (a file absent at base is empty). Prints one line per finding:
+#   LOOSENING <kind> <path>:<line> <detail>   not covered by a valid entry
+#   TIGHTENED <kind> <path>:<line> <detail>   needs nothing
+#   UNSIGNED <id> | BAD SIGNATURE <id> | EXPIRED <id> | BAD LEDGER <detail>
+# and a last line starting "OK: no loosening", "OK: no unsigned loosening"
+# or "FAIL:".
+#
+# Kinds (card CP 8.11a): a coverage.json status/ids, b grp.json, c compiler or
+# sanitizer flag literal removed from internal/gates, d gate removed from the
+# registry or a new skip path, e slice manifest relaxed, f a done card's
+# Verify line lost or changed, g name-keyed rule/gate condition (absolute
+# inventory, every site needs an entry), h own-findings entry added,
+# i verdict constant loosened, j declared semantic narrowing (ledger only),
+# k the guard itself changed.
+#
+# A ledger entry covers a finding when its kind matches and one of its
+# "paths" items equals "<path>:<line> <detail>" with the line number ignored
+# (each item covers one site). No allowlist, wildcard or bypass exists.
+#
+# Exit: 0 no uncovered loosening and every entry valid; 1 otherwise; 2 usage.
+set -eu
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+DEFAULT_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
+
+command -v python3 >/dev/null 2>&1 || {
+    printf 'strictness-check: python3 is required\n' >&2
+    exit 2
+}
+
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
+import argparse
+import ast
+import base64
+import collections
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+NAMESPACE = "tartarus-loosening"
+PRINCIPAL = "andrew"
+KINDS = "abcdefghijk"
+LEDGER_REL = "docs/loosening-ledger.json"
+SIGNERS_REL = "docs/allowed_signers"
+GUARD_FILES = (
+    "scripts/strictness-check.sh",
+    "scripts/sign-loosening.sh",
+    "docs/allowed_signers",
+    "scripts/test-strictness-check.sh",
+)
+GUARD_CALL_SITES = (
+    "scripts/checkpoint-close.sh",
+    "scripts/drift-check.sh",
+    "scripts/report-figures.sh",
+)
+GATE_DIR = "internal/gates"
+INVENTORY_DIRS = ("tools/tartarus-lint/src", "internal/gates", "internal/contract")
+CONST_DIRS = ("internal/gates", "internal/contract")
+ENTRY_FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
+                "expires_after", "expires_date", "signature"}
+
+
+class Usage(Exception):
+    pass
+
+
+def norm(text):
+    return " ".join(text.split())
+
+
+class Repo:
+    def __init__(self, root, base):
+        self.root = root
+        self.base = base
+        out = self.git("ls-tree", "-r", "-z", "--name-only", base)
+        self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
+        self._base_cache = {}
+
+    def git(self, *args, check=True):
+        proc = subprocess.run(["git", "-C", self.root, "-c", "core.quotepath=off"] + list(args),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if check and proc.returncode != 0:
+            raise Usage("git %s: %s" % (" ".join(args), proc.stderr.decode("utf-8", "replace").strip()))
+        return proc.stdout
+
+    def base_bytes(self, rel):
+        if rel not in self.base_files:
+            return None
+        if rel not in self._base_cache:
+            self._base_cache[rel] = self.git("cat-file", "blob", "%s:%s" % (self.base, rel))
+        return self._base_cache[rel]
+
+    def cur_bytes(self, rel):
+        # Follows symlinks: the content the tools read is what is judged.
+        path = os.path.join(self.root, rel)
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def base_text(self, rel):
+        data = self.base_bytes(rel)
+        return None if data is None else data.decode("utf-8", "replace")
+
+    def cur_text(self, rel):
+        data = self.cur_bytes(rel)
+        return None if data is None else data.decode("utf-8", "replace")
+
+    def cur_files(self, top):
+        # Every file on disk, ignored ones included: the Go and C++ builds
+        # compile what is in the directory, not what git tracks.
+        found = []
+        start = os.path.join(self.root, top)
+        for dirpath, dirnames, filenames in os.walk(start):
+            dirnames[:] = sorted(d for d in dirnames if d != ".git")
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                if os.path.isfile(full):
+                    found.append(os.path.relpath(full, self.root).replace(os.sep, "/"))
+        return sorted(found)
+
+    def base_files_under(self, top):
+        prefix = top.rstrip("/") + "/"
+        return sorted(p for p in self.base_files if p.startswith(prefix))
+
+
+class Findings:
+    def __init__(self):
+        self.items = []
+
+    def add(self, status, kind, path, line, detail):
+        self.items.append({"status": status, "kind": kind, "path": path,
+                           "line": int(line), "detail": norm(detail)})
+
+    def loose(self, kind, path, line, detail):
+        self.add("loosening", kind, path, line, detail)
+
+    def tight(self, kind, path, line, detail):
+        self.add("tightened", kind, path, line, detail)
+
+
+def load_json(text):
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return "UNPARSEABLE"
+
+
+def line_of(text, needle, default=0):
+    if text is None:
+        return default
+    for i, line in enumerate(text.splitlines(), 1):
+        if needle in line:
+            return i
+    return default
+
+
+def is_test_source(rel):
+    parts = rel.split("/")
+    return rel.endswith("_test.go") or "testdata" in parts
+
+
+# (a) docs/misra/coverage.json
+COVERAGE_RANK = {"enforced": 2, "partial": 1, "unenforced": 0}
+
+
+def check_coverage(repo, f):
+    rel = "docs/misra/coverage.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base in (None, "UNPARSEABLE"):
+        return
+    if cur == "UNPARSEABLE" or cur is None:
+        f.loose("a", rel, 0, "coverage.json %s" % ("unparseable" if cur else "removed"))
+        return
+
+    def rows(doc):
+        out = {}
+        for r in doc.get("rows", []) if isinstance(doc, dict) else []:
+            if isinstance(r, dict) and isinstance(r.get("id"), str):
+                if r["id"] in out and doc is cur:
+                    f.loose("a", rel, line_of(ctext, '"id": "%s"' % r["id"]), "%s duplicate row" % r["id"])
+                out[r["id"]] = r
+        return out
+
+    brow, crow = rows(base), rows(cur)
+    for rid, b in sorted(brow.items()):
+        c = crow.get(rid)
+        if c is None:
+            f.loose("a", rel, 0, "%s row removed" % rid)
+            continue
+        ln = line_of(ctext, '"id": "%s"' % rid)
+        bs, cs = b.get("status"), c.get("status")
+        br, cr = COVERAGE_RANK.get(bs, -1), COVERAGE_RANK.get(cs, -1)
+        if cr < br:
+            f.loose("a", rel, ln, "%s status %s -> %s" % (rid, bs, cs))
+        elif cr > br:
+            f.tight("a", rel, ln, "%s status %s -> %s" % (rid, bs, cs))
+        def ids(row):
+            v = row.get("enforcing_rule_ids", [])
+            return set(x for x in v if isinstance(x, str)) if isinstance(v, list) else set()
+        bids, cids = ids(b), ids(c)
+        for lost in sorted(bids - cids):
+            f.loose("a", rel, ln, "%s enforcing_rule_ids lost %s" % (rid, lost))
+        for got in sorted(cids - bids):
+            f.tight("a", rel, ln, "%s enforcing_rule_ids gained %s" % (rid, got))
+
+
+# (b) docs/misra/grp.json
+GRP_RANK = {"mandatory": 3, "required": 2, "advisory": 1, "disapplied": 0}
+
+
+def check_grp(repo, f):
+    rel = "docs/misra/grp.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base == "UNPARSEABLE":
+        base = None
+    if cur == "UNPARSEABLE" or (cur is None and base is not None):
+        f.loose("b", rel, 0, "grp.json %s" % ("unparseable" if cur else "removed"))
+        return
+    base = base if isinstance(base, dict) else {}
+    cur = cur if isinstance(cur, dict) else {}
+
+    def keyed(doc, field, key):
+        out = {}
+        for r in doc.get(field, []) or []:
+            if isinstance(r, dict):
+                k = str(r.get(key))
+                if k in out and doc is cur:
+                    f.loose("b", rel, 0, "duplicate %s %s" % (field, k))
+                out[k] = r
+        return out
+
+    brules, crules = keyed(base, "rules", "match"), keyed(cur, "rules", "match")
+    for match, b in sorted(brules.items()):
+        c = crules.get(match)
+        if c is None:
+            f.loose("b", rel, 0, "rule %s removed" % match)
+            continue
+        ln = line_of(ctext, '"match": "%s"' % match)
+        br, cr = GRP_RANK.get(b.get("to"), -1), GRP_RANK.get(c.get("to"), -1)
+        if cr < br:
+            f.loose("b", rel, ln, "rule %s to %s -> %s" % (match, b.get("to"), c.get("to")))
+        elif cr > br:
+            f.tight("b", rel, ln, "rule %s to %s -> %s" % (match, b.get("to"), c.get("to")))
+    for match, c in sorted(crules.items()):
+        if match in brules:
+            continue
+        ln = line_of(ctext, '"match": "%s"' % match)
+        m = re.fullmatch(r"category=(\w+)", match)
+        frm = GRP_RANK.get(m.group(1), 99) if m else 99
+        if GRP_RANK.get(c.get("to"), -1) < frm:
+            f.loose("b", rel, ln, "new rule %s to %s" % (match, c.get("to")))
+        else:
+            f.tight("b", rel, ln, "new rule %s to %s" % (match, c.get("to")))
+    bover, cover = keyed(base, "overrides", "id"), keyed(cur, "overrides", "id")
+    for oid, c in sorted(cover.items()):
+        ln = line_of(ctext, '"id": "%s"' % oid)
+        b = bover.get(oid)
+        if b is None:
+            f.loose("b", rel, ln, "new override %s to %s" % (oid, c.get("to")))
+        elif json.dumps(b, sort_keys=True) != json.dumps(c, sort_keys=True):
+            f.loose("b", rel, ln, "override %s changed (to %s -> %s)" % (oid, b.get("to"), c.get("to")))
+    for oid in sorted(set(bover) - set(cover)):
+        f.tight("b", rel, 0, "override %s removed" % oid)
+
+
+# (c) compiler and sanitizer flag literals in non-test internal/gates Go files
+FLAG_RE = re.compile(r'"(-(?:fsanitize=|W|f)[^"\\]*)"')
+
+
+def go_gate_files(repo, which):
+    if which == "base":
+        files = repo.base_files_under(GATE_DIR)
+        read = repo.base_text
+    else:
+        files = repo.cur_files(GATE_DIR)
+        read = repo.cur_text
+    for rel in files:
+        if rel.endswith(".go") and not is_test_source(rel):
+            text = read(rel)
+            if text is not None:
+                yield rel, text
+
+
+def check_flags(repo, f):
+    def collect(which):
+        found = {}
+        for rel, text in go_gate_files(repo, which):
+            for i, line in enumerate(text.splitlines(), 1):
+                for m in FLAG_RE.finditer(strip_line_comment(line)):
+                    found.setdefault(m.group(1), (rel, i))
+        return found
+    base, cur = collect("base"), collect("cur")
+    for flag, (rel, ln) in sorted(base.items()):
+        if flag not in cur:
+            f.loose("c", rel, ln, 'flag "%s" removed' % flag)
+    for flag, (rel, ln) in sorted(cur.items()):
+        if flag not in base:
+            f.tight("c", rel, ln, 'flag "%s" added' % flag)
+
+
+# (d) gate registry and skip paths
+GATE_LIT_RE = re.compile(r'"(L[0-5]-[A-Za-z0-9_.-]+)"')
+GATE_IDENT_RE = re.compile(r"\b([a-z][A-Za-z0-9]*Gate)\b")
+
+
+def registry_tokens(rel, text):
+    if text is None:
+        return {}
+    lines = text.splitlines()
+    if rel.endswith("verify.go"):
+        start = None
+        for i, line in enumerate(lines):
+            if start is None and re.match(r"\s*var VerifyGateNames\b", line):
+                start = i
+            elif start is not None and line.startswith("}"):
+                lines = [""] * start + lines[start:i + 1]
+                break
+        else:
+            if start is None:
+                return {}
+    out = {}
+    for i, line in enumerate(lines, 1):
+        code = line.split("//", 1)[0]
+        for m in GATE_LIT_RE.finditer(code):
+            out.setdefault('"%s"' % m.group(1), i)
+        for m in GATE_IDENT_RE.finditer(code):
+            out.setdefault(m.group(1), i)
+    return out
+
+
+def check_registry(repo, f):
+    for rel in ("internal/gates/catalogue.go", "internal/gates/verify.go"):
+        base = registry_tokens(rel, repo.base_text(rel))
+        cur = registry_tokens(rel, repo.cur_text(rel))
+        for tok, ln in sorted(base.items()):
+            if tok not in cur:
+                f.loose("d", rel, ln, "gate %s removed from registry" % tok)
+        for tok, ln in sorted(cur.items()):
+            if tok not in base:
+                f.tight("d", rel, ln, "gate %s added to registry" % tok)
+
+    def skips(which):
+        found = collections.defaultdict(list)
+        for rel, text in go_gate_files(repo, which):
+            for i, line in enumerate(text.splitlines(), 1):
+                if "StatusSkipped" in line or "skip(" in line:
+                    found[norm(line)].append((rel, i))
+        return found
+    base, cur = skips("base"), skips("cur")
+    for key, sites in sorted(cur.items()):
+        for rel, ln in sites[len(base.get(key, [])):]:
+            f.loose("d", rel, ln, "new skip path: %s" % key)
+    for key, sites in sorted(base.items()):
+        for rel, ln in sites[len(cur.get(key, [])):]:
+            f.tight("d", rel, ln, "skip path removed: %s" % key)
+
+
+# (e) core/*/tartarus.json
+MANIFEST_RE = re.compile(r"^core/[^/]+/tartarus\.json$")
+DEFAULT_MAX_AMENDMENTS = 3
+
+
+def leaves(obj, prefix=""):
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.update(leaves(v, "%s.%s" % (prefix, k) if prefix else k))
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        out[prefix] = obj
+    return out
+
+
+def check_manifests(repo, f):
+    rels = set(p for p in repo.base_files if MANIFEST_RE.match(p))
+    rels |= set(p for p in repo.cur_files("core") if MANIFEST_RE.match(p))
+    for rel in sorted(rels):
+        btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+        if ctext is None:
+            if btext is not None:
+                f.loose("e", rel, 0, "manifest removed")
+            continue
+        base, cur = load_json(btext), load_json(ctext)
+        if cur == "UNPARSEABLE" or not isinstance(cur, dict):
+            f.loose("e", rel, 0, "manifest unparseable")
+            continue
+        base = base if isinstance(base, dict) else None
+        b = base or {}
+        bmax = b.get("max_amendments") or DEFAULT_MAX_AMENDMENTS
+        cmax = cur.get("max_amendments") or DEFAULT_MAX_AMENDMENTS
+        ln = line_of(ctext, '"max_amendments"')
+        if isinstance(bmax, int) and isinstance(cmax, int):
+            if cmax > bmax:
+                f.loose("e", rel, ln, "max_amendments %d -> %d" % (bmax, cmax))
+            elif cmax < bmax:
+                f.tight("e", rel, ln, "max_amendments %d -> %d" % (bmax, cmax))
+        for field, bad in (("triage", "foreign_quarantine"), ("memory", "paged")):
+            if cur.get(field) == bad and b.get(field) != bad:
+                f.loose("e", rel, line_of(ctext, '"%s"' % field),
+                        "%s %s -> %s" % (field, b.get(field), bad))
+        bl, cl = leaves(b), leaves(cur)
+        for key in sorted(set(bl) | set(cl)):
+            last = key.rsplit(".", 1)[-1]
+            ln = line_of(ctext, '"%s"' % last)
+            if key.startswith("quarantine_caps.") or key.startswith("size_budget."):
+                bv, cv = bl.get(key), cl.get(key)
+                if bv is not None and cv is None:
+                    f.loose("e", rel, ln, "%s %s -> removed" % (key, bv))
+                elif bv is not None and cv > bv:
+                    f.loose("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+                elif cv is not None and (bv is None or cv < bv):
+                    f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+            elif last == "min_throughput_ratio":
+                bv, cv = bl.get(key, 1.0), cl.get(key, 1.0)
+                if cv < bv:
+                    f.loose("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+                elif cv > bv:
+                    f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+
+
+# (f) Verify blocks of done cards
+CARDS_DIR = "docs/v0.4.0/checkpoints"
+CARD_RE = re.compile(r"^### CP ([0-9A-Za-z.]+):")
+
+
+def done_ids(text):
+    done = set()
+    for line in (text or "").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = [c for c in cells if c]
+        if len(cells) >= 2 and re.fullmatch(r"[0-9]+\.[0-9A-Za-z.]+", cells[0]) and cells[-1] == "done":
+            done.add(cells[0])
+    return done
+
+
+def verify_blocks(text):
+    """Map card id -> (heading line, [normalized Verify lines])."""
+    out = {}
+    cur_id, cur_ln, state, lines = None, 0, 0, []
+    for i, line in enumerate((text or "").splitlines(), 1):
+        m = CARD_RE.match(line)
+        if m:
+            cur_id, cur_ln, state = m.group(1), i, 0
+            continue
+        if cur_id is None:
+            continue
+        if state == 0 and line.strip() == "**Verify.**":
+            state = 1
+        elif state == 1 and line.strip().startswith("```"):
+            state, lines = 2, []
+        elif state == 2:
+            if line.strip().startswith("```"):
+                out.setdefault(cur_id, (cur_ln, lines))
+                state = 3
+                continue
+            n = norm(line)
+            if n and not n.startswith("#"):
+                lines.append(n)
+    return out
+
+
+def all_done_ids(repo):
+    """Rows done in the tree or at base: un-marking a row never un-does it."""
+    index = CARDS_DIR + "/index.md"
+    return done_ids(repo.cur_text(index)) | done_ids(repo.base_text(index))
+
+
+def check_verify_blocks(repo, f):
+    index = CARDS_DIR + "/index.md"
+    cur_done, base_done = done_ids(repo.cur_text(index)), done_ids(repo.base_text(index))
+    for cid in sorted(base_done - cur_done):
+        f.loose("f", index, line_of(repo.cur_text(index), "| %s |" % cid), "CP %s no longer done" % cid)
+    done = cur_done | base_done
+    card_re = re.compile(r"^" + re.escape(CARDS_DIR) + r"/M[0-9]+\.md$")
+    base_cards, cur_cards = {}, {}
+    for rel in sorted(p for p in repo.base_files if card_re.match(p)):
+        for cid, (ln, lines) in verify_blocks(repo.base_text(rel)).items():
+            base_cards.setdefault(cid, (rel, ln, lines))
+    headings = collections.Counter()
+    for rel in sorted(p for p in repo.cur_files(CARDS_DIR) if card_re.match(p)):
+        text = repo.cur_text(rel)
+        for line in (text or "").splitlines():
+            m = CARD_RE.match(line)
+            if m:
+                headings[m.group(1)] += 1
+        for cid, (ln, lines) in verify_blocks(text).items():
+            cur_cards.setdefault(cid, (rel, ln, lines))
+    for cid in sorted(done):
+        if headings[cid] > 1:
+            rel, ln, _ = cur_cards.get(cid, (CARDS_DIR, 0, []))
+            f.loose("f", rel, ln, "CP %s card heading appears %d times" % (cid, headings[cid]))
+    for cid in sorted(done):
+        if cid not in base_cards:
+            continue
+        brel, _, blines = base_cards[cid]
+        crel, cln, clines = cur_cards.get(cid, (brel, 0, []))
+        have = collections.Counter(clines)
+        for line in blines:
+            if have[line] > 0:
+                have[line] -= 1
+            else:
+                f.loose("f", crel, cln, "CP %s Verify lost: %s" % (cid, line))
+
+
+# (g) name-keyed conditions: absolute inventory
+NAME_CMP_RE = re.compile(
+    r'(?:\bslice_name\b|\bsliceName\b|\bSliceName\b|'
+    r'\b(?:m|man|mf|manifest|Manifest|dep|staged|slice)\.Name\b)'
+    r'\s*(?:==|!=)\s*"[^"]|"[^"]+"\s*(?:==|!=)\s*[\w.]*(?:slice_name|sliceName|SliceName|\.Name)\b|'
+    r'(?:HasPrefix|HasSuffix|Contains|EqualFold)\(\s*[\w.]*(?:slice_name|sliceName|SliceName|\.Name)\b\s*,\s*"[^"]')
+STR_LIT_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# A file name ("t_os_posix.c", "signal.h") or a named path ("/include/tartarus"),
+# not a bare extension (".c") or a path-safety token ("../", "/").
+FILE_NAME_RE = re.compile(r'\w\.(?:c|h|S|s|cpp|cc|hpp|asm)$')
+OPERAND_BEFORE_RE = re.compile(
+    r'(?:==|!=)\s*$|\bcase\s+(?:"[^"]*"\s*,\s*)*$|'
+    r'\b(?:HasSuffix|HasPrefix|Contains|EqualFold|ends_with|endswith|starts_with|startswith|find|compare)'
+    r'\([^()]*$')
+OPERAND_AFTER_RE = re.compile(r'^\s*(?:==|!=)')
+
+
+def file_keyed(code):
+    for m in STR_LIT_RE.finditer(code):
+        lit = m.group(1)
+        named_path = "/" in lit and re.search(r"[A-Za-z0-9_]{2,}", lit)
+        if not (FILE_NAME_RE.search(lit) or named_path):
+            continue
+        if OPERAND_BEFORE_RE.search(code[:m.start()]) or OPERAND_AFTER_RE.match(code[m.end():]):
+            return True
+    return False
+
+
+def slice_names(repo):
+    names = set()
+    for rel in repo.cur_files("core"):
+        m = re.match(r"^core/([^/]+)/tartarus\.json$", rel)
+        if m:
+            names.add(m.group(1))
+    for rel in repo.base_files:
+        m = re.match(r"^core/([^/]+)/tartarus\.json$", rel)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
+def strip_line_comment(line):
+    quote = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif line.startswith("//", i):
+            return line[:i]
+        i += 1
+    return line
+
+
+def check_name_keyed(repo, f):
+    names = slice_names(repo)
+    for top in INVENTORY_DIRS:
+        for rel in repo.cur_files(top):
+            if is_test_source(rel) or not re.search(r"\.(go|cpp|cc|h|hpp)$", rel):
+                continue
+            text = repo.cur_text(rel) or ""
+            for i, line in enumerate(text.splitlines(), 1):
+                s = line.strip()
+                if s.startswith("//") or s.startswith("*") or s.startswith("/*"):
+                    continue
+                code = strip_line_comment(line)
+                hit = bool(NAME_CMP_RE.search(code))
+                if not hit and any(lit in names for lit in STR_LIT_RE.findall(code)):
+                    hit = True
+                if not hit and file_keyed(code):
+                    hit = True
+                if hit:
+                    f.loose("g", rel, i, s)
+
+
+# (h) docs/misra/own-findings.json
+def check_own_findings(repo, f):
+    rel = "docs/misra/own-findings.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if cur == "UNPARSEABLE":
+        f.loose("h", rel, 0, "own-findings.json unparseable")
+        return
+
+    def counts(doc):
+        c = collections.Counter()
+        if isinstance(doc, dict):
+            for e in doc.get("entries", []) or []:
+                if isinstance(e, dict):
+                    c[tuple(v if isinstance(v, str) else json.dumps(v, sort_keys=True)
+                            for v in (e.get("guideline", ""), e.get("file", ""), e.get("note", "")))] += 1
+        return c
+    b, c = counts(base), counts(cur)
+    for key in sorted(set(b) | set(c)):
+        g, fl, note = key
+        ln = line_of(ctext, '"file": "%s"' % fl)
+        for k in range(b[key] + 1, c[key] + 1):
+            f.loose("h", rel, ln, "%s %s (%s) #%d" % (g, fl, note, k))
+        for k in range(c[key] + 1, b[key] + 1):
+            f.tight("h", rel, ln, "%s %s (%s) #%d" % (g, fl, note, k))
+
+
+# (i) verdict constants
+CONST_NAME_RE = re.compile(r"(?i)(ratio|threshold|ceiling|budget|timeout|limit|max|min)")
+LOWER_IS_LOOSE_RE = re.compile(r"(?i)(min|ratio)")
+HIGHER_IS_LOOSE_RE = re.compile(r"(?i)(max|ceiling|noise|limit|budget|timeout|threshold)")
+DECL_RE = re.compile(r"^\s*(?:(?:const|var)\s+)?([A-Za-z_]\w*)\s*(?:[\w.*\[\]]+\s*)?=\s*(.+?)\s*$")
+TIME_UNITS = {"time.Nanosecond": "1", "time.Microsecond": "1000", "time.Millisecond": "1000000",
+              "time.Second": "1000000000", "time.Minute": "60000000000",
+              "time.Hour": "3600000000000"}
+
+
+def eval_const(expr):
+    e = expr
+    for unit, val in TIME_UNITS.items():
+        e = e.replace(unit, "(%s)" % val)
+    e = re.sub(r"\b(?:time\.Duration|int64|int|uint64|uint32|float64)\(", "(", e)
+    e = re.sub(r"(?<=\d)_(?=\d)", "", e)
+    try:
+        tree = ast.parse(e, mode="eval")
+    except SyntaxError:
+        return None
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else v
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            ops = {ast.Add: lambda: a + b, ast.Sub: lambda: a - b, ast.Mult: lambda: a * b,
+                   ast.Div: lambda: a / b, ast.FloorDiv: lambda: a // b,
+                   ast.LShift: lambda: a << b, ast.RShift: lambda: a >> b}
+            if type(n.op) in ops:
+                return ops[type(n.op)]()
+        raise ValueError("not constant")
+    try:
+        return ev(tree)
+    except (ValueError, TypeError, ZeroDivisionError, OverflowError):
+        return None
+
+
+def go_consts(text):
+    out = {}
+    block = False
+    lines = text.splitlines()
+    for i, line in enumerate(lines, 1):
+        code = strip_line_comment(line).rstrip()
+        if re.match(r"^(const|var)\s*\($", code):
+            block = True
+            continue
+        if block and code.startswith(")"):
+            block = False
+            continue
+        if not block and not re.match(r"^(const|var)\s", code):
+            continue
+        m = DECL_RE.match(code)
+        if m and CONST_NAME_RE.search(m.group(1)):
+            expr, j = m.group(2), i
+            # A value continued on the next lines: a trailing operator or an
+            # open parenthesis joins them (gofmt breaks after the operator).
+            while j < len(lines) and (re.search(r"[-+*/%&|^<>(,]$", expr.rstrip())
+                                      or expr.count("(") > expr.count(")")):
+                expr += " " + strip_line_comment(lines[j]).strip()
+                j += 1
+            out.setdefault(m.group(1), (i, norm(expr)))
+    return out
+
+
+def check_constants(repo, f):
+    def collect(which):
+        found = {}
+        for top in CONST_DIRS:
+            files = repo.base_files_under(top) if which == "base" else repo.cur_files(top)
+            read = repo.base_text if which == "base" else repo.cur_text
+            for rel in files:
+                if not rel.endswith(".go") or is_test_source(rel):
+                    continue
+                pkg = os.path.dirname(rel)
+                for name, (ln, expr) in go_consts(read(rel) or "").items():
+                    found.setdefault((pkg, name), (rel, ln, expr))
+        return found
+    base, cur = collect("base"), collect("cur")
+    for key, (brel, bln, bexpr) in sorted(base.items()):
+        pkg, name = key
+        if key not in cur:
+            f.loose("i", brel, bln, "%s removed (was %s)" % (name, bexpr))
+            continue
+        crel, cln, cexpr = cur[key]
+        if cexpr == bexpr:
+            continue
+        bv, cv = eval_const(bexpr), eval_const(cexpr)
+        detail = "%s %s -> %s" % (name, bexpr, cexpr)
+        if bv is None or cv is None:
+            f.loose("i", crel, cln, detail + " (not evaluable)")
+            continue
+        lower_loose = bool(LOWER_IS_LOOSE_RE.search(name)) and not HIGHER_IS_LOOSE_RE.search(name)
+        if cv == bv:
+            continue
+        if (cv < bv) == lower_loose:
+            f.loose("i", crel, cln, detail)
+        else:
+            f.tight("i", crel, cln, detail)
+
+
+# (k) the guard itself
+def check_guard(repo, f):
+    for rel in GUARD_FILES:
+        b, c = repo.base_bytes(rel), repo.cur_bytes(rel)
+        if b == c:
+            continue
+        if c is None:
+            f.loose("k", rel, 0, "deleted")
+        else:
+            f.loose("k", rel, 0, "sha256=%s" % hashlib.sha256(c).hexdigest())
+    for rel in GUARD_CALL_SITES:
+        def sites(text):
+            lines = [norm(x) for x in (text or "").splitlines() if "strictness" in x]
+            return "\n".join(lines)
+        b, c = sites(repo.base_text(rel)), sites(repo.cur_text(rel))
+        if b != c:
+            digest = hashlib.sha256(c.encode("utf-8")).hexdigest()
+            f.loose("k", rel, 0, "strictness call sites sha256=%s" % digest)
+
+
+# Ledger
+ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")
+
+
+def canonical(entry):
+    body = dict((k, v) for k, v in entry.items() if k != "signature")
+    return (json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+
+
+def key_fingerprints(text):
+    fps = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and not line.lstrip().startswith("#"):
+            for i, p in enumerate(parts[1:], 1):
+                if p.startswith("ssh-") or p.startswith("ecdsa-") or p.startswith("sk-"):
+                    if i + 1 < len(parts):
+                        try:
+                            blob = base64.b64decode(parts[i + 1], validate=True)
+                        except ValueError:
+                            continue
+                        fp = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+                        fps.append("SHA256:" + fp)
+                    break
+    return fps
+
+
+def verify_signature(signers_path, entry, tmpdir):
+    data = os.path.join(tmpdir, "data")
+    sig = os.path.join(tmpdir, "sig")
+    try:
+        armored = (entry["signature"].rstrip("\n") + "\n").encode("ascii")
+        body = canonical(entry)
+    except (UnicodeEncodeError, TypeError, ValueError):
+        return False
+    with open(data, "wb") as fh:
+        fh.write(body)
+    with open(sig, "wb") as fh:
+        fh.write(armored)
+    with open(data, "rb") as stdin:
+        proc = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", signers_path, "-I", PRINCIPAL,
+                               "-n", NAMESPACE, "-s", sig], stdin=stdin,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return proc.returncode == 0
+
+
+def check_ledger(repo, ledger_path, signers_text, signers_source, problems, today, done):
+    pool = collections.Counter()
+    valid = []
+    entries = []
+    if not os.path.exists(ledger_path):
+        return pool, valid, entries
+    try:
+        with open(ledger_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        problems.append("BAD LEDGER %s: %s" % (ledger_path, exc))
+        return pool, valid, entries
+    if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("namespace") != NAMESPACE \
+            or not isinstance(doc.get("entries"), list):
+        problems.append("BAD LEDGER header: need schema 1, namespace %s and an entries list" % NAMESPACE)
+        return pool, valid, entries
+    seen = set()
+    with tempfile.TemporaryDirectory(prefix="strictness-") as tmpdir:
+        signers_path = os.path.join(tmpdir, "allowed_signers")
+        with open(signers_path, "w", encoding="utf-8") as fh:
+            fh.write(signers_text or "")
+        for n, e in enumerate(doc["entries"]):
+            if not isinstance(e, dict):
+                problems.append("BAD LEDGER entry #%d is not an object" % n)
+                continue
+            eid = e.get("id")
+            entries.append(eid)
+            bad = []
+            if not isinstance(eid, str) or not re.fullmatch(r"L-[0-9]{3}", eid):
+                bad.append("id")
+            if eid in seen:
+                bad.append("duplicate id")
+            seen.add(eid)
+            if set(e) - ENTRY_FIELDS:
+                bad.append("unknown fields %s" % ",".join(sorted(set(e) - ENTRY_FIELDS)))
+            for field in ("date", "checkpoint", "what", "reason"):
+                if not isinstance(e.get(field), str) or not e.get(field).strip():
+                    bad.append(field)
+            if isinstance(e.get("date"), str) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"]):
+                bad.append("date format")
+            if e.get("kind") not in list(KINDS):
+                bad.append("kind")
+            paths = e.get("paths")
+            items = []
+            if not isinstance(paths, list) or not paths:
+                bad.append("paths")
+            else:
+                for p in paths:
+                    m = ITEM_RE.match(p) if isinstance(p, str) else None
+                    if not m:
+                        bad.append("paths item %r" % (p,))
+                    else:
+                        items.append((m.group(1), norm(m.group(3))))
+            if "expires_after" in e:
+                if not isinstance(e.get("expires_after"), str) or not isinstance(e.get("expires_date"), str) \
+                        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e.get("expires_date", "")):
+                    bad.append("expires_after needs expires_date YYYY-MM-DD")
+            elif "expires_date" in e and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e["expires_date"])):
+                bad.append("expires_date format")
+            if bad:
+                problems.append("BAD LEDGER %s: %s" % (eid, "; ".join(bad)))
+                continue
+            sig = e.get("signature")
+            if not isinstance(sig, str) or not sig.strip():
+                problems.append("UNSIGNED %s" % eid)
+                continue
+            if not signers_text or not verify_signature(signers_path, e, tmpdir):
+                problems.append("BAD SIGNATURE %s" % eid)
+                continue
+            expired = False
+            if e.get("expires_after") and e["expires_after"] in done:
+                expired = True
+            if e.get("expires_date") and e["expires_date"] < today:
+                expired = True
+            if expired:
+                problems.append("EXPIRED %s" % eid)
+                continue
+            valid.append(eid)
+            for path, snippet in items:
+                pool[(e["kind"], path, snippet, eid)] += 1
+    return pool, valid, entries
+
+
+def base_ledger_ids(repo):
+    doc = load_json(repo.base_text(LEDGER_REL))
+    if isinstance(doc, dict) and isinstance(doc.get("entries"), list):
+        return set(e.get("id") for e in doc["entries"] if isinstance(e, dict))
+    return set()
+
+
+def main():
+    default_root = sys.argv[1]
+    parser = argparse.ArgumentParser(prog="strictness-check.sh")
+    parser.add_argument("--root", default=default_root)
+    parser.add_argument("--base")
+    parser.add_argument("--ledger")
+    parser.add_argument("--allowed-signers", dest="signers")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(sys.argv[2:])
+
+    root = os.path.realpath(args.root)
+    if not os.path.isdir(root):
+        raise Usage("--root %s is not a directory" % args.root)
+    top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if top.returncode != 0:
+        raise Usage("--root %s is not a git work tree" % args.root)
+    root = os.path.realpath(top.stdout.decode().strip())
+    base_ref = args.base
+    if not base_ref:
+        mb = subprocess.run(["git", "-C", root, "merge-base", "HEAD", "main"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if mb.returncode != 0:
+            raise Usage("no merge-base of HEAD and main; pass --base")
+        base_ref = mb.stdout.decode().strip()
+    rp = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rp.returncode != 0:
+        raise Usage("--base %s is not a commit" % base_ref)
+    base = rp.stdout.decode().strip()
+    repo = Repo(root, base)
+
+    f = Findings()
+    for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
+                  check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
+                  check_guard):
+        check(repo, f)
+
+    ledger_path = args.ledger or os.path.join(root, LEDGER_REL)
+    if args.signers:
+        try:
+            with open(args.signers, encoding="utf-8") as fh:
+                signers_text, signers_source = fh.read(), args.signers
+        except OSError as exc:
+            raise Usage("--allowed-signers: %s" % exc)
+    elif repo.base_text(SIGNERS_REL) is not None:
+        signers_text, signers_source = repo.base_text(SIGNERS_REL), "base"
+    else:
+        signers_text, signers_source = repo.cur_text(SIGNERS_REL), "tree"
+    problems = []
+    today = datetime.date.today().isoformat()
+    done = all_done_ids(repo)
+    pool, valid, entries = check_ledger(repo, ledger_path, signers_text, signers_source,
+                                        problems, today, done)
+
+    covered_by = collections.Counter()
+    for item in f.items:
+        item["covered_by"] = None
+        if item["status"] != "loosening":
+            continue
+        for key in sorted(k for k in pool if k[:3] == (item["kind"], item["path"], item["detail"])):
+            if pool[key] > 0:
+                pool[key] -= 1
+                item["covered_by"] = key[3]
+                covered_by[key[3]] += 1
+                break
+    uncovered = [x for x in f.items if x["status"] == "loosening" and not x["covered_by"]]
+    covered = [x for x in f.items if x["covered_by"]]
+    tightened = [x for x in f.items if x["status"] == "tightened"]
+    base_ids = base_ledger_ids(repo)
+    added = [e for e in entries if isinstance(e, str) and e not in base_ids]
+    fps = key_fingerprints(signers_text)
+    ok = not uncovered and not problems
+
+    order = lambda x: (x["kind"], x["path"], x["line"], x["detail"])
+    if args.json:
+        json.dump({
+            "root": root, "base": base, "ok": ok,
+            "loosening": sorted(uncovered, key=order),
+            "covered": sorted(covered, key=order),
+            "tightened": sorted(tightened, key=order),
+            "problems": problems,
+            "valid_entries": valid,
+            "added_ids": added,
+            "signers": {"source": signers_source, "fingerprints": fps},
+        }, sys.stdout, indent=1, sort_keys=True)
+        sys.stdout.write("\n")
+    else:
+        for x in sorted(uncovered, key=order):
+            print("LOOSENING %s %s:%d %s" % (x["kind"], x["path"], x["line"], x["detail"]))
+        for x in sorted(tightened, key=order):
+            print("TIGHTENED %s %s:%d %s" % (x["kind"], x["path"], x["line"], x["detail"]))
+        for p in problems:
+            print(p)
+        key = "base %s, signer %s from %s" % (base[:10], ",".join(fps) or "none", signers_source)
+        if ok and not covered:
+            print("OK: no loosening (%s)" % key)
+        elif ok:
+            print("OK: no unsigned loosening (%d covered by %d signed entries; %s)"
+                  % (len(covered), len(set(x["covered_by"] for x in covered)), key))
+        else:
+            print("FAIL: %d unsigned loosening(s), %d ledger problem(s) (%s)"
+                  % (len(uncovered), len(problems), key))
+    return 0 if ok else 1
+
+
+try:
+    sys.exit(main())
+except Usage as exc:
+    sys.stderr.write("strictness-check: %s\n" % exc)
+    sys.exit(2)
+PY

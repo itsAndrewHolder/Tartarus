@@ -241,7 +241,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.9 | Check Rule 18.6 | 8.1 | D17 | 8.7 (split, part 2/2) | done |
 | 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | done |
 | 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | done |
-| 8.11a | Guard against loosening: strictness ratchet with Andrew-signed ledger | 8.11, 7.19h | Andrew 2026-12-14: option B, SSH-signed ledger | new (Andrew 2026-12-14) | todo |
+| 8.11a | Guard against loosening: strictness ratchet with Andrew-signed ledger | 8.11, 7.19h | Andrew 2026-12-14: option B, SSH-signed ledger | new (Andrew 2026-12-14) | done |
 | 8.11b | Replace the `t_f64` Dir 4.15 exemptions with a detected mechanism | 8.10, 8.11, 8.11a | Andrew 2026-12-14: option A, detected by construction | new (Andrew 2026-12-14) | todo |
 | 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | todo |
 | 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | todo |

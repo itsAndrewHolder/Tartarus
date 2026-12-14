@@ -49,6 +49,15 @@ chmod +x "$FAKEBIN/docker"
 PATH="$FAKEBIN:$PATH"
 export PATH
 
+# --- Helper: commit a fixture as branch main (CP 8.11a: checkpoint-close runs
+# scripts/strictness-check.sh, which compares the tree with merge-base HEAD main)
+git_base() {
+    git -C "$1" init -q -b main || fail "git_base init $1"
+    git -C "$1" add -A || fail "git_base add $1"
+    git -C "$1" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false commit -qm base || fail "git_base commit $1"
+}
+
 # --- Helper: build a compact, realistic v0.4.0 fixture copy ---
 make_fixture() {
     dst=$1
@@ -147,6 +156,7 @@ EOF
   "wine_allowance_bytes": 100000
 }
 EOF
+    git_base "$dst"
 }
 
 snapshot_dir() {
@@ -521,6 +531,7 @@ mkdir -p "$F12/docs/v0.4.0/checkpoints" "$F12/docker"
 cp "$REPO_ROOT/docs/v0.4.0/checkpoints/index.md" "$F12/docs/v0.4.0/checkpoints/index.md"
 cp "$REPO_ROOT/docs/v0.4.0/STATE.md" "$F12/docs/v0.4.0/STATE.md"
 cp "$REPO_ROOT/docker/image-budget.json" "$F12/docker/image-budget.json"
+git_base "$F12"
 
 # Pick todo checkpoint(s) from the live copy dynamically so this test stays
 # green and non-vacuous across every future checkpoint commit.
@@ -569,5 +580,22 @@ else
     "$CLOSE_SH" 0.0 --root "$F12" >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 0 ] || fail "Test 12: expected refusal on live copy"
 fi
+
+# =============================================================================
+# Test 13 (CP 8.11a): an unsigned loosening makes the close refuse, untouched
+# =============================================================================
+F13="$WORK/f13"
+make_fixture "$F13"
+mkdir -p "$F13/core/t_x"
+printf '{"name": "t_x", "max_amendments": 9}\n' >"$F13/core/t_x/tartarus.json"
+snapshot_dir "$F13" "$WORK/f13_snap"
+rc=0
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 --root "$F13" >"$WORK/f13_out" 2>"$WORK/f13_err" || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 13: close with an unsigned loosening exited $rc, want 1"
+grep -q 'strictness-check failed (exit 1); refusing to close' "$WORK/f13_err" \
+    || fail "Test 13: refusal message missing"
+grep -q 'LOOSENING e core/t_x/tartarus.json' "$WORK/f13_err" \
+    || fail "Test 13: loosening line not shown"
+assert_unchanged "$F13" "$WORK/f13_snap" "Test 13"
 
 printf '%s\n' 'checkpoint-close: all tests passed'

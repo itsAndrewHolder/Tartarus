@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "namespace": "tartarus-loosening",
+  "entries": [
+    {
+      "id": "L-000",
+      "date": "2026-12-14",
+      "checkpoint": "8.11a",
+      "kind": "k",
+      "what": "The strictness guard as committed by CP 8.11a: strictness-check.sh, sign-loosening.sh, test-strictness-check.sh, allowed_signers (Andrew's key) and the strictness call sites in checkpoint-close.sh, drift-check.sh and report-figures.sh",
+      "paths": [
+        "docs/allowed_signers:0 sha256=216c3cf9bc5c4aa0036e61d9dcdf96655e3dcb9ed3b6372392cb4cf0acdc69f7",
+        "scripts/checkpoint-close.sh:0 strictness call sites sha256=4a54b8c0add4b21627c40bf9ee05ce9cb0b8fd42ed91223f542f83a0b8afc7ad",
+        "scripts/drift-check.sh:0 strictness call sites sha256=b7ec3d8f3b5cf693fe0118accf1a9215bf76258170200e256929b38a2b40f77b",
+        "scripts/report-figures.sh:0 strictness call sites sha256=f43cb928be6c1e72e656bc425617619fcc20d5e40dc4ae23d72e5f0dffeb7e98",
+        "scripts/sign-loosening.sh:0 sha256=39fedee81ca5b2c010c4b7adc268eefd7e74af3bbb973aad5e5c6608af12dead",
+        "scripts/strictness-check.sh:0 sha256=3ad2b632c7575266d21025ba971e09ca216b45a7105da19fb4172d329e9504b2",
+        "scripts/test-strictness-check.sh:0 sha256=de53870cac7427c1dc91f5d4878bf77b3f47ecd36e1eb5bc2347894b3cf8a54c"
+      ],
+      "reason": "base case of kind k (card CP 8.11a Do step 1 (k)): any later change to these files changes a digest and needs a new signed entry",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNZXOrmNaZv7iQPgwHncbRW8sDBTqMbbzx2qdTFaO4Xnaf\ngIoh+bbdOY9OywXhYdkuqlrERji8RhpMdz1VpDlAw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-001",
+      "date": "2026-12-14",
+      "checkpoint": "8.11",
+      "what": "Dir 4.14 taint: masking (& c) or remaindering (% c) by a nonzero integer constant counts as validation; an all-ones mask such as x & 0xFFFFFFFFU also counts as bounded",
+      "kind": "j",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:6914 if (bin->getOpcode() == BO_And && (literal(bin->getLHS()) || literal(bin->getRHS())))",
+        "tools/tartarus-lint/src/checks_misra25.cpp:6916 if (bin->getOpcode() == BO_Rem && literal(bin->getRHS())) return {};"
+      ],
+      "reason": "Andrew's ruling 2026-12-14 (CP 8.11): a value masked or remaindered by a nonzero constant is bounded by that constant; the all-ones mask edge was named by the final DeepSeek review (STATE.md 'Found during CP 8.11')",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIaZEAdskpfpV5IMIcLsQrk3QBEEY6mX4YYP04oRcb/CLH\ncKENlUcNQuzEtoclGloUfBF62Bx+WAaGsiSu0MCw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-002",
+      "date": "2026-12-14",
+      "checkpoint": "8.10",
+      "what": "Dir 4.15 t_f64 exemptions: lint checkDivision and checkDomainCall skip core/t_f64, and L4-asan-ubsan drops float-divide-by-zero for t_f64",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:6261 if (Ctx_.cfg.slice_name == \"t_f64\") {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:6458 if (skipF64 && Ctx_.cfg.slice_name == \"t_f64\") {",
+        "internal/gates/layer4.go:1220 if m != nil && m.Name == \"t_f64\" {"
+      ],
+      "reason": "removed by 8.11b (Andrew 2026-12-14, option A: replace the exemptions by construction); never approved when CP 8.10 shipped them",
+      "expires_after": "8.11b",
+      "expires_date": "2026-12-31",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQI5PfzSdodjtmlkZPwU0uSGeWBEgZc5gnqiTctSVRM7SvD\n2M8A9SVxSu5PVVffWVaQrzovdQPMTCFYdc/cRy3Qw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-003",
+      "date": "2026-12-14",
+      "checkpoint": "6.6",
+      "what": "Self-exemptions of Tartarus representation rules: T-L1-U64-OPAQUE skips core/t_u64 and T-L1-F64-OP skips core/t_f64",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_ast.cpp:1146 return Cfg_.slice_name != \"t_u64\" && Loc.isValid() && locInSlice(Loc, false);",
+        "tools/tartarus-lint/src/checks_ast.cpp:1184 if (Cfg_.quarantine || Cfg_.slice_name == \"t_f64\" ||"
+      ],
+      "reason": "an implementing slice must touch its own representation (integrity audit item 5, 2026-12-14); Tartarus rules, not MISRA guidelines; T-L1-U64-OPAQUE from CP 6.6, T-L1-F64-OP from CP 6.10b",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOPksiVaGdABLNiBGVW7YdkBIUn6BM5Ne/PHB7eM6NCJxE\nPHofT038DRf671GF0tChHgYnd0x+nQN4XLGYFRUgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-004",
+      "date": "2026-12-14",
+      "checkpoint": "8.11",
+      "what": "Dir 4.14 boundary headers: lint gets --taint-header for dependencies named t_os and t_host",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer1.go:457 if dep.Name == \"t_os\" || dep.Name == \"t_host\" {"
+      ],
+      "reason": "CP 8.11 card: taint starts at the t_os_*/t_host_* boundary calls declared by those two slices' headers; this adds checks, it exempts nothing",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFzVwONSyvhsHhRFKWcwVqDgBusihHXsY89hR8jZ6JMFXc\nVYIVPli1e2F2QMAhIiUY9I8AIyDN7DRRHBIw4IRwA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-005",
+      "date": "2026-12-14",
+      "checkpoint": "v0.3.0",
+      "what": "Runtime math: every slice links include/t_rtmath.c except core/t_rtmath itself",
+      "kind": "g",
+      "paths": [
+        "internal/gates/executil.go:201 if m != nil && m.Name == \"t_rtmath\" {"
+      ],
+      "reason": "core/t_rtmath implements the runtime math, so linking the runtime copy into it would define the functions twice; no check is skipped",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDF6HVQXOtWe8DczLOb5xDCyPVSwWy7QNqY8SyqSRAsNqE\nS1zBvZ58dukw2Fp7JmrxDSmfoNPeunqSAoktz8SwA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-006",
+      "date": "2026-12-14",
+      "checkpoint": "7.12",
+      "what": "L5 OS model: CBMC gets the OS model inputs only when a posix lane's inputs include t_os_posix.c",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer5.go:1240 return filepath.Base(p) == \"t_os_posix.c\""
+      ],
+      "reason": "the posix backend file is the code the model stands in for; every other variant keeps CBMC's own library models",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFfarqancNRv9SvMUs5xAYkyCaeQGNcUp2rcm84xRWGdHq\naCSdvY00ARfMMt8m2nm3iJG2VCNn+Jz9CcsM1LWQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-007",
+      "date": "2026-12-14",
+      "checkpoint": "7.19",
+      "what": "doc-spill probe: built from the embedded slices t_u64, t_f64, t_os, t_page, t_page_policy, t_spill, with t_os's sources not fault-renamed",
+      "kind": "g",
+      "paths": [
+        "internal/gates/spill.go:144 units = append(units, unit{src: s, rename: faultFile != \"\" && d.Manifest.Name != \"t_os\"})",
+        "internal/gates/spill.go:380 var spillProbeSlices = []string{\"t_u64\", \"t_f64\", \"t_os\", \"t_page\", \"t_page_policy\", \"t_spill\"}"
+      ],
+      "reason": "CP 7.19 spill gate: the probe is one page through t_spill and t_os; t_os is the real OS layer the fault file stands in front of",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGHc4XQIbI3J42fT07NEUiCqoza1XdGir+wzIiZuSKQKHx\nUxTjGsk8uLDzH1vD4TrbKNT9eLQARuqac7VJtCXwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-008",
+      "date": "2026-12-14",
+      "checkpoint": "7.20",
+      "what": "Pure-core rule: only t_host, t_spill and t_page_policy may depend on t_os, and nothing but executables on t_host",
+      "kind": "g",
+      "paths": [
+        "internal/contract/manifest.go:1958 case \"t_os\":",
+        "internal/contract/manifest.go:1960 case \"t_host\", \"t_spill\", \"t_page_policy\":",
+        "internal/contract/manifest.go:1963 case \"t_host\":"
+      ],
+      "reason": "CP 7.20 confinement rule: the names list who may cross the OS boundary; everything else is refused (a restriction, not an exemption)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQO34TtwlCbiZwj8gdAvaBxbcq5JmNw7eHUkUIibk8czZBk\ncp3J9j1LjYUc0SBqzahK8ZhEVhkA7ce7rE341YJQs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-009",
+      "date": "2026-12-14",
+      "checkpoint": "v0.1.0",
+      "what": "Lint and probe decisions keyed on standard or Tartarus header names: signal.h (T-L1-NO-SIGNAL), assert.h (T-L1-ASSERT-FORM), /include/tartarus (runtime declarations), time.h (OS declaration probe)",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_pp.cpp:383 if (!Cfg_.quarantine && file.size() >= 8 && file.substr(file.size() - 8) == \"signal.h\") {",
+        "tools/tartarus-lint/src/checks_pp.cpp:397 llvm::StringRef(file).ends_with(\"/assert.h\")) {",
+        "tools/tartarus-lint/src/checks_ast.cpp:608 if (rfile.find(\"/include/tartarus\") != std::string::npos) {",
+        "internal/gates/osdecls.go:78 if header == \"time.h\" {"
+      ],
+      "reason": "these name the headers a rule is about (two bans, the runtime-declaration test, a probe needing struct timespec); recorded so every path-keyed decision is visible; origins: signal.h v0.1.0, /include/tartarus v0.3.0, assert.h CP 5.8, time.h CP 7.14",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMbr+cQUi4nTWOe8UGGSJCTCLpKro4+GxnrDsr+Z0kfeKJ\nC+Zyuf4Fqz5WlSBk8T82HhOJUT/IRQHF6SapYhdwg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-010",
+      "date": "2026-12-14",
+      "checkpoint": "v0.1.0",
+      "what": "L4-win-llp64 drops a clang-msvc failure whose stderr mentions /usr/x86_64-w64-mingw32/include/; exec-oracle path scrubbing skips /tmp",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer4.go:624 if !strings.Contains(res.Stderr, \"/usr/x86_64-w64-mingw32/include/\") {",
+        "internal/gates/execoracle.go:576 if tmpDir := strings.TrimRight(os.TempDir(), \"/\"); tmpDir != \"\" && tmpDir != \"/tmp\" {"
+      ],
+      "reason": "the layer4 drop dates from v0.1.0 and is permit-shaped (a slice error printed in the same stderr is dropped too): proposed for a fix card in STATE.md Notes for later; the /tmp test (CP 4.11) only decides which temp prefix is scrubbed from oracle output",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOl3mxs5/vYKHCtONuELfvJhlkBo+h5tWjNozdrCXbfkKv\niGYW+50e0mViEWKPNIem5qPFH6Xl7sWBU8TQT0Wgw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-011",
+      "date": "2026-12-14",
+      "checkpoint": "6.6",
+      "what": "Type-name detections whose literal equals the slice name t_u64: the opaque t_u64 type in checks_ast.cpp and the C type list in migrate.go",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_ast.cpp:243 if (TT->getDecl()->getName() == \"t_u64\") {",
+        "tools/tartarus-lint/src/checks_ast.cpp:257 return TD && TD->getName() == \"t_u64\";",
+        "internal/gates/migrate.go:384 \"t_u8\", \"t_u16\", \"t_u32\", \"t_u64\", \"t_i8\", \"t_i16\", \"t_i32\", \"t_i64\","
+      ],
+      "reason": "detection by type name, out of scope for kind g by the card, listed because the literal is also a slice name; signing keeps the inventory exact; checks_ast.cpp from CP 6.6, migrate.go from CP 4.12",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQId4D5mZa/RILs1xuYAkdbGlUlanIQC5cjh/ZrfIe8HIob\n3MsWBxUJr999bJsQmYkfwzt2ZXjmoMljJ+h85jzAw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-012",
+      "date": "2026-12-14",
+      "checkpoint": "8.4",
+      "what": "Coverage rows Rule 11.4 and 17.7: the legacy cppcheck ids T-MISRA-11.4 and T-MISRA-17.7 were replaced by the native T-M25-R11-4 and T-M25-R17-7",
+      "kind": "a",
+      "paths": [
+        "docs/misra/coverage.json:1022 Rule 11.4 enforcing_rule_ids lost T-MISRA-11.4",
+        "docs/misra/coverage.json:1534 Rule 17.7 enforcing_rule_ids lost T-MISRA-17.7"
+      ],
+      "reason": "CP 8.4 and CP 8.7 moved both rules to the native engine with negative fixtures (status partial -> enforced); the addon id left the row",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQB1PoIhByLXaTPMqp/ZIydzh+0XWhMaqxECW8bZEczezIA\nP690eP3pYq7jHAyOIbjRokAiTUUz9VeXDQU89nqQw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-013",
+      "date": "2026-12-14",
+      "checkpoint": "8.6",
+      "what": "Coverage row Rule 19.2: status unenforced -> disapplied (replaced by T-L1-TAGGED-UNION)",
+      "kind": "a",
+      "paths": [
+        "docs/misra/coverage.json:1691 Rule 19.2 status unenforced -> disapplied"
+      ],
+      "reason": "GRP override since CP 2.9 (Q5/Q39); CP 8.6 added the stricter tagged-union rule and recorded the disapplication in the coverage row",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGBjVVe/NUbfs9A4dhmuTCS7b7/k2EAkD4LtwrH4f+q+YS\n6ehRHbRM+LTQRMfDb0+9VNSqNdEIu2c7v9GekkbQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-014",
+      "date": "2026-12-14",
+      "checkpoint": "8.6",
+      "what": "GRP override Rule 19.2: replaced_by text -> the rule id T-L1-TAGGED-UNION",
+      "kind": "b",
+      "paths": [
+        "docs/misra/grp.json:21 override Rule 19.2 changed (to disapplied -> disapplied)"
+      ],
+      "reason": "CP 8.6 named the replacing rule by id; the disapplication itself is unchanged since base",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHbRMt0O0ugXZ/dMDnHWa0ci9FUBXW8qa8ImihV7hvXVg5\nP0Ga0Fl4llVxg2SQEucj2cm/CkD4Rog+33fFA2xQc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-015",
+      "date": "2026-12-14",
+      "checkpoint": "8.2",
+      "what": "M8 Verify loops for done cards 8.2-8.11: core/* -> core/*/ (and --no-cache added in 8.5 and 8.7-8.11)",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:75 CP 8.2 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:124 CP 8.3 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:175 CP 8.4 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:225 CP 8.5 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:273 CP 8.6 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:328 CP 8.7 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:381 CP 8.8 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:432 CP 8.9 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:484 CP 8.10 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:536 CP 8.11 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "glob fix so the loop visits slice directories only, plus --no-cache (integrity audit 2026-12-14: these Verify edits fix globs or add checks)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFKeTegGuPU8CNYbluguCzSq+lSR9eXxt4szWnJ4rctCVt\n5AMb2sO8Dc/g6+OMI4sS9zehM4jvMNSAKgqsafAw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-016",
+      "date": "2026-12-14",
+      "checkpoint": "8.10",
+      "what": "CP 8.10 and 8.11 Verify: make image runs only when TARTARUS_CP8xx_BUILT_ID does not vouch for an already-built image",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:484 CP 8.10 Verify lost: make image # Makefile target runs scripts/docker-bounded.sh build (CP 0.2)",
+        "docs/v0.4.0/checkpoints/M8.md:536 CP 8.11 Verify lost: make image # Makefile target runs scripts/docker-bounded.sh build (CP 0.2)"
+      ],
+      "reason": "a Verify skip path: the image ID proves which image, not that it matches the tree (STATE.md 'Found during CP 8.11', image input digest proposal, Andrew to place)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLnCX6ijTMKpf+8jvn78epyq9kTaj9ZVjoUiZfE1gKxZqg\neCr2S/OwSTVA1bidkRwl/N/SAavIKi3i5ZwXKJmwU=\n-----END SSH SIGNATURE-----\n"
+    }
+  ]
+}

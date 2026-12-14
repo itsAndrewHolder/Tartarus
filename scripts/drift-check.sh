@@ -10,6 +10,19 @@
 #   <STATUS> <edge-name>: <detail>
 # where <STATUS> is OK, DRIFT, or UNCHECKED.
 #
+# Edges: index-cards-state, index-headings, index-narrative-deps,
+# roadmap-decisions, timing-wording, image-budget, manifest-fields,
+# standalone-mirrors and strictness. The strictness edge (CP 8.11a) runs the
+# sibling scripts/strictness-check.sh that sits next to this script:
+#   <this script's dir>/strictness-check.sh --root <root>
+# as an argv list (no shell, stdin /dev/null, 300 s timeout) and prints
+#   OK strictness: <its last stdout line>
+#   DRIFT strictness: <first stdout line> (+<k> more)
+#   DRIFT strictness: cannot run (exit <N or error>)
+# (k = the further LOOSENING, UNSIGNED, BAD and EXPIRED lines; TIGHTENED lines
+# and the final FAIL summary are not counted).
+# No flag or environment variable skips this edge.
+#
 # Exit codes:
 #   0  all edges are OK or UNCHECKED (zero DRIFT)
 #   1  one or more edges reported DRIFT
@@ -1088,6 +1101,50 @@ def check_standalone_mirrors(root: Path, mirrors_dir: Path) -> tuple[str, str]:
     return "OK", f"{checked_repos} mirror repos, {checked_files} mirrored files hash-identical{extra}"
 
 
+STRICTNESS_TIMEOUT_S = 300
+
+
+def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
+    """Run the sibling scripts/strictness-check.sh against <root> (no shell)."""
+    if not strictness_sh.is_file():
+        return "DRIFT", f"cannot run (missing {strictness_sh})"
+    argv = [str(strictness_sh), "--root", str(root)]
+    if not os.access(strictness_sh, os.X_OK):
+        # No exec bit: use the shebang interpreter directly; still an argv
+        # list with no shell involved.
+        argv = ["/bin/sh", str(strictness_sh), "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=STRICTNESS_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {STRICTNESS_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if proc.returncode == 0:
+        if not lines:
+            return "DRIFT", "cannot run (exit 0 with no stdout)"
+        return "OK", lines[-1]
+    if proc.returncode == 1:
+        if not lines:
+            return "DRIFT", "cannot run (exit 1 with no stdout)"
+        # Count failures only: TIGHTENED lines are informational and the
+        # last line is the FAIL summary.
+        bad = [ln for ln in lines if not ln.startswith(("TIGHTENED ", "FAIL", "OK"))]
+        if not bad:
+            return "DRIFT", lines[-1]
+        return "DRIFT", f"{bad[0]} (+{len(bad) - 1} more)"
+    return "DRIFT", f"cannot run (exit {proc.returncode})"
+
+
 def main() -> int:
     default_root = Path(sys.argv[1]).resolve()
     parser = argparse.ArgumentParser(
@@ -1152,6 +1209,10 @@ def main() -> int:
 
     st, msg = run_edge("standalone-mirrors", lambda: check_standalone_mirrors(root, mirrors_dir))
     results.append((st, "standalone-mirrors", msg))
+
+    strictness_sh = default_root / "scripts" / "strictness-check.sh"
+    st, msg = run_edge("strictness", lambda: check_strictness(root, strictness_sh))
+    results.append((st, "strictness", msg))
 
     drift_count = 0
     for st, name, msg in results:

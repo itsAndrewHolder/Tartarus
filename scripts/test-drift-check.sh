@@ -45,6 +45,15 @@ exit 2
 EOF
 chmod +x "$FAKEBIN/docker"
 
+# Every fixture root is a git work tree with a `main` branch: the strictness
+# edge's default base is `git merge-base HEAD main`.
+git_base() {
+    git -C "$1" init -q -b main || fail "git_base: git init in $1"
+    git -C "$1" add -A || fail "git_base: git add in $1"
+    git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm base \
+        || fail "git_base: cannot create base commit in $1"
+}
+
 make_fixture() {
     dir="$1"
     mdir="$2"
@@ -324,6 +333,8 @@ EOF
     cp "$dir/core/t_sha256/t_sha256.c" "$mdir/tartarus-sha256/t_sha256.c"
     printf '{"attempts":99}\n' >"$mdir/tartarus-sha256/.tartarus-state.json"
     printf '# tartarus-sha256\n' >"$mdir/tartarus-sha256/README.md"
+
+    git_base "$dir"
 }
 
 OUT=""
@@ -339,7 +350,7 @@ expect_rc() {
     want="$1"
     label="$2"
     if [ "$RC" -ne "$want" ]; then
-        printf '--- stdout (%s) ---\n%s\n--- stderr ---\n' "$label" "$OUT" >&2
+        printf -- '--- stdout (%s) ---\n%s\n--- stderr ---\n' "$label" "$OUT" >&2
         cat "$WORK/err" >&2
         fail "$label: expected exit $want, got $RC"
     fi
@@ -350,8 +361,17 @@ expect_line() {
     edge="$2"
     label="$3"
     if ! printf '%s\n' "$OUT" | awk -v prefix="${st} ${edge}: " 'index($0, prefix) == 1 { found = 1 } END { exit !found }'; then
-        printf '--- stdout (%s) ---\n%s\n' "$label" "$OUT" >&2
+        printf -- '--- stdout (%s) ---\n%s\n' "$label" "$OUT" >&2
         fail "$label: expected line starting '${st} ${edge}: '"
+    fi
+}
+
+expect_prefix() {
+    prefix="$1"
+    label="$2"
+    if ! printf '%s\n' "$OUT" | awk -v prefix="$prefix" 'index($0, prefix) == 1 { found = 1 } END { exit !found }'; then
+        printf -- '--- stdout (%s) ---\n%s\n' "$label" "$OUT" >&2
+        fail "$label: expected line starting '$prefix'"
     fi
 }
 
@@ -360,7 +380,7 @@ expect_line_count() {
     label="$2"
     got=$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')
     if [ "$got" -ne "$want" ]; then
-        printf '--- stdout (%s) ---\n%s\n' "$label" "$OUT" >&2
+        printf -- '--- stdout (%s) ---\n%s\n' "$label" "$OUT" >&2
         fail "$label: expected $want output lines, got $got"
     fi
 }
@@ -385,11 +405,11 @@ make_fixture "$T1" "$M1"
 cp -R "$T1" "$WORK/t1_snap"
 FAKE_DOCKER_SIZE=3300 run_drift "$T1" --mirrors-dir "$M1"
 expect_rc 0 "T1 clean"
-expect_line_count 8 "T1 clean"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors; do
+expect_line_count 9 "T1 clean"
+for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors strictness; do
     expect_line OK "$e" "T1 clean"
 done
-diff -ru "$WORK/t1_snap" "$T1" || fail "T1: drift-check modified files (must be read-only)"
+diff -ru --exclude=.git "$WORK/t1_snap" "$T1" || fail "T1: drift-check modified files (must be read-only)"
 
 # ===== Test 3: Rev 8.3 Regression #1 (index heading != row count) =====
 T3="$WORK/t3"
@@ -547,11 +567,29 @@ expect_rc 2 "T11 bad CLI option"
 # ===== Test 12: Live repo sanity run (offline, no mirrors, no docker) =====
 run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
 expect_rc 0 "T12 live repo offline"
-expect_line_count 8 "T12 live repo offline"
+expect_line_count 9 "T12 live repo offline"
 for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields; do
     expect_line OK "$e" "T12 live repo offline"
 done
 expect_line UNCHECKED image-budget "T12 live repo offline"
 expect_line UNCHECKED standalone-mirrors "T12 live repo offline"
+
+# ===== Test 13: strictness edge OK on a clean git fixture =====
+T13="$WORK/t13"
+M13="$WORK/m13"
+make_fixture "$T13" "$M13"
+FAKE_DOCKER_SIZE=3300 run_drift "$T13" --mirrors-dir "$M13"
+expect_rc 0 "T13 strictness OK"
+expect_line OK strictness "T13 strictness OK"
+
+# ===== Test 14: strictness edge flags a loosened slice manifest =====
+T14="$WORK/t14"
+M14="$WORK/m14"
+make_fixture "$T14" "$M14"
+mkdir -p "$T14/core/t_x"
+printf '{"name": "t_x", "max_amendments": 9}\n' >"$T14/core/t_x/tartarus.json"
+FAKE_DOCKER_SIZE=3300 run_drift "$T14" --mirrors-dir "$M14"
+expect_rc 1 "T14 strictness loosening"
+expect_prefix "DRIFT strictness: LOOSENING e core/t_x/tartarus.json" "T14 strictness loosening"
 
 printf '%s\n' 'drift-check: all tests passed'

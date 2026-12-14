@@ -12,6 +12,10 @@
 #   - docker/image-budget.json (only when --image-budget is passed; bytes are
 #     always measured via `docker image inspect`, never supplied manually)
 #
+# Refuses to close (exit 1, no file touched) while scripts/strictness-check.sh
+# (CP 8.11a), run first with --root <root>, reports an unsigned loosening or a
+# bad ledger entry.
+#
 # Never infers Next. Never writes in place. Never edits prose sections other
 # than the appended Done log row. Never runs git commit.
 set -eu
@@ -56,6 +60,29 @@ class CloseError(Exception):
 
 def die(msg: str, code: int = 1) -> None:
     raise CloseError(msg, code)
+
+
+STRICTNESS_TIMEOUT = 300
+
+
+def run_strictness_check(default_root: Path, root: Path) -> None:
+    """CP 8.11a: refuse to close while scripts/strictness-check.sh fails."""
+    script = default_root / "scripts" / "strictness-check.sh"
+    try:
+        proc = subprocess.run(
+            [str(script), "--root", str(root)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=STRICTNESS_TIMEOUT,
+            text=True,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        die(f"strictness-check could not run ({exc}); refusing to close")
+    if proc.returncode != 0:
+        for line in (proc.stdout + proc.stderr).splitlines():
+            print(f"checkpoint-close: {line}", file=sys.stderr)
+        die(f"strictness-check failed (exit {proc.returncode}); refusing to close")
 
 
 def split_md_row(line: str) -> list[str]:
@@ -823,6 +850,7 @@ def main() -> int:
     args = parse_args(sys.argv[2:], default_root)
 
     root = Path(args.root).resolve()
+    run_strictness_check(Path(default_root), root)
     index_path = root / "docs" / "v0.4.0" / "checkpoints" / "index.md"
     state_path = root / "docs" / "v0.4.0" / "STATE.md"
     budget_path = root / "docker" / "image-budget.json"

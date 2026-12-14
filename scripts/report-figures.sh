@@ -1,6 +1,7 @@
 #!/bin/sh
-# scripts/report-figures.sh (CP 7.19l, Rev 8.3 Q15): print the fixed five-line
-# report-figures block (counts, verify time, image delta, orphans, top L5).
+# scripts/report-figures.sh (CP 7.19l, Rev 8.3 Q15): print the fixed six-line
+# report-figures block (counts, verify time, image delta, orphans, top L5,
+# loosening from scripts/strictness-check.sh).
 #
 # Usage:
 #   scripts/report-figures.sh [--root <dir>] [--verify-log <path>]
@@ -8,12 +9,13 @@
 #                             [--l5-timing <path>] [--top <N>] [--run-live]
 #                             [--image <name>] [--budget-file <path>] [--strict]
 #
-# Output (always these five lines, in this order):
+# Output (always these six lines, in this order):
 #   Counts:      ...
 #   Verify time: ...
 #   Image delta: ...
 #   Orphans:     ...
 #   Top L5:      ...
+#   Loosening:   ...
 #
 # Exit codes:
 #   0  figures printed
@@ -27,6 +29,11 @@
 #     and CRLF is refused.
 #   - Untrusted strings are sanitised (control characters and whitespace runs
 #     collapse to single spaces) so one figure always stays on one line.
+#   - The Loosening figure cannot be bypassed (no flag, no environment
+#     variable): scripts/strictness-check.sh --root <root> --json always runs,
+#     as an argv list with no shell, stdin /dev/null and a 120 s timeout. If it
+#     cannot yield JSON the figure reads "unknown"; --strict counts that, and a
+#     strictness-check FAIL, as a failing figure like any other.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -565,6 +572,65 @@ def run_live(root: Path, argv: list[str], label: str) -> str:
     return out
 
 
+def run_strictness(default_root: Path, root: Path):
+    """Run scripts/strictness-check.sh --json; never raises.
+
+    Returns (returncode, parsed-json-object). Both are None when the helper
+    could not be spawned or timed out; the json is None when the output is
+    unparseable or not a JSON object.
+    """
+    argv = [
+        str(default_root / "scripts" / "strictness-check.sh"),
+        "--root",
+        str(root),
+        "--json",
+    ]
+    try:
+        proc = subprocess.run(
+            argv,
+            cwd=str(root),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=LIVE_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None, None
+    try:
+        raw = proc.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return proc.returncode, None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return proc.returncode, None
+    if not isinstance(data, dict):
+        return proc.returncode, None
+    return proc.returncode, data
+
+
+def format_loosening(code, data) -> tuple[str, bool]:
+    """Return (text, unknown) for the Loosening figure."""
+    if code is None:
+        return "unknown (strictness-check error)", True
+    if code not in (0, 1) or data is None:
+        return f"unknown (strictness-check exit {code})", True
+    added = data.get("added_ids")
+    if not isinstance(added, list):
+        return f"unknown (strictness-check exit {code})", True
+    ids = [sanitize(item) for item in added]
+    text = ", ".join(item for item in ids if item) or ("none" if code == 0 else "no new entry")
+    if code == 1:
+        loosening = data.get("loosening")
+        problems = data.get("problems")
+        count = (len(loosening) if isinstance(loosening, list) else 0) + (
+            len(problems) if isinstance(problems, list) else 0
+        )
+        text = f"{text} (strictness-check FAIL: {count} problem(s))"
+    return text, False
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         sys.stderr.write("report-figures: internal error (missing default root)\n")
@@ -573,7 +639,7 @@ def main(argv: list[str]) -> int:
     parser = UsageParser(
         prog="scripts/report-figures.sh",
         allow_abbrev=False,
-        description="Print the five-line report-figures block (CP 7.19l).",
+        description="Print the six-line report-figures block (CP 7.19l).",
     )
     parser.add_argument("--root", default=default_root)
     parser.add_argument("--verify-log", default=None)
@@ -691,6 +757,9 @@ def main(argv: list[str]) -> int:
         sys.stderr.write(f"report-figures: {exc}\n")
         return exc.code
 
+    strictness_code, strictness_json = run_strictness(Path(default_root), root)
+    loosening_text, loosening_unknown = format_loosening(strictness_code, strictness_json)
+
     counts_line = (
         f"{cp_counts_text} | {verify_counts_text}"
         if verify_counts_text is not None
@@ -702,6 +771,7 @@ def main(argv: list[str]) -> int:
         f"Image delta: {sanitize(image_text)}",
         f"Orphans:     {sanitize(orphans_text)}",
         f"Top L5:      {sanitize(l5_text)}",
+        f"Loosening:   {sanitize(loosening_text)}",
     ]
     for line in block:
         sys.stdout.write(line + "\n")
@@ -723,6 +793,8 @@ def main(argv: list[str]) -> int:
         failures.append(f"L5 failed={l5_fail}")
     if l5_unfinished > 0:
         failures.append(f"L5 unfinished={l5_unfinished}")
+    if loosening_unknown or strictness_code == 1:
+        failures.append(f"loosening {sanitize(loosening_text)}")
     if failures:
         sys.stderr.write("report-figures: strict failure: " + "; ".join(failures) + "\n")
         return 1
