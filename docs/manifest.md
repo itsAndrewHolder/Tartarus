@@ -52,6 +52,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
 | `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |
 | `bench_oracle` | Reference benchmark comparator for `L4-bench` (CP 5.5): `{"sources", "command", "min_throughput_ratio", "workload"}`. |
+| `taint_sanitizers` | Optional validators for the Directive 4.14 taint check (CP 8.11): `["<function>", ...]`, 0 to 64 unique C identifiers, default `[]`. Each must be a function declared in the slice header or in a direct dependency's header, or the contract phase fails with `T-L0-MANIFEST` naming the entry; the lock covers the field. A value read through a `t_os_`/`t_host_` function stays tainted until a dominating comparison or a call to a listed function, which clears its first pointer or integer argument and its out-parameters; `T-M25-D4-14` reports a tainted array index, copy or fill length, loop bound, shift count or divisor. The check is intraprocedural (`partial`). |
 | `adopted` | Whole-project adopted-mode verification settings (`mode: "adopted"`, CP 4.9, Q8): `{"build_cmd", "compdb", "test_cmd", "env"}`. |
 
 ### Selecting an implementation per lane (`source_when`)

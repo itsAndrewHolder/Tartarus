@@ -67,6 +67,8 @@ struct LintConfig {
     // CP 3.8: the manifest's compliance tier, set only for schema_version 2
     // manifests. Empty keeps the schema=1 presence check.
     std::string compliance;
+    std::set<std::string> taint_sanitizers;
+    std::set<std::string> taint_headers;
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);

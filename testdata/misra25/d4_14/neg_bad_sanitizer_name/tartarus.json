@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d4_14",
+  "purpose": "Exercise boundary input validation for Directive 4.14",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "kind": "executable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "d4_14.h",
+  "sources": [
+    "d4_14.c"
+  ],
+  "tests": [
+    "test_d4_14.c"
+  ],
+  "formal_harnesses": [],
+  "deps": [
+    "../t_host"
+  ],
+  "taint_sanitizers": [
+    "missing_check"
+  ]
+}

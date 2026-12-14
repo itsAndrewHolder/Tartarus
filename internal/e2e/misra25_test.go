@@ -93,6 +93,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r18_6" {
 				t.Run("escape_routes", func(t *testing.T) { checkR186EscapeRoutes(t, image) })
 			}
+			if slug == "d4_14" {
+				t.Run("flow", func(t *testing.T) { checkBoundaryFlow(t, image) })
+			}
 			if slug == "d4_15" {
 				t.Run("float_boundaries", func(t *testing.T) { checkD415FloatBoundaries(t, image) })
 			}
@@ -102,7 +105,22 @@ func TestMisra25(t *testing.T) {
 				t.Run(dirName, func(t *testing.T) {
 					t.Parallel()
 					workDir := t.TempDir()
+					if slug == "d4_14" {
+						dep := filepath.Join(workDir, "t_host")
+						copyDir(t, filepath.Join(root, "testdata", "misra25", slug, "t_host"), dep)
+						lockSliceDir(t, dep)
+						workDir = filepath.Join(workDir, "slice")
+					}
 					copyDir(t, filepath.Join(root, "testdata", "misra25", r.Slug, dirName), workDir)
+					if r.Rule == "T-L0-MANIFEST" {
+						code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--json")
+						for _, d := range rep.Diagnostics {
+							if code != 0 && d.RuleID == r.Rule && strings.Contains(d.Message, "taint_sanitizers") && strings.Contains(d.Message, "missing_check") {
+								return
+							}
+						}
+						t.Fatalf("expected undeclared sanitizer rejection: %s", out)
+					}
 					lockSliceDir(t, workDir)
 
 					args := []string{"check", workDir, "--phase", "verify", "--fast", "--image", image, "--json"}
@@ -144,6 +162,15 @@ func TestMisra25(t *testing.T) {
 						t.Fatalf("neg fixture %s/%s has empty fingerprint for %s:\n%s", r.Slug, dirName, r.Rule, out)
 					}
 					fp1 := matched.Fingerprint
+					if r.Rule == "T-M25-D4-14" {
+						kind := "array index"
+						if dirName == "neg_copy_len" {
+							kind = "copy length"
+						}
+						if !strings.Contains(matched.Message, "t_host_count") || !strings.Contains(matched.Message, kind) || !strings.Contains(matched.Hint, "capacity") {
+							t.Fatalf("incomplete taint diagnostic: %+v", matched)
+						}
+					}
 
 					if r.Rule == "T-M25-R11-4" {
 						if matched.Severity != "error" || len(matched.Fixes) != 0 {
@@ -1501,5 +1528,98 @@ static void d_touch(void) {
 		if seen[line] != 1 {
 			t.Errorf("missing T-M25-D4-15 at probe.c:%d (output %s)", line, out)
 		}
+	}
+}
+
+// This extends the existing fixture runner with a direct sandbox lint probe.
+// A transcript cannot compare the exact set of marked source lines.
+func checkBoundaryFlow(t *testing.T, image string) {
+	dir := t.TempDir()
+	src := `#include "t_os.h"
+extern unsigned t_os_unrelated(void);
+extern void clean(unsigned, unsigned *);
+extern void *memset(void *, int, __SIZE_TYPE__);
+struct rec { unsigned len; unsigned cap; };
+unsigned probe(unsigned flag, unsigned *a) {
+    unsigned n, x, i;
+    unsigned b[2];
+    struct rec s;
+    x = 0U;
+    if (flag) { x = t_os_count(); }
+    a[x] = 0; /*@flow*/
+    if (x >= 4U) { a[x] = 0; } /*@flow*/
+    t_os_read(&n);
+    x = n + 1U;
+    if (flag) { if (x < 4U) { a[x] = 0; } }
+    a[x] = 1; /*@flow*/
+    if (x >= 4U) return 0;
+    a[x] = 2;
+    x = t_os_count();
+    a[x] = 3; /*@flow*/
+    a[0] = 1U << n; /*@flow*/
+    a[1] = 12U / n; /*@flow*/
+    memset(a, 0, n); /*@flow*/
+    for (i = 0; i < n; ++i) { a[i] = i; } /*@flow*/
+    x = t_os_count();
+    if (flag || x >= 4U) return 0;
+    a[x] = 4;
+    x = t_os_count();
+    if (x < 4U || flag) { a[x] = 5; } /*@flow*/
+    if (flag && x < 4U) { a[x] = 6; }
+    if (x >= 4U && flag) { a[x] = 7; } /*@flow*/
+    if (!(x >= 4U)) { a[x] = 8; }
+    if (!(x < 4U)) { a[x] = 9; } /*@flow*/
+    a[(x >= 4U) ? 1U : 0U] = 10;
+    a[x & 3U] = 11;
+    a[x % 4U] = 12;
+    a[x & n] = 13; /*@flow*/
+    t_os_read(&s.len);
+    if (s.len < 4U) { a[s.len] = 14; } /*@flow*/
+    a[s.len] = 15; /*@flow*/
+    if (s.cap < 4U) { a[s.len] = 18; } /*@flow*/
+    switch (x < 4U) { case 1: a[x] = 16; break; default: break; } /*@flow*/
+    t_os_read(&n);
+    b[0] = n;
+    a[b[0]] = 17; /*@flow*/
+    t_os_read(&n);
+    clean(n, &x);
+    a[x] = n;
+    a[n] = 1;
+    return a[t_os_unrelated()];
+}
+`
+	for name, body := range map[string]string{"probe.c": src, "t_os.h": "unsigned t_os_count(void); void t_os_read(unsigned *);\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "--taint-header=/workspace/src/t_os.h", "--taint-sanitizer=clean", "/workspace/src/probe.c", "--", "-std=c89")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	want := map[int]bool{}
+	for i, line := range strings.Split(src, "\n") {
+		if strings.Contains(line, "/*@flow*/") {
+			want[i+1] = true
+		}
+	}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-D4-14" {
+			continue
+		}
+		if !want[d.Line] {
+			t.Errorf("unexpected taint: %+v", d)
+		}
+		delete(want, d.Line)
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing taint on %v: %s", want, out)
 	}
 }

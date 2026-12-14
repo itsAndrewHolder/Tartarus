@@ -450,6 +450,14 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--triage=" + m.Triage,
 	}
 	args = append(args, lintOwnedRootArgs()...)
+	for _, name := range m.TaintSanitizers {
+		args = append(args, "--taint-sanitizer="+name)
+	}
+	for _, dep := range m.ResolvedDeps {
+		if dep.Name == "t_os" || dep.Name == "t_host" {
+			args = append(args, "--taint-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
+		}
+	}
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())

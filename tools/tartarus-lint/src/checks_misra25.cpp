@@ -1,5 +1,7 @@
 #include "checks_misra25.h"
 
+#include "clang/Analysis/CFG.h"
+#include "clang/Basic/FileManager.h"
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/Basic/DiagnosticSema.h"
@@ -6849,6 +6851,270 @@ private:
 
 } // namespace
 
+namespace {
+
+// Each reachable path contributes unvalidated sources. A join keeps a
+// finding possible until every incoming path has cleared the value.
+class BoundaryTaint {
+    using Sources = std::set<std::string>;
+    using State = std::map<const clang::ValueDecl *, Sources>;
+    Misra25Ctx &ctx;
+    State state;
+    std::set<clang::FileID> headers;
+    std::set<const clang::Expr *> reported;
+
+    static const clang::ValueDecl *object(const clang::Expr *expr) {
+        using namespace clang;
+        expr = expr->IgnoreParenCasts();
+        if (auto *ref = llvm::dyn_cast<DeclRefExpr>(expr))
+            return ref->getDecl();
+        if (auto *op = llvm::dyn_cast<UnaryOperator>(expr)) {
+            if (op->getOpcode() == UO_AddrOf || op->getOpcode() == UO_Deref)
+                return object(op->getSubExpr());
+        }
+        if (auto *sub = llvm::dyn_cast<ArraySubscriptExpr>(expr))
+            return object(sub->getBase());
+        if (auto *member = llvm::dyn_cast<MemberExpr>(expr))
+            return object(member->getBase());
+        return nullptr;
+    }
+
+    std::string source(const clang::CallExpr *call) const {
+        auto *fd = call->getDirectCallee();
+        if (!fd) return {};
+        auto name = fd->getNameAsString();
+        if (name.compare(0, 5, "t_os_") && name.compare(0, 7, "t_host_")) return {};
+        auto &sm = ctx.ast.getSourceManager();
+        for (auto *decl : fd->redecls()) {
+            auto file = sm.getFileID(sm.getExpansionLoc(decl->getLocation()));
+            if (headers.count(file)) return name;
+        }
+        return {};
+    }
+
+    Sources origins(const clang::Expr *expr) const {
+        using namespace clang;
+        if (!expr) return {};
+        expr = expr->IgnoreParenCasts();
+        if (auto *call = llvm::dyn_cast<CallExpr>(expr)) {
+            auto name = source(call);
+            return name.empty() ? Sources{} : Sources{name};
+        }
+        // A truth value is 0 or 1, and a mask or remainder by a constant is
+        // bounded by that constant, whatever the input was.
+        if (auto *un = llvm::dyn_cast<UnaryOperator>(expr)) {
+            if (un->getOpcode() == UO_LNot) return {};
+        }
+        if (auto *bin = llvm::dyn_cast<BinaryOperator>(expr)) {
+            if (bin->isComparisonOp() || bin->isLogicalOp()) return {};
+            auto literal = [](const Expr *e) {
+                auto *lit = llvm::dyn_cast<IntegerLiteral>(e->IgnoreParenCasts());
+                return lit && !lit->getValue().isZero();
+            };
+            if (bin->getOpcode() == BO_And && (literal(bin->getLHS()) || literal(bin->getRHS())))
+                return {};
+            if (bin->getOpcode() == BO_Rem && literal(bin->getRHS())) return {};
+        }
+        if (auto *key = object(expr)) {
+            auto it = state.find(key);
+            return it == state.end() ? Sources{} : it->second;
+        }
+        if (llvm::isa<UnaryExprOrTypeTraitExpr>(expr)) return {};
+        Sources result;
+        for (auto *child : expr->children()) {
+            if (auto *e = llvm::dyn_cast_or_null<Expr>(child)) {
+                auto more = origins(e);
+                result.insert(more.begin(), more.end());
+            }
+        }
+        return result;
+    }
+
+    // A loop condition's value is a truth value: what bounds the loop is
+    // what it compares, so collect the operands of its comparisons.
+    Sources bounds(const clang::Expr *expr) const {
+        using namespace clang;
+        expr = expr->IgnoreParenCasts();
+        if (auto *un = llvm::dyn_cast<UnaryOperator>(expr)) {
+            if (un->getOpcode() == UO_LNot) return bounds(un->getSubExpr());
+        }
+        if (auto *bin = llvm::dyn_cast<BinaryOperator>(expr)) {
+            if (bin->isComparisonOp() || bin->isLogicalOp()) {
+                auto result = bin->isLogicalOp() ? bounds(bin->getLHS()) : origins(bin->getLHS());
+                auto more = bin->isLogicalOp() ? bounds(bin->getRHS()) : origins(bin->getRHS());
+                result.insert(more.begin(), more.end());
+                return result;
+            }
+        }
+        return origins(expr);
+    }
+
+    void sink(const clang::Expr *expr, const char *kind, bool loop = false) {
+        auto names = loop ? bounds(expr) : origins(expr);
+        if (names.empty() || !reported.insert(expr).second) return;
+        ctx.addM25Diag("T-M25-D4-14", expr->getExprLoc(),
+                       "Unchecked input from " + *names.begin() + " used as " + kind,
+                       "Validate against the buffer capacity or documented range before use.");
+    }
+
+    void callEffects(const clang::CallExpr *call) {
+        auto *fd = call->getDirectCallee();
+        if (!fd) return;
+        auto name = fd->getNameAsString();
+        if (call->getNumArgs() >= 3) {
+            if (name == "memcpy" || name == "memmove" || name == "t_memcpy" ||
+                name == "t_memmove" || name == "t_bytes_copy")
+                sink(call->getArg(2), "copy length");
+            if (name == "memset" || name == "t_memset" || name == "t_bytes_fill")
+                sink(call->getArg(2), "fill length");
+        }
+        auto input = source(call);
+        bool sanitize = ctx.cfg.taint_sanitizers.count(name);
+        if (input.empty() && !sanitize) return;
+        bool first = true;
+        for (unsigned i = 0; i < call->getNumArgs() && i < fd->getNumParams(); ++i) {
+            auto type = fd->getParamDecl(i)->getType();
+            if (!type->isIntegerType() && !type->isPointerType()) continue;
+            bool output = type->isPointerType() && !type->getPointeeType().isConstQualified();
+            if (auto *key = object(call->getArg(i))) {
+                if (sanitize && (first || output)) state.erase(key);
+                else if (output && !input.empty()) state[key] = {input};
+            }
+            first = false;
+        }
+    }
+
+    void transfer(const clang::Stmt *stmt) {
+        using namespace clang;
+        if (auto *decl = llvm::dyn_cast<DeclStmt>(stmt)) {
+            for (auto *d : decl->decls()) {
+                if (auto *var = llvm::dyn_cast<VarDecl>(d))
+                    state[var] = origins(var->getInit());
+            }
+        } else if (auto *call = llvm::dyn_cast<CallExpr>(stmt)) {
+            callEffects(call);
+        } else if (auto *sub = llvm::dyn_cast<ArraySubscriptExpr>(stmt)) {
+            sink(sub->getIdx(), "array index");
+        } else if (auto *op = llvm::dyn_cast<BinaryOperator>(stmt)) {
+            switch (op->getOpcode()) {
+            case BO_Div: case BO_Rem: case BO_DivAssign: case BO_RemAssign:
+                sink(op->getRHS(), "divisor");
+                break;
+            case BO_Shl: case BO_Shr: case BO_ShlAssign: case BO_ShrAssign:
+                sink(op->getRHS(), "shift count");
+                break;
+            default: break;
+            }
+            if (op->isAssignmentOp()) {
+                auto *lhs = op->getLHS()->IgnoreParenCasts();
+                auto value = origins(op->isCompoundAssignmentOp() ? op : op->getRHS());
+                if (auto *ref = llvm::dyn_cast<DeclRefExpr>(lhs)) {
+                    state[ref->getDecl()] = value;
+                } else if (auto *key = object(lhs)) {
+                    // One element or field of the object: add, never clear.
+                    if (!value.empty()) state[key].insert(value.begin(), value.end());
+                }
+            }
+        }
+    }
+
+    // CFG successor zero is the true edge. Keep the unchecked value on
+    // the rejecting edge, so a later join cannot borrow a sibling guard.
+    void guard(const clang::Expr *test, bool truth, State &edge) const {
+        using namespace clang;
+        if (!test) return;
+        test = test->IgnoreParenCasts();
+        while (auto *un = llvm::dyn_cast<UnaryOperator>(test)) {
+            if (un->getOpcode() != UO_LNot) return;
+            test = un->getSubExpr()->IgnoreParenCasts();
+            truth = !truth;
+        }
+        auto *cmp = llvm::dyn_cast<BinaryOperator>(test);
+        if (!cmp || !cmp->isComparisonOp()) return;
+        for (auto *operand : {cmp->getLHS(), cmp->getRHS()}) {
+            // Only a plain variable is validated by its own comparison. Taint
+            // is kept per base object, so clearing it on a field or element
+            // guard would also clear its unchecked siblings.
+            auto *ref = llvm::dyn_cast<DeclRefExpr>(operand->IgnoreParenCasts());
+            if (!ref) continue;
+            const ValueDecl *key = ref->getDecl();
+            bool left = operand == cmp->getLHS();
+            auto *other = left ? cmp->getRHS() : cmp->getLHS();
+            auto *lit = llvm::dyn_cast<IntegerLiteral>(other->IgnoreParenCasts());
+            bool zero = lit && lit->getValue().isZero();
+            auto op = left ? cmp->getOpcode() : BinaryOperator::reverseComparisonOp(cmp->getOpcode());
+            bool accepted = op == BO_LT || op == BO_LE || op == BO_EQ;
+            if (zero) accepted = op == BO_GT || op == BO_GE || op == BO_NE;
+            if (accepted == truth) edge.erase(key);
+        }
+    }
+
+public:
+    explicit BoundaryTaint(Misra25Ctx &context) : ctx(context) {
+        auto &sm = ctx.ast.getSourceManager();
+        for (const auto &path : ctx.cfg.taint_headers) {
+            if (auto entry = sm.getFileManager().getOptionalFileRef(path)) {
+                auto id = sm.translateFile(*entry);
+                if (id.isValid()) headers.insert(id);
+            }
+        }
+    }
+
+    void run(const clang::FunctionDecl *fd) {
+        using namespace clang;
+        CFG::BuildOptions opts;
+        opts.setAllAlwaysAdd();
+        auto graph = CFG::buildCFG(fd, fd->getBody(), &ctx.ast, opts);
+        if (!graph) return;
+        std::map<const CFGBlock *, State> incoming;
+        std::vector<const CFGBlock *> work{&graph->getEntry()};
+        while (!work.empty()) {
+            auto *block = work.back();
+            work.pop_back();
+            state = incoming[block];
+            for (const auto &element : *block) {
+                if (auto stmt = element.getAs<CFGStmt>()) transfer(stmt->getStmt());
+            }
+            auto *test = llvm::dyn_cast_or_null<Expr>(block->getTerminatorCondition());
+            auto *term = block->getTerminatorStmt();
+            if (test && term && llvm::isa<ForStmt, WhileStmt, DoStmt>(term))
+                sink(test, "loop bound", true);
+            // A short-circuit operand's block tests only that operand, but its
+            // terminator condition is the whole `||`/`&&`: guard the operand.
+            const Expr *tested = block->getLastCondition();
+            if (!tested) tested = test;
+            unsigned index = 0;
+            for (const CFGBlock *next : block->succs()) {
+                bool truth = index++ == 0;
+                if (!next) continue;
+                State edge = state;
+                if (block->succ_size() == 2 && !llvm::isa_and_nonnull<SwitchStmt>(term))
+                    guard(tested, truth, edge);
+                // First visit must run even with an empty incoming set.
+                auto [it, changed] = incoming.try_emplace(next);
+                for (const auto &[key, names] : edge) {
+                    auto &dest = it->second[key];
+                    auto before = dest.size();
+                    dest.insert(names.begin(), names.end());
+                    if (dest.size() != before) changed = true;
+                }
+                if (changed) work.push_back(next);
+            }
+        }
+    }
+};
+
+} // namespace
+
+static void checkD414(Misra25Ctx &ctx) {
+    if (ctx.cfg.taint_headers.empty()) return;
+    for (const auto *fd : ctx.functions) {
+        if (fd && fd->isThisDeclarationADefinition() && !fd->isDependentContext() &&
+            fd->getBody() && ctx.locInSlice(fd->getLocation(), true))
+            BoundaryTaint(ctx).run(fd);
+    }
+}
+
 static void checkD415(Misra25Ctx &ctx) {
     D415FloatBoundaryAnalyzer analyzer(ctx);
     for (const clang::FunctionDecl *fd : ctx.functions) {
@@ -6919,6 +7185,14 @@ static void checkSelftestTier0(Misra25Ctx &ctx) {
 #endif // TARTARUS_LINT_SELFTEST
 
 static const Misra25Rule kMisra25Rules[] = {
+    {
+        "T-M25-D4-14",
+        "Dir 4.14",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD414,
+    },
     {
         "T-M25-D4-15",
         "Dir 4.15",

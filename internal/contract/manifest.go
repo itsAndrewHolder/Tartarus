@@ -367,6 +367,7 @@ type Manifest struct {
 	TestExit        map[string]int   `json:"test_exit,omitempty"`
 	BenchOracle     *BenchOracle     `json:"bench_oracle,omitempty"`
 	Benches         []string         `json:"benches,omitempty"`
+	TaintSanitizers SanitizerNames   `json:"taint_sanitizers,omitempty"`
 	Deps            []string         `json:"deps,omitempty"`
 	FormalHarnesses []string         `json:"formal_harnesses,omitempty"`
 	StaticChecks    []StaticCheck    `json:"static_checks,omitempty"`
@@ -469,7 +470,7 @@ func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
 	return loadManifest(sliceDir, false, false)
 }
 
-func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manifest, error) {
+func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -494,7 +495,7 @@ func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manife
 			m.Memory = next
 		}
 	}
-	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
+	if err := m.validate(sliceDir, resolveHostPaths); err != nil {
 		return nil, err
 	}
 	m.Memory = declared
@@ -580,7 +581,7 @@ func (m *Manifest) Validate(sliceDir string) error {
 	return m.validate(sliceDir, true)
 }
 
-func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
+func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 	if err := m.validateSourceWhen(); err != nil {
 		return err
 	}
@@ -607,6 +608,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			name string
 			set  bool
 		}{
+			{"taint_sanitizers", m.TaintSanitizers != nil},
 			{"compliance", m.Compliance != ""},
 			{"compliance_reason", m.ComplianceReason != ""},
 			{"kind", m.Kind != ""},
@@ -631,6 +633,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			}
 		}
 	}
+	if err := m.validateSanitizers(sliceDir, resolveHostPaths); err != nil {
+		return err
+	}
 	if strings.TrimSpace(m.Name) == "" {
 		return fmt.Errorf("manifest 'name' is required")
 	}
@@ -643,7 +648,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		if len(m.Benches) > 0 || m.BenchOracle != nil {
 			return fmt.Errorf("benches require a contract-locked slice")
 		}
-		return m.validateAdopted(sliceDir, resolveCleanRoom)
+		return m.validateAdopted(sliceDir, resolveHostPaths)
 	}
 	if m.Adopted != nil {
 		return fmt.Errorf("adopted config is only allowed when mode is 'adopted'")
@@ -770,7 +775,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		}
 	}
 	if m.CleanRoom != nil {
-		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveHostPaths); err != nil {
 			return err
 		}
 	}
@@ -986,7 +991,7 @@ func (m *Manifest) EffectiveCompliance() string {
 // adopted projects never receive a compliance tier or MISRA claim, require an
 // adopted config with test_cmd and either compdb or build_cmd, and may omit
 // single-slice header/sources/tests (their TUs come from compile_commands.json).
-func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error {
+func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error {
 	if m.Triage != "" && m.Triage != "adopted" {
 		return fmt.Errorf("invalid triage %q for mode 'adopted' (expected empty or 'adopted')", m.Triage)
 	}
@@ -1038,7 +1043,7 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		return fmt.Errorf("size_budget requires a contract-locked slice")
 	}
 	if m.CleanRoom != nil {
-		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveHostPaths); err != nil {
 			return err
 		}
 	}

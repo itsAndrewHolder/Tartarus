@@ -222,14 +222,17 @@
   },
   {
    "id": "Dir 4.14",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-14"
+   ],
+   "fixture": "testdata/misra25/d4_14/neg_index",
    "owner_checkpoint": "8.11",
-   "note": "No gate checks this yet."
+   "note": "Intraprocedural t_os/t_host taint; any dominating comparison clears it. Review ranges, aliases, cross-function flows."
   },
   {
    "id": "Dir 4.15",

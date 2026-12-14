@@ -173,6 +173,11 @@
       "checkpoint": "8.10",
       "bytes": 67948,
       "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.10 (6f84d37ad4cb, 3678449278 bytes, up from 3678381330). Native Dir 4.15 float boundary detector T-M25-D4-15 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.11",
+      "bytes": 45785,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.11 (426e75c6a5a8, 3678495063 bytes, up from 3678449278 at CP 8.10). tartarus-lint gains the Dir 4.14 boundary-taint CFG pass"
     }
   ],
   "wine_allowance_bytes": 0

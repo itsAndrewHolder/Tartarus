@@ -127,6 +127,14 @@ llvm::cl::opt<std::string> OptCompliance(
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::list<std::string> OptTaintSanitizers(
+    "taint-sanitizer", llvm::cl::desc("Validated input function (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptTaintHeaders(
+    "taint-header", llvm::cl::desc("Resolved t_os or t_host dependency header"),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptGeneratedFiles(
     "generated-file",
     llvm::cl::desc("Relative path of a manifest generated[] output (quarantine mode only, CP 4.7)"),
@@ -733,6 +741,8 @@ int main(int argc, const char **argv) {
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;
     cfg.compliance = OptCompliance;
+    cfg.taint_sanitizers.insert(OptTaintSanitizers.begin(), OptTaintSanitizers.end());
+    cfg.taint_headers.insert(OptTaintHeaders.begin(), OptTaintHeaders.end());
     cfg.assert_fixes = OptAssertFixes;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);

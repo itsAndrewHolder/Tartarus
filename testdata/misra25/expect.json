@@ -372,5 +372,45 @@
     "rule": "T-M25-D4-15",
     "file": "d4_15.c",
     "line": 0
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_index",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 9
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_copy_len",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 11
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_bad_sanitizer_name",
+    "rule": "T-L0-MANIFEST",
+    "file": "tartarus.json",
+    "line": 25
+  },
+  {
+    "slug": "d4_14",
+    "kind": "pos",
+    "dir": "pos_validated",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_14",
+    "kind": "pos",
+    "dir": "pos_listed_sanitizer",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 0
   }
 ]
