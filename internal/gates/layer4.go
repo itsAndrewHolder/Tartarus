@@ -1275,13 +1275,12 @@ func tsanArgsFor(m *contract.Manifest) []string {
 // asanUBSanFlagFor returns the clang -fsanitize=... argument for L4-asan-ubsan
 // (CP 8.10, Dir 4.15). Clang's -fsanitize=undefined already includes
 // float-cast-overflow, while float-divide-by-zero must be enabled explicitly.
-// core/t_f64 is the sole exception: it implements IEEE 754 binary64 division
-// itself and its locked vectors intentionally test x / +-0.0 and 0.0 / 0.0.
-func asanUBSanFlagFor(m *contract.Manifest) string {
-	if m != nil && m.Name == "t_f64" {
-		return "-fsanitize=address,undefined,unsigned-integer-overflow"
-	}
-	return "-fsanitize=address,undefined,unsigned-integer-overflow,float-divide-by-zero"
+// It is the same for every slice (CP 8.11b): core/t_f64's division has a
+// finite, nonzero divisor precondition, and its special-value vectors go
+// through t_f64_div_checked, which never divides natively by zero.
+func asanUBSanFlagFor(_ *contract.Manifest) string {
+	const base = "-fsanitize=address,undefined,unsigned-integer-overflow"
+	return base + ",float-divide-by-zero"
 }
 
 func layer4Profiles() []buildProfile {

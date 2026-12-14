@@ -42,9 +42,26 @@ double t_f64_mul(double a, double b)
 
 double t_f64_div(double a, double b)
 {
-    double q = a / b;
-    if (t_f64_x87_suspect(q) == T_TRUE) {
-        return t_f64_div_ref(a, b);
+    double q = 0.0;
+    /* Precondition (CP 8.11b, Dir 4.15): a finite, b finite and nonzero.
+     * 1.7976931348623157e308 is DBL_MAX; a NaN fails every comparison and an
+     * infinity one of each pair, and b is nonzero exactly when it is above
+     * or below zero (relational tests only: T-L1-FLOAT-EQ). */
+    t_assert(a <= 1.7976931348623157e308);
+    t_assert(a >= -1.7976931348623157e308);
+    t_assert(b <= 1.7976931348623157e308);
+    t_assert(b >= -1.7976931348623157e308);
+    if (b > 0.0) {
+        q = a / b;
+        if (t_f64_x87_suspect(q) == T_TRUE) {
+            q = t_f64_div_ref(a, b);
+        }
+    } else {
+        t_assert(b < 0.0);
+        q = a / b;
+        if (t_f64_x87_suspect(q) == T_TRUE) {
+            q = t_f64_div_ref(a, b);
+        }
     }
     return q;
 }

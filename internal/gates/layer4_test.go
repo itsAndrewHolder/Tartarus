@@ -89,8 +89,8 @@ func TestExtractUncoveredFunctions(t *testing.T) {
 
 // TestL4AsanUBSanFloatFlags (CP 8.10, Dir 4.15) pins that L4-asan-ubsan
 // enables float-divide-by-zero explicitly (alongside float-cast-overflow from
-// -fsanitize=undefined) for normal slices and omits float-divide-by-zero only
-// for core/t_f64, whose locked vectors verify IEEE 754 division by zero.
+// -fsanitize=undefined) for every slice, core/t_f64 included (CP 8.11b: no
+// manifest-name exception).
 func TestL4AsanUBSanFloatFlags(t *testing.T) {
 	check := func(gate string, args []string, want string) {
 		t.Helper()
@@ -104,15 +104,14 @@ func TestL4AsanUBSanFloatFlags(t *testing.T) {
 			t.Errorf("%s sanitizer flags = %v, want only %s", gate, flags, want)
 		}
 	}
-	const base = "-fsanitize=address,undefined,unsigned-integer-overflow"
-	const normal = base + ",float-divide-by-zero"
+	const normal = "-fsanitize=address,undefined,unsigned-integer-overflow,float-divide-by-zero"
 	for _, tc := range []struct {
 		m    *contract.Manifest
 		want string
 	}{
 		{nil, normal},
 		{&contract.Manifest{Name: "t_rtmath"}, normal},
-		{&contract.Manifest{Name: "t_f64"}, base},
+		{&contract.Manifest{Name: "t_f64"}, normal},
 	} {
 		found := false
 		for _, p := range layer4ProfilesFor(tc.m) {

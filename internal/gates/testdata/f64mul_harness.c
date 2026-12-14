@@ -16,7 +16,8 @@
  * near DBL_MIN with short significands (ties). The division build adds
  * 3,000,000 quotients near and below DBL_MIN, 1,000,000 near overflow and
  * 1,000,000 by powers of two into the subnormal range (exact ties). Any NaN
- * equals any NaN. */
+ * equals any NaN. The division target is t_f64_div inside its precondition
+ * and t_f64_div_checked outside it (CP 8.11b). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,7 @@
 #ifdef OP_DIV
 #define HW_OP(a, b) ((a) / (b))
 #define REF_OP t_f64_div_ref
-#define TGT_OP t_f64_div
+#define TGT_OP tgt_div
 #define OP_SYM "/"
 #else
 #define HW_OP(a, b) ((a) * (b))
@@ -53,6 +54,34 @@ static uint64_t nx(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; 
 static int is_nan(uint64_t u) { return ((u >> 52) & 0x7ff) == 0x7ff && (u & 0xfffffffffffffull) != 0; }
 static int differ(uint64_t x, uint64_t y) { return !(is_nan(x) && is_nan(y)) && x != y; }
 static long n, bad, raw_bad;
+
+#ifdef OP_DIV
+/* CP 8.11b: t_f64_div takes a finite dividend and a finite, nonzero
+ * divisor; every other pair goes through t_f64_div_checked, whose status
+ * must name the class of the bits it stores and whose bits must be the
+ * reference's exactly (NaN included). */
+static double tgt_div(double a, double b)
+{
+    uint64_t ua = bits(a), ub = bits(b), uq;
+    int fin_a = ((ua >> 52) & 0x7ff) != 0x7ff;
+    int fin_b = ((ub >> 52) & 0x7ff) != 0x7ff;
+    int nz_b = (ub & 0x7fffffffffffffffull) != 0;
+    double q = 0.0;
+    t_f64_status_t st;
+    if (fin_a && fin_b && nz_b) {
+        return t_f64_div(a, b);
+    }
+    st = t_f64_div_checked(a, b, &q);
+    uq = bits(q);
+    if (uq != bits(t_f64_div_ref(a, b)) ||
+        st != (is_nan(uq) ? T_F64_NAN : (((uq >> 52) & 0x7ff) == 0x7ff ? T_F64_INF : T_F64_OK))) {
+        fprintf(stderr, "t_f64_div_checked %016llx / %016llx: status %d bits %016llx\n",
+                (unsigned long long)ua, (unsigned long long)ub, (int)st, (unsigned long long)uq);
+        abort();
+    }
+    return q;
+}
+#endif
 
 static void check(double a, double b)
 {

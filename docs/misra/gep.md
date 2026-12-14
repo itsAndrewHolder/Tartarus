@@ -26,7 +26,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Dir 4.12 | required | mandatory | partial | T-L1-NO-MALLOC | static-decidable, review | owner needed | Detected, but no negative fixture proves it yet. |
 | Dir 4.13 | advisory | required | unenforced | — | review | owner needed | No gate checks this yet. |
 | Dir 4.14 | required | mandatory | partial | T-M25-D4-14 | static-decidable, review | CP 8.11 | Intraprocedural t_os/t_host taint; any dominating comparison clears it. Review ranges, aliases, cross-function flows. |
-| Dir 4.15 | required | mandatory | partial | T-M25-D4-15, T-L4-ASAN-UBSAN | static-decidable, dynamic | CP 8.10 | T-M25-D4-15 guards float ops; L4-asan-ubsan checks float-cast-overflow and float-divide-by-zero (except t_f64). |
+| Dir 4.15 | required | mandatory | partial | T-M25-D4-15, T-L4-ASAN-UBSAN | static-decidable, dynamic | CP 8.10 | T-M25-D4-15 guards float ops; L4-asan-ubsan flags float-cast-overflow and divide-by-zero (mech-ieee-detected). |
 | Rule 1.1 | required | mandatory | partial | T-GCC-*, T-CLANG-*, T-MISRA-1.1 | compiler | owner needed | gcc and clang c89 pedantic errors; addon finding reported since CP 2.11. |
 | Rule 1.3 | required | mandatory | partial | T-L4-ASAN-UBSAN, T-L4-MSAN, T-L4-TYSAN, T-L5-CBMC | dynamic, formal | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 2.1 | required | mandatory | partial | T-MISRA-2.1 | static-decidable, review | owner needed | Cppcheck addon only; no negative fixture yet. |

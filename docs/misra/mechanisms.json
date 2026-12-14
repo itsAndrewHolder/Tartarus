@@ -205,5 +205,24 @@
    "enum values exceeding 32767 on 16-bit lanes"
   ],
   "replaces_removed_scheme": "Object-like #define constant macros (eliminated by GM obj-constants Q1-Q8 and CP 5.12a)"
+ },
+ {
+  "id": "mech-ieee-detected",
+  "need": "Correctly rounded binary64 division whose IEEE 754 special results (infinities and NaNs from a zero, infinite or NaN operand) a program sometimes wants on purpose, which the floating-point boundary directive appears to rule out.",
+  "guidelines_avoided": [
+   "Dir 4.15"
+  ],
+  "mechanism": "core/t_f64 splits division in two. t_f64_div has a precondition on every lane, a finite dividend and a finite, nonzero divisor, checked by an inline assertion before the native operator, and equals the integer-only reference bit for bit on that domain. t_f64_div_checked accepts any operands, takes zero, infinite and NaN operands through the reference's special-case code without a native division, stores the reference's bits and returns a status naming the result class (finite, infinity, NaN, invalid argument). Every other caller guards its divisor, which T-M25-D4-15 checks at each t_f64_div and t_f64_div_ref call.",
+  "compliance_reasoning": "An infinity or NaN can only appear in two detected ways: a finite quotient that overflows, which t_f64_div_checked reports as an infinity, or a special operand passed to t_f64_div_checked, whose status names the class. The native division never sees a zero divisor or a non-finite operand: the lint requires a dominating divisor guard, CBMC proves the precondition assertion in each slice's harnesses, and the assertion traps at run time on every lane. L4-asan-ubsan enables float-divide-by-zero and float-cast-overflow for every slice, core/t_f64 included, so a division by zero that slipped past the other checks still fails a run. No slice or manifest name changes any of these checks.",
+  "built_by_checkpoint": [
+   "8.11b"
+  ],
+  "evidence_kind": "dynamic",
+  "banned_loopholes": [
+   "a slice-name or manifest-name exemption in the lint or the sanitizer flags",
+   "a native division reached with a zero, infinite or NaN operand",
+   "a T_F64_NAN or T_F64_INF result of t_f64_div_checked discarded by the caller"
+  ],
+  "replaces_removed_scheme": "the core/t_f64 Dir 4.15 lint and float-divide-by-zero sanitizer exemptions (removed 2026-12-14, CP 8.11b)"
  }
 ]

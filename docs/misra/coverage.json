@@ -247,7 +247,7 @@
    ],
    "fixture": "testdata/misra25/d4_15",
    "owner_checkpoint": "8.10",
-   "note": "T-M25-D4-15 guards float ops; L4-asan-ubsan checks float-cast-overflow and float-divide-by-zero (except t_f64)."
+   "note": "T-M25-D4-15 guards float ops; L4-asan-ubsan flags float-cast-overflow and divide-by-zero (mech-ieee-detected)."
   },
   {
    "id": "Rule 1.1",

@@ -374,6 +374,14 @@
     "line": 0
   },
   {
+    "slug": "d4_15",
+    "kind": "pos",
+    "dir": "pos_checked_div",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 0
+  },
+  {
     "slug": "d4_14",
     "kind": "neg",
     "dir": "neg_index",

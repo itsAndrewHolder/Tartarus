@@ -112,7 +112,10 @@ func TestF64Mul(t *testing.T) {
 
 // TestF64Div (CP 6.10b): the same three claims for t_f64_div, with the
 // harness built for division (-DOP_DIV): 13,000,000 vectors, 5,000,000 of
-// them quotients near DBL_MIN, near overflow and exact subnormal ties.
+// them quotients near DBL_MIN, near overflow and exact subnormal ties. Since
+// CP 8.11b the pairs outside t_f64_div's precondition go through
+// t_f64_div_checked, and the binary64 target is its precondition check plus
+// the bare operator.
 func TestF64Div(t *testing.T) {
 	testF64Op(t, "-DOP_DIV", 13000000)
 	t.Run("binary64_target_bare_operator", func(t *testing.T) { f64BareOperator(t, "t_f64_div") })
@@ -142,12 +145,48 @@ func testF64Op(t *testing.T, op string, want int) {
 	})
 }
 
+// f64AbsTarget matches objdump's absolute address before a symbol-relative
+// annotation ("jb 30 <t_f64_div+0x20>", "# 1c <t_f64_div+0xc>").
+var f64AbsTarget = regexp.MustCompile(`[0-9a-f]+ <[A-Za-z_][A-Za-z0-9_.]*(\+0x[0-9a-f]+)?>`)
+
+// f64RelInsns keeps only the function-relative part of each branch target
+// and RIP annotation, so two functions at different offsets compare equal
+// when their code is the same.
+func f64RelInsns(insns []string) []string {
+	out := make([]string, len(insns))
+	for i, in := range insns {
+		out[i] = f64AbsTarget.ReplaceAllString(in, "<fn$1>")
+	}
+	return out
+}
+
+// f64DivBody is t_f64_div's body in core/t_f64/t_f64_binary64.c (CP 8.11b),
+// whitespace-normalised and without comments: its precondition check (one
+// relational test per assertion, and a sign test for the nonzero divisor)
+// and the bare operator, nothing more.
+const f64DivBody = "double q = 0.0; " +
+	"t_assert(a <= 1.7976931348623157e308); t_assert(a >= -1.7976931348623157e308); " +
+	"t_assert(b <= 1.7976931348623157e308); t_assert(b >= -1.7976931348623157e308); " +
+	"if (b > 0.0) { q = a / b; } else { t_assert(b < 0.0); q = a / b; } return q;"
+
+// f64CComment matches a C block comment.
+var f64CComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
+
 // f64BareOperator checks that the binary64 target fn compiles to exactly the
-// bare operator on x86_64 and on i386 with SSE2.
+// bare operator on x86_64 and on i386 with SSE2 (for t_f64_div, after its
+// precondition check, CP 8.11b).
 func f64BareOperator(t *testing.T, fn string) {
-	sym := "*"
+	body := "return a * b;"
 	if fn == "t_f64_div" {
-		sym = "/"
+		body = f64DivBody
+		src, err := os.ReadFile(filepath.Join(f64Repo, "core", "t_f64", "t_f64_binary64.c"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flat := strings.Join(strings.Fields(f64CComment.ReplaceAllString(string(src), " ")), " ")
+		if !strings.Contains(flat, "double t_f64_div(double a, double b) { "+f64DivBody+" }") {
+			t.Fatalf("t_f64_binary64.c t_f64_div body is no longer %q", f64DivBody)
+		}
 	}
 	gcc, err := exec.LookPath("gcc")
 	if err != nil {
@@ -155,7 +194,8 @@ func f64BareOperator(t *testing.T, fn string) {
 	}
 	dir := t.TempDir()
 	bare := filepath.Join(dir, "bare.c")
-	if err := os.WriteFile(bare, []byte("double bare_op(double a, double b) { return a "+sym+" b; }\n"), 0o644); err != nil {
+	bareSrc := "typedef int t_bool; void t_assert(t_bool ok);\ndouble bare_op(double a, double b) { " + body + " }\n"
+	if err := os.WriteFile(bare, []byte(bareSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, lane := range []struct {
@@ -180,7 +220,7 @@ func f64BareOperator(t *testing.T, fn string) {
 		if out, err := exec.Command(gcc, append(append([]string{}, base...), bare, "-o", bobj)...).CombinedOutput(); err != nil {
 			t.Fatalf("%s bare: %v\n%s", lane.inc, err, out)
 		}
-		got, want := f64Insns(t, tobj, fn), f64Insns(t, bobj, "bare_op")
+		got, want := f64RelInsns(f64Insns(t, tobj, fn)), f64RelInsns(f64Insns(t, bobj, "bare_op"))
 		if len(want) == 0 || strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("%s: %s is not the bare operator:\n%s\nwant:\n%s", lane.inc, fn, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}

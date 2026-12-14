@@ -242,7 +242,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | done |
 | 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | done |
 | 8.11a | Guard against loosening: strictness ratchet with Andrew-signed ledger | 8.11, 7.19h | Andrew 2026-12-14: option B, SSH-signed ledger | new (Andrew 2026-12-14) | done |
-| 8.11b | Replace the `t_f64` Dir 4.15 exemptions with a detected mechanism | 8.10, 8.11, 8.11a | Andrew 2026-12-14: option A, detected by construction | new (Andrew 2026-12-14) | todo |
+| 8.11b | Replace the `t_f64` Dir 4.15 exemptions with a detected mechanism | 8.10, 8.11, 8.11a | Andrew 2026-12-14: option A, detected by construction | new (Andrew 2026-12-14) | done |
 | 8.11c | `L4-win-llp64` drops only the diagnostics located in mingw headers | 8.11a | Andrew 2026-12-14: fix card for L-010, run before 8.11b | new (Andrew 2026-12-14) | done |
 | 8.11d | A Tier 0 slice that CBMC cannot read fails `L5-cbmc` | 8.11a | Andrew 2026-12-14: Tier 0 front-end failure fails, other tiers keep the skip; run before 8.11b | new (Andrew 2026-12-14) | done |
 | 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | todo |

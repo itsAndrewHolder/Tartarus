@@ -6258,9 +6258,6 @@ private:
         if (bo->getOpcode() != clang::BO_Div && bo->getOpcode() != clang::BO_DivAssign) {
             return;
         }
-        if (Ctx_.cfg.slice_name == "t_f64") {
-            return;
-        }
         const clang::Expr *lhs = bo->getLHS();
         const clang::Expr *rhs = bo->getRHS();
         const bool floating = (!bo->getType().isNull() && bo->getType()->isFloatingType()) ||
@@ -6304,14 +6301,11 @@ private:
         Atan2,
     };
 
-    static bool classifyDomainCallee(llvm::StringRef n, D415Domain &out, bool &skipF64) {
-        skipF64 = false;
-        if (n == "t_f64_div" || n == "t_f64_div_ref") {
-            out = D415Domain::Div;
-            skipF64 = true;
-            return true;
-        }
-        if (n == "fmod" || n == "fmodf" || n == "fmodl" ||
+    static bool classifyDomainCallee(llvm::StringRef n, D415Domain &out) {
+        // t_f64_div and t_f64_div_ref take a divisor like fmod (CP 8.11b: no
+        // slice is exempt; t_f64_div_checked is the unguarded route).
+        if (n == "t_f64_div" || n == "t_f64_div_ref" ||
+            n == "fmod" || n == "fmodf" || n == "fmodl" ||
             n == "remainder" || n == "remainderf" || n == "remainderl" ||
             n == "remquo" || n == "remquof" || n == "remquol") {
             out = D415Domain::Div;
@@ -6451,11 +6445,7 @@ private:
             return;
         }
         D415Domain dom = D415Domain::Exp;
-        bool skipF64 = false;
-        if (!classifyDomainCallee(callee->getName(), dom, skipF64)) {
-            return;
-        }
-        if (skipF64 && Ctx_.cfg.slice_name == "t_f64") {
+        if (!classifyDomainCallee(callee->getName(), dom)) {
             return;
         }
         const unsigned n = ce->getNumArgs();

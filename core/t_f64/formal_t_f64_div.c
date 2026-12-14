@@ -5,11 +5,14 @@
  * CBMC proofs for the t_f64 reference (CP 6.10b), part 3 of 3: equality
  * with IEEE 754 binary64 division as CBMC models it (bit-precise, round to
  * nearest, ties to even). Signs and both 11-bit exponent fields are
- * symbolic: every divisor exponent (normal, subnormal, zero, infinity,
- * NaN) against every nonzero dividend exponent field (normal, infinity,
- * NaN; see below for subnormal and zero dividends), so overflow,
- * underflow and every subnormal result shift are covered. NaN results are
- * compared as "any NaN" (payloads are never compared, Q35). The 56-step long division runs to completion in every case
+ * symbolic: every divisor exponent field against every nonzero dividend
+ * exponent field (see below for subnormal and zero dividends), so overflow,
+ * underflow and every subnormal result shift are covered. The oracle's own
+ * a / b runs only where both operands are finite and nonzero (CP 8.11b,
+ * Dir 4.15: no unguarded native divide), and there the results must be
+ * equal bit for bit; a zero, infinite or NaN operand still runs the
+ * reference (its special-case code), whose results formal_t_f64_special.c
+ * proves for every pattern. The 56-step long division runs to completion in every case
  * (CBMC's unwinding assertions prove the loop bound), and the shared
  * rounding tail sees every quotient position. As for multiplication, the
  * significands are fixed patterns with a few symbolic bits: low bits
@@ -28,16 +31,11 @@
  * formal_t_f64_special.c.
  */
 
-static t_bool same_or_both_nan(t_u32 h1, t_u32 l1, t_u32 h2, t_u32 l2)
+/* T_TRUE when hi:lo is finite and nonzero. */
+static t_bool finite_nonzero(t_u32 hi, t_u32 lo)
 {
-    t_bool n1 = ((((h1 >> 20) & (t_u32)0x7FFU) == (t_u32)0x7FFU) &&
-                 (((h1 & (t_u32)0x000FFFFFUL) | l1) != (t_u32)0U)) ? T_TRUE : T_FALSE;
-    t_bool n2 = ((((h2 >> 20) & (t_u32)0x7FFU) == (t_u32)0x7FFU) &&
-                 (((h2 & (t_u32)0x000FFFFFUL) | l2) != (t_u32)0U)) ? T_TRUE : T_FALSE;
-    if ((n1 == T_TRUE) && (n2 == T_TRUE)) {
-        return T_TRUE;
-    }
-    return ((h1 == h2) && (l1 == l2)) ? T_TRUE : T_FALSE;
+    t_u32 mag = hi & (t_u32)0x7FFFFFFFUL;
+    return ((mag < (t_u32)0x7FF00000UL) && ((mag | lo) != (t_u32)0U)) ? T_TRUE : T_FALSE;
 }
 
 /* hi word with a symbolic sign and exponent and the given top fraction. */
@@ -59,14 +57,18 @@ static void check_pair(t_u32 ah, t_u32 al, t_u32 bh, t_u32 bl)
 {
     double a = t_f64_from_words(ah, al);
     double b = t_f64_from_words(bh, bl);
-    double want = a / b;
+    double want = 0.0;
     t_u32 wh;
     t_u32 wl;
     t_u32 rh;
     t_u32 rl;
-    t_f64_to_words(want, &wh, &wl);
     t_f64_to_words(t_f64_div_ref(a, b), &rh, &rl);
-    t_assert(same_or_both_nan(wh, wl, rh, rl) == T_TRUE);
+    if ((finite_nonzero(ah, al) == T_TRUE) && (finite_nonzero(bh, bl) == T_TRUE)) {
+        t_assert(b != 0.0);
+        want = a / b;
+        t_f64_to_words(want, &wh, &wl);
+        t_assert((wh == rh) && (wl == rl));
+    }
 }
 
 static void prove_low_bits(void)

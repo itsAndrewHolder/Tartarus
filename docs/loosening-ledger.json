@@ -34,22 +34,6 @@
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIaZEAdskpfpV5IMIcLsQrk3QBEEY6mX4YYP04oRcb/CLH\ncKENlUcNQuzEtoclGloUfBF62Bx+WAaGsiSu0MCw4=\n-----END SSH SIGNATURE-----\n"
     },
     {
-      "id": "L-002",
-      "date": "2026-12-14",
-      "checkpoint": "8.10",
-      "what": "Dir 4.15 t_f64 exemptions: lint checkDivision and checkDomainCall skip core/t_f64, and L4-asan-ubsan drops float-divide-by-zero for t_f64",
-      "kind": "g",
-      "paths": [
-        "tools/tartarus-lint/src/checks_misra25.cpp:6261 if (Ctx_.cfg.slice_name == \"t_f64\") {",
-        "tools/tartarus-lint/src/checks_misra25.cpp:6458 if (skipF64 && Ctx_.cfg.slice_name == \"t_f64\") {",
-        "internal/gates/layer4.go:1220 if m != nil && m.Name == \"t_f64\" {"
-      ],
-      "reason": "removed by 8.11b (Andrew 2026-12-14, option A: replace the exemptions by construction); never approved when CP 8.10 shipped them",
-      "expires_after": "8.11b",
-      "expires_date": "2026-12-31",
-      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQI5PfzSdodjtmlkZPwU0uSGeWBEgZc5gnqiTctSVRM7SvD\n2M8A9SVxSu5PVVffWVaQrzovdQPMTCFYdc/cRy3Qw=\n-----END SSH SIGNATURE-----\n"
-    },
-    {
       "id": "L-003",
       "date": "2026-12-14",
       "checkpoint": "6.6",

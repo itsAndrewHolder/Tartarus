@@ -48,6 +48,44 @@ func lockSliceDir(t *testing.T, workDir string) {
 	}
 }
 
+// stageFixtureDeps copies the slices a misra25 fixture's manifest names in
+// "deps" (each "../<name>") next to it under root, dependencies first, and
+// locks each copy (CP 8.11b, generalising the CP 8.11 d4_14 staging). A
+// dependency comes from testdata/misra25/<slug>/<name> when that stub exists,
+// else from the real core/<name>. It returns true when anything was staged:
+// the fixture then goes to root/slice so "../<name>" resolves.
+func stageFixtureDeps(t *testing.T, repo, slug, fixture, root string) bool {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(fixture, contract.ManifestFilename))
+	if err != nil {
+		t.Fatalf("read fixture manifest %s: %v", fixture, err)
+	}
+	var m struct {
+		Deps []string `json:"deps"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("parse fixture manifest %s: %v", fixture, err)
+	}
+	for _, d := range m.Deps {
+		name := strings.TrimPrefix(filepath.ToSlash(d), "../")
+		if name == "" || strings.Contains(name, "/") {
+			t.Fatalf("fixture %s: dependency %q is not a sibling slice", fixture, d)
+		}
+		dst := filepath.Join(root, name)
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		src := filepath.Join(repo, "testdata", "misra25", slug, name)
+		if _, err := os.Stat(filepath.Join(src, contract.ManifestFilename)); err != nil {
+			src = filepath.Join(repo, "core", name)
+		}
+		copyDir(t, src, dst)
+		stageFixtureDeps(t, repo, slug, dst, root)
+		lockSliceDir(t, dst)
+	}
+	return len(m.Deps) > 0
+}
+
 // TestMisra25 (CP 8.1) is a Go E2E harness (not a static transcript: it is
 // data-driven over testdata/misra25/expect.json, locks each copied fixture on
 // the fly, runs neg fixtures twice to assert identical non-empty fingerprints,
@@ -105,13 +143,11 @@ func TestMisra25(t *testing.T) {
 				t.Run(dirName, func(t *testing.T) {
 					t.Parallel()
 					workDir := t.TempDir()
-					if slug == "d4_14" {
-						dep := filepath.Join(workDir, "t_host")
-						copyDir(t, filepath.Join(root, "testdata", "misra25", slug, "t_host"), dep)
-						lockSliceDir(t, dep)
+					fixture := filepath.Join(root, "testdata", "misra25", r.Slug, dirName)
+					if stageFixtureDeps(t, root, r.Slug, fixture, workDir) {
 						workDir = filepath.Join(workDir, "slice")
 					}
-					copyDir(t, filepath.Join(root, "testdata", "misra25", r.Slug, dirName), workDir)
+					copyDir(t, fixture, workDir)
 					if r.Rule == "T-L0-MANIFEST" {
 						code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--json")
 						for _, d := range rep.Diagnostics {
