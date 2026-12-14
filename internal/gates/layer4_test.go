@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -125,4 +126,119 @@ func TestL4AsanUBSanFloatFlags(t *testing.T) {
 		}
 	}
 	check("L4-tsan", tsanArgsFor(&contract.Manifest{Concurrency: "concurrent"}), "-fsanitize=thread")
+}
+
+// winMSVCMixedStderr is clang-20's real output (CP 8.11c capture) for a file
+// that includes <unistd.h> under --target=x86_64-pc-windows-msvc with the
+// mingw-w64 headers and also has its own sign-conversion error.
+const winMSVCMixedStderr = `In file included from mixed.c:1:
+In file included from /usr/x86_64-w64-mingw32/include/unistd.h:11:
+/usr/x86_64-w64-mingw32/include/process.h:36:40: error: expected ';' after top level declarator
+   36 |   _CRTIMP void __cdecl _endthread(void) __MINGW_ATTRIB_NORETURN;
+      |                                        ^
+/usr/x86_64-w64-mingw32/include/process.h:38:54: error: expected ';' after top level declarator
+/usr/x86_64-w64-mingw32/include/process.h:42:47: error: expected ';' after top level declarator
+/usr/x86_64-w64-mingw32/include/process.h:43:48: error: expected ';' after top level declarator
+/usr/x86_64-w64-mingw32/include/process.h:50:26: error: expected ';' after top level declarator
+mixed.c:3:34: error: implicit conversion changes signedness: 'long' to 'unsigned int' [-Werror,-Wsign-conversion]
+    3 | int f(long x) { unsigned int u = x; return (int)u; }
+      |                              ~   ^
+6 errors generated.
+`
+
+// TestWinMSVCDiagnosticsKeepsSliceErrors pins CP 8.11c: a mingw header
+// diagnostic is dropped and counted, never the slice's own diagnostic printed
+// beside it (before 8.11c the whole failure was dropped).
+func TestWinMSVCDiagnosticsKeepsSliceErrors(t *testing.T) {
+	mingwOnly := strings.Replace(winMSVCMixedStderr,
+		"mixed.c:3:34: error: implicit conversion changes signedness: 'long' to 'unsigned int' [-Werror,-Wsign-conversion]\n", "", 1)
+	dotdot := "/usr/x86_64-w64-mingw32/include/../../../workspace/src/x.c"
+	cases := []struct {
+		name        string
+		stderr      string
+		wantDropped int
+		want        []string // File|Severity of each kept diagnostic, in order
+		wantWhole   bool
+	}{
+		{"mixed keeps the slice error", winMSVCMixedStderr, 5, []string{"mixed.c|error"}, false},
+		{"mingw only passes", mingwOnly, 5, nil, false},
+		{"slice error quoting a mingw path is kept",
+			"mixed.c:3:5: error: 'x' redeclared, first declared in /usr/x86_64-w64-mingw32/include/process.h\n", 0,
+			[]string{"mixed.c|error"}, false},
+		{"slice warning beside mingw errors is kept",
+			mingwOnly + "mixed.c:2:1: warning: unused function 'g' [-Wunused-function]\n", 5,
+			[]string{"mixed.c|warning"}, false},
+		{"fatal error in a mingw header is kept",
+			"/usr/x86_64-w64-mingw32/include/foo.h:1:10: fatal error: 'bar.h' file not found\n", 0,
+			[]string{"/usr/x86_64-w64-mingw32/include/foo.h|error"}, false},
+		{"fatal error with extra spacing is kept",
+			"/usr/x86_64-w64-mingw32/include/foo.h:1:10:  fatal error: 'bar.h' file not found\n", 0,
+			[]string{"/usr/x86_64-w64-mingw32/include/foo.h|error"}, false},
+		{"dot-dot path is kept", dotdot + ":2:1: error: boom\n", 0, []string{dotdot + "|error"}, false},
+		{"unlocated driver error beside mingw drops is kept",
+			mingwOnly + "clang-20: error: unknown argument: '-fbogus'\n", 5, []string{"slice.c|error"}, false},
+		{"unlocated error beside a slice error is kept too",
+			winMSVCMixedStderr + "fatal error: too many errors emitted, stopping now [-ferror-limit=]\n", 5,
+			[]string{"mixed.c|error", "slice.c|error"}, false},
+		{"source excerpt mentioning error: is not an error",
+			mingwOnly + "   12 | fprintf(stderr, \"error: %d\", e);\n", 5, nil, false},
+		{"no located diagnostic fails whole", "Segmentation fault\n", 0, []string{"slice.c|error"}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			kept, dropped := winMSVCDiagnostics("L4-win-llp64", "slice.c", c.stderr)
+			var got []string
+			for _, d := range kept {
+				if d.RuleID != "T-L4-WIN-LLP64" || d.Gate != "L4-win-llp64" {
+					t.Fatalf("kept diagnostic %+v: want gate L4-win-llp64, RuleID T-L4-WIN-LLP64", d)
+				}
+				got = append(got, d.File+"|"+d.Severity)
+			}
+			if dropped != c.wantDropped || strings.Join(got, ",") != strings.Join(c.want, ",") {
+				t.Fatalf("kept=%v dropped=%d, want kept=%v dropped=%d", got, dropped, c.want, c.wantDropped)
+			}
+			whole := len(kept) == 1 && kept[0].Line == 0 && kept[0].Message == strings.TrimSpace(c.stderr)
+			if whole != c.wantWhole {
+				t.Fatalf("whole-stderr failure = %v, want %v: %+v", whole, c.wantWhole, kept)
+			}
+		})
+	}
+}
+
+// TestWinMSVCSummaryNamesDrops pins the gate summary's drop count.
+func TestWinMSVCSummaryNamesDrops(t *testing.T) {
+	if got := winMSVCSummary("mingw-w64 + clang-msvc", 5); got != "mingw-w64 + clang-msvc; 5 mingw header diagnostic(s) dropped" {
+		t.Fatalf("summary = %q", got)
+	}
+	if got := winMSVCSummary("mingw-w64 + clang-msvc", 0); got != "mingw-w64 + clang-msvc" {
+		t.Fatalf("summary with no drops = %q", got)
+	}
+}
+
+// TestWinMSVCSyntaxArgs pins the clang-msvc command: the MSVC target, -Werror,
+// the mingw headers as system headers, and an error limit above clang's
+// default of 20, so mingw header errors cannot hide the slice's own.
+func TestWinMSVCSyntaxArgs(t *testing.T) {
+	m := &contract.Manifest{Name: "t_x"}
+	args := winMSVCSyntaxArgs(m, "/workspace/src", []string{"-I/dep"}, "/workspace/src/t_x.c")
+	joined := " " + strings.Join(args, " ") + " "
+	for _, want := range []string{" --target=x86_64-pc-windows-msvc ", " " + fpContractOff + " ", " -Werror ", " -I/dep ",
+		" -isystem /usr/x86_64-w64-mingw32/include ", " -fsyntax-only /workspace/src/t_x.c "} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args %q lack %q", args, want)
+		}
+	}
+	limits := 0
+	for _, a := range args {
+		if strings.HasPrefix(a, "-ferror-limit=") {
+			limits++
+			n, err := strconv.Atoi(strings.TrimPrefix(a, "-ferror-limit="))
+			if err != nil || n < 100 {
+				t.Fatalf("error limit %q: want a number >= 100", a)
+			}
+		}
+	}
+	if limits != 1 {
+		t.Fatalf("args %q: want exactly one -ferror-limit", args)
+	}
 }

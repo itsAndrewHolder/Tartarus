@@ -69,7 +69,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Close the C90 coverage gaps with Tartarus's own licence-clean checkers, one rule family per checkpoint with registry entry, explain text, negative fixture and fingerprint (Axiom 7). It ends with a verification-only gate proving every C90 Mandatory rule has an enforcing owner.
 **Entry condition.** `v0.4.0-m7` tagged; every replacement named by a ban exists (7.27); `t_host` and `t_os` exist for the confinement rule.
 **Exit condition.** Every M8 rule's negative fixture fails and its positive fixture passes; `tartarus-core` is clean under 17.7; the directive owners from 2.18 are all `enforced` or review-attested; the coverage gate (8.39) shows each of the 14 C90 Mandatory rules (9.1, 12.5, 17.3, 17.4, 19.1, 21.13, 21.17–21.20, 22.2, 22.4–22.6) with an enforcing owner, and `audit --gcs` shows 0 unenforced Mandatory rules and 0 deviations.
-**Checkpoints.** 8.1 … 8.44 plus 8.11a and 8.11b (46 rows; 44 active, with 8.42 and 8.43 moved past v0.6.0 by Rev 8.3 Q6; 8.11a and 8.11b added by Andrew 2026-12-14)
+**Checkpoints.** 8.1 … 8.44 plus 8.11a–8.11d (48 rows; 46 active, with 8.42 and 8.43 moved past v0.6.0 by Rev 8.3 Q6; 8.11a and 8.11b added by Andrew 2026-12-14, 8.11c and 8.11d by Andrew 2026-12-14 after the 8.11a close)
 
 ## M9: Concurrency, threads, embedded safety and bug-class closure
 

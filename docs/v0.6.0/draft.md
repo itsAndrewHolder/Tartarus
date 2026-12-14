@@ -41,6 +41,7 @@ The tool that enforces Tier 0 becomes Tier 0. The Go host is deleted and rewritt
 - No Go code is left. The C89 host passes its own full suite, the fixed point holds, and every E2E fixture's report matches the last Go release.
 - Carry every runtime pilot regression into the replacement component's acceptance suite. Replay the corrected reference and the C implementation against the expected result before retiring the old path. Check lint findings, fix ranges, valid controls and runtime behaviour. A shared mistake fails both implementations. Reconcile outstanding repairs with the next release plan.
 - `tartarus-lint` builds without libclang.
+- The strictness guard (`scripts/strictness-check.sh`, CP 8.11a) gets C-source detectors for the Go-source ones (kinds g and i) as the Go host goes, and its name-keyed check sees a slice, file or path name held in a constant, not only a literal at the comparison (Andrew 2026-12-14: no fix in the Go-era guard; the rewrite closes it, STATE.md "Found during CP 8.11c").
 - The microkernel PoC boots on riscv64-virt with no libc symbols in the link map.
 - Scoreboard: Tartarus is 100% Tier 0 and handholding does not regress. Host speed against Go is reported (stop-and-report on a gap outside the A/A band); it blocks from v0.6.1.
 

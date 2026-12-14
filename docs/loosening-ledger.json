@@ -141,19 +141,6 @@
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMbr+cQUi4nTWOe8UGGSJCTCLpKro4+GxnrDsr+Z0kfeKJ\nC+Zyuf4Fqz5WlSBk8T82HhOJUT/IRQHF6SapYhdwg=\n-----END SSH SIGNATURE-----\n"
     },
     {
-      "id": "L-010",
-      "date": "2026-12-14",
-      "checkpoint": "v0.1.0",
-      "what": "L4-win-llp64 drops a clang-msvc failure whose stderr mentions /usr/x86_64-w64-mingw32/include/; exec-oracle path scrubbing skips /tmp",
-      "kind": "g",
-      "paths": [
-        "internal/gates/layer4.go:624 if !strings.Contains(res.Stderr, \"/usr/x86_64-w64-mingw32/include/\") {",
-        "internal/gates/execoracle.go:576 if tmpDir := strings.TrimRight(os.TempDir(), \"/\"); tmpDir != \"\" && tmpDir != \"/tmp\" {"
-      ],
-      "reason": "the layer4 drop dates from v0.1.0 and is permit-shaped (a slice error printed in the same stderr is dropped too): proposed for a fix card in STATE.md Notes for later; the /tmp test (CP 4.11) only decides which temp prefix is scrubbed from oracle output",
-      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOl3mxs5/vYKHCtONuELfvJhlkBo+h5tWjNozdrCXbfkKv\niGYW+50e0mViEWKPNIem5qPFH6Xl7sWBU8TQT0Wgw=\n-----END SSH SIGNATURE-----\n"
-    },
-    {
       "id": "L-011",
       "date": "2026-12-14",
       "checkpoint": "6.6",
@@ -237,6 +224,19 @@
       ],
       "reason": "a Verify skip path: the image ID proves which image, not that it matches the tree (STATE.md 'Found during CP 8.11', image input digest proposal, Andrew to place)",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLnCX6ijTMKpf+8jvn78epyq9kTaj9ZVjoUiZfE1gKxZqg\neCr2S/OwSTVA1bidkRwl/N/SAavIKi3i5ZwXKJmwU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-017",
+      "date": "2026-12-14",
+      "checkpoint": "8.11c",
+      "what": "L4-win-llp64 drops only diagnostics located in a mingw-w64 header (non-fatal, no .. path), counted in the gate summary; exec-oracle path scrubbing skips /tmp (carried over from L-010, which this replaces)",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer4.go:705 if strings.HasPrefix(line, \"/usr/x86_64-w64-mingw32/include/\") &&",
+        "internal/gates/execoracle.go:576 if tmpDir := strings.TrimRight(os.TempDir(), \"/\"); tmpDir != \"\" && tmpDir != \"/tmp\" {"
+      ],
+      "reason": "CP 8.11c (Andrew 2026-12-14, fix card for L-010): the default public image stands the mingw-w64 headers in for the MSVC SDK and some do not parse under the MSVC target (process.h via unistd.h); the slice's own diagnostics, fatal errors and unlocated errors are always kept. L-010 is deleted so its signed item cannot re-approve the old whole-failure drop. The /tmp test (CP 4.11) only decides which temp prefix is scrubbed from oracle output.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQP8PrPz4C74uSINd2of7movq+Zzxs/TAmSFV5TuA8TgnUX\n7L4ZNvE4z74Ng4WJ2bzhTmErTyquaSw4czEHZX0gI=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }
