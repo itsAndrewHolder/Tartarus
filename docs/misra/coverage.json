@@ -1589,25 +1589,31 @@
   },
   {
    "id": "Rule 18.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.8",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R18-2"
+   ],
+   "fixture": "testdata/misra25/r18_2_3/neg_sub_two_arrays",
+   "owner_checkpoint": "",
+   "note": "Conservative same-object provenance check; flags unknown pointer subtraction."
   },
   {
    "id": "Rule 18.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.8",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R18-3"
+   ],
+   "fixture": "testdata/misra25/r18_2_3/neg_lt_unknown",
+   "owner_checkpoint": "",
+   "note": "Conservative same-object provenance check; flags unknown pointer ordering."
   },
   {
    "id": "Rule 18.4",

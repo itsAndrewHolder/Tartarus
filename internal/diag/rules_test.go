@@ -625,3 +625,64 @@ func TestTaggedUnionRuleMetadataAndSeverity(t *testing.T) {
 		t.Fatalf("distinct symbols should not share fingerprint: %q", computeFingerprint(d1))
 	}
 }
+
+// TestR182AndR183RuleMetadata (CP 8.8) verifies T-M25-R18-2 and T-M25-R18-3
+// registry metadata, FixKindNone rationale, Tier 0/1 severity promotion,
+// encoding-independent prose, and line-independent fingerprinting.
+func TestR182AndR183RuleMetadata(t *testing.T) {
+	cases := []struct {
+		id        string
+		guideline string
+		msg1      string
+		msg2      string
+	}{
+		{
+			id:        "T-M25-R18-2",
+			guideline: "18.2",
+			msg1:      "Pointer subtraction between distinct objects 'b' and 'a'.",
+			msg2:      "Pointer subtraction cannot be proved within one array (unknown provenance: parameter 'a' and parameter 'b').",
+		},
+		{
+			id:        "T-M25-R18-3",
+			guideline: "18.3",
+			msg1:      "Pointer relational comparison '<' cannot be proved within one object (unknown provenance: parameter 'a' and parameter 'b').",
+			msg2:      "Pointer relational comparison '>=' between distinct objects 'b' and 'a'.",
+		},
+	}
+	for _, tc := range cases {
+		doc, ok := LookupRule(tc.id)
+		if !ok {
+			t.Fatalf("%s not found in ruleRegistry", tc.id)
+		}
+		if err := CheckAgentNative(doc); err != nil {
+			t.Fatalf("%s failed CheckAgentNative: %v", tc.id, err)
+		}
+		if doc.FixKind != FixKindNone || doc.NoMechanicalFix == "" {
+			t.Fatalf("%s FixKind=%q NoMechanicalFix=%q", tc.id, doc.FixKind, doc.NoMechanicalFix)
+		}
+		if !strings.Contains(strings.ToLower(doc.NoMechanicalFix), "indic") {
+			t.Fatalf("%s NoMechanicalFix should explain index replacement: %q", tc.id, doc.NoMechanicalFix)
+		}
+		if len(doc.Guidelines) != 1 || doc.Guidelines[0] != tc.guideline {
+			t.Fatalf("%s Guidelines = %v, want [%s]", tc.id, doc.Guidelines, tc.guideline)
+		}
+		if doc.Claim != ClaimMisra {
+			t.Fatalf("%s Claim = %q, want %q", tc.id, doc.Claim, ClaimMisra)
+		}
+		if cat0, ok := MisraCategoryForCompliance(tc.id, "portable"); !ok || cat0 != "mandatory" {
+			t.Fatalf("Tier 0 %s = (%q, %v), want (mandatory, true)", tc.id, cat0, ok)
+		}
+		if cat1, ok := MisraCategoryForCompliance(tc.id, "c89_lp64"); !ok || cat1 != "required" {
+			t.Fatalf("Tier 1 %s = (%q, %v), want (required, true)", tc.id, cat1, ok)
+		}
+		d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: tc.id, File: "a.c", Line: 7, Message: tc.msg1}
+		d1Moved := Diagnostic{Gate: "L1-tartarus-lint", RuleID: tc.id, File: "a.c", Line: 21, Message: tc.msg1}
+		d2 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: tc.id, File: "a.c", Line: 7, Message: tc.msg2}
+		if computeFingerprint(d1) != computeFingerprint(d1Moved) {
+			t.Fatalf("%s fingerprint changed across line move", tc.id)
+		}
+		if computeFingerprint(d1) == computeFingerprint(d2) {
+			t.Fatalf("%s distinct messages unexpectedly collided", tc.id)
+		}
+	}
+}

@@ -158,6 +158,11 @@
       "checkpoint": "8.7",
       "bytes": 2502,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.7 (9d96cf050631, 3678175510 bytes, up from 3678173008). Native Rule 11.4 pointer and arithmetic conversion checks in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.8",
+      "bytes": 92954,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.8 (173469daa0a8, 3678268464 bytes, up from 3678175510). Native Rules 18.2 and 18.3 pointer provenance detector in tartarus-lint"
     }
   ],
   "wine_allowance_bytes": 0

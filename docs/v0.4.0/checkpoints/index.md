@@ -237,7 +237,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.5 | Check Rule 19.3 | 8.1 | Q39 | 8.5 (split, part 1/2) | done |
 | 8.6 | Add the Tartarus tagged-union rule that replaces Rule 19.2 | 8.5, 2.9 | Q39, Q5 | 8.5 (split, part 2/2) | done |
 | 8.7 | Check Rule 11.4 everywhere in Tier 0 | 8.1 | Q39 | 8.6 (modified) | done |
-| 8.8 | Check Rules 18.2 and 18.3 | 8.1 | D17 | 8.7 (split, part 1/2) | todo |
+| 8.8 | Check Rules 18.2 and 18.3 | 8.1 | D17 | 8.7 (split, part 1/2) | done |
 | 8.9 | Check Rule 18.6 | 8.1 | D17 | 8.7 (split, part 2/2) | todo |
 | 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | todo |
 | 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | todo |

@@ -10,9 +10,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 19e9b6f875ec9c3a62f610d46defd71f944a7a0107f17cfa261a8cd14818d372 -->
+<!-- source-sha256: 2b210c2f677ea04d0497ae3dadbc2ad7cfa8391163883d211137b049cee13b0b -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **239 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **241 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -69,7 +69,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **239 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ |
 
-## Layer L1 (71 rules)
+## Layer L1 (73 rules)
 
 | Rule ID | Layer | Cause | Fix |
 | :--- | :--- | :--- | :--- |
@@ -135,6 +135,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **239 static rules** a
 | `T-M25-R11-11` | `L1` | A condition or logical operator tests a pointer implicitly. | Compare the pointer with NULL using != or ==. _(fix: `machine`)_ |
 | `T-M25-R11-4` | `L1` | Conversion between a pointer and an arithmetic value. | Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing. _(fix: `none`)_ |
 | `T-M25-R17-7` | `L1` | Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7). | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ |
+| `T-M25-R18-2` | `L1` | Pointer subtraction between pointers not provably into the same array (Rule 18.2). | Replace pointer subtraction with integer array indices or offsets into the same array, or pass a base pointer and index instead of two independent pointers. _(fix: `none`)_ |
+| `T-M25-R18-3` | `L1` | Relational comparison between pointers not provably into the same object (Rule 18.3). | Replace address ordering with integer array indices or t_pool handles instead of comparing pointer addresses. _(fix: `none`)_ |
 | `T-M25-R19-3` | `L1` | Union member read after a different member was stored (Rule 19.3). | Keep reading the member that was last stored, or use the tagged-union pattern (checked tag on every read). _(fix: `none`)_ |
 | `T-MISRA-10.3` | `L1` | Implicit narrowing or signedness-changing assignment conversion. | Use an explicit cast matching the target type, e.g. (t_u32)0U instead of 0UL. _(fix: `none`)_ |
 | `T-MISRA-10.4` | `L1` | Binary operator mixes mismatched essential types (e.g. signed vs unsigned). | Cast or declare both operands with the exact same essential type before operating. _(fix: `none`)_ |

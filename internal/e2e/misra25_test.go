@@ -87,6 +87,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r11_4" {
 				t.Run("conversions", func(t *testing.T) { checkPointerConversions(t, image) })
 			}
+			if slug == "r18_2_3" {
+				t.Run("pointer_ops", func(t *testing.T) { checkPointerPairOps(t, image) })
+			}
 			for _, r := range slugRows {
 				r := r
 				dirName := r.fixtureDirName()
@@ -144,6 +147,17 @@ func TestMisra25(t *testing.T) {
 							if !strings.Contains(matched.Hint, term) {
 								t.Fatalf("Rule 11.4 hint %q missing %q", matched.Hint, term)
 							}
+						}
+					}
+					if r.Rule == "T-M25-R18-2" || r.Rule == "T-M25-R18-3" {
+						if matched.Severity != "error" || len(matched.Fixes) != 0 {
+							t.Fatalf("expected %s error without a fix: %+v", r.Rule, matched)
+						}
+						if !strings.Contains(strings.ToLower(matched.Hint), "indices") {
+							t.Fatalf("%s hint %q missing index guidance", r.Rule, matched.Hint)
+						}
+						if dirName == "neg_lt_unknown" && !strings.Contains(matched.Message, "unknown provenance") {
+							t.Fatalf("%s message %q must name unknown provenance", r.Rule, matched.Message)
 						}
 					}
 					if r.Rule == "T-M25-R11-11" {
@@ -745,6 +759,177 @@ void probe(int *p, enum number n, double d, int i) {
 	for line := 7; line <= 16; line++ {
 		if !seen[line] {
 			t.Errorf("missing conversion at probe.c:%d (output %s)", line, out)
+		}
+	}
+}
+
+// Run the lint directly over a broad Rules 18.2 / 18.3 matrix covering same-array
+// and same-pointer offsets, local assignment tracking, loops, branch merges,
+// parameters, function results, pointer loads, member bases, equality and NULL
+// exclusions, and system headers.
+func checkPointerPairOps(t *testing.T, image string) {
+	dir := t.TempDir()
+	src := `#include <stddef.h>
+#include <t_sys_probe.h>
+struct box { int arr[4]; int x; int y; int *p; };
+static int g_a[4] = {1, 2, 3, 4};
+static int g_b[4] = {5, 6, 7, 8};
+static ptrdiff_t g_bad_init = &g_b[1] - &g_a[1]; /* line 6: R18-2 */
+static ptrdiff_t g_ok_init = &g_a[3] - &g_a[1];  /* line 7: ok */
+static int *get_ptr(void) { return &g_a[0]; }
+static void take_pp(const int **pp) { (void)pp; }
+
+void probe(const int *pa, const int *pb, int **pp, int **qq, struct box *sb, struct box *sc, int cond) {
+    int a[4] = {1, 2, 3, 4};
+    int b[4] = {5, 6, 7, 8};
+    int m[2][4] = {{1, 2, 3, 4}, {5, 6, 7, 8}};
+    struct box s = {{1, 2, 3, 4}, 1, 2, &a[0]};
+    const int *p = &a[0];
+    const int *q = a;
+    const int *end = a + 4;
+    const int *r;
+
+    /* Valid same-object operations and exclusions (must NOT be flagged). */
+    (void)(&a[3] - &a[1]);
+    (void)((a + 3) - a);
+    (void)(q - p);
+    (void)(p < end);
+    (void)(end > p);
+    (void)(p <= q);
+    (void)(q >= p);
+    (void)((pa + 2) - pa);
+    r = pa + 2;
+    (void)(r - pa);
+    (void)(pa < r);
+    while (p < end) { ++p; }
+    (void)(&s.arr[3] - &s.arr[1]);
+    (void)(&sb->arr[3] - &sb->arr[1]);
+    (void)(&m[0][3] - &m[0][1]);
+    (void)((const unsigned char *)&s < (const unsigned char *)&s.x);
+    (void)(&s.x < &s.y);
+    (void)(pa == pb);
+    (void)(pa != pb);
+    (void)(&a[0] == &b[0]);
+    (void)(&a[0] != &b[0]);
+    (void)(pa == NULL);
+    (void)(pa != NULL);
+    (void)(NULL != pa);
+    (void)(pa <= (const int *)0);
+    (void)((const int *)0 < pa);
+    (void)(pa - 1);
+    (void)sys_cmp(pa, pb);
+    (void)g_ok_init;
+    (void)g_bad_init;
+
+    /* Invalid Rule 18.2 subtractions. */
+    (void)(&b[1] - &a[1]);         /* line 54: R18-2 distinct objects */
+    (void)(pa - pb);               /* line 55: R18-2 unknown params */
+    (void)(get_ptr() - a);         /* line 56: R18-2 call result */
+    (void)(get_ptr() - get_ptr()); /* line 57: R18-2 call results */
+    (void)(*pp - *qq);             /* line 58: R18-2 pointer load */
+    (void)(*pp - *pp);             /* line 59: R18-2 pointer load */
+    (void)(sb->p - sc->p);         /* line 60: R18-2 arrow ptr load */
+    (void)(&m[1][0] - &m[0][0]);   /* line 61: R18-2 distinct sub-arrays */
+    (void)(&s.y - &s.x);           /* line 62: R18-2 distinct members */
+    (void)((const unsigned char *)&s.x - (const unsigned char *)&s); /* line 63: R18-2 struct vs member sub */
+
+    /* Invalid Rule 18.3 relational comparisons. */
+    (void)(pa < pb);                   /* line 66: R18-3 unknown params */
+    (void)(pa > pb);                   /* line 67: R18-3 unknown params */
+    (void)(pa <= pb);                  /* line 68: R18-3 unknown params */
+    (void)(pa >= pb);                  /* line 69: R18-3 unknown params */
+    (void)(&a[0] < &b[0]);             /* line 70: R18-3 distinct objects */
+    (void)(get_ptr() < p);             /* line 71: R18-3 call result */
+    (void)(*pp < *qq);                 /* line 72: R18-3 pointer load */
+    (void)(&sb->arr[0] < &sc->arr[0]); /* line 73: R18-3 distinct struct params */
+    (void)(&m[1][0] < &m[0][0]);       /* line 74: R18-3 distinct sub-arrays */
+
+    /* Reassignment, branch merge, and escaped local pointer invalidation. */
+    p = a;
+    q = p + 2;
+    p = b;
+    (void)(q - p);               /* line 80: R18-2 reassigned to b */
+    p = a;
+    if (cond) { p = b; }
+    (void)(p < end);             /* line 83: R18-3 branch merge */
+    {
+        const int *esc = a;
+        take_pp(&esc);
+        (void)(esc < end);       /* line 87: R18-3 escaped local ptr */
+    }
+    {
+        int *c1 = get_ptr();
+        int *c2 = get_ptr();
+        (void)(c1 < c2);         /* line 92: R18-3 two call locals */
+        (void)((c1 + 2) - c1);   /* line 93: ok same local ptr + offset */
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sys"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sysH := "static int sys_cmp(const int *a, const int *b) { return (a < b) ? (int)(b - a) : 0; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "sys/t_sys_probe.h"), []byte(sysH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
+		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
+	}
+	want := map[int]string{
+		6:  "T-M25-R18-2",
+		54: "T-M25-R18-2",
+		55: "T-M25-R18-2",
+		56: "T-M25-R18-2",
+		57: "T-M25-R18-2",
+		58: "T-M25-R18-2",
+		59: "T-M25-R18-2",
+		60: "T-M25-R18-2",
+		61: "T-M25-R18-2",
+		62: "T-M25-R18-2",
+		63: "T-M25-R18-2",
+		66: "T-M25-R18-3",
+		67: "T-M25-R18-3",
+		68: "T-M25-R18-3",
+		69: "T-M25-R18-3",
+		70: "T-M25-R18-3",
+		71: "T-M25-R18-3",
+		72: "T-M25-R18-3",
+		73: "T-M25-R18-3",
+		74: "T-M25-R18-3",
+		80: "T-M25-R18-2",
+		83: "T-M25-R18-3",
+		87: "T-M25-R18-3",
+		92: "T-M25-R18-3",
+	}
+	seen := map[int]string{}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R18-2" && d.RuleID != "T-M25-R18-3" {
+			continue
+		}
+		if filepath.Base(d.File) != "probe.c" {
+			t.Errorf("unexpected non-probe finding: %+v", d)
+			continue
+		}
+		if wantRule, ok := want[d.Line]; !ok || wantRule != d.RuleID || seen[d.Line] != "" {
+			t.Errorf("unexpected finding at probe.c:%d: %+v", d.Line, d)
+		}
+		seen[d.Line] = d.RuleID
+	}
+	for line, rule := range want {
+		if seen[line] != rule {
+			t.Errorf("missing %s at probe.c:%d (output %s)", rule, line, out)
 		}
 	}
 }

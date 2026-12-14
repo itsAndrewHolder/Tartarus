@@ -268,5 +268,37 @@
     "rule": "T-M25-R11-4",
     "file": "r11_4.c",
     "line": 0
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "neg",
+    "dir": "neg_sub_two_arrays",
+    "rule": "T-M25-R18-2",
+    "file": "r18_2_3.c",
+    "line": 13
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "neg",
+    "dir": "neg_lt_unknown",
+    "rule": "T-M25-R18-3",
+    "file": "r18_2_3.c",
+    "line": 7
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "pos",
+    "dir": "pos_same_array",
+    "rule": "T-M25-R18-2",
+    "file": "r18_2_3.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "pos",
+    "dir": "pos_index_compare",
+    "rule": "T-M25-R18-3",
+    "file": "r18_2_3.c",
+    "line": 0
   }
 ]
