@@ -3,18 +3,21 @@ package misra
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	misradoc "github.com/itsAndrewHolder/Tartarus/docs/misra"
 )
 
-// Coverage statuses (CP 2.7, Q5). "enforced" needs a passing negative
-// fixture that triggers it; honesty about the rest is the point.
+// Coverage statuses (CP 2.7, Q5; CP 8.6 adds disapplied for GRP-replaced rules).
+// "enforced" and "disapplied" need a passing fixture proving enforcement/replacement.
 const (
 	StatusEnforced   = "enforced"
 	StatusPartial    = "partial"
 	StatusUnenforced = "unenforced"
+	StatusDisapplied = "disapplied"
 	StatusNAEdition  = "n/a(edition)"
 )
 
@@ -31,11 +34,37 @@ const (
 type CoverageRow struct {
 	ID               string   `json:"id"`
 	Status           string   `json:"status"`
+	ReplacedBy       string   `json:"replaced_by,omitempty"`
 	EvidenceKind     []string `json:"evidence_kind"`
 	EnforcingRuleIDs []string `json:"enforcing_rule_ids"`
 	Fixture          string   `json:"fixture"`
 	OwnerCheckpoint  string   `json:"owner_checkpoint"`
 	Note             string   `json:"note"`
+}
+
+// ValidateDisappliedRow (CP 8.6) checks that a coverage row with status
+// "disapplied" names a registered replacement rule ID and an existing fixture
+// directory under testdata/.
+func ValidateDisappliedRow(r CoverageRow, repoRoot string, ruleExists func(string) bool) error {
+	if r.Status != StatusDisapplied {
+		return nil
+	}
+	repl := strings.TrimSpace(r.ReplacedBy)
+	if repl == "" {
+		return fmt.Errorf("%s: disapplied coverage row must set replaced_by", r.ID)
+	}
+	if ruleExists == nil || !ruleExists(repl) {
+		return fmt.Errorf("%s: disapplied coverage row replaced_by %q is not a registered rule", r.ID, repl)
+	}
+	if !strings.HasPrefix(r.Fixture, "testdata/") {
+		return fmt.Errorf("%s: disapplied coverage row must point to a testdata/ fixture (got %q)", r.ID, r.Fixture)
+	}
+	fixPath := filepath.Join(repoRoot, filepath.FromSlash(r.Fixture))
+	st, err := os.Stat(fixPath)
+	if err != nil || !st.IsDir() {
+		return fmt.Errorf("%s: disapplied coverage row fixture directory missing: %s", r.ID, fixPath)
+	}
+	return nil
 }
 
 // Coverage is docs/misra/coverage.json.

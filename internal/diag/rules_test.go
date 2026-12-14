@@ -575,3 +575,53 @@ func TestR193RuleMetadataAndDedupe(t *testing.T) {
 		t.Fatalf("expected only T-M25-R19-3 after dedupe, got %+v", rep.Diagnostics)
 	}
 }
+
+// TestTaggedUnionRuleMetadataAndSeverity (CP 8.6) verifies T-L1-TAGGED-UNION's
+// Tartarus-own claim, C89..C23 dialect list, Rule 19.2 replacement metadata,
+// symbol-keyed fingerprinting, and error severity preservation across Tier 0
+// and C23 despite Rule 19.2 being Disapplied/Advisory in MISRA.
+func TestTaggedUnionRuleMetadataAndSeverity(t *testing.T) {
+	doc, ok := LookupRule("T-L1-TAGGED-UNION")
+	if !ok {
+		t.Fatal("T-L1-TAGGED-UNION not found in ruleRegistry")
+	}
+	if doc.Claim != ClaimTartarus {
+		t.Fatalf("T-L1-TAGGED-UNION Claim = %q, want %q", doc.Claim, ClaimTartarus)
+	}
+	wantDialects := []string{"c89", "c99", "c11", "c17", "c23"}
+	if strings.Join(doc.Dialects, ",") != strings.Join(wantDialects, ",") {
+		t.Fatalf("T-L1-TAGGED-UNION Dialects = %v, want %v", doc.Dialects, wantDialects)
+	}
+	if len(doc.Guidelines) != 1 || doc.Guidelines[0] != "19.2" {
+		t.Fatalf("T-L1-TAGGED-UNION Guidelines = %v, want [19.2]", doc.Guidelines)
+	}
+	if doc.FixKind != FixKindNone || doc.NoMechanicalFix == "" {
+		t.Fatalf("T-L1-TAGGED-UNION FixKind=%q NoMechanicalFix=%q", doc.FixKind, doc.NoMechanicalFix)
+	}
+	if strings.Join(doc.FingerprintInputs, ",") != "rule,file,symbol" {
+		t.Fatalf("T-L1-TAGGED-UNION FingerprintInputs = %v, want [rule file symbol]", doc.FingerprintInputs)
+	}
+	human := FormatRuleHuman(doc)
+	if !strings.Contains(human, "19.2") || !strings.Contains(human, "Disapplied") {
+		t.Fatalf("FormatRuleHuman(T-L1-TAGGED-UNION) should explain Rule 19.2 replacement:\n%s", human)
+	}
+
+	// Must remain severity "error" in Tier 0 (where 19.2 is Disapplied) and C23 (where 19.2 is Advisory).
+	for _, compliance := range []string{"portable", "tier0", "c23_strict"} {
+		ds := []Diagnostic{{RuleID: "T-L1-TAGGED-UNION", Severity: "error"}}
+		ApplyComplianceSeverity(ds, compliance)
+		if ds[0].Severity != "error" {
+			t.Fatalf("compliance=%s: T-L1-TAGGED-UNION severity = %q, want error", compliance, ds[0].Severity)
+		}
+	}
+
+	d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-L1-TAGGED-UNION", File: "a.c", Line: 10, Message: "Union payload member in 'v' read without an enclosing switch or if test on its tag."}
+	d2 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-L1-TAGGED-UNION", File: "a.c", Line: 28, Message: "Union payload member store in 'v' is missing an accompanying tag store in the same block."}
+	d3 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-L1-TAGGED-UNION", File: "a.c", Line: 30, Message: "Untagged or standalone union 'bad_u' is forbidden in Tier 0; use a tagged-variant struct."}
+	if computeFingerprint(d1) != computeFingerprint(d2) {
+		t.Fatalf("same symbol in one file should share fingerprint: %q vs %q", computeFingerprint(d1), computeFingerprint(d2))
+	}
+	if computeFingerprint(d1) == computeFingerprint(d3) {
+		t.Fatalf("distinct symbols should not share fingerprint: %q", computeFingerprint(d1))
+	}
+}

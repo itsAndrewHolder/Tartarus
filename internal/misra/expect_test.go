@@ -102,6 +102,21 @@ func TestM25RulesHaveFixtures(t *testing.T) {
 		t.Fatalf("LoadCoverage: %v", err)
 	}
 	for _, cr := range cov.Rows {
+		if cr.Status == misra.StatusDisapplied {
+			if err := misra.ValidateDisappliedRow(cr, root, func(id string) bool {
+				_, ok := diag.LookupRule(id)
+				return ok
+			}); err != nil {
+				t.Error(err)
+			}
+			if !hasNeg[cr.ReplacedBy] {
+				t.Errorf("disapplied coverage row %s replacement %s has no neg fixture row in testdata/misra25/expect.json", cr.ID, cr.ReplacedBy)
+			}
+			if !hasPos[cr.ReplacedBy] {
+				t.Errorf("disapplied coverage row %s replacement %s has no pos fixture row in testdata/misra25/expect.json", cr.ID, cr.ReplacedBy)
+			}
+			continue
+		}
 		if cr.Status != misra.StatusEnforced {
 			continue
 		}
@@ -151,5 +166,73 @@ func TestSeverityForComplianceTier0VsTier1(t *testing.T) {
 	a1, ok := tbl.SeverityForCompliance("Rule 8.9", "c89_lp64")
 	if !ok || a1 != "advisory" {
 		t.Fatalf("Rule 8.9 c89_lp64 = (%q, %v), want (advisory, true)", a1, ok)
+	}
+}
+
+// TestDisappliedRowRequiresReplacementAndFixture (CP 8.6) proves that a
+// coverage row with status "disapplied" is rejected unless it names both an
+// existing registered replacement rule and an existing testdata/ fixture dir.
+func TestDisappliedRowRequiresReplacementAndFixture(t *testing.T) {
+	root := filepath.Join("..", "..")
+	lookup := func(id string) bool {
+		_, ok := diag.LookupRule(id)
+		return ok
+	}
+
+	valid := misra.CoverageRow{
+		ID:         "Rule 19.2",
+		Status:     misra.StatusDisapplied,
+		ReplacedBy: "T-L1-TAGGED-UNION",
+		Fixture:    "testdata/misra25/tagged_union",
+	}
+	if err := misra.ValidateDisappliedRow(valid, root, lookup); err != nil {
+		t.Fatalf("valid disapplied row rejected: %v", err)
+	}
+
+	badCases := []struct {
+		name string
+		row  misra.CoverageRow
+	}{
+		{
+			name: "missing replacement rule",
+			row: misra.CoverageRow{
+				ID:      "Rule 19.2",
+				Status:  misra.StatusDisapplied,
+				Fixture: "testdata/misra25/tagged_union",
+			},
+		},
+		{
+			name: "unknown replacement rule",
+			row: misra.CoverageRow{
+				ID:         "Rule 19.2",
+				Status:     misra.StatusDisapplied,
+				ReplacedBy: "T-L1-NO-SUCH-RULE",
+				Fixture:    "testdata/misra25/tagged_union",
+			},
+		},
+		{
+			name: "empty fixture",
+			row: misra.CoverageRow{
+				ID:         "Rule 19.2",
+				Status:     misra.StatusDisapplied,
+				ReplacedBy: "T-L1-TAGGED-UNION",
+			},
+		},
+		{
+			name: "missing fixture directory",
+			row: misra.CoverageRow{
+				ID:         "Rule 19.2",
+				Status:     misra.StatusDisapplied,
+				ReplacedBy: "T-L1-TAGGED-UNION",
+				Fixture:    "testdata/misra25/does_not_exist",
+			},
+		},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := misra.ValidateDisappliedRow(tc.row, root, lookup); err == nil {
+				t.Fatalf("expected ValidateDisappliedRow to reject %s", tc.name)
+			}
+		})
 	}
 }

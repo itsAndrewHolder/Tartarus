@@ -49,7 +49,7 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 		func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) },
 		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) },
 		func() gateOutput {
-			if isCxx {
+			if isCxx || Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Mode == ModeSkip {
 				return gateOutput{Gate: diag.GateResult{
 					Name:    "L1-cppcheck-misra",
 					Status:  diag.StatusSkipped,

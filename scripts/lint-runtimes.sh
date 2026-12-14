@@ -65,7 +65,7 @@ for f in $files; do
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
 			--slice-dir=/src --slice-name=t --slice-mode=greenfield "$1" -- -std=c89
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
-		exec tartarus-lint "$@" -I/src/include -I/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
+		exec tartarus-lint "$@" -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true
 	if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/out.json" 2>/dev/null &&
 		[ -s "$tmp/out.json" ]; then

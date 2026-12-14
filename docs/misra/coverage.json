@@ -1673,14 +1673,17 @@
   },
   {
    "id": "Rule 19.2",
-   "status": "unenforced",
+   "status": "disapplied",
+   "replaced_by": "T-L1-TAGGED-UNION",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.6",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-L1-TAGGED-UNION"
+   ],
+   "fixture": "testdata/misra25/tagged_union",
+   "owner_checkpoint": "",
+   "note": "Disapplied by Tier 0 GRP; replaced by T-L1-TAGGED-UNION."
   },
   {
    "id": "Rule 19.3",

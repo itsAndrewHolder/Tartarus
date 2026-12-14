@@ -32,7 +32,7 @@ func TestCoverageAllC90Rows(t *testing.T) {
 	}
 	want(t, "C90 guidelines", n, 173)
 	want(t, "coverage rows", len(c.Rows), 173)
-	statuses := map[string]bool{StatusEnforced: true, StatusPartial: true, StatusUnenforced: true, StatusNAEdition: true}
+	statuses := map[string]bool{StatusEnforced: true, StatusPartial: true, StatusUnenforced: true, StatusDisapplied: true, StatusNAEdition: true}
 	kinds := map[string]bool{EvidenceCompiler: true, EvidenceStatic: true, EvidenceDynamic: true, EvidenceFormal: true, EvidenceReview: true}
 	unenforced := 0
 	for _, r := range c.Rows {

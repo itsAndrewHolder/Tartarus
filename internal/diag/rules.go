@@ -31,6 +31,11 @@ type RuleDoc struct {
 	Claim      string   `json:"claim"`
 	Dialects   []string `json:"dialects"`
 	Selftest   bool     `json:"selftest,omitempty"`
+	// ReplacesDisapplied (CP 8.6) marks a Tartarus-own rule that replaces a
+	// GRP-Disapplied MISRA guideline (e.g. T-L1-TAGGED-UNION replacing 19.2),
+	// so ApplyComplianceSeverity keeps its error severity instead of downgrading
+	// it through the replaced guideline's Disapplied/Advisory category.
+	ReplacesDisapplied bool `json:"replaces_disapplied,omitempty"`
 }
 
 // Rule claim values (CP 8.1): "misra" covers MISRA C:2025 guidelines (C89..C17
@@ -2565,6 +2570,22 @@ var ruleRegistry = map[string]RuleDoc{
 		Guidelines:        []string{"19.3"},
 		Claim:             ClaimMisra,
 		Dialects:          dialectsMisraC,
+	},
+	"T-L1-TAGGED-UNION": {
+		ID:                 "T-L1-TAGGED-UNION",
+		FaultClass:         FaultStatic,
+		Layer:              "L1",
+		Summary:            "Unions are permitted only inside a tagged-variant struct with guarded reads and paired tag stores (replaces Disapplied Rule 19.2).",
+		Rationale:          "MISRA C:2025 Rule 19.2 is Disapplied in the Tier 0 GRP and replaced by this stricter Tartarus rule: a union may appear only as the second field of a struct whose first field is an enum or t_u8/t_u16 tag (with no bit-fields), every payload read must be guarded by a switch or if test on that tag in the same function, and every payload store must be accompanied by a tag store in the same block. Rule 19.3 remains enforced underneath.",
+		Hint:               "Wrap the union as the second field of a struct immediately after an enum or t_u8/t_u16 tag (no bit-fields), guard every payload read with switch(v.tag) or if(v.tag == ...), and set v.tag in the same compound statement as every payload store.",
+		Example:            "Bad:  union raw { t_u32 a; t_i32 b; };\nGood: typedef enum { V_A = 0, V_B = 1 } v_tag_t;\n      typedef struct { v_tag_t tag; union { t_u32 a; t_i32 b; } u; } v_t;\n      v.tag = V_A; v.u.a = x; if (v.tag == V_A) { out = v.u.a; }",
+		FingerprintInputs:  []string{"rule", "file", "symbol"},
+		FixKind:            FixKindNone,
+		NoMechanicalFix:    "designing a tagged-variant enum and tag-guarded control flow is an API and data-model decision",
+		Guidelines:         []string{"19.2"},
+		Claim:              ClaimTartarus,
+		Dialects:           []string{"c89", "c99", "c11", "c17", "c23"},
+		ReplacesDisapplied: true,
 	},
 	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
 	"T-M25-R0-0": {

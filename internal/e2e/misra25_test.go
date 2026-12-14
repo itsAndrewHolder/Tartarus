@@ -152,6 +152,17 @@ func TestMisra25(t *testing.T) {
 							t.Fatalf("T-M25-R19-3 expected no fixes, got %+v", matched.Fixes)
 						}
 					}
+					if r.Rule == "T-L1-TAGGED-UNION" {
+						if matched.Severity != "error" {
+							t.Fatalf("T-L1-TAGGED-UNION severity = %q, want error", matched.Severity)
+						}
+						if matched.Hint == "" {
+							t.Fatalf("T-L1-TAGGED-UNION missing hint on %s/%s", r.Slug, dirName)
+						}
+						if len(matched.Fixes) != 0 {
+							t.Fatalf("T-L1-TAGGED-UNION expected no fixes, got %+v", matched.Fixes)
+						}
+					}
 
 					if r.Rule == "T-M25-R0-0" {
 						if len(matched.Fixes) != 1 {

@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "tu",
+  "purpose": "Negative C23 fixture: unguarded payload read through typeof_unqual with fixed-underlying enum tag (CP 8.6)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 tagged-union negative fixture exercising fixed-underlying enum, typeof_unqual, and constexpr tag constants (CP 8.6)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "tu.h",
+  "sources": ["tu.c"],
+  "tests": ["test_tu.c"],
+  "formal_harnesses": []
+}

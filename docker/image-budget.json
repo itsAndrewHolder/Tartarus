@@ -148,6 +148,11 @@
       "checkpoint": "8.5",
       "bytes": 46921,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.5 (012fa56d4c9b, 3677758505 bytes, up from 3677711584). Native Rule 19.3 detector T-M25-R19-3 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.6",
+      "bytes": 414503,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.6 (352ebd528994, 3678173008 bytes, up from 3677758505). Native Tartarus tagged-union rule T-L1-TAGGED-UNION (replacing Rule 19.2) in tartarus-lint"
     }
   ],
   "wine_allowance_bytes": 0

@@ -6,6 +6,8 @@
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
 
+#include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -82,7 +84,13 @@ bool ruleApplies(const Misra25Rule &rule,
                  const std::string &complianceTier,
                  const std::string &dialect) {
     if (rule.scope == Misra25Rule::SCOPE_TIER0 && complianceTier != "tier0") {
-        return false;
+        // C23 QC (CP 8.1/8.6): c23_strict is normalized under tier2 and has no
+        // MISRA claim, so Tartarus-own rules whose dialect list includes "c23"
+        // (such as T-L1-TAGGED-UNION replacing disapplied Rule 19.2) still run.
+        if (!(rule.claim == Misra25Rule::CLAIM_TARTARUS &&
+              dialect == "c23" && complianceTier == "tier2")) {
+            return false;
+        }
     }
     // Enforce the C23 QC / C++ boundary in code, independent of per-rule arrays:
     // MISRA C:2025 stops at C17 and never applies to C23 or C++.
@@ -1328,6 +1336,1224 @@ static void checkR193(Misra25Ctx &ctx) {
     }
 }
 
+namespace {
+
+static const char *const kTaggedUnionRuleID = "T-L1-TAGGED-UNION";
+static const char *const kTaggedUnionDeclHint =
+    "Wrap the union as the second field of a struct immediately after an enum "
+    "or t_u8/t_u16 tag, with no bit-fields, and never pass or store a bare union.";
+static const char *const kTaggedUnionReadHint =
+    "Guard every payload union read with an enclosing switch(v.tag) case or "
+    "if(v.tag == ...) testing the same variant's tag in the same function.";
+static const char *const kTaggedUnionStoreHint =
+    "Accompany every payload union store with an assignment to the same "
+    "variant's tag in the same compound statement.";
+
+struct TaggedStructInfo {
+    const clang::RecordDecl *structDecl = nullptr;
+    const clang::FieldDecl *tagField = nullptr;
+    const clang::FieldDecl *unionField = nullptr;
+    const clang::RecordDecl *unionDecl = nullptr;
+};
+
+static const clang::RecordDecl *canonDef(const clang::RecordDecl *rd) {
+    if (!rd) return nullptr;
+    if (const clang::RecordDecl *def = rd->getDefinition()) {
+        return llvm::cast<clang::RecordDecl>(def->getCanonicalDecl());
+    }
+    return llvm::cast<clang::RecordDecl>(rd->getCanonicalDecl());
+}
+
+static const clang::RecordDecl *peelUnionRecord(clang::QualType qt) {
+    if (qt.isNull()) return nullptr;
+    if (const clang::RecordType *rt = qt->getAsUnionType()) {
+        return canonDef(rt->getDecl());
+    }
+    return nullptr;
+}
+
+static bool isValidTagType(clang::QualType qt) {
+    for (int depth = 0; depth < 32 && !qt.isNull(); ++depth) {
+        qt = qt.getLocalUnqualifiedType();
+        const clang::Type *tp = qt.getTypePtr();
+        if (!tp) return false;
+        if (const auto *tdt = llvm::dyn_cast<clang::TypedefType>(tp)) {
+            std::string name = tdt->getDecl()->getNameAsString();
+            if (name == "t_u8" || name == "t_u16") {
+                return true;
+            }
+            qt = tdt->desugar();
+            continue;
+        }
+        if (const auto *et = llvm::dyn_cast<clang::ElaboratedType>(tp)) {
+            qt = et->getNamedType();
+            continue;
+        }
+        if (const auto *pt = llvm::dyn_cast<clang::ParenType>(tp)) {
+            qt = pt->getInnerType();
+            continue;
+        }
+        if (const auto *at = llvm::dyn_cast<clang::AttributedType>(tp)) {
+            qt = at->getModifiedType();
+            continue;
+        }
+        if (const auto *toe = llvm::dyn_cast<clang::TypeOfExprType>(tp)) {
+            if (const clang::Expr *ue = toe->getUnderlyingExpr()) {
+                qt = ue->getType();
+            } else {
+                qt = toe->desugar();
+            }
+            continue;
+        }
+        if (const auto *tot = llvm::dyn_cast<clang::TypeOfType>(tp)) {
+            qt = tot->desugar();
+            continue;
+        }
+        break;
+    }
+    return !qt.isNull() && qt.getCanonicalType()->isEnumeralType();
+}
+
+static bool containsBareUnionType(const clang::ASTContext &ast,
+                                  clang::QualType qt,
+                                  const clang::RecordDecl *&outUnion) {
+    for (int depth = 0; depth < 32 && !qt.isNull(); ++depth) {
+        if (const clang::RecordDecl *u = peelUnionRecord(qt)) {
+            outUnion = u;
+            return true;
+        }
+        if (const clang::PointerType *pt = qt->getAs<clang::PointerType>()) {
+            qt = pt->getPointeeType();
+            continue;
+        }
+        if (const clang::ArrayType *at = ast.getAsArrayType(qt)) {
+            qt = at->getElementType();
+            continue;
+        }
+        break;
+    }
+    return false;
+}
+
+static std::string recordDisplayName(const clang::RecordDecl *rd) {
+    if (!rd) return "<anonymous>";
+    std::string n = rd->getNameAsString();
+    if (!n.empty()) return n;
+    if (const clang::TypedefNameDecl *td = rd->getTypedefNameForAnonDecl()) {
+        std::string tn = td->getNameAsString();
+        if (!tn.empty()) return tn;
+    }
+    return "<anonymous>";
+}
+
+static std::string ptrKey(const void *p) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%llx",
+                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)));
+    return std::string(buf);
+}
+
+static const clang::Expr *stripTagExpr(const clang::Expr *e) {
+    while (e) {
+        if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+            e = pe->getSubExpr();
+        } else if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+            e = ewc->getSubExpr();
+        } else if (const auto *ice = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+            clang::CastKind ck = ice->getCastKind();
+            if (ck == clang::CK_LValueToRValue ||
+                ck == clang::CK_NoOp ||
+                ck == clang::CK_IntegralCast ||
+                ck == clang::CK_ArrayToPointerDecay) {
+                e = ice->getSubExpr();
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    return e;
+}
+
+static std::string indexExprKey(const clang::Expr *e) {
+    e = stripTagExpr(e);
+    if (!e) return "";
+    if (const auto *il = llvm::dyn_cast<clang::IntegerLiteral>(e)) {
+        return "lit:" + std::to_string(il->getValue().getZExtValue());
+    }
+    if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+        if (dre->getDecl()) {
+            return "var:" + ptrKey(dre->getDecl()->getCanonicalDecl());
+        }
+    }
+    return "";
+}
+
+static std::string buildOwnerKey(const clang::Expr *e, std::string &displayName);
+
+static std::string buildArrowBaseKey(const clang::Expr *base, std::string &displayName) {
+    const clang::Expr *stripped = stripTagExpr(base);
+    if (!stripped) return "";
+    if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(stripped)) {
+        if (uo->getOpcode() == clang::UO_AddrOf) {
+            return buildOwnerKey(uo->getSubExpr(), displayName);
+        }
+    }
+    std::string subDisp;
+    std::string subKey = buildOwnerKey(stripped, subDisp);
+    if (subKey.empty()) return "";
+    displayName = subDisp;
+    return "*(" + subKey + ")";
+}
+
+static std::string buildOwnerKey(const clang::Expr *e, std::string &displayName) {
+    e = stripTagExpr(e);
+    if (!e) return "";
+    if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+        if (!dre->getDecl()) return "";
+        displayName = dre->getDecl()->getNameAsString();
+        return "v:" + ptrKey(dre->getDecl()->getCanonicalDecl());
+    }
+    if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+        if (uo->getOpcode() == clang::UO_Deref) {
+            std::string subDisp;
+            std::string subKey = buildOwnerKey(uo->getSubExpr(), subDisp);
+            if (subKey.empty()) return "";
+            displayName = "*" + subDisp;
+            return "*(" + subKey + ")";
+        }
+        return "";
+    }
+    if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+        const auto *fd = llvm::dyn_cast_or_null<clang::FieldDecl>(me->getMemberDecl());
+        if (!fd) return "";
+        std::string baseDisp;
+        std::string baseKey = me->isArrow()
+            ? buildArrowBaseKey(me->getBase(), baseDisp)
+            : buildOwnerKey(me->getBase(), baseDisp);
+        if (baseKey.empty()) return "";
+        displayName = baseDisp + (me->isArrow() ? "->" : ".") + fd->getNameAsString();
+        return baseKey + "." + ptrKey(fd->getCanonicalDecl());
+    }
+    if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+        std::string baseDisp;
+        std::string baseKey = buildOwnerKey(ase->getBase(), baseDisp);
+        std::string idxKey = indexExprKey(ase->getIdx());
+        if (baseKey.empty() || idxKey.empty()) return "";
+        displayName = baseDisp + "[...]";
+        return baseKey + "[" + idxKey + "]";
+    }
+    return "";
+}
+
+class TaggedUnionDeclCollector : public clang::RecursiveASTVisitor<TaggedUnionDeclCollector> {
+public:
+    std::vector<const clang::RecordDecl *> structs;
+    std::vector<const clang::RecordDecl *> unions;
+    std::vector<const clang::FieldDecl *> fields;
+    std::vector<const clang::VarDecl *> vars;
+    std::vector<const clang::FunctionDecl *> funcs;
+
+    bool VisitRecordDecl(clang::RecordDecl *rd) {
+        if (!rd || !rd->isCompleteDefinition() || rd->isImplicit()) {
+            return true;
+        }
+        if (rd->isStruct()) {
+            structs.push_back(rd);
+        } else if (rd->isUnion()) {
+            unions.push_back(rd);
+        }
+        return true;
+    }
+
+    bool VisitFieldDecl(clang::FieldDecl *fd) {
+        if (fd && !fd->isImplicit()) {
+            fields.push_back(fd);
+        }
+        return true;
+    }
+
+    bool VisitVarDecl(clang::VarDecl *vd) {
+        if (vd && !vd->isImplicit()) {
+            vars.push_back(vd);
+        }
+        return true;
+    }
+
+    bool VisitFunctionDecl(clang::FunctionDecl *fd) {
+        if (fd && !fd->isImplicit()) {
+            funcs.push_back(fd);
+        }
+        return true;
+    }
+};
+
+class TaggedUnionFnChecker {
+public:
+    TaggedUnionFnChecker(Misra25Ctx &ctx,
+                         const std::map<const clang::RecordDecl *, TaggedStructInfo> &taggedStructs)
+        : Ctx_(ctx), SM_(ctx.ast.getSourceManager()), TaggedStructs_(taggedStructs) {}
+
+    void run(const clang::Stmt *body) {
+        walkStmt(body);
+    }
+
+private:
+    Misra25Ctx &Ctx_;
+    const clang::SourceManager &SM_;
+    const std::map<const clang::RecordDecl *, TaggedStructInfo> &TaggedStructs_;
+
+    // Active tag guards (tagKey -> nesting depth).
+    std::map<std::string, int> ActiveGuards_;
+    // Single-assignment local aliases: local VarDecl* -> tagKey.
+    std::map<const clang::VarDecl *, std::string> TagAliases_;
+
+    struct BlockStoreCtx {
+        // tagKey -> direct statement indices where tagKey is assigned.
+        std::map<std::string, std::vector<size_t>> tagStores;
+        // Sorted indices of control-flow barriers inside this CompoundStmt.
+        std::vector<size_t> barriers;
+        size_t currentIdx = 0;
+        bool atDirectStmt = false;
+    };
+    std::vector<BlockStoreCtx> BlockStack_;
+
+    struct MatchedPayload {
+        TaggedStructInfo info;
+        std::string ownerKey;
+        std::string ownerDisp;
+        std::string tagKey;
+        clang::SourceLocation loc;
+    };
+
+    bool matchTaggedMember(const clang::MemberExpr *me,
+                           TaggedStructInfo &outInfo,
+                           std::string &outOwnerKey,
+                           std::string &outOwnerDisp,
+                           bool &outIsTag,
+                           bool &outIsUnion) const {
+        if (!me) return false;
+        const auto *fd = llvm::dyn_cast_or_null<clang::FieldDecl>(me->getMemberDecl());
+        if (!fd) return false;
+        const clang::RecordDecl *parent = canonDef(fd->getParent());
+        auto it = TaggedStructs_.find(parent);
+        if (it == TaggedStructs_.end()) return false;
+        outInfo = it->second;
+        outOwnerKey = me->isArrow()
+            ? buildArrowBaseKey(me->getBase(), outOwnerDisp)
+            : buildOwnerKey(me->getBase(), outOwnerDisp);
+        outIsTag = (fd->getCanonicalDecl() == outInfo.tagField->getCanonicalDecl());
+        outIsUnion = (fd->getCanonicalDecl() == outInfo.unionField->getCanonicalDecl());
+        return outIsTag || outIsUnion;
+    }
+
+    std::string makeTagKey(const std::string &ownerKey, const clang::FieldDecl *tagField) const {
+        if (ownerKey.empty() || !tagField) return "";
+        return ownerKey + "#" + ptrKey(tagField->getCanonicalDecl());
+    }
+
+    // Match an expression that directly names a variant's tag (or a local alias).
+    std::string matchTagExpr(const clang::Expr *e) const {
+        e = stripTagExpr(e);
+        if (!e) return "";
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            TaggedStructInfo info;
+            std::string ownerKey, ownerDisp;
+            bool isTag = false, isUnion = false;
+            if (matchTaggedMember(me, info, ownerKey, ownerDisp, isTag, isUnion) && isTag) {
+                return makeTagKey(ownerKey, info.tagField);
+            }
+        }
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            if (const auto *vd = llvm::dyn_cast_or_null<clang::VarDecl>(dre->getDecl())) {
+                auto it = TagAliases_.find(vd->getCanonicalDecl());
+                if (it != TagAliases_.end()) {
+                    return it->second;
+                }
+            }
+        }
+        return "";
+    }
+
+    // Match an lvalue expression that accesses a member inside a tagged-union
+    // payload (e.g. s.u.m, p->u.m, s.u.sub.x, s.u.arr[i]).
+    bool matchPayloadAccess(const clang::Expr *e, MatchedPayload &out) const {
+        const clang::Expr *cur = stripLValueWrappers(e);
+        while (cur) {
+            cur = stripLValueWrappers(cur);
+            if (!cur) return false;
+            if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(cur)) {
+                const auto *fd = llvm::dyn_cast_or_null<clang::FieldDecl>(me->getMemberDecl());
+                if (fd && fd->getParent() && fd->getParent()->isUnion()) {
+                    const clang::Expr *base = stripLValueWrappers(me->getBase());
+                    if (const auto *outerME = llvm::dyn_cast_or_null<clang::MemberExpr>(base)) {
+                        TaggedStructInfo info;
+                        std::string ownerKey, ownerDisp;
+                        bool isTag = false, isUnion = false;
+                        if (matchTaggedMember(outerME, info, ownerKey, ownerDisp, isTag, isUnion) &&
+                            isUnion) {
+                            out.info = info;
+                            out.ownerKey = ownerKey;
+                            out.ownerDisp = ownerDisp.empty() ? recordDisplayName(info.structDecl) : ownerDisp;
+                            out.tagKey = makeTagKey(ownerKey, info.tagField);
+                            out.loc = me->getMemberLoc().isValid() ? me->getMemberLoc() : me->getExprLoc();
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (me->isArrow()) return false;
+                cur = me->getBase();
+            } else if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(cur)) {
+                cur = ase->getBase();
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // Match a direct tag assignment LHS (s.tag = ... or p->tag = ...).
+    std::string matchTagStoreTarget(const clang::Expr *lhs) const {
+        const clang::Expr *e = stripLValueWrappers(lhs);
+        if (const auto *me = llvm::dyn_cast_or_null<clang::MemberExpr>(e)) {
+            TaggedStructInfo info;
+            std::string ownerKey, ownerDisp;
+            bool isTag = false, isUnion = false;
+            if (matchTaggedMember(me, info, ownerKey, ownerDisp, isTag, isUnion) && isTag) {
+                return makeTagKey(ownerKey, info.tagField);
+            }
+        }
+        return "";
+    }
+
+    void extractGuardsForBranch(const clang::Expr *cond,
+                                bool isThenBranch,
+                                std::set<std::string> &out) const {
+        cond = stripTagExpr(cond);
+        if (!cond) return;
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(cond)) {
+            if (uo->getOpcode() == clang::UO_LNot) {
+                extractGuardsForBranch(uo->getSubExpr(), !isThenBranch, out);
+            }
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(cond)) {
+            clang::BinaryOperatorKind op = bo->getOpcode();
+            if (op == clang::BO_LAnd) {
+                if (isThenBranch) {
+                    extractGuardsForBranch(bo->getLHS(), true, out);
+                    extractGuardsForBranch(bo->getRHS(), true, out);
+                }
+                return;
+            }
+            if (op == clang::BO_LOr) {
+                if (!isThenBranch) {
+                    extractGuardsForBranch(bo->getLHS(), false, out);
+                    extractGuardsForBranch(bo->getRHS(), false, out);
+                }
+                return;
+            }
+            if (op == clang::BO_EQ || op == clang::BO_NE) {
+                std::string k = matchTagExpr(bo->getLHS());
+                if (k.empty()) {
+                    k = matchTagExpr(bo->getRHS());
+                }
+                if (!k.empty()) {
+                    out.insert(k);
+                }
+                return;
+            }
+        }
+    }
+
+    void pushGuards(const std::set<std::string> &guards) {
+        for (const std::string &k : guards) {
+            ActiveGuards_[k]++;
+        }
+    }
+
+    void popGuards(const std::set<std::string> &guards) {
+        for (const std::string &k : guards) {
+            auto it = ActiveGuards_.find(k);
+            if (it != ActiveGuards_.end()) {
+                it->second--;
+                if (it->second <= 0) {
+                    ActiveGuards_.erase(it);
+                }
+            }
+        }
+    }
+
+    bool isGuarded(const std::string &tagKey) const {
+        if (tagKey.empty()) return false;
+        auto it = ActiveGuards_.find(tagKey);
+        return it != ActiveGuards_.end() && it->second > 0;
+    }
+
+    static bool stmtAlwaysExits(const clang::Stmt *s) {
+        if (!s) return false;
+        if (llvm::isa<clang::ReturnStmt>(s) ||
+            llvm::isa<clang::BreakStmt>(s) ||
+            llvm::isa<clang::ContinueStmt>(s) ||
+            llvm::isa<clang::GotoStmt>(s)) {
+            return true;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            for (const clang::Stmt *sub : cs->body()) {
+                if (stmtAlwaysExits(sub)) return true;
+            }
+        }
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            return stmtAlwaysExits(as->getSubStmt());
+        }
+        return false;
+    }
+
+    static bool isBarrierStmt(const clang::Stmt *s) {
+        if (!s) return false;
+        return llvm::isa<clang::ReturnStmt>(s) ||
+               llvm::isa<clang::BreakStmt>(s) ||
+               llvm::isa<clang::ContinueStmt>(s) ||
+               llvm::isa<clang::GotoStmt>(s) ||
+               llvm::isa<clang::CaseStmt>(s) ||
+               llvm::isa<clang::DefaultStmt>(s) ||
+               llvm::isa<clang::LabelStmt>(s);
+    }
+
+    void collectDirectTagStores(const clang::Stmt *s, size_t idx, BlockStoreCtx &bctx) const {
+        if (!s) return;
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            collectDirectTagStores(as->getSubStmt(), idx, bctx);
+            return;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CaseStmt>(s)) {
+            collectDirectTagStores(cs->getSubStmt(), idx, bctx);
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DefaultStmt>(s)) {
+            collectDirectTagStores(ds->getSubStmt(), idx, bctx);
+            return;
+        }
+        if (const auto *ls = llvm::dyn_cast<clang::LabelStmt>(s)) {
+            collectDirectTagStores(ls->getSubStmt(), idx, bctx);
+            return;
+        }
+        const clang::Expr *e = llvm::dyn_cast<clang::Expr>(s);
+        if (!e) return;
+        e = stripLValueWrappers(e);
+        if (const auto *bo = llvm::dyn_cast_or_null<clang::BinaryOperator>(e)) {
+            if (bo->getOpcode() == clang::BO_Assign) {
+                std::string tk = matchTagStoreTarget(bo->getLHS());
+                if (!tk.empty()) {
+                    bctx.tagStores[tk].push_back(idx);
+                }
+            }
+        }
+    }
+
+    bool hasPairedTagStore(const std::string &tagKey) const {
+        if (tagKey.empty() || BlockStack_.empty()) return false;
+        const BlockStoreCtx &bctx = BlockStack_.back();
+        if (!bctx.atDirectStmt) return false;
+        auto it = bctx.tagStores.find(tagKey);
+        if (it == bctx.tagStores.end()) return false;
+        size_t cur = bctx.currentIdx;
+        for (size_t tIdx : it->second) {
+            size_t lo = (cur < tIdx) ? cur : tIdx;
+            size_t hi = (cur < tIdx) ? tIdx : cur;
+            bool blocked = false;
+            for (size_t b : bctx.barriers) {
+                if (b > lo && b < hi) {
+                    blocked = true;
+                    break;
+                }
+                // A case/default/label at hi starts a new section unless cur == hi.
+                if (b == hi && lo < hi) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void invalidateAliasesForVar(const clang::VarDecl *vd) {
+        if (!vd) return;
+        TagAliases_.erase(vd->getCanonicalDecl());
+    }
+
+    void invalidateAliasesForTag(const std::string &tagKey) {
+        if (tagKey.empty()) return;
+        for (auto it = TagAliases_.begin(); it != TagAliases_.end(); ) {
+            if (it->second == tagKey) {
+                it = TagAliases_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void reportRead(const MatchedPayload &mp) {
+        if (!Ctx_.locInSlice(mp.loc)) return;
+        Ctx_.addM25Diag(
+            kTaggedUnionRuleID,
+            mp.loc,
+            "Union payload member in '" + mp.ownerDisp +
+                "' read without an enclosing switch or if test on its tag.",
+            kTaggedUnionReadHint);
+    }
+
+    void reportMissingTagStore(const MatchedPayload &mp) {
+        if (!Ctx_.locInSlice(mp.loc)) return;
+        Ctx_.addM25Diag(
+            kTaggedUnionRuleID,
+            mp.loc,
+            "Union payload member store in '" + mp.ownerDisp +
+                "' is missing an accompanying tag store in the same block.",
+            kTaggedUnionStoreHint);
+    }
+
+    void checkDirectPayloadStore(const clang::BinaryOperator *bo, const MatchedPayload &mp) {
+        // Walk RHS first (still evaluated in current guard context).
+        bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+        if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+        walkExpr(bo->getRHS());
+        if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+
+        if (!hasPairedTagStore(mp.tagKey)) {
+            reportMissingTagStore(mp);
+        }
+    }
+
+    void checkTaggedInitList(const clang::VarDecl *vd, const clang::InitListExpr *ile) {
+        if (!vd || !ile) return;
+        const clang::RecordDecl *sd = nullptr;
+        if (const clang::RecordType *rt = vd->getType()->getAsStructureType()) {
+            sd = canonDef(rt->getDecl());
+        }
+        if (!sd) return;
+        auto it = TaggedStructs_.find(sd);
+        if (it == TaggedStructs_.end()) return;
+        const TaggedStructInfo &info = it->second;
+        const clang::InitListExpr *syn = ile->isSyntacticForm() ? ile : ile->getSyntacticForm();
+        if (!syn) return;
+        bool hasDesignated = false;
+        bool setsTag = false;
+        bool setsUnion = false;
+        clang::SourceLocation unionInitLoc = ile->getBeginLoc();
+        for (unsigned i = 0; i < syn->getNumInits(); ++i) {
+            const clang::Expr *elem = syn->getInit(i);
+            if (const auto *die = llvm::dyn_cast_or_null<clang::DesignatedInitExpr>(elem)) {
+                hasDesignated = true;
+                if (die->size() > 0) {
+                    const clang::DesignatedInitExpr::Designator *des = die->getDesignator(0);
+                    if (des && des->isFieldDesignator() && des->getFieldDecl()) {
+                        const clang::FieldDecl *f = des->getFieldDecl()->getCanonicalDecl();
+                        if (f == info.tagField->getCanonicalDecl()) {
+                            setsTag = true;
+                        } else if (f == info.unionField->getCanonicalDecl()) {
+                            setsUnion = true;
+                            unionInitLoc = die->getBeginLoc();
+                        }
+                    }
+                }
+            }
+        }
+        if (hasDesignated && setsUnion && !setsTag && Ctx_.locInSlice(unionInitLoc)) {
+            Ctx_.addM25Diag(
+                kTaggedUnionRuleID,
+                unionInitLoc,
+                "Union payload initializer in '" + vd->getNameAsString() +
+                    "' is missing an accompanying tag initializer.",
+                kTaggedUnionStoreHint);
+        }
+    }
+
+    void walkExpr(const clang::Expr *e) {
+        if (!e) return;
+        // Skip unevaluated sizeof / _Alignof operands.
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(e)) {
+            return;
+        }
+        // C11/C23 _Generic: only the selected result expression is evaluated.
+        if (const auto *gse = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            if (!gse->isResultDependent()) {
+                walkExpr(gse->getResultExpr());
+            }
+            return;
+        }
+        if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+            walkExpr(pe->getSubExpr());
+            return;
+        }
+        if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+            walkExpr(ewc->getSubExpr());
+            return;
+        }
+        if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+            walkExpr(ce->getSubExpr());
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (bo->getOpcode() == clang::BO_Assign) {
+                // Invalidate tag aliases if a local var or tag field is assigned.
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(
+                        stripLValueWrappers(bo->getLHS()))) {
+                    if (const auto *vd = llvm::dyn_cast_or_null<clang::VarDecl>(dre->getDecl())) {
+                        invalidateAliasesForVar(vd);
+                    }
+                }
+                std::string tk = matchTagStoreTarget(bo->getLHS());
+                if (!tk.empty()) {
+                    invalidateAliasesForTag(tk);
+                }
+                // Direct payload member store (s.u.m = rhs): rule (c).
+                MatchedPayload mp;
+                if (matchPayloadAccess(bo->getLHS(), mp)) {
+                    checkDirectPayloadStore(bo, mp);
+                    return;
+                }
+                // Direct whole-payload-union store (s.u = ...): also check RHS + paired tag store.
+                if (const auto *lhsME = llvm::dyn_cast_or_null<clang::MemberExpr>(
+                        stripLValueWrappers(bo->getLHS()))) {
+                    TaggedStructInfo info;
+                    std::string ownerKey, ownerDisp;
+                    bool isTag = false, isUnion = false;
+                    if (matchTaggedMember(lhsME, info, ownerKey, ownerDisp, isTag, isUnion) &&
+                        isUnion) {
+                        mp.info = info;
+                        mp.ownerKey = ownerKey;
+                        mp.ownerDisp = ownerDisp.empty() ? recordDisplayName(info.structDecl) : ownerDisp;
+                        mp.tagKey = makeTagKey(ownerKey, info.tagField);
+                        mp.loc = lhsME->getMemberLoc().isValid() ? lhsME->getMemberLoc() : lhsME->getExprLoc();
+                        checkDirectPayloadStore(bo, mp);
+                        return;
+                    }
+                }
+                bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+                if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+                walkExpr(bo->getLHS());
+                walkExpr(bo->getRHS());
+                if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+                return;
+            }
+            // Non-direct subexpressions clear atDirectStmt.
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(bo->getLHS());
+            walkExpr(bo->getRHS());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(co->getCond());
+            std::set<std::string> thenG, elseG;
+            extractGuardsForBranch(co->getCond(), true, thenG);
+            extractGuardsForBranch(co->getCond(), false, elseG);
+            pushGuards(thenG);
+            walkExpr(co->getTrueExpr());
+            popGuards(thenG);
+            pushGuards(elseG);
+            walkExpr(co->getFalseExpr());
+            popGuards(elseG);
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (uo->getOpcode() == clang::UO_AddrOf) {
+                const clang::Expr *sub = stripLValueWrappers(uo->getSubExpr());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(sub)) {
+                    if (const auto *vd = llvm::dyn_cast_or_null<clang::VarDecl>(dre->getDecl())) {
+                        invalidateAliasesForVar(vd);
+                    }
+                }
+                // Taking the address of the bare payload union (&s.u or &p->u) is forbidden.
+                if (const auto *me = llvm::dyn_cast_or_null<clang::MemberExpr>(sub)) {
+                    TaggedStructInfo info;
+                    std::string ownerKey, ownerDisp;
+                    bool isTag = false, isUnion = false;
+                    if (matchTaggedMember(me, info, ownerKey, ownerDisp, isTag, isUnion) &&
+                        isUnion) {
+                        clang::SourceLocation loc = uo->getOperatorLoc().isValid()
+                            ? uo->getOperatorLoc() : me->getMemberLoc();
+                        if (Ctx_.locInSlice(loc)) {
+                            std::string disp = ownerDisp.empty()
+                                ? recordDisplayName(info.structDecl) : ownerDisp;
+                            Ctx_.addM25Diag(
+                                kTaggedUnionRuleID,
+                                loc,
+                                "Taking address of bare payload union in '" + disp +
+                                    "' is forbidden in Tier 0; pass a pointer to the tagged-variant struct.",
+                                kTaggedUnionDeclHint);
+                        }
+                        return;
+                    }
+                }
+            }
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(uo->getSubExpr());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            const auto *fd = llvm::dyn_cast_or_null<clang::FieldDecl>(me->getMemberDecl());
+            if (fd && fd->getParent() && fd->getParent()->isUnion()) {
+                // Skip system-header unions (e.g. Watcom union INTPACK in <dos.h>).
+                const clang::RecordDecl *ud = canonDef(fd->getParent());
+                if (ud && SM_.isInSystemHeader(ud->getLocation())) {
+                    walkExpr(me->getBase());
+                    return;
+                }
+                MatchedPayload mp;
+                if (matchPayloadAccess(me, mp)) {
+                    if (!isGuarded(mp.tagKey)) {
+                        reportRead(mp);
+                    }
+                    // Walk the struct owner base for nested expressions (e.g. array index).
+                    if (const auto *outerME = llvm::dyn_cast_or_null<clang::MemberExpr>(
+                            stripLValueWrappers(me->getBase()))) {
+                        walkExpr(outerME->getBase());
+                    }
+                    return;
+                }
+                // Access into a non-tagged union (if not already flagged at RecordDecl in this file).
+                walkExpr(me->getBase());
+                return;
+            }
+            walkExpr(me->getBase());
+            return;
+        }
+        if (const auto *call = llvm::dyn_cast<clang::CallExpr>(e)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(call->getCallee());
+            for (const clang::Expr *arg : call->arguments()) {
+                // Passing a bare payload union by value (foo(s.u)) is forbidden.
+                const clang::RecordDecl *uDecl = nullptr;
+                if (arg && containsBareUnionType(Ctx_.ast, arg->getType(), uDecl) &&
+                    !SM_.isInSystemHeader(uDecl->getLocation())) {
+                    clang::SourceLocation loc = arg->getExprLoc();
+                    if (Ctx_.locInSlice(loc)) {
+                        Ctx_.addM25Diag(
+                            kTaggedUnionRuleID,
+                            loc,
+                            "Passing bare union '" + recordDisplayName(uDecl) +
+                                "' as an argument is forbidden in Tier 0; pass the tagged-variant struct.",
+                            kTaggedUnionDeclHint);
+                    }
+                }
+                walkExpr(arg);
+            }
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *ile = llvm::dyn_cast<clang::InitListExpr>(e)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            for (unsigned i = 0; i < ile->getNumInits(); ++i) {
+                walkExpr(ile->getInit(i));
+            }
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *cle = llvm::dyn_cast<clang::CompoundLiteralExpr>(e)) {
+            walkExpr(cle->getInitializer());
+            return;
+        }
+        // Generic child walk for other expressions (subscripts, stmt exprs, etc.).
+        bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+        if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+        for (const clang::Stmt *child : e->children()) {
+            if (const auto *ce = llvm::dyn_cast_or_null<clang::Expr>(child)) {
+                walkExpr(ce);
+            } else if (child) {
+                walkStmt(child);
+            }
+        }
+        if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+    }
+
+    void walkSwitchBody(const clang::Stmt *body, const std::string &switchTagKey) {
+        if (!body) return;
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(body)) {
+            // Pre-scan for direct tag stores and barriers in this switch compound stmt.
+            BlockStoreCtx bctx;
+            std::vector<const clang::Stmt *> stmts(cs->body_begin(), cs->body_end());
+            for (size_t i = 0; i < stmts.size(); ++i) {
+                if (isBarrierStmt(stmts[i])) {
+                    bctx.barriers.push_back(i);
+                }
+                collectDirectTagStores(stmts[i], i, bctx);
+            }
+            BlockStack_.push_back(std::move(bctx));
+
+            bool inCase = false;
+            std::set<std::string> swGuard;
+            if (!switchTagKey.empty()) {
+                swGuard.insert(switchTagKey);
+            }
+            for (size_t i = 0; i < stmts.size(); ++i) {
+                const clang::Stmt *st = stmts[i];
+                if (llvm::isa<clang::CaseStmt>(st)) {
+                    if (!inCase && !swGuard.empty()) {
+                        pushGuards(swGuard);
+                    }
+                    inCase = true;
+                } else if (llvm::isa<clang::DefaultStmt>(st)) {
+                    if (inCase && !swGuard.empty()) {
+                        popGuards(swGuard);
+                    }
+                    inCase = false;
+                }
+                BlockStack_.back().currentIdx = i;
+                BlockStack_.back().atDirectStmt = true;
+                walkStmt(st);
+            }
+            if (inCase && !swGuard.empty()) {
+                popGuards(swGuard);
+            }
+            BlockStack_.pop_back();
+            return;
+        }
+        // Single-statement switch body (no braces).
+        if (llvm::isa<clang::CaseStmt>(body) && !switchTagKey.empty()) {
+            std::set<std::string> swGuard{switchTagKey};
+            pushGuards(swGuard);
+            walkStmt(body);
+            popGuards(swGuard);
+            return;
+        }
+        walkStmt(body);
+    }
+
+    void walkStmt(const clang::Stmt *s) {
+        if (!s) return;
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            BlockStoreCtx bctx;
+            std::vector<const clang::Stmt *> stmts(cs->body_begin(), cs->body_end());
+            for (size_t i = 0; i < stmts.size(); ++i) {
+                if (isBarrierStmt(stmts[i])) {
+                    bctx.barriers.push_back(i);
+                }
+                collectDirectTagStores(stmts[i], i, bctx);
+            }
+            BlockStack_.push_back(std::move(bctx));
+            std::set<std::string> earlyExitGuards;
+            for (size_t i = 0; i < stmts.size(); ++i) {
+                const clang::Stmt *st = stmts[i];
+                BlockStack_.back().currentIdx = i;
+                BlockStack_.back().atDirectStmt = true;
+                walkStmt(st);
+                // Early-exit guard: if (cond) { return/break/continue/goto; } with no else.
+                if (const auto *ifs = llvm::dyn_cast<clang::IfStmt>(st)) {
+                    if (ifs->getElse() == nullptr && stmtAlwaysExits(ifs->getThen())) {
+                        std::set<std::string> fallthroughG;
+                        extractGuardsForBranch(ifs->getCond(), false, fallthroughG);
+                        for (const std::string &gk : fallthroughG) {
+                            if (earlyExitGuards.insert(gk).second) {
+                                ActiveGuards_[gk]++;
+                            }
+                        }
+                    }
+                }
+            }
+            popGuards(earlyExitGuards);
+            BlockStack_.pop_back();
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DeclStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            for (const clang::Decl *d : ds->decls()) {
+                if (const auto *vd = llvm::dyn_cast<clang::VarDecl>(d)) {
+                    if (const clang::Expr *init = vd->getInit()) {
+                        if (const auto *ile = llvm::dyn_cast<clang::InitListExpr>(
+                                stripLValueWrappers(init))) {
+                            checkTaggedInitList(vd, ile);
+                        }
+                        std::string tk = matchTagExpr(init);
+                        if (!tk.empty()) {
+                            TagAliases_[vd->getCanonicalDecl()] = tk;
+                        }
+                        walkExpr(init);
+                    }
+                }
+            }
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *sw = llvm::dyn_cast<clang::SwitchStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            if (sw->getInit()) walkStmt(sw->getInit());
+            walkExpr(sw->getCond());
+            std::string swTag = matchTagExpr(sw->getCond());
+            walkSwitchBody(sw->getBody(), swTag);
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *ifs = llvm::dyn_cast<clang::IfStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            if (ifs->getInit()) walkStmt(ifs->getInit());
+            walkExpr(ifs->getCond());
+            std::set<std::string> thenG, elseG;
+            extractGuardsForBranch(ifs->getCond(), true, thenG);
+            extractGuardsForBranch(ifs->getCond(), false, elseG);
+            pushGuards(thenG);
+            walkStmt(ifs->getThen());
+            popGuards(thenG);
+            if (ifs->getElse()) {
+                pushGuards(elseG);
+                walkStmt(ifs->getElse());
+                popGuards(elseG);
+            }
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CaseStmt>(s)) {
+            walkStmt(cs->getSubStmt());
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DefaultStmt>(s)) {
+            walkStmt(ds->getSubStmt());
+            return;
+        }
+        if (const auto *ls = llvm::dyn_cast<clang::LabelStmt>(s)) {
+            walkStmt(ls->getSubStmt());
+            return;
+        }
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            walkStmt(as->getSubStmt());
+            return;
+        }
+        if (const auto *ws = llvm::dyn_cast<clang::WhileStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(ws->getCond());
+            walkStmt(ws->getBody());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DoStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkStmt(ds->getBody());
+            walkExpr(ds->getCond());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *fs = llvm::dyn_cast<clang::ForStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkStmt(fs->getInit());
+            walkExpr(fs->getCond());
+            walkStmt(fs->getBody());
+            walkExpr(fs->getInc());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *rs = llvm::dyn_cast<clang::ReturnStmt>(s)) {
+            bool savedDirect = !BlockStack_.empty() && BlockStack_.back().atDirectStmt;
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = false;
+            walkExpr(rs->getRetValue());
+            if (!BlockStack_.empty()) BlockStack_.back().atDirectStmt = savedDirect;
+            return;
+        }
+        if (const auto *e = llvm::dyn_cast<clang::Expr>(s)) {
+            walkExpr(e);
+            return;
+        }
+    }
+};
+
+} // namespace
+
+static void checkTaggedUnion(Misra25Ctx &ctx) {
+    const clang::SourceManager &SM = ctx.ast.getSourceManager();
+    TaggedUnionDeclCollector col;
+    col.TraverseDecl(ctx.ast.getTranslationUnitDecl());
+
+    std::map<const clang::RecordDecl *, TaggedStructInfo> taggedStructs;
+    std::set<const clang::RecordDecl *> allowedPayloadUnions;
+    std::set<const clang::FieldDecl *> allowedUnionFields;
+    std::set<const clang::RecordDecl *> reportedUnions;
+
+    // 1. Identify valid tagged-variant structs:
+    //    field[0] = non-bitfield enum or t_u8/t_u16 tag;
+    //    field[1] = union with no bit-fields;
+    //    no other field is a bare union (or pointer/array of union).
+    for (const clang::RecordDecl *sd : col.structs) {
+        std::vector<const clang::FieldDecl *> fields(sd->field_begin(), sd->field_end());
+        if (fields.size() < 2) {
+            continue;
+        }
+        const clang::RecordDecl *ud = peelUnionRecord(fields[1]->getType());
+        if (!ud) {
+            continue;
+        }
+        if (fields[0]->isBitField() || !isValidTagType(fields[0]->getType())) {
+            continue;
+        }
+        bool otherUnionField = false;
+        for (size_t i = 0; i < fields.size(); ++i) {
+            if (i == 1) continue;
+            const clang::RecordDecl *tmpU = nullptr;
+            if (containsBareUnionType(ctx.ast, fields[i]->getType(), tmpU)) {
+                otherUnionField = true;
+                break;
+            }
+        }
+        if (otherUnionField) {
+            continue;
+        }
+        // Check that the payload union contains no bit-fields (Rule 6.3).
+        bool hasBitField = false;
+        const clang::RecordDecl *udDef = ud->getDefinition();
+        if (udDef) {
+            for (const clang::FieldDecl *uf : udDef->fields()) {
+                if (uf->isBitField()) {
+                    hasBitField = true;
+                    if (!SM.isInSystemHeader(uf->getLocation()) &&
+                        ctx.locInSlice(uf->getLocation())) {
+                        ctx.addM25Diag(
+                            kTaggedUnionRuleID,
+                            uf->getLocation(),
+                            "Union bit-field '" + uf->getNameAsString() +
+                                "' in '" + recordDisplayName(sd) +
+                                "' is forbidden in a tagged-variant payload.",
+                            kTaggedUnionDeclHint);
+                        reportedUnions.insert(canonDef(ud));
+                    }
+                }
+            }
+        }
+        if (hasBitField) {
+            continue;
+        }
+        TaggedStructInfo info;
+        info.structDecl = canonDef(sd);
+        info.tagField = fields[0]->getCanonicalDecl();
+        info.unionField = fields[1]->getCanonicalDecl();
+        info.unionDecl = canonDef(ud);
+        taggedStructs[info.structDecl] = info;
+        allowedPayloadUnions.insert(info.unionDecl);
+        allowedUnionFields.insert(info.unionField);
+    }
+
+    // 2. Report any union RecordDecl not acting as a valid tagged-variant payload.
+    for (const clang::RecordDecl *ud : col.unions) {
+        const clang::RecordDecl *cu = canonDef(ud);
+        if (SM.isInSystemHeader(ud->getLocation()) || !ctx.locInSlice(ud->getLocation())) {
+            continue;
+        }
+        if (allowedPayloadUnions.count(cu) != 0 || reportedUnions.count(cu) != 0) {
+            continue;
+        }
+        reportedUnions.insert(cu);
+        std::string name = recordDisplayName(ud);
+        if (name == "<anonymous>") {
+            if (const auto *parentRD = llvm::dyn_cast_or_null<clang::RecordDecl>(ud->getDeclContext())) {
+                name = recordDisplayName(parentRD);
+            }
+        }
+        ctx.addM25Diag(
+            kTaggedUnionRuleID,
+            ud->getLocation(),
+            "Untagged or standalone union '" + name +
+                "' is forbidden in Tier 0; use a tagged-variant struct.",
+            kTaggedUnionDeclHint);
+    }
+
+    // 3. Report standalone union variables, parameters, return types, and invalid union fields.
+    for (const clang::FieldDecl *fd : col.fields) {
+        if (allowedUnionFields.count(fd->getCanonicalDecl()) != 0) {
+            continue;
+        }
+        if (SM.isInSystemHeader(fd->getLocation()) || !ctx.locInSlice(fd->getLocation())) {
+            continue;
+        }
+        const clang::RecordDecl *uDecl = nullptr;
+        if (!containsBareUnionType(ctx.ast, fd->getType(), uDecl)) {
+            continue;
+        }
+        if (SM.isInSystemHeader(uDecl->getLocation())) {
+            continue;
+        }
+        // Avoid duplicating a finding already emitted for an inline anonymous union in the same struct.
+        if (peelUnionRecord(fd->getType()) != nullptr &&
+            reportedUnions.count(uDecl) != 0 &&
+            uDecl->getDeclContext() == fd->getParent()) {
+            continue;
+        }
+        ctx.addM25Diag(
+            kTaggedUnionRuleID,
+            fd->getLocation(),
+            "Standalone union field '" + fd->getNameAsString() +
+                "' is forbidden in Tier 0; place the union as the second field after an enum or t_u8/t_u16 tag.",
+            kTaggedUnionDeclHint);
+    }
+
+    for (const clang::VarDecl *vd : col.vars) {
+        if (SM.isInSystemHeader(vd->getLocation()) || !ctx.locInSlice(vd->getLocation())) {
+            continue;
+        }
+        const clang::RecordDecl *uDecl = nullptr;
+        if (!containsBareUnionType(ctx.ast, vd->getType(), uDecl)) {
+            continue;
+        }
+        if (SM.isInSystemHeader(uDecl->getLocation())) {
+            continue;
+        }
+        ctx.addM25Diag(
+            kTaggedUnionRuleID,
+            vd->getLocation(),
+            "Standalone union object or parameter '" + vd->getNameAsString() +
+                "' is forbidden in Tier 0; use a tagged-variant struct.",
+            kTaggedUnionDeclHint);
+    }
+
+    for (const clang::FunctionDecl *fn : col.funcs) {
+        if (SM.isInSystemHeader(fn->getLocation()) || !ctx.locInSlice(fn->getLocation())) {
+            continue;
+        }
+        const clang::RecordDecl *uDecl = nullptr;
+        if (!containsBareUnionType(ctx.ast, fn->getReturnType(), uDecl)) {
+            continue;
+        }
+        if (SM.isInSystemHeader(uDecl->getLocation())) {
+            continue;
+        }
+        ctx.addM25Diag(
+            kTaggedUnionRuleID,
+            fn->getLocation(),
+            "Function '" + fn->getNameAsString() +
+                "' returns a standalone union, which is forbidden in Tier 0; return a tagged-variant struct.",
+            kTaggedUnionDeclHint);
+    }
+
+    // 4. Check every slice function body for guarded reads (b) and paired tag stores (c).
+    for (const clang::FunctionDecl *fd : ctx.functions) {
+        if (!fd || !fd->isThisDeclarationADefinition() || fd->isDependentContext()) {
+            continue;
+        }
+        const clang::Stmt *body = fd->getBody();
+        if (!body || !ctx.locInSlice(fd->getLocation())) {
+            continue;
+        }
+        TaggedUnionFnChecker checker(ctx, taggedStructs);
+        checker.run(body);
+    }
+}
+
 #ifdef TARTARUS_LINT_SELFTEST
 // Selftest rule T-M25-R0-0 (CP 8.1): fires on a function named m25_example_bad
 // with a structured suggested fix. Compiled only under TARTARUS_LINT_SELFTEST
@@ -1408,6 +2634,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR193,
+    },
+    {
+        "T-L1-TAGGED-UNION",
+        "19.2",
+        Misra25Rule::SCOPE_TIER0,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", nullptr},
+        &checkTaggedUnion,
     },
 #ifdef TARTARUS_LINT_SELFTEST
     {

@@ -164,5 +164,69 @@
     "rule": "T-M25-R19-3",
     "file": "r19_3.c",
     "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_bare_union",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 4
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_untagged",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 6
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_unguarded_read",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 10
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_no_tag_store",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 8
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_switch",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_if",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_c23_unguarded",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 11
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_c23_typeof",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
   }
 ]

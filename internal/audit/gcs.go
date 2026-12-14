@@ -43,6 +43,7 @@ type Row struct {
 	OriginalCategory string   `json:"original_category"`
 	Tier0Category    string   `json:"tier0_category"`
 	Status           string   `json:"status"`
+	ReplacedBy       string   `json:"replaced_by,omitempty"`
 	EvidenceKind     []string `json:"evidence_kind"`
 	Evidence         []string `json:"evidence"`
 	OwnerCheckpoint  string   `json:"owner_checkpoint"`
@@ -161,6 +162,9 @@ func Build(in Inputs) GCS {
 		}
 		res := in.Tier0[cr.ID]
 		r.OriginalCategory, r.Tier0Category = res.Original, res.Tier0
+		if res.Tier0 == misra.CatDisapplied {
+			r.ReplacedBy = disappliedReplacement(res, cr)
+		}
 		r.Status, r.Evidence, r.OwnerCheckpoint = classify(cr, r.Kind, res, diags, gates, own[cr.ID])
 		id, isDir := strings.CutPrefix(cr.ID, "Dir ")
 		isDir = isDir && r.Kind == "directive"
@@ -231,15 +235,25 @@ func reviewRow(r *Row, id string, rev *contract.Review, isStale bool) {
 	}
 }
 
+func disappliedReplacement(res misra.Resolved, cr misra.CoverageRow) string {
+	if res.ReplacedBy != "" {
+		return res.ReplacedBy
+	}
+	return cr.ReplacedBy
+}
+
 func classify(cr misra.CoverageRow, kind string, res misra.Resolved, diags []diag.Diagnostic,
 	gates map[string]bool, own []misra.OwnFinding) (string, []string, string) {
 	if res.Tier0 == misra.CatDisapplied {
 		ev := "GRP: Disapplied"
+		repl := disappliedReplacement(res, cr)
 		switch {
+		case res.Scope != "" && repl != "":
+			ev += " (scope: " + res.Scope + "; replaced by " + repl + ")"
 		case res.Scope != "":
 			ev += " (scope: " + res.Scope + ")"
-		case res.ReplacedBy != "":
-			ev += " (replaced by " + res.ReplacedBy + ")"
+		case repl != "":
+			ev += " (replaced by " + repl + ")"
 		}
 		return StatusDisapplied, []string{ev}, ""
 	}

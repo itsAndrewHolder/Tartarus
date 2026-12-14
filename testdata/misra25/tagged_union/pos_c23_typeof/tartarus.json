@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "tu",
+  "purpose": "Positive C23 fixture: tagged-union accessed via typeof/typeof_unqual, fixed-underlying enum tag, and constexpr tag tests (CP 8.6)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 tagged-union positive fixture exercising typeof/typeof_unqual, enum : t_u8, and constexpr tag tests (CP 8.6)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "tu.h",
+  "sources": ["tu.c"],
+  "tests": ["test_tu.c"],
+  "formal_harnesses": []
+}

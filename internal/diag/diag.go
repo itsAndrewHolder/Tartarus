@@ -476,6 +476,17 @@ func computeFingerprint(d Diagnostic) string {
 		}
 		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
 	}
+	// CP 8.6: T-L1-TAGGED-UNION groups findings on the same union/variant symbol in one file.
+	if d.RuleID == "T-L1-TAGGED-UNION" {
+		sym := fingerprintMessage(d.Message)
+		if start := strings.IndexByte(d.Message, '\''); start >= 0 {
+			rest := d.Message[start+1:]
+			if end := strings.IndexByte(rest, '\''); end > 0 {
+				sym = rest[:end]
+			}
+		}
+		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
+	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:16]
 }
@@ -738,6 +749,12 @@ func MisraCategoryForCompliance(ruleID, compliance string) (string, bool) {
 //   - Disapplied:   "note"
 func ApplyComplianceSeverity(diags []Diagnostic, compliance string) {
 	for i := range diags {
+		// Rules replacing a Disapplied MISRA guideline (e.g. T-L1-TAGGED-UNION
+		// replacing Rule 19.2) enforce Tartarus's own error policy and are
+		// never downgraded via the replaced guideline's Disapplied/Advisory category.
+		if doc, ok := LookupRule(diags[i].RuleID); ok && doc.ReplacesDisapplied {
+			continue
+		}
 		cat, ok := MisraCategoryForCompliance(diags[i].RuleID, compliance)
 		if !ok {
 			continue

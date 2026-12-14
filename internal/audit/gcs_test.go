@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -191,5 +192,54 @@ func TestGCSStrictPassesWhenAllCompliant(t *testing.T) {
 func TestGateForC23Forward(t *testing.T) {
 	if g := gateFor("T-C23-FORWARD"); g != "L1-c23-forward" {
 		t.Fatalf("gateFor(T-C23-FORWARD) = %q", g)
+	}
+}
+
+// TestGCSDisappliedReplacedBy (CP 8.6): Rule 19.2 reports disapplied-by-GRP
+// with replacement rule T-L1-TAGGED-UNION in both JSON and text output.
+func TestGCSDisappliedReplacedBy(t *testing.T) {
+	tb, err := misra.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cov, err := misra.LoadCoverage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tier0, err := misra.Tier0()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := Build(Inputs{Slice: "examples/ringbuf", Table: tb, Coverage: cov, Tier0: tier0, Report: &diag.Report{}})
+	var found *Row
+	for i := range g.Rows {
+		if g.Rows[i].ID == "Rule 19.2" {
+			found = &g.Rows[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("Rule 19.2 row missing from GCS")
+	}
+	if found.Status != StatusDisapplied || found.ReplacedBy != "T-L1-TAGGED-UNION" {
+		t.Fatalf("Rule 19.2 row = %+v, want status=%q replaced_by=T-L1-TAGGED-UNION", *found, StatusDisapplied)
+	}
+	if len(found.Evidence) != 1 || found.Evidence[0] != "GRP: Disapplied (replaced by T-L1-TAGGED-UNION)" {
+		t.Fatalf("Rule 19.2 evidence = %v", found.Evidence)
+	}
+	var buf strings.Builder
+	g.WriteText(&buf)
+	matchedLine := false
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.HasPrefix(line, "Rule 19.2") {
+			if !strings.Contains(line, StatusDisapplied) || !strings.Contains(line, "(replaced by T-L1-TAGGED-UNION)") {
+				t.Fatalf("Rule 19.2 text line missing disapplied replacement: %q", line)
+			}
+			matchedLine = true
+			break
+		}
+	}
+	if !matchedLine {
+		t.Fatalf("WriteText missing Rule 19.2 row:\n%s", buf.String())
 	}
 }
