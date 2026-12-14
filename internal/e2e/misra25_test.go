@@ -136,6 +136,9 @@ func TestMisra25(t *testing.T) {
 					if r.Rule == "T-M25-R11-11" {
 						checkPointerFixes(t, dirName, rep.Diagnostics)
 					}
+					if r.Rule == "T-M25-R17-7" {
+						checkR177Fixes(t, dirName, rep.Diagnostics)
+					}
 
 					if r.Rule == "T-M25-R0-0" {
 						if len(matched.Fixes) != 1 {
@@ -517,6 +520,103 @@ func TestFix(t *testing.T) {
 			t.Fatal("missing explicit pointer comparison")
 		}
 	})
+
+	t.Run("T-M25-R17-7", func(t *testing.T) {
+		dir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "misra25", "r17_7", "neg_status"), dir)
+		lockSliceDir(t, dir)
+		read := func(name string) string {
+			t.Helper()
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		beforeC := read("r17_7.c")
+		beforeLock := read(contract.LockFilename)
+
+		// Dry-run human output must list the suggested fix and leave files untouched.
+		dryCode, dryOut := runTartarus(t, bin, "fix", dir, "--image", image)
+		if dryCode != 0 || !strings.Contains(dryOut, "[suggested]") ||
+			!strings.Contains(dryOut, "T-M25-R17-7") ||
+			!strings.Contains(dryOut, "+    (void)r17_7_step(out, x);") ||
+			!strings.Contains(dryOut, "no machine fixes to apply") {
+			t.Fatalf("dry-run fix unexpected output (exit %d):\n%s", dryCode, dryOut)
+		}
+		if read("r17_7.c") != beforeC || read(contract.LockFilename) != beforeLock {
+			t.Fatal("dry-run fix modified files")
+		}
+
+		// --apply must NOT apply a suggested fix.
+		code, _, out := runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
+		var result struct {
+			Applied bool
+			Edits   []struct {
+				RuleID string `json:"rule_id"`
+			}
+			Suggested []struct {
+				RuleID string `json:"rule_id"`
+			}
+			SuggestedDiff string `json:"suggested_diff"`
+		}
+		if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 ||
+			result.Applied || len(result.Edits) != 0 || len(result.Suggested) != 1 ||
+			result.Suggested[0].RuleID != "T-M25-R17-7" ||
+			!strings.Contains(result.SuggestedDiff, "+    (void)r17_7_step(out, x);") {
+			t.Fatalf("fix --apply on suggested fix unexpected result (%v, exit %d):\n%s", err, code, out)
+		}
+		if read("r17_7.c") != beforeC || read(contract.LockFilename) != beforeLock {
+			t.Fatal("fix --apply modified a file for a suggested-only fix")
+		}
+	})
+}
+
+func checkR177Fixes(t *testing.T, name string, ds []diag.Diagnostic) {
+	t.Helper()
+	type wantFix struct {
+		line int
+		repl string
+		app  string
+		hint string
+	}
+	want := map[string][]wantFix{
+		"neg_plain":  {{line: 13, repl: "(void)", app: diag.ApplicabilitySuggested, hint: "_status_t"}},
+		"neg_status": {{line: 16, repl: "(void)", app: diag.ApplicabilitySuggested, hint: "r17_7_status_t"}},
+		"neg_contexts": {
+			{line: 14, repl: "(void)", app: diag.ApplicabilitySuggested, hint: "_status_t"},
+			{line: 15, repl: "(void)", app: diag.ApplicabilitySuggested, hint: "_status_t"},
+			{line: 18, repl: "", app: diag.ApplicabilityNone, hint: "_status_t"},
+		},
+	}[name]
+	var got []diag.Diagnostic
+	for _, d := range ds {
+		if d.RuleID == "T-M25-R17-7" {
+			got = append(got, d)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%s: got %d T-M25-R17-7 findings, want %d: %+v", name, len(got), len(want), got)
+	}
+	for i, w := range want {
+		d := got[i]
+		if d.Line != w.line {
+			t.Fatalf("%s[%d]: line = %d, want %d (%+v)", name, i, d.Line, w.line, d)
+		}
+		if !strings.Contains(d.Hint, w.hint) || !strings.Contains(d.Hint, "(void)") {
+			t.Fatalf("%s[%d]: hint %q missing %q or (void)", name, i, d.Hint, w.hint)
+		}
+		if len(d.Fixes) != 1 {
+			t.Fatalf("%s[%d]: got %d fixes, want 1 (%+v)", name, i, len(d.Fixes), d)
+		}
+		fx := d.Fixes[0]
+		if fx.ID != "T-M25-R17-7-void-cast" || fx.Replacement != w.repl || fx.Applicability != w.app {
+			t.Fatalf("%s[%d]: unexpected fix %+v, want repl=%q app=%q", name, i, fx, w.repl, w.app)
+		}
+		if fx.Range.StartLine != w.line || fx.Range.EndLine != w.line || fx.Range.StartCol != fx.Range.EndCol || fx.Range.StartCol <= 0 {
+			t.Fatalf("%s[%d]: expected zero-width insertion range on line %d, got %+v", name, i, w.line, fx.Range)
+		}
+	}
 }
 
 func checkPointerFixes(t *testing.T, name string, ds []diag.Diagnostic) {

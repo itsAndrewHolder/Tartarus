@@ -1,10 +1,12 @@
 #include "checks_misra25.h"
 
+#include "clang/AST/ExprCXX.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
 
+#include <cstring>
 #include <iterator>
 
 namespace tartarus {
@@ -200,6 +202,55 @@ void Misra25Ctx::addM25Diag(const std::string &ruleId,
     diags.push_back(d);
 }
 
+// Collect discarded expression-statement calls for Rule 17.7 / Dir 4.7.
+// Stops on any explicit cast to void (e.g. (void)fn()) and handles comma and
+// conditional expressions recursively without double-collecting comma LHS
+// (which VisitStmt collects once per comma operator).
+void Misra25Visitor::collectDiscarded(const clang::Stmt *stmt) {
+    if (!stmt) return;
+    const auto *outer = llvm::dyn_cast<clang::Expr>(stmt);
+    if (!outer) return;
+
+    const clang::Expr *e = outer;
+    while (e) {
+        if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+            e = ewc->getSubExpr();
+        } else if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+            e = pe->getSubExpr();
+        } else if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+            if (!ce->getType().isNull() && ce->getType()->isVoidType()) {
+                return;
+            }
+            e = ce->getSubExpr();
+        } else {
+            break;
+        }
+    }
+    if (!e) return;
+
+    if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+        if (op->getOpcode() == clang::BO_Comma) {
+            // VisitStmt(BinaryOperator) always collects the comma LHS; only
+            // the RHS needs collecting when the comma itself is discarded.
+            collectDiscarded(op->getRHS());
+            return;
+        }
+    }
+    if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+        collectDiscarded(co->getTrueExpr());
+        collectDiscarded(co->getFalseExpr());
+        return;
+    }
+    if (const auto *call = llvm::dyn_cast<clang::CallExpr>(e)) {
+        if (llvm::isa<clang::CXXMemberCallExpr>(call)) {
+            return;
+        }
+        if (SeenDiscardedCalls_.insert(call).second) {
+            DiscardedCalls_.push_back({call, outer});
+        }
+    }
+}
+
 // In C a controlling expression may still have pointer type. Inspect just
 // the truth-tested operands, including any implicit conversion to Boolean.
 // A comparison already has integer type and its operands are never tested.
@@ -215,17 +266,50 @@ bool Misra25Visitor::VisitStmt(clang::Stmt *stmt) {
             PointerTests_.push_back({expr, neg});
         }
     };
-    if (auto *s = llvm::dyn_cast<clang::IfStmt>(stmt)) collect(s->getCond());
-    else if (auto *s = llvm::dyn_cast<clang::WhileStmt>(stmt)) collect(s->getCond());
-    else if (auto *s = llvm::dyn_cast<clang::DoStmt>(stmt)) collect(s->getCond());
-    else if (auto *s = llvm::dyn_cast<clang::ForStmt>(stmt)) collect(s->getCond());
-    else if (auto *s = llvm::dyn_cast<clang::ConditionalOperator>(stmt)) collect(s->getCond());
-    else if (auto *op = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+    if (auto *cs = llvm::dyn_cast<clang::CompoundStmt>(stmt)) {
+        auto parents = Ctx_.getParents(*cs);
+        bool isStmtExpr = !parents.empty() && parents[0].get<clang::StmtExpr>() != nullptr;
+        size_t count = cs->size();
+        size_t idx = 0;
+        for (const clang::Stmt *child : cs->body()) {
+            if (!(isStmtExpr && idx + 1 == count)) {
+                collectDiscarded(child);
+            }
+            ++idx;
+        }
+    } else if (auto *s = llvm::dyn_cast<clang::IfStmt>(stmt)) {
+        collect(s->getCond());
+        collectDiscarded(s->getThen());
+        collectDiscarded(s->getElse());
+    } else if (auto *s = llvm::dyn_cast<clang::WhileStmt>(stmt)) {
+        collect(s->getCond());
+        collectDiscarded(s->getBody());
+    } else if (auto *s = llvm::dyn_cast<clang::DoStmt>(stmt)) {
+        collect(s->getCond());
+        collectDiscarded(s->getBody());
+    } else if (auto *s = llvm::dyn_cast<clang::ForStmt>(stmt)) {
+        collect(s->getCond());
+        collectDiscarded(s->getInit());
+        collectDiscarded(s->getInc());
+        collectDiscarded(s->getBody());
+    } else if (auto *s = llvm::dyn_cast<clang::SwitchStmt>(stmt)) {
+        collectDiscarded(s->getBody());
+    } else if (auto *s = llvm::dyn_cast<clang::CaseStmt>(stmt)) {
+        collectDiscarded(s->getSubStmt());
+    } else if (auto *s = llvm::dyn_cast<clang::DefaultStmt>(stmt)) {
+        collectDiscarded(s->getSubStmt());
+    } else if (auto *s = llvm::dyn_cast<clang::LabelStmt>(stmt)) {
+        collectDiscarded(s->getSubStmt());
+    } else if (auto *s = llvm::dyn_cast<clang::ConditionalOperator>(stmt)) {
+        collect(s->getCond());
+    } else if (auto *op = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
         if (op->getOpcode() == clang::UO_LNot) collect(op->getSubExpr(), op);
     } else if (auto *op = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
         if (op->isLogicalOp()) {
             collect(op->getLHS());
             collect(op->getRHS());
+        } else if (op->getOpcode() == clang::BO_Comma) {
+            collectDiscarded(op->getLHS());
         }
     }
     return true;
@@ -295,6 +379,74 @@ static void checkR1111(Misra25Ctx &ctx) {
     }
 }
 
+static bool hasSuffix(const std::string &s, const char *suffix) {
+    size_t slen = std::strlen(suffix);
+    return s.size() >= slen && s.compare(s.size() - slen, slen, suffix) == 0;
+}
+
+static void checkR177(Misra25Ctx &ctx) {
+    const auto &sm = ctx.ast.getSourceManager();
+    for (const auto &dc : ctx.discardedCalls) {
+        const clang::CallExpr *call = dc.call;
+        const clang::Expr *outer = dc.outer;
+        if (!call || !outer || llvm::isa<clang::CXXMemberCallExpr>(call)) {
+            continue;
+        }
+        clang::QualType rt = call->getType();
+        if (rt.isNull() || rt->isVoidType()) {
+            continue;
+        }
+        const clang::FunctionDecl *fd = call->getDirectCallee();
+        if (fd && fd->getReturnType()->isVoidType()) {
+            continue;
+        }
+        clang::SourceLocation loc = outer->getBeginLoc();
+        if (!ctx.locInSlice(loc)) {
+            continue;
+        }
+
+        std::string callee;
+        if (fd) {
+            callee = fd->getNameAsString();
+        } else if (const clang::Expr *ce = call->getCallee()) {
+            callee = clang::Lexer::getSourceText(
+                clang::CharSourceRange::getTokenRange(ce->IgnoreParenImpCasts()->getSourceRange()),
+                sm, ctx.ast.getLangOpts()).str();
+        }
+        if (callee.empty()) {
+            callee = "call";
+        }
+        std::string retType = rt.getAsString(ctx.ast.getPrintingPolicy());
+        std::string hint;
+        if (hasSuffix(retType, "_status_t") || retType == "status_t") {
+            hint = "Check the returned " + retType +
+                   " first (handle errors); use (void) only for results that carry no information.";
+        } else {
+            hint = "Check the returned " + retType +
+                   " value (and any _status_t error code) first; use (void) only for results that carry no information.";
+        }
+
+        LintFix fix;
+        const char *id = "T-M25-R17-7-void-cast";
+        bool editable = ctx.locInSlice(loc, true) && !loc.isMacroID();
+        if (editable) {
+            editable = ctx.makeLintFix(
+                clang::CharSourceRange::getCharRange(loc, loc),
+                "(void)", "suggested", id, fix);
+        }
+        std::vector<LintFix> fixes;
+        auto expansion = sm.getExpansionLoc(loc);
+        if (editable || ctx.makeLintFix(
+                            clang::CharSourceRange::getCharRange(expansion, expansion),
+                            "", "none", id, fix)) {
+            fixes.push_back(fix);
+        }
+        ctx.addM25Diag("T-M25-R17-7", loc,
+                       "Discarded return value of '" + callee + "' (" + retType + ").",
+                       hint, fixes);
+    }
+}
+
 #ifdef TARTARUS_LINT_SELFTEST
 // Selftest rule T-M25-R0-0 (CP 8.1): fires on a function named m25_example_bad
 // with a structured suggested fix. Compiled only under TARTARUS_LINT_SELFTEST
@@ -359,6 +511,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR1111,
+    },
+    {
+        "T-M25-R17-7",
+        "17.7",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR177,
     },
 #ifdef TARTARUS_LINT_SELFTEST
     {
@@ -496,6 +656,7 @@ void Misra25Visitor::runRules() {
         normalizeComplianceTier(Cfg_.compliance),
         Functions_,
         PointerTests_,
+        DiscardedCalls_,
     };
     for (const Misra25Rule &rule : kMisra25Rules) {
         if (!rule.id || !rule.run) {

@@ -82,6 +82,13 @@ static void core_put_bytes(const t_u8 *buf, t_u32 len)
     }
 }
 
+static void core_check_printf(int n)
+{
+    if (n < 0) {
+        g_core_write_failed = T_TRUE;
+    }
+}
+
 static void core_write_json_str(const t_u8 *s, t_u32 len)
 {
     t_u8 esc_buf[256];
@@ -191,42 +198,43 @@ static int cmd_cscan(int argc, char **argv)
         } else if (path == NULL) {
             path = argv[i];
         } else {
-            fprintf(stderr, "usage: tartarus-core cscan <path> [--cpp]\n");
+            (void)fprintf(stderr, "usage: tartarus-core cscan <path> [--cpp]\n");
             return 2;
         }
     }
     if (path == NULL) {
-        fprintf(stderr, "usage: tartarus-core cscan <path> [--cpp]\n");
+        (void)fprintf(stderr, "usage: tartarus-core cscan <path> [--cpp]\n");
         return 2;
     }
 
     if (core_read_file_bounded(path, (size_t)CORE_MAX_SCAN_BYTES, &buf, &total) == 0) {
-        fprintf(stderr, "tartarus-core cscan: failed to read %s\n", path);
+        (void)fprintf(stderr, "tartarus-core cscan: failed to read %s\n", path);
         return 2;
     }
     is_cpp = (force_cpp == T_TRUE) ? T_TRUE : core_is_cpp_filename(path);
     if (t_cscan_buffer(buf, total, is_cpp, &res) != T_TRUE) {
         free(buf);
-        fprintf(stderr, "tartarus-core cscan: scan failed\n");
+        (void)fprintf(stderr, "tartarus-core cscan: scan failed\n");
         return 2;
     }
     free(buf);
 
-    printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.triage_class);
+    core_check_printf(printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.triage_class));
     core_write_json_cstr(t_cscan_triage_class_name(res.triage_class));
-    printf(",\"triage\":");
+    core_check_printf(printf(",\"triage\":"));
     core_write_json_cstr(t_cscan_triage_name(res.triage_class));
-    printf(",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
-           "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
-           "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
-           (unsigned long)res.feature_flags,
-           (unsigned long)res.logical_lines,
-           (unsigned long)res.comment_lines,
-           (unsigned long)res.max_brace_depth,
-           (unsigned long)res.std_c89_includes,
-           (unsigned long)res.foreign_includes,
-           (res.has_extern_c == T_TRUE) ? "true" : "false",
-           (res.has_foreign_dep == T_TRUE) ? "true" : "false");
+    core_check_printf(printf(
+        ",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
+        "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
+        "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
+        (unsigned long)res.feature_flags,
+        (unsigned long)res.logical_lines,
+        (unsigned long)res.comment_lines,
+        (unsigned long)res.max_brace_depth,
+        (unsigned long)res.std_c89_includes,
+        (unsigned long)res.foreign_includes,
+        (res.has_extern_c == T_TRUE) ? "true" : "false",
+        (res.has_foreign_dep == T_TRUE) ? "true" : "false"));
     return 0;
 }
 
@@ -262,21 +270,21 @@ static int cmd_diff(int argc, char **argv)
 
     (void)memset(&res, 0, sizeof(res));
     if (argc != 6) {
-        fprintf(stderr, "usage: tartarus-core diff <ref_exit> <ref_file> <cand_exit> <cand_file>\n");
+        (void)fprintf(stderr, "usage: tartarus-core diff <ref_exit> <ref_file> <cand_exit> <cand_file>\n");
         return 2;
     }
     if ((core_parse_i32(argv[2], &ref_exit) == 0) ||
         (core_parse_i32(argv[4], &cand_exit) == 0)) {
-        fprintf(stderr, "tartarus-core diff: invalid exit code\n");
+        (void)fprintf(stderr, "tartarus-core diff: invalid exit code\n");
         return 2;
     }
     if (core_read_file_bounded(argv[3], (size_t)CORE_MAX_SCAN_BYTES, &ref_buf, &ref_len) == 0) {
-        fprintf(stderr, "tartarus-core diff: failed to read %s\n", argv[3]);
+        (void)fprintf(stderr, "tartarus-core diff: failed to read %s\n", argv[3]);
         return 2;
     }
     if (core_read_file_bounded(argv[5], (size_t)CORE_MAX_SCAN_BYTES, &cand_buf, &cand_len) == 0) {
         free(ref_buf);
-        fprintf(stderr, "tartarus-core diff: failed to read %s\n", argv[5]);
+        (void)fprintf(stderr, "tartarus-core diff: failed to read %s\n", argv[5]);
         return 2;
     }
 
@@ -289,32 +297,33 @@ static int cmd_diff(int argc, char **argv)
 
     rc = t_diff_compare_traces(&ref_tr, &cand_tr, &res);
 
-    printf("{\"match\":%s,\"status\":%ld,\"kind\":",
-           (rc == (t_i32)T_DIFF_OK) ? "true" : "false",
-           (long)res.status);
+    core_check_printf(printf("{\"match\":%s,\"status\":%ld,\"kind\":",
+                             (rc == (t_i32)T_DIFF_OK) ? "true" : "false",
+                             (long)res.status));
     core_write_json_cstr(diff_kind_name(res.status));
-    printf(",\"ref_exit\":%ld,\"cand_exit\":%ld,"
-           "\"ref_events\":%lu,\"cand_events\":%lu,\"mismatch_index\":%lu,"
-           "\"ref_event\":",
-           (long)res.ref_exit,
-           (long)res.cand_exit,
-           (unsigned long)res.ref_events,
-           (unsigned long)res.cand_events,
-           (unsigned long)res.mismatch_index);
+    core_check_printf(printf(
+        ",\"ref_exit\":%ld,\"cand_exit\":%ld,"
+        "\"ref_events\":%lu,\"cand_events\":%lu,\"mismatch_index\":%lu,"
+        "\"ref_event\":",
+        (long)res.ref_exit,
+        (long)res.cand_exit,
+        (unsigned long)res.ref_events,
+        (unsigned long)res.cand_events,
+        (unsigned long)res.mismatch_index));
     if ((res.ref_span.len > (t_u32)0U) &&
         ((res.ref_span.offset + res.ref_span.len) <= ref_tr.len)) {
         core_write_json_str(ref_buf + res.ref_span.offset, res.ref_span.len);
     } else {
         core_write_json_cstr("");
     }
-    printf(",\"cand_event\":");
+    core_check_printf(printf(",\"cand_event\":"));
     if ((res.cand_span.len > (t_u32)0U) &&
         ((res.cand_span.offset + res.cand_span.len) <= cand_tr.len)) {
         core_write_json_str(cand_buf + res.cand_span.offset, res.cand_span.len);
     } else {
         core_write_json_cstr("");
     }
-    printf("}\n");
+    core_check_printf(printf("}\n"));
 
     free(cand_buf);
     free(ref_buf);
@@ -354,36 +363,37 @@ static int cmd_lock_verify(int argc, char **argv)
     t_i32 rc;
 
     if (argc != 3) {
-        fprintf(stderr, "usage: tartarus-core lock-verify <lock_json_file>\n");
+        (void)fprintf(stderr, "usage: tartarus-core lock-verify <lock_json_file>\n");
         return 2;
     }
     if (core_read_file_bounded(argv[2], (size_t)CORE_MAX_LOCK_BYTES, &buf, &len) == 0) {
-        fprintf(stderr, "tartarus-core lock-verify: failed to read %s\n", argv[2]);
+        (void)fprintf(stderr, "tartarus-core lock-verify: failed to read %s\n", argv[2]);
         return 2;
     }
     toks = (t_json_tok_t *)malloc(sizeof(t_json_tok_t) * (size_t)CORE_LOCK_TOKS_CAP);
     if (toks == NULL) {
         free(buf);
-        fprintf(stderr, "tartarus-core lock-verify: out of memory\n");
+        (void)fprintf(stderr, "tartarus-core lock-verify: out of memory\n");
         return 2;
     }
 
     rc = t_lock_verify_json(buf, (t_u32)len, toks, (t_u32)CORE_LOCK_TOKS_CAP, &rep);
 
-    printf("{\"valid\":%s,\"status\":%ld,\"kind\":",
-           (rc == (t_i32)T_LOCK_OK) ? "true" : "false",
-           (long)rep.status);
+    core_check_printf(printf("{\"valid\":%s,\"status\":%ld,\"kind\":",
+                             (rc == (t_i32)T_LOCK_OK) ? "true" : "false",
+                             (long)rep.status));
     core_write_json_cstr(lock_kind_name(rep.status));
-    printf(",\"test_count\":%lu,\"formal_count\":%lu,"
-           "\"oracle_src_count\":%lu,\"oracle_diff_count\":%lu,"
-           "\"dep_count\":%lu,\"computed_digest\":",
-           (unsigned long)rep.test_count,
-           (unsigned long)rep.formal_count,
-           (unsigned long)rep.oracle_src_count,
-           (unsigned long)rep.oracle_diff_count,
-           (unsigned long)rep.dep_count);
+    core_check_printf(printf(
+        ",\"test_count\":%lu,\"formal_count\":%lu,"
+        "\"oracle_src_count\":%lu,\"oracle_diff_count\":%lu,"
+        "\"dep_count\":%lu,\"computed_digest\":",
+        (unsigned long)rep.test_count,
+        (unsigned long)rep.formal_count,
+        (unsigned long)rep.oracle_src_count,
+        (unsigned long)rep.oracle_diff_count,
+        (unsigned long)rep.dep_count));
     core_write_json_cstr(rep.computed_digest);
-    printf("}\n");
+    core_check_printf(printf("}\n"));
 
     free(toks);
     free(buf);
@@ -400,12 +410,12 @@ static int cmd_sha256(int argc, char **argv)
     size_t nread;
 
     if (argc != 3) {
-        fprintf(stderr, "usage: tartarus-core sha256 <file>\n");
+        (void)fprintf(stderr, "usage: tartarus-core sha256 <file>\n");
         return 2;
     }
     fp = fopen(argv[2], "rb");
     if (fp == NULL) {
-        fprintf(stderr, "tartarus-core sha256: failed to open %s\n", argv[2]);
+        (void)fprintf(stderr, "tartarus-core sha256: failed to open %s\n", argv[2]);
         return 2;
     }
     if (t_sha256_init(&ctx) != T_SHA256_OK) {
@@ -417,7 +427,7 @@ static int cmd_sha256(int argc, char **argv)
         if (nread > 0U) {
             if (t_sha256_update(&ctx, chunk, (t_u32)nread) != T_SHA256_OK) {
                 (void)fclose(fp);
-                fprintf(stderr, "tartarus-core sha256: input size overflow\n");
+                (void)fprintf(stderr, "tartarus-core sha256: input size overflow\n");
                 return 2;
             }
         }
@@ -432,13 +442,13 @@ static int cmd_sha256(int argc, char **argv)
     if (t_sha256_to_hex(digest, hex, (t_u32)sizeof(hex), NULL) != T_SHA256_OK) {
         return 2;
     }
-    printf("%s\n", hex);
+    core_check_printf(printf("%s\n", hex));
     return 0;
 }
 
 static void print_usage(void)
 {
-    printf("usage: tartarus-core <cscan|diff|lock-verify|sha256> [args...]\n");
+    core_check_printf(printf("usage: tartarus-core <cscan|diff|lock-verify|sha256> [args...]\n"));
 }
 
 static int core_dispatch(int argc, char **argv)
@@ -465,7 +475,7 @@ static int core_dispatch(int argc, char **argv)
     if (core_str_eq(argv[1], "sha256") != 0) {
         return cmd_sha256(argc, argv);
     }
-    fprintf(stderr, "tartarus-core: unknown subcommand %s\n", argv[1]);
+    (void)fprintf(stderr, "tartarus-core: unknown subcommand %s\n", argv[1]);
     return 2;
 }
 

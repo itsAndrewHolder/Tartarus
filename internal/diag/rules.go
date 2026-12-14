@@ -2537,6 +2537,20 @@ var ruleRegistry = map[string]RuleDoc{
 		Claim:             ClaimMisra,
 		Dialects:          dialectsMisraC,
 	},
+	"T-M25-R17-7": {
+		ID:                "T-M25-R17-7",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7).",
+		Rationale:         "MISRA C:2025 Rule 17.7 (Required; Mandatory in Tier 0) requires every non-void return value to be used or explicitly cast to (void), and Dir 4.7 requires checking returned error information. Silently discarding a <slice>_status_t return hides failures.",
+		Hint:              "Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information.",
+		Example:           "Bad:  foo_step(ctx);\nGood: st = foo_step(ctx); if (st != T_FOO_OK) { return st; }  /* or (void)foo_info(); */",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"17.7", "Dir 4.7"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
 	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
 	"T-M25-R0-0": {
 		ID:                "T-M25-R0-0",

@@ -138,6 +138,11 @@
       "checkpoint": "8.3",
       "bytes": 20370,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.3 (bd545e8e6458, 3677697814 bytes, up from 3677677444). Native pointer condition checks and structured Rule 11.11 fixes in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.4",
+      "bytes": 13770,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.4 (25f1468ebf95, 3677711584 bytes, up from 3677697814). T-M25-R17-7 native Rule 17.7 detector in tartarus-lint and checked printf in tartarus-core"
     }
   ],
   "wine_allowance_bytes": 0

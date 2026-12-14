@@ -92,5 +92,45 @@
     "rule": "T-M25-R11-11",
     "file": "r11_11.c",
     "line": 0
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_plain",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 13
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_status",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 16
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_contexts",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 14
+  },
+  {
+    "slug": "r17_7",
+    "kind": "pos",
+    "dir": "pos_void",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 0
+  },
+  {
+    "slug": "r17_7",
+    "kind": "pos",
+    "dir": "pos_checked",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 0
   }
 ]

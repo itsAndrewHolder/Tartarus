@@ -3262,15 +3262,17 @@ func main() {
 
 // fixResult is the --json payload of `tartarus fix` (CP 1.5).
 type fixResult struct {
-	ReportSchema int               `json:"report_schema"`
-	Status       string            `json:"status"`
-	Phase        string            `json:"phase"`
-	Applied      bool              `json:"applied"`
-	Edits        []fixEditSummary  `json:"edits"`
-	Skipped      []string          `json:"skipped,omitempty"`
-	Diff         string            `json:"diff"`
-	Diagnostics  []diag.Diagnostic `json:"diagnostics"`
-	Reverify     *diag.Report      `json:"reverify,omitempty"`
+	ReportSchema  int               `json:"report_schema"`
+	Status        string            `json:"status"`
+	Phase         string            `json:"phase"`
+	Applied       bool              `json:"applied"`
+	Edits         []fixEditSummary  `json:"edits"`
+	Suggested     []fixEditSummary  `json:"suggested,omitempty"`
+	Skipped       []string          `json:"skipped,omitempty"`
+	Diff          string            `json:"diff"`
+	SuggestedDiff string            `json:"suggested_diff,omitempty"`
+	Diagnostics   []diag.Diagnostic `json:"diagnostics"`
+	Reverify      *diag.Report      `json:"reverify,omitempty"`
 }
 
 type fixEditSummary struct {
@@ -3347,9 +3349,15 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
+	suggDiff, err := plan.SuggestedDiff(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
 	res := fixResult{
 		ReportSchema: diag.ReportSchemaVersion, Phase: "fix", Status: diag.StatusPass,
-		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, Diagnostics: plan.Locked,
+		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, SuggestedDiff: suggDiff,
+		Diagnostics: plan.Locked,
 	}
 	if res.Diagnostics == nil {
 		res.Diagnostics = []diag.Diagnostic{}
@@ -3358,6 +3366,9 @@ func cmdFix(args []string) int {
 	diag.FillFaultClasses(res.Diagnostics)
 	for _, e := range plan.Edits {
 		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
+	}
+	for _, s := range plan.Suggested {
+		res.Suggested = append(res.Suggested, fixEditSummary{File: s.File, RuleID: s.RuleID, FixID: s.Fix.ID, Line: s.Fix.Range.StartLine})
 	}
 	code := 0
 	if len(plan.Locked) > 0 {
@@ -3390,6 +3401,13 @@ func cmdFix(args []string) int {
 		return code
 	}
 	fmt.Print(diff)
+	if len(plan.Suggested) > 0 {
+		fmt.Printf("suggested (not applied automatically; %d fix(es)):\n", len(plan.Suggested))
+		for _, s := range plan.Suggested {
+			fmt.Printf("  %s:%d %s (%s) [suggested]\n", s.File, s.Fix.Range.StartLine, s.RuleID, s.Fix.ID)
+		}
+		fmt.Print(suggDiff)
+	}
 	for _, d := range plan.Locked {
 		fmt.Printf("%s: %s\n", d.RuleID, d.Message)
 	}
@@ -3397,6 +3415,8 @@ func cmdFix(args []string) int {
 		fmt.Printf("skipped: %s\n", sk)
 	}
 	switch {
+	case len(plan.Edits) == 0 && len(plan.Suggested) > 0:
+		fmt.Printf("fix: no machine fixes to apply (%d suggested fix(es) listed above; apply manually after review)\n", len(plan.Suggested))
 	case len(plan.Edits) == 0:
 		fmt.Println("fix: no machine fixes to apply")
 	case len(plan.Locked) > 0:

@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace tartarus {
@@ -87,6 +88,11 @@ struct PointerTest {
     const clang::UnaryOperator *negation;
 };
 
+struct DiscardedCall {
+    const clang::CallExpr *call;
+    const clang::Expr *outer;
+};
+
 struct Misra25Ctx {
     clang::ASTContext &ast;
     const LintConfig &cfg;
@@ -97,6 +103,7 @@ struct Misra25Ctx {
     std::string complianceTier;
     std::vector<const clang::FunctionDecl *> functions;
     const std::vector<PointerTest> &pointerTests;
+    const std::vector<DiscardedCall> &discardedCalls;
 
     bool locInSlice(clang::SourceLocation loc, bool skipTestFiles = false) const;
 
@@ -169,6 +176,8 @@ public:
     void runRules();
 
 private:
+    void collectDiscarded(const clang::Stmt *stmt);
+
     clang::ASTContext &Ctx_;
     const LintConfig &Cfg_;
     std::vector<LintDiagnostic> &Diags_;
@@ -176,6 +185,8 @@ private:
     std::shared_ptr<Misra25PPState> PPState_;
     std::vector<const clang::FunctionDecl *> Functions_;
     std::vector<PointerTest> PointerTests_;
+    std::vector<DiscardedCall> DiscardedCalls_;
+    std::unordered_set<const clang::CallExpr *> SeenDiscardedCalls_;
 };
 
 } // namespace tartarus

@@ -478,3 +478,52 @@ func TestTentativeDefRuleGuidelinesAndDedupe(t *testing.T) {
 		}
 	}
 }
+
+// TestR177RuleMetadataAndDedupe (CP 8.4) verifies T-M25-R17-7 guidelines,
+// suggested fix kind, symbol-keyed fingerprinting, tier severity, and Cppcheck
+// deduplication for both Rule 17.7 and Dir 4.7.
+func TestR177RuleMetadataAndDedupe(t *testing.T) {
+	doc, ok := LookupRule("T-M25-R17-7")
+	if !ok {
+		t.Fatal("T-M25-R17-7 not found in ruleRegistry")
+	}
+	if doc.FixKind != FixKindSuggested {
+		t.Fatalf("T-M25-R17-7 FixKind = %q, want %q", doc.FixKind, FixKindSuggested)
+	}
+	wantGuidelines := []string{"17.7", "Dir 4.7"}
+	if len(doc.Guidelines) != len(wantGuidelines) ||
+		doc.Guidelines[0] != wantGuidelines[0] ||
+		doc.Guidelines[1] != wantGuidelines[1] {
+		t.Fatalf("T-M25-R17-7 Guidelines = %v, want %v", doc.Guidelines, wantGuidelines)
+	}
+	if strings.Join(doc.FingerprintInputs, ",") != "rule,file,symbol" {
+		t.Fatalf("T-M25-R17-7 FingerprintInputs = %v, want [rule file symbol]", doc.FingerprintInputs)
+	}
+	if cat0, ok := MisraCategoryForCompliance("T-M25-R17-7", "portable"); !ok || cat0 != "mandatory" {
+		t.Fatalf("Tier 0 T-M25-R17-7 = (%q, %v), want (mandatory, true)", cat0, ok)
+	}
+	if cat1, ok := MisraCategoryForCompliance("T-M25-R17-7", "c89_lp64"); !ok || cat1 != "required" {
+		t.Fatalf("Tier 1 T-M25-R17-7 = (%q, %v), want (required, true)", cat1, ok)
+	}
+	d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R17-7", File: "a.c", Line: 5, Message: "Discarded return value of 'foo' (t_u32)."}
+	d2 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R17-7", File: "a.c", Line: 19, Message: "Discarded return value of 'foo' (t_u32)."}
+	d3 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: "T-M25-R17-7", File: "a.c", Line: 25, Message: "Discarded return value of 'bar' (r_status_t)."}
+	if computeFingerprint(d1) != computeFingerprint(d2) {
+		t.Fatalf("same callee on different lines should share fingerprint: %q vs %q", computeFingerprint(d1), computeFingerprint(d2))
+	}
+	if computeFingerprint(d1) == computeFingerprint(d3) {
+		t.Fatalf("distinct callees should not share fingerprint: %q", computeFingerprint(d1))
+	}
+	rep := Report{
+		Phase: PhaseVerify,
+		Diagnostics: []Diagnostic{
+			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-M25-R17-7", Severity: "error", File: "a.c", Line: 8, Column: 5, Message: "Discarded return value of 'foo' (t_u32)."},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-17.7", Severity: "error", File: "a.c", Line: 8, Column: 5, Message: "Return value of non-void function discarded."},
+			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-DIR-4.7", Severity: "error", File: "a.c", Line: 8, Column: 5, Message: "Unchecked error return."},
+		},
+	}
+	rep.SortAndDedupe()
+	if len(rep.Diagnostics) != 1 || rep.Diagnostics[0].RuleID != "T-M25-R17-7" {
+		t.Fatalf("expected only T-M25-R17-7 after dedupe, got %+v", rep.Diagnostics)
+	}
+}

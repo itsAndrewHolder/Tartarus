@@ -456,6 +456,16 @@ func computeFingerprint(d Diagnostic) string {
 		symbol := strings.TrimPrefix(d.Message, "Implicit pointer test: ")
 		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), symbol}, "|")
 	}
+	// Rule 17.7 groups discarded calls to the same callee in one file.
+	if d.RuleID == "T-M25-R17-7" {
+		sym := fingerprintMessage(d.Message)
+		if rest, ok := strings.CutPrefix(d.Message, "Discarded return value of '"); ok {
+			if i := strings.IndexByte(rest, '\''); i > 0 {
+				sym = rest[:i]
+			}
+		}
+		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
+	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:16]
 }

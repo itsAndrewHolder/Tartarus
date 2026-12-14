@@ -12,7 +12,7 @@
 {"id":"Dir 4.4","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.5","owner_checkpoints":["8.12"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.12."},
 {"id":"Dir 4.6","owner_checkpoints":["8.13"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.13."},
-{"id":"Dir 4.7","owner_checkpoints":["8.4","10.1"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"Return-value rule in 8.4, status enums in 10.1; neither exists yet."},
+{"id":"Dir 4.7","owner_checkpoints":["8.4","10.1"],"evidence_kind":"static-decidable","artifact":"T-M25-R17-7","status":"partial","note":"T-M25-R17-7 catches discarded returns; status enums land in 10.1."},
 {"id":"Dir 4.8","owner_checkpoints":["8.14"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.14."},
 {"id":"Dir 4.9","owner_checkpoints":["8.15"],"evidence_kind":"static-decidable","artifact":"T-L1-NO-FN-MACRO","status":"enforced","note":"Existing lint rule fails the macro fixture; CP 8.15 extends it."},
 {"id":"Dir 4.10","owner_checkpoints":["2.16"],"evidence_kind":"static-decidable","artifact":"T-L1-HEADER-POLYGLOT","status":"partial","note":"Header polyglot rule detects it; no negative fixture yet."},

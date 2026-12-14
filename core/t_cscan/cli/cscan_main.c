@@ -22,6 +22,13 @@ static void cscan_put_bytes(const t_u8 *buf, t_u32 len)
     }
 }
 
+static void cscan_check_printf(int n)
+{
+    if (n < 0) {
+        g_cscan_write_failed = T_TRUE;
+    }
+}
+
 static void cscan_write_json_str(const char *s)
 {
     t_u8 esc_buf[256];
@@ -97,25 +104,25 @@ static int cscan_run(int argc, char **argv)
     t_cscan_result_t res;
 
     if ((argc >= 2) && (argv[1][0] == '-') && (argv[1][1] == '-') && (argv[1][2] == 'h')) {
-        printf("usage: tartarus-cscan <source-file>\n");
+        cscan_check_printf(printf("usage: tartarus-cscan <source-file>\n"));
         return 0;
     }
     if (argc != 2) {
-        fprintf(stderr, "usage: tartarus-cscan <source-file>\n");
+        (void)fprintf(stderr, "usage: tartarus-cscan <source-file>\n");
         return 2;
     }
 
     path = argv[1];
     fp = fopen(path, "rb");
     if (fp == NULL) {
-        fprintf(stderr, "tartarus-cscan: failed to open %s\n", path);
+        (void)fprintf(stderr, "tartarus-cscan: failed to open %s\n", path);
         return 2;
     }
 
     buf = (t_u8 *)malloc(cap);
     if (buf == NULL) {
         (void)fclose(fp);
-        fprintf(stderr, "tartarus-cscan: out of memory\n");
+        (void)fprintf(stderr, "tartarus-cscan: out of memory\n");
         return 2;
     }
 
@@ -130,26 +137,27 @@ static int cscan_run(int argc, char **argv)
 
     if (t_cscan_buffer(buf, total, cscan_is_cpp_filename(path), &res) != T_TRUE) {
         free(buf);
-        fprintf(stderr, "tartarus-cscan: scan failed\n");
+        (void)fprintf(stderr, "tartarus-cscan: scan failed\n");
         return 2;
     }
     free(buf);
 
-    printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.triage_class);
+    cscan_check_printf(printf("{\"tier\":%lu,\"tier_name\":", (unsigned long)res.triage_class));
     cscan_write_json_str(t_cscan_triage_class_name(res.triage_class));
-    printf(",\"triage\":");
+    cscan_check_printf(printf(",\"triage\":"));
     cscan_write_json_str(t_cscan_triage_name(res.triage_class));
-    printf(",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
-           "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
-           "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
-           (unsigned long)res.feature_flags,
-           (unsigned long)res.logical_lines,
-           (unsigned long)res.comment_lines,
-           (unsigned long)res.max_brace_depth,
-           (unsigned long)res.std_c89_includes,
-           (unsigned long)res.foreign_includes,
-           (res.has_extern_c == T_TRUE) ? "true" : "false",
-           (res.has_foreign_dep == T_TRUE) ? "true" : "false");
+    cscan_check_printf(printf(
+        ",\"feature_flags\":%lu,\"logical_lines\":%lu,\"comment_lines\":%lu,"
+        "\"max_brace_depth\":%lu,\"std_c89_includes\":%lu,\"foreign_includes\":%lu,"
+        "\"has_extern_c\":%s,\"has_foreign_dep\":%s}\n",
+        (unsigned long)res.feature_flags,
+        (unsigned long)res.logical_lines,
+        (unsigned long)res.comment_lines,
+        (unsigned long)res.max_brace_depth,
+        (unsigned long)res.std_c89_includes,
+        (unsigned long)res.foreign_includes,
+        (res.has_extern_c == T_TRUE) ? "true" : "false",
+        (res.has_foreign_dep == T_TRUE) ? "true" : "false"));
     return 0;
 }
 

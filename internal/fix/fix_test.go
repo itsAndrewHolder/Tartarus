@@ -383,3 +383,52 @@ func TestLockedFilesIncludesTierRatchet(t *testing.T) {
 		t.Fatalf("LockedFiles must protect %s from mechanical fix edits, got %v", contract.TierRatchetFilename, locked)
 	}
 }
+
+func TestFixSuggestedNeverApplied(t *testing.T) {
+	dir := t.TempDir()
+	const src = "void f(void) {\n    step();\n}\n"
+	writeTestFile(t, dir, "a.c", src)
+
+	rep := diag.Report{Diagnostics: []diag.Diagnostic{{
+		Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-M25-R17-7",
+		Severity: "error", File: "a.c", Line: 2,
+		Message: "Discarded return value of 'step' (t_u32).",
+		Fixes: []diag.Fix{{
+			ID:            "T-M25-R17-7-void-cast",
+			Range:         diag.Range{StartLine: 2, StartCol: 5, EndLine: 2, EndCol: 5},
+			Replacement:   "(void)",
+			Applicability: diag.ApplicabilitySuggested,
+		}},
+	}}}
+
+	plan := Build(rep, dir, map[string]bool{})
+	if len(plan.Edits) != 0 || len(plan.Locked) != 0 {
+		t.Fatalf("suggested fix must not enter machine edits or locked: edits=%d locked=%d",
+			len(plan.Edits), len(plan.Locked))
+	}
+	if len(plan.Suggested) != 1 || plan.Suggested[0].RuleID != "T-M25-R17-7" {
+		t.Fatalf("expected 1 suggested fix, got %+v", plan.Suggested)
+	}
+	diff, err := plan.Diff(dir)
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if diff != "" {
+		t.Fatalf("machine Diff must be empty for suggested-only plan, got:\n%s", diff)
+	}
+	suggDiff, err := plan.SuggestedDiff(dir)
+	if err != nil {
+		t.Fatalf("SuggestedDiff: %v", err)
+	}
+	if !strings.Contains(suggDiff, "+    (void)step();") {
+		t.Fatalf("SuggestedDiff missing (void) insertion:\n%s", suggDiff)
+	}
+	before := hashTree(t, dir)
+	if err := plan.Apply(dir); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	after := hashTree(t, dir)
+	if before["a.c"] != after["a.c"] || readTestFile(t, dir, "a.c") != src {
+		t.Fatalf("Apply modified a file for a suggested-only plan")
+	}
+}
