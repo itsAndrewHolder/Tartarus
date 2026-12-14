@@ -62,6 +62,15 @@ struct Misra25PPState {
     };
     std::vector<MacroEvent> macros;
     std::vector<IncludeEvent> includes;
+    std::vector<clang::SourceLocation> pointerArithmetic;
+};
+
+// Some invalid C conversions are diagnosed before an expression is built.
+class Misra25Diagnostics final : public clang::DiagnosticConsumer {
+public:
+    std::weak_ptr<Misra25PPState> state;
+    void HandleDiagnostic(clang::DiagnosticsEngine::Level level,
+                          const clang::Diagnostic &info) override;
 };
 
 // normalizeComplianceTier maps a manifest compliance profile or explicit tier

@@ -2,6 +2,7 @@
 
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ParentMapContext.h"
+#include "clang/Basic/DiagnosticSema.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
@@ -264,7 +265,51 @@ void Misra25Visitor::collectDiscarded(const clang::Stmt *stmt) {
 // In C a controlling expression may still have pointer type. Inspect just
 // the truth-tested operands, including any implicit conversion to Boolean.
 // A comparison already has integer type and its operands are never tested.
+// Clang rejects pointer/floating conversions before the AST walk. Use the
+// typed diagnostic arguments so unrelated incompatible assignments stay out.
+void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
+                                          const clang::Diagnostic &info) {
+    clang::DiagnosticConsumer::HandleDiagnostic(level, info);
+    const unsigned id = info.getID();
+    if (id != clang::diag::err_cast_pointer_from_non_pointer_int &&
+        id != clang::diag::err_cast_pointer_to_non_pointer_int &&
+        id != clang::diag::err_typecheck_convert_incompatible) return;
+    auto current = state.lock();
+    if (!current || info.getLocation().isInvalid()) return;
+    bool pointer = id != clang::diag::err_typecheck_convert_incompatible;
+    bool floating = false;
+    for (unsigned i = 0; i < info.getNumArgs(); ++i) {
+        if (info.getArgKind(i) != clang::DiagnosticsEngine::ak_qualtype) continue;
+        auto type = clang::QualType::getFromOpaquePtr(
+            reinterpret_cast<void *>(info.getRawArg(i)));
+        if (type.isNull()) continue;
+        pointer |= type->isPointerType();
+        floating |= type->isFloatingType();
+    }
+    if (pointer && floating) current->pointerArithmetic.push_back(info.getLocation());
+}
+
+static void checkR114(Misra25Ctx &ctx) {
+    const auto &sm = ctx.ast.getSourceManager();
+    for (auto loc : ctx.ppState.pointerArithmetic) {
+        if (!ctx.locInSlice(loc) || sm.isInSystemHeader(sm.getSpellingLoc(loc))) continue;
+        ctx.addM25Diag("T-M25-R11-4", loc,
+                       "Conversion between a pointer and an arithmetic value.",
+                       "Use a linker-placed register struct for MMIO, a fixmap window for "
+                       "discovered devices, a handle or index for identity, or a t_bytes_t "
+                       "view for hashing or printing.");
+    }
+}
+
 bool Misra25Visitor::VisitStmt(clang::Stmt *stmt) {
+    // Recursive traversal includes implicit conversions in compound literal
+    // initializers. NullToPointer and PointerToBoolean (11.11) are distinct.
+    if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {
+        const auto kind = cast->getCastKind();
+        if (kind == clang::CK_PointerToIntegral || kind == clang::CK_IntegralToPointer) {
+            PPState_->pointerArithmetic.push_back(cast->getBeginLoc());
+        }
+    }
     auto collect = [this](const clang::Expr *expr, const clang::UnaryOperator *neg = nullptr) {
         if (!expr) return;
         if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(expr)) {
@@ -2612,6 +2657,14 @@ static void checkSelftestTier0(Misra25Ctx &ctx) {
 
 static const Misra25Rule kMisra25Rules[] = {
     {
+        "T-M25-R11-4",
+        "11.4",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR114,
+    },
+    {
         "T-M25-R11-11",
         "11.11",
         Misra25Rule::SCOPE_ALL,
@@ -2757,7 +2810,7 @@ Misra25Visitor::Misra25Visitor(clang::ASTContext &ctx,
       Cfg_(cfg),
       Diags_(diags),
       CrossTU_(crossTU),
-      PPState_(std::move(ppState)) {}
+      PPState_(ppState ? std::move(ppState) : std::make_shared<Misra25PPState>()) {}
 
 bool Misra25Visitor::VisitFunctionDecl(clang::FunctionDecl *fd) {
     if (fd) {
@@ -2767,14 +2820,12 @@ bool Misra25Visitor::VisitFunctionDecl(clang::FunctionDecl *fd) {
 }
 
 void Misra25Visitor::runRules() {
-    Misra25PPState emptyPP;
-    const Misra25PPState &ppRef = PPState_ ? *PPState_ : emptyPP;
     Misra25Ctx ctx{
         Ctx_,
         Cfg_,
         Diags_,
         CrossTU_,
-        ppRef,
+        *PPState_,
         detectDialect(Ctx_.getLangOpts()),
         normalizeComplianceTier(Cfg_.compliance),
         Functions_,

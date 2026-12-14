@@ -228,5 +228,45 @@
     "rule": "T-L1-TAGGED-UNION",
     "file": "tu.c",
     "line": 0
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_ptr_to_int",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_int_to_ptr",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_mmio_style",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "pos",
+    "dir": "pos_null_const",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 0
+  },
+  {
+    "slug": "r11_4",
+    "kind": "pos",
+    "dir": "pos_register_struct",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 0
   }
 ]

@@ -1013,16 +1013,16 @@
   },
   {
    "id": "Rule 11.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-11.4"
+    "T-M25-R11-4"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.7",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/misra25/r11_4/neg_mmio_style",
+   "owner_checkpoint": "",
+   "note": "Pointer and arithmetic conversions in either direction, including MMIO addresses. Null pointer constants are allowed."
   },
   {
    "id": "Rule 11.5",

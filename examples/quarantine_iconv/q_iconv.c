@@ -1,7 +1,8 @@
 // Thin foreign_quarantine POSIX <iconv.h> boundary adapter.
 #include <errno.h>
 #include <iconv.h>
-#include <stdint.h>
+#include <limits.h>
+#include <string.h>
 #include "q_iconv.h"
 
 int q_iconv_utf8_to_ascii(const t_u8 *in_buf,
@@ -13,10 +14,15 @@ int q_iconv_utf8_to_ascii(const t_u8 *in_buf,
         return -1;
     }
     iconv_t cd = iconv_open("ASCII//TRANSLIT", "UTF-8");
-    if (cd == (iconv_t)-1) {
+    /* The host glibc ABI uses an all-ones error descriptor. Inspect its
+       bytes without manufacturing a pointer from an integer. */
+    unsigned char failed[sizeof cd];
+    (void)memset(failed, UCHAR_MAX, sizeof failed);
+    if (memcmp(&cd, failed, sizeof cd) == 0) {
         return -1;
     }
-    char *in_ptr = (char *)(uintptr_t)in_buf;
+    /* POSIX iconv advances the cursor but never writes the input bytes. */
+    char *in_ptr = (char *)in_buf;
     size_t in_rem = in_len;
     char *out_ptr = (char *)out_buf;
     size_t out_rem = out_cap;

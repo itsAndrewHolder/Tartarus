@@ -158,13 +158,15 @@ class TartarusLintAction : public clang::ASTFrontendAction {
 public:
     TartarusLintAction(const tartarus::LintConfig &Cfg,
                        std::vector<tartarus::LintDiagnostic> &Diags,
-                       tartarus::CrossTUState &CrossTU)
-        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
+                       tartarus::CrossTUState &CrossTU,
+                       tartarus::Misra25Diagnostics &Diagnostics)
+        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU), Diagnostics_(Diagnostics) {}
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
         (void)InFile;
         auto m25PPState = std::make_shared<tartarus::Misra25PPState>();
+        Diagnostics_.state = m25PPState;
         CI.getPreprocessor().addPPCallbacks(
             std::make_unique<tartarus::TartarusPPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_));
@@ -179,6 +181,7 @@ private:
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
     tartarus::CrossTUState &CrossTU_;
+    tartarus::Misra25Diagnostics &Diagnostics_;
 };
 
 class TartarusActionFactory : public clang::tooling::FrontendActionFactory {
@@ -188,8 +191,10 @@ public:
                           tartarus::CrossTUState &CrossTU)
         : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
+    tartarus::Misra25Diagnostics diagnostics;
+
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_);
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, diagnostics);
     }
 
 private:
@@ -807,6 +812,7 @@ int main(int argc, const char **argv) {
     // (Clang compilation errors are reported separately by the L1-clang gate).
     tartarus::CrossTUState crossTU;
     TartarusActionFactory Factory(cfg, diags, crossTU);
+    Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Tool.run(&Factory);
 
     if (!cfg.quarantine && !cfg.test_files.empty()) {

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r11_4",
+  "purpose": "Check pointer conversions for Rule 11.4",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r11_4.h",
+  "sources": ["r11_4.c"],
+  "tests": ["test_r11_4.c"],
+  "formal_harnesses": []
+}

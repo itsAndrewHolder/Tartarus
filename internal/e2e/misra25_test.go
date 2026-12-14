@@ -84,6 +84,9 @@ func TestMisra25(t *testing.T) {
 		slugRows := bySlug[slug]
 		t.Run(slug, func(t *testing.T) {
 			t.Parallel()
+			if slug == "r11_4" {
+				t.Run("conversions", func(t *testing.T) { checkPointerConversions(t, image) })
+			}
 			for _, r := range slugRows {
 				r := r
 				dirName := r.fixtureDirName()
@@ -133,6 +136,16 @@ func TestMisra25(t *testing.T) {
 					}
 					fp1 := matched.Fingerprint
 
+					if r.Rule == "T-M25-R11-4" {
+						if matched.Severity != "error" || len(matched.Fixes) != 0 {
+							t.Fatalf("expected Rule 11.4 error without a fix: %+v", matched)
+						}
+						for _, term := range []string{"linker-placed register struct", "fixmap", "handle or index", "t_bytes_t"} {
+							if !strings.Contains(matched.Hint, term) {
+								t.Fatalf("Rule 11.4 hint %q missing %q", matched.Hint, term)
+							}
+						}
+					}
 					if r.Rule == "T-M25-R11-11" {
 						checkPointerFixes(t, dirName, rep.Diagnostics)
 					}
@@ -668,5 +681,70 @@ func checkPointerFixes(t *testing.T, name string, ds []diag.Diagnostic) {
 	}
 	if n != len(want) {
 		t.Fatalf("%s: got %d findings, want %d", name, n, len(want))
+	}
+}
+
+// Run the lint directly: some invalid conversions never reach a runnable
+// slice, and raw zero is independently rejected by Rule 11.9.
+func checkPointerConversions(t *testing.T, image string) {
+	dir := t.TempDir()
+	src := `#include <stddef.h>
+#include <stdint.h>
+#include <system.h>
+enum number { one = 1 };
+struct holder { int *p; };
+void probe(int *p, enum number n, double d, int i) {
+    (void)(uintptr_t)p;
+    (void)(enum number)p;
+    (void)(int *)n;
+    (void)(struct holder){i};
+    (void)(double)p;
+    (void)(int *)d;
+    p = d;
+    d = p;
+    p = i;
+    i = p;
+    p = 0;
+    p = NULL;
+    (void)(_Bool)p;
+    (void)(int *)0;
+    (void)(int *)(1 - 1);
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sys"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sys/system.h"), []byte("static int *device(void) { return (int *)42; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
+		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
+	}
+	seen := map[int]bool{}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R11-4" {
+			continue
+		}
+		if filepath.Base(d.File) != "probe.c" || d.Line < 7 || d.Line > 16 || seen[d.Line] {
+			t.Errorf("unexpected conversion: %+v", d)
+		}
+		seen[d.Line] = true
+	}
+	for line := 7; line <= 16; line++ {
+		if !seen[line] {
+			t.Errorf("missing conversion at probe.c:%d (output %s)", line, out)
+		}
 	}
 }

@@ -2,15 +2,14 @@
 #include <pthread.h>
 #include "counter.h"
 
-static void *worker_thread(void *arg)
+static void *worker_thread(void *failure_token)
 {
     t_u32 i;
     t_u32 val;
-    (void)arg;
 
     for (i = 0U; i < 100U; ++i) {
         if (counter_add(1U, &val) != COUNTER_OK) {
-            return (void *)1;
+            return failure_token;
         }
     }
     return NULL;
@@ -35,7 +34,7 @@ int main(void)
     }
 
     for (i = 0U; i < 4U; ++i) {
-        if (pthread_create(&threads[i], NULL, worker_thread, NULL) != 0) {
+        if (pthread_create(&threads[i], NULL, worker_thread, &dummy) != 0) {
             counter_destroy();
             return 4;
         }
