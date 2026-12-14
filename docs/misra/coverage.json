@@ -1077,14 +1077,16 @@
   },
   {
    "id": "Rule 11.11",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.3",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R11-11"
+   ],
+   "fixture": "testdata/misra25/r11_11/neg_if",
+   "owner_checkpoint": "",
+   "note": "T-M25-R11-11 checks implicit pointer tests in conditions and logical expressions."
   },
   {
    "id": "Rule 12.1",

@@ -145,9 +145,19 @@
         "testdata/misra25/**"
       ],
       "tests": [
-        "TestMisra25"
+        "TestMisra25",
+        "TestFix"
       ],
-      "why": "native MISRA C:2025 rule fixtures (CP 8.1)"
+      "why": "native rule fixtures and fix inputs"
+    },
+    {
+      "paths": [
+        "testdata/fix/**"
+      ],
+      "tests": [
+        "TestFix"
+      ],
+      "why": "machine fix before and after fixtures"
     },
     {
       "paths": [

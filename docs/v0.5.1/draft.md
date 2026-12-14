@@ -37,7 +37,8 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 3. Port inventory: every package with its size, dependencies and the Tier 0 building block it maps to, plus the gaps (process control, Docker API, filesystem walk, regexp, JSON-schema validation).
 4. The dual-run harness and its fixture corpus, built from the existing E2E and negative fixtures.
 5. Port pilots: one leaf package each from `diag`, `contract` and `fix`, ported and proven report-identical. Proof of method, not the migration.
-6. The `go-toolchain` replace target added to the ledger.
+6. Replay the v0.5.0 runtime pilot on the pinned inputs. Fix each failure and the gap that let it escape. Check other callers and targets for the same defect. Feed the results into the API freeze, diagnostic guidance, lint rules, proof obligations, budgets and migration plan.
+7. The `go-toolchain` replace target added to the ledger.
 
 ## Exit criteria (draft)
 
@@ -48,6 +49,7 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 - Zeus verifies every pilot package with no axiomatic annotation, and the per-function cache hit is shown in the inner loop.
 - Zeus's measured run over one full mid-size package is within the inner-loop target (gates v0.6.0 self-verification).
 - Total L5 wall time of all cores is down against the frozen v0.4.1 baseline. **Decided (Andrew, 2026-12-10, grill-me C5):** superseded by grill-me C5. The target is set from the measured share of each remaining lever against the v0.4.1 frozen baseline, not carried over as 40%, and the opt-in lanes are outside it.
+- Reconcile opened, repaired, reopened and outstanding pilot findings. Every repair has a failing prior case, a passing replay and a valid control. For a lint miss, verify the rule, location and any rewrite, then rerun the checker. For a false alarm, prove the valid case passes and a real violation still fails. Resolve all defects affecting safety, evidence validity or a frozen contract before freezing it. Any remaining action stays open with a named owner, regression test and explicit future plan item until independently verified.
 - Loop latency is recorded per lane, including the 16-bit DOS lane's boot-versus-work split (today one 15 s budget hides it), so a later freestanding 16-bit lane (roadmap, "Later or undecided") starts from measured numbers.
 
 ## Open questions

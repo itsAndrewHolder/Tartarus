@@ -44,5 +44,53 @@
     "rule": "T-L1-NO-TENTATIVE-DEF",
     "file": "r8_18_19.c",
     "line": 0
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_if",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_not",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_logical",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 9
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_macro",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 9
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_contexts",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "pos",
+    "dir": "pos",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 0
   }
 ]

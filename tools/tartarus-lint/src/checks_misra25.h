@@ -82,6 +82,11 @@ bool ruleApplies(const Misra25Rule &rule,
                  const std::string &complianceTier,
                  const std::string &dialect);
 
+struct PointerTest {
+    const clang::Expr *operand;
+    const clang::UnaryOperator *negation;
+};
+
 struct Misra25Ctx {
     clang::ASTContext &ast;
     const LintConfig &cfg;
@@ -91,6 +96,7 @@ struct Misra25Ctx {
     std::string dialect;
     std::string complianceTier;
     std::vector<const clang::FunctionDecl *> functions;
+    const std::vector<PointerTest> &pointerTests;
 
     bool locInSlice(clang::SourceLocation loc, bool skipTestFiles = false) const;
 
@@ -159,6 +165,7 @@ public:
 
     bool VisitFunctionDecl(clang::FunctionDecl *fd);
 
+    bool VisitStmt(clang::Stmt *stmt);
     void runRules();
 
 private:
@@ -168,6 +175,7 @@ private:
     CrossTUState &CrossTU_;
     std::shared_ptr<Misra25PPState> PPState_;
     std::vector<const clang::FunctionDecl *> Functions_;
+    std::vector<PointerTest> PointerTests_;
 };
 
 } // namespace tartarus

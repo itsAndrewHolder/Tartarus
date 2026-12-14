@@ -1,5 +1,6 @@
 #include "checks_misra25.h"
 
+#include "clang/AST/ParentMapContext.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
@@ -199,6 +200,101 @@ void Misra25Ctx::addM25Diag(const std::string &ruleId,
     diags.push_back(d);
 }
 
+// In C a controlling expression may still have pointer type. Inspect just
+// the truth-tested operands, including any implicit conversion to Boolean.
+// A comparison already has integer type and its operands are never tested.
+bool Misra25Visitor::VisitStmt(clang::Stmt *stmt) {
+    auto collect = [this](const clang::Expr *expr, const clang::UnaryOperator *neg = nullptr) {
+        if (!expr) return;
+        if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(expr)) {
+            if (cast->getCastKind() == clang::CK_PointerToBoolean) {
+                expr = cast->getSubExpr();
+            }
+        }
+        if (!expr->getType().isNull() && expr->getType()->isPointerType()) {
+            PointerTests_.push_back({expr, neg});
+        }
+    };
+    if (auto *s = llvm::dyn_cast<clang::IfStmt>(stmt)) collect(s->getCond());
+    else if (auto *s = llvm::dyn_cast<clang::WhileStmt>(stmt)) collect(s->getCond());
+    else if (auto *s = llvm::dyn_cast<clang::DoStmt>(stmt)) collect(s->getCond());
+    else if (auto *s = llvm::dyn_cast<clang::ForStmt>(stmt)) collect(s->getCond());
+    else if (auto *s = llvm::dyn_cast<clang::ConditionalOperator>(stmt)) collect(s->getCond());
+    else if (auto *op = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+        if (op->getOpcode() == clang::UO_LNot) collect(op->getSubExpr(), op);
+    } else if (auto *op = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
+        if (op->isLogicalOp()) {
+            collect(op->getLHS());
+            collect(op->getRHS());
+        }
+    }
+    return true;
+}
+
+static bool containsMacro(const clang::Stmt *stmt) {
+    if (stmt->getBeginLoc().isMacroID() || stmt->getEndLoc().isMacroID()) return true;
+    for (const auto *child : stmt->children()) {
+        if (child && containsMacro(child)) return true;
+    }
+    return false;
+}
+
+// Equality binds more tightly than && and ||, but replacing !p in e.g.
+// 1 + !p must preserve the grouping of the original unary expression.
+static bool wrapNegation(clang::ASTContext &ast, const clang::UnaryOperator *neg) {
+    auto parents = ast.getParents(*neg);
+    if (parents.size() != 1) return true;
+    const auto &p = parents[0];
+    if (auto *op = p.get<clang::BinaryOperator>()) {
+        return !op->isLogicalOp() && !op->isAssignmentOp() && op->getOpcode() != clang::BO_Comma;
+    }
+    return p.get<clang::UnaryOperator>() || p.get<clang::CastExpr>() ||
+           p.get<clang::UnaryExprOrTypeTraitExpr>();
+}
+
+static void checkR1111(Misra25Ctx &ctx) {
+    const auto &sm = ctx.ast.getSourceManager();
+    for (const auto &test : ctx.pointerTests) {
+        const clang::Expr *operand = test.operand;
+        const clang::Expr *target = test.negation ? test.negation : operand;
+        auto loc = target->getBeginLoc();
+        if (!ctx.locInSlice(loc)) continue;
+
+        auto range = clang::CharSourceRange::getTokenRange(target->getSourceRange());
+        auto source = clang::Lexer::getSourceText(
+            clang::CharSourceRange::getTokenRange(operand->getSourceRange()),
+            sm, ctx.ast.getLangOpts()).str();
+        std::string symbol = source;
+        if (auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(operand->IgnoreParenImpCasts())) {
+            symbol = ref->getDecl()->getNameAsString();
+        }
+        LintFix fix;
+        const char *id = "T-M25-R11-11-compare";
+        bool editable = ctx.locInSlice(loc, true) && !containsMacro(target) && !source.empty();
+        if (editable) {
+            // Assignment, comma and conditional expressions bind below equality.
+            const auto *written = operand->IgnoreImpCasts();
+            const auto *bin = llvm::dyn_cast<clang::BinaryOperator>(written);
+            if ((bin && (bin->isAssignmentOp() || bin->getOpcode() == clang::BO_Comma)) ||
+                llvm::isa<clang::AbstractConditionalOperator>(written)) {
+                source = "(" + source + ")";
+            }
+            source += test.negation ? " == NULL" : " != NULL";
+            if (test.negation && wrapNegation(ctx.ast, test.negation)) source = "(" + source + ")";
+            editable = ctx.makeLintFix(range, source, "machine", id, fix);
+        }
+        std::vector<LintFix> fixes;
+        auto expansion = sm.getExpansionLoc(loc);
+        if (editable || ctx.makeLintFix(clang::CharSourceRange::getCharRange(expansion, expansion),
+                                        "", "none", id, fix)) {
+            fixes.push_back(fix);
+        }
+        ctx.addM25Diag("T-M25-R11-11", loc,
+                       "Implicit pointer test: " + symbol,
+                       "Compare the pointer with NULL using != or ==.", fixes);
+    }
+}
+
 #ifdef TARTARUS_LINT_SELFTEST
 // Selftest rule T-M25-R0-0 (CP 8.1): fires on a function named m25_example_bad
 // with a structured suggested fix. Compiled only under TARTARUS_LINT_SELFTEST
@@ -256,6 +352,14 @@ static void checkSelftestTier0(Misra25Ctx &ctx) {
 #endif // TARTARUS_LINT_SELFTEST
 
 static const Misra25Rule kMisra25Rules[] = {
+    {
+        "T-M25-R11-11",
+        "11.11",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR1111,
+    },
 #ifdef TARTARUS_LINT_SELFTEST
     {
         "T-M25-R0-0",
@@ -391,6 +495,7 @@ void Misra25Visitor::runRules() {
         detectDialect(Ctx_.getLangOpts()),
         normalizeComplianceTier(Cfg_.compliance),
         Functions_,
+        PointerTests_,
     };
     for (const Misra25Rule &rule : kMisra25Rules) {
         if (!rule.id || !rule.run) {

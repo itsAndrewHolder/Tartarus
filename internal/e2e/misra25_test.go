@@ -93,7 +93,12 @@ func TestMisra25(t *testing.T) {
 					copyDir(t, filepath.Join(root, "testdata", "misra25", r.Slug, dirName), workDir)
 					lockSliceDir(t, workDir)
 
-					code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+					args := []string{"check", workDir, "--phase", "verify", "--fast", "--image", image, "--json"}
+					if dirName == "neg_contexts" {
+						// Inspect every range before equal-symbol findings are grouped.
+						args = append(args, "--assert-fixes")
+					}
+					code, rep, out := runTartarusJSON(t, bin, args...)
 
 					if r.Kind == "pos" {
 						if code != 0 || rep.Status != diag.StatusPass {
@@ -128,6 +133,10 @@ func TestMisra25(t *testing.T) {
 					}
 					fp1 := matched.Fingerprint
 
+					if r.Rule == "T-M25-R11-11" {
+						checkPointerFixes(t, dirName, rep.Diagnostics)
+					}
+
 					if r.Rule == "T-M25-R0-0" {
 						if len(matched.Fixes) != 1 {
 							t.Fatalf("T-M25-R0-0 expected 1 structured fix, got %d:\n%s", len(matched.Fixes), out)
@@ -143,7 +152,7 @@ func TestMisra25(t *testing.T) {
 
 					// Second run must produce the exact same fingerprint (`--fast`
 					// does not write .tartarus-state.json or consume retries).
-					code2, rep2, out2 := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+					code2, rep2, out2 := runTartarusJSON(t, bin, args...)
 					if code2 == 0 {
 						t.Fatalf("second run on %s/%s passed unexpectedly:\n%s", r.Slug, dirName, out2)
 					}
@@ -457,5 +466,83 @@ func TestCxxParseSmoke(t *testing.T) {
 		if d.RuleID == "T-LINT-PARSE" {
 			t.Fatalf("C++17 parse smoke hit T-LINT-PARSE:\n%s", out)
 		}
+	}
+}
+
+// TestFix locks a fresh copy and compares the complete before/after slices,
+// including the generated lock. Static transcripts cannot compute this digest.
+func TestFix(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+	const rule = "T-M25-R11-11"
+	t.Run(rule, func(t *testing.T) {
+		dir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "misra25", "r11_11", "neg_if"), dir)
+		lockSliceDir(t, dir)
+		read := func(base, name string) string {
+			t.Helper()
+			b, err := os.ReadFile(filepath.Join(base, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+		lock := read(dir, contract.LockFilename)
+		compare := func(stage string) {
+			t.Helper()
+			expected := filepath.Join(root, "testdata", "fix", rule, stage)
+			for _, name := range []string{"r11_11.c", "r11_11.h", "test_r11_11.c", contract.ManifestFilename} {
+				if got, want := read(dir, name), read(expected, name); got != want {
+					t.Fatalf("%s %s mismatch: got %q, want %q", stage, name, got, want)
+				}
+			}
+			if read(dir, contract.LockFilename) != lock {
+				t.Fatal("lock changed")
+			}
+		}
+		compare("before")
+		code, _, out := runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
+		var result struct {
+			Applied  bool
+			Reverify *diag.Report
+			Edits    []struct {
+				RuleID string `json:"rule_id"`
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 || !result.Applied || result.Reverify == nil || result.Reverify.Status != diag.StatusPass || len(result.Edits) != 1 || result.Edits[0].RuleID != rule {
+			t.Fatalf("fix --apply or fast re-verification failed (%v, exit %d):\n%s", err, code, out)
+		}
+		compare("after")
+		if !strings.Contains(read(dir, "r11_11.c"), "if (p != NULL)") {
+			t.Fatal("missing explicit pointer comparison")
+		}
+	})
+}
+
+func checkPointerFixes(t *testing.T, name string, ds []diag.Diagnostic) {
+	t.Helper()
+	want := map[string][]string{
+		"neg_if":       {"p != NULL"},
+		"neg_not":      {"p == NULL"},
+		"neg_logical":  {"p != NULL", "q == NULL"},
+		"neg_macro":    {""},
+		"neg_contexts": {"p != NULL", "p != NULL", "p != NULL", "p != NULL", "p != NULL", "p == NULL", "(p == NULL)", "(p = &fallback) != NULL", "(p == NULL)"},
+	}[name]
+	app := diag.ApplicabilityMachine
+	if name == "neg_macro" {
+		app = diag.ApplicabilityNone
+	}
+	n := 0
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R11-11" {
+			continue
+		}
+		if n >= len(want) || len(d.Fixes) != 1 || d.Fixes[0].Replacement != want[n] || d.Fixes[0].Applicability != app || d.Occurrences != 1 {
+			t.Fatalf("%s: finding %d, want %v (%s), got %+v", name, n, want, app, d)
+		}
+		n++
+	}
+	if n != len(want) {
+		t.Fatalf("%s: got %d findings, want %d", name, n, len(want))
 	}
 }

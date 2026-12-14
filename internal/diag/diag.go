@@ -450,6 +450,12 @@ func computeFingerprint(d Diagnostic) string {
 		fingerprintPath(d.File),
 		fingerprintMessage(d.Message),
 	}, "|")
+	// Rule 11.11 groups positive and negated tests of the same symbol.
+	// The fix planner receives ungrouped ranges (cmdCheck --assert-fixes).
+	if d.RuleID == "T-M25-R11-11" {
+		symbol := strings.TrimPrefix(d.Message, "Implicit pointer test: ")
+		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), symbol}, "|")
+	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:16]
 }

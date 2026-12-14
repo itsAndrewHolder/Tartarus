@@ -115,7 +115,7 @@ const (
 	FixKindNone      = "none"
 )
 
-// fpStd is the fingerprint input set of every rule today: computeFingerprint
+// fpStd is the fingerprint default input set: computeFingerprint
 // hashes rule_id|gate|file|normalized message (no line or column).
 var fpStd = []string{"rule", "gate", "file", "message"}
 
@@ -2522,6 +2522,20 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "tartarus build examples/ringbuf --target native --out build/ringbuf/native",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "Docker availability and host filesystem permissions are infrastructure issues outside source code",
+	},
+	"T-M25-R11-11": {
+		ID:                "T-M25-R11-11",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A condition or logical operator tests a pointer implicitly.",
+		Rationale:         "An explicit null check makes it clear whether the branch handles a missing pointer or a present one.",
+		Hint:              "Compare the pointer with NULL using != or ==.",
+		Example:           "if (p != NULL) { use(p); }",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindMachine,
+		Guidelines:        []string{"11.11"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
 	},
 	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
 	"T-M25-R0-0": {

@@ -10,9 +10,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: d15fa740e25b4dfa8a62bce5a595bc047e569e0df8964a1b9df277cad09b346b -->
+<!-- source-sha256: b4a0dbb00146c2d1be6e2c33472bac4210b303851a67f172496925193fc7ddde -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **234 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **235 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -69,7 +69,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **234 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ |
 
-## Layer L1 (66 rules)
+## Layer L1 (67 rules)
 
 | Rule ID | Layer | Cause | Fix |
 | :--- | :--- | :--- | :--- |
@@ -131,6 +131,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **234 static rules** a
 | `T-L1-U64-OPAQUE` | `L1` | Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof). | use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values. _(fix: `none`)_ |
 | `T-LINT-ERROR` | `L1` | tartarus-lint exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ |
 | `T-LINT-PARSE` | `L1` | Failed to parse JSON output from tartarus-lint. | Check tartarus-lint stderr or run 'tartarus doctor'. _(fix: `none`)_ |
+| `T-M25-R11-11` | `L1` | A condition or logical operator tests a pointer implicitly. | Compare the pointer with NULL using != or ==. _(fix: `machine`)_ |
 | `T-MISRA-10.3` | `L1` | Implicit narrowing or signedness-changing assignment conversion. | Use an explicit cast matching the target type, e.g. (t_u32)0U instead of 0UL. _(fix: `none`)_ |
 | `T-MISRA-10.4` | `L1` | Binary operator mixes mismatched essential types (e.g. signed vs unsigned). | Cast or declare both operands with the exact same essential type before operating. _(fix: `none`)_ |
 | `T-MISRA-10.8` | `L1` | Composite expression cast directly to a wider or different essential type. | Compute the composite expression in a typed local variable before casting. _(fix: `none`)_ |

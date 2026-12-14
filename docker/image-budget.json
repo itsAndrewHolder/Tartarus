@@ -133,6 +133,11 @@
       "checkpoint": "8.2",
       "bytes": 4546,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.2 (38988d002261, 3677677444 bytes, up from 3677672898). CP 8.2: extended T-L1-NO-TENTATIVE-DEF in tartarus-lint for Rules 8.18 and 8.19."
+    },
+    {
+      "checkpoint": "8.3",
+      "bytes": 20370,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.3 (bd545e8e6458, 3677697814 bytes, up from 3677677444). Native pointer condition checks and structured Rule 11.11 fixes in tartarus-lint"
     }
   ],
   "wine_allowance_bytes": 0
