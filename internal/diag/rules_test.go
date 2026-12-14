@@ -686,3 +686,53 @@ func TestR182AndR183RuleMetadata(t *testing.T) {
 		}
 	}
 }
+
+// TestR186RuleMetadata (CP 8.9) verifies T-M25-R18-6 registry metadata,
+// FixKindNone rationale, Tier 0/1 severity promotion, encoding-independent
+// prose, and line-independent fingerprinting across escape routes.
+func TestR186RuleMetadata(t *testing.T) {
+	const id = "T-M25-R18-6"
+	doc, ok := LookupRule(id)
+	if !ok {
+		t.Fatalf("%s not found in ruleRegistry", id)
+	}
+	if err := CheckAgentNative(doc); err != nil {
+		t.Fatalf("%s failed CheckAgentNative: %v", id, err)
+	}
+	if doc.FixKind != FixKindNone || doc.NoMechanicalFix == "" {
+		t.Fatalf("%s FixKind=%q NoMechanicalFix=%q", id, doc.FixKind, doc.NoMechanicalFix)
+	}
+	if !strings.Contains(strings.ToLower(doc.Hint), "caller-supplied storage") ||
+		!strings.Contains(strings.ToLower(doc.Hint), "index/handle") {
+		t.Fatalf("%s Hint should recommend caller-supplied storage or index/handle: %q", id, doc.Hint)
+	}
+	prose := doc.Summary + " " + doc.Rationale + " " + doc.Hint + " " + doc.Example + " " + doc.NoMechanicalFix
+	for _, forbidden := range []string{"ReturnStmt", "DeclRefExpr", "VarDecl", "CompoundStmt", "MemberExpr", "BinaryOperator", "libclang", "clang::"} {
+		if strings.Contains(prose, forbidden) {
+			t.Fatalf("%s prose must remain encoding-independent (found %q): %q", id, forbidden, prose)
+		}
+	}
+	if len(doc.Guidelines) != 1 || doc.Guidelines[0] != "18.6" {
+		t.Fatalf("%s Guidelines = %v, want [18.6]", id, doc.Guidelines)
+	}
+	if doc.Claim != ClaimMisra {
+		t.Fatalf("%s Claim = %q, want %q", id, doc.Claim, ClaimMisra)
+	}
+	if cat0, ok := MisraCategoryForCompliance(id, "portable"); !ok || cat0 != "mandatory" {
+		t.Fatalf("Tier 0 %s = (%q, %v), want (mandatory, true)", id, cat0, ok)
+	}
+	if cat1, ok := MisraCategoryForCompliance(id, "c89_lp64"); !ok || cat1 != "required" {
+		t.Fatalf("Tier 1 %s = (%q, %v), want (required, true)", id, cat1, ok)
+	}
+	msgRet := "Address of automatic object 'local' escapes function via return."
+	msgOut := "Address of automatic object 'local' escapes through parameter 'out'."
+	d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "r18_6.c", Line: 8, Message: msgRet}
+	d1Moved := Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "r18_6.c", Line: 22, Message: msgRet}
+	d2 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "r18_6.c", Line: 8, Message: msgOut}
+	if computeFingerprint(d1) != computeFingerprint(d1Moved) {
+		t.Fatalf("%s fingerprint changed across line move", id)
+	}
+	if computeFingerprint(d1) == computeFingerprint(d2) {
+		t.Fatalf("%s distinct escape routes unexpectedly collided", id)
+	}
+}

@@ -300,5 +300,45 @@
     "rule": "T-M25-R18-3",
     "file": "r18_2_3.c",
     "line": 0
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_return",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 10
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_out_param",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_global",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 11
+  },
+  {
+    "slug": "r18_6",
+    "kind": "pos",
+    "dir": "pos_local_use",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_6",
+    "kind": "pos",
+    "dir": "pos_caller_buffer",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 0
   }
 ]

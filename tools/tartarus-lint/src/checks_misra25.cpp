@@ -3932,6 +3932,1571 @@ static void checkR183(Misra25Ctx &ctx) {
     runR18PointerRule(ctx, false, true);
 }
 
+// ============================================================================
+// CP 8.9: MISRA C:2025 Rule 18.6 (T-M25-R18-6) — automatic storage address
+// escape detection (intraprocedural).
+// ============================================================================
+namespace {
+
+static const char *const kR186Hint =
+    "Pass caller-supplied storage as a parameter (Q20) or return an index/handle "
+    "instead of an automatic object's address.";
+
+struct R186Origin {
+    const clang::VarDecl *var = nullptr;
+    const clang::CompoundLiteralExpr *compLit = nullptr;
+    int scopeId = 0; // 1 = parameters and function body; >1 = nested block scopes
+    std::string name;
+
+    bool valid() const { return var != nullptr || compLit != nullptr; }
+};
+
+enum class R186TargetKind {
+    None,
+    Return,
+    OutParam,
+    GlobalOrStatic,
+    Local,
+};
+
+struct R186Target {
+    R186TargetKind kind = R186TargetKind::None;
+    std::string name;
+    int localScopeId = 0;
+
+    bool validExternal() const {
+        return kind == R186TargetKind::OutParam || kind == R186TargetKind::GlobalOrStatic;
+    }
+    bool sameExternal(const R186Target &o) const {
+        return validExternal() && kind == o.kind && name == o.name;
+    }
+};
+
+class R186EscapeAnalyzer {
+public:
+    explicit R186EscapeAnalyzer(Misra25Ctx &ctx) : Ctx_(ctx) {}
+
+    void runFunction(const clang::FunctionDecl *fd) {
+        if (!fd) return;
+        const clang::Stmt *body = fd->getBody();
+        if (!body) return;
+
+        EscapedVars_.clear();
+        VarScope_.clear();
+        ScopeParent_.clear();
+        ScopeParent_.push_back(-1); // index 0 unused
+        ScopeParent_.push_back(0);  // scope 1: function params and body top level
+        CurrentScope_ = 1;
+        Env_.clear();
+        FieldEnv_.clear();
+        TargetEnv_.clear();
+        TargetFieldEnv_.clear();
+
+        collectEscapedVars(body);
+
+        for (const clang::ParmVarDecl *param : fd->parameters()) {
+            if (!param) continue;
+            const auto *canon = llvm::cast<clang::VarDecl>(param->getCanonicalDecl());
+            VarScope_[canon] = 1;
+        }
+
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(body)) {
+            for (const clang::Stmt *child : cs->body()) {
+                walkStmt(child);
+            }
+        } else {
+            walkStmt(body);
+        }
+    }
+
+private:
+    struct EnvState {
+        std::map<const clang::VarDecl *, R186Origin> vars;
+        std::map<PtrFieldKey, R186Origin> fields;
+        std::map<const clang::VarDecl *, R186Target> targetVars;
+        std::map<PtrFieldKey, R186Target> targetFields;
+    };
+
+    struct MutationSummary {
+        std::set<const clang::VarDecl *> reassignedPtrVars;
+        std::set<const clang::VarDecl *> modifiedStructs;
+    };
+
+    Misra25Ctx &Ctx_;
+    std::set<const clang::VarDecl *> EscapedVars_;
+    std::map<const clang::VarDecl *, int> VarScope_;
+    std::vector<int> ScopeParent_;
+    int CurrentScope_ = 1;
+    std::map<const clang::VarDecl *, R186Origin> Env_;
+    std::map<PtrFieldKey, R186Origin> FieldEnv_;
+    std::map<const clang::VarDecl *, R186Target> TargetEnv_;
+    std::map<PtrFieldKey, R186Target> TargetFieldEnv_;
+
+    static const clang::VarDecl *canonicalVar(const clang::Decl *d) {
+        const auto *vd = llvm::dyn_cast_or_null<clang::VarDecl>(d);
+        if (!vd) return nullptr;
+        return llvm::cast<clang::VarDecl>(vd->getCanonicalDecl());
+    }
+
+    static bool isPointerVar(const clang::VarDecl *vd) {
+        return vd && !vd->getType().isNull() && vd->getType()->isPointerType();
+    }
+
+    bool isAutoLocal(const clang::VarDecl *vd) const {
+        if (!vd || !vd->hasLocalStorage()) {
+            return false;
+        }
+        if (vd->getStorageClass() == clang::SC_Static ||
+            vd->getStorageClass() == clang::SC_Extern) {
+            return false;
+        }
+        return VarScope_.count(vd) > 0;
+    }
+
+    int scopeOf(const clang::VarDecl *vd) const {
+        auto it = VarScope_.find(vd);
+        return (it != VarScope_.end()) ? it->second : 0;
+    }
+
+    int pushScope() {
+        int id = static_cast<int>(ScopeParent_.size());
+        ScopeParent_.push_back(CurrentScope_);
+        int prev = CurrentScope_;
+        CurrentScope_ = id;
+        return prev;
+    }
+
+    bool scopeStrictlyOutlives(int targetScope, int sourceScope) const {
+        if (targetScope <= 0 || sourceScope <= 0 || targetScope == sourceScope) {
+            return false;
+        }
+        if (sourceScope >= static_cast<int>(ScopeParent_.size())) {
+            return false;
+        }
+        int cur = ScopeParent_[sourceScope];
+        while (cur > 0 && cur < static_cast<int>(ScopeParent_.size())) {
+            if (cur == targetScope) {
+                return true;
+            }
+            cur = ScopeParent_[cur];
+        }
+        return false;
+    }
+
+    bool isDeeperOrigin(const R186Origin &a, const R186Origin &b) const {
+        if (!a.valid()) return false;
+        if (!b.valid()) return true;
+        return scopeStrictlyOutlives(b.scopeId, a.scopeId);
+    }
+
+    // Collect local pointer or record variables whose address is taken so we
+    // never trust stale straight-line Env_/FieldEnv_ entries across indirect writes.
+    void collectEscapedVars(const clang::Stmt *s) {
+        if (!s) return;
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s) ||
+            llvm::isa<clang::OffsetOfExpr>(s)) {
+            return;
+        }
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(s)) {
+            if (!gs->isResultDependent()) {
+                collectEscapedVars(gs->getResultExpr());
+            }
+            return;
+        }
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(s)) {
+            if (uo->getOpcode() == clang::UO_AddrOf) {
+                const clang::Expr *sub = stripPtrWrappers(uo->getSubExpr());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(sub)) {
+                    if (const clang::VarDecl *vd = canonicalVar(dre->getDecl())) {
+                        if (isPointerVar(vd) ||
+                            (!vd->getType().isNull() && vd->getType()->isRecordType())) {
+                            EscapedVars_.insert(vd);
+                        }
+                    }
+                } else if (const auto *me = llvm::dyn_cast_or_null<clang::MemberExpr>(sub)) {
+                    if (!me->isArrow() && !me->getType().isNull() &&
+                        (me->getType()->isPointerType() || me->getType()->isRecordType())) {
+                        const clang::Expr *cur = me->getBase();
+                        while (cur) {
+                            cur = stripPtrWrappers(cur);
+                            if (const auto *innerMe = llvm::dyn_cast_or_null<clang::MemberExpr>(cur)) {
+                                if (innerMe->isArrow()) break;
+                                cur = innerMe->getBase();
+                            } else if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(cur)) {
+                                if (const clang::VarDecl *vd = canonicalVar(dre->getDecl())) {
+                                    EscapedVars_.insert(vd);
+                                }
+                                break;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (const clang::Stmt *child : s->children()) {
+            collectEscapedVars(child);
+        }
+    }
+
+    static bool isSelfAdditiveStep(const clang::VarDecl *lhsVar, const clang::Expr *rhs) {
+        const clang::Expr *e = stripPtrWrappers(rhs);
+        while (e) {
+            e = stripPtrWrappers(e);
+            if (!e) return false;
+            if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+                auto ck = ce->getCastKind();
+                if (ck == clang::CK_LValueToRValue || ck == clang::CK_NoOp ||
+                    ck == clang::CK_BitCast) {
+                    e = ce->getSubExpr();
+                    continue;
+                }
+                return false;
+            }
+            if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+                if (bo->getOpcode() == clang::BO_Add) {
+                    const clang::Expr *l = bo->getLHS();
+                    const clang::Expr *r = bo->getRHS();
+                    if (l && !l->getType().isNull() && l->getType()->isPointerType()) {
+                        e = l;
+                        continue;
+                    }
+                    if (r && !r->getType().isNull() && r->getType()->isPointerType()) {
+                        e = r;
+                        continue;
+                    }
+                    return false;
+                }
+                if (bo->getOpcode() == clang::BO_Sub) {
+                    const clang::Expr *l = bo->getLHS();
+                    const clang::Expr *r = bo->getRHS();
+                    if (l && !l->getType().isNull() && l->getType()->isPointerType() &&
+                        r && !r->getType().isNull() && !r->getType()->isPointerType()) {
+                        e = l;
+                        continue;
+                    }
+                    return false;
+                }
+                return false;
+            }
+            if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+                return canonicalVar(dre->getDecl()) == lhsVar;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    void collectMutations(const clang::Stmt *s, MutationSummary &out) const {
+        if (!s) return;
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s) ||
+            llvm::isa<clang::OffsetOfExpr>(s)) {
+            return;
+        }
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(s)) {
+            if (!gs->isResultDependent()) {
+                collectMutations(gs->getResultExpr(), out);
+            }
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(s)) {
+            if (bo->getOpcode() == clang::BO_Assign) {
+                const clang::Expr *lhs = stripPtrWrappers(bo->getLHS());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(lhs)) {
+                    if (const clang::VarDecl *vd = canonicalVar(dre->getDecl())) {
+                        if (isPointerVar(vd)) {
+                            if (!isSelfAdditiveStep(vd, bo->getRHS())) {
+                                out.reassignedPtrVars.insert(vd);
+                            }
+                        } else if (!vd->getType().isNull() && vd->getType()->isRecordType()) {
+                            out.modifiedStructs.insert(vd);
+                        }
+                    }
+                } else if (const auto *me = llvm::dyn_cast_or_null<clang::MemberExpr>(lhs)) {
+                    if (!me->isArrow()) {
+                        const clang::Expr *cur = me->getBase();
+                        while (cur) {
+                            cur = stripPtrWrappers(cur);
+                            if (const auto *inner = llvm::dyn_cast_or_null<clang::MemberExpr>(cur)) {
+                                if (inner->isArrow()) {
+                                    break;
+                                }
+                                cur = inner->getBase();
+                            } else if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(cur)) {
+                                if (const clang::VarDecl *vd = canonicalVar(dre->getDecl())) {
+                                    out.modifiedStructs.insert(vd);
+                                }
+                                break;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else if (bo->isCompoundAssignmentOp()) {
+                const clang::Expr *lhs = stripPtrWrappers(bo->getLHS());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(lhs)) {
+                    const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+                    if (vd && isPointerVar(vd) &&
+                        bo->getOpcode() != clang::BO_AddAssign &&
+                        bo->getOpcode() != clang::BO_SubAssign) {
+                        out.reassignedPtrVars.insert(vd);
+                    }
+                }
+            }
+        }
+        for (const clang::Stmt *child : s->children()) {
+            collectMutations(child, out);
+        }
+    }
+
+    void clearStructFields(const clang::VarDecl *rootVar) {
+        for (auto it = FieldEnv_.begin(); it != FieldEnv_.end(); ) {
+            if (it->first.root == rootVar) it = FieldEnv_.erase(it);
+            else ++it;
+        }
+        for (auto it = TargetFieldEnv_.begin(); it != TargetFieldEnv_.end(); ) {
+            if (it->first.root == rootVar) it = TargetFieldEnv_.erase(it);
+            else ++it;
+        }
+    }
+
+    void applyMutations(const MutationSummary &mut) {
+        for (const clang::VarDecl *vd : mut.reassignedPtrVars) {
+            Env_.erase(vd);
+            TargetEnv_.erase(vd);
+        }
+        for (const clang::VarDecl *sd : mut.modifiedStructs) {
+            clearStructFields(sd);
+        }
+    }
+
+    EnvState saveEnv() const { return {Env_, FieldEnv_, TargetEnv_, TargetFieldEnv_}; }
+    void restoreEnv(const EnvState &st) {
+        Env_ = st.vars;
+        FieldEnv_ = st.fields;
+        TargetEnv_ = st.targetVars;
+        TargetFieldEnv_ = st.targetFields;
+    }
+
+    void mergeEnvs(const EnvState &a, const EnvState &b) {
+        Env_.clear();
+        FieldEnv_.clear();
+        TargetEnv_.clear();
+        TargetFieldEnv_.clear();
+
+        // Keep an automatic origin after a branch merge only when both
+        // reachable paths carry an automatic origin (avoids correlated-branch FPs).
+        for (const auto &kv : a.vars) {
+            auto itb = b.vars.find(kv.first);
+            if (itb != b.vars.end() && kv.second.valid() && itb->second.valid()) {
+                Env_[kv.first] = isDeeperOrigin(itb->second, kv.second) ? itb->second : kv.second;
+            }
+        }
+        for (const auto &kv : a.fields) {
+            auto itb = b.fields.find(kv.first);
+            if (itb != b.fields.end() && kv.second.valid() && itb->second.valid()) {
+                FieldEnv_[kv.first] = isDeeperOrigin(itb->second, kv.second) ? itb->second : kv.second;
+            }
+        }
+        for (const auto &kv : a.targetVars) {
+            auto itb = b.targetVars.find(kv.first);
+            if (itb != b.targetVars.end() && kv.second.sameExternal(itb->second)) {
+                TargetEnv_[kv.first] = kv.second;
+            }
+        }
+        for (const auto &kv : a.targetFields) {
+            auto itb = b.targetFields.find(kv.first);
+            if (itb != b.targetFields.end() && kv.second.sameExternal(itb->second)) {
+                TargetFieldEnv_[kv.first] = kv.second;
+            }
+        }
+    }
+
+    static bool stmtAlwaysExits(const clang::Stmt *s) {
+        if (!s) return false;
+        if (llvm::isa<clang::ReturnStmt>(s) ||
+            llvm::isa<clang::GotoStmt>(s) ||
+            llvm::isa<clang::BreakStmt>(s) ||
+            llvm::isa<clang::ContinueStmt>(s)) {
+            return true;
+        }
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            return stmtAlwaysExits(as->getSubStmt());
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            if (cs->body_empty()) return false;
+            return stmtAlwaysExits(cs->body_back());
+        }
+        if (const auto *ifs = llvm::dyn_cast<clang::IfStmt>(s)) {
+            return ifs->getElse() &&
+                   stmtAlwaysExits(ifs->getThen()) &&
+                   stmtAlwaysExits(ifs->getElse());
+        }
+        return false;
+    }
+
+    // Build a non-arrow field path rooted at a local record variable.
+    bool extractLocalFieldKey(const clang::MemberExpr *me, PtrFieldKey &out) const {
+        if (!me || me->isArrow()) return false;
+        std::vector<PtrPathStep> rev;
+        const clang::Expr *cur = me;
+        while (cur) {
+            cur = stripPtrWrappers(cur);
+            if (const auto *m = llvm::dyn_cast_or_null<clang::MemberExpr>(cur)) {
+                if (m->isArrow()) return false;
+                const auto *fd = llvm::dyn_cast_or_null<clang::FieldDecl>(m->getMemberDecl());
+                if (!fd) return false;
+                PtrPathStep step;
+                step.isIndex = false;
+                step.field = llvm::cast<clang::FieldDecl>(fd->getCanonicalDecl());
+                rev.push_back(step);
+                cur = m->getBase();
+            } else if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(cur)) {
+                const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+                if (!vd || !isAutoLocal(vd) || EscapedVars_.count(vd)) {
+                    return false;
+                }
+                out.root = vd;
+                out.path.assign(rev.rbegin(), rev.rend());
+                return true;
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    // Determine whether an lvalue expression lives inside an automatic object
+    // of this function (used for `&expr` and array-to-pointer decay).
+    R186Origin evalLValueAutoOrigin(const clang::Expr *e) const {
+        e = stripPtrWrappers(e);
+        if (!e) return {};
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+            if (isAutoLocal(vd)) {
+                R186Origin o;
+                o.var = vd;
+                o.scopeId = scopeOf(vd);
+                o.name = vd->getNameAsString();
+                return o;
+            }
+            return {};
+        }
+
+        if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+            return evalAutoOrigin(ase->getBase(), true);
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            if (me->isArrow()) {
+                return evalAutoOrigin(me->getBase(), true);
+            }
+            return evalLValueAutoOrigin(me->getBase());
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (uo->getOpcode() == clang::UO_Deref) {
+                return evalAutoOrigin(uo->getSubExpr(), true);
+            }
+            return {};
+        }
+
+        if (const auto *cle = llvm::dyn_cast<clang::CompoundLiteralExpr>(e)) {
+            if (!cle->isFileScope()) {
+                R186Origin o;
+                o.compLit = cle;
+                o.scopeId = CurrentScope_;
+                o.name = "<compound literal>";
+                return o;
+            }
+            return {};
+        }
+
+        return {};
+    }
+
+    R186Origin evalPointerLoadAutoOrigin(const clang::Expr *lval) const {
+        lval = stripPtrWrappers(lval);
+        if (!lval) return {};
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(lval)) {
+            const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+            if (!vd || EscapedVars_.count(vd)) return {};
+            auto it = Env_.find(vd);
+            if (it != Env_.end()) {
+                return it->second;
+            }
+            return {};
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(lval)) {
+            PtrFieldKey fk;
+            if (extractLocalFieldKey(me, fk)) {
+                auto it = FieldEnv_.find(fk);
+                if (it != FieldEnv_.end()) {
+                    return it->second;
+                }
+            }
+            return {};
+        }
+
+        return {};
+    }
+
+    // Determine whether a pointer-valued expression points to an automatic
+    // object of this function.
+    R186Origin evalAutoOrigin(const clang::Expr *e, bool allowEitherBranch) const {
+        e = stripPtrWrappers(e);
+        if (!e || isNullPointerExpr(e, Ctx_.ast)) {
+            return {};
+        }
+
+        if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+            const clang::Expr *sub = ce->getSubExpr();
+            auto ck = ce->getCastKind();
+            if (ck == clang::CK_ArrayToPointerDecay) {
+                return evalLValueAutoOrigin(sub);
+            }
+            if (ck == clang::CK_FunctionToPointerDecay ||
+                ck == clang::CK_NullToPointer ||
+                ck == clang::CK_IntegralToPointer) {
+                return {};
+            }
+            if (ck == clang::CK_NoOp || ck == clang::CK_BitCast) {
+                if (sub && !sub->getType().isNull() &&
+                    (sub->getType()->isPointerType() || sub->getType()->isArrayType())) {
+                    return evalAutoOrigin(sub, allowEitherBranch);
+                }
+                return {};
+            }
+            if (ck == clang::CK_LValueToRValue) {
+                return evalPointerLoadAutoOrigin(sub);
+            }
+            return {};
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (uo->getOpcode() == clang::UO_AddrOf) {
+                return evalLValueAutoOrigin(uo->getSubExpr());
+            }
+            if (uo->isIncrementDecrementOp()) {
+                return evalPointerLoadAutoOrigin(uo->getSubExpr());
+            }
+            return {};
+        }
+
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            const auto op = bo->getOpcode();
+            if (op == clang::BO_Add) {
+                const clang::Expr *l = bo->getLHS();
+                const clang::Expr *r = bo->getRHS();
+                if (l && !l->getType().isNull() && l->getType()->isPointerType()) {
+                    return evalAutoOrigin(l, allowEitherBranch);
+                }
+                if (r && !r->getType().isNull() && r->getType()->isPointerType()) {
+                    return evalAutoOrigin(r, allowEitherBranch);
+                }
+                return {};
+            }
+            if (op == clang::BO_Sub) {
+                const clang::Expr *l = bo->getLHS();
+                const clang::Expr *r = bo->getRHS();
+                if (l && !l->getType().isNull() && l->getType()->isPointerType() &&
+                    r && !r->getType().isNull() && !r->getType()->isPointerType()) {
+                    return evalAutoOrigin(l, allowEitherBranch);
+                }
+                return {};
+            }
+            if (op == clang::BO_AddAssign || op == clang::BO_SubAssign) {
+                return evalPointerLoadAutoOrigin(bo->getLHS());
+            }
+            if (op == clang::BO_Assign || op == clang::BO_Comma) {
+                return evalAutoOrigin(bo->getRHS(), allowEitherBranch);
+            }
+            return {};
+        }
+
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            R186Origin tb = evalAutoOrigin(co->getTrueExpr(), allowEitherBranch);
+            R186Origin fb = evalAutoOrigin(co->getFalseExpr(), allowEitherBranch);
+            if (tb.valid() && fb.valid()) {
+                return isDeeperOrigin(fb, tb) ? fb : tb;
+            }
+            if (allowEitherBranch) {
+                return tb.valid() ? tb : fb;
+            }
+            return {};
+        }
+
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            if (!gs->isResultDependent()) {
+                return evalAutoOrigin(gs->getResultExpr(), allowEitherBranch);
+            }
+            return {};
+        }
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            if (!dre->getType().isNull() && dre->getType()->isArrayType()) {
+                return evalLValueAutoOrigin(dre);
+            }
+            return evalPointerLoadAutoOrigin(dre);
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            if (!me->getType().isNull() && me->getType()->isArrayType()) {
+                return evalLValueAutoOrigin(me);
+            }
+            return evalPointerLoadAutoOrigin(me);
+        }
+
+        return {};
+    }
+
+    // Find an escaping automatic origin in a returned or assigned RHS value,
+    // including local structs whose pointer fields hold automatic addresses.
+    R186Origin findEscapingOrigin(const clang::Expr *rhs) const {
+        rhs = stripPtrWrappers(rhs);
+        if (!rhs || rhs->getType().isNull()) {
+            return {};
+        }
+        if (rhs->getType()->isPointerType() || rhs->getType()->isArrayType()) {
+            return evalAutoOrigin(rhs, true);
+        }
+        if (rhs->getType()->isRecordType()) {
+            return findRecordAutoOrigin(rhs);
+        }
+        return {};
+    }
+
+    R186Origin findInitListAutoOrigin(const clang::InitListExpr *ile) const {
+        if (!ile) return {};
+        R186Origin best;
+        for (const clang::Expr *init : ile->inits()) {
+            if (!init) continue;
+            R186Origin cur;
+            if (const auto *subIle = llvm::dyn_cast<clang::InitListExpr>(stripPtrWrappers(init))) {
+                cur = findInitListAutoOrigin(subIle);
+            } else {
+                cur = findEscapingOrigin(init);
+            }
+            if (cur.valid() && (!best.valid() || isDeeperOrigin(cur, best))) {
+                best = cur;
+            }
+        }
+        return best;
+    }
+
+    R186Origin findRecordAutoOrigin(const clang::Expr *e) const {
+        e = stripPtrWrappers(e);
+        if (!e) return {};
+        if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+            if (ce->getCastKind() == clang::CK_LValueToRValue ||
+                ce->getCastKind() == clang::CK_NoOp) {
+                return findRecordAutoOrigin(ce->getSubExpr());
+            }
+            return {};
+        }
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            R186Origin t = findRecordAutoOrigin(co->getTrueExpr());
+            R186Origin f = findRecordAutoOrigin(co->getFalseExpr());
+            if (t.valid() && f.valid()) {
+                return isDeeperOrigin(f, t) ? f : t;
+            }
+            return t.valid() ? t : f;
+        }
+        if (const auto *ile = llvm::dyn_cast<clang::InitListExpr>(e)) {
+            return findInitListAutoOrigin(ile);
+        }
+        if (const auto *cle = llvm::dyn_cast<clang::CompoundLiteralExpr>(e)) {
+            if (const auto *ile = llvm::dyn_cast_or_null<clang::InitListExpr>(
+                    stripPtrWrappers(cle->getInitializer()))) {
+                return findInitListAutoOrigin(ile);
+            }
+            return {};
+        }
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+            if (!vd || !isAutoLocal(vd) || EscapedVars_.count(vd)) return {};
+            R186Origin best;
+            for (const auto &kv : FieldEnv_) {
+                if (kv.first.root == vd && kv.second.valid()) {
+                    if (!best.valid() || isDeeperOrigin(kv.second, best)) {
+                        best = kv.second;
+                    }
+                }
+            }
+            return best;
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            PtrFieldKey prefix;
+            if (!extractLocalFieldKey(me, prefix)) return {};
+            R186Origin best;
+            for (const auto &kv : FieldEnv_) {
+                if (kv.first.root != prefix.root || kv.first.path.size() < prefix.path.size()) {
+                    continue;
+                }
+                bool match = true;
+                for (size_t i = 0; i < prefix.path.size(); ++i) {
+                    if (kv.first.path[i] != prefix.path[i]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match && kv.second.valid()) {
+                    if (!best.valid() || isDeeperOrigin(kv.second, best)) {
+                        best = kv.second;
+                    }
+                }
+            }
+            return best;
+        }
+        return {};
+    }
+
+    // Classify the storage targeted by writing to lvalue `lhs`.
+    R186Target classifyAssignTarget(const clang::Expr *lhs) const {
+        lhs = stripPtrWrappers(lhs);
+        if (!lhs) return {};
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(lhs)) {
+            const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+            if (!vd) return {};
+            if (!vd->hasLocalStorage() ||
+                vd->getStorageClass() == clang::SC_Static ||
+                vd->getStorageClass() == clang::SC_Extern) {
+                return {R186TargetKind::GlobalOrStatic, vd->getNameAsString(), 0};
+            }
+            if (isAutoLocal(vd)) {
+                return {R186TargetKind::Local, vd->getNameAsString(), scopeOf(vd)};
+            }
+            return {};
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(lhs)) {
+            if (me->isArrow()) {
+                return classifyPointerTarget(me->getBase());
+            }
+            return classifyAssignTarget(me->getBase());
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(lhs)) {
+            if (uo->getOpcode() == clang::UO_Deref) {
+                return classifyPointerTarget(uo->getSubExpr());
+            }
+            return {};
+        }
+
+        if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(lhs)) {
+            const clang::Expr *base = stripPtrWrappers(ase->getBase());
+            if (const auto *ce = llvm::dyn_cast_or_null<clang::CastExpr>(base)) {
+                if (ce->getCastKind() == clang::CK_ArrayToPointerDecay) {
+                    return classifyAssignTarget(ce->getSubExpr());
+                }
+            }
+            return classifyPointerTarget(base);
+        }
+
+        return {};
+    }
+
+    // Classify the storage pointed to by `ptrExpr` (used when writing through
+    // `*ptrExpr`, `ptrExpr->field`, or `ptrExpr[i]`).
+    R186Target classifyPointerTarget(const clang::Expr *ptrExpr) const {
+        ptrExpr = stripPtrWrappers(ptrExpr);
+        if (!ptrExpr || isNullPointerExpr(ptrExpr, Ctx_.ast)) {
+            return {};
+        }
+
+        // First: if the pointer points into a tracked local object, the store
+        // lands in that local's scope (so same-block indirect writes stay clean
+        // while outer-block local stores are caught).
+        R186Origin localDest = evalAutoOrigin(ptrExpr, false);
+        if (localDest.valid()) {
+            return {R186TargetKind::Local, localDest.name, localDest.scopeId};
+        }
+
+        if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(ptrExpr)) {
+            const clang::Expr *sub = ce->getSubExpr();
+            auto ck = ce->getCastKind();
+            if (ck == clang::CK_ArrayToPointerDecay) {
+                return classifyAssignTarget(sub);
+            }
+            if (ck == clang::CK_NoOp || ck == clang::CK_BitCast) {
+                if (sub && !sub->getType().isNull() &&
+                    (sub->getType()->isPointerType() || sub->getType()->isArrayType())) {
+                    return classifyPointerTarget(sub);
+                }
+                return {};
+            }
+            if (ck == clang::CK_LValueToRValue) {
+                return classifyPointerLoadTarget(sub);
+            }
+            return {};
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(ptrExpr)) {
+            if (uo->getOpcode() == clang::UO_AddrOf) {
+                return classifyAssignTarget(uo->getSubExpr());
+            }
+            if (uo->isIncrementDecrementOp()) {
+                return classifyPointerLoadTarget(uo->getSubExpr());
+            }
+            return {};
+        }
+
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(ptrExpr)) {
+            const auto op = bo->getOpcode();
+            if (op == clang::BO_Add) {
+                const clang::Expr *l = bo->getLHS();
+                const clang::Expr *r = bo->getRHS();
+                if (l && !l->getType().isNull() && l->getType()->isPointerType()) {
+                    return classifyPointerTarget(l);
+                }
+                if (r && !r->getType().isNull() && r->getType()->isPointerType()) {
+                    return classifyPointerTarget(r);
+                }
+                return {};
+            }
+            if (op == clang::BO_Sub) {
+                const clang::Expr *l = bo->getLHS();
+                const clang::Expr *r = bo->getRHS();
+                if (l && !l->getType().isNull() && l->getType()->isPointerType() &&
+                    r && !r->getType().isNull() && !r->getType()->isPointerType()) {
+                    return classifyPointerTarget(l);
+                }
+                return {};
+            }
+            if (op == clang::BO_AddAssign || op == clang::BO_SubAssign) {
+                return classifyPointerLoadTarget(bo->getLHS());
+            }
+            if (op == clang::BO_Assign || op == clang::BO_Comma) {
+                return classifyPointerTarget(bo->getRHS());
+            }
+            return {};
+        }
+
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(ptrExpr)) {
+            R186Target t = classifyPointerTarget(co->getTrueExpr());
+            R186Target f = classifyPointerTarget(co->getFalseExpr());
+            if (t.validExternal()) return t;
+            if (f.validExternal()) return f;
+            return {};
+        }
+
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(ptrExpr)) {
+            if (!gs->isResultDependent()) {
+                return classifyPointerTarget(gs->getResultExpr());
+            }
+            return {};
+        }
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(ptrExpr)) {
+            if (!dre->getType().isNull() && dre->getType()->isArrayType()) {
+                return classifyAssignTarget(dre);
+            }
+            return classifyPointerLoadTarget(dre);
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(ptrExpr)) {
+            if (!me->getType().isNull() && me->getType()->isArrayType()) {
+                return classifyAssignTarget(me);
+            }
+            return classifyPointerLoadTarget(me);
+        }
+
+        return {};
+    }
+
+    R186Target classifyPointerLoadTarget(const clang::Expr *lval) const {
+        lval = stripPtrWrappers(lval);
+        if (!lval) return {};
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(lval)) {
+            const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+            if (!vd) return {};
+            if (llvm::isa<clang::ParmVarDecl>(vd)) {
+                return {R186TargetKind::OutParam, vd->getNameAsString(), 0};
+            }
+            if (!vd->hasLocalStorage() ||
+                vd->getStorageClass() == clang::SC_Static ||
+                vd->getStorageClass() == clang::SC_Extern) {
+                return {R186TargetKind::GlobalOrStatic, vd->getNameAsString(), 0};
+            }
+            if (!EscapedVars_.count(vd)) {
+                auto it = TargetEnv_.find(vd);
+                if (it != TargetEnv_.end()) {
+                    return it->second;
+                }
+            }
+            return {};
+        }
+
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(lval)) {
+            if (me->isArrow()) {
+                return classifyPointerTarget(me->getBase());
+            }
+            PtrFieldKey fk;
+            if (extractLocalFieldKey(me, fk)) {
+                auto it = TargetFieldEnv_.find(fk);
+                if (it != TargetFieldEnv_.end()) {
+                    return it->second;
+                }
+                return {};
+            }
+            // Non-arrow member of a non-local struct (global/static struct holding a pointer).
+            R186Target baseT = classifyAssignTarget(me->getBase());
+            if (baseT.validExternal()) {
+                return baseT;
+            }
+            return {};
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(lval)) {
+            if (uo->getOpcode() == clang::UO_Deref) {
+                return classifyPointerTarget(uo->getSubExpr());
+            }
+            return {};
+        }
+
+        if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(lval)) {
+            const clang::Expr *base = stripPtrWrappers(ase->getBase());
+            if (const auto *ce = llvm::dyn_cast_or_null<clang::CastExpr>(base)) {
+                if (ce->getCastKind() == clang::CK_ArrayToPointerDecay) {
+                    R186Target baseT = classifyAssignTarget(ce->getSubExpr());
+                    if (baseT.validExternal()) return baseT;
+                    return {};
+                }
+            }
+            return classifyPointerTarget(base);
+        }
+
+        return {};
+    }
+
+    bool targetEscapesOrigin(const R186Target &target, const R186Origin &origin) const {
+        if (!origin.valid()) return false;
+        switch (target.kind) {
+        case R186TargetKind::Return:
+        case R186TargetKind::OutParam:
+        case R186TargetKind::GlobalOrStatic:
+            return true;
+        case R186TargetKind::Local:
+            return scopeStrictlyOutlives(target.localScopeId, origin.scopeId);
+        case R186TargetKind::None:
+            return false;
+        }
+        return false;
+    }
+
+    void reportEscape(clang::SourceLocation loc,
+                      const R186Origin &origin,
+                      const R186Target &target) {
+        const clang::SourceManager &sm = Ctx_.ast.getSourceManager();
+        if (!Ctx_.locInSlice(loc) || sm.isInSystemHeader(sm.getSpellingLoc(loc))) {
+            return;
+        }
+        std::string objDesc = origin.compLit
+            ? "automatic compound literal"
+            : ("automatic object '" + origin.name + "'");
+        std::string msg;
+        switch (target.kind) {
+        case R186TargetKind::Return:
+            msg = "Address of " + objDesc + " escapes function via return.";
+            break;
+        case R186TargetKind::OutParam:
+            msg = "Address of " + objDesc + " escapes through parameter '" +
+                  target.name + "'.";
+            break;
+        case R186TargetKind::GlobalOrStatic:
+            msg = "Address of " + objDesc + " escapes into static or file-scope pointer '" +
+                  target.name + "'.";
+            break;
+        case R186TargetKind::Local:
+            msg = "Address of " + objDesc + " escapes into longer-lived local '" +
+                  target.name + "'.";
+            break;
+        case R186TargetKind::None:
+            return;
+        }
+        Ctx_.addM25Diag("T-M25-R18-6", loc, msg, kR186Hint);
+    }
+
+    void assignPointerVar(const clang::VarDecl *vd, const clang::Expr *rhs) {
+        if (!vd || !isPointerVar(vd) || !isAutoLocal(vd)) {
+            return;
+        }
+        if (EscapedVars_.count(vd) || !rhs) {
+            Env_.erase(vd);
+            TargetEnv_.erase(vd);
+            return;
+        }
+        R186Origin orig = evalAutoOrigin(rhs, true);
+        if (orig.valid()) {
+            Env_[vd] = std::move(orig);
+            TargetEnv_.erase(vd);
+            return;
+        }
+        Env_.erase(vd);
+        R186Target ext = classifyPointerTarget(rhs);
+        if (ext.validExternal()) {
+            TargetEnv_[vd] = std::move(ext);
+        } else {
+            TargetEnv_.erase(vd);
+        }
+    }
+
+    void applyInitListToStruct(const clang::VarDecl *rootVar,
+                               const clang::RecordDecl *rd,
+                               const clang::InitListExpr *ile,
+                               std::vector<PtrPathStep> &path) {
+        if (!rootVar || !rd || !ile) return;
+        const clang::RecordDecl *def = rd->getDefinition();
+        if (!def) return;
+        if (def->isUnion()) {
+            const clang::FieldDecl *initField = ile->getInitializedFieldInUnion();
+            if (!initField || ile->getNumInits() == 0) return;
+            const clang::Expr *init = stripPtrWrappers(ile->getInit(0));
+            if (!init) return;
+            PtrPathStep step;
+            step.isIndex = false;
+            step.field = llvm::cast<clang::FieldDecl>(initField->getCanonicalDecl());
+            path.push_back(step);
+            if (!initField->getType().isNull() && initField->getType()->isPointerType()) {
+                R186Origin orig = evalAutoOrigin(init, true);
+                if (orig.valid()) {
+                    FieldEnv_[{rootVar, path}] = std::move(orig);
+                } else {
+                    R186Target ext = classifyPointerTarget(init);
+                    if (ext.validExternal()) {
+                        TargetFieldEnv_[{rootVar, path}] = std::move(ext);
+                    }
+                }
+            } else if (const auto *subIle = llvm::dyn_cast<clang::InitListExpr>(init)) {
+                if (const auto *rt = initField->getType()->getAs<clang::RecordType>()) {
+                    applyInitListToStruct(rootVar, rt->getDecl(), subIle, path);
+                }
+            }
+            path.pop_back();
+            return;
+        }
+
+        unsigned idx = 0;
+        for (const clang::FieldDecl *f : def->fields()) {
+            if (!f || f->isUnnamedBitField()) continue;
+            if (idx >= ile->getNumInits()) break;
+            const clang::Expr *init = stripPtrWrappers(ile->getInit(idx));
+            ++idx;
+            if (!init) continue;
+            PtrPathStep step;
+            step.isIndex = false;
+            step.field = llvm::cast<clang::FieldDecl>(f->getCanonicalDecl());
+            path.push_back(step);
+            if (!f->getType().isNull() && f->getType()->isPointerType()) {
+                R186Origin orig = evalAutoOrigin(init, true);
+                if (orig.valid()) {
+                    FieldEnv_[{rootVar, path}] = std::move(orig);
+                } else {
+                    R186Target ext = classifyPointerTarget(init);
+                    if (ext.validExternal()) {
+                        TargetFieldEnv_[{rootVar, path}] = std::move(ext);
+                    }
+                }
+            } else if (const auto *subIle = llvm::dyn_cast<clang::InitListExpr>(init)) {
+                if (!f->getType().isNull()) {
+                    if (const auto *rt = f->getType()->getAs<clang::RecordType>()) {
+                        applyInitListToStruct(rootVar, rt->getDecl(), subIle, path);
+                    }
+                }
+            }
+            path.pop_back();
+        }
+    }
+
+    void copyRecordFields(const clang::VarDecl *dstVar, const clang::Expr *rhs) {
+        if (!dstVar || !isAutoLocal(dstVar) || EscapedVars_.count(dstVar)) return;
+        clearStructFields(dstVar);
+        rhs = stripPtrWrappers(rhs);
+        while (const auto *ce = llvm::dyn_cast_or_null<clang::CastExpr>(rhs)) {
+            if (ce->getCastKind() == clang::CK_LValueToRValue ||
+                ce->getCastKind() == clang::CK_NoOp) {
+                rhs = stripPtrWrappers(ce->getSubExpr());
+            } else {
+                break;
+            }
+        }
+        if (!rhs) return;
+        if (const auto *ile = llvm::dyn_cast<clang::InitListExpr>(rhs)) {
+            if (!dstVar->getType().isNull()) {
+                if (const auto *rt = dstVar->getType()->getAs<clang::RecordType>()) {
+                    std::vector<PtrPathStep> path;
+                    applyInitListToStruct(dstVar, rt->getDecl(), ile, path);
+                }
+            }
+            return;
+        }
+        if (const auto *cle = llvm::dyn_cast<clang::CompoundLiteralExpr>(rhs)) {
+            if (const auto *ile = llvm::dyn_cast_or_null<clang::InitListExpr>(
+                    stripPtrWrappers(cle->getInitializer()))) {
+                if (!dstVar->getType().isNull()) {
+                    if (const auto *rt = dstVar->getType()->getAs<clang::RecordType>()) {
+                        std::vector<PtrPathStep> path;
+                        applyInitListToStruct(dstVar, rt->getDecl(), ile, path);
+                    }
+                }
+            }
+            return;
+        }
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(rhs)) {
+            const clang::VarDecl *srcVar = canonicalVar(dre->getDecl());
+            if (!srcVar || srcVar == dstVar || !isAutoLocal(srcVar) ||
+                EscapedVars_.count(srcVar)) {
+                return;
+            }
+            std::vector<std::pair<PtrFieldKey, R186Origin>> addOrigins;
+            for (const auto &kv : FieldEnv_) {
+                if (kv.first.root == srcVar) {
+                    addOrigins.push_back({{dstVar, kv.first.path}, kv.second});
+                }
+            }
+            for (auto &item : addOrigins) {
+                FieldEnv_[std::move(item.first)] = std::move(item.second);
+            }
+            std::vector<std::pair<PtrFieldKey, R186Target>> addTargets;
+            for (const auto &kv : TargetFieldEnv_) {
+                if (kv.first.root == srcVar) {
+                    addTargets.push_back({{dstVar, kv.first.path}, kv.second});
+                }
+            }
+            for (auto &item : addTargets) {
+                TargetFieldEnv_[std::move(item.first)] = std::move(item.second);
+            }
+        }
+    }
+
+    void walkAssignLhsSubexprs(const clang::Expr *lhs) {
+        lhs = stripPtrWrappers(lhs);
+        if (!lhs) return;
+        if (llvm::isa<clang::DeclRefExpr>(lhs)) {
+            return;
+        }
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(lhs)) {
+            if (uo->getOpcode() == clang::UO_Deref) {
+                walkExpr(uo->getSubExpr());
+                return;
+            }
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(lhs)) {
+            if (me->isArrow()) {
+                walkExpr(me->getBase());
+            } else {
+                walkAssignLhsSubexprs(me->getBase());
+            }
+            return;
+        }
+        if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(lhs)) {
+            walkExpr(ase->getIdx());
+            const clang::Expr *base = stripPtrWrappers(ase->getBase());
+            if (const auto *ce = llvm::dyn_cast_or_null<clang::CastExpr>(base)) {
+                if (ce->getCastKind() == clang::CK_ArrayToPointerDecay) {
+                    walkAssignLhsSubexprs(ce->getSubExpr());
+                    return;
+                }
+            }
+            walkExpr(base);
+            return;
+        }
+        walkExpr(lhs);
+    }
+
+    void walkExpr(const clang::Expr *e) {
+        if (!e) return;
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(e) ||
+            llvm::isa<clang::OffsetOfExpr>(e)) {
+            return;
+        }
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            if (!gs->isResultDependent()) {
+                walkExpr(gs->getResultExpr());
+            }
+            return;
+        }
+        if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+            walkExpr(pe->getSubExpr());
+            return;
+        }
+        if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+            walkExpr(ewc->getSubExpr());
+            return;
+        }
+        if (const auto *ce = llvm::dyn_cast<clang::CastExpr>(e)) {
+            walkExpr(ce->getSubExpr());
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            const auto op = bo->getOpcode();
+            if (op == clang::BO_Assign) {
+                walkExpr(bo->getRHS());
+                walkAssignLhsSubexprs(bo->getLHS());
+
+                R186Target target = classifyAssignTarget(bo->getLHS());
+                R186Origin origin = findEscapingOrigin(bo->getRHS());
+                if (targetEscapesOrigin(target, origin)) {
+                    reportEscape(bo->getOperatorLoc(), origin, target);
+                }
+
+                const clang::Expr *lhs = stripPtrWrappers(bo->getLHS());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(lhs)) {
+                    if (const clang::VarDecl *vd = canonicalVar(dre->getDecl())) {
+                        if (isPointerVar(vd)) {
+                            assignPointerVar(vd, bo->getRHS());
+                        } else if (!vd->getType().isNull() && vd->getType()->isRecordType()) {
+                            copyRecordFields(vd, bo->getRHS());
+                        }
+                    }
+                } else if (const auto *me = llvm::dyn_cast_or_null<clang::MemberExpr>(lhs)) {
+                    PtrFieldKey fk;
+                    if (extractLocalFieldKey(me, fk)) {
+                        if (!me->getType().isNull() && me->getType()->isPointerType()) {
+                            R186Origin fOrig = evalAutoOrigin(bo->getRHS(), true);
+                            if (fOrig.valid()) {
+                                FieldEnv_[fk] = std::move(fOrig);
+                                TargetFieldEnv_.erase(fk);
+                            } else {
+                                FieldEnv_.erase(fk);
+                                R186Target ext = classifyPointerTarget(bo->getRHS());
+                                if (ext.validExternal()) {
+                                    TargetFieldEnv_[fk] = std::move(ext);
+                                } else {
+                                    TargetFieldEnv_.erase(fk);
+                                }
+                            }
+                        } else {
+                            clearStructFields(fk.root);
+                        }
+                    }
+                }
+                return;
+            }
+            if (bo->isCompoundAssignmentOp()) {
+                walkExpr(bo->getRHS());
+                walkAssignLhsSubexprs(bo->getLHS());
+                const clang::Expr *lhs = stripPtrWrappers(bo->getLHS());
+                if (const auto *dre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(lhs)) {
+                    const clang::VarDecl *vd = canonicalVar(dre->getDecl());
+                    if (vd && isPointerVar(vd) &&
+                        op != clang::BO_AddAssign && op != clang::BO_SubAssign) {
+                        Env_.erase(vd);
+                        TargetEnv_.erase(vd);
+                    }
+                }
+                return;
+            }
+            if (op == clang::BO_Comma) {
+                walkExpr(bo->getLHS());
+                walkExpr(bo->getRHS());
+                return;
+            }
+            if (bo->isLogicalOp()) {
+                walkExpr(bo->getLHS());
+                EnvState beforeRhs = saveEnv();
+                walkExpr(bo->getRHS());
+                EnvState afterRhs = saveEnv();
+                mergeEnvs(beforeRhs, afterRhs);
+                return;
+            }
+            walkExpr(bo->getLHS());
+            walkExpr(bo->getRHS());
+            return;
+        }
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            walkExpr(co->getCond());
+            EnvState before = saveEnv();
+            walkExpr(co->getTrueExpr());
+            EnvState afterTrue = saveEnv();
+            restoreEnv(before);
+            walkExpr(co->getFalseExpr());
+            EnvState afterFalse = saveEnv();
+            mergeEnvs(afterTrue, afterFalse);
+            return;
+        }
+        if (const auto *call = llvm::dyn_cast<clang::CallExpr>(e)) {
+            walkExpr(call->getCallee());
+            for (const clang::Expr *arg : call->arguments()) {
+                walkExpr(arg);
+            }
+            return;
+        }
+        if (const auto *se = llvm::dyn_cast<clang::StmtExpr>(e)) {
+            walkStmt(se->getSubStmt());
+            return;
+        }
+        for (const clang::Stmt *child : e->children()) {
+            if (const auto *ce = llvm::dyn_cast_or_null<clang::Expr>(child)) {
+                walkExpr(ce);
+            }
+        }
+    }
+
+    // Walk a statement that introduces a block scope even when written without
+    // braces (e.g. a single-statement if/else/loop body with a compound literal).
+    void walkScopedSubStmt(const clang::Stmt *s) {
+        if (!s) return;
+        if (llvm::isa<clang::CompoundStmt>(s)) {
+            walkStmt(s);
+            return;
+        }
+        int prevScope = pushScope();
+        walkStmt(s);
+        CurrentScope_ = prevScope;
+    }
+
+    void walkStmt(const clang::Stmt *s) {
+        if (!s) return;
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            int prevScope = pushScope();
+            for (const clang::Stmt *child : cs->body()) {
+                walkStmt(child);
+            }
+            CurrentScope_ = prevScope;
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DeclStmt>(s)) {
+            for (const clang::Decl *d : ds->decls()) {
+                const auto *vd = llvm::dyn_cast<clang::VarDecl>(d);
+                if (!vd) continue;
+                const clang::VarDecl *canon = canonicalVar(vd);
+                const bool isAuto = vd->hasLocalStorage() &&
+                                    vd->getStorageClass() != clang::SC_Static &&
+                                    vd->getStorageClass() != clang::SC_Extern;
+                if (isAuto) {
+                    VarScope_[canon] = CurrentScope_;
+                }
+                if (vd->hasInit()) {
+                    walkExpr(vd->getInit());
+                    if (!isAuto) {
+                        R186Origin orig = findEscapingOrigin(vd->getInit());
+                        if (orig.valid()) {
+                            reportEscape(
+                                vd->getLocation(),
+                                orig,
+                                {R186TargetKind::GlobalOrStatic, vd->getNameAsString(), 0});
+                        }
+                    } else if (isPointerVar(canon)) {
+                        assignPointerVar(canon, vd->getInit());
+                    } else if (!canon->getType().isNull() && canon->getType()->isRecordType()) {
+                        copyRecordFields(canon, vd->getInit());
+                    }
+                } else if (isAuto && isPointerVar(canon)) {
+                    Env_.erase(canon);
+                    TargetEnv_.erase(canon);
+                }
+            }
+            return;
+        }
+        if (const auto *ifs = llvm::dyn_cast<clang::IfStmt>(s)) {
+            int prevScope = CurrentScope_;
+            bool pushed = false;
+            if (ifs->getInit()) {
+                prevScope = pushScope();
+                pushed = true;
+                walkStmt(ifs->getInit());
+            }
+            walkExpr(ifs->getCond());
+            EnvState before = saveEnv();
+            walkScopedSubStmt(ifs->getThen());
+            EnvState afterThen = saveEnv();
+            const bool thenExits = stmtAlwaysExits(ifs->getThen());
+            restoreEnv(before);
+            bool elseExits = false;
+            if (ifs->getElse()) {
+                walkScopedSubStmt(ifs->getElse());
+                elseExits = stmtAlwaysExits(ifs->getElse());
+            }
+            EnvState afterElse = saveEnv();
+            if (thenExits && !elseExits) {
+                restoreEnv(afterElse);
+            } else if (!thenExits && elseExits) {
+                restoreEnv(afterThen);
+            } else {
+                mergeEnvs(afterThen, afterElse);
+            }
+            if (pushed) {
+                CurrentScope_ = prevScope;
+            }
+            return;
+        }
+        if (const auto *sw = llvm::dyn_cast<clang::SwitchStmt>(s)) {
+            int prevScope = CurrentScope_;
+            bool pushed = false;
+            if (sw->getInit()) {
+                prevScope = pushScope();
+                pushed = true;
+                walkStmt(sw->getInit());
+            }
+            walkExpr(sw->getCond());
+            MutationSummary mut;
+            collectMutations(sw->getBody(), mut);
+            EnvState before = saveEnv();
+            applyMutations(mut);
+            EnvState caseBase = saveEnv();
+            walkSwitchBody(sw->getBody(), caseBase);
+            restoreEnv(before);
+            applyMutations(mut);
+            if (pushed) {
+                CurrentScope_ = prevScope;
+            }
+            return;
+        }
+        if (const auto *ls = llvm::dyn_cast<clang::LabelStmt>(s)) {
+            Env_.clear();
+            FieldEnv_.clear();
+            TargetEnv_.clear();
+            TargetFieldEnv_.clear();
+            walkStmt(ls->getSubStmt());
+            return;
+        }
+        if (const auto *ws = llvm::dyn_cast<clang::WhileStmt>(s)) {
+            MutationSummary mut;
+            collectMutations(ws->getCond(), mut);
+            collectMutations(ws->getBody(), mut);
+            EnvState before = saveEnv();
+            applyMutations(mut);
+            walkExpr(ws->getCond());
+            walkScopedSubStmt(ws->getBody());
+            restoreEnv(before);
+            applyMutations(mut);
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DoStmt>(s)) {
+            MutationSummary mut;
+            collectMutations(ds->getBody(), mut);
+            collectMutations(ds->getCond(), mut);
+            EnvState before = saveEnv();
+            applyMutations(mut);
+            walkScopedSubStmt(ds->getBody());
+            walkExpr(ds->getCond());
+            restoreEnv(before);
+            applyMutations(mut);
+            return;
+        }
+        if (const auto *fs = llvm::dyn_cast<clang::ForStmt>(s)) {
+            int prevScope = CurrentScope_;
+            bool pushed = false;
+            if (fs->getInit()) {
+                if (llvm::isa<clang::DeclStmt>(fs->getInit())) {
+                    prevScope = pushScope();
+                    pushed = true;
+                }
+                walkStmt(fs->getInit());
+            }
+            MutationSummary mut;
+            collectMutations(fs->getCond(), mut);
+            collectMutations(fs->getBody(), mut);
+            collectMutations(fs->getInc(), mut);
+            EnvState afterInit = saveEnv();
+            applyMutations(mut);
+            walkExpr(fs->getCond());
+            walkScopedSubStmt(fs->getBody());
+            walkExpr(fs->getInc());
+            restoreEnv(afterInit);
+            applyMutations(mut);
+            if (pushed) {
+                CurrentScope_ = prevScope;
+            }
+            return;
+        }
+        if (const auto *rs = llvm::dyn_cast<clang::ReturnStmt>(s)) {
+            if (rs->getRetValue()) {
+                walkExpr(rs->getRetValue());
+                R186Origin orig = findEscapingOrigin(rs->getRetValue());
+                if (orig.valid()) {
+                    reportEscape(
+                        rs->getReturnLoc(),
+                        orig,
+                        {R186TargetKind::Return, "", 0});
+                }
+            }
+            return;
+        }
+        if (llvm::isa<clang::GotoStmt>(s) ||
+            llvm::isa<clang::BreakStmt>(s) ||
+            llvm::isa<clang::ContinueStmt>(s) ||
+            llvm::isa<clang::NullStmt>(s)) {
+            return;
+        }
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            walkStmt(as->getSubStmt());
+            return;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CaseStmt>(s)) {
+            walkStmt(cs->getSubStmt());
+            return;
+        }
+        if (const auto *df = llvm::dyn_cast<clang::DefaultStmt>(s)) {
+            walkStmt(df->getSubStmt());
+            return;
+        }
+        if (const auto *e = llvm::dyn_cast<clang::Expr>(s)) {
+            walkExpr(e);
+            return;
+        }
+        for (const clang::Stmt *child : s->children()) {
+            walkStmt(child);
+        }
+    }
+
+    void walkSwitchBody(const clang::Stmt *s, const EnvState &caseBase) {
+        if (!s) return;
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            int prevScope = pushScope();
+            for (const clang::Stmt *child : cs->body()) {
+                if (const auto *c = llvm::dyn_cast<clang::CaseStmt>(child)) {
+                    restoreEnv(caseBase);
+                    walkSwitchBody(c->getSubStmt(), caseBase);
+                } else if (const auto *d = llvm::dyn_cast<clang::DefaultStmt>(child)) {
+                    restoreEnv(caseBase);
+                    walkSwitchBody(d->getSubStmt(), caseBase);
+                } else if (llvm::isa<clang::CompoundStmt>(child)) {
+                    walkSwitchBody(child, caseBase);
+                } else {
+                    walkStmt(child);
+                }
+            }
+            CurrentScope_ = prevScope;
+            return;
+        }
+        if (const auto *c = llvm::dyn_cast<clang::CaseStmt>(s)) {
+            restoreEnv(caseBase);
+            walkSwitchBody(c->getSubStmt(), caseBase);
+            return;
+        }
+        if (const auto *d = llvm::dyn_cast<clang::DefaultStmt>(s)) {
+            restoreEnv(caseBase);
+            walkSwitchBody(d->getSubStmt(), caseBase);
+            return;
+        }
+        walkStmt(s);
+    }
+};
+
+} // namespace
+
+static void checkR186(Misra25Ctx &ctx) {
+    R186EscapeAnalyzer analyzer(ctx);
+    for (const clang::FunctionDecl *fd : ctx.functions) {
+        if (!fd || !fd->isThisDeclarationADefinition() || fd->isDependentContext()) {
+            continue;
+        }
+        if (!fd->getBody() || !ctx.locInSlice(fd->getLocation())) {
+            continue;
+        }
+        analyzer.runFunction(fd);
+    }
+}
+
 #ifdef TARTARUS_LINT_SELFTEST
 // Selftest rule T-M25-R0-0 (CP 8.1): fires on a function named m25_example_bad
 // with a structured suggested fix. Compiled only under TARTARUS_LINT_SELFTEST
@@ -4028,6 +5593,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR183,
+    },
+    {
+        "T-M25-R18-6",
+        "18.6",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR186,
     },
     {
         "T-M25-R19-3",

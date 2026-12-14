@@ -90,6 +90,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r18_2_3" {
 				t.Run("pointer_ops", func(t *testing.T) { checkPointerPairOps(t, image) })
 			}
+			if slug == "r18_6" {
+				t.Run("escape_routes", func(t *testing.T) { checkR186EscapeRoutes(t, image) })
+			}
 			for _, r := range slugRows {
 				r := r
 				dirName := r.fixtureDirName()
@@ -158,6 +161,29 @@ func TestMisra25(t *testing.T) {
 						}
 						if dirName == "neg_lt_unknown" && !strings.Contains(matched.Message, "unknown provenance") {
 							t.Fatalf("%s message %q must name unknown provenance", r.Rule, matched.Message)
+						}
+					}
+					if r.Rule == "T-M25-R18-6" {
+						if matched.Severity != "error" || len(matched.Fixes) != 0 {
+							t.Fatalf("expected %s error without a fix: %+v", r.Rule, matched)
+						}
+						if !strings.Contains(strings.ToLower(matched.Hint), "caller-supplied storage") ||
+							!strings.Contains(strings.ToLower(matched.Hint), "index/handle") {
+							t.Fatalf("%s hint %q missing caller-supplied storage / index guidance", r.Rule, matched.Hint)
+						}
+						switch dirName {
+						case "neg_return":
+							if !strings.Contains(matched.Message, "'buf'") || !strings.Contains(matched.Message, "return") {
+								t.Fatalf("%s neg_return message %q missing object/route", r.Rule, matched.Message)
+							}
+						case "neg_out_param":
+							if !strings.Contains(matched.Message, "'local_val'") || !strings.Contains(matched.Message, "'out'") {
+								t.Fatalf("%s neg_out_param message %q missing object/param", r.Rule, matched.Message)
+							}
+						case "neg_global":
+							if !strings.Contains(matched.Message, "'local_val'") || !strings.Contains(matched.Message, "'g_saved'") {
+								t.Fatalf("%s neg_global message %q missing object/global", r.Rule, matched.Message)
+							}
 						}
 					}
 					if r.Rule == "T-M25-R11-11" {
@@ -930,6 +956,219 @@ void probe(const int *pa, const int *pb, int **pp, int **qq, struct box *sb, str
 	for line, rule := range want {
 		if seen[line] != rule {
 			t.Errorf("missing %s at probe.c:%d (output %s)", rule, line, out)
+		}
+	}
+}
+
+// Run the lint directly over a broad Rule 18.6 matrix covering all escape routes
+// (return, out-parameter, struct parameter, file-scope/static pointer, outer-block
+// local, local struct value copy, block-scope compound literal, parameter address,
+// branch merges) and exclusions (static locals, caller buffers, callee arguments,
+// same-block locals, NULL/reassigned pointers, unevaluated exprs, system headers).
+func checkR186EscapeRoutes(t *testing.T, image string) {
+	dir := t.TempDir()
+	src := `#include <stddef.h>
+#include <t_sys_r186.h>
+struct holder { const int *p; int arr[4]; };
+static const int *g_ptr = NULL;
+static struct holder g_box = { NULL, {0, 0, 0, 0} };
+static const int **g_pp = &g_ptr;
+static void consume_local(const int *p) { (void)p; }
+static void take_pp(const int **pp) { (void)pp; }
+
+/* Negative cases: each marked line must emit T-M25-R18-6. */
+static const int *bad_ret_addr(void) {
+    int x = 1;
+    return &x; /* line 13 */
+}
+static const int *bad_ret_array(void) {
+    int buf[4] = {1, 2, 3, 4};
+    return buf; /* line 17 */
+}
+static const int *bad_ret_tracked(void) {
+    int buf[4] = {1, 2, 3, 4};
+    const int *p = buf;
+    p += 1;
+    return p; /* line 23 */
+}
+static const int *bad_ret_param_addr(int val) {
+    return &val; /* line 26 */
+}
+static const int *bad_ret_member(void) {
+    struct holder h = { NULL, {1, 2, 3, 4} };
+    return &h.arr[2]; /* line 30 */
+}
+static const int *bad_ret_ternary(const int *caller, int cond) {
+    int x = 7;
+    return cond ? &x : caller; /* line 34 */
+}
+static const int *bad_ret_after_exit(const int *caller, int cond) {
+    int a = 1;
+    const int *p = &a;
+    if (cond) { return caller; }
+    return p; /* line 40 */
+}
+static const int *bad_ret_both_branches(int cond) {
+    int a = 1;
+    int b = 2;
+    const int *p;
+    if (cond) { p = &a; } else { p = &b; }
+    return p; /* line 47 */
+}
+static const int *bad_ret_compound_lit(void) {
+    return (int[]){1, 2}; /* line 50 */
+}
+static struct holder bad_ret_struct(void) {
+    int x = 3;
+    struct holder h = { &x, {0, 0, 0, 0} };
+    return h; /* line 55 */
+}
+static void bad_stores(const int **out, struct holder *out_s, const int *out_arr[], int cond) {
+    int x = 1;
+    int buf[4] = {1, 2, 3, 4};
+    const int **alias = out;
+    static const int *s_ptr = NULL;
+    const int *outer_ptr = NULL;
+    struct holder tmp;
+    *out = &x;        /* line 64 */
+    out_s->p = buf;   /* line 65 */
+    *alias = &x;      /* line 66 */
+    out_arr[0] = &x;  /* line 67 */
+    g_ptr = &x;       /* line 68 */
+    s_ptr = buf;      /* line 69 */
+    g_box.p = &x;     /* line 70 */
+    *g_pp = &x;       /* line 71 */
+    if (cond) {
+        int inner = 9;
+        outer_ptr = &inner; /* line 74 */
+    }
+    tmp.p = &x;
+    *out_s = tmp;     /* line 77 */
+    (void)s_ptr;
+    (void)outer_ptr;
+}
+
+/* Positive cases: must NOT emit T-M25-R18-6. */
+static const int *ok_static_local(void) {
+    static const int s = 1;
+    return &s;
+}
+static const int *ok_static_array(void) {
+    static const int sarr[4] = {1, 2, 3, 4};
+    return sarr;
+}
+static const char *ok_string_lit(void) {
+    return "hello";
+}
+const int *ok_caller(const int *caller, const int **out, struct holder *out_s, const struct holder *in_s, int *mut_caller, int cond) {
+    int x = 1;
+    int buf[4] = {1, 2, 3, 4};
+    const int *p = &x;
+    const int *q = p;
+    consume_local(p);
+    consume_local(buf);
+    {
+        const int *inner_p = &x;
+        (void)inner_p;
+    }
+    *out = &caller[1];
+    out_s->p = &in_s->arr[0];
+    *mut_caller = x;
+    (void)sizeof(&x);
+    (void)sys_r186_escape();
+    caller = &x;
+    (void)*caller;
+    p = NULL;
+    *out = p;
+    {
+        const int *m = &x;
+        if (cond) { m = &in_s->arr[0]; }
+        *out = m;
+    }
+    {
+        const int *esc = &x;
+        take_pp(&esc);
+        *out = esc;
+    }
+    (void)q;
+    (void)bad_ret_addr;
+    (void)bad_ret_array;
+    (void)bad_ret_tracked;
+    (void)bad_ret_param_addr;
+    (void)bad_ret_member;
+    (void)bad_ret_ternary;
+    (void)bad_ret_after_exit;
+    (void)bad_ret_both_branches;
+    (void)bad_ret_compound_lit;
+    (void)bad_ret_struct;
+    (void)bad_stores;
+    (void)ok_static_local;
+    (void)ok_static_array;
+    (void)ok_string_lit;
+    return &in_s->arr[1];
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sys"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sysH := "static const int *sys_r186_escape(void) { int v = 1; return &v; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "sys/t_sys_r186.h"), []byte(sysH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
+		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
+	}
+	wantLines := map[int]bool{
+		13: true,
+		17: true,
+		23: true,
+		26: true,
+		30: true,
+		34: true,
+		40: true,
+		47: true,
+		50: true,
+		55: true,
+		64: true,
+		65: true,
+		66: true,
+		67: true,
+		68: true,
+		69: true,
+		70: true,
+		71: true,
+		74: true,
+		77: true,
+	}
+	seen := map[int]int{}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R18-6" {
+			continue
+		}
+		if filepath.Base(d.File) != "probe.c" {
+			t.Errorf("unexpected non-probe finding: %+v", d)
+			continue
+		}
+		if !wantLines[d.Line] || seen[d.Line] > 0 {
+			t.Errorf("unexpected T-M25-R18-6 at probe.c:%d: %+v", d.Line, d)
+		}
+		seen[d.Line]++
+	}
+	for line := range wantLines {
+		if seen[line] != 1 {
+			t.Errorf("missing T-M25-R18-6 at probe.c:%d (output %s)", line, out)
 		}
 	}
 }

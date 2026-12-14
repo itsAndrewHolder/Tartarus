@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r18_6",
+  "purpose": "Check storing address of a local object through an output parameter for Rule 18.6",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r18_6.h",
+  "sources": ["r18_6.c"],
+  "tests": ["test_r18_6.c"],
+  "formal_harnesses": []
+}
