@@ -120,16 +120,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}
 
 	if m.Concurrency == "concurrent" {
-		tsanArgs := append(cStdArgs(m), fpContractOff,
-			"-O1", "-g", "-fno-omit-frame-pointer",
-			"-fsanitize=thread",
-		)
-		tsanArgs = append(tsanArgs, "-pthread")
 		profiles = append(profiles, buildProfile{
 			Gate:        "L4-tsan",
 			Compiler:    driverForCompliance("clang", m.EffectiveCompliance()),
 			RuleID:      "T-L4-TSAN",
-			CompileArgs: tsanArgs,
+			CompileArgs: tsanArgsFor(m),
 			RunEnv: []string{
 				"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1",
 			},
@@ -705,7 +700,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			Sanitizer: "asan_ubsan",
 			Flags: []string{
 				fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				asanUBSanFlagFor(m),
 				"-fno-sanitize-recover=all",
 			},
 			RunEnv: []string{
@@ -720,7 +715,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			Family:    "clang",
 			RuleID:    "T-L4-TSAN",
 			Sanitizer: "tsan",
-			Flags:     []string{fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=thread"},
+			Flags:     []string{fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", tsanSanitizer},
 			RunEnv:    []string{"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1"},
 		})
 	}
@@ -1209,6 +1204,25 @@ func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest
 	return gateOutput{Gate: g, Diags: allDiags}
 }
 
+const tsanSanitizer = "-fsanitize=thread"
+
+func tsanArgsFor(m *contract.Manifest) []string {
+	tsanArgs := append(cStdArgs(m), fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", tsanSanitizer)
+	return append(tsanArgs, "-pthread")
+}
+
+// asanUBSanFlagFor returns the clang -fsanitize=... argument for L4-asan-ubsan
+// (CP 8.10, Dir 4.15). Clang's -fsanitize=undefined already includes
+// float-cast-overflow, while float-divide-by-zero must be enabled explicitly.
+// core/t_f64 is the sole exception: it implements IEEE 754 binary64 division
+// itself and its locked vectors intentionally test x / +-0.0 and 0.0 / 0.0.
+func asanUBSanFlagFor(m *contract.Manifest) string {
+	if m != nil && m.Name == "t_f64" {
+		return "-fsanitize=address,undefined,unsigned-integer-overflow"
+	}
+	return "-fsanitize=address,undefined,unsigned-integer-overflow,float-divide-by-zero"
+}
+
 func layer4Profiles() []buildProfile {
 	return layer4ProfilesFor(nil)
 }
@@ -1264,7 +1278,7 @@ func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
 			RuleID:   "T-L4-ASAN-UBSAN",
 			CompileArgs: withStd(
 				"-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				asanUBSanFlagFor(m),
 				"-fno-sanitize-recover=all",
 			),
 			RunEnv: []string{

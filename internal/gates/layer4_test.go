@@ -3,6 +3,8 @@ package gates
 import (
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 )
 
 func TestEvaluateLLVMCovSummary(t *testing.T) {
@@ -82,4 +84,45 @@ func TestExtractUncoveredFunctions(t *testing.T) {
 	if len(got) != 2 || got[0] != "fn_dead" || got[1] != "fn_also_dead" {
 		t.Fatalf("unexpected uncovered functions: %v", got)
 	}
+}
+
+// TestL4AsanUBSanFloatFlags (CP 8.10, Dir 4.15) pins that L4-asan-ubsan
+// enables float-divide-by-zero explicitly (alongside float-cast-overflow from
+// -fsanitize=undefined) for normal slices and omits float-divide-by-zero only
+// for core/t_f64, whose locked vectors verify IEEE 754 division by zero.
+func TestL4AsanUBSanFloatFlags(t *testing.T) {
+	check := func(gate string, args []string, want string) {
+		t.Helper()
+		var flags []string
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "-fsanitize=") {
+				flags = append(flags, arg)
+			}
+		}
+		if len(flags) != 1 || flags[0] != want {
+			t.Errorf("%s sanitizer flags = %v, want only %s", gate, flags, want)
+		}
+	}
+	const base = "-fsanitize=address,undefined,unsigned-integer-overflow"
+	const normal = base + ",float-divide-by-zero"
+	for _, tc := range []struct {
+		m    *contract.Manifest
+		want string
+	}{
+		{nil, normal},
+		{&contract.Manifest{Name: "t_rtmath"}, normal},
+		{&contract.Manifest{Name: "t_f64"}, base},
+	} {
+		found := false
+		for _, p := range layer4ProfilesFor(tc.m) {
+			if p.Gate == "L4-asan-ubsan" {
+				found = true
+				check(p.Gate, p.CompileArgs, tc.want)
+			}
+		}
+		if !found {
+			t.Fatal("L4-asan-ubsan profile not found")
+		}
+	}
+	check("L4-tsan", tsanArgsFor(&contract.Manifest{Concurrency: "concurrent"}), "-fsanitize=thread")
 }

@@ -93,6 +93,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r18_6" {
 				t.Run("escape_routes", func(t *testing.T) { checkR186EscapeRoutes(t, image) })
 			}
+			if slug == "d4_15" {
+				t.Run("float_boundaries", func(t *testing.T) { checkD415FloatBoundaries(t, image) })
+			}
 			for _, r := range slugRows {
 				r := r
 				dirName := r.fixtureDirName()
@@ -161,6 +164,14 @@ func TestMisra25(t *testing.T) {
 						}
 						if dirName == "neg_lt_unknown" && !strings.Contains(matched.Message, "unknown provenance") {
 							t.Fatalf("%s message %q must name unknown provenance", r.Rule, matched.Message)
+						}
+					}
+					if r.Rule == "T-M25-D4-15" {
+						if matched.Severity != "error" || len(matched.Fixes) != 0 {
+							t.Fatalf("expected %s error without a fix: %+v", r.Rule, matched)
+						}
+						if !strings.Contains(strings.ToLower(matched.Hint), "guard") {
+							t.Fatalf("%s hint %q missing guard guidance", r.Rule, matched.Hint)
 						}
 					}
 					if r.Rule == "T-M25-R18-6" {
@@ -1169,6 +1180,326 @@ const int *ok_caller(const int *caller, const int **out, struct holder *out_s, c
 	for line := range wantLines {
 		if seen[line] != 1 {
 			t.Errorf("missing T-M25-R18-6 at probe.c:%d (output %s)", line, out)
+		}
+	}
+}
+
+// checkD415FloatBoundaries (CP 8.10) runs tartarus-lint directly over a Dir 4.15
+// boundary matrix covering bare float/double division, guard shapes (if, while,
+// assert, t_assert, bool condition var, early-exit, guarded/unguarded ternary,
+// straight-line alias, struct member, reassignment invalidation, wrong guards),
+// t_f64_div, math domain calls (sqrt/log/acos/pow/fmod/atan2), float-to-integer
+// conversions (explicit, implicit, half-guarded, both bounds, fabsf, constants),
+// and exclusions (unevaluated sizeof, float ==/!= owned by T-L1-FLOAT-EQ, and
+// -isystem headers).
+func checkD415FloatBoundaries(t *testing.T, image string) {
+	dir := t.TempDir()
+	src := `#include <assert.h>
+#include <stddef.h>
+#include "tartarus.h"
+#include <t_sys_d415.h>
+
+extern double sqrt(double);
+extern double log(double);
+extern double acos(double);
+extern double pow(double, double);
+extern double fmod(double, double);
+extern double atan2(double, double);
+extern float fabsf(float);
+extern double t_f64_div(double, double);
+struct fbox { float v; };
+
+/* bare division: unguarded float/double, guarded, const-nonzero, const-zero */
+static float d_bare_unguarded(float a, float b) {
+    return a / b; /*@d4-15*/
+}
+static double d_bare_unguarded_d(double a, double b) {
+    return a / b; /*@d4-15*/
+}
+static float d_bare_guarded(float a, float b) {
+    float q = 0.0f;
+    if (b > 0.0f) { q = a / b; }
+    return q;
+}
+static float d_bare_const_nonzero(float a) {
+    return a / 2.0f;
+}
+static float d_bare_const_zero(float a) {
+    return a / 0.0f; /*@d4-15*/
+}
+
+/* guard shapes */
+static float d_guard_ge_wrong(float a, float b) {
+    float q = 0.0f;
+    if (b >= 0.0f) { q = a / b; } /*@d4-15*/
+    return q;
+}
+static float d_guard_eq_wrong_branch(float a, float b) {
+    float q = 0.0f;
+    if (b == 0.0f) { q = a / b; } /*@d4-15*/
+    return q;
+}
+static float d_guard_early_exit(float a, float b) {
+    if (b <= 0.0f) { return 0.0f; }
+    return a / b;
+}
+static float d_guard_assert(float a, float b) {
+    assert(b > 0.0f);
+    return a / b;
+}
+static float d_guard_tassert(float a, float b) {
+    t_assert(b > 0.0f);
+    return a / b;
+}
+static float d_guard_bool_var(float a, float b) {
+    t_bool ok = (b > 0.0f);
+    t_assert(ok);
+    return a / b;
+}
+static float d_guard_ternary_bad(float a, float b, int c) {
+    return c ? (a / b) : 0.0f; /*@d4-15*/
+}
+static float d_guard_ternary_ok(float a, float b) {
+    return (b > 0.0f) ? (a / b) : 0.0f;
+}
+static float d_guard_while(float a, float b) {
+    float q = 0.0f;
+    while (b > 1.0f) {
+        q = a / b;
+        b = b / 2.0f;
+    }
+    return q;
+}
+
+/* reassignment, straight-line alias, pointer indirection, struct member */
+static float d_guard_reassigned(float a, float b) {
+    float q = 0.0f;
+    if (b > 0.0f) {
+        b = a;
+        q = a / b; /*@d4-15*/
+    }
+    return q;
+}
+static float d_guard_alias_ok(float a, float b) {
+    if (b > 0.0f) {
+        float d = b;
+        return a / d;
+    }
+    return 0.0f;
+}
+static float d_div_ptr_deref(float a, float b) {
+    float *pb = &b;
+    return a / *pb; /*@d4-15*/
+}
+static float d_div_member(struct fbox box, float a) {
+    return a / box.v; /*@d4-15*/
+}
+static float d_div_member_guarded(struct fbox box, float a) {
+    float q = 0.0f;
+    if (box.v > 0.0f) { q = a / box.v; }
+    return q;
+}
+
+/* t_f64_div: unguarded vs guarded */
+static double d_f64div_unguarded(double a, double b) {
+    return t_f64_div(a, b); /*@d4-15*/
+}
+static double d_f64div_guarded(double a, double b) {
+    if (b > 0.0) { return t_f64_div(a, b); }
+    return 0.0;
+}
+
+/* domain calls: unguarded vs guarded vs constant argument */
+static double d_sqrt_unguarded(double x) {
+    return sqrt(x); /*@d4-15*/
+}
+static double d_sqrt_inverted(double x) {
+    if (x < 0.0) { return sqrt(x); } /*@d4-15*/
+    return 0.0;
+}
+static double d_acos_half_guarded(double x) {
+    if (x <= 1.0) { return acos(x); } /*@d4-15*/
+    return 0.0;
+}
+static double d_conditional_write(double a, double b, int flag) {
+    if (b > 0.0) {
+        (void)(flag ? (b = 0.0) : b);
+        return a / b; /*@d4-15*/
+    }
+    return 0.0;
+}
+static double d_else_write(double a, double b) {
+    if (b <= 0.0) { return 0.0; } else { b = 0.0; }
+    return a / b; /*@d4-15*/
+}
+static double d_sqrt_guarded(double x) {
+    double r = 0.0;
+    if (x >= 0.0) { r = sqrt(x); }
+    return r;
+}
+static double d_sqrt_early_exit(double x) {
+    if (x < 0.0) { return 0.0; }
+    return sqrt(x);
+}
+static double d_sqrt_const(void) {
+    return sqrt(4.0);
+}
+static double d_log_unguarded(double x) {
+    return log(x); /*@d4-15*/
+}
+static double d_log_guarded(double x) {
+    double r = 0.0;
+    if (x > 0.0) { r = log(x); }
+    return r;
+}
+static double d_acos_unguarded(double x) {
+    return acos(x); /*@d4-15*/
+}
+static double d_acos_guarded(double x) {
+    double r = 0.0;
+    if ((x >= -1.0) && (x <= 1.0)) { r = acos(x); }
+    return r;
+}
+static double d_pow_unguarded(double x, double y) {
+    return pow(x, y); /*@d4-15*/
+}
+static double d_pow_guarded(double x) {
+    if (x > 0.0) { return pow(x, 2.0); }
+    return 0.0;
+}
+static double d_fmod_unguarded(double x, double y) {
+    return fmod(x, y); /*@d4-15*/
+}
+static double d_atan2_unguarded(double y, double x) {
+    return atan2(y, x); /*@d4-15*/
+}
+static double d_atan2_guarded(double y, double x) {
+    if (x > 0.0) { return atan2(y, x); }
+    return 0.0;
+}
+
+/* float -> integer */
+static t_i32 d_f2i_explicit(double x) {
+    return (t_i32)x; /*@d4-15*/
+}
+static t_i32 d_f2i_implicit(double x) {
+    t_i32 n;
+    n = x; /*@d4-15*/
+    return n;
+}
+static t_i32 d_f2i_half_guarded(double x) {
+    t_i32 n = 0;
+    if (x >= 0.0) { n = (t_i32)x; } /*@d4-15*/
+    return n;
+}
+static t_i32 d_f2i_both_bounds(double x) {
+    t_i32 n = 0;
+    if ((x >= -1000.0) && (x <= 1000.0)) { n = (t_i32)x; }
+    return n;
+}
+static t_i32 d_f2i_seq_early_exit(double x) {
+    if (x < -1000.0) { return -1000; }
+    if (x > 1000.0) { return 1000; }
+    return (t_i32)x;
+}
+static t_i32 d_f2i_fabs_bound(float x) {
+    t_i32 n = 0;
+    if (fabsf(x) <= 1000.0f) { n = (t_i32)x; }
+    return n;
+}
+static t_i32 d_f2i_const_in_range(void) {
+    return (t_i32)2.5;
+}
+static t_i32 d_f2i_const_out_of_range(void) {
+    return (t_i32)1.0e12; /*@d4-15*/
+}
+
+/* exclusions: unevaluated sizeof, float == / != (T-L1-FLOAT-EQ owns them) */
+static size_t d_sizeof_expr(double a, double b) {
+    return sizeof(a / b);
+}
+static int d_float_eq(double a, double b) {
+    return (a == b) ? 1 : 0;
+}
+static int d_float_ne(double a, double b) {
+    return (a != b) ? 1 : 0;
+}
+
+static void d_touch(void) {
+    (void)d_bare_unguarded; (void)d_bare_unguarded_d; (void)d_bare_guarded;
+    (void)d_bare_const_nonzero; (void)d_bare_const_zero; (void)d_guard_ge_wrong;
+    (void)d_guard_eq_wrong_branch; (void)d_guard_early_exit; (void)d_guard_assert;
+    (void)d_guard_tassert; (void)d_guard_bool_var; (void)d_guard_ternary_bad;
+    (void)d_guard_ternary_ok; (void)d_guard_while; (void)d_guard_reassigned;
+    (void)d_guard_alias_ok; (void)d_div_ptr_deref; (void)d_div_member;
+    (void)d_div_member_guarded; (void)d_f64div_unguarded; (void)d_f64div_guarded;
+    (void)d_sqrt_inverted; (void)d_acos_half_guarded;
+    (void)d_conditional_write; (void)d_else_write;
+    (void)d_sqrt_unguarded; (void)d_sqrt_guarded; (void)d_sqrt_early_exit;
+    (void)d_sqrt_const; (void)d_log_unguarded; (void)d_log_guarded;
+    (void)d_acos_unguarded; (void)d_acos_guarded; (void)d_pow_unguarded;
+    (void)d_pow_guarded; (void)d_fmod_unguarded; (void)d_atan2_unguarded;
+    (void)d_atan2_guarded; (void)d_f2i_explicit; (void)d_f2i_implicit;
+    (void)d_f2i_half_guarded; (void)d_f2i_both_bounds; (void)d_f2i_seq_early_exit;
+    (void)d_f2i_fabs_bound; (void)d_f2i_const_in_range; (void)d_f2i_const_out_of_range;
+    (void)d_sizeof_expr; (void)d_float_eq; (void)d_float_ne;
+    (void)d_touch; (void)sys_d415_div;
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tartarus.h"), []byte(
+		"#ifndef TARTARUS_H\n#define TARTARUS_H\n"+
+			"typedef unsigned int t_u32;\ntypedef int t_i32;\ntypedef int t_bool;\n"+
+			"void t_assert(t_bool ok);\n#endif\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "sys"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sysH := "static float sys_d415_div(float a, float b) { return a / b; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "sys", "t_sys_d415.h"), []byte(sysH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
+		"--", "-std=c99", "-isystem", "/workspace/src/sys")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
+	}
+	want := map[int]bool{}
+	for i, line := range strings.Split(src, "\n") {
+		if strings.Contains(line, "/*@d4-15*/") {
+			want[i+1] = true
+		}
+	}
+	if len(want) == 0 {
+		t.Fatal("probe has no /*@d4-15*/ markers")
+	}
+	seen := map[int]int{}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-D4-15" {
+			continue
+		}
+		if filepath.Base(d.File) != "probe.c" {
+			t.Errorf("unexpected non-probe D4-15 finding: %+v", d)
+			continue
+		}
+		if !want[d.Line] || seen[d.Line] > 0 {
+			t.Errorf("unexpected T-M25-D4-15 at probe.c:%d: %s", d.Line, d.Message)
+		}
+		seen[d.Line]++
+	}
+	for line := range want {
+		if seen[line] != 1 {
+			t.Errorf("missing T-M25-D4-15 at probe.c:%d (output %s)", line, out)
 		}
 	}
 }

@@ -168,6 +168,11 @@
       "checkpoint": "8.9",
       "bytes": 112866,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.9 (c5ab24d9b957, 3678381330 bytes, up from 3678268464). Native Rule 18.6 automatic storage escape detector T-M25-R18-6 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.10",
+      "bytes": 67948,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.10 (6f84d37ad4cb, 3678449278 bytes, up from 3678381330). Native Dir 4.15 float boundary detector T-M25-D4-15 in tartarus-lint"
     }
   ],
   "wine_allowance_bytes": 0

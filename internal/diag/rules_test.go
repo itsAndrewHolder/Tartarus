@@ -736,3 +736,60 @@ func TestR186RuleMetadata(t *testing.T) {
 		t.Fatalf("%s distinct escape routes unexpectedly collided", id)
 	}
 }
+
+// TestD415RuleMetadata (CP 8.10) verifies T-M25-D4-15 registry metadata,
+// FixKindNone rationale, Tier 0/1 category promotion for Directive 4.15,
+// encoding-independent prose, and line-independent fingerprinting across
+// division, domain-call, and float-to-integer routes.
+func TestD415RuleMetadata(t *testing.T) {
+	const id = "T-M25-D4-15"
+	doc, ok := LookupRule(id)
+	if !ok {
+		t.Fatalf("%s not found in ruleRegistry", id)
+	}
+	if err := CheckAgentNative(doc); err != nil {
+		t.Fatalf("%s failed CheckAgentNative: %v", id, err)
+	}
+	if doc.FixKind != FixKindNone || doc.NoMechanicalFix == "" {
+		t.Fatalf("%s FixKind=%q NoMechanicalFix=%q", id, doc.FixKind, doc.NoMechanicalFix)
+	}
+	if !strings.Contains(strings.ToLower(doc.NoMechanicalFix), "guard") {
+		t.Fatalf("%s NoMechanicalFix should explain guard value choice: %q", id, doc.NoMechanicalFix)
+	}
+	hint := strings.ToLower(doc.Hint)
+	if !strings.Contains(hint, "guard") || !strings.Contains(hint, "divisor") {
+		t.Fatalf("%s Hint should recommend guarding divisor/domain/bounds: %q", id, doc.Hint)
+	}
+	prose := doc.Summary + " " + doc.Rationale + " " + doc.Hint + " " + doc.Example + " " + doc.NoMechanicalFix
+	for _, forbidden := range []string{"ReturnStmt", "DeclRefExpr", "VarDecl", "CompoundStmt", "MemberExpr", "BinaryOperator", "CallExpr", "CastExpr", "CK_FloatingToIntegral", "QualType", "SourceLocation", "APValue", "Decl)", "Stmt)", "libclang", "clang::"} {
+		if strings.Contains(prose, forbidden) {
+			t.Fatalf("%s prose must remain encoding-independent (found %q): %q", id, forbidden, prose)
+		}
+	}
+	if len(doc.Guidelines) != 1 || doc.Guidelines[0] != "Dir 4.15" {
+		t.Fatalf("%s Guidelines = %v, want [Dir 4.15]", id, doc.Guidelines)
+	}
+	if doc.Claim != ClaimMisra {
+		t.Fatalf("%s Claim = %q, want %q", id, doc.Claim, ClaimMisra)
+	}
+	// Dir 4.15 is Required in MISRA C:2025 -> mandatory in Tier 0, required in Tier 1.
+	if cat0, ok := MisraCategoryForCompliance(id, "portable"); !ok || cat0 != "mandatory" {
+		t.Fatalf("Tier 0 %s = (%q, %v), want (mandatory, true)", id, cat0, ok)
+	}
+	if cat1, ok := MisraCategoryForCompliance(id, "c89_lp64"); !ok || cat1 != "required" {
+		t.Fatalf("Tier 1 %s = (%q, %v), want (required, true)", id, cat1, ok)
+	}
+	msgDiv := "Floating-point division without a dominating non-zero divisor guard (Dir 4.15)."
+	msgDom := "Call to 'sqrt' without a dominating domain guard on its argument (Dir 4.15)."
+	msgCast := "Floating-point value converted to an integer without a dominating range guard (Dir 4.15)."
+	d1 := Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "d4_15.c", Line: 8, Message: msgDiv}
+	d1Moved := Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "d4_15.c", Line: 24, Message: msgDiv}
+	if computeFingerprint(d1) != computeFingerprint(d1Moved) {
+		t.Fatalf("%s fingerprint changed across line move", id)
+	}
+	for _, other := range []string{msgDom, msgCast} {
+		if computeFingerprint(d1) == computeFingerprint(Diagnostic{Gate: "L1-tartarus-lint", RuleID: id, File: "d4_15.c", Line: 8, Message: other}) {
+			t.Fatalf("%s distinct boundary routes unexpectedly collided: %q", id, other)
+		}
+	}
+}

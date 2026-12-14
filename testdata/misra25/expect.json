@@ -340,5 +340,37 @@
     "rule": "T-M25-R18-6",
     "file": "r18_6.c",
     "line": 0
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_div",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_domain_call",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 10
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_float_to_int",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_15",
+    "kind": "pos",
+    "dir": "pos_guarded",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 0
   }
 ]

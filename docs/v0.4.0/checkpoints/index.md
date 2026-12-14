@@ -239,7 +239,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.7 | Check Rule 11.4 everywhere in Tier 0 | 8.1 | Q39 | 8.6 (modified) | done |
 | 8.8 | Check Rules 18.2 and 18.3 | 8.1 | D17 | 8.7 (split, part 1/2) | done |
 | 8.9 | Check Rule 18.6 | 8.1 | D17 | 8.7 (split, part 2/2) | done |
-| 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | todo |
+| 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | done |
 | 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | todo |
 | 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | todo |
 | 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | todo |

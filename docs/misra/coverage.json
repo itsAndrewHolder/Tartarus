@@ -233,14 +233,18 @@
   },
   {
    "id": "Dir 4.15",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-15",
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "testdata/misra25/d4_15",
    "owner_checkpoint": "8.10",
-   "note": "No gate checks this yet."
+   "note": "T-M25-D4-15 guards float ops; L4-asan-ubsan checks float-cast-overflow and float-divide-by-zero (except t_f64)."
   },
   {
    "id": "Rule 1.1",

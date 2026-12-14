@@ -6,6 +6,8 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
+#include "llvm/ADT/APFloat.h"
+#include "llvm/ADT/APSInt.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -5497,6 +5499,1369 @@ static void checkR186(Misra25Ctx &ctx) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Dir 4.15 (CP 8.10): guard floating-point boundaries.
+// Checks three guardable cases using a non-path-sensitive lexical guard model:
+//   1. floating-point division / division-assign with an unguarded divisor;
+//   2. domain-limited floating-point calls (t_f64_div, sqrt/log/acos/pow/fmod/...)
+//      with an unguarded argument;
+//   3. floating-to-integer conversions without a two-sided range test.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct D415GuardKey {
+    const clang::VarDecl *base = nullptr;
+    const clang::FieldDecl *field = nullptr;
+
+    bool valid() const { return base != nullptr; }
+
+    bool operator<(const D415GuardKey &o) const {
+        if (base != o.base) {
+            return std::less<const clang::VarDecl *>{}(base, o.base);
+        }
+        return std::less<const clang::FieldDecl *>{}(field, o.field);
+    }
+
+    bool operator==(const D415GuardKey &o) const {
+        return base == o.base && field == o.field;
+    }
+};
+
+struct D415GuardFlags {
+    bool hasCompare = false;  // any relational/equality/classify test on the key
+    bool hasDivGuard = false; // a test that excludes zero
+    bool hasLower = false;    // a test implying a lower bound
+    bool hasUpper = false;    // a test implying an upper bound
+
+    void merge(const D415GuardFlags &o) {
+        hasCompare = hasCompare || o.hasCompare;
+        hasDivGuard = hasDivGuard || o.hasDivGuard;
+        hasLower = hasLower || o.hasLower;
+        hasUpper = hasUpper || o.hasUpper;
+    }
+};
+
+using D415GuardMap = std::map<D415GuardKey, D415GuardFlags>;
+
+class D415FloatBoundaryAnalyzer {
+public:
+    explicit D415FloatBoundaryAnalyzer(Misra25Ctx &ctx) : Ctx_(ctx) {}
+
+    void runFunction(const clang::FunctionDecl *fd) {
+        if (!fd || !fd->getBody()) {
+            return;
+        }
+        Scopes_.clear();
+        Scopes_.push_back(D415GuardMap());
+        ModifiedStack_.clear();
+        ModifiedStack_.push_back(std::set<D415GuardKey>());
+        CondPos_.clear();
+        CondNeg_.clear();
+        walkStmt(fd->getBody());
+        Scopes_.clear();
+        ModifiedStack_.clear();
+        CondPos_.clear();
+        CondNeg_.clear();
+    }
+
+private:
+    Misra25Ctx &Ctx_;
+    std::vector<D415GuardMap> Scopes_;
+    std::vector<std::set<D415GuardKey>> ModifiedStack_;
+    std::map<const clang::VarDecl *, D415GuardMap> CondPos_;
+    std::map<const clang::VarDecl *, D415GuardMap> CondNeg_;
+
+    const D415GuardMap &currentGuards() const { return Scopes_.back(); }
+
+    void pushScope(const D415GuardMap &extra) {
+        D415GuardMap next = Scopes_.empty() ? D415GuardMap() : Scopes_.back();
+        for (const auto &kv : extra) {
+            next[kv.first].merge(kv.second);
+        }
+        Scopes_.push_back(std::move(next));
+        ModifiedStack_.push_back(std::set<D415GuardKey>());
+    }
+
+    std::set<D415GuardKey> popScope() {
+        std::set<D415GuardKey> mods;
+        if (ModifiedStack_.size() > 1) {
+            mods = std::move(ModifiedStack_.back());
+            ModifiedStack_.pop_back();
+        }
+        if (Scopes_.size() > 1) {
+            Scopes_.pop_back();
+        }
+        return mods;
+    }
+
+    void mergeIntoCurrent(const D415GuardMap &g) {
+        if (Scopes_.empty()) {
+            Scopes_.push_back(D415GuardMap());
+        }
+        D415GuardMap &cur = Scopes_.back();
+        for (const auto &kv : g) {
+            cur[kv.first].merge(kv.second);
+        }
+    }
+
+    void dropKey(const D415GuardKey &k) {
+        if (!k.valid() || Scopes_.empty()) {
+            return;
+        }
+        D415GuardMap &cur = Scopes_.back();
+        if (k.field == nullptr) {
+            for (auto it = cur.begin(); it != cur.end();) {
+                if (it->first.base == k.base) {
+                    it = cur.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        } else {
+            cur.erase(k);
+        }
+        if (!ModifiedStack_.empty()) {
+            ModifiedStack_.back().insert(k);
+        }
+        for (auto it = CondPos_.begin(); it != CondPos_.end();) {
+            bool hit = (k.field == nullptr && it->first == k.base);
+            if (!hit) {
+                const auto dependsOnKey = [&](const D415GuardMap &facts) {
+                    for (const auto &kv : facts) {
+                        if (kv.first == k || (k.field == nullptr && kv.first.base == k.base)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                hit = dependsOnKey(it->second) || dependsOnKey(CondNeg_.at(it->first));
+            }
+            if (hit) {
+                CondNeg_.erase(it->first);
+                it = CondPos_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    static const clang::VarDecl *canonicalVar(const clang::ValueDecl *vd) {
+        const auto *v = llvm::dyn_cast_or_null<clang::VarDecl>(vd);
+        if (!v) {
+            return nullptr;
+        }
+        return llvm::cast<clang::VarDecl>(v->getCanonicalDecl());
+    }
+
+    static const clang::FieldDecl *canonicalField(const clang::ValueDecl *vd) {
+        const auto *f = llvm::dyn_cast_or_null<clang::FieldDecl>(vd);
+        if (!f) {
+            return nullptr;
+        }
+        return llvm::cast<clang::FieldDecl>(f->getCanonicalDecl());
+    }
+
+    static const clang::Expr *stripToKey(const clang::Expr *e) {
+        while (e) {
+            if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+                e = pe->getSubExpr();
+                continue;
+            }
+            if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+                e = ewc->getSubExpr();
+                continue;
+            }
+            if (const auto *ce = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+                switch (ce->getCastKind()) {
+                case clang::CK_LValueToRValue:
+                case clang::CK_NoOp:
+                case clang::CK_FloatingCast:
+                case clang::CK_IntegralToFloating:
+                case clang::CK_IntegralCast:
+                    e = ce->getSubExpr();
+                    continue;
+                default:
+                    return nullptr;
+                }
+            }
+            if (const auto *cse = llvm::dyn_cast<clang::CStyleCastExpr>(e)) {
+                const clang::QualType t = cse->getType();
+                if (!t.isNull() &&
+                    (t->isFloatingType() || t->isIntegralOrEnumerationType())) {
+                    e = cse->getSubExpr();
+                    continue;
+                }
+                return nullptr;
+            }
+            if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+                if (uo->getOpcode() == clang::UO_Plus || uo->getOpcode() == clang::UO_Minus) {
+                    e = uo->getSubExpr();
+                    continue;
+                }
+                return nullptr;
+            }
+            break;
+        }
+        return e;
+    }
+
+    static D415GuardKey extractKey(const clang::Expr *e) {
+        D415GuardKey k;
+        e = stripToKey(e);
+        if (!e) {
+            return k;
+        }
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            k.base = canonicalVar(dre->getDecl());
+            return k;
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            const clang::Expr *b = stripToKey(me->getBase());
+            const auto *bdre = llvm::dyn_cast_or_null<clang::DeclRefExpr>(b);
+            if (!bdre) {
+                return k;
+            }
+            k.base = canonicalVar(bdre->getDecl());
+            k.field = canonicalField(me->getMemberDecl());
+            if (!k.field) {
+                k.base = nullptr;
+            }
+            return k;
+        }
+        return k;
+    }
+
+    static double apFloatToDouble(const llvm::APFloat &v) {
+        llvm::APFloat copy = v;
+        bool losesInfo = false;
+        copy.convert(llvm::APFloat::IEEEdouble(), llvm::APFloat::rmNearestTiesToEven, &losesInfo);
+        return copy.convertToDouble();
+    }
+
+    static bool evalFiniteConst(const clang::Expr *e, clang::ASTContext &ast, double &outVal) {
+        if (!e || e->isValueDependent()) {
+            return false;
+        }
+        clang::Expr::EvalResult res;
+        if (!e->EvaluateAsRValue(res, ast) || res.HasSideEffects) {
+            return false;
+        }
+        if (res.Val.isFloat()) {
+            const llvm::APFloat &f = res.Val.getFloat();
+            if (!f.isFinite()) {
+                return false;
+            }
+            outVal = apFloatToDouble(f);
+            return true;
+        }
+        if (res.Val.isInt()) {
+            const llvm::APSInt &iv = res.Val.getInt();
+            outVal = iv.roundToDouble(iv.isSigned());
+            return true;
+        }
+        return false;
+    }
+
+    struct ConstSignInfo {
+        bool isConst = false;
+        bool isZero = false;
+        bool isPositive = false;
+        bool isNegative = false;
+    };
+
+    static ConstSignInfo classifyConst(const clang::Expr *e, clang::ASTContext &ast) {
+        ConstSignInfo info;
+        double val = 0.0;
+        if (!evalFiniteConst(e, ast, val)) {
+            return info;
+        }
+        info.isConst = true;
+        if (val == 0.0) {
+            info.isZero = true;
+        } else if (val > 0.0) {
+            info.isPositive = true;
+        } else {
+            info.isNegative = true;
+        }
+        return info;
+    }
+
+    static bool isBoolTrueConst(const clang::Expr *e) {
+        if (!e) {
+            return false;
+        }
+        const clang::Expr *inner = e->IgnoreParenImpCasts();
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(inner)) {
+            const llvm::StringRef n = dre->getDecl()->getName();
+            if (n == "T_TRUE" || n == "true" || n == "TRUE") {
+                return true;
+            }
+        }
+        if (const auto *bl = llvm::dyn_cast<clang::CXXBoolLiteralExpr>(inner)) {
+            return bl->getValue();
+        }
+        return false;
+    }
+
+    static bool isBoolFalseConst(const clang::Expr *e, clang::ASTContext &ast) {
+        if (!e) {
+            return false;
+        }
+        const clang::Expr *inner = e->IgnoreParenImpCasts();
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(inner)) {
+            const llvm::StringRef n = dre->getDecl()->getName();
+            if (n == "T_FALSE" || n == "false" || n == "FALSE") {
+                return true;
+            }
+        }
+        if (const auto *bl = llvm::dyn_cast<clang::CXXBoolLiteralExpr>(inner)) {
+            return !bl->getValue();
+        }
+        clang::Expr::EvalResult res;
+        if (inner->getType()->isIntegralOrEnumerationType() &&
+            inner->EvaluateAsRValue(res, ast) && !res.HasSideEffects &&
+            res.Val.isInt() && res.Val.getInt().isZero()) {
+            return true;
+        }
+        return false;
+    }
+
+    static clang::BinaryOperatorKind flipCompareOp(clang::BinaryOperatorKind op) {
+        switch (op) {
+        case clang::BO_LT: return clang::BO_GT;
+        case clang::BO_LE: return clang::BO_GE;
+        case clang::BO_GT: return clang::BO_LT;
+        case clang::BO_GE: return clang::BO_LE;
+        default: return op;
+        }
+    }
+
+    static clang::BinaryOperatorKind invertCompareOp(clang::BinaryOperatorKind op) {
+        switch (op) {
+        case clang::BO_EQ: return clang::BO_NE;
+        case clang::BO_NE: return clang::BO_EQ;
+        case clang::BO_LT: return clang::BO_GE;
+        case clang::BO_LE: return clang::BO_GT;
+        case clang::BO_GT: return clang::BO_LE;
+        case clang::BO_GE: return clang::BO_LT;
+        default: return op;
+        }
+    }
+
+    static const clang::Expr *fabsOperand(const clang::CallExpr *ce) {
+        const clang::FunctionDecl *callee = ce->getDirectCallee();
+        if (!callee || ce->getNumArgs() != 1) {
+            return nullptr;
+        }
+        const llvm::StringRef n = callee->getName();
+        if (n == "fabs" || n == "fabsf" || n == "fabsl" || n == "rtm_f64_abs" ||
+            n == "__builtin_fabs" || n == "__builtin_fabsf" || n == "__builtin_fabsl") {
+            return ce->getArg(0);
+        }
+        return nullptr;
+    }
+
+    static bool isClassifyCall(const clang::CallExpr *ce, bool &isNormal) {
+        const clang::FunctionDecl *callee = ce->getDirectCallee();
+        if (!callee || ce->getNumArgs() != 1) {
+            return false;
+        }
+        const llvm::StringRef n = callee->getName();
+        isNormal = (n == "isnormal" || n == "__builtin_isnormal");
+        return n == "isfinite" || n == "isnormal" || n == "isnan" || n == "isinf" ||
+               n == "fpclassify" || n == "__builtin_isfinite" || n == "__builtin_isnormal" ||
+               n == "__builtin_isnan" || n == "__builtin_isinf" || n == "__builtin_fpclassify" ||
+               n == "__isnan" || n == "__isnanf" || n == "__isinf" || n == "__isinff" ||
+               n == "__finite" || n == "__finitef";
+    }
+
+    static bool isAssertFailName(llvm::StringRef n) {
+        return n == "t_assert_fail" || n == "__assert_fail" || n == "__assert" ||
+               n == "__assert_perror_fail" || n == "abort" || n == "exit" ||
+               n == "_exit" || n == "__builtin_trap";
+    }
+
+    void applyComparison(const D415GuardKey &k,
+                         clang::BinaryOperatorKind op,
+                         const clang::Expr *otherSide,
+                         bool flipped,
+                         bool negated,
+                         D415GuardMap &out) const {
+        if (!k.valid()) {
+            return;
+        }
+        if (flipped) {
+            op = flipCompareOp(op);
+        }
+        if (negated) {
+            op = invertCompareOp(op);
+        }
+        const ConstSignInfo ci = classifyConst(otherSide, Ctx_.ast);
+        D415GuardFlags &f = out[k];
+        f.hasCompare = true;
+        switch (op) {
+        case clang::BO_EQ:
+            f.hasLower = true;
+            f.hasUpper = true;
+            if (!ci.isConst || !ci.isZero) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_NE:
+            if (!ci.isConst || ci.isZero) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_GT:
+            f.hasLower = true;
+            if (!ci.isConst || ci.isZero || ci.isPositive) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_GE:
+            f.hasLower = true;
+            if (!ci.isConst || ci.isPositive) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_LT:
+            f.hasUpper = true;
+            if (!ci.isConst || ci.isZero || ci.isNegative) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_LE:
+            f.hasUpper = true;
+            if (!ci.isConst || ci.isNegative) {
+                f.hasDivGuard = true;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    void applyFabsComparison(const D415GuardKey &k,
+                             clang::BinaryOperatorKind op,
+                             const clang::Expr *otherSide,
+                             bool flipped,
+                             bool negated,
+                             D415GuardMap &out) const {
+        if (!k.valid()) {
+            return;
+        }
+        if (flipped) {
+            op = flipCompareOp(op);
+        }
+        if (negated) {
+            op = invertCompareOp(op);
+        }
+        const ConstSignInfo ci = classifyConst(otherSide, Ctx_.ast);
+        D415GuardFlags &f = out[k];
+        f.hasCompare = true;
+        switch (op) {
+        case clang::BO_LT:
+        case clang::BO_LE:
+            f.hasLower = true;
+            f.hasUpper = true;
+            break;
+        case clang::BO_GT:
+            if (!ci.isConst || ci.isZero || ci.isPositive) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_GE:
+            if (!ci.isConst || ci.isPositive) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_NE:
+            if (!ci.isConst || ci.isZero) {
+                f.hasDivGuard = true;
+            }
+            break;
+        case clang::BO_EQ:
+            f.hasLower = true;
+            f.hasUpper = true;
+            if (!ci.isConst || !ci.isZero) {
+                f.hasDivGuard = true;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    void extractFromCondition(const clang::Expr *cond,
+                              bool negated,
+                              D415GuardMap &out) const {
+        if (!cond) {
+            return;
+        }
+        cond = cond->IgnoreParenImpCasts();
+        if (!cond) {
+            return;
+        }
+
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(cond)) {
+            if (uo->getOpcode() == clang::UO_LNot) {
+                extractFromCondition(uo->getSubExpr(), !negated, out);
+                return;
+            }
+        }
+
+        if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(cond)) {
+            const clang::VarDecl *v = canonicalVar(dre->getDecl());
+            if (v) {
+                const auto &tbl = negated ? CondNeg_ : CondPos_;
+                auto it = tbl.find(v);
+                if (it != tbl.end()) {
+                    for (const auto &kv : it->second) {
+                        out[kv.first].merge(kv.second);
+                    }
+                    return;
+                }
+            }
+        }
+
+        if (const auto *ce = llvm::dyn_cast<clang::CallExpr>(cond)) {
+            bool isNormal = false;
+            if (isClassifyCall(ce, isNormal)) {
+                const D415GuardKey k = extractKey(ce->getArg(0));
+                if (k.valid()) {
+                    D415GuardFlags &f = out[k];
+                    f.hasCompare = true;
+                    if (!negated && isNormal) {
+                        f.hasDivGuard = true;
+                    }
+                }
+                return;
+            }
+        }
+
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(cond)) {
+            const clang::BinaryOperatorKind op = bo->getOpcode();
+            if (op == clang::BO_LAnd) {
+                if (!negated) {
+                    extractFromCondition(bo->getLHS(), false, out);
+                    extractFromCondition(bo->getRHS(), false, out);
+                }
+                return;
+            }
+            if (op == clang::BO_LOr) {
+                if (negated) {
+                    extractFromCondition(bo->getLHS(), true, out);
+                    extractFromCondition(bo->getRHS(), true, out);
+                }
+                return;
+            }
+            if (op == clang::BO_EQ || op == clang::BO_NE) {
+                const clang::Expr *lhs = bo->getLHS();
+                const clang::Expr *rhs = bo->getRHS();
+                const bool lhsFloat = !lhs->getType().isNull() && lhs->getType()->isFloatingType();
+                const bool rhsFloat = !rhs->getType().isNull() && rhs->getType()->isFloatingType();
+                if (!lhsFloat && !rhsFloat) {
+                    if (isBoolTrueConst(rhs)) {
+                        extractFromCondition(lhs, op == clang::BO_NE ? !negated : negated, out);
+                        return;
+                    }
+                    if (isBoolTrueConst(lhs)) {
+                        extractFromCondition(rhs, op == clang::BO_NE ? !negated : negated, out);
+                        return;
+                    }
+                    if (isBoolFalseConst(rhs, Ctx_.ast)) {
+                        extractFromCondition(lhs, op == clang::BO_EQ ? !negated : negated, out);
+                        return;
+                    }
+                    if (isBoolFalseConst(lhs, Ctx_.ast)) {
+                        extractFromCondition(rhs, op == clang::BO_EQ ? !negated : negated, out);
+                        return;
+                    }
+                }
+            }
+            if (op == clang::BO_EQ || op == clang::BO_NE ||
+                op == clang::BO_LT || op == clang::BO_LE ||
+                op == clang::BO_GT || op == clang::BO_GE) {
+                const clang::Expr *lhsInner = bo->getLHS()->IgnoreParenImpCasts();
+                const clang::Expr *rhsInner = bo->getRHS()->IgnoreParenImpCasts();
+
+                if (const auto *lce = llvm::dyn_cast<clang::CallExpr>(lhsInner)) {
+                    if (const clang::Expr *arg0 = fabsOperand(lce)) {
+                        applyFabsComparison(extractKey(arg0), op, rhsInner, false, negated, out);
+                        return;
+                    }
+                }
+                if (const auto *rce = llvm::dyn_cast<clang::CallExpr>(rhsInner)) {
+                    if (const clang::Expr *arg0 = fabsOperand(rce)) {
+                        applyFabsComparison(extractKey(arg0), op, lhsInner, true, negated, out);
+                        return;
+                    }
+                }
+
+                const D415GuardKey lk = extractKey(bo->getLHS());
+                const D415GuardKey rk = extractKey(bo->getRHS());
+                if (lk.valid() && !rk.valid()) {
+                    applyComparison(lk, op, rhsInner, false, negated, out);
+                } else if (!lk.valid() && rk.valid()) {
+                    applyComparison(rk, op, lhsInner, true, negated, out);
+                } else if (lk.valid() && rk.valid()) {
+                    applyComparison(lk, op, rhsInner, false, negated, out);
+                    applyComparison(rk, op, lhsInner, true, negated, out);
+                }
+            }
+        }
+    }
+
+    D415GuardMap extractGuards(const clang::Expr *cond, bool negated) const {
+        D415GuardMap out;
+        extractFromCondition(cond, negated, out);
+        return out;
+    }
+
+    void recordAssignment(const clang::VarDecl *lhsVar, const clang::Expr *rhs) {
+        const clang::VarDecl *canon = canonicalVar(lhsVar);
+        if (!canon) {
+            return;
+        }
+        D415GuardKey lhsKey;
+        lhsKey.base = canon;
+        if (!rhs) {
+            dropKey(lhsKey);
+            return;
+        }
+
+        const D415GuardKey rhsKey = extractKey(rhs);
+        D415GuardFlags copied;
+        bool hasCopied = false;
+        if (rhsKey.valid() && !(rhsKey == lhsKey)) {
+            const D415GuardMap &cur = currentGuards();
+            auto it = cur.find(rhsKey);
+            if (it != cur.end()) {
+                copied = it->second;
+                hasCopied = true;
+            }
+        }
+
+        D415GuardMap posCond;
+        D415GuardMap negCond;
+        const bool isCondVar = !canon->getType().isNull() &&
+                               (canon->getType()->isBooleanType() ||
+                                canon->getType()->isIntegralOrEnumerationType());
+        if (isCondVar) {
+            posCond = extractGuards(rhs, false);
+            negCond = extractGuards(rhs, true);
+        }
+
+        dropKey(lhsKey);
+
+        if (hasCopied) {
+            D415GuardMap add;
+            add[lhsKey] = copied;
+            mergeIntoCurrent(add);
+        }
+        if (isCondVar && (!posCond.empty() || !negCond.empty())) {
+            CondPos_[canon] = std::move(posCond);
+            CondNeg_[canon] = std::move(negCond);
+        }
+    }
+
+    void invalidateModifiedExpr(const clang::Expr *e) {
+        if (!e) {
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (bo->getOpcode() == clang::BO_Assign) {
+                const clang::Expr *lhs = bo->getLHS()->IgnoreParenImpCasts();
+                if (const auto *dre = llvm::dyn_cast<clang::DeclRefExpr>(lhs)) {
+                    recordAssignment(canonicalVar(dre->getDecl()), bo->getRHS());
+                    return;
+                }
+                dropKey(extractKey(bo->getLHS()));
+                return;
+            }
+            if (bo->isCompoundAssignmentOp()) {
+                dropKey(extractKey(bo->getLHS()));
+                return;
+            }
+        }
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            const clang::UnaryOperatorKind op = uo->getOpcode();
+            if (op == clang::UO_PreInc || op == clang::UO_PreDec ||
+                op == clang::UO_PostInc || op == clang::UO_PostDec ||
+                op == clang::UO_AddrOf) {
+                dropKey(extractKey(uo->getSubExpr()));
+            }
+        }
+    }
+
+    static bool isCallToExit(const clang::Stmt *s) {
+        const auto *e = llvm::dyn_cast_or_null<clang::Expr>(s);
+        if (!e) {
+            return false;
+        }
+        e = e->IgnoreParenImpCasts();
+        if (const auto *cse = llvm::dyn_cast<clang::CStyleCastExpr>(e)) {
+            e = cse->getSubExpr()->IgnoreParenImpCasts();
+        }
+        if (const auto *ce = llvm::dyn_cast<clang::CallExpr>(e)) {
+            const clang::FunctionDecl *callee = ce->getDirectCallee();
+            return callee && isAssertFailName(callee->getName());
+        }
+        return false;
+    }
+
+    bool stmtAlwaysExits(const clang::Stmt *s) const {
+        if (!s) {
+            return false;
+        }
+        if (llvm::isa<clang::ReturnStmt>(s) || llvm::isa<clang::BreakStmt>(s) ||
+            llvm::isa<clang::ContinueStmt>(s) || llvm::isa<clang::GotoStmt>(s)) {
+            return true;
+        }
+        if (isCallToExit(s)) {
+            return true;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            for (const clang::Stmt *child : cs->body()) {
+                if (stmtAlwaysExits(child)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (const auto *is = llvm::dyn_cast<clang::IfStmt>(s)) {
+            return is->getElse() && stmtAlwaysExits(is->getThen()) &&
+                   stmtAlwaysExits(is->getElse());
+        }
+        return false;
+    }
+
+    void report(clang::SourceLocation loc,
+                const std::string &msg,
+                const std::string &hint) {
+        if (loc.isInvalid() || !Ctx_.locInSlice(loc, /*skipTestFiles=*/true)) {
+            return;
+        }
+        const clang::SourceManager &sm = Ctx_.ast.getSourceManager();
+        if (sm.isInSystemHeader(sm.getSpellingLoc(loc))) {
+            return;
+        }
+        Ctx_.addM25Diag("T-M25-D4-15", loc, msg, hint);
+    }
+
+    void checkDivision(const clang::BinaryOperator *bo) {
+        if (!bo) {
+            return;
+        }
+        if (bo->getOpcode() != clang::BO_Div && bo->getOpcode() != clang::BO_DivAssign) {
+            return;
+        }
+        if (Ctx_.cfg.slice_name == "t_f64") {
+            return;
+        }
+        const clang::Expr *lhs = bo->getLHS();
+        const clang::Expr *rhs = bo->getRHS();
+        const bool floating = (!bo->getType().isNull() && bo->getType()->isFloatingType()) ||
+                              (!lhs->getType().isNull() && lhs->getType()->isFloatingType()) ||
+                              (!rhs->getType().isNull() && rhs->getType()->isFloatingType());
+        if (!floating) {
+            return;
+        }
+
+        const ConstSignInfo ci = classifyConst(rhs, Ctx_.ast);
+        if (ci.isConst && !ci.isZero) {
+            return;
+        }
+
+        const D415GuardKey k = extractKey(rhs);
+        if (k.valid()) {
+            const D415GuardMap &cur = currentGuards();
+            auto it = cur.find(k);
+            if (it != cur.end() && it->second.hasDivGuard) {
+                return;
+            }
+        }
+
+        report(bo->getOperatorLoc(),
+               "Floating-point division without a dominating non-zero divisor guard (Dir 4.15).",
+               "Guard the floating-point divisor against zero before dividing, or select a safe fallback value.");
+    }
+
+    enum class D415Domain {
+        Div,
+        Sqrt,
+        Log,
+        Log1p,
+        Logb,
+        Asin,
+        Acosh,
+        Atanh,
+        Exp,
+        ExpPositive,
+        Pow,
+        Atan2,
+    };
+
+    static bool classifyDomainCallee(llvm::StringRef n, D415Domain &out, bool &skipF64) {
+        skipF64 = false;
+        if (n == "t_f64_div" || n == "t_f64_div_ref") {
+            out = D415Domain::Div;
+            skipF64 = true;
+            return true;
+        }
+        if (n == "fmod" || n == "fmodf" || n == "fmodl" ||
+            n == "remainder" || n == "remainderf" || n == "remainderl" ||
+            n == "remquo" || n == "remquof" || n == "remquol") {
+            out = D415Domain::Div;
+            return true;
+        }
+        if (n == "sqrt" || n == "sqrtf" || n == "sqrtl") {
+            out = D415Domain::Sqrt;
+            return true;
+        }
+        if (n == "log" || n == "logf" || n == "logl" ||
+            n == "log10" || n == "log10f" || n == "log10l" ||
+            n == "log2" || n == "log2f" || n == "log2l") {
+            out = D415Domain::Log;
+            return true;
+        }
+        if (n == "log1p" || n == "log1pf" || n == "log1pl") {
+            out = D415Domain::Log1p;
+            return true;
+        }
+        if (n == "logb" || n == "logbf" || n == "logbl" ||
+            n == "ilogb" || n == "ilogbf" || n == "ilogbl") {
+            out = D415Domain::Logb;
+            return true;
+        }
+        if (n == "asin" || n == "asinf" || n == "asinl" ||
+            n == "acos" || n == "acosf" || n == "acosl") {
+            out = D415Domain::Asin;
+            return true;
+        }
+        if (n == "acosh" || n == "acoshf" || n == "acoshl") {
+            out = D415Domain::Acosh;
+            return true;
+        }
+        if (n == "atanh" || n == "atanhf" || n == "atanhl") {
+            out = D415Domain::Atanh;
+            return true;
+        }
+        if (n == "exp" || n == "expf" || n == "expl" ||
+            n == "exp2" || n == "exp2f" || n == "exp2l" ||
+            n == "expm1" || n == "expm1f" || n == "expm1l" ||
+            n == "sinh" || n == "sinhf" || n == "sinhl" ||
+            n == "cosh" || n == "coshf" || n == "coshl" ||
+            n == "tan" || n == "tanf" || n == "tanl") {
+            out = D415Domain::Exp;
+            return true;
+        }
+        if (n == "tgamma" || n == "tgammaf" || n == "tgammal" ||
+            n == "lgamma" || n == "lgammaf" || n == "lgammal") {
+            out = D415Domain::ExpPositive;
+            return true;
+        }
+        if (n == "pow" || n == "powf" || n == "powl") {
+            out = D415Domain::Pow;
+            return true;
+        }
+        if (n == "atan2" || n == "atan2f" || n == "atan2l") {
+            out = D415Domain::Atan2;
+            return true;
+        }
+        return false;
+    }
+
+    bool domainArgSatisfied(const clang::Expr *arg, D415Domain dom) const {
+        if (!arg) {
+            return true;
+        }
+        double val = 0.0;
+        const bool finite = evalFiniteConst(arg, Ctx_.ast, val);
+        if (finite) {
+            switch (dom) {
+            case D415Domain::Div:
+            case D415Domain::Logb:
+            case D415Domain::Atan2:
+                if (val != 0.0) return true;
+                break;
+            case D415Domain::Sqrt:
+                if (val >= 0.0) return true;
+                break;
+            case D415Domain::Log:
+            case D415Domain::ExpPositive:
+                if (val > 0.0) return true;
+                break;
+            case D415Domain::Log1p:
+                if (val > -1.0) return true;
+                break;
+            case D415Domain::Asin:
+                if (val >= -1.0 && val <= 1.0) return true;
+                break;
+            case D415Domain::Acosh:
+                if (val >= 1.0) return true;
+                break;
+            case D415Domain::Atanh:
+                if (val > -1.0 && val < 1.0) return true;
+                break;
+            case D415Domain::Exp:
+                return true;
+            case D415Domain::Pow:
+                break;
+            }
+        }
+
+        const D415GuardKey k = extractKey(arg);
+        if (!k.valid()) {
+            return false;
+        }
+        const D415GuardMap &cur = currentGuards();
+        auto it = cur.find(k);
+        if (it == cur.end()) {
+            return false;
+        }
+        const D415GuardFlags &f = it->second;
+        switch (dom) {
+        case D415Domain::Div:
+        case D415Domain::Logb:
+        case D415Domain::Atan2:
+            return f.hasDivGuard;
+        case D415Domain::Sqrt:
+        case D415Domain::Log:
+        case D415Domain::Log1p:
+        case D415Domain::Acosh:
+        case D415Domain::ExpPositive:
+            return f.hasLower;
+        case D415Domain::Asin:
+        case D415Domain::Atanh:
+            return f.hasLower && f.hasUpper;
+        default:
+            return f.hasCompare;
+        }
+    }
+
+    void checkDomainCall(const clang::CallExpr *ce) {
+        if (!ce) {
+            return;
+        }
+        const clang::FunctionDecl *callee = ce->getDirectCallee();
+        if (!callee) {
+            return;
+        }
+        D415Domain dom = D415Domain::Exp;
+        bool skipF64 = false;
+        if (!classifyDomainCallee(callee->getName(), dom, skipF64)) {
+            return;
+        }
+        if (skipF64 && Ctx_.cfg.slice_name == "t_f64") {
+            return;
+        }
+        const unsigned n = ce->getNumArgs();
+        if (n == 0) {
+            return;
+        }
+        const std::string cname = callee->getNameAsString();
+
+        if (dom == D415Domain::Atan2) {
+            bool ok = false;
+            if (n >= 1) ok = ok || domainArgSatisfied(ce->getArg(0), D415Domain::Atan2);
+            if (n >= 2) ok = ok || domainArgSatisfied(ce->getArg(1), D415Domain::Atan2);
+            if (!ok) {
+                report(ce->getBeginLoc(),
+                       "Call to '" + cname + "' without a dominating domain guard on its arguments (Dir 4.15).",
+                       "Guard the floating-point arguments against the domain of '" + cname +
+                           "' before calling it, or select a safe fallback value.");
+            }
+            return;
+        }
+
+        if (dom == D415Domain::Pow) {
+            if (n < 2) {
+                return;
+            }
+            if (!domainArgSatisfied(ce->getArg(0), D415Domain::ExpPositive) ||
+                !domainArgSatisfied(ce->getArg(1), D415Domain::Exp)) {
+                report(ce->getBeginLoc(),
+                       "Call to '" + cname + "' without a dominating domain guard on its arguments (Dir 4.15).",
+                       "Guard the floating-point arguments against the domain of '" + cname +
+                           "' before calling it, or select a safe fallback value.");
+            }
+            return;
+        }
+
+        const unsigned argIndex = (dom == D415Domain::Div) ? 1u : 0u;
+        if (argIndex >= n) {
+            return;
+        }
+        if (domainArgSatisfied(ce->getArg(argIndex), dom)) {
+            return;
+        }
+
+        report(ce->getBeginLoc(),
+               "Call to '" + cname + "' without a dominating domain guard on its argument (Dir 4.15).",
+               "Guard the floating-point argument against the domain of '" + cname +
+                   "' before calling it, or select a safe fallback value.");
+    }
+
+    bool fitsConstFloat(const clang::CastExpr *ce) const {
+        const clang::Expr *sub = ce->getSubExpr();
+        if (!sub || sub->isValueDependent()) {
+            return false;
+        }
+        clang::Expr::EvalResult res;
+        if (!sub->EvaluateAsRValue(res, Ctx_.ast) || res.HasSideEffects || !res.Val.isFloat()) {
+            return false;
+        }
+        const llvm::APFloat &v = res.Val.getFloat();
+        if (!v.isFinite()) {
+            return false;
+        }
+        const clang::QualType dt = ce->getType();
+        if (dt.isNull() || dt->isBooleanType() || !dt->isIntegralOrEnumerationType()) {
+            return false;
+        }
+        const unsigned bits = Ctx_.ast.getIntWidth(dt);
+        if (bits == 0 || bits > 128) {
+            return false;
+        }
+        const bool isSigned = dt->isSignedIntegerType();
+        llvm::APSInt converted(bits, /*isUnsigned=*/!isSigned);
+        bool isExact = false;
+        const auto st = v.convertToInteger(converted, llvm::APFloat::rmTowardZero, &isExact);
+        return (st & llvm::APFloat::opInvalidOp) == 0 &&
+               (st & llvm::APFloat::opOverflow) == 0;
+    }
+
+    void checkFloatToInt(const clang::CastExpr *ce) {
+        if (!ce || ce->getCastKind() != clang::CK_FloatingToIntegral) {
+            return;
+        }
+        if (fitsConstFloat(ce)) {
+            return;
+        }
+        const D415GuardKey k = extractKey(ce->getSubExpr());
+        if (k.valid()) {
+            const D415GuardMap &cur = currentGuards();
+            auto it = cur.find(k);
+            if (it != cur.end() && it->second.hasLower && it->second.hasUpper) {
+                return;
+            }
+        }
+        report(ce->getBeginLoc(),
+               "Floating-point value converted to an integer without a dominating range guard (Dir 4.15).",
+               "Guard the floating-point value against both lower and upper target integer bounds before converting.");
+    }
+
+    void walkExpr(const clang::Expr *e) {
+        if (!e) {
+            return;
+        }
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(e) ||
+            llvm::isa<clang::OffsetOfExpr>(e)) {
+            return;
+        }
+        if (const auto *gs = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            if (!gs->isResultDependent()) {
+                walkExpr(gs->getResultExpr());
+            } else {
+                for (const clang::Expr *alt : gs->getAssocExprs()) {
+                    walkExpr(alt);
+                }
+            }
+            return;
+        }
+        if (const auto *se = llvm::dyn_cast<clang::StmtExpr>(e)) {
+            if (const clang::CompoundStmt *sub = se->getSubStmt()) {
+                for (const clang::Stmt *child : sub->body()) {
+                    walkStmt(child);
+                }
+            }
+            return;
+        }
+        if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (bo->getOpcode() == clang::BO_LAnd) {
+                walkExpr(bo->getLHS());
+                pushScope(extractGuards(bo->getLHS(), false));
+                walkExpr(bo->getRHS());
+                for (const auto &k : popScope()) dropKey(k);
+                return;
+            }
+            if (bo->getOpcode() == clang::BO_LOr) {
+                walkExpr(bo->getLHS());
+                pushScope(extractGuards(bo->getLHS(), true));
+                walkExpr(bo->getRHS());
+                for (const auto &k : popScope()) dropKey(k);
+                return;
+            }
+            if (bo->getOpcode() == clang::BO_DivAssign) {
+                walkExpr(bo->getLHS());
+                walkExpr(bo->getRHS());
+                checkDivision(bo);
+                invalidateModifiedExpr(bo);
+                return;
+            }
+            walkExpr(bo->getLHS());
+            walkExpr(bo->getRHS());
+            checkDivision(bo);
+            invalidateModifiedExpr(bo);
+            return;
+        }
+        if (const auto *co = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            walkExpr(co->getCond());
+            if (isCallToExit(co->getFalseExpr())) {
+                mergeIntoCurrent(extractGuards(co->getCond(), false));
+                walkExpr(co->getTrueExpr());
+                walkExpr(co->getFalseExpr());
+                return;
+            }
+            if (isCallToExit(co->getTrueExpr())) {
+                mergeIntoCurrent(extractGuards(co->getCond(), true));
+                walkExpr(co->getTrueExpr());
+                walkExpr(co->getFalseExpr());
+                return;
+            }
+            pushScope(extractGuards(co->getCond(), false));
+            walkExpr(co->getTrueExpr());
+            auto mods = popScope();
+            pushScope(extractGuards(co->getCond(), true));
+            walkExpr(co->getFalseExpr());
+            for (const auto &k : popScope()) dropKey(k);
+            for (const auto &k : mods) dropKey(k);
+            return;
+        }
+        if (const auto *ce = llvm::dyn_cast<clang::CallExpr>(e)) {
+            for (const clang::Expr *arg : ce->arguments()) {
+                walkExpr(arg);
+            }
+            if (const clang::FunctionDecl *callee = ce->getDirectCallee()) {
+                const llvm::StringRef n = callee->getName();
+                if ((n == "t_assert" || n == "t_hot_assert" || n == "assert") &&
+                    ce->getNumArgs() == 1) {
+                    mergeIntoCurrent(extractGuards(ce->getArg(0), false));
+                    return;
+                }
+                checkDomainCall(ce);
+            }
+            return;
+        }
+        if (const auto *cse = llvm::dyn_cast<clang::CStyleCastExpr>(e)) {
+            walkExpr(cse->getSubExpr());
+            if (cse->getCastKind() == clang::CK_FloatingToIntegral) {
+                checkFloatToInt(cse);
+            }
+            return;
+        }
+        if (const auto *ice = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+            walkExpr(ice->getSubExpr());
+            if (ice->getCastKind() == clang::CK_FloatingToIntegral) {
+                checkFloatToInt(ice);
+            }
+            return;
+        }
+        if (const auto *ee = llvm::dyn_cast<clang::ExplicitCastExpr>(e)) {
+            walkExpr(ee->getSubExpr());
+            if (ee->getCastKind() == clang::CK_FloatingToIntegral) {
+                checkFloatToInt(ee);
+            }
+            return;
+        }
+        if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            walkExpr(uo->getSubExpr());
+            invalidateModifiedExpr(uo);
+            return;
+        }
+        if (const auto *pe = llvm::dyn_cast<clang::ParenExpr>(e)) {
+            walkExpr(pe->getSubExpr());
+            return;
+        }
+        if (const auto *ewc = llvm::dyn_cast<clang::ExprWithCleanups>(e)) {
+            walkExpr(ewc->getSubExpr());
+            return;
+        }
+        for (const clang::Stmt *child : e->children()) {
+            if (const auto *sub = llvm::dyn_cast_or_null<clang::Expr>(child)) {
+                walkExpr(sub);
+            }
+        }
+    }
+
+    void walkDeclStmt(const clang::DeclStmt *ds) {
+        for (const clang::Decl *d : ds->decls()) {
+            const auto *vd = llvm::dyn_cast<clang::VarDecl>(d);
+            if (!vd) {
+                continue;
+            }
+            if (const clang::Expr *init = vd->getInit()) {
+                walkExpr(init);
+                recordAssignment(vd, init);
+            } else {
+                D415GuardKey k;
+                k.base = canonicalVar(vd);
+                dropKey(k);
+            }
+        }
+    }
+
+    void walkStmt(const clang::Stmt *s) {
+        if (!s) {
+            return;
+        }
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s) ||
+            llvm::isa<clang::OffsetOfExpr>(s)) {
+            return;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CompoundStmt>(s)) {
+            pushScope(D415GuardMap());
+            for (const clang::Stmt *child : cs->body()) {
+                walkStmt(child);
+            }
+            std::set<D415GuardKey> mods = popScope();
+            for (const D415GuardKey &k : mods) {
+                dropKey(k);
+            }
+            return;
+        }
+        if (const auto *is = llvm::dyn_cast<clang::IfStmt>(s)) {
+            walkExpr(is->getCond());
+            const bool thenExits = stmtAlwaysExits(is->getThen());
+            const bool elseExits = is->getElse() && stmtAlwaysExits(is->getElse());
+
+            pushScope(extractGuards(is->getCond(), false));
+            walkStmt(is->getThen());
+            std::set<D415GuardKey> thenMods = popScope();
+
+            std::set<D415GuardKey> elseMods;
+            if (is->getElse()) {
+                pushScope(extractGuards(is->getCond(), true));
+                walkStmt(is->getElse());
+                elseMods = popScope();
+            }
+
+            if (thenExits && !elseExits) {
+                mergeIntoCurrent(extractGuards(is->getCond(), true));
+            } else if (elseExits && !thenExits) {
+                mergeIntoCurrent(extractGuards(is->getCond(), false));
+            }
+            if (!thenExits) {
+                for (const D415GuardKey &k : thenMods) {
+                    dropKey(k);
+                }
+            }
+            if (is->getElse() && !elseExits) {
+                for (const D415GuardKey &k : elseMods) {
+                    dropKey(k);
+                }
+            }
+            return;
+        }
+        if (const auto *ws = llvm::dyn_cast<clang::WhileStmt>(s)) {
+            walkExpr(ws->getCond());
+            pushScope(extractGuards(ws->getCond(), false));
+            walkStmt(ws->getBody());
+            std::set<D415GuardKey> mods = popScope();
+            for (const D415GuardKey &k : mods) {
+                dropKey(k);
+            }
+            return;
+        }
+        if (const auto *ds = llvm::dyn_cast<clang::DoStmt>(s)) {
+            pushScope(D415GuardMap());
+            walkStmt(ds->getBody());
+            std::set<D415GuardKey> mods = popScope();
+            for (const D415GuardKey &k : mods) {
+                dropKey(k);
+            }
+            walkExpr(ds->getCond());
+            return;
+        }
+        if (const auto *fs = llvm::dyn_cast<clang::ForStmt>(s)) {
+            pushScope(D415GuardMap());
+            if (fs->getInit()) {
+                walkStmt(fs->getInit());
+            }
+            if (fs->getCond()) {
+                walkExpr(fs->getCond());
+            }
+            pushScope(extractGuards(fs->getCond(), false));
+            walkStmt(fs->getBody());
+            if (fs->getInc()) {
+                walkExpr(fs->getInc());
+            }
+            std::set<D415GuardKey> bodyMods = popScope();
+            for (const D415GuardKey &k : bodyMods) {
+                dropKey(k);
+            }
+            std::set<D415GuardKey> loopMods = popScope();
+            for (const D415GuardKey &k : loopMods) {
+                dropKey(k);
+            }
+            return;
+        }
+        if (const auto *sw = llvm::dyn_cast<clang::SwitchStmt>(s)) {
+            walkExpr(sw->getCond());
+            pushScope(D415GuardMap());
+            walkStmt(sw->getBody());
+            std::set<D415GuardKey> mods = popScope();
+            for (const D415GuardKey &k : mods) {
+                dropKey(k);
+            }
+            return;
+        }
+        if (const auto *rs = llvm::dyn_cast<clang::ReturnStmt>(s)) {
+            if (rs->getRetValue()) {
+                walkExpr(rs->getRetValue());
+            }
+            return;
+        }
+        if (const auto *ss = llvm::dyn_cast<clang::DeclStmt>(s)) {
+            walkDeclStmt(ss);
+            return;
+        }
+        if (const auto *as = llvm::dyn_cast<clang::AttributedStmt>(s)) {
+            walkStmt(as->getSubStmt());
+            return;
+        }
+        if (const auto *cs = llvm::dyn_cast<clang::CaseStmt>(s)) {
+            walkStmt(cs->getSubStmt());
+            return;
+        }
+        if (const auto *df = llvm::dyn_cast<clang::DefaultStmt>(s)) {
+            walkStmt(df->getSubStmt());
+            return;
+        }
+        if (const auto *ls = llvm::dyn_cast<clang::LabelStmt>(s)) {
+            walkStmt(ls->getSubStmt());
+            return;
+        }
+        if (llvm::isa<clang::BreakStmt>(s) || llvm::isa<clang::ContinueStmt>(s) ||
+            llvm::isa<clang::GotoStmt>(s) || llvm::isa<clang::NullStmt>(s)) {
+            return;
+        }
+        if (const auto *e = llvm::dyn_cast<clang::Expr>(s)) {
+            walkExpr(e);
+            return;
+        }
+        for (const clang::Stmt *child : s->children()) {
+            walkStmt(child);
+        }
+    }
+};
+
+} // namespace
+
+static void checkD415(Misra25Ctx &ctx) {
+    D415FloatBoundaryAnalyzer analyzer(ctx);
+    for (const clang::FunctionDecl *fd : ctx.functions) {
+        if (!fd || !fd->isThisDeclarationADefinition() || fd->isDependentContext()) {
+            continue;
+        }
+        if (!fd->getBody() || !ctx.locInSlice(fd->getLocation(), /*skipTestFiles=*/true)) {
+            continue;
+        }
+        analyzer.runFunction(fd);
+    }
+}
+
 #ifdef TARTARUS_LINT_SELFTEST
 // Selftest rule T-M25-R0-0 (CP 8.1): fires on a function named m25_example_bad
 // with a structured suggested fix. Compiled only under TARTARUS_LINT_SELFTEST
@@ -5554,6 +6919,14 @@ static void checkSelftestTier0(Misra25Ctx &ctx) {
 #endif // TARTARUS_LINT_SELFTEST
 
 static const Misra25Rule kMisra25Rules[] = {
+    {
+        "T-M25-D4-15",
+        "Dir 4.15",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD415,
+    },
     {
         "T-M25-R11-4",
         "11.4",
