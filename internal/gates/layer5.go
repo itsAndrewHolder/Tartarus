@@ -771,7 +771,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			res = cached
 		} else {
 			var fail *gateOutput
-			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms)
+			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
 			if fail != nil {
 				return *fail
 			}
@@ -809,7 +809,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		}
 	}
 	combined := res.Stdout + "\n" + res.Stderr
-	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind())
+	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
 	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
 	var failures []string
 	for id, property := range properties {
@@ -943,8 +943,9 @@ func cbmcRelFile(path, sliceDir string) string {
 
 // classifyCBMCOutput maps CBMC's exit code and combined output to an honest
 // pass, fail (real property failure with file:line), or skip (frontend crash,
-// invariant violation, parse error, or unsupported construct).
-func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int) (string, string, []diag.Diagnostic) {
+// invariant violation, parse error, or unsupported construct). In a Tier 0
+// slice (tier0) a front-end failure is a fail, never a skip (CP 8.11d).
+func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int, tier0 bool) (string, string, []diag.Diagnostic) {
 	if exitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL") {
 		return diag.StatusPass, fmt.Sprintf("VERIFICATION SUCCESSFUL (%s, unwind=%d)", stdLabel, unwind), nil
 	}
@@ -976,6 +977,10 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 	}
 
 	if reason, ok := detectCBMCFrontendSkip(combined, sliceDir, stdLabel); ok {
+		if tier0 {
+			summary, diags := cbmcFrontendFailure(gateName, reason)
+			return diag.StatusFail, summary, diags
+		}
 		return diag.StatusSkipped, reason, nil
 	}
 
@@ -1112,6 +1117,28 @@ func detectCBMCFrontendSkip(combined, sliceDir, stdLabel string) (string, bool) 
 	return fmt.Sprintf("skipped (%s: %s; raw: %s)", stdLabel, construct, rawLine), true
 }
 
+// cbmcFrontendFailure turns a CBMC front-end skip reason into the failure a
+// Tier 0 slice gets instead (CP 8.11d, Andrew 2026-12-14): Tier 0 code is
+// plain C89 that every earlier gate accepted, so a front end that cannot read
+// it leaves the slice without a proof, and that must not pass as a skip. The
+// honest skip stays for the C++ and GNU tiers and adopted code (CP 4.6c).
+func cbmcFrontendFailure(gateName, reason string) (string, []diag.Diagnostic) {
+	detail := strings.TrimSuffix(strings.TrimPrefix(reason, "skipped ("), ")")
+	return "front-end failure (" + detail + ")", []diag.Diagnostic{{
+		Gate:     gateName,
+		Tool:     "cbmc",
+		RuleID:   "T-L5-CBMC-FRONTEND",
+		Severity: "error",
+		Message:  "CBMC could not read this Tier 0 slice, so nothing was proved: " + detail,
+	}}
+}
+
+// isTier0Manifest reports whether m is a Tier 0 (portable) slice; adopted
+// code with no declared tier is not.
+func isTier0Manifest(m *contract.Manifest) bool {
+	return m.EffectiveCompliance() == contract.CompliancePortable
+}
+
 // RunLayer5 executes all configured formal verifiers for the slice.
 func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
@@ -1135,7 +1162,7 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // runCBMCWithAsm runs the CBMC check through goto-cc and goto-instrument so the
 // slice's assembly symbols get havocing bodies (CP 3.4). args is the direct
 // cbmc argument list: front-end flags first, then check flags, then inputs.
-func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string) (cmdResult, *gateOutput) {
+func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string, tier0 bool) (cmdResult, *gateOutput) {
 	var front, checks, inputs []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -1170,6 +1197,13 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
 	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-cc", ccArgs...); r.ExitCode != 0 {
 		if reason, ok := detectCBMCFrontendSkip(r.Stdout+"\n"+r.Stderr, sliceDir, stdLabel); ok {
+			if tier0 {
+				summary, diags := cbmcFrontendFailure(gate, reason)
+				return r, &gateOutput{
+					Gate:  diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: summary},
+					Diags: diags,
+				}
+			}
 			return r, &gateOutput{
 				Gate: diag.GateResult{Name: gate, Status: diag.StatusSkipped, DurationMs: r.Duration.Milliseconds(), Summary: reason},
 			}

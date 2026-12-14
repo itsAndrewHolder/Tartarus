@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
 func TestCbmcCxx(t *testing.T) {
@@ -38,11 +40,11 @@ func TestCbmcCxx(t *testing.T) {
 
 	t.Run("classify_pass_cpp11_and_gcc", func(t *testing.T) {
 		out := "CBMC version 6.6.0\nVERIFICATION SUCCESSFUL\n"
-		st, sum, diags := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--cpp11", 4)
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--cpp11", 4, false)
 		if st != diag.StatusPass || !strings.Contains(sum, "--cpp11") || len(diags) != 0 {
 			t.Fatalf("got (%s, %q, %d diags), want pass with --cpp11", st, sum, len(diags))
 		}
-		stG, sumG, diagsG := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--gcc --c11", 4)
+		stG, sumG, diagsG := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--gcc --c11", 4, false)
 		if stG != diag.StatusPass || !strings.Contains(sumG, "--gcc") || len(diagsG) != 0 {
 			t.Fatalf("got (%s, %q, %d diags), want pass with --gcc", stG, sumG, len(diagsG))
 		}
@@ -56,7 +58,7 @@ func TestCbmcCxx(t *testing.T) {
 			"** 1 of 10 failed (2 iterations)",
 			"VERIFICATION FAILED",
 		}, "\n")
-		st, sum, diags := classifyCBMCOutput("L5-cbmc", 10, out, "/slice", "--cpp11", 4)
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 10, out, "/slice", "--cpp11", 4, false)
 		if st != diag.StatusFail {
 			t.Fatalf("status = %s, want fail", st)
 		}
@@ -80,7 +82,7 @@ func TestCbmcCxx(t *testing.T) {
 			"file /usr/include/c++/14/type_traits line 92: parse error before 'constexpr operator value_type ('",
 			"PARSING ERROR",
 		}, "\n")
-		st, sum, diags := classifyCBMCOutput("L5-cbmc", 6, out, "/slice", "--cpp11", 4)
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 6, out, "/slice", "--cpp11", 4, false)
 		if st != diag.StatusSkipped {
 			t.Fatalf("status = %s, want skipped", st)
 		}
@@ -103,7 +105,7 @@ func TestCbmcCxx(t *testing.T) {
 			"Reason: unsupported C++ expression",
 			"--- end invariant violation report ---",
 		}, "\n")
-		st, sum, diags := classifyCBMCOutput("L5-cbmc", 6, out, "/slice", "--cpp11", 4)
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 6, out, "/slice", "--cpp11", 4, false)
 		if st != diag.StatusSkipped {
 			t.Fatalf("status = %s, want skipped", st)
 		}
@@ -118,16 +120,59 @@ func TestCbmcCxx(t *testing.T) {
 	})
 
 	t.Run("classify_exit0_no_verdict_not_pass", func(t *testing.T) {
-		st, sum, diags := classifyCBMCOutput("L5-cbmc", 0, "CBMC version 6.6.0\n", "/slice", "--cpp11", 4)
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 0, "CBMC version 6.6.0\n", "/slice", "--cpp11", 4, false)
 		if st != diag.StatusFail || !strings.Contains(sum, "no verdict") || len(diags) != 1 {
 			t.Fatalf("got (%s, %q, %d diags), want fail with no verdict", st, sum, len(diags))
 		}
 	})
 
 	t.Run("classify_cli_unsupported_option_not_skip", func(t *testing.T) {
-		st, _, diags := classifyCBMCOutput("L5-cbmc", 1, "cbmc: unsupported option --bogus\n", "/slice", "--cpp11", 4)
+		st, _, diags := classifyCBMCOutput("L5-cbmc", 1, "cbmc: unsupported option --bogus\n", "/slice", "--cpp11", 4, false)
 		if st != diag.StatusFail || len(diags) != 1 {
 			t.Fatalf("got (%s, %d diags), want fail for CLI option error", st, len(diags))
+		}
+	})
+
+	t.Run("classify_tier0_frontend_is_fail", func(t *testing.T) {
+		// CP 8.11d: a Tier 0 slice that CBMC cannot read fails; the same
+		// output in any other tier stays an honest skip.
+		out := "file /workspace/src/t_x.c line 6 function f: syntax error before 'x'\nPARSING ERROR\n"
+		st, sum, diags := classifyCBMCOutput("L5-cbmc", 6, out, "/workspace/src", "--c89", 4, true)
+		if st != diag.StatusFail || len(diags) != 1 || diags[0].RuleID != "T-L5-CBMC-FRONTEND" {
+			t.Fatalf("tier0: got (%s, %q, %+v), want fail with T-L5-CBMC-FRONTEND", st, sum, diags)
+		}
+		if !strings.HasPrefix(sum, "front-end failure (--c89: ") || strings.Contains(sum, "skipped") {
+			t.Errorf("tier0 summary %q: want front-end failure naming the standard, no skip", sum)
+		}
+		if !strings.Contains(diags[0].Message, "t_x.c:6") {
+			t.Errorf("tier0 message %q: want the location t_x.c:6", diags[0].Message)
+		}
+		if doc, ok := diag.LookupRule("T-L5-CBMC-FRONTEND"); !ok || doc.ID != "T-L5-CBMC-FRONTEND" {
+			t.Errorf("T-L5-CBMC-FRONTEND is not in the rule registry")
+		}
+		st, _, diags = classifyCBMCOutput("L5-cbmc", 6, out, "/workspace/src", "--c89", 4, false)
+		if st != diag.StatusSkipped || len(diags) != 0 {
+			t.Fatalf("other tiers: got (%s, %d diags), want skipped", st, len(diags))
+		}
+	})
+
+	t.Run("tier0_manifest", func(t *testing.T) {
+		for _, c := range []struct {
+			m    *contract.Manifest
+			want bool
+		}{
+			{nil, true},
+			{&contract.Manifest{}, true},
+			{&contract.Manifest{Compliance: contract.CompliancePortable}, true},
+			{&contract.Manifest{Compliance: contract.ComplianceC89LP64}, false},
+			{&contract.Manifest{Compliance: contract.ComplianceGNU99Linux}, false},
+			{&contract.Manifest{Compliance: contract.ComplianceC23Strict}, false},
+			{&contract.Manifest{Compliance: contract.ComplianceCxx17Strict}, false},
+			{&contract.Manifest{Mode: contract.ModeAdopted}, false},
+		} {
+			if got := isTier0Manifest(c.m); got != c.want {
+				t.Errorf("isTier0Manifest(%+v) = %v, want %v", c.m, got, c.want)
+			}
 		}
 	})
 
@@ -171,5 +216,88 @@ func TestCbmcCxx(t *testing.T) {
 				t.Fatalf("53_cbmc_cxx_assert_fail: expected formal_cbmc_cxx.cpp:9 diagnostic, got %+v", failOut.Diags)
 			}
 		})
+	}
+}
+
+// TestL5FrontendFailureByTier runs verifyProgram and runCBMCWithAsm against
+// fake cbmc and goto-cc binaries that print a front-end parse error (CP
+// 8.11d): a Tier 0 slice fails with T-L5-CBMC-FRONTEND, a C23 slice keeps the
+// honest skip.
+func TestL5FrontendFailureByTier(t *testing.T) {
+	bin := t.TempDir()
+	fake := "#!/bin/sh\necho \"file /workspace/src/t_x.c line 6 function f: syntax error before 'x'\"\necho 'PARSING ERROR'\nexit 6\n"
+	for _, name := range []string{"cbmc", "goto-cc"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	slice, work := t.TempDir(), t.TempDir()
+	v := &CBMCVerifier{}
+	for _, c := range []struct {
+		name       string
+		m          *contract.Manifest
+		wantStatus string
+		wantRule   string
+	}{
+		{"tier0", &contract.Manifest{Name: "t_x", AssertSites: &sites.Table{}}, diag.StatusFail, "T-L5-CBMC-FRONTEND"},
+		{"c23", &contract.Manifest{Name: "t_x", Compliance: contract.ComplianceC23Strict, AssertSites: &sites.Table{}}, diag.StatusSkipped, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := v.verifyProgram(context.Background(), slice, work, "--c89", []string{"--c89", "t_x.c"}, c.m)
+			if out.Gate.Status != c.wantStatus {
+				t.Fatalf("verifyProgram status = %s (%q), want %s", out.Gate.Status, out.Gate.Summary, c.wantStatus)
+			}
+			if c.wantRule != "" && (len(out.Diags) != 1 || out.Diags[0].RuleID != c.wantRule) {
+				t.Fatalf("verifyProgram diags = %+v, want one %s", out.Diags, c.wantRule)
+			}
+			// The goto-cc step inside verifyProgram: a slice with assembly.
+			asmSlice := t.TempDir()
+			if err := os.WriteFile(filepath.Join(asmSlice, "t_x_add.x86_64.S"), []byte("\t.globl t_x_add\nt_x_add:\n\tret\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			am := *c.m
+			am.Sources = []string{"t_x_add.x86_64.S"}
+			if syms := asmSymbols(asmSlice, &am); len(syms) != 1 {
+				t.Fatalf("asmSymbols = %v, want [t_x_add]", syms)
+			}
+			out = v.verifyProgram(context.Background(), asmSlice, t.TempDir(), "--c89", []string{"--c89", "t_x.c"}, &am)
+			if out.Gate.Status != c.wantStatus {
+				t.Fatalf("verifyProgram (assembly) status = %s (%q), want %s", out.Gate.Status, out.Gate.Summary, c.wantStatus)
+			}
+			if c.wantRule != "" && (len(out.Diags) != 1 || out.Diags[0].RuleID != c.wantRule) {
+				t.Fatalf("verifyProgram (assembly) diags = %+v, want one %s", out.Diags, c.wantRule)
+			}
+			_, fail := runCBMCWithAsm(context.Background(), "L5-cbmc", slice, work, "--c89", []string{"--c89", "t_x.c"}, []string{"t_x_asm"}, isTier0Manifest(c.m))
+			if fail == nil || fail.Gate.Status != c.wantStatus {
+				t.Fatalf("runCBMCWithAsm = %+v, want status %s", fail, c.wantStatus)
+			}
+			if c.wantRule != "" && (len(fail.Diags) != 1 || fail.Diags[0].RuleID != c.wantRule) {
+				t.Fatalf("runCBMCWithAsm diags = %+v, want one %s", fail.Diags, c.wantRule)
+			}
+		})
+	}
+}
+
+// TestL5MergeKeepsFrontendFailure pins the multi-program fold (CP 8.11d): one
+// program's Tier 0 front-end failure fails the gate whatever order a skipped
+// program comes in, and its diagnostic survives.
+func TestL5MergeKeepsFrontendFailure(t *testing.T) {
+	_, fdiags := cbmcFrontendFailure("L5-cbmc", "skipped (--c89: syntax error before 'x' at t_x.c:6; raw: x)")
+	fail := gateOutput{Gate: diag.GateResult{Name: "L5-cbmc", Status: diag.StatusFail}, Diags: fdiags}
+	skip := gateOutput{Gate: diag.GateResult{Name: "L5-cbmc", Status: diag.StatusSkipped, Summary: "skipped (unreachable)"}}
+	pass := gateOutput{Gate: diag.GateResult{Name: "L5-cbmc", Status: diag.StatusPass}}
+	for _, outs := range [][]gateOutput{{skip, fail}, {fail, skip}, {pass, fail, skip}, {skip, pass, fail}} {
+		got := mergeL5Programs("L5-cbmc", []string{"a", "b", "c"}[:len(outs)], outs)
+		if got.Gate.Status != diag.StatusFail {
+			t.Fatalf("merged status = %s, want fail", got.Gate.Status)
+		}
+		found := false
+		for _, d := range got.Diags {
+			found = found || d.RuleID == "T-L5-CBMC-FRONTEND"
+		}
+		if !found {
+			t.Fatalf("merged diags %+v lack T-L5-CBMC-FRONTEND", got.Diags)
+		}
 	}
 }

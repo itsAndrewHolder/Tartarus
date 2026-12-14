@@ -1965,6 +1965,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "interpreting a CBMC counterexample and tightening the property is a formal-design task",
 	},
+	"T-L5-CBMC-FRONTEND": {
+		ID:         "T-L5-CBMC-FRONTEND",
+		FaultClass: FaultProofFailure, Layer: "L5",
+		Summary:           "CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers).",
+		Rationale:         "Tier 0 code passed every compiler gate as plain C89; a proof that never ran must fail the slice, not pass it as a skip (CP 8.11d).",
+		Hint:              "Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line.",
+		Example:           "file t_x.c line 12: syntax error before 'x'",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "which construct the CBMC front end cannot read, and how to restate it, is a judgement on the reported line",
+	},
 	"T-L5-CBMC-TIMEOUT": {
 		ID:         "T-L5-CBMC-TIMEOUT",
 		FaultClass: FaultTimeout, Layer: "L5",

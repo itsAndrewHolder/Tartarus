@@ -10,9 +10,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 8abb0481bfdd170b7e45d84a4c51e14107734b36e9e0f0f6c94200819e575013 -->
+<!-- source-sha256: a51174a75e846d6a413a78cc0c30ed5ccd5ae92486b3239189d4e0af6bb8dac2 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **244 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **245 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -227,11 +227,12 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **244 static rules** a
 | `T-L4-WIN-LLP64` | `L4` | Windows LLP64 (mingw-w64 / clang-msvc / clang-cl UCRT) check failed. | Never cast pointers to long, and fix any MSVC/mingw-w64 conversion warnings. _(fix: `none`)_ |
 | `T-TEST-EXIT` | `L4` | A test program ended cleanly with a status other than the one its test_exit entry names. | Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong. _(fix: `none`)_ |
 
-## Layer L5 (4 rules)
+## Layer L5 (5 rules)
 
 | Rule ID | Layer | Cause | Fix |
 | :--- | :--- | :--- | :--- |
 | `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Zeus work). _(fix: `none`)_ |
+| `T-L5-CBMC-FRONTEND` | `L5` | CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers). | Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line. _(fix: `none`)_ |
 | `T-L5-CBMC-TIMEOUT` | `L5` | CBMC symbolic execution timed out after FormalTimeout (30s). | Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices. _(fix: `none`)_ |
 | `T-L5-OOM` | `L5` | A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory. | Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again. _(fix: `none`)_ |
 | `T-L5-SETUP` | `L5` | Failed to create temporary directory for CBMC. | Verify container /tmp is writable. _(fix: `none`)_ |
