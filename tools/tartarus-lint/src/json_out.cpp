@@ -166,6 +166,18 @@ std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags) {
             << "\"column\":" << d.column << ","
             << "\"message\":\"" << escapeJSON(d.message) << "\","
             << "\"hint\":\"" << escapeJSON(d.hint) << "\"";
+        if (!d.related.empty()) {
+            out << ",\"related\":[";
+            for (size_t j = 0; j < d.related.size(); ++j) {
+                const auto &site = d.related[j];
+                const auto &loc = site.location;
+                if (j) out << ",";
+                out << "{\"file\":\"" << escapeJSON(loc.file)
+                    << "\",\"line\":" << loc.line << ",\"column\":" << loc.column
+                    << ",\"message\":\"First spelling: " << escapeJSON(site.spelling) << "\"}";
+            }
+            out << "]";
+        }
         if (!d.fixes.empty()) {
             out << ",\"fixes\":[";
             for (size_t j = 0; j < d.fixes.size(); ++j) {

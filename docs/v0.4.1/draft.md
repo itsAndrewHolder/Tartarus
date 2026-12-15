@@ -365,3 +365,15 @@ Pointers only; each item's text is in `docs/v0.4.0/STATE.md` under the named sec
 - **Whole-core desktop reserve and bench CPU** ("Found during CP 7.15a" (a), (b)), and whether the reserve is on by default for other users ((c), Andrew's call).
 - **ASan findings inside compiler-rt name compiler-rt's file** ("Found during CP 7.13c", gate code): `inSliceTracePath` should prefer the test frame.
 - **Slimmer 32-bit kernel-lane layer** ("Found during CP 7.13d", Image): copy the 32-bit libgcc and start files from a builder stage instead of `lib32gcc-14-dev`'s ~51 MB of unused runtimes.
+
+### Follow-up card to B13 — Audit semantic naming debt (CP 8.12, Andrew 2026-12-14)
+
+**Goal.** Apply the [C identifier conventions](../identifier-naming.md) before the compatibility freeze. Keep B13's 31-character budget, measured external significance, LONGNAME guidance and recorded six-character gap. No short-name export mode.
+
+**Starting inventory.** Compare the full-capacity outcomes in `core/t_map/t_map.h` (T_MAP_FULL), `core/t_pool/t_pool.h` (T_POOL_FULL) and `core/t_os/t_os.h` (T_OS_ERR_FULL). Classify whether each outcome is expected or an error. Review T_HOST_TOO_BIG, T_HOST_IO and T_HOST_MISSING beside T_HOST_ERR_ARGUMENT in `core/t_host/t_host.h`. These are candidates for review, not automatic violations.
+
+**Work and evidence.**
+1. Inventory public identifiers in every core header, private constants and macros, and identifiers emitted by each container, table and constant generator. Count by slice, role and generator, deduplicate generated families, and record the source, meaning, units, consumers and disposition of each ambiguous family. Reconcile the totals against manifests and generated outputs, including spill variants.
+2. Review flags, error and status distinctions, count versus capacity, bounds, units, actions and queries. Assign every candidate a justified keep or a migration with owner. Preserve ABI, numeric values and published contracts. Document source changes and migration examples. Require an explicit compatibility decision before breaking a frozen name.
+3. Fix confirmed debt at its source. Regenerate every affected variant, update callers, mirrors, docs and locks, and record before/after counts. Add positive and negative fixtures for each mechanically decidable check, including a longest legal generator prefix and one character over budget, confusing spellings and unrelated scopes. Use review evidence for semantic judgements.
+4. **Done when** inventory covers every in-scope producer and slice, zero candidates remain unclassified, zero confirmed violations remain unresolved, and all generated names meet the budget. Verify generator reproducibility, B13 and Dir 4.5 fixtures, case sensitivity at character 31 on every supported lane including DOS16, consumer builds, full Go tests, both lints, dogfood and E2E under the standard bounded recipe. Record zero orphans.

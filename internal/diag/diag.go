@@ -1057,6 +1057,7 @@ func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
 		Applicability string `json:"applicability"`
 	}
 	type lintItem struct {
+		Related  []Location    `json:"related,omitempty"`
 		RuleID   string        `json:"rule_id"`
 		Severity string        `json:"severity"`
 		File     string        `json:"file"`
@@ -1124,6 +1125,7 @@ func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
 			Column:   it.Column,
 			Message:  it.Message,
 			Hint:     it.Hint,
+			Related:  it.Related,
 			Fixes:    fixes,
 		})
 	}

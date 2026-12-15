@@ -131,6 +131,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r18_6" {
 				t.Run("escape_routes", func(t *testing.T) { checkR186EscapeRoutes(t, image) })
 			}
+			if slug == "d4_5" {
+				t.Run("scopes", func(t *testing.T) { checkIdentifierScopes(t, image) })
+			}
 			if slug == "d4_14" {
 				t.Run("flow", func(t *testing.T) { checkBoundaryFlow(t, image) })
 			}
@@ -193,6 +196,15 @@ func TestMisra25(t *testing.T) {
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if slug == "d4_5" {
+						if matched.Severity != "error" || len(matched.Fixes) != 0 {
+							t.Fatalf("expected Dir 4.5 error without a fix: %+v", matched)
+						}
+						rel := matched.Related
+						if len(rel) != 1 || rel[0].File != r.File || rel[0].Line != r.Line-1 || rel[0].Column <= 0 || !strings.Contains(matched.Hint, "whole word") {
+							t.Fatalf("missing first spelling or rename hint: %+v", matched)
+						}
 					}
 					if matched.Fingerprint == "" {
 						t.Fatalf("neg fixture %s/%s has empty fingerprint for %s:\n%s", r.Slug, dirName, r.Rule, out)
@@ -542,6 +554,9 @@ static const unsigned char c23smoke_bytes[] = {
 
 t_u32 c23smoke_eval(const t_u32 *ptr)
 {
+    /* d4_5/neg_l1 must stay inactive under c23_strict. */
+    [[maybe_unused]] t_u32 total = 1U;
+    [[maybe_unused]] t_u32 tota1 = 2U;
     constexpr t_u32 k = 3U;
     typeof(k) base = k;
     _BitInt(33) wide = 1;
@@ -576,8 +591,8 @@ int main(void)
 		t.Fatalf("C23 parse smoke failed (exit %d):\n%s", code, out)
 	}
 	for _, d := range rep.Diagnostics {
-		if d.RuleID == "T-LINT-PARSE" {
-			t.Fatalf("C23 parse smoke hit T-LINT-PARSE:\n%s", out)
+		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" {
+			t.Fatalf("unexpected C23 parse smoke diagnostic:\n%s", out)
 		}
 	}
 }
@@ -1657,5 +1672,82 @@ unsigned probe(unsigned flag, unsigned *a) {
 	}
 	if len(want) > 0 {
 		t.Fatalf("missing taint on %v: %s", want, out)
+	}
+}
+
+// Probe the complete spelling table and both sides of the scope boundary.
+func checkIdentifierScopes(t *testing.T, image string) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"first.c": `extern int modern;
+extern int modern;
+int codeO;
+#define code0 3
+#define limitS 5
+int limit5;
+enum { sizeZ = 2 };
+int size2;
+struct pair { int itemB; int item8; };
+struct other { int itemb; };
+void f(int wiI) {
+    int wil;
+    { int part; }
+    { int PART; }
+}
+void g(void) { int wi1; }
+int vvord;
+int word;
+enum { supplyO };
+enum { supply0 };
+int ratio;
+typedef int (*ratio_fn)(int RATIO, int extra);
+typedef int (*count_fn)(int countO, int count0);
+struct ops { int (*step)(int ratIo); int (*span)(int width, int WIDTH); };
+typedef int (*len_a)(int len);
+typedef int (*len_b)(int LEN);
+int h(int (*cb)(int Ratio, int Size), int size) { int (*local)(int RATIO) = 0; return (local == 0 && cb == 0) ? size : 0; }
+int k(int (*cb)(int mark, int MARK));
+typedef int sum_fn(int total, int tota1);
+`,
+		"second.c": "int modem;\nextern int modem;\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"/workspace/src/first.c", "/workspace/src/second.c", "--", "-std=c89")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	// Lines 21-29: a prototype that declares no function is its own scope
+	// (CP 8.12), so only 23, 24, 28 and 29 collide, each within one prototype.
+	want := map[int]int{4: 3, 6: 5, 8: 7, 9: 9, 12: 11, 18: 17, 20: 19, 1: 1, 23: 23, 24: 24, 28: 28, 29: 29}
+	for _, d := range ds {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatal(d)
+		}
+		if d.RuleID != "T-M25-D4-5" {
+			continue
+		}
+		file := "first.c"
+		if d.Line == 1 {
+			file = "second.c"
+		}
+		if d.File != file || len(d.Related) != 1 || d.Related[0].File != "first.c" || want[d.Line] == 0 || want[d.Line] != d.Related[0].Line {
+			t.Errorf("unexpected collision: %+v", d)
+		}
+		delete(want, d.Line)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing collisions %v: %s %s", want, out, stderr)
 	}
 }

@@ -11,6 +11,7 @@
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APSInt.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -7174,7 +7175,136 @@ static void checkSelftestTier0(Misra25Ctx &ctx) {
 }
 #endif // TARTARUS_LINT_SELFTEST
 
+namespace {
+
+// Dir 4.5 uses an ASCII table, independent of the host locale.
+std::string foldIdentifier(std::string name) {
+    for (char &c : name) {
+        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    }
+    std::string key;
+    for (size_t i = 0; i < name.size(); ++i) {
+        char c = name[i];
+        if (c == '_' && !key.empty() && key.back() == '_') continue;
+        if (c == 'r' && name[i + 1] == 'n') {
+            c = 'm';
+            ++i;
+        } else if (c == 'v' && name[i + 1] == 'v') {
+            c = 'w';
+            ++i;
+        }
+        switch (c) {
+        case '1': case 'i': c = 'l'; break;
+        case '0': c = 'o'; break;
+        case '5': c = 's'; break;
+        case '2': c = 'z'; break;
+        case '8': c = 'b'; break;
+        }
+        key += c;
+    }
+    return key;
+}
+
+// A parameter of a function type that declares no function (a function
+// pointer, a typedef, a callback parameter) lives in its own prototype scope.
+// Clang leaves such a parameter in the translation unit context, so key it by
+// the first parameter of the prototype it belongs to; alone if none is found.
+const void *prototypeScope(clang::ASTContext &ast, const clang::ParmVarDecl *parm) {
+    for (const auto &parent : ast.getParents(*parm)) {
+        const auto *loc = parent.get<clang::TypeLoc>();
+        if (!loc) continue;
+        const auto fn = loc->getAs<clang::FunctionTypeLoc>();
+        if (fn && fn.getNumParams() != 0U && fn.getParam(0) != nullptr) return fn.getParam(0);
+    }
+    return parm;
+}
+
+// A null key denotes the slice-wide index. Other keys live only for this TU.
+// C enumerators belong to the enclosing scope. A function's parameters and
+// outer block share a scope, but sibling and nested blocks do not; a
+// prototype that declares no function is a scope of its own.
+const void *identifierScope(clang::ASTContext &ast, const clang::NamedDecl *decl) {
+    if (const auto *parm = llvm::dyn_cast<clang::ParmVarDecl>(decl)) {
+        const auto *owner = llvm::dyn_cast<clang::FunctionDecl>(parm->getDeclContext());
+        if (!owner || std::find(owner->param_begin(), owner->param_end(), parm) == owner->param_end()) {
+            return prototypeScope(ast, parm);
+        }
+    }
+    const auto *dc = decl->getDeclContext();
+    if (llvm::isa<clang::EnumConstantDecl>(decl)) dc = dc->getParent();
+    if (llvm::isa<clang::FieldDecl>(decl)) return dc;
+    dc = dc->getRedeclContext();
+    if (dc->isFileContext() || decl->hasExternalFormalLinkage()) return nullptr;
+    const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(dc);
+    if (!fn || llvm::isa<clang::ParmVarDecl, clang::LabelDecl>(decl)) return dc;
+    auto node = clang::DynTypedNode::create(*decl);
+    while (true) {
+        auto parents = ast.getParents(node);
+        if (parents.empty()) break;
+        node = parents[0];
+        if (node.get<clang::FunctionDecl>()) break;
+        if (const auto *block = node.get<clang::CompoundStmt>()) {
+            if (block == fn->getBody()) break;
+            return block;
+        }
+        if (const auto *loop = node.get<clang::ForStmt>()) return loop;
+    }
+    return dc;
+}
+
+void checkD45(Misra25Ctx &ctx) {
+    struct Name {
+        clang::SourceLocation loc;
+        std::string spelling;
+        const void *scope;
+    };
+    std::vector<Name> names;
+    auto &sm = ctx.ast.getSourceManager();
+    for (const auto *decl : ctx.names) {
+        auto loc = sm.getExpansionLoc(decl->getLocation());
+        if (ctx.locInSlice(loc)) {
+            names.push_back({loc, decl->getNameAsString(), identifierScope(ctx.ast, decl)});
+        }
+    }
+    for (const auto &macro : ctx.ppState.macros) {
+        names.push_back({sm.getExpansionLoc(macro.loc), macro.name, nullptr});
+    }
+    // Interleave preprocessing and declaration events in source order.
+    std::stable_sort(names.begin(), names.end(), [&](const Name &a, const Name &b) {
+        return sm.isBeforeInTranslationUnit(a.loc, b.loc);
+    });
+    std::map<const void *, IdentifierIndex> locals;
+    for (const auto &name : names) {
+        auto &index = name.scope ? locals[name.scope] : ctx.crossTU.fileNames;
+        const auto pl = sm.getPresumedLoc(name.loc);
+        if (pl.isInvalid()) continue;
+        const auto &word = name.spelling;
+        auto entry = index.first.emplace(foldIdentifier(word), IdentifierSite{word,
+            {makeRelativeFile(pl.getFilename(), ctx.cfg), pl.getLine(), pl.getColumn()}});
+        const auto &first = entry.first->second;
+        if (entry.second || first.spelling == word || !index.reported.insert(word).second) {
+            continue;
+        }
+        const auto pair = "'" + first.spelling + "' and '" + word + "'";
+        const auto before = ctx.diags.size();
+        ctx.addM25Diag("T-M25-D4-5", name.loc,
+                       "Identifiers " + pair + " look alike.",
+                       "Rename one of " + pair + " so they differ by a whole word.");
+        if (ctx.diags.size() != before) ctx.diags.back().related.push_back(first);
+    }
+}
+
+} // namespace
+
 static const Misra25Rule kMisra25Rules[] = {
+    {
+        "T-M25-D4-5",
+        "Dir 4.5",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD45,
+    },
     {
         "T-M25-D4-14",
         "Dir 4.14",
@@ -7305,6 +7435,7 @@ void Misra25PPCallbacks::MacroDefined(const clang::Token &macroNameTok,
         return;
     }
     Misra25PPState::MacroEvent ev;
+    ev.loc = spellLoc;
     ev.name = PP_.getSpelling(macroNameTok);
     ev.file = makeRelativeFile(file, Cfg_);
     ev.line = PL.getLine();
@@ -7371,6 +7502,13 @@ Misra25Visitor::Misra25Visitor(clang::ASTContext &ctx,
       CrossTU_(crossTU),
       PPState_(ppState ? std::move(ppState) : std::make_shared<Misra25PPState>()) {}
 
+bool Misra25Visitor::VisitNamedDecl(clang::NamedDecl *decl) {
+    if (!decl->isImplicit() && decl->getIdentifier()) {
+        Names_.push_back(decl);
+    }
+    return true;
+}
+
 bool Misra25Visitor::VisitFunctionDecl(clang::FunctionDecl *fd) {
     if (fd) {
         Functions_.push_back(fd);
@@ -7388,6 +7526,7 @@ void Misra25Visitor::runRules() {
         detectDialect(Ctx_.getLangOpts()),
         normalizeComplianceTier(Cfg_.compliance),
         Functions_,
+        Names_,
         PointerTests_,
         DiscardedCalls_,
     };

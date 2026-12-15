@@ -191,6 +191,11 @@ func Build(in Inputs) GCS {
 					}
 				}
 			}
+		case hasDir && drow.Status == misra.StatusEnforced && cr.Status == misra.StatusEnforced:
+			// Enforcement describes coverage. Keep the independent slice verdict,
+			// including a finding or missing gate evidence.
+			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]
+			r.Evidence = append(r.Evidence, "enforced by "+drow.Artifact)
 		case hasDir && drow.Status == misra.StatusUnenforced:
 			r.Status = StatusUnenforced
 			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]
@@ -397,7 +402,7 @@ func gateFor(id string) string {
 		return "L1-no-suppress"
 	case strings.HasPrefix(id, "T-L1-ASM-"):
 		return "L1-asm-isolation" // CP 3.4
-	case strings.HasPrefix(id, "T-L1-"):
+	case strings.HasPrefix(id, "T-L1-"), strings.HasPrefix(id, "T-M25-"):
 		if _, ok := diag.LookupRule(id); ok {
 			return "L1-tartarus-lint"
 		}

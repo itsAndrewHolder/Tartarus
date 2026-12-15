@@ -5,6 +5,8 @@ shape: **1** (shipped through v0.3.0) or **2** (v0.4.0, M3 CP 3.1). A v1
 manifest loads and hashes exactly as it did before v2 existed; v2 only adds
 optional fields, so upgrading is a one-line change.
 
+See [C identifier conventions](identifier-naming.md) for source and generator naming, spelling checks and target limits.
+
 ## Common to v1 and v2
 
 | Field | Meaning |

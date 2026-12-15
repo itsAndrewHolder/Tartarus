@@ -793,3 +793,14 @@ func TestD415RuleMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestLintRelatedIdentifier(t *testing.T) {
+	ds, err := ParseTartarusLintJSON("L1-tartarus-lint", `[{
+		"rule_id":"T-M25-D4-5","file":"b.c","line":7,"column":8,
+		"related":[{"file":"a.h","line":3,"column":9,"message":"First spelling: total"}]
+	}]`)
+	want := Location{File: "a.h", Line: 3, Column: 9, Message: "First spelling: total"}
+	if err != nil || len(ds) != 1 || len(ds[0].Related) != 1 || ds[0].Related[0] != want {
+		t.Fatalf("first identifier location lost: %+v, %v", ds, err)
+	}
+}

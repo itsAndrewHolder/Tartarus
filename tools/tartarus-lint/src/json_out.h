@@ -14,7 +14,18 @@ struct ExportedFuncLoc {
     unsigned column;
 };
 
+struct IdentifierSite {
+    std::string spelling;
+    ExportedFuncLoc location;
+};
+
+struct IdentifierIndex {
+    std::map<std::string, IdentifierSite> first;
+    std::set<std::string> reported;
+};
+
 struct CrossTUState {
+    IdentifierIndex fileNames;
     std::map<std::string, ExportedFuncLoc> exported_header_funcs;
     std::set<std::string> test_referenced_funcs;
 };
@@ -43,6 +54,7 @@ struct LintDiagnostic {
     std::string message;
     std::string hint;
     std::vector<LintFix> fixes;
+    std::vector<IdentifierSite> related;
 };
 
 struct LintConfig {

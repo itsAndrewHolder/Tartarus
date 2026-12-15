@@ -47,6 +47,7 @@ struct Misra25Rule {
 // AST-phase rules and PP-phase rules share one slice-filtered record.
 struct Misra25PPState {
     struct MacroEvent {
+        clang::SourceLocation loc;
         std::string name;
         std::string file;
         unsigned line = 0;
@@ -111,6 +112,7 @@ struct Misra25Ctx {
     std::string dialect;
     std::string complianceTier;
     std::vector<const clang::FunctionDecl *> functions;
+    const std::vector<const clang::NamedDecl *> &names;
     const std::vector<PointerTest> &pointerTests;
     const std::vector<DiscardedCall> &discardedCalls;
 
@@ -179,6 +181,7 @@ public:
                    CrossTUState &crossTU,
                    std::shared_ptr<Misra25PPState> ppState);
 
+    bool VisitNamedDecl(clang::NamedDecl *decl);
     bool VisitFunctionDecl(clang::FunctionDecl *fd);
 
     bool VisitStmt(clang::Stmt *stmt);
@@ -193,6 +196,7 @@ private:
     CrossTUState &CrossTU_;
     std::shared_ptr<Misra25PPState> PPState_;
     std::vector<const clang::FunctionDecl *> Functions_;
+    std::vector<const clang::NamedDecl *> Names_;
     std::vector<PointerTest> PointerTests_;
     std::vector<DiscardedCall> DiscardedCalls_;
     std::unordered_set<const clang::CallExpr *> SeenDiscardedCalls_;

@@ -111,14 +111,16 @@
   },
   {
    "id": "Dir 4.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-5"
+   ],
+   "fixture": "testdata/misra25/d4_5",
    "owner_checkpoint": "8.12",
-   "note": "No gate checks this yet."
+   "note": "Checks same-scope identifiers and slice-wide file, external and macro names for typographic collisions."
   },
   {
    "id": "Dir 4.6",
