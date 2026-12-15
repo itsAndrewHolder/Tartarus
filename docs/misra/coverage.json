@@ -151,14 +151,16 @@
   },
   {
    "id": "Dir 4.8",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-8"
+   ],
+   "fixture": "testdata/misra25/d4_8",
    "owner_checkpoint": "8.14",
-   "note": "No gate checks this yet."
+   "note": "Flags units passing only pointers to a slice header's complete type; size or storage counts."
   },
   {
    "id": "Dir 4.9",

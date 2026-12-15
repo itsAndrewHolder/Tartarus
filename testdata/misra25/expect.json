@@ -492,5 +492,29 @@
     "rule": "T-M25-D4-6",
     "file": "d4_6.c",
     "line": 0
+  },
+  {
+    "slug": "d4_8",
+    "kind": "neg",
+    "dir": "neg_pointer_only",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_8",
+    "kind": "pos",
+    "dir": "pos_uses_sizeof",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_8",
+    "kind": "pos",
+    "dir": "pos_opaque_header",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 0
   }
 ]

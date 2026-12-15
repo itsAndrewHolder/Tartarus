@@ -7499,6 +7499,199 @@ void checkD46(Misra25Ctx &ctx) {
     }
 }
 
+// Dir 4.8 (CP 8.14): a translation unit that sees a complete struct or union
+// from a slice header but only ever handles pointers to it should see the
+// type opaque. Tier 0 containers live in caller-supplied storage, so any use
+// that needs the complete type counts: a member access, sizeof/_Alignof/
+// offsetof, an object, field, parameter or return of the type (arrays
+// included), any expression of the type (a dereference, a call returning it,
+// a compound literal) and pointer arithmetic on a pointer to it. Uses are
+// counted anywhere in the unit (a header that embeds the type needs it
+// complete); the finding points at the first pointer use in the unit's own
+// file. Test and spill files (--test-file) are exempt as whole units.
+const char *const kD48Hint =
+    "Split the header: <slice>.h keeps 'typedef struct x_s x_t;' and the functions, "
+    "<slice>_impl.h defines 'struct x_s { ... };', and only the units that touch members, "
+    "sizeof or storage include <slice>_impl.h.";
+
+class D48Visitor : public clang::RecursiveASTVisitor<D48Visitor> {
+public:
+    explicit D48Visitor(Misra25Ctx &ctx)
+        : ctx_(ctx), sm_(ctx.ast.getSourceManager()), mainFile_(sm_.getMainFileID()) {}
+
+    bool VisitRecordDecl(clang::RecordDecl *rd) {
+        if (!rd || rd->isImplicit() || !rd->isCompleteDefinition()) return true;
+        if (!rd->isStruct() && !rd->isUnion()) return true;
+        clang::SourceLocation loc = sm_.getExpansionLoc(rd->getLocation());
+        if (loc.isInvalid() || sm_.isInSystemHeader(loc)) return true;
+        if (sm_.getFileID(loc) == mainFile_) return true; // the unit's own type
+        if (!ctx_.locInSlice(loc, true)) return true;     // not a slice header (tests excluded)
+        candidates_.insert(rd->getDefinition());
+        return true;
+    }
+
+    bool VisitDeclaratorDecl(clang::DeclaratorDecl *dd) {
+        if (!dd || dd->isImplicit()) return true;
+        clang::QualType t = dd->getType();
+        if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(dd)) {
+            t = fn->getReturnType();
+        } else if (const auto *parm = llvm::dyn_cast<clang::ParmVarDecl>(dd)) {
+            t = parm->getOriginalType(); // 'struct s a[4]' before it decays to a pointer
+        }
+        need(valueRecord(t));
+        pointerUse(t, dd->getLocation());
+        return true;
+    }
+
+    bool VisitTypedefNameDecl(clang::TypedefNameDecl *td) {
+        // A typedef of the type itself needs nothing; an array typedef does.
+        if (!td || td->isImplicit()) return true;
+        clang::QualType t = td->getUnderlyingType();
+        if (t->isArrayType()) need(valueRecord(t));
+        pointerUse(t, td->getLocation());
+        return true;
+    }
+
+    bool VisitExpr(clang::Expr *e) {
+        if (!e) return true;
+        clang::QualType t = e->getType();
+        if (!t.isNull()) {
+            need(valueRecord(t));
+            pointerUse(t, e->getExprLoc());
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            clang::QualType base = me->getBase()->getType();
+            if (me->isArrow() && base->isPointerType()) base = base->getPointeeType();
+            need(valueRecord(base));
+        } else if (const auto *ue = llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(e)) {
+            need(valueRecord(ue->getTypeOfArgument()));
+            if (ue->isArgumentType()) pointerUse(ue->getArgumentType(), ue->getExprLoc());
+        } else if (const auto *oe = llvm::dyn_cast<clang::OffsetOfExpr>(e)) {
+            if (const clang::TypeSourceInfo *tsi = oe->getTypeSourceInfo()) need(valueRecord(tsi->getType()));
+        } else if (const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (uo->isIncrementDecrementOp() || uo->getOpcode() == clang::UO_Deref) {
+                need(pointeeRecord(uo->getSubExpr()->getType()));
+            }
+        } else if (const auto *bo = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            switch (bo->getOpcode()) {
+            case clang::BO_Add: case clang::BO_Sub:
+            case clang::BO_AddAssign: case clang::BO_SubAssign:
+                need(pointeeRecord(bo->getLHS()->getType()));
+                need(pointeeRecord(bo->getRHS()->getType()));
+                break;
+            default:
+                break;
+            }
+        } else if (const auto *ae = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+            need(pointeeRecord(ae->getBase()->getType()));
+        }
+        return true;
+    }
+
+    void report() {
+        for (const clang::RecordDecl *rd : candidates_) {
+            if (needed_.count(rd)) continue;
+            auto it = firstPointer_.find(rd);
+            if (it == firstPointer_.end()) continue;
+            std::string name = rd->getName().str();
+            if (const clang::TypedefNameDecl *td = rd->getTypedefNameForAnonDecl()) {
+                name = td->getName().str();
+            }
+            const std::string kind = rd->isUnion() ? "union" : "struct";
+            std::string label = name.empty() ? ("an unnamed " + kind) : (kind + " '" + name + "'");
+            ctx_.addM25Diag("T-M25-D4-8", it->second,
+                            "This unit only handles pointers to " + label +
+                                ", but its header makes the type complete here; hide its "
+                                "members from this unit (Dir 4.8).",
+                            kD48Hint);
+        }
+    }
+
+private:
+    // t without qualifiers or an _Atomic wrapper, canonical.
+    static clang::QualType bare(clang::QualType t) {
+        t = t.getCanonicalType();
+        if (const auto *at = t->getAs<clang::AtomicType>()) t = at->getValueType().getCanonicalType();
+        return t;
+    }
+
+    // The record a value of type t is (arrays of it included), else null.
+    const clang::RecordDecl *valueRecord(clang::QualType t) const {
+        if (t.isNull()) return nullptr;
+        t = bare(t);
+        while (const clang::ArrayType *a = ctx_.ast.getAsArrayType(t)) {
+            t = bare(a->getElementType());
+        }
+        if (const auto *rt = t->getAs<clang::RecordType>()) return rt->getDecl()->getDefinition();
+        return nullptr;
+    }
+
+    // The record a pointer of type t points at directly, else null.
+    const clang::RecordDecl *pointeeRecord(clang::QualType t) const {
+        if (t.isNull()) return nullptr;
+        t = bare(t);
+        if (const auto *pt = t->getAs<clang::PointerType>()) {
+            clang::QualType p = bare(pt->getPointeeType());
+            if (const auto *rt = p->getAs<clang::RecordType>()) return rt->getDecl()->getDefinition();
+        }
+        return nullptr;
+    }
+
+    // Records reached through one or more pointers in t: arrays of pointers,
+    // and the parameters and result of a function type on the way.
+    void pointerUse(clang::QualType t, clang::SourceLocation where) {
+        if (t.isNull() || where.isInvalid()) return;
+        clang::SourceLocation loc = sm_.getExpansionLoc(where);
+        if (loc.isInvalid() || sm_.getFileID(loc) != mainFile_) return;
+        collectPointers(t, false, loc, 0);
+    }
+
+    void collectPointers(clang::QualType t, bool viaPointer, clang::SourceLocation loc, int depth) {
+        if (t.isNull() || depth > 16) return;
+        t = bare(t);
+        if (const clang::ArrayType *a = ctx_.ast.getAsArrayType(t)) {
+            collectPointers(a->getElementType(), viaPointer, loc, depth + 1);
+        } else if (const auto *pt = t->getAs<clang::PointerType>()) {
+            collectPointers(pt->getPointeeType(), true, loc, depth + 1);
+        } else if (const auto *fn = t->getAs<clang::FunctionType>()) {
+            collectPointers(fn->getReturnType(), false, loc, depth + 1);
+            if (const auto *proto = llvm::dyn_cast<clang::FunctionProtoType>(fn)) {
+                for (clang::QualType p : proto->getParamTypes()) collectPointers(p, false, loc, depth + 1);
+            }
+        } else if (viaPointer) {
+            const auto *rt = t->getAs<clang::RecordType>();
+            if (!rt) return;
+            const clang::RecordDecl *rd = rt->getDecl()->getDefinition();
+            if (!rd) return;
+            auto it = firstPointer_.find(rd);
+            if (it == firstPointer_.end() || sm_.isBeforeInTranslationUnit(loc, it->second)) {
+                firstPointer_[rd] = loc;
+            }
+        }
+    }
+
+    void need(const clang::RecordDecl *rd) {
+        if (rd) needed_.insert(rd);
+    }
+
+    Misra25Ctx &ctx_;
+    const clang::SourceManager &sm_;
+    clang::FileID mainFile_;
+    std::set<const clang::RecordDecl *> candidates_;
+    std::set<const clang::RecordDecl *> needed_;
+    std::map<const clang::RecordDecl *, clang::SourceLocation> firstPointer_;
+};
+
+void checkD48(Misra25Ctx &ctx) {
+    const clang::SourceManager &sm = ctx.ast.getSourceManager();
+    clang::SourceLocation mainLoc = sm.getLocForStartOfFile(sm.getMainFileID());
+    // The whole unit is judged, so a test or spill unit is skipped whole.
+    if (mainLoc.isInvalid() || !ctx.locInSlice(mainLoc, true)) return;
+    D48Visitor visitor(ctx);
+    visitor.TraverseDecl(ctx.ast.getTranslationUnitDecl());
+    visitor.report();
+}
+
 } // namespace
 
 static const Misra25Rule kMisra25Rules[] = {
@@ -7517,6 +7710,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD46,
+    },
+    {
+        "T-M25-D4-8",
+        "Dir 4.8",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD48,
     },
     {
         "T-M25-D4-14",

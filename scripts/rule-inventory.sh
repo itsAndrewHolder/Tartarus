@@ -88,7 +88,7 @@ if [ "$area" = runtimes ] || [ "$area" = all ]; then
 		include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c \
 		arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c \
 		arch/kernel/t_kernel_init.c; do
-		printf "echo '### .|%s'; %s --mode=pure --env=freestanding --memory=no_alloc --slice-dir=/repo --slice-name=t --slice-mode=greenfield --sized-types-header=/repo/include/tartarus_types.h --sized-types-header=/repo/include/tartarus_sys.h /repo/%s -- -std=c89 -I/repo/include -isystem/repo/testdata/runtime_stubs -D__interrupt= -D__far= 2>/dev/null; echo\n" \
+		printf "echo '### .|%s'; %s --mode=pure --env=freestanding --memory=no_alloc --slice-dir=/repo --slice-name=t --slice-mode=greenfield --sized-types-header=/repo/include/lanes/analysis/tartarus_types.h --sized-types-header=/repo/include/lanes/analysis/tartarus_sys.h /repo/%s -- -std=c89 -I/repo/include/lanes/analysis -I/repo/include -isystem/repo/testdata/runtime_stubs -D__interrupt= -D__far= 2>/dev/null; echo\n" \
 			"$f" "$lint" "$f" >>"$tmp/cmds.sh"
 	done
 fi

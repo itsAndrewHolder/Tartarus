@@ -58,16 +58,19 @@ for f in $files; do
 	# One file per tartarus-lint run, as a pure/freestanding/no_alloc unit; the
 	# dos.h stub dir only satisfies the DOS fault handler's Watcom include;
 	# -D__interrupt= -D__far= strip the two Watcom keywords for the host parse.
+	# The analysis lane's generated headers come first, as for slice L1 (CP 8.14):
+	# its single sync backend matches tartarus_sync_single.c, which the host
+	# fallback copy (pthreads mutex storage) left unparseable before.
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 		--network=none --read-only --label tartarus.ephemeral=true \
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
 		res=$(clang-20 -print-resource-dir 2>/dev/null || true)
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
 			--slice-dir=/src --slice-name=t --slice-mode=greenfield \
-			--sized-types-header=/src/include/tartarus_types.h \
-			--sized-types-header=/src/include/tartarus_sys.h "$1" -- -std=c89
+			--sized-types-header=/src/include/lanes/analysis/tartarus_types.h \
+			--sized-types-header=/src/include/lanes/analysis/tartarus_sys.h "$1" -- -std=c89
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
-		exec tartarus-lint "$@" -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
+		exec tartarus-lint "$@" -I/src/include/lanes/analysis -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true
 	if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/out.json" 2>/dev/null &&
 		[ -s "$tmp/out.json" ]; then
@@ -106,7 +109,7 @@ if [ -z "$dir" ]; then
 			b=$(mktemp -d)
 			cppcheck --cppcheck-build-dir="$b" --std=c89 \
 				--enable=warning,style,performance,portability --addon=misra \
-				--xml --xml-version=2 -I/src/include -I/src/testdata/runtime_stubs \
+				--xml --xml-version=2 -I/src/include/lanes/analysis -I/src/include -I/src/testdata/runtime_stubs \
 				-I/src/core/t_cscan -D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
 			>"$tmp/cppcheck.xml" || true
 		if ! grep -q '<results' "$tmp/cppcheck.xml"; then

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,9 @@ func TestMisra25(t *testing.T) {
 			}
 			if slug == "d4_6" {
 				t.Run("declarations", func(t *testing.T) { checkSizedTypedefs(t, image) })
+			}
+			if slug == "d4_8" {
+				t.Run("uses", func(t *testing.T) { checkStructHidingUses(t, image) })
 			}
 			if slug == "d4_14" {
 				t.Run("flow", func(t *testing.T) { checkBoundaryFlow(t, image) })
@@ -549,6 +553,12 @@ func TestC23ParseSmoke(t *testing.T) {
 /* Exercises C23 syntax in tartarus-lint. */
 t_u32 c23smoke_eval(const t_u32 *ptr);
 
+/* d4_8 (CP 8.14): complete here, used by pointer only in c23smoke.c. */
+struct c23smoke_pair {
+    [[maybe_unused]] t_u32 first;
+    t_u32 second;
+};
+
 #endif
 `,
 		"c23smoke.c": `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=non_portable profile=c23_strict reason="C23 parse smoke" */
@@ -562,6 +572,22 @@ static const unsigned char c23smoke_bytes[] = {
 struct c23smoke_wide {
     _BitInt(33) bits;
 };
+
+/* d4_8 (CP 8.14): shapes the struct-hiding walk must survive. */
+enum c23smoke_kind : t_u8 { C23SMOKE_ONE = 1, C23SMOKE_TWO = 2 };
+
+static t_u32 c23smoke_relay(const struct c23smoke_pair *pair)
+{
+    return (pair == nullptr) ? 0U : 1U;
+}
+
+static t_u32 c23smoke_shapes(void)
+{
+    t_u32 width = (t_u32)sizeof(typeof((union { t_u32 word; t_u8 byte; }){ 0U }));
+    typeof_unqual(const struct c23smoke_pair) copy = { 1U, 2U };
+    enum c23smoke_kind kind = C23SMOKE_TWO;
+    return (width - 2U) + copy.second + (t_u32)kind + c23smoke_relay(nullptr);
+}
 
 t_u32 c23smoke_eval(const t_u32 *ptr)
 {
@@ -577,6 +603,7 @@ t_u32 c23smoke_eval(const t_u32 *ptr)
     [[maybe_unused]] t_u32 head = (t_u32)c23smoke_bytes[0] + (t_u32)wide
         + (t_u32)field.bits + (t_u32)limit;
     t_assert(base == 3U);
+    t_assert(c23smoke_shapes() == 6U);
     if (ptr == nullptr) {
         return base;
     }
@@ -606,7 +633,8 @@ int main(void)
 		t.Fatalf("C23 parse smoke failed (exit %d):\n%s", code, out)
 	}
 	for _, d := range rep.Diagnostics {
-		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" || d.RuleID == "T-M25-D4-6" {
+		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" || d.RuleID == "T-M25-D4-6" ||
+			d.RuleID == "T-M25-D4-8" {
 			t.Fatalf("unexpected C23 parse smoke diagnostic:\n%s", out)
 		}
 	}
@@ -1918,5 +1946,83 @@ func checkSizedTypesHeaderSkip(t *testing.T, image string) {
 		if got != tc.want {
 			t.Errorf("%s: %d Dir 4.6 reports in tartarus_types.h, want %d: %s", tc.name, got, tc.want, out)
 		}
+	}
+}
+
+// checkStructHidingUses (CP 8.14) runs tartarus-lint over one unit per shape
+// against a slice header that makes box_t complete: the pointer-only shapes
+// (prototype, typedef, function-pointer parameter, sizeof of a pointer,
+// _Atomic pointer, a dereference that only yields a pointer) report Dir 4.8
+// once on line 2, and the shapes that need the type (array parameter, member
+// access, offsetof, pointer arithmetic, an _Atomic object), a test unit and a
+// record from a test header report nothing.
+func checkStructHidingUses(t *testing.T, image string) {
+	dir := t.TempDir()
+	units := map[string]string{
+		"box.h":          "#include \"tartarus.h\"\nstruct box_s { t_i32 v; };\ntypedef struct box_s box_t;\n",
+		"test_box.h":     "#include \"tartarus.h\"\nstruct probe_s { t_i32 v; };\n",
+		"ptr_param.c":    "#include \"box.h\"\nt_i32 relay(box_t *b);\nt_i32 relay(box_t *b) { return (b == NULL) ? 0 : 1; }\n",
+		"typedef_ptr.c":  "#include \"box.h\"\ntypedef box_t *box_ref;\n",
+		"fn_ptr.c":       "#include \"box.h\"\nvoid reg(void (*cb)(box_t *item));\n",
+		"sizeof_ptr.c":   "#include \"box.h\"\nt_u32 width(void) { return (t_u32)sizeof(box_t *); }\n",
+		"atomic_ptr.c":   "#include \"box.h\"\n_Atomic(box_t *) slot;\n",
+		"deref_pp.c":     "#include \"box.h\"\nbox_t *first(box_t **pp) { return *pp; }\n",
+		"array_param.c":  "#include \"box.h\"\nvoid fill(box_t rows[4]);\nvoid pass(box_t *p) { fill(p); }\n",
+		"member.c":       "#include \"box.h\"\nt_i32 get(const box_t *b) { return b->v; }\n",
+		"offsetof.c":     "#include <stddef.h>\n#include \"box.h\"\nt_u32 off(const box_t *b) { (void)b; return (t_u32)offsetof(box_t, v); }\n",
+		"arith.c":        "#include \"box.h\"\nbox_t *next(box_t *b) { return b + 1; }\n",
+		"atomic_obj.c":   "#include \"box.h\"\nstatic _Atomic(box_t) held;\nbox_t *addr(void) { return (box_t *)&held; }\n",
+		"test_unit.c":    "#include \"box.h\"\nt_i32 seen(box_t *b) { return (b == NULL) ? 0 : 1; }\n",
+		"test_record.c":  "#include \"test_box.h\"\n",
+		"probe_record.c": "#include \"test_box.h\"\nt_i32 peek(struct probe_s *p) { return (p == NULL) ? 0 : 1; }\n",
+	}
+	args := []string{"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"--test-file=test_unit.c", "--test-file=test_record.c", "--test-file=test_box.h"}
+	var names []string
+	for name, body := range units {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(name, ".c") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		args = append(args, "/workspace/src/"+name)
+	}
+	args = append(args, "--", "-std=c17", "-I/opt/tartarus/include", "-I/workspace/src")
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, append([]string{"tartarus-lint"}, args...)...)
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	want := map[string]bool{"ptr_param.c": true, "typedef_ptr.c": true, "fn_ptr.c": true,
+		"sizeof_ptr.c": true, "atomic_ptr.c": true, "deref_pp.c": true}
+	got := map[string]int{}
+	for _, d := range ds {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatal(d)
+		}
+		if d.RuleID != "T-M25-D4-8" {
+			continue
+		}
+		got[d.File]++
+		if !want[d.File] || d.Line != 2 || !strings.Contains(d.Message, "struct 'box_s'") {
+			t.Errorf("unexpected Dir 4.8 report: %+v", d)
+		}
+	}
+	for file := range want {
+		if got[file] != 1 {
+			t.Errorf("%s: %d Dir 4.8 reports, want 1", file, got[file])
+		}
+	}
+	if t.Failed() {
+		t.Fatalf("lint output: %s %s", out, stderr)
 	}
 }

@@ -305,3 +305,35 @@ func TestGCSSizedTypedefCoverage(t *testing.T) {
 	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-M25-D4-6", File: "count.c", Line: 4}}
 	check(StatusFinding)
 }
+
+// TestGCSStructHidingCoverage (CP 8.14): Dir 4.8 is enforced by T-M25-D4-8,
+// owner 8.14, and reads unenforced, compliant or finding by the L1 result.
+func TestGCSStructHidingCoverage(t *testing.T) {
+	in := Inputs{Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		r := reviewTestRow(t, Build(in), "Dir 4.8")
+		if r.Status != status || r.OwnerCheckpoint != "8.14" || !strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-M25-D4-8") {
+			t.Fatalf("want %s with Dir 4.8 coverage and owner, got %+v", status, r)
+		}
+	}
+	check(StatusUnenforced)
+	in.Report.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-M25-D4-8", File: "use.c", Line: 4}}
+	check(StatusFinding)
+}

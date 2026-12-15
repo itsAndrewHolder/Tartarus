@@ -193,6 +193,11 @@
       "checkpoint": "8.13",
       "bytes": 85028,
       "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.13 (3205f5747085, 3678634730 bytes, up from 3678549702). CP 8.13: lane sized-type headers, Dir 4.6 checker and repin tooling (+85 KB)"
+    },
+    {
+      "checkpoint": "8.14",
+      "bytes": 338954,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.14 (bc00c73d4252, 3678973684 bytes, up from 3678634730). CP 8.14: tartarus-lint Dir 4.8 check (+339 KB lint binary)"
     }
   ],
   "wine_allowance_bytes": 0
