@@ -68,7 +68,7 @@ for f in $files; do
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
 			--slice-dir=/src --slice-name=t --slice-mode=greenfield \
 			--sized-types-header=/src/include/lanes/analysis/tartarus_types.h \
-			--sized-types-header=/src/include/lanes/analysis/tartarus_sys.h "$1" -- -std=c89
+			--sized-types-header=/src/include/lanes/analysis/tartarus_sys.h "$1" -- -std=c89 -D__NO_CTYPE
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
 		exec tartarus-lint "$@" -I/src/include/lanes/analysis -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true

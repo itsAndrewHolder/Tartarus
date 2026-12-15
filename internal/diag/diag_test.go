@@ -160,3 +160,19 @@ func TestCleanSlicePathStagedTree(t *testing.T) {
 		}
 	}
 }
+
+// TestSanitizerFingerprintIgnoresAddresses (CP 8.16): the same ASan failure
+// at different ASLR addresses keeps one fingerprint; other rules keep hex.
+func TestSanitizerFingerprintIgnoresAddresses(t *testing.T) {
+	mk := func(rule, addr string) Diagnostic {
+		return Diagnostic{RuleID: rule, Gate: "L4-asan-ubsan", File: "r.c",
+			Message: "ERROR: AddressSanitizer: stack-buffer-overflow on address " + addr + " at pc " + addr}
+	}
+	a, b := mk("T-L4-ASAN-UBSAN", "0x7bb393c00024"), mk("T-L4-ASAN-UBSAN", "0x7fa1d2e00024")
+	if computeFingerprint(a) != computeFingerprint(b) {
+		t.Fatal("ASan fingerprint must not depend on the address")
+	}
+	if computeFingerprint(mk("T-L1-X", "0xab")) == computeFingerprint(mk("T-L1-X", "0xcd")) {
+		t.Fatal("non-sanitizer fingerprints keep hex letters")
+	}
+}

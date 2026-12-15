@@ -249,7 +249,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | done |
 | 8.14 | Check struct hiding (Dir 4.8) | 8.1, 2.18 | D17 | 2.13 (split, part 5/6) | done |
 | 8.15 | Register Dir 4.9 on the function-like-macro check | 8.1, 2.18 | D17 | 2.13 (split, part 6/6) | done |
-| 8.16 | Expand the legacy `misra_map` to the remaining rules | 8.1, 2.8 | D17 | 8.10 (split, part 1/2) | todo |
+| 8.16 | Expand the legacy `misra_map` to the remaining rules | 8.1, 2.8 | D17 | 8.10 (split, part 1/2) | done |
 | 8.17 | Tag guidelines with Addendum 5 CWE ids | 2.7 | D17 | 8.10 (split, part 2/2) | todo |
 | 8.18 | Wire the fix-producer registry into `tartarus fix` with the 10.3 producer | 1.5, 8.1 | D14 | 8.11 (renumbered) | todo |
 | 8.19 | Extend `tartarus audit` with the contract-lock report (`--locks`) | 2.13, 3.11 | Q39, Q7 | 8.12 (modified) | todo |

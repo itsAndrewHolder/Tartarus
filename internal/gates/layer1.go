@@ -480,7 +480,11 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
-	args = append(args, "--", stdFlag)
+	// CP 8.16: glibc's <ctype.h> expands isdigit(c) and friends into a table
+	// lookup macro, which hides the call T-L1-CTYPE-CAST (Rule 21.13) checks.
+	// __NO_CTYPE is glibc's own switch for plain function declarations; it is
+	// set for this analysis only and never for a build.
+	args = append(args, "--", stdFlag, "-D__NO_CTYPE")
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}

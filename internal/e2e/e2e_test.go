@@ -3543,19 +3543,21 @@ func TestThunkSanitizerE2E(t *testing.T) {
 				// The trace runs from the test's call to t_os_sys_read. Under
 				// the profile it passes through the generated wrapper and is
 				// reported by the read hook, not by a C-library interceptor.
-				inTest, inWrapper := false, false
+				// CP 8.16: the runtime's own frames (the hook included) stay in
+				// related[]; the location is the first slice frame, the test's call.
+				inWrapper, inHook := false, false
 				for _, r := range d.Related {
-					if r.File == "test_tro_read.c" {
-						inTest = true
-					}
 					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_read_san.c") {
 						inWrapper = true
 					}
+					if strings.Contains(r.File, "sanitizer_common_syscalls") {
+						inHook = true
+					}
 				}
-				if !inTest {
-					t.Errorf("profile=%v: no frame in test_tro_read.c: %+v", withProfile, d.Related)
+				if d.File != "test_tro_read.c" {
+					t.Errorf("profile=%v: the location must be the test's call in test_tro_read.c, got %s:%d", withProfile, d.File, d.Line)
 				}
-				if inWrapper != withProfile || strings.Contains(d.File, "sanitizer_common_syscalls") != withProfile {
+				if inWrapper != withProfile || inHook != withProfile {
 					t.Errorf("profile=%v: reported through the wrapper = %v, from %s; the system-call hook must report it exactly under the profile: %+v",
 						withProfile, inWrapper, d.File, d.Related)
 				}

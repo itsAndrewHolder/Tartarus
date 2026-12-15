@@ -184,3 +184,92 @@ func TestSuppressedDerivedFromGRP(t *testing.T) {
 		t.Fatalf("8.7 must be dropped for the header export rb_count and kept for rb_helper, got %+v", ds)
 	}
 }
+
+// TestMisraMapCoversAddonRules (CP 8.16): every rule number the addon
+// implements (docs/misra/cppcheck-addon-rules.txt) has a map entry in
+// Tartarus's own words, or a written n/a reason that matches the drop list.
+func TestMisraMapCoversAddonRules(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "misra", "cppcheck-addon-rules.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		seen++
+		fields := strings.Fields(line)
+		num := fields[0]
+		id, applicable := legacyToC2025(num)
+		if len(fields) > 1 && fields[1] == "n/a:" {
+			if applicable || !legacyNotC90[num] {
+				t.Errorf("%s: n/a line must match the not-C90 drop list", num)
+			}
+			continue
+		}
+		if !applicable {
+			t.Errorf("%s: dropped by the map but has no n/a reason", num)
+			continue
+		}
+		if len(fields) == 3 && fields[1] == "->" {
+			if want := strings.Join(fields[2:], " "); want != id {
+				t.Errorf("%s: file says -> %s, map renumbers to %s", num, want, id)
+			}
+		} else if len(fields) == 4 && fields[1] == "->" {
+			if want := fields[2] + " " + fields[3]; want != id {
+				t.Errorf("%s: file says -> %s, map renumbers to %s", num, want, id)
+			}
+		} else if len(fields) != 1 {
+			t.Errorf("%s: malformed line %q", num, line)
+		} else if id != num {
+			t.Errorf("%s: map renumbers to %s but the file has no '->'", num, id)
+		}
+		tr, ok := cppcheckLegacyInputs[id]
+		if !ok {
+			t.Errorf("addon %s (2025 %s) has no map entry", num, id)
+			continue
+		}
+		if tr.RuleID != misraOutputID(id) || strings.TrimSpace(tr.Desc) == "" || strings.TrimSpace(tr.Hint) == "" {
+			t.Errorf("addon %s: entry %+v needs the output id, a description and a hint", num, tr)
+		}
+	}
+	if seen < 100 {
+		t.Fatalf("only %d addon rule numbers listed; the inventory looks truncated", seen)
+	}
+}
+
+// TestMisraMapCannedXML (CP 8.16): a canned Cppcheck finding for each entry
+// added by CP 8.16 comes out as T-MISRA-<2025> with a non-empty hint; a
+// guideline the GRP disapplies is dropped, and still translates on request.
+func TestMisraMapCannedXML(t *testing.T) {
+	added := []string{"1.2", "1.4", "3.1", "3.2", "4.1", "4.2", "8.1", "8.6", "8.10", "8.14", "9.5", "10.2", "10.5",
+		"11.1", "11.2", "13.1", "14.1", "15.1", "15.5", "17.1", "17.3", "18.7", "19.2", "20.1", "20.2", "20.3", "20.8",
+		"20.9", "20.11", "20.12", "20.13", "20.14", "21.1", "21.2", "21.11", "21.12", "21.14", "21.15", "21.16", "21.19",
+		"21.20", "21.21", "22.5", "22.7", "22.8", "22.9", "22.10"}
+	for _, num := range added {
+		id, _ := legacyToC2025(num)
+		want := misraOutputID(id)
+		xml := `<?xml version="1.0"?><results version="2"><errors>
+<error id="` + legacyCppcheckID(num) + `" severity="style" msg="addon text"><location file="s.c" line="3" column="1"/></error>
+</errors></results>`
+		ds, err := ParseCppcheckXML("L1-cppcheck-misra", xml)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotID, desc, hint := TranslateCppcheckID(legacyCppcheckID(num), "addon text")
+		if gotID != want || hint == "" || strings.Contains(desc, "Strict C safety rule violation") {
+			t.Errorf("addon %s: translate -> %q %q %q, want %s with own wording and a hint", num, gotID, desc, hint, want)
+		}
+		if IsSuppressedMisraID(legacyCppcheckID(num)) {
+			if len(ds) != 0 {
+				t.Errorf("addon %s is disapplied in the GRP but produced %+v", num, ds)
+			}
+			continue
+		}
+		if len(ds) != 1 || ds[0].RuleID != want || strings.TrimSpace(ds[0].Hint) == "" {
+			t.Errorf("addon %s: got %+v, want one %s with a hint", num, ds, want)
+		}
+	}
+}

@@ -399,7 +399,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-3.1"
    ],
    "fixture": "testdata/compiler_evidence/rule_3.1",
    "owner_checkpoint": "",
@@ -407,14 +408,17 @@
   },
   {
    "id": "Rule 4.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-4.1"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.30",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 4.2",
@@ -423,7 +427,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-4.2"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -550,14 +555,17 @@
   },
   {
    "id": "Rule 5.10",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-5.10"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.27",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 6.1",
@@ -659,7 +667,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-8.1"
    ],
    "fixture": "testdata/compiler_evidence/rule_8.1",
    "owner_checkpoint": "",
@@ -723,14 +732,17 @@
   },
   {
    "id": "Rule 8.6",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.6"
+   ],
    "fixture": "",
    "owner_checkpoint": "13.22",
-   "note": "No card names this yet; owner unclear, final self-audit (13.22)."
+   "note": "Cppcheck addon reports it (CP 8.16); final self-audit (13.22) owns a fixture."
   },
   {
    "id": "Rule 8.7",
@@ -852,9 +864,9 @@
     "T-MISRA-9.1",
     "T-L4-MSAN"
    ],
-   "fixture": "testdata/negative/12_uninit_msan",
-   "owner_checkpoint": "",
-   "note": "Uninitialized-read fixture fails MSan. clang -Wuninitialized."
+   "fixture": "testdata/misra25/legacy/neg_9_1",
+   "owner_checkpoint": "8.16",
+   "note": "Uninitialized-read fixture fails L4-msan (CP 8.16); clang -Wuninitialized also warns."
   },
   {
    "id": "Rule 9.2",
@@ -897,14 +909,17 @@
   },
   {
    "id": "Rule 10.2",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.2"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 10.3",
@@ -938,14 +953,17 @@
   },
   {
    "id": "Rule 10.5",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-10.5"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 10.6",
@@ -988,25 +1006,31 @@
   },
   {
    "id": "Rule 11.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.1"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 11.2",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-11.2"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 11.3",
@@ -1234,14 +1258,16 @@
   },
   {
    "id": "Rule 14.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-14.1"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 14.2",
@@ -1471,14 +1497,17 @@
   },
   {
    "id": "Rule 17.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-17.1"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); banned-library table (8.20) will enforce it."
   },
   {
    "id": "Rule 17.2",
@@ -1502,7 +1531,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-17.3"
    ],
    "fixture": "testdata/compiler_evidence/rule_17.3",
    "owner_checkpoint": "",
@@ -1722,25 +1752,31 @@
   },
   {
    "id": "Rule 20.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.1"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 20.2",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.2"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 20.3",
@@ -1750,7 +1786,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.3"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.3",
    "owner_checkpoint": "5.12",
@@ -1810,14 +1847,17 @@
   },
   {
    "id": "Rule 20.8",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.8"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 20.9",
@@ -1826,7 +1866,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.9"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -1848,25 +1889,31 @@
   },
   {
    "id": "Rule 20.11",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.11"
+   ],
    "fixture": "",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Cppcheck addon reports it (CP 8.16); T-L1-PP-ALLOWLIST (5.12) also covers it."
   },
   {
    "id": "Rule 20.12",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.12"
+   ],
    "fixture": "",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Cppcheck addon reports it (CP 8.16); T-L1-PP-ALLOWLIST (5.12) also covers it."
   },
   {
    "id": "Rule 20.13",
@@ -1876,7 +1923,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.13"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.13",
    "owner_checkpoint": "5.12",
@@ -1890,7 +1938,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.14"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.14",
    "owner_checkpoint": "5.12",
@@ -1898,14 +1947,17 @@
   },
   {
    "id": "Rule 20.15",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.15"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.27",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 21.3",
@@ -2014,7 +2066,7 @@
   },
   {
    "id": "Rule 21.13",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
@@ -2022,31 +2074,36 @@
    "enforcing_rule_ids": [
     "T-L1-CTYPE-CAST"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/legacy/neg_21_13",
+   "owner_checkpoint": "8.16",
+   "note": "Raw char passed to isdigit fails tartarus-lint (glibc macros off for analysis)."
   },
   {
    "id": "Rule 21.14",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-21.14"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); banned-library table (8.20) will enforce it."
   },
   {
    "id": "Rule 21.15",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-21.15"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.25",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 21.16",
@@ -2055,7 +2112,8 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-NO-MEMCMP-STRUCT"
+    "T-L1-NO-MEMCMP-STRUCT",
+    "T-MISRA-21.16"
    ],
    "fixture": "testdata/negative/09_memcmp_struct",
    "owner_checkpoint": "",
@@ -2063,16 +2121,16 @@
   },
   {
    "id": "Rule 21.17",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "dynamic"
    ],
    "enforcing_rule_ids": [
     "T-L4-ASAN-UBSAN"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/legacy/neg_21_17",
+   "owner_checkpoint": "8.16",
+   "note": "memcpy past its source object fails L4-asan-ubsan (CP 8.16)."
   },
   {
    "id": "Rule 21.18",
@@ -2089,25 +2147,29 @@
   },
   {
    "id": "Rule 21.19",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-21.19"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.36",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 21.20",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-21.20"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.36",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 21.21",
@@ -2116,7 +2178,8 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-BANNED-LIBC"
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.21"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -2181,14 +2244,16 @@
   },
   {
    "id": "Rule 22.5",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-22.5"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
+   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
   },
   {
    "id": "Rule 22.6",
@@ -2203,47 +2268,55 @@
   },
   {
    "id": "Rule 22.7",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-22.7"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
   },
   {
    "id": "Rule 22.8",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-22.8"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
   },
   {
    "id": "Rule 22.9",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-22.9"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
   },
   {
    "id": "Rule 22.10",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-22.10"
+   ],
    "fixture": "",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
   }
  ]
 }

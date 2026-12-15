@@ -23,6 +23,25 @@ type misra25ExpectRow struct {
 	Rule string `json:"rule"`
 	File string `json:"file"`
 	Line int    `json:"line"`
+	// Gate (CP 8.16) names the verify gate that must report Rule. Empty
+	// means the L1-tartarus-lint pre-flight and keeps the historical match;
+	// a named gate must itself fail. L1 gates run the --fast pre-flight, any
+	// other gate runs alone in the verify phase (--only, as a gate's repro).
+	Gate string `json:"gate,omitempty"`
+}
+
+// gateName is the row's gate with the L1-tartarus-lint default applied.
+func (r misra25ExpectRow) gateName() string {
+	if g := strings.TrimSpace(r.Gate); g != "" {
+		return g
+	}
+	return "L1-tartarus-lint"
+}
+
+// matches reports whether d is the row's expected finding.
+func (r misra25ExpectRow) matches(d diag.Diagnostic) bool {
+	return (r.Gate == "" || d.Gate == r.gateName()) && d.RuleID == r.Rule &&
+		diag.CleanSlicePath(d.File) == diag.CleanSlicePath(r.File) && d.Line == r.Line
 }
 
 func (r misra25ExpectRow) fixtureDirName() string {
@@ -169,7 +188,13 @@ func TestMisra25(t *testing.T) {
 					}
 					lockSliceDir(t, workDir)
 
-					args := []string{"check", workDir, "--phase", "verify", "--fast", "--image", image, "--json"}
+					gate := r.gateName()
+					args := []string{"check", workDir, "--phase", "verify", "--image", image, "--json"}
+					if strings.HasPrefix(gate, "L1-") {
+						args = append(args, "--fast")
+					} else {
+						args = append(args, "--only", gate)
+					}
 					if dirName == "neg_contexts" {
 						// Inspect every range before equal-symbol findings are grouped.
 						args = append(args, "--assert-fixes")
@@ -196,13 +221,24 @@ func TestMisra25(t *testing.T) {
 					var matched *diag.Diagnostic
 					for i := range rep.Diagnostics {
 						d := &rep.Diagnostics[i]
-						if d.RuleID == r.Rule && diag.CleanSlicePath(d.File) == diag.CleanSlicePath(r.File) && d.Line == r.Line {
+						if r.matches(*d) {
 							matched = d
 							break
 						}
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if r.Gate != "" {
+						failed := false
+						for _, g := range rep.Gates {
+							if g.Name == gate && g.Status == diag.StatusFail {
+								failed = true
+							}
+						}
+						if !failed {
+							t.Fatalf("neg fixture %s/%s: gate %s did not fail:\n%s", r.Slug, dirName, gate, out)
+						}
 					}
 					if slug == "d4_5" {
 						if matched.Severity != "error" || len(matched.Fixes) != 0 {
@@ -334,7 +370,7 @@ func TestMisra25(t *testing.T) {
 					}
 					fp2 := ""
 					for _, d := range rep2.Diagnostics {
-						if d.RuleID == r.Rule && diag.CleanSlicePath(d.File) == diag.CleanSlicePath(r.File) && d.Line == r.Line {
+						if r.matches(d) {
 							fp2 = d.Fingerprint
 							break
 						}
@@ -2024,5 +2060,52 @@ func checkStructHidingUses(t *testing.T, image string) {
 	}
 	if t.Failed() {
 		t.Fatalf("lint output: %s %s", out, stderr)
+	}
+}
+
+// TestMisraAddonInventory (CP 8.16): docs/misra/cppcheck-addon-rules.txt
+// lists exactly the rule numbers the image's Cppcheck MISRA addon implements,
+// so a Cppcheck upgrade cannot add a rule the map has never worded.
+func TestMisraAddonInventory(t *testing.T) {
+	_, image, root := requireE2E(t)
+	raw, err := os.ReadFile(filepath.Join(root, "docs", "misra", "cppcheck-addon-rules.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		listed[strings.Fields(line)[0]] = true
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	stdout, stderr, runErr := docker.RunToolInSandbox(ctx, image, t.TempDir(), "sh", "-c",
+		`grep -ohE 'def misra_[0-9]+_[0-9]+' /usr/lib/*/cppcheck/addons/misra.py /usr/share/cppcheck/addons/misra.py 2>/dev/null | sort -u`)
+	if runErr != nil && strings.TrimSpace(stdout) == "" {
+		t.Fatalf("listing the addon's rules failed: %v\n%s", runErr, stderr)
+	}
+	inImage := map[string]bool{}
+	for _, f := range strings.Fields(stdout) {
+		if n, ok := strings.CutPrefix(f, "misra_"); ok {
+			inImage[strings.Replace(n, "_", ".", 1)] = true
+		}
+	}
+	if len(inImage) < 100 {
+		t.Fatalf("only %d addon rules found in the image:\n%s", len(inImage), stdout)
+	}
+	for n := range inImage {
+		if !listed[n] {
+			t.Errorf("addon rule %s is in the image but not in cppcheck-addon-rules.txt (add it and a map entry)", n)
+		}
+	}
+	for n := range listed {
+		if !inImage[n] {
+			t.Errorf("cppcheck-addon-rules.txt lists %s, which the image's addon no longer implements", n)
+		}
 	}
 }

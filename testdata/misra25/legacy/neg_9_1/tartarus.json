@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r9_1",
+  "purpose": "Read no automatic object before it is set for Rule 9.1",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r9_1.h",
+  "sources": ["r9_1.c"],
+  "tests": ["test_r9_1.c"],
+  "formal_harnesses": []
+}

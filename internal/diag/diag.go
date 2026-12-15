@@ -416,7 +416,15 @@ func (r *Report) EnrichHints() {
 var (
 	fingerprintQuotedRe = regexp.MustCompile(`'[^']*'|"[^"]*"`)
 	fingerprintDigitsRe = regexp.MustCompile(`[0-9]+`)
+	// fingerprintHexRe matches a hexadecimal address such as 0x7bb393c00024.
+	fingerprintHexRe = regexp.MustCompile(`0[xX][0-9a-fA-F]+`)
 )
+
+// sanitizerFingerprintRules are the run-time sanitizer findings whose
+// headline carries memory addresses that ASLR changes on every run (CP 8.16).
+var sanitizerFingerprintRules = map[string]bool{
+	"T-L4-ASAN-UBSAN": true, "T-L4-MSAN": true, "T-L4-TSAN": true, "T-L4-TYSAN": true,
+}
 
 // fingerprintPath normalizes a slice-relative path: slash separators and no
 // leading "./".
@@ -444,11 +452,17 @@ func fingerprintMessage(msg string) string {
 // rule_id|gate|file|normalized message. Line and column are deliberately
 // excluded: the fingerprint must survive edits that only move code.
 func computeFingerprint(d Diagnostic) string {
+	msg := d.Message
+	if sanitizerFingerprintRules[d.RuleID] {
+		// Digit runs alone leave an address's hex letters behind, so the same
+		// sanitizer failure fingerprinted differently on every run.
+		msg = fingerprintHexRe.ReplaceAllString(msg, "0x#")
+	}
 	key := strings.Join([]string{
 		d.RuleID,
 		d.Gate,
 		fingerprintPath(d.File),
-		fingerprintMessage(d.Message),
+		fingerprintMessage(msg),
 	}, "|")
 	// Rule 11.11 groups positive and negated tests of the same symbol.
 	// The fix planner receives ungrouped ranges (cmdCheck --assert-fixes).

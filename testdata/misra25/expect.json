@@ -532,5 +532,32 @@
     "rule": "T-L1-NO-FN-MACRO",
     "file": "d4_9.c",
     "line": 0
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_9_1",
+    "rule": "T-L4-MSAN",
+    "file": "r9_1.c",
+    "line": 9,
+    "gate": "L4-msan"
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_21_13",
+    "rule": "T-L1-CTYPE-CAST",
+    "file": "r21_13.c",
+    "line": 7,
+    "gate": "L1-tartarus-lint"
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_21_17",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r21_17.c",
+    "line": 7,
+    "gate": "L4-asan-ubsan"
   }
 ]

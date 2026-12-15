@@ -80,7 +80,7 @@ func ParseSanitizerTrace(out, tmpDir string) (primary *diag.Location, rest []dia
 	}
 
 	for i := range frames {
-		if inSliceTracePath(frames[i].File) {
+		if inSliceTracePath(frames[i].File) && !sanitizerRuntimeFrame(frames[i]) {
 			loc := frames[i]
 			primary = &loc
 			break
@@ -177,6 +177,24 @@ func inSliceTracePath(p string) bool {
 		return false
 	}
 	return true
+}
+
+// sanitizerRuntimeFrame reports a frame inside the sanitizer runtime itself
+// (CP 8.16). LLVM's prebuilt runtime records relative build paths
+// ("build-llvm/.../compiler-rt/lib/asan/asan_interceptors_memintrinsics.cpp"),
+// which inSliceTracePath alone would take for a slice file, so an overflow
+// inside an intercepted memcpy was placed in the runtime instead of at the
+// slice's call. A frame is the runtime's when its path has a compiler-rt or
+// libsanitizer directory, or its function name starts with "__": C reserves
+// such names for the implementation, so no slice defines one.
+func sanitizerRuntimeFrame(loc diag.Location) bool {
+	for _, seg := range strings.Split(path.Clean(loc.File), "/") {
+		if seg == "compiler-rt" || seg == "libsanitizer" {
+			return true
+		}
+	}
+	fields := strings.Fields(loc.Message)
+	return len(fields) >= 2 && strings.HasPrefix(fields[0], "#") && strings.HasPrefix(fields[1], "__")
 }
 
 // sameTraceLocation reports whether two locations point at the same file
