@@ -221,8 +221,8 @@
    ],
    "enforcing_rule_ids": [],
    "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "owner_checkpoint": "8.21a",
+   "note": "Owner CP 8.21a (resource balance: run-time handle-leak marker, L5 acquire/release balance, L1 lint)."
   },
   {
    "id": "Dir 4.14",

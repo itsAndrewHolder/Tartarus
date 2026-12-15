@@ -122,7 +122,7 @@ Decisions: the log's "Later rulings" (B2b, B9 executor; B9 SHARC second change; 
 - **B8 (`size_budget`):** the 32-bit DOS binary gets its own reported row.
 - **B8 (`asm_ops`):** a declared expected instruction count per operation and lane; exceeding it fails.
 - **B8 (`t_map`):** the held-pin fast path lands in the proof-cost milestone (m5 after the A3 reorder).
-- **Not done:** EBCDIC (B10), a small-compiler lane (B11), a separate float-environment gate (B14), `api_prefixes` (B8).
+- **Not done:** EBCDIC (B10), a small-compiler lane (B11), a separate flush-to-zero rerun (B14, narrowed 2026-12-15: rounding modes and x87 double rounding are `L4-fp-modes`), `api_prefixes` (B8).
 
 ## Out of scope
 
@@ -367,6 +367,8 @@ Pointers only; each item's text is in `docs/v0.4.0/STATE.md` under the named sec
 - **Slimmer 32-bit kernel-lane layer** ("Found during CP 7.13d", Image): copy the 32-bit libgcc and start files from a builder stage instead of `lib32gcc-14-dev`'s ~51 MB of unused runtimes.
 
 ### Follow-up card to B13 — Audit semantic naming debt (CP 8.12, Andrew 2026-12-14)
+
+**Decided, scope widened (Andrew, 2026-12-15):** this card is scheduled in v0.4.1, before the v0.5.1 freeze, and also covers how the library reads to an outsider: every public slice name and prefix (`t_sb`, `t_rtmath` after its A9 split, `t_pcheck`, `t_cscan`; a rename follows one slice, one prefix and the amendment rules), and a one-page map in `README.md` of the layers: `core/` primitives, internal harness slices (Part E2), domain kits (`tartarus-net`, `tartarus-fs`, `tartarus-store`, Part E5) and the libc layers (`tplibc-core`, `tplibc-hosted`, `tglibc`, which keep the standard C names). `t_os` keeps its name: it is the interface to the host OS, as `os` is in Go, Python, Rust and Zig; operating-system development is the kernel lanes' and OlympOS's domain.
 
 **Goal.** Apply the [C identifier conventions](../identifier-naming.md) before the compatibility freeze. Keep B13's 31-character budget, measured external significance, LONGNAME guidance and recorded six-character gap. No short-name export mode.
 
