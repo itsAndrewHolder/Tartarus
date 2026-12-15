@@ -1,4 +1,10 @@
 IMAGE ?= tartarus:dev
+# The CBMC (L5) timeout for this repo's own verification (dogfood, test-e2e,
+# verify-run, card Verify blocks): nightly.yml's 120 s unless the caller sets
+# one (Andrew 2026-12-16, ledger L-032). `tartarus check` keeps its own 30 s
+# default for everyone else.
+TARTARUS_FORMAL_TIMEOUT ?= 120
+export TARTARUS_FORMAL_TIMEOUT
 # VERSION (repo root) is the only place the version number is written.
 VERSION_NUM := $(shell cat VERSION 2>/dev/null)
 $(if $(VERSION_NUM),,$(error VERSION file missing or empty))

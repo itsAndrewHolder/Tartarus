@@ -2,6 +2,7 @@ package diag
 
 import (
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"slices"
 	"sort"
@@ -48,6 +49,14 @@ type RuleDoc struct {
 	// every function-like macro; Dir 4.9 is Advisory): ApplyComplianceSeverity
 	// keeps the rule's own severity instead of the guideline's category.
 	OwnSeverity bool `json:"own_severity,omitempty"`
+	// CWE (CP 8.17, D17) is every CWE id the rule is tagged with, from two
+	// sources kept apart in CWEMisra and CWETartarus: MISRA C:2025 Addendum
+	// 5's ids for each guideline the rule fully enforces, and Tartarus's own
+	// claims, each proven by a fixture (docs/cwe/tartarus-cwe.json). Filled by
+	// LookupRule and AllRules, never in the registry literal.
+	CWE         []string    `json:"cwe"`
+	CWEMisra    []string    `json:"cwe_misra"`
+	CWETartarus []cwe.Claim `json:"cwe_tartarus"`
 }
 
 // Rule claim values (CP 8.1): "misra" covers MISRA C:2025 guidelines (C89..C17
@@ -2812,6 +2821,15 @@ var ruleRegistry = map[string]RuleDoc{
 // LookupRule resolves a Tartarus rule ID (exact or dynamic family like T-MISRA-10.3 / T-CPPCHECK-*)
 // to a complete RuleDoc with Summary, Rationale, Hint, and Example.
 func LookupRule(ruleID string) (RuleDoc, bool) {
+	doc, ok := lookupRuleRaw(ruleID)
+	if !ok {
+		return doc, false
+	}
+	return withCWE(doc), true
+}
+
+// lookupRuleRaw is LookupRule without the CWE tags (CP 8.17).
+func lookupRuleRaw(ruleID string) (RuleDoc, bool) {
 	id := strings.TrimSpace(ruleID)
 	if id == "" {
 		return RuleDoc{}, false
@@ -2934,7 +2952,7 @@ func AllRules() []RuleDoc {
 		if doc.Selftest {
 			continue
 		}
-		out = append(out, doc)
+		out = append(out, withCWE(doc))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].ID < out[j].ID
@@ -2947,7 +2965,7 @@ func AllRules() []RuleDoc {
 func AllRegisteredRules() []RuleDoc {
 	out := make([]RuleDoc, 0, len(ruleRegistry))
 	for _, doc := range ruleRegistry {
-		out = append(out, doc)
+		out = append(out, withCWE(doc))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].ID < out[j].ID
@@ -2964,6 +2982,7 @@ func FormatRuleHuman(doc RuleDoc) string {
 	if len(doc.Guidelines) > 0 {
 		fmt.Fprintf(&b, "  Guidelines: %s\n", strings.Join(doc.Guidelines, ", "))
 	}
+	b.WriteString(formatRuleCWE(doc))
 	fmt.Fprintf(&b, "  Fix Hint:  %s\n", doc.Hint)
 	if doc.FixKind != "" {
 		fmt.Fprintf(&b, "  Fix kind:  %s\n", doc.FixKind)

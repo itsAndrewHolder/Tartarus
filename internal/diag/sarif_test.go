@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 )
 
 // decodeSARIF unmarshals SARIF output into generic JSON maps, which is how
@@ -295,5 +298,122 @@ func TestJSONOutputUnchanged(t *testing.T) {
 	}
 	if _, ok := asMap["runs"]; ok {
 		t.Errorf("--json report output must not contain SARIF runs")
+	}
+}
+
+// TestSarifCWETags (CP 8.17): a SARIF report for failing fixtures carries
+// the conventional external/cwe/cwe-<n> tags on each rule descriptor, with
+// the source of every tag named, and a rule without CWE claims carries none.
+func TestSarifCWETags(t *testing.T) {
+	// Findings as the fixtures report them: testdata/misra25/r17_7/neg_plain
+	// (T-M25-R17-7 at r17_7.c:13), testdata/negative/61_asan_located
+	// (T-L4-ASAN-UBSAN) and testdata/negative/27_line_length (no CWE).
+	rep := &Report{Diagnostics: []Diagnostic{
+		{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-M25-R17-7", Severity: "error",
+			File: "r17_7.c", Line: 13, Message: "return value discarded"},
+		{Gate: "L4-asan-ubsan", Tool: "asan", RuleID: "T-L4-ASAN-UBSAN", Severity: "error",
+			File: "located.c", Line: 8, Message: "stack-buffer-overflow"},
+		{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-LINE-LEN", Severity: "warning",
+			File: "a.c", Line: 7, Message: "line exceeds 100 columns"},
+	}}
+	raw, err := rep.SARIF("9.9.9-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := sarifArray(t, sarifDriverOf(t, sarifRunOf(t, decodeSARIF(t, raw))), "rules")
+	props := map[string]map[string]any{}
+	for _, r := range rules {
+		rm := r.(map[string]any)
+		p, _ := rm["properties"].(map[string]any)
+		props[rm["id"].(string)] = p
+	}
+	tags := func(id string) []string {
+		var out []string
+		if arr, ok := props[id]["tags"].([]any); ok {
+			for _, x := range arr {
+				out = append(out, x.(string))
+			}
+		}
+		return out
+	}
+	has := func(list []string, want string) bool {
+		for _, x := range list {
+			if x == want {
+				return true
+			}
+		}
+		return false
+	}
+	if got := tags("T-M25-R17-7"); !has(got, "external/cwe/cwe-252") {
+		t.Errorf("T-M25-R17-7 tags = %v, want external/cwe/cwe-252", got)
+	}
+	if src, _ := props["T-M25-R17-7"]["cwe-tartarus"].([]any); len(src) == 0 {
+		t.Error("T-M25-R17-7: cwe-tartarus source list missing")
+	}
+	for _, want := range []string{"external/cwe/cwe-787", "external/cwe/cwe-121"} {
+		if got := tags("T-L4-ASAN-UBSAN"); !has(got, want) {
+			t.Errorf("T-L4-ASAN-UBSAN tags = %v, want %s", got, want)
+		}
+	}
+	if got := tags("T-L1-LINE-LEN"); len(got) != 0 {
+		t.Errorf("T-L1-LINE-LEN carries CWE tags %v; it has no claim", got)
+	}
+	// Every tag must name a source: the union of the two source lists.
+	for id, p := range props {
+		srcs := map[string]bool{}
+		for _, k := range []string{"cwe-misra-c2025-addendum-5", "cwe-tartarus"} {
+			if arr, ok := p[k].([]any); ok {
+				for _, x := range arr {
+					srcs[cwe.SARIFTag(x.(string))] = true
+				}
+			}
+		}
+		for _, tg := range tags(id) {
+			if !srcs[tg] {
+				t.Errorf("%s: tag %s has no source", id, tg)
+			}
+		}
+	}
+}
+
+// TestRuleCWEMisraOnlyForEnforcedGuidelines (CP 8.17): a rule inherits MISRA
+// Addendum 5 tags only from guidelines it fully enforces. T-M25-R17-7 enforces
+// Rule 17.7 (no Addendum ids) and only part of Dir 4.7, so it must not carry
+// Dir 4.7's memory-safety ids.
+func TestRuleCWEMisraOnlyForEnforcedGuidelines(t *testing.T) {
+	doc, ok := LookupRule("T-M25-R17-7")
+	if !ok {
+		t.Fatal("T-M25-R17-7 not registered")
+	}
+	if len(doc.CWEMisra) != 0 {
+		t.Errorf("T-M25-R17-7 inherits MISRA tags %v from a partly enforced guideline", doc.CWEMisra)
+	}
+	withMisra := 0
+	for _, r := range AllRegisteredRules() {
+		withMisra += len(r.CWEMisra)
+	}
+	t.Logf("%d MISRA-sourced rule tags across the registry", withMisra)
+}
+
+// TestRuleGuidelinesResolve (CP 8.17): every guideline a registered rule
+// names resolves to a guideline of the facts table, so withCWE can never
+// silently drop a rule's MISRA tags through a misspelt id.
+func TestRuleGuidelinesResolve(t *testing.T) {
+	tb, err := misra.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range AllRegisteredRules() {
+		for _, g := range r.Guidelines {
+			if r.Selftest { // the pipeline selftest names the placeholder 0.0
+				break
+			}
+			if _, ok := tb.Lookup(misra.CanonicalGuidelineID(g)); !ok {
+				t.Errorf("%s: guideline %q does not resolve to the facts table", r.ID, g)
+			}
+		}
+		if r.CWE == nil || r.CWEMisra == nil || r.CWETartarus == nil {
+			t.Errorf("%s: CWE fields must be empty lists, never null", r.ID)
+		}
 	}
 }

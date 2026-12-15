@@ -197,6 +197,8 @@ Held off intentionally until after `v0.6.0` Go retirement so new gates are writt
 
 ### Bug-class closure gates (Andrew, 2026-12-13 — required on the roadmap)
 
+**CWE view (CP 8.17).** [`docs/cwe/coverage.md`](cwe/coverage.md) lists the CWE Top 25 and every memory-safety weakness with MISRA C:2025 Addendum 5, fixture-proven Tartarus and candidate coverage. The release review reads it beside the bug-class table; a candidate becomes proven only with a fixture, and later layers (Ambrosia `language`, OlympOS `kernel`) add their claims there.
+
 Every gate below closes a concrete C89/systems bug class that current and earlier-planned gates left uncovered. Placement follows the mission rules: cheap zero-foreign-tool freeze-safety checks land in **v0.4.1** before the v0.5.1 API freeze; IR/front-end, weak-memory, kernel-ABI, and aggressive-optimizer gates land once in Tier 0 C89 across **v0.6.0–v0.7.0** (zero throwaway Go, zero new Q26 foreign dependencies), gating C mastery, v1.0, and Ambrosia/OlympOS:
 
 | Gate / Rule | Bug class closed | Release | Mechanism |

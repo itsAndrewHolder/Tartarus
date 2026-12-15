@@ -91,7 +91,9 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
-COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
+COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json docs/misra/c2025-cwe.json ./docs/misra/
+# CP 8.17: internal/cwe embeds the facts-only CWE reference and Tartarus's own claims.
+COPY docs/cwe/embed.go docs/cwe/cwe-ids.json docs/cwe/tartarus-cwe.json ./docs/cwe/
 # CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
 COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
 # CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.

@@ -410,6 +410,19 @@
       ],
       "reason": "Same fix as L-020 (CP 8.12): 'for s in core/*' also matches core/embed.go and fails with T-L0-MANIFEST before any slice runs. Every listed card already reads core/*/ in the tree; the guard flags each one only when its row turns done. The set of slices checked is unchanged; no check, flag or slice is dropped.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHm29O705cpXQAqyzj8wswX/eQzc19E/+I4lNBBThZlCcO\nyF+z9FzmSSuD/Bbb+bUuHnuc0W9eFOoX/lECp+Iwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-032",
+      "date": "2026-12-16",
+      "checkpoint": "8.17",
+      "kind": "j",
+      "what": "The repo's own verification (Makefile dogfood/test-e2e/verify-run and scripts/card-verify.sh) defaults TARTARUS_FORMAL_TIMEOUT to 120 s when unset, instead of tartarus check's 30 s default; the L5 per-program budget (half the timeout) follows",
+      "paths": [
+        "Makefile:0 TARTARUS_FORMAL_TIMEOUT ?= 120 (exported)",
+        "scripts/card-verify.sh:0 : \"${TARTARUS_FORMAL_TIMEOUT:=120}\""
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.17): 'You can raise the timeout if you want.' Matches nightly.yml (120 s) and every full verification since M3, which already ran at 120 s by hand; a forgotten variable cost two reruns (CP 8.14, 8.17). tartarus check's own 30 s default, used by everyone else, is unchanged; a caller-set value still wins.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEYBpADu1jQeGLuDPMPYvf0VUylCBjuGWkVbwuC12f1IIP\nW7VLPCQ7h/2zt7Y9HRsV6BdSY75j2jd0JpmhOmdwk=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

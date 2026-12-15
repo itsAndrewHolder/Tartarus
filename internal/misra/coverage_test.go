@@ -124,9 +124,10 @@ func TestCoverageSeverity(t *testing.T) {
 }
 
 // TestImageBuildSeesEmbeds: the image's Go build stage copies only named
-// paths, so every file docs/misra/embed.go embeds must be copied there and
-// re-included past .dockerignore's docs/ exclusion (the CP 2.5 table once
-// broke `make image`).
+// paths, so every file a docs/*/embed.go shim embeds (docs/misra, docs/bench,
+// docs/cwe and any later one) must be copied there and re-included past
+// .dockerignore's docs/ exclusion (the CP 2.5 table once broke `make image`;
+// CP 8.17 widened the check from docs/misra to every shim).
 func TestImageBuildSeesEmbeds(t *testing.T) {
 	root := filepath.Join("..", "..")
 	read := func(p string) string {
@@ -136,22 +137,29 @@ func TestImageBuildSeesEmbeds(t *testing.T) {
 		}
 		return string(b)
 	}
-	shim := read("docs/misra/embed.go")
+	shims, err := filepath.Glob(filepath.Join(root, "docs", "*", "embed.go"))
+	if err != nil || len(shims) == 0 {
+		t.Fatalf("no docs/*/embed.go shims found: %v", err)
+	}
 	df := read("docker/Dockerfile")
 	di := read(".dockerignore")
-	files := []string{"embed.go"}
-	for _, l := range strings.Split(shim, "\n") {
-		if strings.HasPrefix(l, "//go:embed ") {
-			files = append(files, strings.Fields(l)[1:]...)
+	for _, shimPath := range shims {
+		dir := "docs/" + filepath.Base(filepath.Dir(shimPath))
+		shim := read(dir + "/embed.go")
+		files := []string{"embed.go"}
+		for _, l := range strings.Split(shim, "\n") {
+			if strings.HasPrefix(l, "//go:embed ") {
+				files = append(files, strings.Fields(l)[1:]...)
+			}
 		}
-	}
-	for _, f := range files {
-		p := "docs/misra/" + f
-		if !strings.Contains(df, p) {
-			t.Errorf("docker/Dockerfile does not copy %s into the Go build stage", p)
-		}
-		if !strings.Contains(di, "\n!"+p+"\n") {
-			t.Errorf(".dockerignore does not re-include %s", p)
+		for _, f := range files {
+			p := dir + "/" + f
+			if !strings.Contains(df, p) {
+				t.Errorf("docker/Dockerfile does not copy %s into the Go build stage", p)
+			}
+			if !strings.Contains(di, "\n!"+p+"\n") {
+				t.Errorf(".dockerignore does not re-include %s", p)
+			}
 		}
 	}
 }

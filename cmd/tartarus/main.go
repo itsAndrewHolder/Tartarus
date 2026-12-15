@@ -23,6 +23,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/cleanroom"
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
@@ -3027,6 +3028,7 @@ func cmdExplain(args []string) int {
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
 	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
 	tiers := fs.Bool("tiers", false, "Print the tier x gate matrix: every gate as a row, every compliance name as a column")
+	cweMode := fs.Bool("cwe", false, "Explain a CWE weakness: the MISRA guidelines and Tartarus rules covering it, with evidence (with --list: every tracked CWE)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -3053,6 +3055,9 @@ func cmdExplain(args []string) int {
 	}
 	if *misraMode {
 		return explainMisra(pos, *listAll, *asJSON, *misraTexts)
+	}
+	if *cweMode {
+		return explainCWE(pos, *listAll, *asJSON)
 	}
 	if *listAll {
 		rules := diag.AllRules()
@@ -4112,6 +4117,12 @@ type misraCoverageView struct {
 	OwnerCheckpoint  string   `json:"owner_checkpoint,omitempty"`
 	Summary          string   `json:"summary"`
 	Note             string   `json:"note,omitempty"`
+	// CWE (CP 8.17) is the union of CWEMisra (MISRA C:2025 Addendum 5's ids
+	// for this guideline) and the CWE ids of CWETartarus (Tartarus's own
+	// claims on the rules enforcing it, each proven by a fixture).
+	CWE         []string    `json:"cwe"`
+	CWEMisra    []string    `json:"cwe_misra"`
+	CWETartarus []cwe.Claim `json:"cwe_tartarus"`
 }
 
 // explainMisra implements `tartarus explain --misra <id>` and
@@ -4136,13 +4147,14 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		g, _ := tb.Lookup(r.ID)
 		sev, _ := tb.Severity(r.ID)
 		t0 := tier0[r.ID]
-		return misraCoverageView{
+		v := misraCoverageView{
 			ID: r.ID, Category: g.Category, Severity: sev, Status: r.Status,
 			Tier0Category: t0.Tier0, Tier0Scope: t0.Scope, Tier0ReplacedBy: t0.ReplacedBy,
 			EvidenceKind: r.EvidenceKind, EnforcingRuleIDs: r.EnforcingRuleIDs,
 			Fixture: r.Fixture, OwnerCheckpoint: r.OwnerCheckpoint,
 			Summary: g.Summary, Note: r.Note,
 		}
+		return withGuidelineCWE(v, r.EnforcingRuleIDs)
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -4209,6 +4221,12 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 	}
 	if v.Note != "" {
 		fmt.Printf("  Note:         %s\n", v.Note)
+	}
+	if len(v.CWEMisra) > 0 {
+		fmt.Printf("  CWE (MISRA C:2025 Addendum 5): %s\n", strings.Join(v.CWEMisra, ", "))
+	}
+	for _, c := range v.CWETartarus {
+		fmt.Printf("  CWE (Tartarus, %s): %s via %s, proven by %s\n", c.Layer, c.CWE, c.Rule, strings.Join(c.Fixtures, ", "))
 	}
 	// CP 2.14: the compliant mechanism that provides a capability this
 	// guideline seems to forbid (docs/misra/mechanisms.md).

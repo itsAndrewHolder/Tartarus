@@ -27,6 +27,11 @@
 #     `pipefail`; child stdout/stderr are pipe-backed so `tee /dev/stderr` never
 #     truncates a caller's redirected log file. Because `grep -q` drains stdin,
 #     never pipe a non-terminating producer into `grep -q` inside a Verify block.
+# The Verify block runs with TARTARUS_FORMAL_TIMEOUT=120 (nightly's value)
+# unless the caller sets one (Andrew 2026-12-16, ledger L-032), as the
+# Makefile's verification targets do.
+: "${TARTARUS_FORMAL_TIMEOUT:=120}"
+export TARTARUS_FORMAL_TIMEOUT
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
