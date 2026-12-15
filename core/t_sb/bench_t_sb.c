@@ -77,7 +77,7 @@ int main(void)
         bench_paged, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)LINE_CHARS)
     };
     t_bench_result result;
-    int rc = 1;
+    t_i32 rc = 1;
 
     if (t_bench_run(&fixed_config, NULL, samples, (t_u32)SAMPLE_COUNT, &result) &&
         t_bench_emit("sb_fixed", &result)) {

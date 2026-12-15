@@ -3,16 +3,17 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "ringbuf",
-  "locked_at": "2026-12-08T20:49:40Z",
-  "manifest_hash": "bd09db0ce544e88fb992712aa6ec92fbccfdad73d09e322eae441869f41b7064",
+  "locked_at": "2026-12-15T07:08:51Z",
+  "manifest_hash": "0ab2f2a88c76f471af910ae28842744ee9b04f9b6bfad95647b1a9856e793309",
   "header_file": "ringbuf.h",
-  "header_hash": "8214095de27f7abc9e8e42ea0e4b85de1f9326eeda72421355d57f8d981ee3e3",
+  "header_hash": "6556e2841ebbf7dd1c919298bf02fed239050292ef4371c8c4b2cbc0833292d8",
   "test_hashes": {
     "test_ringbuf.c": "29bfa2e17220fe7752ae4612c55c5c1436683c37dff9b7b26c490166cb29cfce"
   },
   "bench_hashes": {
-    "bench_ringbuf.c": "5146043ad4ef596cd4771edd2167651044ead51b10cd4fb652d99ab77e378c26"
+    "bench_ringbuf.c": "8fa381a182318a9852d36747ef33fb2d0f1b605df033fbdaee9905224838fb25"
   },
   "compliance": "portable",
-  "lock_digest": "b99279eba3e42a5bdd1bc6100c538e34d4e70af2407fcb7e8872752783351e85"
+  "memory": "no_alloc",
+  "lock_digest": "e2d2eb0ccf7348546b3641dedd7aaafb6bb287ed281c0991fcf7412d694d756e"
 }

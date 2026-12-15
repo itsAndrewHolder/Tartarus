@@ -16,19 +16,19 @@
 static double sum_sym_f64(t_u32 pattern)
 {
     double v = 0.0;
-    unsigned char *p = (unsigned char *)&v;
+    t_u8 *p = (t_u8 *)&v;
     t_u32 probe = (t_u32)1U;
-    const unsigned char *pp = (const unsigned char *)&probe;
+    const t_u8 *pp = (const t_u8 *)&probe;
     static const t_u32 exps[8] = {0U, 1U, 52U, 1000U, 1023U, 1053U, 2046U, 2047U};
     t_u32 sign = t_nondet_u32() & (t_u32)0x80000000UL;
     t_u32 hi = sign | (exps[t_nondet_u32() & (t_u32)7U] << 20) | (pattern & (t_u32)0x000FFFFFUL);
     t_u32 lo = (pattern << 12) | (t_nondet_u32() & (t_u32)1U);
     t_u32 i;
     for (i = (t_u32)0U; i < (t_u32)4U; ++i) {
-        t_u32 hi_at = (pp[0] == (unsigned char)1U) ? ((t_u32)4U + i) : ((t_u32)3U - i);
-        t_u32 lo_at = (pp[0] == (unsigned char)1U) ? i : ((t_u32)7U - i);
-        p[hi_at] = (unsigned char)((hi >> (i * (t_u32)8U)) & (t_u32)0xFFU);
-        p[lo_at] = (unsigned char)((lo >> (i * (t_u32)8U)) & (t_u32)0xFFU);
+        t_u32 hi_at = (pp[0] == (t_u8)1U) ? ((t_u32)4U + i) : ((t_u32)3U - i);
+        t_u32 lo_at = (pp[0] == (t_u8)1U) ? i : ((t_u32)7U - i);
+        p[hi_at] = (t_u8)((hi >> (i * (t_u32)8U)) & (t_u32)0xFFU);
+        p[lo_at] = (t_u8)((lo >> (i * (t_u32)8U)) & (t_u32)0xFFU);
     }
     return v;
 }
@@ -37,8 +37,8 @@ static double sum_sym_f64(t_u32 pattern)
  * are never compared). */
 static t_bool sum_same_or_nan(double a, double b)
 {
-    const unsigned char *pa = (const unsigned char *)&a;
-    const unsigned char *pb = (const unsigned char *)&b;
+    const t_u8 *pa = (const t_u8 *)&a;
+    const t_u8 *pb = (const t_u8 *)&b;
     t_u32 i;
     t_bool same = T_TRUE;
     /* Only a NaN is not <= itself (no float == or !=, T-L1-FLOAT-EQ). */

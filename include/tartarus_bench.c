@@ -184,5 +184,5 @@ t_bool t_bench_emit(const char *name, const t_bench_result *result)
     n = t_bench_put_u32(text, n, result->bytes);
     t_assert(n < (unsigned int)T_BENCH_LINE_MAX);
     n = t_bench_put_str(text, n, "\n");
-    return (t_rt_write(1, text, (unsigned long)n) == (long)n) ? T_TRUE : T_FALSE;
+    return (t_rt_write(1, text, (t_usys)n) == (t_isys)n) ? T_TRUE : T_FALSE;
 }

@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_open_raw(const char *path, t_i32 flags, t_u32 mode);
-long t_os_sys_open(const char *path, t_i32 flags, t_u32 mode);
+t_isys t_os_sys_open_raw(const char *path, t_i32 flags, t_u32 mode);
+t_isys t_os_sys_open(const char *path, t_i32 flags, t_u32 mode);
 
-long t_os_sys_open(const char *path, t_i32 flags, t_u32 mode)
+t_isys t_os_sys_open(const char *path, t_i32 flags, t_u32 mode)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_open(path, flags, mode);
     res = t_os_sys_open_raw(path, flags, mode);

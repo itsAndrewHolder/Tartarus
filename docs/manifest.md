@@ -223,6 +223,37 @@ never counts against `max_amendments`. `--renames` applies
 `T-L0-VERSION-SKEW` on a mismatch (and when the CLI's own version is not a
 release version); a manifest without `tartarus_version` is not judged.
 
+### Re-pinning after a dependency amends
+
+A slice pins the `lock_digest` of each dependency in its lock (`dep_locks`),
+so when a dependency is amended every slice above it fails
+`T-L0-DEP-DRIFT` until it re-pins. `tartarus repin <dir> --deps --reason
+"<why>"` (CP 8.13) re-locks the slice on its dependencies' current locks
+without spending its own `max_amendments`, and refuses, writing nothing,
+unless all of this holds:
+
+- the slice's own contract (manifest, header, tests, harnesses, oracle,
+  bench, spill and tree sources, generated files, probes, pins) matches its
+  lock byte for byte: only `dep_locks` may move;
+- every dependency matches its own lock;
+- each moved pin is reached from the old one through that dependency's
+  logged amendment chain (`prev_digest` to `new_digest`): its budgeted
+  amendments, mechanical stamp migrations (`tartarus upgrade`) or its own
+  guarded re-pins. A pin with no logged path to it is refused;
+- the lock's schema, `tartarus_version` and `rulebook_rev` stay as locked
+  (moving those is `upgrade`'s or `amend`'s job).
+
+Re-pin bottom-up: a slice whose dependency still pins an older lock below it
+is refused. The re-pin is logged as an amendment with `mechanical: true` and
+`dep_refresh: true`, and the lock records it in `dep_refresh` (the replaced
+digest and the moved dependencies; beside the digest, never inside it). After
+re-pinning, `check` re-verifies the slice on the new dependency in full.
+`scripts/strictness-check.sh` prints a `REPIN` line for every new
+`dep_refresh` record since the base and for every lock whose pins moved while
+nothing it owns changed (record or not), the checkpoint report's Loosening
+figure names each one, and a moved pin that does not equal its dependency's
+current lock is a kind e loosening.
+
 ### Non-portability is loud
 
 `check` and `amend` attach `compliance_report` to every contract and verify

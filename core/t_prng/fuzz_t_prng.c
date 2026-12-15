@@ -1,7 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
 #include "t_prng.h"
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 
 static t_u64 read_wide(const t_u8 *data)
 {
@@ -9,7 +9,7 @@ static t_u64 read_wide(const t_u8 *data)
     return t_u64_add(t_u64_shl(high, 32U), t_u64_from_u32(t_le32_read(data)));
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     t_prng_t p;
     t_prng_t q;

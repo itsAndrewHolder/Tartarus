@@ -8,7 +8,7 @@
  * main() flushes stdout and exits 2 if any write failed. */
 static t_bool g_cscan_write_failed = T_FALSE;
 
-static void cscan_put_char(int c)
+static void cscan_put_char(t_i32 c)
 {
     if (putchar(c) == EOF) {
         g_cscan_write_failed = T_TRUE;
@@ -22,7 +22,7 @@ static void cscan_put_bytes(const t_u8 *buf, t_u32 len)
     }
 }
 
-static void cscan_check_printf(int n)
+static void cscan_check_printf(t_i32 n)
 {
     if (n < 0) {
         g_cscan_write_failed = T_TRUE;
@@ -56,7 +56,7 @@ static void cscan_write_json_str(const char *s)
     cscan_put_char('"');
 }
 
-static int cscan_str_ends_with(const char *s, const char *sfx)
+static t_i32 cscan_str_ends_with(const char *s, const char *sfx)
 {
     size_t slen = 0U;
     size_t xlen = 0U;
@@ -92,7 +92,7 @@ static t_bool cscan_is_cpp_filename(const char *path)
     return T_FALSE;
 }
 
-static int cscan_run(int argc, char **argv)
+static t_i32 cscan_run(t_i32 argc, char **argv)
 {
     const char *path;
     FILE *fp;
@@ -163,7 +163,7 @@ static int cscan_run(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    int rc = cscan_run(argc, argv);
+    t_i32 rc = cscan_run(argc, argv);
 
     if ((fflush(stdout) != 0) || (ferror(stdout) != 0)) {
         g_cscan_write_failed = T_TRUE;

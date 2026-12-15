@@ -2,7 +2,7 @@
 #include "t_ring.h"
 
 t_u32 t_ring_fuzz_model(t_u32 seed, t_u32 steps);
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 
 enum {
     FUZZ_MAX_CAP = 32,
@@ -26,7 +26,7 @@ static t_u32 pick_elem_from_byte(t_u8 b)
     return elems[((t_u32)(b & 0xFFU)) % 7U];
 }
 
-static int run_trial(const t_u8 *data, size_t size)
+static t_i32 run_trial(const t_u8 *data, size_t size)
 {
     t_ring_t r;
     t_u32 cap;
@@ -246,9 +246,9 @@ static int run_trial(const t_u8 *data, size_t size)
     return 0;
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
-    int rc = run_trial(data, size);
+    t_i32 rc = run_trial(data, size);
     t_assert((rc == 0) ? T_TRUE : T_FALSE);
     return 0;
 }

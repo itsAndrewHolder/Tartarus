@@ -12,16 +12,17 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_futex_raw(const volatile t_u32 *word, t_i32 op, t_u32 val,
-                    const long *timeout, const volatile t_u32 *word2, t_u32 val3);
-long t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
-                    const long *timeout, const volatile t_u32 *word2, t_u32 val3);
+t_isys t_os_sys_futex_raw(const volatile t_u32 *word, t_i32 op, t_u32 val,
+                      const t_isys *timeout, const volatile t_u32 *word2, t_u32 val3);
+t_isys t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
+                      const t_isys *timeout, const volatile t_u32 *word2, t_u32 val3);
 
-long t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
-                    const long *timeout, const volatile t_u32 *word2, t_u32 val3)
+t_isys t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
+                      const t_isys *timeout, const volatile t_u32 *word2, t_u32 val3)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_futex(word, op, val, timeout, word2, val3);
     res = t_os_sys_futex_raw(word, op, val, timeout, word2, val3);

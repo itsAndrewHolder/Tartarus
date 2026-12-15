@@ -10,6 +10,8 @@
 #include "clang/Lex/MacroInfo.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APSInt.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/Path.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -7294,6 +7296,209 @@ void checkD45(Misra25Ctx &ctx) {
     }
 }
 
+// Dir 4.6 (CP 8.13): a declaration names a basic integer type where a sized
+// typedef belongs. Plain char is the character type and _Bool, the floating
+// types, _BitInt(N) and every typedef (t_u32, size_t, ...) already say what
+// they are, so only the written short/int/long/long long forms and
+// signed/unsigned char are reported.
+bool isBasicIntegerKind(clang::BuiltinType::Kind kind) {
+    switch (kind) {
+    case clang::BuiltinType::SChar:
+    case clang::BuiltinType::UChar:
+    case clang::BuiltinType::Short:
+    case clang::BuiltinType::UShort:
+    case clang::BuiltinType::Int:
+    case clang::BuiltinType::UInt:
+    case clang::BuiltinType::Long:
+    case clang::BuiltinType::ULong:
+    case clang::BuiltinType::LongLong:
+    case clang::BuiltinType::ULongLong:
+    case clang::BuiltinType::Int128:
+    case clang::BuiltinType::UInt128:
+        return true;
+    default:
+        return false;
+    }
+}
+
+const char *const kD46Hint =
+    "Declare it with a sized typedef from tartarus_types.h (t_u8, t_i8, t_u16, t_i16, "
+    "t_u32, t_i32) or the t_u64 API for 64-bit values; plain char stays for text.";
+
+std::string sizedTypedefFor(const clang::ASTContext &ast, const clang::BuiltinType *bt) {
+    const uint64_t bits = ast.getTypeSize(bt);
+    const bool isSigned = bt->isSignedInteger();
+    switch (bits) {
+    case 8: return isSigned ? "t_i8" : "t_u8";
+    case 16: return isSigned ? "t_i16" : "t_u16";
+    case 32: return isSigned ? "t_i32" : "t_u32";
+    default: return "";
+    }
+}
+
+std::string describeD46(const clang::NamedDecl *decl) {
+    std::string name = decl->getNameAsString();
+    if (llvm::isa<clang::ParmVarDecl>(decl)) {
+        return name.empty() ? "an unnamed parameter" : "parameter '" + name + "'";
+    }
+    if (llvm::isa<clang::FieldDecl>(decl)) return "field '" + name + "'";
+    if (llvm::isa<clang::TypedefNameDecl>(decl)) return "typedef '" + name + "'";
+    if (llvm::isa<clang::FunctionDecl>(decl)) return "the return type of '" + name + "'";
+    return "object '" + name + "'";
+}
+
+// MISRA's main exception: main's result and argc are sized by the
+// environment, so neither main's return type nor its own parameters count.
+bool isMainParameter(const clang::ParmVarDecl *parm) {
+    const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(parm->getDeclContext());
+    return fn != nullptr && fn->isMain() &&
+           std::find(fn->param_begin(), fn->param_end(), parm) != fn->param_end();
+}
+
+// The headers tartarus gen lanetypes writes define the sized types
+// themselves (Dir 4.6's exception for a typedef that defines a sized type):
+// tartarus_types.h (t_u8 .. t_i32, t_u64n) and tartarus_sys.h (t_isys/t_usys,
+// t_irt/t_urt). Skipped only when the caller names the exact file with
+// --sized-types-header (compared by real path), never by file name, so a
+// slice cannot ship its own tartarus_types.h past the rule. Slice L1 never
+// needs it: those headers sit outside the slice directory.
+bool isSizedTypesHeader(const clang::SourceManager &sm, clang::SourceLocation loc,
+                        const tartarus::LintConfig &cfg) {
+    if (cfg.sized_types_headers.empty()) return false;
+    llvm::SmallString<256> real;
+    if (llvm::sys::fs::real_path(sm.getFilename(loc), real)) return false;
+    for (const std::string &h : cfg.sized_types_headers) {
+        llvm::SmallString<256> want;
+        if (!llvm::sys::fs::real_path(h, want) && want == real) return true;
+    }
+    return false;
+}
+
+class D46Walker {
+public:
+    explicit D46Walker(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    void declaration(const clang::DeclaratorDecl *decl) {
+        if (!decl || decl->isImplicit()) return;
+        if (const auto *var = llvm::dyn_cast<clang::VarDecl>(decl)) {
+            if (var->isConstexpr()) return; // C23 text, inferred from its initializer
+        }
+        if (const auto *parm = llvm::dyn_cast<clang::ParmVarDecl>(decl)) {
+            if (isMainParameter(parm)) return;
+        }
+        const clang::TypeSourceInfo *tsi = decl->getTypeSourceInfo();
+        if (!tsi) return;
+        if (const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(decl)) {
+            if (fn->isMain()) return;
+            walk(tsi->getTypeLoc(), describeD46(fn));
+            for (const clang::ParmVarDecl *parm : fn->parameters()) declaration(parm);
+            return;
+        }
+        walk(tsi->getTypeLoc(), describeD46(decl));
+    }
+
+    void typedefName(const clang::TypedefNameDecl *td) {
+        if (!td || td->isImplicit() || !td->getTypeSourceInfo()) return;
+        walk(td->getTypeSourceInfo()->getTypeLoc(), describeD46(td));
+    }
+
+private:
+    void walk(clang::TypeLoc tl, const std::string &desc) {
+        while (!tl.isNull()) {
+            if (auto q = tl.getAs<clang::QualifiedTypeLoc>()) {
+                tl = q.getUnqualifiedLoc();
+            } else if (auto p = tl.getAs<clang::PointerTypeLoc>()) {
+                tl = p.getPointeeLoc();
+            } else if (auto a = tl.getAs<clang::ArrayTypeLoc>()) {
+                tl = a.getElementLoc();
+            } else if (auto paren = tl.getAs<clang::ParenTypeLoc>()) {
+                tl = paren.getInnerLoc();
+            } else if (auto attr = tl.getAs<clang::AttributedTypeLoc>()) {
+                tl = attr.getModifiedLoc();
+            } else if (auto mq = tl.getAs<clang::MacroQualifiedTypeLoc>()) {
+                tl = mq.getInnerLoc();
+            } else if (auto atomic = tl.getAs<clang::AtomicTypeLoc>()) {
+                tl = atomic.getValueLoc();
+            } else if (auto fn = tl.getAs<clang::FunctionTypeLoc>()) {
+                // A function type written inside a declarator (a function
+                // pointer, a function typedef): its parameters and result.
+                for (unsigned i = 0; i < fn.getNumParams(); ++i) {
+                    const clang::ParmVarDecl *parm = fn.getParam(i);
+                    if (parm && parm->getTypeSourceInfo()) {
+                        walk(parm->getTypeSourceInfo()->getTypeLoc(), describeD46(parm));
+                    }
+                }
+                tl = fn.getReturnLoc();
+            } else if (auto to = tl.getAs<clang::TypeOfTypeLoc>()) {
+                // typeof(int) / __typeof__(int) writes the type it names.
+                const clang::TypeSourceInfo *inner = to.getUnmodifiedTInfo();
+                if (!inner) return;
+                tl = inner->getTypeLoc();
+            } else if (auto b = tl.getAs<clang::BuiltinTypeLoc>()) {
+                report(b, desc);
+                return;
+            } else {
+                // Typedef names, tags, typeof(expression), _BitInt(N) and
+                // auto carry their own meaning: nothing written to check.
+                return;
+            }
+        }
+    }
+
+    void report(clang::BuiltinTypeLoc b, const std::string &desc) {
+        const auto *bt = b.getTypePtr();
+        if (!bt || !isBasicIntegerKind(bt->getKind())) return;
+        auto &sm = ctx_.ast.getSourceManager();
+        clang::SourceLocation loc = sm.getExpansionLoc(b.getBeginLoc());
+        if (loc.isInvalid() || sm.isInSystemHeader(loc) || !ctx_.locInSlice(loc)) return;
+        if (isSizedTypesHeader(sm, loc, ctx_.cfg)) return;
+        if (!seen_.insert(loc.getRawEncoding()).second) return;
+
+        clang::PrintingPolicy policy(ctx_.ast.getLangOpts());
+        const std::string spelled = bt->getName(policy).str();
+        const std::string sized = sizedTypedefFor(ctx_.ast, bt);
+        const std::string bits = std::to_string(ctx_.ast.getTypeSize(bt));
+        std::string msg = "Declaration of " + desc + " uses the basic type '" + spelled + "'; ";
+        if (!sized.empty()) {
+            msg += "use " + sized + " (" + bits + "-bit " +
+                   (bt->isSignedInteger() ? "signed" : "unsigned") + " on this lane).";
+        } else {
+            msg += "it is " + bits + " bits on this lane and no sized typedef has that width; "
+                   "keep the value in 32 bits or use the t_u64 API.";
+        }
+
+        std::vector<LintFix> fixes;
+        clang::CharSourceRange range = clang::CharSourceRange::getTokenRange(b.getSourceRange());
+        bool invalid = false;
+        const std::string written =
+            clang::Lexer::getSourceText(range, sm, ctx_.ast.getLangOpts(), &invalid).str();
+        std::string replacement;
+        if (!invalid && written == "unsigned char" && sized == "t_u8") replacement = "t_u8";
+        if (!invalid && written == "int" && sized == "t_i32") replacement = "t_i32";
+        LintFix fix;
+        if (!replacement.empty() &&
+            ctx_.makeLintFix(range, replacement, "suggested", "T-M25-D4-6-typedef", fix)) {
+            fixes.push_back(fix);
+        }
+        ctx_.addM25Diag("T-M25-D4-6", loc, msg, kD46Hint, fixes);
+    }
+
+    Misra25Ctx &ctx_;
+    std::set<unsigned> seen_;
+};
+
+void checkD46(Misra25Ctx &ctx) {
+    D46Walker walker(ctx);
+    for (const clang::FunctionDecl *fd : ctx.functions) walker.declaration(fd);
+    for (const clang::NamedDecl *decl : ctx.names) {
+        if (const auto *td = llvm::dyn_cast<clang::TypedefNameDecl>(decl)) {
+            walker.typedefName(td);
+        } else if (const auto *dd = llvm::dyn_cast<clang::DeclaratorDecl>(decl)) {
+            if (!llvm::isa<clang::FunctionDecl>(dd)) walker.declaration(dd);
+        }
+    }
+}
+
 } // namespace
 
 static const Misra25Rule kMisra25Rules[] = {
@@ -7304,6 +7509,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD45,
+    },
+    {
+        "T-M25-D4-6",
+        "Dir 4.6",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD46,
     },
     {
         "T-M25-D4-14",

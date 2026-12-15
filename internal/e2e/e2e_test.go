@@ -230,10 +230,10 @@ func TestPositiveExamplesE2E(t *testing.T) {
 			// Lock contract using a stub or directly lock when positive tests fail on stub
 			stub := "#include \"" + m.Header + "\"\n"
 			if name == "ringbuf" {
-				stub += `int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RINGBUF_ERR_ARG; }
-int ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RINGBUF_ERR_ARG; }
-int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
-int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
+				stub += `t_ringbuf_status_t ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
 t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
@@ -245,9 +245,9 @@ t_u32 drain_sum_u32(RingBuf<t_u32, 8U> &rb) noexcept { (void)rb; return 0U; }
 }
 `
 			} else {
-				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
-int counter_add(t_u32 delta, t_u32 *out_value) { (void)delta; (void)out_value; return COUNTER_ERR_ARG; }
-int counter_get(t_u32 *out_value) { (void)out_value; return COUNTER_ERR_ARG; }
+				stub += `t_counter_status_t counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
+t_counter_status_t counter_add(t_u32 delta, t_u32 *out_value) { (void)delta; (void)out_value; return COUNTER_ERR_ARG; }
+t_counter_status_t counter_get(t_u32 *out_value) { (void)out_value; return COUNTER_ERR_ARG; }
 void counter_destroy(void) {}
 `
 			}

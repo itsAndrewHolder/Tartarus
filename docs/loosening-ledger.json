@@ -257,6 +257,159 @@
       ],
       "reason": "CP 8.12: the card's loop 'for s in core/*' also matched core/embed.go (a Go file since CP 7.19) and failed with T-L0-MANIFEST before any slice ran; every other M8 card already loops over core/*/. The set of slices checked is unchanged; no check, flag or slice is dropped.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPzetRI/J6ShQuSbZxsrLtMn6NdEKJt++G8X9smSPUQB3i\n1ebpEajje1DKSpV3kcIyfVn33xVgANzD03EDP2iAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-021",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_cscan max_amendments 6 -> 7 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_cscan/tartarus.json:25 max_amendments 6 -> 7"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its test (test_t_cscan.c) are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPHQNpGBr0S4A8IctDHGyTjKJ0ARXEY1q+DS2oTtBNCzGy\n6lirkyl0mum929ctRidcT7ohB6i2zd3JiTJZdGVgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-022",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_map max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_map/tartarus.json:57 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAlB4EBL70YquNeXUheWE1wglqcm3SYB3Z6ku06p0uxv76\naVkG0A5lP023yysxE9j3HzQaev9gI939bG0uEhjgU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-023",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_pool max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_pool/tartarus.json:42 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEheYvx37xNTqf4s/UzG6zioi2RqeHZ5RCzkRQ6p1BJj3/\nckF+rt3gRrTCINlz0b+oqqbD9K5yLUYDPr0ug+Kwc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-024",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_rtmath max_amendments 7 -> 8 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_rtmath/tartarus.json:27 max_amendments 7 -> 8"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its formal harness and test are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJCIeK7w1rA2k54LYnkaDA+yWHOatcqFFlwAZSjUngM33y\nZIli6b6R77vOhOJTdpKIFfYBu5XavwyWF051qa/Qo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-025",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_sb max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEG6mBFtC5Ie6wG4K+I5lfVbPozq479pExo+4GM7+wgNqO\nT6Fiuec7+2h3/F3A4vMSGGIeVLxlCS60FGlmmjnAs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-026",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_vec max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_vec/tartarus.json:42 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDHHHilSXdIKbVdOiPPWx6UHB7Zs4Mymj0YpoP8Fh6XNBz\nHGJ8Tic5vHBFJLCiU+K3WzMNM7uWljG6kA5Tb4VQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-027",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "ringbuf max_amendments 6 -> 7 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "examples/ringbuf/tartarus.json:18 max_amendments 6 -> 7"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its header and bench are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQERglTKBhN1+N+bjo4J8eXClGawJ9h/YDNEgiyow48Jv/e\nsklWUDmCGkz0e/pF1SsPe6njzcuBpaVGtKKINvZAY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-028",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "j",
+      "what": "Free dependency re-pin: tartarus repin <dir> --deps re-locks a slice on its dependencies' amended locks without spending its own max_amendments",
+      "paths": [
+        "internal/contract/repin.go:351 func RepinDeps(dir, reason string) (*Lockfile, []string, error) {"
+      ],
+      "reason": "Andrew 2026-12-14 (CP 8.13): 'Free re-pin (Recommended)', then 'Make it airtight with your guard suggestions'. Allowed only when the slice's own contract matches its lock byte for byte (only dep_locks move), every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain; logged mechanical + dep_refresh, recorded in the lock's dep_refresh, listed by strictness-check (REPIN) and on the report's Loosening line; a pin its dependency did not re-lock to is a kind e loosening. The slice is re-verified in full on the new dependency.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFLQQJygzhFGftYEi2ozVZ9F7vy9gDqrmr/7h4S6Cp4IXO\nBVA/oF6uQDCNDpb3HyO1Ci7AssaS24ILc+Q+ik+wE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-029",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "j",
+      "what": "Dir 4.6 (T-M25-D4-6) skips the generated sized-type headers, only when the caller names the exact file with --sized-types-header (real-path match, never by file name)",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:7449 if (isSizedTypesHeader(sm, loc, ctx_.cfg)) return;"
+      ],
+      "reason": "Card CP 8.13 requires skipping include/tartarus_types.h (the typedefs that define the sized types; Dir 4.6's own exception). Only scripts/lint-runtimes.sh and scripts/rule-inventory.sh pass include/tartarus_types.h and include/tartarus_sys.h; slice L1 never needs it (the headers sit outside the slice). A slice-shipped tartarus_types.h is still reported (E2E checkSizedTypesHeaderSkip).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFZlrk8Tg8VI7Nm/Dm9eRcXhyXkHhwKURCUQhJzXaTRdMx\n3Km4nOMttnjiOG4j/K7WyRc/U5PEzRAPU1rOvCfw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-030",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "k",
+      "what": "Strictness guard change: strictness-check.sh lists free dependency re-pins (REPIN, json repins) and flags a re-pin whose dependency did not re-lock (kind e), and checks examples/*/tartarus.json manifests too; test-strictness-check.sh covers both",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=a6c4b9b7beb2d1d81e107deb33ad388b7656e2e6606ed2bae9d2ebd22838d4a8",
+        "scripts/test-strictness-check.sh:0 sha256=e82e135806f554a3cd8ad8869f19f78f61119febe5b3075035e03318d037c864"
+      ],
+      "reason": "Andrew 2026-12-14 (CP 8.13): guard 2 of the free re-pin ('each checkpoint report lists every free re-pin'); the examples manifest coverage closes the gap where the examples/ringbuf cap raise (L-027) went undetected. Tightening only: no check removed.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOTZ213gIZ5H/IT2/0jSth4jLOsL39sXGSlbRUbID07ZSr\nYeZUD8XWDhIw5TcN2bK/MfR70IA2/wENNvM7XCcw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-031",
+      "date": "2026-12-15",
+      "checkpoint": "8.13",
+      "kind": "f",
+      "what": "Verify loops over core/* become core/*/ (directories only, the same 28 slices) in the remaining M8 cards 8.13-8.38, recorded once so no later close needs its own entry",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.13 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.14 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.15 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.20 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.21 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.22 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.23 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.24 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.25 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.26 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.27 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.28 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.29 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.30 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.31 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.33 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.34 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.35 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.36 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.37 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.38 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "Same fix as L-020 (CP 8.12): 'for s in core/*' also matches core/embed.go and fails with T-L0-MANIFEST before any slice runs. Every listed card already reads core/*/ in the tree; the guard flags each one only when its row turns done. The set of slices checked is unchanged; no check, flag or slice is dropped.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHm29O705cpXQAqyzj8wswX/eQzc19E/+I4lNBBThZlCcO\nyF+z9FzmSSuD/Bbb+bUuHnuc0W9eFOoX/lECp+Iwk=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

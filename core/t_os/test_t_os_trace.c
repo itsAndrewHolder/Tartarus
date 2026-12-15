@@ -44,11 +44,11 @@ static void tr_str(const char *s)
 }
 
 /* Prints v in decimal (v >= 0). */
-static void tr_dec(long v)
+static void tr_dec(t_isys v)
 {
     char d[24];
     t_u32 i = (t_u32)sizeof(d);
-    unsigned long u = (unsigned long)v;
+    t_usys u = (t_usys)v;
 
     do {
         --i;
@@ -70,15 +70,15 @@ static void tr_hex8(char *at, t_u32 v)
 }
 
 /* Expected results: refused (below 0), or any value of at least 0. */
-static const long TR_REFUSED = -1L;
-static const long TR_ANY = -2L;
+static const t_isys TR_REFUSED = -1L;
+static const t_isys TR_ANY = -2L;
 
 /*
  * Prints "<call> -> <result>\n" (the result, or "refused" below 0) and
  * counts a mismatch in *fails unless r is want (want >= 0), any value of at
  * least 0 (TR_ANY) or below 0 (TR_REFUSED).
  */
-static void tr_result(const char *call, long r, long want, t_u32 *fails)
+static void tr_result(const char *call, t_isys r, t_isys want, t_u32 *fails)
 {
     t_bool ok;
 
@@ -105,8 +105,8 @@ static void tr_result(const char *call, long r, long want, t_u32 *fails)
 /* Report only results, never the timestamp or elapsed time. */
 static void tr_time(t_u32 *fails)
 {
-    long clock[2];
-    const long zero[2] = {0L, 0L};
+    t_isys clock[2];
+    const t_isys zero[2] = {0L, 0L};
     volatile t_u32 word = 0U;
 
     tr_result("clock_gettime(monotonic)", t_os_sys_clock_gettime(1, clock), 0L, fails);
@@ -132,7 +132,7 @@ static volatile t_u32 tr_flag = 0U;
  * a wrong mask size. kill with signal 0 only checks the process exists.
  * Then a pipe carries three bytes.
  */
-static void tr_signals(long pid, t_u32 *fails)
+static void tr_signals(t_isys pid, t_u32 *fails)
 {
     static const t_u8 abc[3] = { 'a', 'b', 'c' };
     /* The kernel's copy of the old action, as bytes: a record's function
@@ -169,10 +169,10 @@ static void tr_signals(long pid, t_u32 *fails)
     }
     tr_result("old handler is the USR1 body", (same == T_TRUE) ? 1L : -1L, 1L, fails);
     tr_result("kill(pid, USR1)", t_os_sys_kill((t_i32)pid, usr1), 0L, fails);
-    tr_result("USR1 flag after kill", (long)tr_flag, 1L, fails);
+    tr_result("USR1 flag after kill", (t_isys)tr_flag, 1L, fails);
     tr_flag = 0U;
     t_os_sys_sig_usr1();
-    tr_result("USR1 flag after a plain call of the body", (long)tr_flag, 1L, fails);
+    tr_result("USR1 flag after a plain call of the body", (t_isys)tr_flag, 1L, fails);
     tr_result("rt_sigaction(USR1, default)", t_os_sys_rt_sigaction(usr1,
               &t_os_sys_sigact[T_OS_SYS_SIGACT_DFL], NULL, (t_u32)T_OS_SYS_SIGSET_SIZE), 0L, fails);
     t_os_sys_sigslot[3] = NULL;
@@ -229,8 +229,8 @@ static void tr_sockets(t_u32 *fails)
     t_i32 val = -1;
     t_u32 len = (t_u32)sizeof(val);
     t_u32 i;
-    long s;
-    long fl;
+    t_isys s;
+    t_isys fl;
 
     k.family = 2U;
     k.port[0] = 0U;
@@ -246,7 +246,7 @@ static void tr_sockets(t_u32 *fails)
     tr_result("getsockopt(s, SOL_SOCKET, SO_ERROR)", t_os_sys_getsockopt((t_i32)s,
               t_os_sys_sockopt[T_OS_SYS_SOL_SOCKET], t_os_sys_sockopt[T_OS_SYS_SO_ERROR], &val,
               &len), 0L, fails);
-    tr_result("SO_ERROR value", (long)val, 0L, fails);
+    tr_result("SO_ERROR value", (t_isys)val, 0L, fails);
     fl = t_os_sys_fcntl((t_i32)s, (t_i32)F_GETFL, 0U);
     tr_result("fcntl(s, F_GETFL)", fl, TR_ANY, fails);
     tr_result("fcntl(s, F_SETFL, flags|O_NONBLOCK)", t_os_sys_fcntl((t_i32)s, (t_i32)F_SETFL,
@@ -278,8 +278,8 @@ int main(void)
     char missing[] = "t_os_trace_00000000.missing";
     static const t_u8 data[6] = { 't', 'r', 'a', 'c', 'e', '\n' };
     t_u8 buf[16];
-    long fd;
-    long r;
+    t_isys fd;
+    t_isys r;
     t_u32 i;
     t_u32 fails = 0U;
     t_bool same = T_TRUE;
@@ -321,7 +321,7 @@ int main(void)
      * Any mismatch returns 1, not the expected 3 (T-TEST-EXIT); otherwise
      * the program ends through the exit wrapper under test. */
     tr_str("T_DIFF:os_trace_mismatches=");
-    tr_dec((long)fails);
+    tr_dec((t_isys)fails);
     tr_str("\n");
     if (fails != 0U) {
         tr_str("exit(1)\n");

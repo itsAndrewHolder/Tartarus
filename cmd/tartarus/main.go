@@ -797,6 +797,54 @@ func versionLess(a, b string) bool {
 	return false
 }
 
+// cmdRepin re-locks a slice against its dependencies' current locks without
+// spending its amendment budget (CP 8.13, contract.RepinDeps): only when its
+// own contract is byte-identical to its lock and every moved pin follows the
+// dependency's logged amendment chain. Re-pin bottom-up.
+func cmdRepin(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"reason": true})
+	fs := flag.NewFlagSet("repin", flag.ContinueOnError)
+	deps := fs.Bool("deps", false, "Re-pin dependency locks only (the one mode)")
+	reason := fs.String("reason", "", "Why the dependencies moved")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || !*deps || strings.TrimSpace(*reason) == "" {
+		printUsage("repin")
+		return 2
+	}
+	lf, moved, err := contract.RepinDeps(pos[0], *reason)
+	if *asJSON {
+		out := map[string]any{"status": "pass", "slice_dir": pos[0], "moved": moved}
+		if err != nil {
+			out = map[string]any{"status": "fail", "slice_dir": pos[0], "error": err.Error()}
+		} else if lf != nil {
+			out["lock_digest"] = lf.LockDigest
+		}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(b))
+		if err != nil {
+			return 1
+		}
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tartarus repin: %v\n", err)
+		return 1
+	}
+	if len(moved) == 0 {
+		fmt.Printf("tartarus repin: %s: every dependency pin is current, nothing written.\n", pos[0])
+		return 0
+	}
+	fmt.Printf("tartarus repin: %s: re-pinned %s (mechanical, no amendment budget spent); lock %.12s.\n",
+		pos[0], strings.Join(moved, ", "), lf.LockDigest)
+	return 0
+}
+
 func cmdUpgrade(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"to": true})
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
@@ -3238,6 +3286,8 @@ func runCLI(args []string) int {
 		return cmdReview(args[1:])
 	case "upgrade":
 		return cmdUpgrade(args[1:])
+	case "repin":
+		return cmdRepin(args[1:])
 	case "migrate":
 		return cmdMigrate(args[1:])
 	case "build":

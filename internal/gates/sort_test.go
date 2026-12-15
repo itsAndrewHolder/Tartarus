@@ -14,7 +14,7 @@ func runSortDriver(t *testing.T, driver string) {
 	defer cancel()
 	bin := filepath.Join(t.TempDir(), "sort")
 	args := []string{"-std=c89", "-pedantic-errors", "-O2", "-Wall", "-Wextra", "-Werror",
-		"-Iinclude", "-Icore/t_sort", "-Icore/t_u64", "core/t_sort/t_sort.c",
+		"-Iinclude/lanes/x86_64-gcc", "-Iinclude", "-Icore/t_sort", "-Icore/t_u64", "core/t_sort/t_sort.c",
 		"core/t_u64/t_u64_native.c", "core/t_rtmath/t_rtmath.c", "include/tartarus_runtime.c",
 		"include/tartarus_rt_assert.c", "arch/linux/t_rt_asm.x86_64.S",
 		"core/t_sort/fuzz_t_sort.c", "internal/gates/testdata/" + driver, "-o", bin}

@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_getsockopt_raw(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len);
-long t_os_sys_getsockopt(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len);
+t_isys t_os_sys_getsockopt_raw(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len);
+t_isys t_os_sys_getsockopt(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len);
 
-long t_os_sys_getsockopt(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len)
+t_isys t_os_sys_getsockopt(t_i32 fd, t_i32 level, t_i32 name, void *val, t_u32 *len)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_getsockopt(fd, level, name, val, len);
     res = t_os_sys_getsockopt_raw(fd, level, name, val, len);

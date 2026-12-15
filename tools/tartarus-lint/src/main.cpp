@@ -66,6 +66,11 @@ llvm::cl::list<std::string> OptOwnedRoots(
     llvm::cl::desc("Root of Tartarus-owned C and headers"),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::list<std::string> OptSizedTypesHeaders(
+    "sized-types-header",
+    llvm::cl::desc("Generated sized-type header Dir 4.6 skips (exact path, repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::opt<std::string> OptSliceName(
     "slice-name",
     llvm::cl::desc("Slice name for API prefix validation"),
@@ -732,6 +737,7 @@ int main(int argc, const char **argv) {
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
     cfg.owned_roots.assign(OptOwnedRoots.begin(), OptOwnedRoots.end());
+    cfg.sized_types_headers.assign(OptSizedTypesHeaders.begin(), OptSizedTypesHeaders.end());
     cfg.slice_name = OptSliceName;
     cfg.slice_mode = OptSliceMode;
     cfg.header_file = OptHeaderFile;

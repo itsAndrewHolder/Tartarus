@@ -161,6 +161,14 @@ var cliCommands = []cliCommandDoc{
 		},
 	},
 	{
+		Name:    "repin",
+		Summary: "Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent)",
+		Usage: []string{
+			"tartarus repin <dir> --deps --reason \"<why>\" [--json]",
+		},
+		Note: "Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up.",
+	},
+	{
 		Name:    "migrate",
 		Summary: "Migrate a slice toward a stricter tier with shrink-only TierRatchet",
 		Usage: []string{

@@ -16,6 +16,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 )
@@ -301,7 +302,9 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		}
 	})
 
-	// The export ships the generated host header unchanged.
+	// The export ships the host lane's generated header unchanged (CP 8.13: the
+	// lane copy, which on an LP64 host also carries t_u64n; include/'s fallback
+	// copy omits it so 32-bit harness builds stay valid).
 	t.Run("export_types_parity", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "x")
 		var rep struct {
@@ -313,12 +316,12 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		if err != nil {
 			t.Fatalf("export files %v: %v", rep.Files, err)
 		}
-		want, err := os.ReadFile(filepath.Join(root, "include", "tartarus_types.h"))
+		want, err := os.ReadFile(filepath.Join(root, "include", "lanes", lanes.HostLane, "tartarus_types.h"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got, want) {
-			t.Fatal("exported tartarus_types.h differs from include/tartarus_types.h")
+			t.Fatal("exported tartarus_types.h differs from the host lane's include/lanes copy")
 		}
 		if bytes.Contains(got, []byte("#define T_FALSE")) || !bytes.Contains(got, []byte("enum { T_FALSE = 0, T_TRUE = 1 };")) {
 			t.Fatal("exported tartarus_types.h does not carry the boolean enum")

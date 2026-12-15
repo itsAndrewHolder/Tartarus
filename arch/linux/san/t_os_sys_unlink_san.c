@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_unlink_raw(const char *path);
-long t_os_sys_unlink(const char *path);
+t_isys t_os_sys_unlink_raw(const char *path);
+t_isys t_os_sys_unlink(const char *path);
 
-long t_os_sys_unlink(const char *path)
+t_isys t_os_sys_unlink(const char *path)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_unlink(path);
     res = t_os_sys_unlink_raw(path);

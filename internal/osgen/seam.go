@@ -29,7 +29,8 @@ type Param struct {
 
 // Func is one seam function t_os_sys_<Stem>: its os_decl name (Decl), its
 // parameters, the libc headers and call of its wrapper, and what the
-// result means. The result is long, the width of the kernel's result
+// result means. The result is t_isys (tartarus_sys.h, CP 8.13), a long,
+// the width of the kernel's result
 // register on every Linux CPU (32 bits on i386 and sparc, 64 on x86_64
 // and sparc64):
 // below 0 means the OS refused, and nothing else is promised (a raw call
@@ -56,7 +57,7 @@ func (f Func) Symbol() string { return "t_os_sys_" + f.Stem }
 
 // Prototype is the seam declaration, without the trailing semicolon.
 func (f Func) Prototype() string {
-	ret := "long "
+	ret := "t_isys "
 	if f.NoReturn {
 		ret = "void "
 	}
@@ -94,28 +95,28 @@ var Funcs = []Func{
 		Params: []Param{{"path", "const char *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false}, {"mode", "t_u32", ParamU32, false}},
 		// sys/types.h: mode_t (strict C89 declares it there on glibc and musl).
 		Headers: []string{"fcntl.h", "sys/types.h"},
-		Call:    "(long)open(path, (int)flags, (mode_t)mode)",
+		Call:    "(t_isys)open(path, (int)flags, (mode_t)mode)",
 		Result:  "the new descriptor",
 	},
 	{
 		Decl: "read", Stem: "read",
 		Params:  []Param{{"fd", "t_i32", ParamI32, false}, {"buf", "t_u8 *", ParamPtr, false}, {"n", "t_u32", ParamU32, true}},
 		Headers: []string{"unistd.h"},
-		Call:    "(long)read((int)fd, buf, (size_t)n)",
+		Call:    "(t_isys)read((int)fd, buf, (size_t)n)",
 		Result:  "the count read, at most n",
 	},
 	{
 		Decl: "write", Stem: "write",
 		Params:  []Param{{"fd", "t_i32", ParamI32, false}, {"buf", "const t_u8 *", ParamPtr, false}, {"n", "t_u32", ParamU32, true}},
 		Headers: []string{"unistd.h"},
-		Call:    "(long)write((int)fd, buf, (size_t)n)",
+		Call:    "(t_isys)write((int)fd, buf, (size_t)n)",
 		Result:  "the count written, at most n",
 	},
 	{
 		Decl: "close", Stem: "close",
 		Params:  []Param{{"fd", "t_i32", ParamI32, false}},
 		Headers: []string{"unistd.h"},
-		Call:    "(long)close((int)fd)",
+		Call:    "(t_isys)close((int)fd)",
 		Result:  "0",
 	},
 	{
@@ -124,20 +125,20 @@ var Funcs = []Func{
 		// sys/types.h: off_t, the C library's own width; the result fits
 		// long on every Linux CPU (the kernel's off_t is long).
 		Headers: []string{"sys/types.h", "unistd.h"},
-		Call:    "(long)lseek((int)fd, (off_t)off, (int)whence)",
+		Call:    "(t_isys)lseek((int)fd, (off_t)off, (int)whence)",
 		Result:  "the new position",
 	},
 	{
 		Decl: "unlink", Stem: "unlink",
 		Params:  []Param{{"path", "const char *", ParamPtr, false}},
 		Headers: []string{"unistd.h"},
-		Call:    "(long)unlink(path)",
+		Call:    "(t_isys)unlink(path)",
 		Result:  "0",
 	},
 	{
 		Decl: "getpid", Stem: "getpid",
 		Headers: []string{"unistd.h"},
-		Call:    "(long)getpid()",
+		Call:    "(t_isys)getpid()",
 		Result:  "the process id",
 	},
 	{
@@ -152,19 +153,19 @@ var Funcs = []Func{
 	},
 	{
 		Decl: "clock_gettime", Stem: "clock_gettime",
-		Params: []Param{{"id", "t_i32", ParamI32, false}, {"tp", "long *", ParamPtr, false}},
+		Params: []Param{{"id", "t_i32", ParamI32, false}, {"tp", "t_isys *", ParamPtr, false}},
 		Result: "0 with seconds and nanoseconds in tp[0] and tp[1]",
 	},
 	{
 		Decl: "nanosleep", Stem: "nanosleep",
-		Params: []Param{{"req", "const long *", ParamPtr, false}, {"rem", "long *", ParamPtr, false}},
+		Params: []Param{{"req", "const t_isys *", ParamPtr, false}, {"rem", "t_isys *", ParamPtr, false}},
 		Result: "0 after a relative delay; req and optional rem are seconds/nanoseconds pairs",
 	},
 	{
 		Decl: "futex", Stem: "futex",
 		Params: []Param{
 			{"word", "const volatile t_u32 *", ParamPtr, false}, {"op", "t_i32", ParamI32, false},
-			{"val", "t_u32", ParamU32, false}, {"timeout", "const long *", ParamPtr, false},
+			{"val", "t_u32", ParamU32, false}, {"timeout", "const t_isys *", ParamPtr, false},
 			{"word2", "const volatile t_u32 *", ParamPtr, false}, {"val3", "t_u32", ParamU32, false},
 		},
 		Result: "0 when woken or the number notified; WAIT takes a seconds/nanoseconds pair",
@@ -265,7 +266,7 @@ var Funcs = []Func{
 		Params:  []Param{{"fd", "t_i32", ParamI32, false}, {"cmd", "t_i32", ParamI32, false}, {"arg", "t_u32", ParamU32, true}},
 		Headers: []string{"fcntl.h"},
 		// The C library reads the variadic argument as a full word.
-		Call:   "(long)fcntl((int)fd, (int)cmd, (unsigned long)arg)",
+		Call:   "(t_isys)fcntl((int)fd, (int)cmd, (unsigned long)arg)",
 		Result: "the result of command cmd (F_GETFL: the status flags; F_SETFL: 0)",
 	},
 	{

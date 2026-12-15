@@ -389,7 +389,7 @@ t_os_status_t t_os_halt(t_os_t *os, t_u8 code)
         }
         /* Every slot was visited, so nothing is open any more. */
         t_assert((s == (t_u32)T_OS_OPEN_MAX) ? T_TRUE : T_FALSE);
-        t_os_be_exit((int)code);
+        t_os_be_exit((t_i32)code);
         /* Reached only on the none backend (posix and uart never return). */
         t_rt_report_site("T_OS_HALT code=", (t_u32)code);
         st = T_OS_ERR_IO;

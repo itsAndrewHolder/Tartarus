@@ -267,7 +267,7 @@ func SanWrapper(r Row) ([]byte, error) {
 		"renames the assembled thunk's symbol to " + raw + " (objcopy --redefine-sym) and links this file, " +
 		"compiled with the same sanitizer flags: compiler-rt's hooks for " + r.Hook + "(2) tell the sanitizer " +
 		"what memory the call reads and writes. Every other gate links the thunk itself."))
-	b.WriteString(" */\n#include <sanitizer/linux_syscall_hooks.h>\n#include \"tartarus.h\"\n\n")
+	b.WriteString(" */\n#include <sanitizer/linux_syscall_hooks.h>\n#include \"tartarus.h\"\n#include \"tartarus_sys.h\"\n\n")
 	rawProto := strings.Replace(f.Prototype(), sym+"(", raw+"(", 1)
 	b.WriteString(rawProto + ";\n")
 	b.WriteString(f.Prototype() + ";\n\n")
@@ -280,7 +280,7 @@ func SanWrapper(r Row) ([]byte, error) {
 		if args != "" {
 			post += ", " + args
 		}
-		b.WriteString("    long res;\n\n")
+		b.WriteString("    t_isys res;\n\n")
 		fmt.Fprintf(&b, "    __sanitizer_syscall_pre_%s(%s);\n", r.Hook, args)
 		fmt.Fprintf(&b, "    res = %s(%s);\n", raw, args)
 		fmt.Fprintf(&b, "    __sanitizer_syscall_post_%s(%s);\n", r.Hook, post)

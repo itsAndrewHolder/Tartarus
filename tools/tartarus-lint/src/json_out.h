@@ -63,6 +63,11 @@ struct LintConfig {
     std::string memory;     // "no_alloc", "static", "paged"; "explicit_allocator" (adopted)
     std::string slice_dir;  // canonical directory prefix for slice files
     std::vector<std::string> owned_roots;
+    // CP 8.13: the generated sized-type headers (tartarus gen lanetypes) that
+    // define t_u8 .. t_i32, t_u64n and the syscall/runtime words, passed by
+    // path (--sized-types-header) by callers whose slice root contains them
+    // (scripts/lint-runtimes.sh). Dir 4.6 skips exactly these files.
+    std::vector<std::string> sized_types_headers;
     std::string slice_name;
     std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
     std::string header_file;

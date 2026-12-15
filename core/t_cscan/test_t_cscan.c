@@ -12,7 +12,7 @@ static size_t test_str_len(const char *s)
     return n;
 }
 
-static int run_scan(const char *src, t_bool is_cpp, t_cscan_result_t *out)
+static t_i16 run_scan(const char *src, t_bool is_cpp, t_cscan_result_t *out)
 {
     t_assert(src != NULL);
     t_assert(out != NULL);

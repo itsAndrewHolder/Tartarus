@@ -2,7 +2,7 @@
 #include "t_ring.h"
 
 /* Exercise invalid arguments, uninitialized rings, and corrupted-state guards. */
-static int test_bad_args(void)
+static t_i16 test_bad_args(void)
 {
     t_u8 buf[8];
     t_u8 tmp[4];
@@ -104,7 +104,7 @@ static int test_bad_args(void)
 }
 
 /* Exercise byte ring matching examples/ringbuf plus reserve/commit/peek/release. */
-static int test_byte_ring(void)
+static t_i16 test_byte_ring(void)
 {
     t_u8 buf[4];
     t_ring_t r;
@@ -216,7 +216,7 @@ static int test_byte_ring(void)
 }
 
 /* Exercise capacity=1 and non-power-of-two capacity=3 with multi-byte elements. */
-static int test_wrap_multibyte(void)
+static t_i16 test_wrap_multibyte(void)
 {
     t_u8 buf1[4];
     t_u8 buf3[36];
@@ -333,7 +333,7 @@ static int test_wrap_multibyte(void)
 
 int main(void)
 {
-    int rc;
+    t_i16 rc;
 
     rc = test_bad_args();
     if (rc != 0) {

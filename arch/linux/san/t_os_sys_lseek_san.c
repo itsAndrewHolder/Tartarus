@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_lseek_raw(t_i32 fd, t_i32 off, t_i32 whence);
-long t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence);
+t_isys t_os_sys_lseek_raw(t_i32 fd, t_i32 off, t_i32 whence);
+t_isys t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence);
 
-long t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence)
+t_isys t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_lseek(fd, off, whence);
     res = t_os_sys_lseek_raw(fd, off, whence);

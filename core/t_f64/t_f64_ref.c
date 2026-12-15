@@ -33,7 +33,7 @@ static t_bool t_f64_little_endian(void)
 {
     t_u32 probe = (t_u32)0x01020304UL;
     /* SAFETY: read-only byte view of probe; only order[0] is read. */
-    const unsigned char *order = (const unsigned char *)&probe;
+    const t_u8 *order = (const t_u8 *)&probe;
     t_assert((order[0] == 4U) || (order[0] == 1U));
     return (order[0] == 4U) ? T_TRUE : T_FALSE;
 }
@@ -41,16 +41,16 @@ static t_bool t_f64_little_endian(void)
 void t_f64_to_words(double v, t_u32 *hi, t_u32 *lo)
 {
     /* SAFETY: read-only byte view of v's 8-byte object representation;
-     * unsigned char may access any object (C90 6.3), no type punning. */
-    const unsigned char *src = (const unsigned char *)&v;
+     * t_u8 (unsigned char) may access any object (C90 6.3), no type punning. */
+    const t_u8 *src = (const t_u8 *)&v;
     t_bool little = t_f64_little_endian();
     t_u32 high_word = (t_u32)0U;
     t_u32 low_word = (t_u32)0U;
-    unsigned int i;
+    t_u32 i;
     t_assert((hi != NULL) && (lo != NULL));
     /* i counts bytes from the most significant one. */
-    for (i = 0U; i < (unsigned int)T_F64_NBYTES; ++i) {
-        unsigned int k = (little == T_TRUE) ? (((unsigned int)T_F64_NBYTES - 1U) - i) : i;
+    for (i = 0U; i < (t_u32)T_F64_NBYTES; ++i) {
+        t_u32 k = (little == T_TRUE) ? (((t_u32)T_F64_NBYTES - 1U) - i) : i;
         t_u32 byte = (t_u32)src[k];
         if (i < 4U) {
             high_word = (high_word << 8) | byte;
@@ -66,16 +66,16 @@ double t_f64_from_words(t_u32 hi, t_u32 lo)
 {
     double v = 0.0;
     /* SAFETY: byte view of the local v, written byte by byte with a complete
-     * binary64 pattern; unsigned char may access any object (C90 6.3). */
-    unsigned char *dst = (unsigned char *)&v;
+     * binary64 pattern; t_u8 (unsigned char) may access any object (C90 6.3). */
+    t_u8 *dst = (t_u8 *)&v;
     t_bool little = t_f64_little_endian();
-    unsigned int i;
-    for (i = 0U; i < (unsigned int)T_F64_NBYTES; ++i) {
-        unsigned int k = (little == T_TRUE) ? (((unsigned int)T_F64_NBYTES - 1U) - i) : i;
+    t_u32 i;
+    for (i = 0U; i < (t_u32)T_F64_NBYTES; ++i) {
+        t_u32 k = (little == T_TRUE) ? (((t_u32)T_F64_NBYTES - 1U) - i) : i;
         t_u32 word = (i < 4U) ? hi : lo;
         t_u32 shift = (t_u32)24U - ((t_u32)8U * (t_u32)(i & 3U));
-        t_assert(k < (unsigned int)T_F64_NBYTES);
-        dst[k] = (unsigned char)((word >> shift) & (t_u32)0xFFU);
+        t_assert(k < (t_u32)T_F64_NBYTES);
+        dst[k] = (t_u8)((word >> shift) & (t_u32)0xFFU);
     }
     return v;
 }
@@ -87,7 +87,7 @@ double t_f64_from_words(t_u32 hi, t_u32 lo)
 static t_u64 t_f64_significand(t_i32 *e, t_u32 frac_hi, t_u32 frac_lo)
 {
     t_u64 sig = t_u64_add(t_u64_shl(t_u64_from_u32(frac_hi), (t_u32)32U), t_u64_from_u32(frac_lo));
-    unsigned int n;
+    t_u32 n;
     t_assert(e != NULL);
     t_assert((frac_hi & (t_u32)0xFFF00000UL) == (t_u32)0U);
     if (*e != (t_i32)0) {

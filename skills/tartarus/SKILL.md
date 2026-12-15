@@ -200,9 +200,9 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 ## 7. CLI Command Reference
 
 <!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
-<!-- source-sha256: 4c0a7e900b794f2c62f6f0be9321459977b1a1ad7a7c53356da49768369e5044 -->
+<!-- source-sha256: 50f6667f6b0f4156829191148d169ba97b66c39f12a96e4418b77ac5a4baf072 -->
 
-Generated from `tartarus help --json` (25 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
+Generated from `tartarus help --json` (26 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
 
 | Command | Summary | Usage |
 | :--- | :--- | :--- |
@@ -222,6 +222,7 @@ Generated from `tartarus help --json` (25 commands). Run `tartarus help <command
 | `audit` | Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub) | `tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit --ub [--json]` |
 | `review` | Record a review attestation for a non-mechanical directive | `tartarus review <dir> --directive <id> --evidence "<text>" [--reviewer <name>] [--json]` |
 | `upgrade` | Migrate a slice to a newer release (dry run unless --apply) | `tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]` |
+| `repin` | Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent) | `tartarus repin <dir> --deps --reason "<why>" [--json]`<br>_Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up._ |
 | `migrate` | Migrate a slice toward a stricter tier with shrink-only TierRatchet | `tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--format text\|json] [--json]` |
 | `build` | Compile a slice for a target lane (native\|dos\|sparc) with BUILD.json provenance | `tartarus build <dir> [--target native\|dos\|sparc] [--out <dir>] [--image tartarus:dev] [--format text\|json] [--json]` |
 | `gen` | Generate plain C89 files from registered templates and verify with gen check | `tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes\|u32] --name <name> --resident-cap <N> [--codec <encode,decode\|none>] [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen check <slice> [--json]`<br>`tartarus gen check --all [--json]`<br>`tartarus gen lanetypes [--force] [--json]`<br>`tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]`<br>`tartarus gen const --rows <file.json> [--std c89\|c99] [--u64] [--json]` |

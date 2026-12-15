@@ -44,6 +44,7 @@
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#include "tartarus_sys.h"
 
 /* What init reports for a program it could not run: the status of a child
  * that could not become the program, and the reason in T_KERNEL_FAILED when
@@ -77,10 +78,10 @@ static void t_kernel_put(const char *s)
 
 /* Writes v in decimal so that it ends at buf[n - 1]; returns the index of
  * its first digit. n is at least the 10 digits an unsigned int can need. */
-static unsigned int t_kernel_digits(char *buf, unsigned int n, unsigned int v)
+static t_u32 t_kernel_digits(char *buf, t_u32 n, t_u32 v)
 {
-    unsigned int rest = v;
-    unsigned int i = n;
+    t_u32 rest = v;
+    t_u32 i = n;
 
     do {
         i--;
@@ -90,10 +91,10 @@ static unsigned int t_kernel_digits(char *buf, unsigned int n, unsigned int v)
     return i;
 }
 
-static void t_kernel_put_uint(unsigned int v)
+static void t_kernel_put_uint(t_u32 v)
 {
     char buf[12];
-    unsigned int i;
+    t_u32 i;
 
     buf[11] = '\0';
     i = t_kernel_digits(buf, 11U, v);
@@ -108,7 +109,7 @@ static void t_kernel_put_token(const char *token)
     t_kernel_put("\n");
 }
 
-static void t_kernel_marker(const char *token, const char *kind, const char *prog, unsigned int v)
+static void t_kernel_marker(const char *token, const char *kind, const char *prog, t_u32 v)
 {
     t_kernel_put(kind);
     t_kernel_put(prog);
@@ -129,9 +130,9 @@ static void t_kernel_child(char *prog)
 }
 
 /* Runs prog as a child; returns its wait status, or -1 when it never ran. */
-static int t_kernel_spawn(char *prog)
+static t_irt t_kernel_spawn(char *prog)
 {
-    int status = 0;
+    t_irt status = 0;
     pid_t pid = fork();
     pid_t got;
 
@@ -143,7 +144,7 @@ static int t_kernel_spawn(char *prog)
 }
 
 /* Reports how prog ended from the bits of its wait status. */
-static void t_kernel_report(const char *token, const char *prog, unsigned int bits)
+static void t_kernel_report(const char *token, const char *prog, t_u32 bits)
 {
     if ((bits & 0x7fU) != 0U) {
         t_kernel_marker(token, "\nT_KERNEL_SIGNAL:", prog, bits & 0x7fU);
@@ -154,12 +155,12 @@ static void t_kernel_report(const char *token, const char *prog, unsigned int bi
 
 static void t_kernel_run(const char *token, char *prog)
 {
-    int status = t_kernel_spawn(prog);
+    t_irt status = t_kernel_spawn(prog);
 
     if (status < 0) {
-        t_kernel_marker(token, "\nT_KERNEL_FAILED:", prog, (unsigned int)T_KERNEL_NO_CHILD);
+        t_kernel_marker(token, "\nT_KERNEL_FAILED:", prog, (t_u32)T_KERNEL_NO_CHILD);
     } else {
-        t_kernel_report(token, prog, (unsigned int)status);
+        t_kernel_report(token, prog, (t_u32)status);
     }
 }
 
@@ -167,7 +168,7 @@ static void t_kernel_run(const char *token, char *prog)
  * where the machine has one (else they stay on the console). */
 static void t_kernel_setup(void)
 {
-    int out = open("/dev/t_out", O_WRONLY);
+    t_irt out = open("/dev/t_out", O_WRONLY);
 
     if (out >= 0) {
         (void)dup2(out, 1);
@@ -183,21 +184,21 @@ static void t_kernel_setup(void)
  * flags as a short; 40 bytes cover the largest union on every CPU here. */
 struct t_kernel_ifreq {
     char name[16];
-    short flags;
+    t_i16 flags;
     char rest[22];
 };
 
 /* Sets IFF_UP (1 on Linux) on lo through the socket s; the request names
  * lo and holds 0 in every other byte. */
-static void t_kernel_flag_up(int s)
+static void t_kernel_flag_up(t_irt s)
 {
     static const struct t_kernel_ifreq lo = {"lo", 0, ""};
-    static const short up = 1;
+    static const t_i16 up = 1;
     struct t_kernel_ifreq req = lo;
-    int got = ioctl(s, SIOCGIFFLAGS, &req);
+    t_irt got = ioctl(s, SIOCGIFFLAGS, &req);
 
     if (got == 0) {
-        req.flags = (short)(req.flags | up);
+        req.flags = (t_i16)(req.flags | up);
         (void)ioctl(s, SIOCSIFFLAGS, &req);
     }
 }
@@ -208,7 +209,7 @@ static void t_kernel_flag_up(int s)
  * left to the programs to report. */
 static void t_kernel_loopback_up(void)
 {
-    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    t_irt s = socket(AF_INET, SOCK_DGRAM, 0);
 
     if (s >= 0) {
         t_kernel_flag_up(s);
@@ -220,7 +221,7 @@ static void t_kernel_loopback_up(void)
 static void t_kernel_put_names(void)
 {
     struct utsname u;
-    int known = uname(&u);
+    t_irt known = uname(&u);
 
     t_kernel_put(" ");
     t_kernel_put((known == 0) ? u.release : "unknown");
@@ -231,7 +232,7 @@ static void t_kernel_put_names(void)
 /* Moves to where the programs may create files (the initramfs is a
  * writable RAM file system and /tmp is an empty directory in it) and says
  * how many programs follow, on which kernel. */
-static void t_kernel_boot(const char *token, unsigned int programs)
+static void t_kernel_boot(const char *token, t_u32 programs)
 {
     (void)chdir("/tmp");
     t_kernel_put("\nT_KERNEL_BOOT:");
@@ -249,9 +250,9 @@ static void t_kernel_off(const char *token)
 }
 
 /* Runs the programs: every argument after the token, in order. */
-static void t_kernel_run_all(const char *token, int argc, char **argv)
+static void t_kernel_run_all(const char *token, t_irt argc, char **argv)
 {
-    int i;
+    t_irt i;
 
     for (i = 2; i < argc; i++) {
         t_kernel_run(token, argv[i]);
@@ -264,7 +265,7 @@ int main(int argc, char **argv)
 
     t_kernel_setup();
     t_kernel_loopback_up();
-    t_kernel_boot(token, (argc > 2) ? ((unsigned int)argc - 2U) : 0U);
+    t_kernel_boot(token, (argc > 2) ? ((t_u32)argc - 2U) : 0U);
     t_kernel_run_all(token, argc, argv);
     t_kernel_off(token);
     /* Not reached when the power-off works; returning from process 1

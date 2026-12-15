@@ -29,6 +29,16 @@ func LaneTypesFile(lane string) string {
 	return "include/lanes/" + lane + "/tartarus_types.h"
 }
 
+// LaneSysHostFile is the host lane's copy of the system-call word header
+// (CP 8.13).
+const LaneSysHostFile = "include/tartarus_sys.h"
+
+// LaneSysFile returns the repo-relative path of lane's generated
+// tartarus_sys.h (CP 8.13).
+func LaneSysFile(lane string) string {
+	return "include/lanes/" + lane + "/tartarus_sys.h"
+}
+
 // laneIntWidths gives the C89 integer types of each data model (Dir 1.1):
 // the 16-bit and 32-bit exact-width types and the width in bytes of long,
 // which backs the mutex storage words.
@@ -105,6 +115,15 @@ typedef struct {
 } t_bytes_mut_t;
 `, l.Name, l.DataModel, l.Endian, l.SyncBackend, w.u16, w.i16, w.u32, w.i32)
 
+	// CP 8.13 (Dir 4.6): a data model whose long is 64 bits names its native
+	// 64-bit unsigned type in its lane header, for t_u64's native backend and
+	// Tier 1 code through tartarus_u64opt.h. A portable slice that names it
+	// fails to build on every other lane. The host copy (include/) leaves it
+	// out: -m32 builds fall back to that copy (LaneTypesHostHeader).
+	if w.longBytes == 8 {
+		b.WriteString(u64nBlock)
+	}
+
 	switch l.SyncBackend {
 	case lanes.SyncPthreads:
 		if l.MutexSize <= 0 || l.MutexAlign <= 0 {
@@ -145,6 +164,26 @@ typedef struct {
 	return b.String(), nil
 }
 
+// u64nBlock is the native 64-bit unsigned type of an LP64 lane header.
+const u64nBlock = `
+/* Native 64-bit unsigned type of this LP64 lane (t_u64 native backend, Tier 1). */
+typedef unsigned long t_u64n;
+
+extern int t_sa_u64n_size_8[(sizeof(t_u64n) == 8U) ? 1 : -1];
+`
+
+// LaneTypesHostHeader is the host fallback copy include/tartarus_types.h:
+// the host lane's header without t_u64n, so builds that fall back to it for
+// another data model (-m32 harnesses) stay valid. Lane builds put
+// include/lanes/<lane> first and get the lane's own header.
+func LaneTypesHostHeader(l lanes.Lane) (string, error) {
+	text, err := LaneTypesHeader(l)
+	if err != nil {
+		return "", err
+	}
+	return strings.Replace(text, u64nBlock, "", 1), nil
+}
+
 // LaneTypesHeader returns the whole generated tartarus_types.h for lane.
 func LaneTypesHeader(l lanes.Lane) (string, error) {
 	body, err := LaneTypesBody(l)
@@ -154,6 +193,60 @@ func LaneTypesHeader(l lanes.Lane) (string, error) {
 	return BannerPrefix + LaneTypesKind + " (lane " + l.Name + "); do not edit. */\n" +
 		"#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n" + body +
 		"\n#endif /* TARTARUS_TYPES_H */\n", nil
+}
+
+// LaneSysBody returns the text between the include guard lines of lane's
+// tartarus_sys.h (CP 8.13, Dir 4.6): the signed and unsigned system-call
+// words, the width of a long in the lane's data model (the kernel's result
+// register on every Linux CPU). Only the OS seam of core/t_os includes it;
+// every other declaration uses the exact-width types of tartarus_types.h.
+func LaneSysBody(l lanes.Lane) (string, error) {
+	w, ok := dataModelTypes[l.DataModel]
+	if !ok {
+		return "", fmt.Errorf("%w: lane %s has unknown data model %q", ErrUsage, l.Name, l.DataModel)
+	}
+	bits := 8 * w.longBytes
+	// The C int: 16 bits only in the 16-bit DOS data model.
+	intBytes := 4
+	if l.DataModel == lanes.DataModelI16LP32 {
+		intBytes = 2
+	}
+	return fmt.Sprintf(`
+/*
+ * Tartarus boundary words for lane %s (%s), generated from the lane
+ * registry (CP 8.13). Each has a fixed width on this lane, checked below,
+ * but not the same width on every lane, so only the OS seam (core/t_os) and
+ * the lane runtimes include this header; every other declaration uses the
+ * exact-width types of tartarus_types.h (Dir 4.6).
+ */
+
+/* System-call words (%d bits on this lane, a long in this data model). */
+typedef signed long t_isys;
+typedef unsigned long t_usys;
+
+/* Runtime ABI words (%d bits on this lane, the C int): the argument type of
+ * the assembly runtime entry points (tartarus_rt_asm.h). */
+typedef signed int t_irt;
+typedef unsigned int t_urt;
+
+/* Compile-time width verification using pure C89 constant array bounds. */
+extern int t_sa_isys_size_%d[(sizeof(t_isys) == %dU) ? 1 : -1];
+extern int t_sa_usys_size_%d[(sizeof(t_usys) == %dU) ? 1 : -1];
+extern int t_sa_irt_size_%d[(sizeof(t_irt) == %dU) ? 1 : -1];
+extern int t_sa_urt_size_%d[(sizeof(t_urt) == %dU) ? 1 : -1];
+`, l.Name, l.DataModel, bits, 8*intBytes, w.longBytes, w.longBytes, w.longBytes, w.longBytes,
+		intBytes, intBytes, intBytes, intBytes), nil
+}
+
+// LaneSysHeader returns the whole generated tartarus_sys.h for lane.
+func LaneSysHeader(l lanes.Lane) (string, error) {
+	body, err := LaneSysBody(l)
+	if err != nil {
+		return "", err
+	}
+	return BannerPrefix + LaneTypesKind + " (lane " + l.Name + "); do not edit. */\n" +
+		"#ifndef TARTARUS_SYS_H\n#define TARTARUS_SYS_H\n\n#include \"tartarus_types.h\"\n" + body +
+		"\n#endif /* TARTARUS_SYS_H */\n", nil
 }
 
 // LaneTypesOutput is one generated file recorded in include/generated.json.
@@ -183,8 +276,8 @@ func renderLaneTypes() ([]RenderedFile, error) {
 		Command:       "tartarus gen " + LaneTypesKind,
 		HostLane:      lanes.HostLane,
 	}
-	add := func(l lanes.Lane, rel string) error {
-		text, err := LaneTypesHeader(l)
+	add := func(l lanes.Lane, rel string, render func(lanes.Lane) (string, error)) error {
+		text, err := render(l)
 		if err != nil {
 			return err
 		}
@@ -196,7 +289,10 @@ func renderLaneTypes() ([]RenderedFile, error) {
 		return nil
 	}
 	for _, l := range lanes.All() {
-		if err := add(l, LaneTypesFile(l.Name)); err != nil {
+		if err := add(l, LaneTypesFile(l.Name), LaneTypesHeader); err != nil {
+			return nil, err
+		}
+		if err := add(l, LaneSysFile(l.Name), LaneSysHeader); err != nil {
 			return nil, err
 		}
 	}
@@ -204,7 +300,10 @@ func renderLaneTypes() ([]RenderedFile, error) {
 	if !ok {
 		return nil, fmt.Errorf("host lane %s missing from the registry", lanes.HostLane)
 	}
-	if err := add(host, LaneTypesHostFile); err != nil {
+	if err := add(host, LaneTypesHostFile, LaneTypesHostHeader); err != nil {
+		return nil, err
+	}
+	if err := add(host, LaneSysHostFile, LaneSysHeader); err != nil {
 		return nil, err
 	}
 	js, err := json.MarshalIndent(rec, "", "  ")

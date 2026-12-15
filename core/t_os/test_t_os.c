@@ -590,10 +590,10 @@ static volatile double g_fp_min = 2.2250738585072014e-308;
 /* 1U when a and b have the same bits (no float ==). */
 static t_u32 fp_same(double a, double b)
 {
-    /* SAFETY: read-only byte views of two local doubles; unsigned char may
-     * read any object (C90 6.3). */
-    const unsigned char *pa = (const unsigned char *)&a;
-    const unsigned char *pb = (const unsigned char *)&b;
+    /* SAFETY: read-only byte views of two local doubles; t_u8 (unsigned
+     * char) may read any object (C90 6.3). */
+    const t_u8 *pa = (const t_u8 *)&a;
+    const t_u8 *pb = (const t_u8 *)&b;
     t_u32 i;
     t_u32 same = 1U;
 

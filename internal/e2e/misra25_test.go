@@ -134,6 +134,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "d4_5" {
 				t.Run("scopes", func(t *testing.T) { checkIdentifierScopes(t, image) })
 			}
+			if slug == "d4_6" {
+				t.Run("declarations", func(t *testing.T) { checkSizedTypedefs(t, image) })
+			}
 			if slug == "d4_14" {
 				t.Run("flow", func(t *testing.T) { checkBoundaryFlow(t, image) })
 			}
@@ -205,6 +208,9 @@ func TestMisra25(t *testing.T) {
 						if len(rel) != 1 || rel[0].File != r.File || rel[0].Line != r.Line-1 || rel[0].Column <= 0 || !strings.Contains(matched.Hint, "whole word") {
 							t.Fatalf("missing first spelling or rename hint: %+v", matched)
 						}
+					}
+					if slug == "d4_6" {
+						checkD46Finding(t, dirName, matched)
 					}
 					if matched.Fingerprint == "" {
 						t.Fatalf("neg fixture %s/%s has empty fingerprint for %s:\n%s", r.Slug, dirName, r.Rule, out)
@@ -552,6 +558,11 @@ static const unsigned char c23smoke_bytes[] = {
 #embed "emb.bin"
 };
 
+/* d4_6 (CP 8.13): _BitInt(N) carries its own width. */
+struct c23smoke_wide {
+    _BitInt(33) bits;
+};
+
 t_u32 c23smoke_eval(const t_u32 *ptr)
 {
     /* d4_5/neg_l1 must stay inactive under c23_strict. */
@@ -560,7 +571,11 @@ t_u32 c23smoke_eval(const t_u32 *ptr)
     constexpr t_u32 k = 3U;
     typeof(k) base = k;
     _BitInt(33) wide = 1;
-    [[maybe_unused]] t_u32 head = (t_u32)c23smoke_bytes[0] + (t_u32)wide;
+    /* d4_6 must stay inactive under c23_strict. */
+    constexpr int limit = 4;
+    struct c23smoke_wide field = { 1 };
+    [[maybe_unused]] t_u32 head = (t_u32)c23smoke_bytes[0] + (t_u32)wide
+        + (t_u32)field.bits + (t_u32)limit;
     t_assert(base == 3U);
     if (ptr == nullptr) {
         return base;
@@ -591,7 +606,7 @@ int main(void)
 		t.Fatalf("C23 parse smoke failed (exit %d):\n%s", code, out)
 	}
 	for _, d := range rep.Diagnostics {
-		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" {
+		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" || d.RuleID == "T-M25-D4-6" {
 			t.Fatalf("unexpected C23 parse smoke diagnostic:\n%s", out)
 		}
 	}
@@ -1749,5 +1764,159 @@ typedef int sum_fn(int total, int tota1);
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing collisions %v: %s %s", want, out, stderr)
+	}
+}
+
+// checkD46Finding pins the Dir 4.6 message, hint and suggested fix of each
+// negative fixture (CP 8.13): only unsigned char and a 32-bit int get a
+// replacement, and it is never applied by check.
+func checkD46Finding(t *testing.T, dirName string, d *diag.Diagnostic) {
+	t.Helper()
+	want := map[string][3]string{
+		"neg_int_param":      {"parameter 'value'", "'int'", "t_i32"},
+		"neg_long_field":     {"field 'weight'", "'long'", ""},
+		"neg_unsigned_local": {"object 'low'", "'unsigned char'", "t_u8"},
+	}[dirName]
+	if d.Severity != "error" || !strings.Contains(d.Message, want[0]) || !strings.Contains(d.Message, want[1]) ||
+		!strings.Contains(d.Hint, "t_u8, t_i8, t_u16, t_i16, t_u32, t_i32") || !strings.Contains(d.Hint, "t_u64 API") {
+		t.Fatalf("Dir 4.6 %s: incomplete finding %+v", dirName, d)
+	}
+	if want[2] == "" {
+		if len(d.Fixes) != 0 || !strings.Contains(d.Message, "64 bits") {
+			t.Fatalf("Dir 4.6 %s: a 64-bit long has no sized typedef and no fix: %+v", dirName, d)
+		}
+		return
+	}
+	if !strings.Contains(d.Message, "use "+want[2]) || len(d.Fixes) != 1 {
+		t.Fatalf("Dir 4.6 %s: want one suggested %s fix: %+v", dirName, want[2], d)
+	}
+	f := d.Fixes[0]
+	if f.Applicability != "suggested" || f.ID != "T-M25-D4-6-typedef" || f.Replacement != want[2] || f.Range.StartLine != d.Line {
+		t.Fatalf("Dir 4.6 %s: fix %+v, want suggested %s", dirName, f, want[2])
+	}
+}
+
+// checkSizedTypedefs probes every declaration form of Dir 4.6 (CP 8.13) in
+// one translation unit: which written types are reported, which declarations
+// are exempt (main and argc, plain char text, typedef names, _Bool, floating
+// types, _BitInt, typeof), and that the typedef definitions in
+// tartarus_types.h, outside the slice, are never reported.
+func checkSizedTypedefs(t *testing.T, image string) {
+	dir := t.TempDir()
+	body := `#include "tartarus.h"
+typedef unsigned long probe_word;
+typedef t_u32 probe_count;
+struct probe_flags { unsigned int ready : 1; t_u8 kind; };
+signed char probe_delta;
+short probe_short;
+unsigned probe_bare;
+long long probe_wide;
+int probe_a, probe_b;
+typedef void (*probe_cb)(long, t_u32 width);
+static t_u32 probe_call(unsigned short (*fn)(t_u8 tag), probe_cb done);
+static t_u32 probe_call(unsigned short (*fn)(t_u8 tag), probe_cb done) { (void)fn; (void)done; return 0U; }
+const unsigned char *probe_bytes;
+int *probe_ptrs[2];
+static long probe_result(void) { return 0L; }
+const char *probe_text = "plain char";
+char probe_letter = 'x';
+_Bool probe_flag;
+float probe_ratio;
+double probe_scale;
+_BitInt(33) probe_bits;
+__typeof__(probe_short) probe_copy;
+probe_word probe_alias;
+__typeof__(unsigned short) probe_typeof;
+int main(int argc, char **argv) { (void)argc; (void)argv; return (int)probe_result(); }
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	// Line -> the declaration each report must name.
+	want := map[int]string{
+		2: "typedef 'probe_word'", 4: "field 'ready'", 5: "object 'probe_delta'",
+		6: "object 'probe_short'", 7: "object 'probe_bare'", 8: "object 'probe_wide'",
+		9: "object 'probe_a'", 10: "an unnamed parameter", 11: "parameter 'fn'",
+		12: "parameter 'fn'", 13: "object 'probe_bytes'", 24: "object 'probe_typeof'", 14: "object 'probe_ptrs'", 15: "the return type of 'probe_result'",
+	}
+	got := map[int]int{}
+	for _, d := range ds {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatal(d)
+		}
+		if d.RuleID != "T-M25-D4-6" {
+			continue
+		}
+		got[d.Line]++
+		if d.File != "probe.c" || want[d.Line] == "" || !strings.Contains(d.Message, want[d.Line]) {
+			t.Errorf("unexpected Dir 4.6 report: %+v", d)
+		}
+	}
+	for line := range want {
+		if got[line] != 1 {
+			t.Errorf("line %d (%s): %d reports, want 1", line, want[line], got[line])
+		}
+	}
+	if t.Failed() {
+		t.Fatalf("lint output: %s %s", out, stderr)
+	}
+	checkSizedTypesHeaderSkip(t, image)
+}
+
+// checkSizedTypesHeaderSkip (CP 8.13): a slice's own file named
+// tartarus_types.h is judged like any other file; only a header the caller
+// names by exact path with --sized-types-header is skipped.
+func checkSizedTypesHeaderSkip(t *testing.T, image string) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tartarus_types.h"),
+		[]byte("typedef unsigned int probe_u32;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"),
+		[]byte("#include \"tartarus_types.h\"\nprobe_u32 probe_value;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		extra []string
+		want  int
+	}{
+		{"slice_file_named_like_lane_header", nil, 1},
+		{"named_by_exact_path", []string{"--sized-types-header=/workspace/src/tartarus_types.h"}, 0},
+		{"other_path_named", []string{"--sized-types-header=/opt/tartarus/include/tartarus_types.h"}, 1},
+	} {
+		args := append([]string{"tartarus-lint", "--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0"}, tc.extra...)
+		args = append(args, "/workspace/src/probe.c", "--", "-std=c99", "-I/workspace/src")
+		release := acquireProcessSlot(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, args...)
+		cancel()
+		release()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil {
+			t.Fatalf("%s: lint %v parse %v: %s", tc.name, runErr, err, stderr)
+		}
+		got := 0
+		for _, d := range ds {
+			if d.RuleID == "T-M25-D4-6" && d.File == "tartarus_types.h" {
+				got++
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: %d Dir 4.6 reports in tartarus_types.h, want %d: %s", tc.name, got, tc.want, out)
+		}
 	}
 }

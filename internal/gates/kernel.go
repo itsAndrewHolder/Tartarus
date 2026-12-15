@@ -466,7 +466,10 @@ func bootKernel(ctx context.Context, row lanes.Lane, tmpDir string, progs []kern
 		return kernelSetupFault("T-L3-KERNEL-BOOT", row.Emulator, fmt.Sprintf("kernel image %s is missing: %v", kernel, err))
 	}
 	initBin := filepath.Join(tmpDir, "init")
-	initArgs := append(kernelCFlags(row), kernelInitSource(), "-o", initBin)
+	// CP 8.13: the init declares its words with the lane's generated types
+	// (tartarus_sys.h), so it sees the lane's include directory first.
+	initArgs := append(kernelCFlags(row), "-I"+laneIncludeDir(row.Name), "-I"+includeDir(),
+		kernelInitSource(), "-o", initBin)
 	if res := runCmd(ctx, CompileTimeout, nil, tmpDir, row.Toolchain, initArgs...); res.ExitCode != 0 {
 		return kernelSetupFault("T-L3-KERNEL-COMPILE", row.Toolchain, "the guest init did not build: "+strings.TrimSpace(res.Stderr))
 	}

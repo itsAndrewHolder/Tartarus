@@ -3,7 +3,7 @@
 
 enum { T_HOST_LIMIT = 32767 };
 
-t_host_status_t t_host_init(t_host_t *h, int argc, char *const argv[])
+t_host_status_t t_host_init(t_host_t *h, t_i32 argc, char *const argv[])
 {
     if ((h == NULL) || (argc < 0) || ((argc != 0) && (argv == NULL))) {
         return T_HOST_ERR_ARGUMENT;
@@ -273,7 +273,7 @@ t_host_status_t t_host_clock_ns(t_u64 *out)
     return host_status(t_os_clock_mono(out));
 }
 
-int t_host_exit_code(t_host_status_t status)
+t_u8 t_host_exit_code(t_host_status_t status)
 {
-    return ((t_u32)status <= (t_u32)T_HOST_MISSING) ? (int)status : 125;
+    return ((t_u32)status <= (t_u32)T_HOST_MISSING) ? (t_u8)status : (t_u8)125U;
 }

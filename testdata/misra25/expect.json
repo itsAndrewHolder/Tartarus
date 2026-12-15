@@ -452,5 +452,45 @@
     "rule": "T-M25-D4-5",
     "file": "d4_5.c",
     "line": 0
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_int_param",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_long_field",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_unsigned_local",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_6",
+    "kind": "pos",
+    "dir": "pos_sized",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_6",
+    "kind": "pos",
+    "dir": "pos_char_text",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 0
   }
 ]

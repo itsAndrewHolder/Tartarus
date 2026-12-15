@@ -20,7 +20,7 @@ func TestPrngKnownAnswer(t *testing.T) {
 			defer cancel()
 			bin := filepath.Join(t.TempDir(), "prng")
 			build := exec.CommandContext(ctx, "gcc", "-std=c89", "-pedantic-errors", "-O2",
-				"-Wall", "-Wextra", "-Werror", "-Iinclude", "-Icore/t_prng", "-Icore/t_u64",
+				"-Wall", "-Wextra", "-Werror", "-Iinclude/lanes/x86_64-gcc", "-Iinclude", "-Icore/t_prng", "-Icore/t_u64",
 				"core/t_prng/test_t_prng.c", "core/t_prng/t_prng.c", "core/t_prng/fuzz_t_prng.c",
 				"core/t_u64/t_u64_"+backend+".c", "core/t_rtmath/t_rtmath.c",
 				"include/tartarus_runtime.c", "include/tartarus_rt_assert.c",

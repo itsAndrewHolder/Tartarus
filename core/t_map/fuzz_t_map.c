@@ -43,7 +43,7 @@ static t_bytes_t map_view(const t_u8 *ptr, t_u32 len)
  * one exit per function, and the LCG uses only its high bits.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_map_fuzz_model(t_u32 seed, t_u32 steps);
 
 /* Pool size, longest pool key, model capacity, op selector slots. */
@@ -508,7 +508,7 @@ t_u32 t_map_fuzz_model(t_u32 seed, t_u32 steps)
 }
 
 /* Consume two bytes per operation (op, arg); no mismatch may ever occur. */
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     fzm_t m;
     t_u32 i = 0U;

@@ -9,7 +9,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.lseek=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_lseek.<cpu>.S supplies t_os_sys_lseek.
  */
-long t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence)
+t_isys t_os_sys_lseek(t_i32 fd, t_i32 off, t_i32 whence)
 {
-    return (long)lseek((int)fd, (off_t)off, (int)whence);
+    return (t_isys)lseek((int)fd, (off_t)off, (int)whence);
 }

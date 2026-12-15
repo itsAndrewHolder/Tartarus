@@ -62,7 +62,7 @@ t_u8 *t_canary_scratch(void);
  * (tartarus_sync_pthreads.c or tartarus_sync_single.c).
  */
 /* Initialize *m unlocked; returns 0, or non-zero if the backend refuses. */
-int t_mutex_init(t_mutex_t *m);
+t_i32 t_mutex_init(t_mutex_t *m);
 
 /* Lock *m; the single-thread backend asserts it was unlocked. */
 void t_mutex_lock(t_mutex_t *m);
@@ -76,15 +76,9 @@ void t_mutex_destroy(t_mutex_t *m);
 /*
  * Runtime line printers (CP 3.5), defined in include/tartarus_rt_assert.c and
  * called by every lane runtime; output goes through t_rt_write
- * (include/tartarus_rt_asm.h).
- * t_rt_print_line writes "<head><name><sep><value>[: <tail>]\n" to fd from a
- * bounded stack buffer (512 bytes; head and name stop at byte 448 so value
- * and ": " always fit, the rest is truncated, the '\n' is kept), continuing
- * partial writes for at most 64 write calls. A negative value is printed as
- * its magnitude after a sep ending in '-'; a null tail prints no ": <tail>".
+ * (include/tartarus_rt_asm.h). t_rt_print_line, which only the runtimes call,
+ * is declared there with the lane's int and long (CP 8.13).
  */
-void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
-                     unsigned long value, const char *tail);
 
 /* Encode the site as eight hexadecimal digits after marker, emit it, then trap. */
 void t_rt_report_site(const char *marker, t_u32 site);

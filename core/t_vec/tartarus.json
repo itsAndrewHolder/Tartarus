@@ -39,7 +39,7 @@
   "cbmc_unwind": 6,
   "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the short-space capacity, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "spill": {
     "workload": "spill_t_vec.c",
     "generated": [

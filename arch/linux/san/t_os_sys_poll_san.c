@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_poll_raw(void *fds, t_u32 n, t_i32 timeout);
-long t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout);
+t_isys t_os_sys_poll_raw(void *fds, t_u32 n, t_i32 timeout);
+t_isys t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout);
 
-long t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout)
+t_isys t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_poll(fds, n, timeout);
     res = t_os_sys_poll_raw(fds, n, timeout);

@@ -25,7 +25,7 @@
  * function-like macro, constant loop bounds, static storage only.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps);
 t_u32 t_page_fuzz_evictions(t_u32 seed, t_u32 steps, t_u32 *out, t_u32 cap);
 
@@ -617,7 +617,7 @@ t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps)
 }
 
 /* Consume two bytes per operation (op, arg); no mismatch may ever occur. */
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     fzp_t a;
     t_u32 i = 0U;

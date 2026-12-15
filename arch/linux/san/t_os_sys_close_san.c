@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_close_raw(t_i32 fd);
-long t_os_sys_close(t_i32 fd);
+t_isys t_os_sys_close_raw(t_i32 fd);
+t_isys t_os_sys_close(t_i32 fd);
 
-long t_os_sys_close(t_i32 fd)
+t_isys t_os_sys_close(t_i32 fd)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_close(fd);
     res = t_os_sys_close_raw(fd);

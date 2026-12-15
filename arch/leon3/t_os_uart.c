@@ -10,8 +10,8 @@
 #include "tartarus_rt_asm.h"
 #include "t_leon3_runtime.h"
 
-void t_rt_halt(int code)
+void t_rt_halt(t_irt code)
 {
-    t_rt_print_line(1, "T_LEON3_EXIT", "", ":", (unsigned long)(unsigned int)code, NULL);
+    t_rt_print_line(1, "T_LEON3_EXIT", "", ":", (t_usys)(t_urt)code, NULL);
     _leon3_halt();
 }

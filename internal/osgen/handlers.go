@@ -345,7 +345,7 @@ enum {
  * 64-bit signal mask (T_OS_SYS_SIGSET_SIZE bytes). */
 typedef struct t_os_sys_sigact_s {
     void (*const handler)(void);
-    long flags;
+    t_isys flags;
     void (*const restorer)(void);
     t_u32 mask[2];
 } t_os_sys_sigact_t;

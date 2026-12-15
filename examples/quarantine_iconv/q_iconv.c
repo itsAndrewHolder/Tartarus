@@ -5,18 +5,18 @@
 #include <string.h>
 #include "q_iconv.h"
 
-int q_iconv_utf8_to_ascii(const t_u8 *in_buf,
-                          size_t in_len,
-                          t_u8 *out_buf,
-                          size_t out_cap,
-                          size_t *out_written) {
+t_i32 q_iconv_utf8_to_ascii(const t_u8 *in_buf,
+                            size_t in_len,
+                            t_u8 *out_buf,
+                            size_t out_cap,
+                            size_t *out_written) {
     if (in_buf == NULL || out_buf == NULL || out_written == NULL) {
         return -1;
     }
     iconv_t cd = iconv_open("ASCII//TRANSLIT", "UTF-8");
     /* The host glibc ABI uses an all-ones error descriptor. Inspect its
        bytes without manufacturing a pointer from an integer. */
-    unsigned char failed[sizeof cd];
+    t_u8 failed[sizeof cd];
     (void)memset(failed, UCHAR_MAX, sizeof failed);
     if (memcmp(&cd, failed, sizeof cd) == 0) {
         return -1;

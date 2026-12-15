@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_clock_gettime_raw(t_i32 id, long *tp);
-long t_os_sys_clock_gettime(t_i32 id, long *tp);
+t_isys t_os_sys_clock_gettime_raw(t_i32 id, t_isys *tp);
+t_isys t_os_sys_clock_gettime(t_i32 id, t_isys *tp);
 
-long t_os_sys_clock_gettime(t_i32 id, long *tp)
+t_isys t_os_sys_clock_gettime(t_i32 id, t_isys *tp)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_clock_gettime(id, tp);
     res = t_os_sys_clock_gettime_raw(id, tp);

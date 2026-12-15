@@ -33,6 +33,12 @@
 # i verdict constant loosened, j declared semantic narrowing (ledger only),
 # k the guard itself changed.
 #
+# Free dependency re-pins (CP 8.13): every new dep_refresh record, and every
+# slice lock whose dependency pins moved while everything the slice owns
+# stayed as locked, is listed (REPIN lines, "repins" in --json) so each
+# checkpoint report names them; a moved pin that does not equal the
+# dependency's current lock is a LOOSENING (kind e).
+#
 # A ledger entry covers a finding when its kind matches and one of its
 # "paths" items equals "<path>:<line> <detail>" with the line number ignored
 # (each item covers one site). No allowlist, wildcard or bypass exists.
@@ -386,7 +392,7 @@ def check_registry(repo, f):
 
 
 # (e) core/*/tartarus.json
-MANIFEST_RE = re.compile(r"^core/[^/]+/tartarus\.json$")
+MANIFEST_RE = re.compile(r"^(?:core|examples)/[^/]+/tartarus\.json$")
 DEFAULT_MAX_AMENDMENTS = 3
 
 
@@ -403,6 +409,7 @@ def leaves(obj, prefix=""):
 def check_manifests(repo, f):
     rels = set(p for p in repo.base_files if MANIFEST_RE.match(p))
     rels |= set(p for p in repo.cur_files("core") if MANIFEST_RE.match(p))
+    rels |= set(p for p in repo.cur_files("examples") if MANIFEST_RE.match(p))
     for rel in sorted(rels):
         btext, ctext = repo.base_text(rel), repo.cur_text(rel)
         if ctext is None:
@@ -445,6 +452,51 @@ def check_manifests(repo, f):
                     f.loose("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
                 elif cv > bv:
                     f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+
+
+# Free dependency re-pins (CP 8.13, contract.RepinDeps)
+LOCK_RE = re.compile(r"^(?:core|examples)/[^/]+/\.tartarus-lock\.json$")
+LOCK_PIN_KEYS = ("dep_locks", "lock_digest", "locked_at", "dep_refresh")
+
+
+def check_repins(repo, f, repins):
+    rels = set(p for p in repo.base_files if LOCK_RE.match(p))
+    for top in ("core", "examples"):
+        rels |= set(p for p in repo.cur_files(top) if LOCK_RE.match(p))
+    base_locks, cur_locks = {}, {}
+    for rel in sorted(rels):
+        b, c = load_json(repo.base_text(rel)), load_json(repo.cur_text(rel))
+        if isinstance(b, dict) and b.get("slice"):
+            base_locks[b["slice"]] = (rel, b)
+        if isinstance(c, dict) and c.get("slice"):
+            cur_locks[c["slice"]] = (rel, c)
+    for name, (rel, cur) in sorted(cur_locks.items()):
+        if name not in base_locks:
+            continue
+        base = base_locks[name][1]
+        bdeps, cdeps = base.get("dep_locks") or {}, cur.get("dep_locks") or {}
+        moved = sorted(d for d in set(bdeps) | set(cdeps) if bdeps.get(d) != cdeps.get(d))
+        refresh = cur.get("dep_refresh")
+        new_record = bool(refresh) and refresh != base.get("dep_refresh")
+        own_same = all(base.get(k) == cur.get(k) for k in set(base) | set(cur)
+                       if k not in LOCK_PIN_KEYS)
+        # Listed: every new dep_refresh record, and every lock whose pins
+        # moved while nothing it owns changed, record or not (a hand edit or
+        # a budgeted amend of the pins alone is listed too).
+        if not new_record and not (moved and own_same):
+            continue
+        entry = {"path": rel, "slice": name, "moved": moved}
+        if not new_record:
+            entry["note"] = "no dep_refresh record"
+        repins.append(entry)
+        for dep in moved:
+            dcur = cur_locks.get(dep, (None, {}))[1]
+            if dep not in bdeps or dep not in cdeps:
+                f.loose("e", rel, 0, "dependency re-pin added or dropped %s" % dep)
+            elif not dcur or dcur.get("lock_digest") != cdeps.get(dep):
+                # Also covers a dependency that never re-locked: its lock is
+                # still the old pin, so the moved pin cannot match it.
+                f.loose("e", rel, 0, "dependency re-pin of %s does not match %s's current lock" % (dep, dep))
 
 
 # (f) Verify blocks of done cards
@@ -939,6 +991,8 @@ def main():
                   check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
                   check_guard):
         check(repo, f)
+    repins = []
+    check_repins(repo, f, repins)
 
     ledger_path = args.ledger or os.path.join(root, LEDGER_REL)
     if args.signers:
@@ -986,6 +1040,7 @@ def main():
             "problems": problems,
             "valid_entries": valid,
             "added_ids": added,
+            "repins": repins,
             "signers": {"source": signers_source, "fingerprints": fps},
         }, sys.stdout, indent=1, sort_keys=True)
         sys.stdout.write("\n")
@@ -996,6 +1051,9 @@ def main():
             print("TIGHTENED %s %s:%d %s" % (x["kind"], x["path"], x["line"], x["detail"]))
         for p in problems:
             print(p)
+        for r in repins:
+            print("REPIN %s %s (moved: %s)%s" % (r["slice"], r["path"], ", ".join(r["moved"]),
+                                                 "; " + r["note"] if r.get("note") else ""))
         key = "base %s, signer %s from %s" % (base[:10], ",".join(fps) or "none", signers_source)
         if ok and not covered:
             print("OK: no loosening (%s)" % key)

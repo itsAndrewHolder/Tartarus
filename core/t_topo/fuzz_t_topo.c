@@ -2,7 +2,7 @@
 #include "t_topo.h"
 
 t_u32 t_topo_fuzz_model(t_u32 seed, t_u32 steps);
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 
 enum {
     FUZZ_MAX_N = 32,
@@ -24,7 +24,7 @@ static t_u32 g_ref[FUZZ_MAX_N];
 static t_u32 g_adj[FUZZ_MAX_N][FUZZ_MAX_N];
 
 /* Independent O(N^2) min-index Kahn oracle plus cycle-membership verifier. */
-static int oracle_check(const t_u32 *ids, t_u32 n, const t_u32 *ef,
+static t_i32 oracle_check(const t_u32 *ids, t_u32 n, const t_u32 *ef,
                         const t_u32 *et, t_u32 ne, t_topo_status_t got_rc,
                         const t_u32 *got_out, t_u32 got_len, t_u32 got_cyc)
 {
@@ -121,7 +121,7 @@ static int oracle_check(const t_u32 *ids, t_u32 n, const t_u32 *ef,
     return 0;
 }
 
-static int run_trial(const t_u8 *data, size_t size)
+static t_i32 run_trial(const t_u8 *data, size_t size)
 {
     t_u32 ids[FUZZ_MAX_N];
     t_u32 ef[FUZZ_MAX_E];
@@ -206,9 +206,9 @@ static int run_trial(const t_u8 *data, size_t size)
     return oracle_check(ids, uniq_n, ef, et, ne, rc, g_out, len, cyc);
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
-    int r = run_trial(data, size);
+    t_i32 r = run_trial(data, size);
     t_assert((r == 0) ? T_TRUE : T_FALSE);
     return 0;
 }

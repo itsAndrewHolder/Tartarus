@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_rt_sigaction_raw(t_i32 sig, const void *act, void *old, t_u32 size);
-long t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size);
+t_isys t_os_sys_rt_sigaction_raw(t_i32 sig, const void *act, void *old, t_u32 size);
+t_isys t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size);
 
-long t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size)
+t_isys t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_rt_sigaction(sig, act, old, size);
     res = t_os_sys_rt_sigaction_raw(sig, act, old, size);

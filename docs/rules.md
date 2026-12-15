@@ -10,9 +10,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: fbccecab0b23b6ee44a1228a13551f5b035109e392095bf70427b7624fdc1efe -->
+<!-- source-sha256: 1223006933e821002a36d48d3081b00d2df9d14505d535cdf03c6983d99bc4a0 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **246 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **247 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -69,7 +69,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **246 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ |
 
-## Layer L1 (77 rules)
+## Layer L1 (78 rules)
 
 | Rule ID | Layer | Cause | Fix |
 | :--- | :--- | :--- | :--- |
@@ -135,6 +135,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **246 static rules** a
 | `T-M25-D4-14` | `L1` | External input reaches a sensitive operation without validation (Dir 4.14). | Validate against the buffer capacity or documented range before use, with a dominating comparison or a declared taint_sanitizers function. _(fix: `none`)_ |
 | `T-M25-D4-15` | `L1` | Floating-point boundary operation lacks a dominating guard (Dir 4.15). | Guard the floating-point divisor against zero, test domain-limited call arguments against the function domain, or test float-to-integer inputs against both lower and upper bounds before converting. _(fix: `none`)_ |
 | `T-M25-D4-5` | `L1` | Two identifiers have look-alike spellings (Dir 4.5). | Rename one identifier so the names differ by a whole word. _(fix: `none`)_ |
+| `T-M25-D4-6` | `L1` | A declaration uses a basic integer type instead of a sized typedef (Dir 4.6). | Declare it with a sized typedef from tartarus_types.h (t_u8, t_i8, t_u16, t_i16, t_u32, t_i32) or the t_u64 API for 64-bit values; plain char stays for text. _(fix: `suggested`)_ |
 | `T-M25-R11-11` | `L1` | A condition or logical operator tests a pointer implicitly. | Compare the pointer with NULL using != or ==. _(fix: `machine`)_ |
 | `T-M25-R11-4` | `L1` | Conversion between a pointer and an arithmetic value. | Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing. _(fix: `none`)_ |
 | `T-M25-R17-7` | `L1` | Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7). | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ |

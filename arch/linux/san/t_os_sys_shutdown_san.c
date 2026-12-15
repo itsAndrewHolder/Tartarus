@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_shutdown_raw(t_i32 fd, t_i32 how);
-long t_os_sys_shutdown(t_i32 fd, t_i32 how);
+t_isys t_os_sys_shutdown_raw(t_i32 fd, t_i32 how);
+t_isys t_os_sys_shutdown(t_i32 fd, t_i32 how);
 
-long t_os_sys_shutdown(t_i32 fd, t_i32 how)
+t_isys t_os_sys_shutdown(t_i32 fd, t_i32 how)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_shutdown(fd, how);
     res = t_os_sys_shutdown_raw(fd, how);

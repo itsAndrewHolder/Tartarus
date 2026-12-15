@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_accept4_raw(t_i32 fd, void *addr, t_u32 *len, t_i32 flags);
-long t_os_sys_accept4(t_i32 fd, void *addr, t_u32 *len, t_i32 flags);
+t_isys t_os_sys_accept4_raw(t_i32 fd, void *addr, t_u32 *len, t_i32 flags);
+t_isys t_os_sys_accept4(t_i32 fd, void *addr, t_u32 *len, t_i32 flags);
 
-long t_os_sys_accept4(t_i32 fd, void *addr, t_u32 *len, t_i32 flags)
+t_isys t_os_sys_accept4(t_i32 fd, void *addr, t_u32 *len, t_i32 flags)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_accept4(fd, addr, len, flags);
     res = t_os_sys_accept4_raw(fd, addr, len, flags);

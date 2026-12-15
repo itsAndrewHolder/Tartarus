@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_recvfrom_raw(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len);
-long t_os_sys_recvfrom(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len);
+t_isys t_os_sys_recvfrom_raw(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len);
+t_isys t_os_sys_recvfrom(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len);
 
-long t_os_sys_recvfrom(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len)
+t_isys t_os_sys_recvfrom(t_i32 fd, t_u8 *buf, t_u32 n, t_i32 flags, void *addr, t_u32 *len)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_recvfrom(fd, buf, n, flags, addr, len);
     res = t_os_sys_recvfrom_raw(fd, buf, n, flags, addr, len);

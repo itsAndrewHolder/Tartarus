@@ -79,7 +79,7 @@ func TestGenCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.Pass() || res.CheckedFiles != len(lanes.All())+3 {
+		if !res.Pass() || res.CheckedFiles != 2*len(lanes.All())+4 {
 			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
 		}
 		for _, l := range lanes.All() {
@@ -99,6 +99,30 @@ func TestGenCheck(t *testing.T) {
 			}
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: missing %q", LaneTypesFile(l.Name), want)
+			}
+			// CP 8.13: t_u64n only where long is 64 bits; never in the host
+			// fallback copy that -m32 builds use.
+			if got := strings.Contains(body, "typedef unsigned long t_u64n;"); got != (l.DataModel == lanes.DataModelLP64) {
+				t.Errorf("%s: t_u64n present = %v on data model %s", LaneTypesFile(l.Name), got, l.DataModel)
+			}
+			sys, err := os.ReadFile(filepath.Join(root, LaneSysFile(l.Name)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			size := "4U"
+			if l.DataModel == lanes.DataModelLP64 {
+				size = "8U"
+			}
+			if !strings.Contains(string(sys), "typedef signed long t_isys;") || !strings.Contains(string(sys), "(sizeof(t_isys) == "+size+")") {
+				t.Errorf("%s: want t_isys as long with size %s:\n%s", LaneSysFile(l.Name), size, sys)
+			}
+			// The runtime ABI word is the C int: 16 bits only on I16LP32.
+			intSize := "4U"
+			if l.DataModel == lanes.DataModelI16LP32 {
+				intSize = "2U"
+			}
+			if !strings.Contains(string(sys), "typedef signed int t_irt;") || !strings.Contains(string(sys), "(sizeof(t_irt) == "+intSize+")") {
+				t.Errorf("%s: want t_irt as int with size %s:\n%s", LaneSysFile(l.Name), intSize, sys)
 			}
 		}
 

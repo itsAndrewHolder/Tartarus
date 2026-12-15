@@ -41,7 +41,7 @@
   "cbmc_unwind": 11,
   "unverified_boundary": "CBMC proves every builder call against a model within these bounds. Fixed mode: capacities 1..8, three symbolic appends of up to 4 chars (bytes, NULL bytes, char, str) and then one number append with 10-bit values, then view and clear. Paged mode: a 1- or 2-page space of 16-char pages, two appends of up to 9 chars (bytes, NULL bytes, char), which reach the capacity of one page and the boundary between two, then one symbolic copy_out range and view. The digits of number appends are core/t_fmt's, proved there. PAGE_FAULT (a foreign frame, the pin limit), longer append sequences and number appends in paged mode are covered by the unit tests, the 64 KB paged-equals-fixed gate test and the fuzz model, not by CBMC.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "spill": {
     "workload": "spill_t_sb.c",
     "generated": [

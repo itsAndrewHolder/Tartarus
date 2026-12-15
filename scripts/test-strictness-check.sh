@@ -5,7 +5,8 @@
 # read. Every kind a-i has a detected loosening, a passing tightening and a
 # passing signed entry; kind k and the ledger rules (unsigned, tampered,
 # wrong namespace, wrong key, expired, pinned signers, one item per site)
-# are covered too. Ends with "test-strictness-check: all tests passed".
+# are covered too, and the CP 8.13 free re-pin listing. Ends with
+# "test-strictness-check: all tests passed".
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -371,6 +372,49 @@ rm "$T/core/t_a/tartarus.json"; ln -s "$WORK/looser.json" "$T/core/t_a/tartarus.
 expect_fail "kind e through a symlink" "LOOSENING e core/t_a/tartarus.json:.* max_amendments 3 -> 7"
 fresh; subst "$T/core/t_a/tartarus.json" '"max_amendments": 3' '"max_amendments": 2'
 expect_pass "kind e tightening" "TIGHTENED e"
+fresh; mkdir -p "$T/examples/e_a"; printf '{"name": "e_a", "max_amendments": 5}\n' >"$T/examples/e_a/tartarus.json"
+expect_fail "kind e examples manifest" "LOOSENING e examples/e_a/tartarus.json:.* max_amendments 3 -> 5"
+
+# Free dependency re-pins (CP 8.13): listed by name; a moved pin the
+# dependency did not re-lock to is a loosening.
+repin_base() {
+    fresh; mkdir -p "$T/core/t_b"
+    printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$T/core/t_a/.tartarus-lock.json"
+    printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a1"}, "lock_digest": "b1"}\n' >"$T/core/t_b/.tartarus-lock.json"
+    gitc "$T" add -A || fail "git add locks"
+    gitc "$T" commit -qm locks || fail "git commit locks"
+}
+repin_base
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "free re-pin listed" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a)"
+"$CHECK" --root "$T" --json >"$WORK/out" 2>&1 || fail "free re-pin json"
+python3 -I -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["repins"] == [{"path": "core/t_b/.tartarus-lock.json", "slice": "t_b", "moved": ["t_a"]}], r["repins"]
+' "$WORK/out" || fail "free re-pin json shape"
+repin_base
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a9"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_fail "free re-pin off the dependency's lock" "LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin of t_a does not match t_a's current lock"
+repin_base
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a1x"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+printf '{"slice": "t_a", "lock_digest": "a1x"}\n' >"$T/core/t_a/.tartarus-lock.json"
+expect_pass "free re-pin with dependency re-lock" "REPIN t_b"
+repin_base
+# Pins moved, nothing owned changed, no record: still listed.
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a2"}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "pins moved without a record are listed" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a); no dep_refresh record"
+# The record cannot hide a pin that its dependency never re-locked to.
+printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$T/core/t_a/.tartarus-lock.json"
+expect_fail "unrecorded pin without dependency re-lock" "LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin of t_a does not match t_a's current lock"
+repin_base
+# An amendment (own header changed) that also moves pins is budgeted, not listed.
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h2", "dep_locks": {"t_a": "a2"}, "lock_digest": "b3"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "an amendment is no free re-pin" "OK: no unsigned loosening"
+grep -q '^REPIN' "$WORK/out" && fail "amendment listed as a free re-pin"
 
 # (f) Verify block of a done card
 fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh'

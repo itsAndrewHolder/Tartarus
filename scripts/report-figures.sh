@@ -621,6 +621,17 @@ def format_loosening(code, data) -> tuple[str, bool]:
         return f"unknown (strictness-check exit {code})", True
     ids = [sanitize(item) for item in added]
     text = ", ".join(item for item in ids if item) or ("none" if code == 0 else "no new entry")
+    # CP 8.13: every free dependency re-pin is named, never summarised away.
+    repins = data.get("repins")
+    if isinstance(repins, list) and repins:
+        named = []
+        for r in repins:
+            if isinstance(r, dict):
+                moved = r.get("moved") if isinstance(r.get("moved"), list) else []
+                note = "; " + sanitize(str(r["note"])) if r.get("note") else ""
+                named.append("%s (%s%s)" % (sanitize(str(r.get("slice", "?"))),
+                                            ", ".join(sanitize(str(m)) for m in moved), note))
+        text = f"{text}; dependency re-pins: {'; '.join(named)}"
     if code == 1:
         loosening = data.get("loosening")
         problems = data.get("problems")

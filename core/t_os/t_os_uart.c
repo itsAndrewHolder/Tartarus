@@ -14,8 +14,15 @@
  * the standard handles exist.
  */
 
-/* The program end: the lane's exit marker, then the halt. */
-void (*const t_os_be_exit)(int code) = t_rt_halt;
+/* The program end: the lane's exit marker, then the halt. t_rt_halt takes
+ * the runtime ABI word t_irt; t_os_halt passes a t_u8 status, which fits. */
+static void os_uart_exit(t_i32 code)
+{
+    t_rt_halt((t_irt)code);
+}
+
+/* The program end through the runtime's halt. */
+void (*const t_os_be_exit)(t_i32 code) = os_uart_exit;
 
 /* An UNSUPPORTED result. */
 static t_os_be_res_t os_uart_unsupported(void)
@@ -93,15 +100,15 @@ t_os_be_res_t t_os_be_read(t_u32 bfd, t_bytes_mut_t buf)
 t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf)
 {
     t_os_be_res_t res;
-    long r;
+    t_isys r;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
     /* No file handle exists here, so only stdout and stderr reach a write. */
     t_assert(((bfd == (t_u32)T_OS_STDOUT) || (bfd == (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
     /* SAFETY: char view of the caller's buf.len-byte buffer (character type exception). */
-    r = t_rt_write((int)bfd, (const char *)buf.ptr, (unsigned long)buf.len);
-    if ((r >= 0L) && ((unsigned long)r <= (unsigned long)buf.len)) {
+    r = t_rt_write((t_irt)bfd, (const char *)buf.ptr, (t_usys)buf.len);
+    if ((r >= 0L) && ((t_usys)r <= (t_usys)buf.len)) {
         res.st = T_OS_OK;
         res.val = (t_u32)r;
     }

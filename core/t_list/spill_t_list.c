@@ -385,7 +385,7 @@ int main(int argc, char **argv)
     t_bool usage = T_TRUE;
     t_bool ok = T_FALSE;
     t_u32 st = 0U;
-    int rc = 2;
+    t_i32 rc = 2;
 
     if ((argc == 2) || (argc == 5)) {
         usage = T_FALSE;

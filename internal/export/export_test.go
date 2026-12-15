@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,8 +38,11 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typesH, err := laneTypesHeader(lanes.HostLane); err != nil || string(typesRaw) != typesH {
-		t.Fatalf("include/tartarus_types.h is not the host lane's generated header (%v)", err)
+	// CP 8.13: include/ holds the host fallback copy (no t_u64n, for -m32
+	// builds); the export itself ships the full host-lane header.
+	host, _ := lanes.Get(lanes.HostLane)
+	if typesH, err := gen.LaneTypesHostHeader(host); err != nil || string(typesRaw) != typesH {
+		t.Fatalf("include/tartarus_types.h is not the host lane's generated fallback header (%v)", err)
 	}
 
 	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))

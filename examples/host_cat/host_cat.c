@@ -1,7 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=hosted mem=static compliance=portable */
 #include "host_cat.h"
 
-int host_cat_run(int argc, char *const argv[], t_bytes_mut_t buf)
+t_u8 host_cat_run(t_i32 argc, char *const argv[], t_bytes_mut_t buf)
 {
     static const t_u8 text[] = "T_DIFF:host_cat=1\n";
     t_bytes_t banner = { text, sizeof(text) - 1U };

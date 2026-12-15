@@ -9,7 +9,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.open=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_open.<cpu>.S supplies t_os_sys_open.
  */
-long t_os_sys_open(const char *path, t_i32 flags, t_u32 mode)
+t_isys t_os_sys_open(const char *path, t_i32 flags, t_u32 mode)
 {
-    return (long)open(path, (int)flags, (mode_t)mode);
+    return (t_isys)open(path, (int)flags, (mode_t)mode);
 }

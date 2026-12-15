@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_socket_raw(t_i32 domain, t_i32 type, t_i32 protocol);
-long t_os_sys_socket(t_i32 domain, t_i32 type, t_i32 protocol);
+t_isys t_os_sys_socket_raw(t_i32 domain, t_i32 type, t_i32 protocol);
+t_isys t_os_sys_socket(t_i32 domain, t_i32 type, t_i32 protocol);
 
-long t_os_sys_socket(t_i32 domain, t_i32 type, t_i32 protocol)
+t_isys t_os_sys_socket(t_i32 domain, t_i32 type, t_i32 protocol)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_socket(domain, type, protocol);
     res = t_os_sys_socket_raw(domain, type, protocol);

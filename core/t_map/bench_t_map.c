@@ -222,7 +222,7 @@ int main(void)
     const t_bench_config bmap16 = {bench_map_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
     const t_bench_config bscan16 = {bench_scan_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
     t_u32 full = (t_u32)BENCH_FULL;
-    int rc = 1;
+    t_i32 rc = 1;
 
     t_assert(((t_u32)T_MAP_CAPACITY == full) ? T_TRUE : T_FALSE);
     bench_keys();

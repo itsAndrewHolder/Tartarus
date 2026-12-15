@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_nanosleep_raw(const long *req, long *rem);
-long t_os_sys_nanosleep(const long *req, long *rem);
+t_isys t_os_sys_nanosleep_raw(const t_isys *req, t_isys *rem);
+t_isys t_os_sys_nanosleep(const t_isys *req, t_isys *rem);
 
-long t_os_sys_nanosleep(const long *req, long *rem)
+t_isys t_os_sys_nanosleep(const t_isys *req, t_isys *rem)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_nanosleep(req, rem);
     res = t_os_sys_nanosleep_raw(req, rem);

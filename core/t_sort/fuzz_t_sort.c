@@ -4,10 +4,10 @@
 /* One original index followed by eight bytes of key and payload. */
 enum { CAP = 96, SIZE = 9 };
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 
 /* Independent bytewise ordering. Visit integer bytes most significant first. */
-static int compare(const t_u8 *a, const t_u8 *b, t_sort_key_t key)
+static t_i32 compare(const t_u8 *a, const t_u8 *b, t_sort_key_t key)
 {
     t_u32 i;
 
@@ -59,7 +59,7 @@ static void check_sort(const t_u8 *src, const t_u32 *ref, t_u32 n,
     t_assert(pos == expected);
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     static const t_u32 widths[6] = { 1U, 2U, 4U, 4U, 8U, 0U };
     t_sort_key_t key;

@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_listen_raw(t_i32 fd, t_i32 backlog);
-long t_os_sys_listen(t_i32 fd, t_i32 backlog);
+t_isys t_os_sys_listen_raw(t_i32 fd, t_i32 backlog);
+t_isys t_os_sys_listen(t_i32 fd, t_i32 backlog);
 
-long t_os_sys_listen(t_i32 fd, t_i32 backlog)
+t_isys t_os_sys_listen(t_i32 fd, t_i32 backlog)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_listen(fd, backlog);
     res = t_os_sys_listen_raw(fd, backlog);

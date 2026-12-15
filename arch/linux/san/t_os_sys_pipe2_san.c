@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_pipe2_raw(t_i32 *fds, t_i32 flags);
-long t_os_sys_pipe2(t_i32 *fds, t_i32 flags);
+t_isys t_os_sys_pipe2_raw(t_i32 *fds, t_i32 flags);
+t_isys t_os_sys_pipe2(t_i32 *fds, t_i32 flags);
 
-long t_os_sys_pipe2(t_i32 *fds, t_i32 flags)
+t_isys t_os_sys_pipe2(t_i32 *fds, t_i32 flags)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_pipe2(fds, flags);
     res = t_os_sys_pipe2_raw(fds, flags);

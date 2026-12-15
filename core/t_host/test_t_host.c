@@ -93,7 +93,7 @@ int main(void)
     expect(t_host_out(bad), T_HOST_ERR_ARGUMENT);
     expect(t_host_out(banner), T_HOST_OK);
     expect(t_host_err(empty), T_HOST_OK);
-    t_assert((t_host_exit_code(T_HOST_IO) == 3) ? T_TRUE : T_FALSE);
+    t_assert((t_host_exit_code(T_HOST_IO) == 3U) ? T_TRUE : T_FALSE);
     t_emit_u32("host_ok", 1U);
     return t_host_exit_code(T_HOST_OK);
 }

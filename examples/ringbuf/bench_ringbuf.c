@@ -11,8 +11,8 @@ static void ringbuf_bench_transfer(void *ctx, t_u32 count)
     t_u8 value;
     t_assert(rb != NULL);
     for (i = 0U; i < count; ++i) {
-        int pushed = ringbuf_push(rb, (t_u8)(i % 256U));
-        int popped = ringbuf_pop(rb, &value);
+        t_ringbuf_status_t pushed = ringbuf_push(rb, (t_u8)(i % 256U));
+        t_ringbuf_status_t popped = ringbuf_pop(rb, &value);
         t_assert(pushed == RINGBUF_OK && popped == RINGBUF_OK && value == (t_u8)(i % 256U));
     }
 }

@@ -931,6 +931,26 @@ expect_figure_block "T15 ledger entry added"
 expect_loosening '^Loosening: +L-001 \(strictness-check FAIL: [0-9]+ problem\(s\)\)$' "T15 ledger entry added"
 
 # ===========================================================================
+# T15b. report-figures.sh: every free dependency re-pin (CP 8.13) is named on
+#       the Loosening line.
+# ===========================================================================
+F15B=$(make_rf_root "$WORK/rf15b")
+mkdir -p "$F15B/core/t_a" "$F15B/core/t_b"
+printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "dep_locks": {"t_a": "a1"}, "lock_digest": "b1"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
+if ! git -C "$F15B" add -A >/dev/null ||
+    ! git -C "$F15B" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false commit -qm locks >/dev/null; then
+    fail "T15b: could not commit the fixture locks"
+fi
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
+run_rf --root "$F15B"
+expect_rc 0 "T15b free re-pin"
+expect_figure_block "T15b free re-pin"
+expect_loosening '^Loosening: +none; dependency re-pins: t_b \(t_a\)$' "T15b free re-pin"
+
+# ===========================================================================
 # T16. report-figures.sh: a root that is not a git checkout cannot be checked,
 #      so the Loosening line reads 'unknown' and --strict counts it as a
 #      failing figure.

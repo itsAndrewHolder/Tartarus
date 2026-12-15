@@ -12,13 +12,17 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_sendto_raw(t_i32 fd, const t_u8 *buf, t_u32 n, t_i32 flags, const void *addr, t_u32 len);
-long t_os_sys_sendto(t_i32 fd, const t_u8 *buf, t_u32 n, t_i32 flags, const void *addr, t_u32 len);
+t_isys t_os_sys_sendto_raw(t_i32 fd, const t_u8 *buf, t_u32 n,
+                       t_i32 flags, const void *addr, t_u32 len);
+t_isys t_os_sys_sendto(t_i32 fd, const t_u8 *buf, t_u32 n,
+                       t_i32 flags, const void *addr, t_u32 len);
 
-long t_os_sys_sendto(t_i32 fd, const t_u8 *buf, t_u32 n, t_i32 flags, const void *addr, t_u32 len)
+t_isys t_os_sys_sendto(t_i32 fd, const t_u8 *buf, t_u32 n,
+                       t_i32 flags, const void *addr, t_u32 len)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_sendto(fd, buf, n, flags, addr, len);
     res = t_os_sys_sendto_raw(fd, buf, n, flags, addr, len);

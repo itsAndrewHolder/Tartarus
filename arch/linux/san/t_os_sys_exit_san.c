@@ -12,6 +12,7 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
 void t_os_sys_exit_raw(t_i32 code);
 void t_os_sys_exit(t_i32 code);

@@ -8,6 +8,8 @@
 #ifndef TARTARUS_U64OPT_H
 #define TARTARUS_U64OPT_H
 
-typedef unsigned long t_u64n;
+/* CP 8.13: t_u64n (unsigned long, size-checked to 8 bytes) comes from the
+ * lane's generated tartarus_types.h, found first on the include path. */
+#include <tartarus_types.h>
 
 #endif /* TARTARUS_U64OPT_H */

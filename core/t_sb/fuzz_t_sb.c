@@ -14,7 +14,7 @@
  * and word ends) as well as uniformly. Mismatch counts saturate.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_sb_fuzz_model(t_u32 seed, t_u32 steps);
 
 /* Largest fixed capacity, guard chars, source chars, ops per step. */
@@ -415,7 +415,7 @@ t_u32 t_sb_fuzz_model(t_u32 seed, t_u32 steps)
     return bad;
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     t_u32 x = 0U;
     size_t k;

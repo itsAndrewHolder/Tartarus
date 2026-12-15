@@ -8,7 +8,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.read=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_read.<cpu>.S supplies t_os_sys_read.
  */
-long t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n)
+t_isys t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n)
 {
-    return (long)read((int)fd, buf, (size_t)n);
+    return (t_isys)read((int)fd, buf, (size_t)n);
 }

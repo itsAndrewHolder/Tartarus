@@ -10,12 +10,14 @@
 #define TARTARUS_RT_ASM_H
 
 #include <tartarus_types.h>
+#include <tartarus_sys.h>
 
 /* Writes up to n bytes of buf to the lane's console (Linux: file descriptor
  * fd; DOS COM1 and the LEON3 APBUART ignore fd and send '\n' as "\r\n").
  * Returns how many bytes of buf were consumed (a '\n' sent as "\r\n" counts
- * once), or a negative value on error. */
-long t_rt_write(int fd, const char *buf, unsigned long n);
+ * once), or a negative value on error. The assembly entry points take the
+ * lane's C int and long (t_irt and t_isys, tartarus_sys.h, CP 8.13). */
+t_isys t_rt_write(t_irt fd, const char *buf, t_usys n);
 
 /* Ends the program on a trap; never returns. Linux: an illegal instruction
  * (SIGILL); DOS: QEMU exit port 0xF4 with code 0x13; LEON3: _leon3_halt. */
@@ -28,20 +30,27 @@ void t_rt_trap(void);
  * LEON3 "T_LEON3_EXIT:<code>" and _leon3_halt (arch/leon3/t_os_uart.c).
  * Linked only into a program that calls it; the Linux lanes have none
  * (their halt is the C library's _exit). */
-void t_rt_halt(int code);
+void t_rt_halt(t_irt code);
 
-/* The printers built on these two, t_rt_print_line and t_rt_report_site,
- * are declared in tartarus.h. */
+/* Writes "<head><name><sep><value>[: <tail>]\n" to fd from a bounded stack
+ * buffer (512 bytes; head and name stop at byte 448 so value and ": " always
+ * fit, the rest is truncated, the '\n' is kept), continuing partial writes for
+ * at most 64 write calls. A negative value is printed as its magnitude after a
+ * sep ending in '-'; a null tail prints no ": <tail>". Defined in
+ * include/tartarus_rt_assert.c; its fd and value keep the lane's int and long
+ * (CP 8.13: no code growth on any lane). t_rt_report_site is in tartarus.h. */
+void t_rt_print_line(t_irt fd, const char *head, const char *name, const char *sep,
+                     t_usys value, const char *tail);
 
 /* DOS port kit (CP 6.10c, arch/dos/t_rt_asm.asm): the DOS runtime's only
  * hardware and DOS access, in place of Watcom's outp/inp/exit/_dos_setvect.
  * Read a byte from an I/O port. */
-unsigned char t_port_in8(unsigned int port);
+t_u8 t_port_in8(t_urt port);
 /* Write the low byte of value to an I/O port. */
-void t_port_out8(unsigned int port, unsigned int value);
+void t_port_out8(t_urt port, t_urt value);
 /* End the program with DOS exit code code (INT 21h/4Ch); never returns. */
-void t_dos_exit(int code);
+void t_dos_exit(t_irt code);
 /* Set interrupt vector n to seg:off (INT 21h/25h); 16-bit DOS lane only. */
-void t_dos_set_vector(unsigned int n, unsigned int seg, unsigned int off);
+void t_dos_set_vector(t_urt n, t_urt seg, t_urt off);
 
 #endif

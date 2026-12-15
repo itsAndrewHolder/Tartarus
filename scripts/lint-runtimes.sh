@@ -63,7 +63,9 @@ for f in $files; do
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
 		res=$(clang-20 -print-resource-dir 2>/dev/null || true)
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
-			--slice-dir=/src --slice-name=t --slice-mode=greenfield "$1" -- -std=c89
+			--slice-dir=/src --slice-name=t --slice-mode=greenfield \
+			--sized-types-header=/src/include/tartarus_types.h \
+			--sized-types-header=/src/include/tartarus_sys.h "$1" -- -std=c89
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
 		exec tartarus-lint "$@" -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true

@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_read_raw(t_i32 fd, t_u8 *buf, t_u32 n);
-long t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n);
+t_isys t_os_sys_read_raw(t_i32 fd, t_u8 *buf, t_u32 n);
+t_isys t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n);
 
-long t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n)
+t_isys t_os_sys_read(t_i32 fd, t_u8 *buf, t_u32 n)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_read(fd, buf, n);
     res = t_os_sys_read_raw(fd, buf, n);

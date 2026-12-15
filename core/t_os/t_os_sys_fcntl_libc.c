@@ -8,7 +8,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.fcntl=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_fcntl.<cpu>.S supplies t_os_sys_fcntl.
  */
-long t_os_sys_fcntl(t_i32 fd, t_i32 cmd, t_u32 arg)
+t_isys t_os_sys_fcntl(t_i32 fd, t_i32 cmd, t_u32 arg)
 {
-    return (long)fcntl((int)fd, (int)cmd, (unsigned long)arg);
+    return (t_isys)fcntl((int)fd, (int)cmd, (unsigned long)arg);
 }

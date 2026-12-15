@@ -12,13 +12,14 @@
  */
 #include <sanitizer/linux_syscall_hooks.h>
 #include "tartarus.h"
+#include "tartarus_sys.h"
 
-long t_os_sys_getpid_raw(void);
-long t_os_sys_getpid(void);
+t_isys t_os_sys_getpid_raw(void);
+t_isys t_os_sys_getpid(void);
 
-long t_os_sys_getpid(void)
+t_isys t_os_sys_getpid(void)
 {
-    long res;
+    t_isys res;
 
     __sanitizer_syscall_pre_getpid();
     res = t_os_sys_getpid_raw();

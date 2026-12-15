@@ -188,6 +188,11 @@
       "checkpoint": "8.12",
       "bytes": 54140,
       "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.12 (93213aa99eca, 3678549702 bytes, up from 3678495562 at CP 8.11b). tartarus-lint gains the Dir 4.5 look-alike identifier check (the tartarus-lint layer 2.43 MB to 2.47 MB)"
+    },
+    {
+      "checkpoint": "8.13",
+      "bytes": 85028,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.13 (3205f5747085, 3678634730 bytes, up from 3678549702). CP 8.13: lane sized-type headers, Dir 4.6 checker and repin tooling (+85 KB)"
     }
   ],
   "wine_allowance_bytes": 0
