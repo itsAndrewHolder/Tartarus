@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r10_3",
+  "purpose": "Assign integer values for Rule 10.3",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r10_3.h",
+  "sources": ["r10_3.c"],
+  "tests": ["test_r10_3.c"],
+  "formal_harnesses": []
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "assertfix",
+  "purpose": "Migrate a standard assertion to t_assert",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "assertfix.h",
+  "sources": ["assertfix.c"],
+  "tests": ["test_assertfix.c"],
+  "formal_harnesses": []
+}

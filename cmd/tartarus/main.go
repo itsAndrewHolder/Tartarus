@@ -102,6 +102,10 @@ func sanitizeCIdent(raw string) (string, error) {
 // prints with the default.
 var maxDiagnostics = diag.DefaultMaxDiagnostics
 
+// allRelated keeps every further location of a grouped finding in related[]
+// (check --all-related, set by tartarus fix for its fast check; CP 8.18).
+var allRelated bool
+
 // addBudgetFlag registers --max-diagnostics on fs (check, triage, ratchet,
 // doctor), writing into maxDiagnostics for outputReport.
 func addBudgetFlag(fs *flag.FlagSet) {
@@ -200,7 +204,11 @@ func outputReport(rep diag.Report, asJSON bool) int {
 	rep.Stamp()
 	// Status and the exit code follow the full set; the budget only trims
 	// what is printed.
-	rep.ApplyBudget(maxDiagnostics)
+	if allRelated {
+		rep.ApplyBudgetAllRelated(maxDiagnostics)
+	} else {
+		rep.ApplyBudget(maxDiagnostics)
+	}
 	format, ferr := resolveFormat(asJSON)
 	if ferr != nil {
 		fmt.Fprintln(os.Stderr, ferr)
@@ -1053,6 +1061,7 @@ func cmdCheck(args []string) int {
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	noCache := fs.Bool("no-cache", false, "Run gates without reading or writing the gate cache")
 	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
+	fs.BoolVar(&allRelated, "all-related", false, "List every location of a grouped finding in related[], not only three (used by tartarus fix)")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	noFormal := fs.Bool("no-formal", false, "Edit-loop mode: run every gate but L5-cbmc, which is deferred; never a pass, never cached, no retry consumed")
@@ -3317,17 +3326,19 @@ func main() {
 
 // fixResult is the --json payload of `tartarus fix` (CP 1.5).
 type fixResult struct {
-	ReportSchema  int               `json:"report_schema"`
-	Status        string            `json:"status"`
-	Phase         string            `json:"phase"`
-	Applied       bool              `json:"applied"`
-	Edits         []fixEditSummary  `json:"edits"`
-	Suggested     []fixEditSummary  `json:"suggested,omitempty"`
-	Skipped       []string          `json:"skipped,omitempty"`
-	Diff          string            `json:"diff"`
-	SuggestedDiff string            `json:"suggested_diff,omitempty"`
-	Diagnostics   []diag.Diagnostic `json:"diagnostics"`
-	Reverify      *diag.Report      `json:"reverify,omitempty"`
+	ReportSchema int              `json:"report_schema"`
+	Status       string           `json:"status"`
+	Phase        string           `json:"phase"`
+	Applied      bool             `json:"applied"`
+	Edits        []fixEditSummary `json:"edits"`
+	Suggested    []fixEditSummary `json:"suggested,omitempty"`
+	Skipped      []string         `json:"skipped,omitempty"`
+	// NoMechanicalFix lists occurrences no edit is unambiguous for (CP 8.18).
+	NoMechanicalFix []fix.NoFix       `json:"no_mechanical_fix,omitempty"`
+	Diff            string            `json:"diff"`
+	SuggestedDiff   string            `json:"suggested_diff,omitempty"`
+	Diagnostics     []diag.Diagnostic `json:"diagnostics"`
+	Reverify        *diag.Report      `json:"reverify,omitempty"`
 }
 
 type fixEditSummary struct {
@@ -3390,7 +3401,7 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	_, rep, err := runFastCheck(dir, *image, "--assert-fixes")
+	_, rep, err := runFastCheck(dir, *image, "--assert-fixes", "--all-related")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
@@ -3411,7 +3422,7 @@ func cmdFix(args []string) int {
 	}
 	res := fixResult{
 		ReportSchema: diag.ReportSchemaVersion, Phase: "fix", Status: diag.StatusPass,
-		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, SuggestedDiff: suggDiff,
+		Edits: []fixEditSummary{}, Skipped: plan.Skipped, NoMechanicalFix: plan.NoMechanical, Diff: diff, SuggestedDiff: suggDiff,
 		Diagnostics: plan.Locked,
 	}
 	if res.Diagnostics == nil {
@@ -3468,6 +3479,9 @@ func cmdFix(args []string) int {
 	}
 	for _, sk := range plan.Skipped {
 		fmt.Printf("skipped: %s\n", sk)
+	}
+	for _, n := range plan.NoMechanical {
+		fmt.Printf("no mechanical fix: %s:%d %s (%s)\n", n.File, n.Line, n.RuleID, n.Reason)
 	}
 	switch {
 	case len(plan.Edits) == 0 && len(plan.Suggested) > 0:

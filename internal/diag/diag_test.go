@@ -176,3 +176,24 @@ func TestSanitizerFingerprintIgnoresAddresses(t *testing.T) {
 		t.Fatal("non-sanitizer fingerprints keep hex letters")
 	}
 }
+
+// TestApplyBudgetAllRelated (CP 8.18): the default budget keeps three related
+// locations per group; ApplyBudgetAllRelated keeps every distinct one.
+func TestApplyBudgetAllRelated(t *testing.T) {
+	mk := func() Report {
+		var r Report
+		for line := 1; line <= 6; line++ {
+			r.Diagnostics = append(r.Diagnostics, Diagnostic{Gate: "g", RuleID: "R", File: "a.c", Line: line, Message: "m"})
+		}
+		return r
+	}
+	capped, all := mk(), mk()
+	capped.ApplyBudget(0)
+	all.ApplyBudgetAllRelated(0)
+	if len(capped.Diagnostics) != 1 || len(capped.Diagnostics[0].Related) != maxRelatedPerGroup {
+		t.Fatalf("default budget: %+v", capped.Diagnostics)
+	}
+	if len(all.Diagnostics) != 1 || len(all.Diagnostics[0].Related) != 5 || all.Diagnostics[0].Occurrences != 6 {
+		t.Fatalf("all-related budget: %+v", all.Diagnostics)
+	}
+}

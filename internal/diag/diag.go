@@ -829,6 +829,19 @@ type diagGroup struct {
 // exit code follows the full set, the budget only trims what is printed.
 // ApplyBudget is idempotent: once Summary is set it returns immediately.
 func (r *Report) ApplyBudget(max int) {
+	r.applyBudget(max, maxRelatedPerGroup)
+}
+
+// ApplyBudgetAllRelated is ApplyBudget with every further distinct location of
+// a group kept in related[]. `tartarus fix` uses it (CP 8.18) so a fix
+// producer sees every occurrence of a grouped finding, not only four.
+func (r *Report) ApplyBudgetAllRelated(max int) {
+	r.applyBudget(max, -1)
+}
+
+// applyBudget is ApplyBudget with a cap on related[] per group; relatedCap < 0
+// keeps them all.
+func (r *Report) applyBudget(max, relatedCap int) {
 	// Invariant: only ApplyBudget sets Summary (runners never budget), so a
 	// non-nil Summary means this report has already been budgeted.
 	if r.Summary != nil {
@@ -870,7 +883,7 @@ func (r *Report) ApplyBudget(max int) {
 			continue
 		}
 		g.seen[loc] = struct{}{}
-		if len(g.related) < maxRelatedPerGroup {
+		if relatedCap < 0 || len(g.related) < relatedCap {
 			loc.Message = "similar finding"
 			g.related = append(g.related, loc)
 		}

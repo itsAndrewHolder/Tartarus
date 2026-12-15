@@ -717,54 +717,111 @@ func TestCxxParseSmoke(t *testing.T) {
 	}
 }
 
-// TestFix locks a fresh copy and compares the complete before/after slices,
-// including the generated lock. Static transcripts cannot compute this digest.
+// TestFix (CP 8.18) runs every machine-fix fixture: for each
+// testdata/fix/<rule>, it copies before/, locks it, runs fix --apply, and
+// requires the files to equal after/ byte for byte, the fast re-verify to
+// pass, every edit to be <rule>'s, and the lock and the attempt count to stay
+// unchanged. TestMachineFixRulesHaveFixtures (internal/fix) makes sure every
+// machine-fix rule has such a fixture. A rule's ambiguous/ fixture, when
+// present, must stay byte-identical and be listed under no_mechanical_fix.
 func TestFix(t *testing.T) {
 	t.Parallel()
 	bin, image, root := requireE2E(t)
-	const rule = "T-M25-R11-11"
-	t.Run(rule, func(t *testing.T) {
-		dir := t.TempDir()
-		copyDir(t, filepath.Join(root, "testdata", "misra25", "r11_11", "neg_if"), dir)
-		lockSliceDir(t, dir)
-		read := func(base, name string) string {
-			t.Helper()
-			b, err := os.ReadFile(filepath.Join(base, name))
+	fixRoot := filepath.Join(root, "testdata", "fix")
+	rules, err := os.ReadDir(fixRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(t *testing.T, base, name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(base, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	attempts := func(t *testing.T, dir string) int {
+		t.Helper()
+		st, err := contract.LoadState(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Attempts
+	}
+	for _, ent := range rules {
+		rule := ent.Name()
+		t.Run(rule, func(t *testing.T) {
+			before := filepath.Join(fixRoot, rule, "before")
+			names, err := os.ReadDir(before)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return string(b)
-		}
-		lock := read(dir, contract.LockFilename)
-		compare := func(stage string) {
-			t.Helper()
-			expected := filepath.Join(root, "testdata", "fix", rule, stage)
-			for _, name := range []string{"r11_11.c", "r11_11.h", "test_r11_11.c", contract.ManifestFilename} {
-				if got, want := read(dir, name), read(expected, name); got != want {
-					t.Fatalf("%s %s mismatch: got %q, want %q", stage, name, got, want)
+			dir := t.TempDir()
+			copyDir(t, before, dir)
+			lockSliceDir(t, dir)
+			lock := read(t, dir, contract.LockFilename)
+			startAttempts := attempts(t, dir)
+			code, _, out := runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
+			var result struct {
+				Applied  bool
+				Reverify *diag.Report
+				Edits    []struct {
+					RuleID string `json:"rule_id"`
 				}
 			}
-			if read(dir, contract.LockFilename) != lock {
+			if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 || !result.Applied ||
+				result.Reverify == nil || result.Reverify.Status != diag.StatusPass || len(result.Edits) == 0 {
+				t.Fatalf("fix --apply or fast re-verification failed (%v, exit %d):\n%s", err, code, out)
+			}
+			for _, e := range result.Edits {
+				if e.RuleID != rule {
+					t.Fatalf("edit for %s, want only %s:\n%s", e.RuleID, rule, out)
+				}
+			}
+			for _, n := range names {
+				if got, want := read(t, dir, n.Name()), read(t, filepath.Join(fixRoot, rule, "after"), n.Name()); got != want {
+					t.Fatalf("after %s mismatch: got %q, want %q", n.Name(), got, want)
+				}
+			}
+			if read(t, dir, contract.LockFilename) != lock {
 				t.Fatal("lock changed")
 			}
-		}
-		compare("before")
-		code, _, out := runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
-		var result struct {
-			Applied  bool
-			Reverify *diag.Report
-			Edits    []struct {
-				RuleID string `json:"rule_id"`
+			if got := attempts(t, dir); got != startAttempts {
+				t.Fatalf("attempts changed: %d -> %d", startAttempts, got)
 			}
+		})
+		ambiguous := filepath.Join(fixRoot, rule, "ambiguous")
+		if _, err := os.Stat(ambiguous); err != nil {
+			continue
 		}
-		if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 || !result.Applied || result.Reverify == nil || result.Reverify.Status != diag.StatusPass || len(result.Edits) != 1 || result.Edits[0].RuleID != rule {
-			t.Fatalf("fix --apply or fast re-verification failed (%v, exit %d):\n%s", err, code, out)
-		}
-		compare("after")
-		if !strings.Contains(read(dir, "r11_11.c"), "if (p != NULL)") {
-			t.Fatal("missing explicit pointer comparison")
-		}
-	})
+		t.Run(rule+"/ambiguous", func(t *testing.T) {
+			dir := t.TempDir()
+			copyDir(t, ambiguous, dir)
+			lockSliceDir(t, dir)
+			sum := hashTree(t, dir)
+			code, _, out := runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
+			var result struct {
+				Applied bool
+				Edits   []struct{}
+				NoFix   []struct {
+					RuleID string `json:"rule_id"`
+					Line   int    `json:"line"`
+				} `json:"no_mechanical_fix"`
+			}
+			if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 || result.Applied ||
+				len(result.Edits) != 0 || len(result.NoFix) == 0 {
+				t.Fatalf("ambiguous fixture: want no edit and a no_mechanical_fix entry (%v, exit %d):\n%s", err, code, out)
+			}
+			for _, n := range result.NoFix {
+				if n.RuleID != rule {
+					t.Fatalf("no_mechanical_fix for %s, want %s:\n%s", n.RuleID, rule, out)
+				}
+			}
+			if hashTree(t, dir) != sum {
+				t.Fatal("fix changed the ambiguous fixture")
+			}
+		})
+	}
 
 	t.Run("T-M25-R17-7", func(t *testing.T) {
 		dir := t.TempDir()

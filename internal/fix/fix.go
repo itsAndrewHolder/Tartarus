@@ -205,15 +205,36 @@ type Plan struct {
 	Suggested []Edit
 	Locked    []diag.Diagnostic
 	Skipped   []string
+	// NoMechanical lists occurrences that carry a fix of applicability none
+	// with a reason, among them every occurrence a producer declined (CP 8.18).
+	NoMechanical []NoFix
+}
+
+// NoFix is one occurrence left for a person: no edit is unambiguous.
+type NoFix struct {
+	File   string `json:"file"`
+	RuleID string `json:"rule_id"`
+	Line   int    `json:"line"`
+	Reason string `json:"reason"`
 }
 
 // Build selects the machine-applicable fixes of rep into Plan.Edits and
 // suggested fixes into Plan.Suggested (dry-run review only; never applied by
 // Apply). Machine fixes on locked files are refused with a T-FIX-LOCKED
 // diagnostic; an overlapping fix in the same file is skipped so report order
-// always wins.
+// always wins. The fix producers (producers.go) run first, over a copy of
+// rep, for rules whose findings come without a fix of their own.
 func Build(rep diag.Report, dir string, locked map[string]bool) Plan {
 	plan := Plan{}
+	attachProducerFixes(&rep, dir)
+	for _, d := range rep.Diagnostics {
+		for _, f := range d.Fixes {
+			if f.Applicability == diag.ApplicabilityNone && f.NoMechanicalFixReason != "" {
+				plan.NoMechanical = append(plan.NoMechanical, NoFix{File: RelPath(dir, d.File), RuleID: d.RuleID,
+					Line: f.Range.StartLine, Reason: f.NoMechanicalFixReason})
+			}
+		}
+	}
 	accepted := make(map[string][]diag.Range, 8)
 	acceptedSuggested := make(map[string][]diag.Range, 8)
 	for _, d := range rep.Diagnostics {

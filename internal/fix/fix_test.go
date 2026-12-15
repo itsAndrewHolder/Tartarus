@@ -432,3 +432,55 @@ func TestFixSuggestedNeverApplied(t *testing.T) {
 		t.Fatalf("Apply modified a file for a suggested-only plan")
 	}
 }
+
+// TestMachineFixRulesHaveFixtures (CP 8.18): a rule may claim a machine fix
+// only with a fixture the e2e TestFix applies: testdata/fix/<rule>/before and
+// after, which must differ (a fixture that changes nothing proves nothing).
+func TestMachineFixRulesHaveFixtures(t *testing.T) {
+	root := filepath.Join("..", "..", "testdata", "fix")
+	n := 0
+	for _, doc := range diag.AllRegisteredRules() {
+		if doc.FixKind != diag.FixKindMachine {
+			continue
+		}
+		n++
+		files := map[string]map[string]string{}
+		for _, stage := range []string{"before", "after"} {
+			files[stage] = map[string]string{}
+			ents, err := os.ReadDir(filepath.Join(root, doc.ID, stage))
+			if err != nil || len(ents) == 0 {
+				t.Errorf("%s claims a machine fix but has no testdata/fix/%s/%s fixture", doc.ID, doc.ID, stage)
+				continue
+			}
+			for _, e := range ents {
+				b, err := os.ReadFile(filepath.Join(root, doc.ID, stage, e.Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[stage][e.Name()] = string(b)
+			}
+		}
+		same := len(files["before"]) == len(files["after"])
+		for name, b := range files["before"] {
+			if files["after"][name] != b {
+				same = false
+			}
+		}
+		if same && len(files["before"]) > 0 {
+			t.Errorf("%s: before and after are identical", doc.ID)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no machine-fix rules found: the registry walk is broken")
+	}
+	// Every fixture directory names a registered rule (no stale fixtures).
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if doc, ok := diag.LookupRule(e.Name()); !ok || doc.FixKind != diag.FixKindMachine {
+			t.Errorf("testdata/fix/%s: not a registered machine-fix rule", e.Name())
+		}
+	}
+}
