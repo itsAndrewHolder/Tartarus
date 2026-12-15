@@ -1,0 +1,2600 @@
+{
+  "schema": 1,
+  "standard": "MISRA C:2025 (C90 subset)",
+  "slice": "examples/ringbuf",
+  "report": "check --phase verify --fast on the slice",
+  "suppressions": 0,
+  "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
+  "summary": {
+    "compliant": 26,
+    "disapplied-by-GRP": 3,
+    "evidence-missing": 12,
+    "finding": 13,
+    "unenforced": 119
+  },
+  "rows": [
+    {
+      "id": "Dir 1.1",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic",
+        "review"
+      ],
+      "evidence": [
+        "unenforced (owner 2.10): Per-lane implementation-defined profile from doctor; lands with CP 2.10."
+      ],
+      "owner_checkpoint": "2.10"
+    },
+    {
+      "id": "Dir 1.2",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "compiler",
+        "review"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-CLANG-*",
+        "T-MISRA-DIR-1.2"
+      ],
+      "owner_checkpoint": "2.16"
+    },
+    {
+      "id": "Dir 2.1",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "compiler",
+        "review"
+      ],
+      "evidence": [
+        "T-GCC-*"
+      ],
+      "owner_checkpoint": "2.16"
+    },
+    {
+      "id": "Dir 3.1",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 3.1: run tartarus review \u003cdir\u003e --directive 3.1"
+      ],
+      "owner_checkpoint": "2.17"
+    },
+    {
+      "id": "Dir 4.1",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 4.1: run tartarus review \u003cdir\u003e --directive 4.1"
+      ],
+      "owner_checkpoint": "2.17"
+    },
+    {
+      "id": "Dir 4.2",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 4.2: run tartarus review \u003cdir\u003e --directive 4.2",
+        "runtime assembly for review: arch/native/cycles.x86_64.S",
+        "runtime assembly for review: arch/dos/cycles.asm"
+      ],
+      "owner_checkpoint": "2.17"
+    },
+    {
+      "id": "Dir 4.3",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-L1-ASM-INLINE",
+        "T-L1-ASM-UNDOCUMENTED",
+        "T-L1-ASM-UNDECLARED",
+        "testdata/negative/82_asm_inline",
+        "enforced by internal/gates/asmcheck.go"
+      ],
+      "owner_checkpoint": "3.4"
+    },
+    {
+      "id": "Dir 4.4",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 4.4: run tartarus review \u003cdir\u003e --directive 4.4"
+      ],
+      "owner_checkpoint": "2.17"
+    },
+    {
+      "id": "Dir 4.5",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-D4-5",
+        "testdata/misra25/d4_5",
+        "enforced by T-M25-D4-5"
+      ],
+      "owner_checkpoint": "8.12"
+    },
+    {
+      "id": "Dir 4.6",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-D4-6",
+        "testdata/misra25/d4_6",
+        "enforced by T-M25-D4-6"
+      ],
+      "owner_checkpoint": "8.13"
+    },
+    {
+      "id": "Dir 4.7",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-R17-7",
+        "testdata/misra25/r17_7/neg_status"
+      ],
+      "owner_checkpoint": "8.4"
+    },
+    {
+      "id": "Dir 4.8",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-D4-8",
+        "testdata/misra25/d4_8",
+        "enforced by T-M25-D4-8"
+      ],
+      "owner_checkpoint": "8.14"
+    },
+    {
+      "id": "Dir 4.9",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-FN-MACRO",
+        "testdata/misra25/d4_9",
+        "enforced by T-L1-NO-FN-MACRO"
+      ],
+      "owner_checkpoint": "8.15"
+    },
+    {
+      "id": "Dir 4.10",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-L1-HEADER-POLYGLOT"
+      ],
+      "owner_checkpoint": "2.16"
+    },
+    {
+      "id": "Dir 4.11",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 4.11: run tartarus review \u003cdir\u003e --directive 4.11"
+      ],
+      "owner_checkpoint": "2.17"
+    },
+    {
+      "id": "Dir 4.12",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "unenforced (owner 7.1): Allocation banned by construction in 7.1; T-L1-NO-MALLOC detects today."
+      ],
+      "owner_checkpoint": "7.1"
+    },
+    {
+      "id": "Dir 4.13",
+      "kind": "directive",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "no review attestation for Dir 4.13: run tartarus review \u003cdir\u003e --directive 4.13"
+      ],
+      "owner_checkpoint": "8.21a"
+    },
+    {
+      "id": "Dir 4.14",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-D4-14",
+        "testdata/misra25/d4_14/neg_index"
+      ],
+      "owner_checkpoint": "8.11"
+    },
+    {
+      "id": "Dir 4.15",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "evidence-missing",
+      "evidence_kind": [
+        "static-decidable",
+        "dynamic"
+      ],
+      "evidence": [
+        "T-M25-D4-15",
+        "T-L4-ASAN-UBSAN",
+        "testdata/misra25/d4_15"
+      ],
+      "owner_checkpoint": "8.10"
+    },
+    {
+      "id": "Rule 1.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-CLANG-*",
+        "T-MISRA-1.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 1.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic",
+        "formal"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN",
+        "T-L4-MSAN",
+        "T-L4-TYSAN",
+        "T-L5-CBMC"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-2.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-2.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.3",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-2.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.4",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-2.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.5",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-2.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.6",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*"
+      ],
+      "owner_checkpoint": "8.29"
+    },
+    {
+      "id": "Rule 2.7",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-2.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 2.8",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.29"
+    },
+    {
+      "id": "Rule 3.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-3.1",
+        "testdata/compiler_evidence/rule_3.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 4.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-4.1"
+      ],
+      "owner_checkpoint": "8.30"
+    },
+    {
+      "id": "Rule 4.2",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-4.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.1"
+      ],
+      "owner_checkpoint": "8.28"
+    },
+    {
+      "id": "Rule 5.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-5.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.6"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.8"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.9",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-5.9"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 5.10",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "own-findings: arch/leon3/leon3_runtime.c:21",
+        "own-findings: arch/leon3/leon3_runtime.c:22",
+        "own-findings: arch/leon3/leon3_runtime.c:23",
+        "own-findings: arch/leon3/leon3_runtime.c:24"
+      ],
+      "owner_checkpoint": "8.27"
+    },
+    {
+      "id": "Rule 6.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-BITFIELD-PACK",
+        "T-MISRA-6.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 6.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-BITFIELD-PACK",
+        "T-MISRA-6.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 6.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.31"
+    },
+    {
+      "id": "Rule 7.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-7.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 7.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-7.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 7.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-7.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 7.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-7.4",
+        "testdata/compiler_evidence/rule_7.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-8.1",
+        "testdata/compiler_evidence/rule_8.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-8.2",
+        "testdata/compiler_evidence/rule_8.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-8.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-8.4",
+        "testdata/compiler_evidence/rule_8.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-8.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-8.6"
+      ],
+      "owner_checkpoint": "13.22"
+    },
+    {
+      "id": "Rule 8.7",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "disapplied",
+      "status": "disapplied-by-GRP",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "GRP: Disapplied (scope: objects and functions exported in the slice's public header)"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-8.8"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.9",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: arch/leon3/leon3_runtime.c:16",
+        "own-findings: include/tartarus_runtime.c:5"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 8.11",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-8.11"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.12",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-8.12"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.13",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-8.13"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.18",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-TENTATIVE-DEF",
+        "testdata/misra25/r8_18_19/neg_8_18"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 8.19",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-TENTATIVE-DEF",
+        "testdata/misra25/r8_18_19/neg_8_19_obj"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 9.1",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable",
+        "dynamic"
+      ],
+      "evidence": [
+        "T-CLANG-*",
+        "T-MISRA-9.1",
+        "T-L4-MSAN",
+        "testdata/misra25/legacy/neg_9_1",
+        "no completed L4-msan in the report"
+      ],
+      "owner_checkpoint": "8.16"
+    },
+    {
+      "id": "Rule 9.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-9.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 9.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-9.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 10.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: arch/leon3/leon3_runtime.c:122"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 10.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-10.2"
+      ],
+      "owner_checkpoint": "8.22"
+    },
+    {
+      "id": "Rule 10.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-10.3"
+      ],
+      "owner_checkpoint": "8.18"
+    },
+    {
+      "id": "Rule 10.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-10.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 10.5",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-10.5"
+      ],
+      "owner_checkpoint": "8.22"
+    },
+    {
+      "id": "Rule 10.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-10.6"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 10.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-10.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 10.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: arch/dos/tartarus_dos_runtime.c:82",
+        "own-findings: arch/leon3/leon3_runtime.c:91",
+        "own-findings: tools/tartarus-core/main.c:145"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 11.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-11.1"
+      ],
+      "owner_checkpoint": "8.23"
+    },
+    {
+      "id": "Rule 11.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-11.2"
+      ],
+      "owner_checkpoint": "8.23"
+    },
+    {
+      "id": "Rule 11.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "dynamic"
+      ],
+      "evidence": [
+        "T-MISRA-11.3",
+        "T-L4-TYSAN"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 11.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-R11-4",
+        "testdata/misra25/r11_4/neg_mmio_style"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 11.5",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: arch/dos/tartarus_dos_runtime.c:173",
+        "own-findings: arch/leon3/leon3_runtime.c:189",
+        "own-findings: arch/leon3/leon3_runtime.c:231",
+        "own-findings: arch/leon3/leon3_runtime.c:233",
+        "own-findings: arch/leon3/leon3_runtime.c:244",
+        "own-findings: arch/leon3/leon3_runtime.c:255",
+        "own-findings: arch/leon3/leon3_runtime.c:257",
+        "own-findings: include/tartarus_runtime.c:37"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 11.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-11.6"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 11.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-11.8"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 11.9",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-11.9"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 11.11",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-R11-11",
+        "testdata/misra25/r11_11/neg_if"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 12.1",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: arch/dos/tartarus_dos_runtime.c:182",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:191",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:230",
+        "own-findings: arch/leon3/leon3_runtime.c:198",
+        "own-findings: arch/leon3/leon3_runtime.c:207"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 12.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "dynamic"
+      ],
+      "evidence": [
+        "T-MISRA-12.2",
+        "T-L4-ASAN-UBSAN"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 12.3",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-12.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 12.4",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-12.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 12.5",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.33"
+    },
+    {
+      "id": "Rule 13.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.32"
+    },
+    {
+      "id": "Rule 13.3",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-13.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 13.4",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-13.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 13.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-13.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 13.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-13.6"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 14.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-14.1"
+      ],
+      "owner_checkpoint": "8.22"
+    },
+    {
+      "id": "Rule 14.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-14.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 14.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-14.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 14.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-14.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.1",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-GOTO-POLICY",
+        "T-MISRA-15.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-GOTO-POLICY",
+        "T-MISRA-15.2",
+        "testdata/negative/05_backward_goto"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-GOTO-POLICY",
+        "T-MISRA-15.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.4",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-15.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.5",
+      "kind": "rule",
+      "original_category": "disapplied",
+      "tier0_category": "disapplied",
+      "status": "disapplied-by-GRP",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "GRP: Disapplied"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 15.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-15.6"
+      ],
+      "owner_checkpoint": "8.40"
+    },
+    {
+      "id": "Rule 15.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-15.7"
+      ],
+      "owner_checkpoint": "8.40"
+    },
+    {
+      "id": "Rule 16.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.1"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.2"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler",
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-CLANG-*",
+        "T-MISRA-16.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.6"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 16.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-16.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-17.1"
+      ],
+      "owner_checkpoint": "8.20"
+    },
+    {
+      "id": "Rule 17.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-L1-NO-RECURSION",
+        "T-MISRA-17.2",
+        "testdata/negative/03_recursion"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.3",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "own-findings: core/t_cscan/cli/cscan_main.c:48",
+        "own-findings: tools/tartarus-core/main.c:107",
+        "own-findings: tools/tartarus-core/main.c:421",
+        "own-findings: tools/tartarus-core/main.c:428",
+        "own-findings: tools/tartarus-core/main.c:439",
+        "own-findings: tools/tartarus-core/main.c:442"
+      ],
+      "owner_checkpoint": "13.16"
+    },
+    {
+      "id": "Rule 17.4",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-CLANG-*",
+        "testdata/compiler_evidence/rule_17.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-17.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-M25-R17-7",
+        "testdata/misra25/r17_7/neg_plain"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 17.8",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "own-findings: arch/dos/tartarus_dos_runtime.c:69",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:83",
+        "own-findings: arch/leon3/leon3_runtime.c:82",
+        "own-findings: arch/leon3/leon3_runtime.c:92"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 17.12",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.23"
+    },
+    {
+      "id": "Rule 17.13",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.24"
+    },
+    {
+      "id": "Rule 18.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic",
+        "formal"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN",
+        "T-L5-CBMC",
+        "testdata/negative/15_oob_asan",
+        "no completed L4-asan-ubsan, L5-cbmc in the report"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 18.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-R18-2",
+        "testdata/misra25/r18_2_3/neg_sub_two_arrays"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 18.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-R18-3",
+        "testdata/misra25/r18_2_3/neg_lt_unknown"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 18.4",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: core/t_cscan/cli/cscan_main.c:130",
+        "own-findings: tools/tartarus-core/main.c:172",
+        "own-findings: tools/tartarus-core/main.c:315",
+        "own-findings: tools/tartarus-core/main.c:322"
+      ],
+      "owner_checkpoint": "13.16"
+    },
+    {
+      "id": "Rule 18.5",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-PTR-DEPTH",
+        "T-MISRA-18.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 18.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-R18-6",
+        "testdata/misra25/r18_6/neg_return"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 18.9",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.23"
+    },
+    {
+      "id": "Rule 19.1",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN"
+      ],
+      "owner_checkpoint": "8.34"
+    },
+    {
+      "id": "Rule 19.2",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "disapplied",
+      "status": "disapplied-by-GRP",
+      "replaced_by": "T-L1-TAGGED-UNION",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "GRP: Disapplied (replaced by T-L1-TAGGED-UNION)"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 19.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-M25-R19-3",
+        "testdata/misra25/r19_3/neg_cross_read"
+      ],
+      "owner_checkpoint": "8.6"
+    },
+    {
+      "id": "Rule 20.1",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "own-findings: arch/dos/tartarus_dos_runtime.c:33",
+        "own-findings: arch/leon3/leon3_runtime.c:18"
+      ],
+      "owner_checkpoint": "8.26"
+    },
+    {
+      "id": "Rule 20.2",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-20.2"
+      ],
+      "owner_checkpoint": "8.26"
+    },
+    {
+      "id": "Rule 20.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "review"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-20.3",
+        "testdata/compiler_evidence/rule_20.3"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-20.4",
+        "T-L1-OBJ-MACRO-ENUM"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.5",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-FN-MACRO",
+        "T-MISRA-20.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.26"
+    },
+    {
+      "id": "Rule 20.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-MISRA-20.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-20.8"
+      ],
+      "owner_checkpoint": "8.26"
+    },
+    {
+      "id": "Rule 20.9",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "compiler"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-20.9"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.10",
+      "kind": "rule",
+      "original_category": "advisory",
+      "tier0_category": "required",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-FN-MACRO",
+        "T-MISRA-20.10"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.11",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-20.11"
+      ],
+      "owner_checkpoint": "5.12"
+    },
+    {
+      "id": "Rule 20.12",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-20.12"
+      ],
+      "owner_checkpoint": "5.12"
+    },
+    {
+      "id": "Rule 20.13",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "review"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-20.13",
+        "testdata/compiler_evidence/rule_20.13"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.14",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "compiler",
+        "review"
+      ],
+      "evidence": [
+        "T-GCC-*",
+        "T-MISRA-20.14",
+        "testdata/compiler_evidence/rule_20.14"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 20.15",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-20.15"
+      ],
+      "owner_checkpoint": "8.27"
+    },
+    {
+      "id": "Rule 21.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: core/t_cscan/cli/cscan_main.c:122",
+        "own-findings: core/t_cscan/cli/cscan_main.c:139",
+        "own-findings: core/t_cscan/cli/cscan_main.c:143",
+        "own-findings: tools/tartarus-core/main.c:166",
+        "own-findings: tools/tartarus-core/main.c:216",
+        "own-findings: tools/tartarus-core/main.c:220",
+        "own-findings: tools/tartarus-core/main.c:286",
+        "own-findings: tools/tartarus-core/main.c:328",
+        "own-findings: tools/tartarus-core/main.c:329",
+        "own-findings: tools/tartarus-core/main.c:373",
+        "own-findings: tools/tartarus-core/main.c:375",
+        "own-findings: tools/tartarus-core/main.c:398",
+        "own-findings: tools/tartarus-core/main.c:399"
+      ],
+      "owner_checkpoint": "13.16"
+    },
+    {
+      "id": "Rule 21.4",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.4"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.5",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-SIGNAL",
+        "T-MISRA-21.5"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.6",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: core/t_cscan/cli/cscan_main.c:1",
+        "own-findings: internal/export/export.go:336",
+        "own-findings: internal/export/runtime_assets.go:325",
+        "own-findings: tools/tartarus-core/main.c:3"
+      ],
+      "owner_checkpoint": "13.16"
+    },
+    {
+      "id": "Rule 21.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.7"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "finding",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "own-findings: internal/export/export.go:339",
+        "own-findings: internal/export/runtime_assets.go:328"
+      ],
+      "owner_checkpoint": "13.20"
+    },
+    {
+      "id": "Rule 21.9",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.20"
+    },
+    {
+      "id": "Rule 21.10",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.20"
+    },
+    {
+      "id": "Rule 21.13",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-L1-CTYPE-CAST",
+        "testdata/misra25/legacy/neg_21_13"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.14",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-21.14"
+      ],
+      "owner_checkpoint": "8.20"
+    },
+    {
+      "id": "Rule 21.15",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable",
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-21.15"
+      ],
+      "owner_checkpoint": "8.25"
+    },
+    {
+      "id": "Rule 21.16",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-NO-MEMCMP-STRUCT",
+        "T-MISRA-21.16",
+        "testdata/negative/09_memcmp_struct"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.17",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN",
+        "testdata/misra25/legacy/neg_21_17",
+        "no completed L4-asan-ubsan in the report"
+      ],
+      "owner_checkpoint": "8.16"
+    },
+    {
+      "id": "Rule 21.18",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "dynamic"
+      ],
+      "evidence": [
+        "T-L4-ASAN-UBSAN"
+      ],
+      "owner_checkpoint": "8.35"
+    },
+    {
+      "id": "Rule 21.19",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-21.19"
+      ],
+      "owner_checkpoint": "8.36"
+    },
+    {
+      "id": "Rule 21.20",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-21.20"
+      ],
+      "owner_checkpoint": "8.36"
+    },
+    {
+      "id": "Rule 21.21",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.21"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 21.24",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-BANNED-LIBC"
+      ],
+      "owner_checkpoint": ""
+    },
+    {
+      "id": "Rule 22.1",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 22.2",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.37"
+    },
+    {
+      "id": "Rule 22.3",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 22.4",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.38"
+    },
+    {
+      "id": "Rule 22.5",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-22.5"
+      ],
+      "owner_checkpoint": "8.38"
+    },
+    {
+      "id": "Rule 22.6",
+      "kind": "rule",
+      "original_category": "mandatory",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [],
+      "owner_checkpoint": "8.38"
+    },
+    {
+      "id": "Rule 22.7",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-22.7"
+      ],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 22.8",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-22.8"
+      ],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 22.9",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-22.9"
+      ],
+      "owner_checkpoint": "8.21"
+    },
+    {
+      "id": "Rule 22.10",
+      "kind": "rule",
+      "original_category": "required",
+      "tier0_category": "mandatory",
+      "status": "unenforced",
+      "evidence_kind": [
+        "review"
+      ],
+      "evidence": [
+        "T-MISRA-22.10"
+      ],
+      "owner_checkpoint": "8.21"
+    }
+  ]
+}

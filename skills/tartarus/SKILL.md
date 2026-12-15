@@ -24,6 +24,7 @@ Require `"status": "pass"` before trusting verification runs.
 - Print the condensed Tartarus C89 rulebook & workflow playbook: `tartarus guide [--json]`
 - Look up any rule's cause, fix hint, and C89 example: `tartarus explain <RULE_ID> [--json]` (or `tartarus explain --list`, generated human index in `docs/rules.md`)
 - Guideline Compliance Summary of a slice (every C90 MISRA guideline: compliant, disapplied-by-GRP, finding, unenforced or evidence-missing, with owner; no deviated status): `tartarus audit <dir> --gcs [--json] [--strict]`
+- Contract-lock report of every slice under a path (lock valid or drift with the rule `check` would report, dependency locks, review attestation fresh/stale/missing/absent, deviations always 0, suppression count): `tartarus audit <path> --locks [--json]`; exit 1 when any lock drifts or an attestation is stale or missing. A stale attestation means its covered sources changed: re-record it with `tartarus review` and re-lock.
 - Every failing diagnostic in `--json` and text output also includes an actionable `hint` automatically.
 - Full CLI command and flag summary: see [§7. CLI Command Reference](#7-cli-command-reference) below (generated from `tartarus help --json`).
 
@@ -200,7 +201,7 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 ## 7. CLI Command Reference
 
 <!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
-<!-- source-sha256: 50f6667f6b0f4156829191148d169ba97b66c39f12a96e4418b77ac5a4baf072 -->
+<!-- source-sha256: 9208db33e113602bc4fb1bb87babd5e548a45ee5a1b6efca67ecd877a8399874 -->
 
 Generated from `tartarus help --json` (26 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
 
@@ -219,7 +220,7 @@ Generated from `tartarus help --json` (26 commands). Run `tartarus help <command
 | `ratchet` | Initialize or inspect a shrink-only L1 baseline on a brownfield slice | `tartarus ratchet <init\|status> <dir> [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]` |
 | `export` | Export a verified slice as standalone 2-file C89/C++ or --modular bundle | `tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89\|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--image tartarus:dev] [--json]` |
 | `explain` | Show rationale, C89 example, and fix for any Tartarus rule ID | `tartarus explain <RULE_ID> [--misra-texts <file>] [--json]`<br>`tartarus explain --list [--json]`<br>`tartarus explain --tiers [--json]`<br>`tartarus explain --misra <guideline id> [--misra-texts <file>] [--json]`<br>`tartarus explain --misra --list [--json]` |
-| `audit` | Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub) | `tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit --ub [--json]` |
+| `audit` | Guideline Compliance Summary (--gcs), contract-lock report (--locks), clean-room audit (--clean-room), or UB ledger (--ub) | `tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit <path> --locks [--json]`<br>`tartarus audit --ub [--json]` |
 | `review` | Record a review attestation for a non-mechanical directive | `tartarus review <dir> --directive <id> --evidence "<text>" [--reviewer <name>] [--json]` |
 | `upgrade` | Migrate a slice to a newer release (dry run unless --apply) | `tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]` |
 | `repin` | Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent) | `tartarus repin <dir> --deps --reason "<why>" [--json]`<br>_Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up._ |

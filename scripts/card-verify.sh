@@ -32,6 +32,12 @@
 # Makefile's verification targets do.
 : "${TARTARUS_FORMAL_TIMEOUT:=120}"
 export TARTARUS_FORMAL_TIMEOUT
+# A Verify block runs `make image`, then commands that may omit --image: they
+# must test that image (the Makefile's IMAGE, tartarus:dev), not the pinned
+# published release the binary falls back to (CP 8.19). A caller's
+# TARTARUS_IMAGE wins.
+: "${TARTARUS_IMAGE:=tartarus:dev}"
+export TARTARUS_IMAGE
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)

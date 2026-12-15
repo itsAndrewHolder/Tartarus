@@ -68,6 +68,7 @@
         "examples/ringbuf/**"
       ],
       "tests": [
+        "TestAuditGCSGoldenE2E",
         "TestFixApplyUnlockedE2E",
         "TestObjConstZeroCostE2E",
         "TestPositiveExamplesE2E",
@@ -428,6 +429,15 @@
       ],
       "none": true,
       "why": "MISRA prose; the embedded tables beside it are judged by the closure table"
+    },
+    {
+      "paths": [
+        "internal/audit/testdata/**"
+      ],
+      "tests": [
+        "TestAuditGCSGoldenE2E"
+      ],
+      "why": "the Guideline Compliance Summary golden"
     }
   ]
 }

@@ -2,9 +2,9 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Codex",
+      "reviewer": "Claude (CP 8.19)",
       "date": "2026-12-15",
-      "evidence": "CP 8.12 compared 150 covered files to the prior review. Only t_os.h, t_os.c and t_os_posix.c among those files changed. Those and the formal and test programs have only read/write flag and EPIPE status renames and line wrapping. No assembly, calling convention, clobber, ABI or register change. Prior assembly evidence remains applicable.",
+      "evidence": "CP 8.19 re-review after CP 8.13 (Dir 4.6 sized types). Of the 150 covered files, 12 C files changed and no assembly file did (all 144 arch/linux/*.S thunks hash-identical to the CP 8.12 record). The changes are type spellings at the C-to-assembly boundary: every thunk prototype in t_os_sys.h, the _libc.c wrappers and t_os.c/t_os_posix.c return t_isys instead of long, the clock and sleep thunks take t_isys pointers instead of long pointers, and the UART backend calls the runtime halt and write through t_irt/t_usys. tartarus_sys.h declares t_isys as signed long, t_irt as signed int and t_usys as unsigned long on all 15 lanes, each with a compile-time size check, so every argument, result register, width and signedness the assembly sees is unchanged. The UART exit now goes through a C wrapper (os_uart_exit) instead of pointing straight at t_rt_halt; that is a C call, not assembly. The documented calling conventions, clobbers, stack use and position independence recorded at CP 7.17 still describe the thunks exactly.",
       "covers": {
         "manifest_hash": "a7946119994cd6b4f298fadfd4b1c7175a613ecf3b98361bf0eebdcf8a8a8d75",
         "source_hashes": {
@@ -144,20 +144,20 @@
           "arch/linux/t_os_sys_write.sparc.S": "1f66cb231ab8841ad4e7050ab9f19cb2e650ca0b8a2094ac11b78d5989049288",
           "arch/linux/t_os_sys_write.sparc64.S": "d0473de6626511ba376f11f765543833d44f9f7a307cba9b74e20d7086431daf",
           "arch/linux/t_os_sys_write.x86_64.S": "3d7791039bb6b7e5500035df6716e9cd5e082a444941830faecceab7e1dd2da2",
-          "t_os.c": "b9688eea5ff3d1c8e414d9eb7674c99518dbc82a1b0b6673f70e25f7bd1fe70c",
+          "t_os.c": "29b5436e2b3a11d897c18e4ad959753e7ff7f7926c63e617337d84fea46abbb9",
           "t_os.h": "6ede4e67cf0ba58752fbe5fa374402404ddebb36c455bff10951d6d3e8d938d0",
-          "t_os_none.c": "8c6c143d8820b4918079e7a48446974099e2dd200c86045b05569adf6e70a90c",
-          "t_os_posix.c": "7c53a2754d37ddac8f947e9d38fcb2a8f42cfa129ddf1158dc80ab12ca31f890",
-          "t_os_sys_close_libc.c": "d2ad54534ae0ca1abebf4182d5be26a7abd1df2e1f6af25c869c98c75518055f",
+          "t_os_none.c": "d3e1d0212b4f73c32aa7f66aa0708a7b801880abc880216254194c272f07da74",
+          "t_os_posix.c": "315fec01252e2cc83c02cb6c76cef92411237561fe14e5620b42081bd30700c1",
+          "t_os_sys_close_libc.c": "0b22de62c5223bb5e6a6bb10beeb3a51bbc5626e9aeb759ed0e10782f6cf0e7e",
           "t_os_sys_exit_libc.c": "81b587c5c8b0c651dc35fb8627622f9613c6ae83d1f7929f7808c034a37e6b9e",
-          "t_os_sys_fcntl_libc.c": "e30c437c0c3b0f5ecd059aec17ec50786d905553f1cacf9c8a6f86ec1923bb76",
-          "t_os_sys_getpid_libc.c": "738810edd6db6c84b308c39c9e9b73236c7949ced6b561000fe56911e83f1020",
-          "t_os_sys_lseek_libc.c": "fccd7ff32cb5b5fbab4cfa385fbb3f0ce931db81189242cb19decee157315f15",
-          "t_os_sys_open_libc.c": "aee56175cbb958f9ae5f1c23b2e43aa830ce3e10dc79a768cbd45e3dd9b97cdd",
-          "t_os_sys_read_libc.c": "d067f8e097bdd0ed380efcf1e3e097ef95951730279a6acadd029baa988d8cf4",
-          "t_os_sys_unlink_libc.c": "4187329e6b17e1d05c48c74111aa154e8b3b0976af5930d60ff671041da55378",
-          "t_os_sys_write_libc.c": "8c5e14386cc4d48c06aca95a11131fcf5f8c3c2096812e688949a30a4e84824f",
-          "t_os_uart.c": "9776b0a65abc864588d510a030eeb2326bcc814866112b2e1e499b2346d78213"
+          "t_os_sys_fcntl_libc.c": "d8d3a3fa97cc8a18cde127e92cae0ddde6529f6cf62070e61a2fb681e9570761",
+          "t_os_sys_getpid_libc.c": "6f17d99f5bd0ec05d741e5340bb654fb4a57ae92d4391d6637f318daf5e2e98d",
+          "t_os_sys_lseek_libc.c": "2861fdf465c2dcd57c14f31b568346f94fbde378208bcdb43981aad31d91a2d2",
+          "t_os_sys_open_libc.c": "031408657d8967367cb8678ec9d14f1b71054252e017b2ddce704e4844b3624b",
+          "t_os_sys_read_libc.c": "39322dd48f930840cc7607a052bccf1267366dd793aa485fc4f72b77e54c5d6e",
+          "t_os_sys_unlink_libc.c": "95ead2e797821fd1df615ff0713e113a45048492ce73330d92e65266cc50bd22",
+          "t_os_sys_write_libc.c": "e77552352708a45bcc516bc2918eccf45afa07725533d7b8d82cbff39f36d30f",
+          "t_os_uart.c": "3fbc76ccc596cd4a54080fad93423f466e50d8625a1e7b939d52db1964ce0fe4"
         }
       }
     }

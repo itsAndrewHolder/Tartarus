@@ -139,10 +139,11 @@ var cliCommands = []cliCommandDoc{
 	},
 	{
 		Name:    "audit",
-		Summary: "Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)",
+		Summary: "Guideline Compliance Summary (--gcs), contract-lock report (--locks), clean-room audit (--clean-room), or UB ledger (--ub)",
 		Usage: []string{
 			"tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]",
 			"tartarus audit <dir> --clean-room [--upstream <path>] [--json]",
+			"tartarus audit <path> --locks [--json]",
 			"tartarus audit --ub [--json]",
 		},
 	},

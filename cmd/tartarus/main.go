@@ -4349,6 +4349,7 @@ func cmdAudit(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true, "upstream": true})
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
+	locks := fs.Bool("locks", false, "Report every slice's contract-lock state under <path>: lock, dependency locks, review attestation, zero deviations (CP 8.19)")
 	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
 	cleanRoomMode := fs.Bool("clean-room", false, "Run the clean-room spec, evidence log, visibility, and similarity audit (CP 4.0a)")
 	upstreamPath := fs.String("upstream", "", "Path to upstream reference source (outside ~/Work) for --clean-room similarity/spec checks")
@@ -4361,6 +4362,27 @@ func cmdAudit(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if *locks {
+		if len(pos) < 1 || *gcs || *ubMode || *cleanRoomMode {
+			printUsage("audit")
+			return 2
+		}
+		r, err := audit.BuildLocks(audit.LocksInputs{Target: pos[0], CountSuppressions: gates.CountSuppressions})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(r); err != nil {
+				return 2
+			}
+		} else {
+			r.WriteText(os.Stdout)
+		}
+		return r.ExitCode()
 	}
 	if *cleanRoomMode {
 		if len(pos) < 1 {
