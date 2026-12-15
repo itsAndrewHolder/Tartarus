@@ -28,6 +28,9 @@ type misra25ExpectRow struct {
 	// a named gate must itself fail. L1 gates run the --fast pre-flight, any
 	// other gate runs alone in the verify phase (--only, as a gate's repro).
 	Gate string `json:"gate,omitempty"`
+	// Hint (CP 8.20) is text the neg finding's hint must contain: the
+	// banned-library table's replacement for the facility.
+	Hint string `json:"hint,omitempty"`
 }
 
 // gateName is the row's gate with the L1-tartarus-lint default applied.
@@ -228,6 +231,9 @@ func TestMisra25(t *testing.T) {
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if r.Hint != "" && !strings.Contains(matched.Hint, r.Hint) {
+						t.Fatalf("neg fixture %s/%s: %s hint %q does not name %q", r.Slug, dirName, r.Rule, matched.Hint, r.Hint)
 					}
 					if r.Gate != "" {
 						failed := false

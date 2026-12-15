@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "banned",
+  "purpose": "Call time() declared by hand, no <time.h> (Rule 21.10, CP 8.20)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "banned.h",
+  "sources": [
+    "banned.c"
+  ],
+  "tests": [
+    "test_banned.c"
+  ],
+  "formal_harnesses": []
+}

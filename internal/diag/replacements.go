@@ -27,7 +27,8 @@ type Replacement struct {
 // T-L1-BANNED-LIBC, T-L1-NO-MALLOC, T-L1-NO-SIGNAL, and the MISRA 21.x
 // library/time/stdio rules are generated from this table.
 var Replacements = []Replacement{
-	// T-L1-BANNED-LIBC (tools/tartarus-lint/src/checks_ast.cpp isBannedLibcName)
+	// T-L1-BANNED-LIBC (tools/tartarus-lint/src/checks_misra25.cpp
+	// kBannedFacilities, CP 8.20; replacement_test.go checks the two agree)
 	{Banned: "gets", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "strcpy", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
 	{Banned: "strcat", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
@@ -56,19 +57,42 @@ var Replacements = []Replacement{
 	{Banned: "__builtin_alloca", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
 	{Banned: "aligned_alloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
 
-	// T-L1-NO-SIGNAL (checks_ast.cpp VisitCallExpr + checks_pp.cpp InclusionDirective)
+	// Rule 21.9 and 21.10 functions, Rule 17.1 and 21.4 macros, Rule 21.14
+	// and Tier 0 string comparison (CP 8.20)
+	{Banned: "qsort", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sort_records", Slice: "core/t_sort", Header: "core/t_sort/t_sort.h"},
+	{Banned: "bsearch", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sort_search", Slice: "core/t_sort", Header: "core/t_sort/t_sort.h"},
+	{Banned: "clock", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_mono", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "time", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "difftime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_mono", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "mktime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "strftime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "localtime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "gmtime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "asctime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "ctime", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_clock_real", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "va_start", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "va_arg", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "va_copy", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "va_end", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "memcmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_str_eq", Slice: "core/t_str", Header: "core/t_str/t_str.h"},
+	{Banned: "strcmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_str_cmp", Slice: "core/t_str", Header: "core/t_str/t_str.h"},
+	{Banned: "strncmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_str_cmp", Slice: "core/t_str", Header: "core/t_str/t_str.h"},
+
+	// T-L1-NO-SIGNAL (calls; the table's FUNCTION rows with that rule)
 	{Banned: "signal", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "raise", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_raise", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
-	{Banned: "<signal.h>", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 
-	// Built M7 replacements for MISRA 21.x / planned M8 facility bans
-	{Banned: "<time.h>", RuleID: "T-MISRA-21.10", ReplacementSymbol: "t_os_clock_mono", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	// T-L1-BANNED-HEADER (the table's HEADER rows, CP 8.20). <setjmp.h> has
+	// no row: its facilities setjmp/longjmp are CP 7.27 gaps (CP 9.14).
+	{Banned: "<stdarg.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "<signal.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+	{Banned: "<time.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_os_clock_mono", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
+
+	// Built M7 replacements for MISRA 21.x bans still owned by later cards
 	{Banned: "<fenv.h>", RuleID: "T-MISRA-21.12", ReplacementSymbol: "t_os_fp_round_get", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "<stdio.h>", RuleID: "T-MISRA-21.6", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "getenv", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_getenv", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "exit", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_exit_code", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
-	{Banned: "qsort", RuleID: "T-MISRA-21.9", ReplacementSymbol: "t_sort_records", Slice: "core/t_sort", Header: "core/t_sort/t_sort.h"},
-	{Banned: "bsearch", RuleID: "T-MISRA-21.9", ReplacementSymbol: "t_sort_search", Slice: "core/t_sort", Header: "core/t_sort/t_sort.h"},
 }
 
 // normalizeBannedName canonicalizes a banned identifier or header name for

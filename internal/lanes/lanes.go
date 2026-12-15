@@ -266,7 +266,7 @@ var OSDeclFuncs = []OSDeclFunc{
 	{"clock_gettime", "time.h"},
 	{"nanosleep", "time.h"},
 	{"futex", ""},
-	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-NO-SIGNAL) and pipe2 is
+	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-BANNED-HEADER since CP 8.20) and pipe2 is
 	// a GNU extension, so these have no libc path on any lane.
 	{"rt_sigaction", ""},
 	{"kill", ""},

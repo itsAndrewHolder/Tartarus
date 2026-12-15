@@ -198,6 +198,11 @@
       "checkpoint": "8.14",
       "bytes": 338954,
       "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.14 (bc00c73d4252, 3678973684 bytes, up from 3678634730). CP 8.14: tartarus-lint Dir 4.8 check (+339 KB lint binary)"
+    },
+    {
+      "checkpoint": "8.20",
+      "bytes": 21892,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.20 (dde461d51fac, 3678995576 bytes, up from 3678973684). CP 8.20: banned-library table, include and macro checks in tartarus-lint (+21 KB)"
     }
   ],
   "wine_allowance_bytes": 0

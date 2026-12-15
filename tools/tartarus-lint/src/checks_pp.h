@@ -32,6 +32,25 @@ public:
                      clang::SrcMgr::CharacteristicKind FileType,
                      clang::FileID PrevFID) override;
 
+    // CP 8.20: banned headers (T-L1-BANNED-HEADER) by the name as written.
+    void InclusionDirective(clang::SourceLocation HashLoc,
+                            const clang::Token &IncludeTok,
+                            llvm::StringRef FileName,
+                            bool IsAngled,
+                            clang::CharSourceRange FilenameRange,
+                            clang::OptionalFileEntryRef File,
+                            llvm::StringRef SearchPath,
+                            llvm::StringRef RelativePath,
+                            const clang::Module *SuggestedModule,
+                            bool ModuleImported,
+                            clang::SrcMgr::CharacteristicKind FileType) override;
+
+    // CP 8.20: banned library macros (va_start, setjmp, ...).
+    void MacroExpands(const clang::Token &MacroNameTok,
+                      const clang::MacroDefinition &MD,
+                      clang::SourceRange Range,
+                      const clang::MacroArgs *Args) override;
+
     void EndOfMainFile() override;
 
 private:

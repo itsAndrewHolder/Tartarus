@@ -141,54 +141,127 @@ func extractBalancedBlock(src string, start int) (string, error) {
 	return "", fmt.Errorf("unterminated brace block")
 }
 
-// scanLintBannedNames scans tools/tartarus-lint/src/ for every banned libc
-// function, malloc-family function, and signal function/header checked by L1.
+// lintBannedRow is one row of tartarus-lint's banned-library table
+// (kBannedFacilities in checks_misra25.cpp, CP 8.20).
+type lintBannedRow struct {
+	Name, Kind, Rule, Guideline, Replacement, Header, Method string
+	Tier0Only                                                bool
+}
+
+// key is the row's name as Replacements spells it: headers in angle brackets.
+func (r lintBannedRow) key() string {
+	if r.Kind == "HEADER" {
+		return normalizeBannedName(r.Name)
+	}
+	return r.Name
+}
+
+// preCP820Banned are the names tartarus-lint banned before CP 8.20 (CP 7.27
+// isBannedLibcName, CP 7.15 signal checks). The table may only grow: none of
+// these may disappear (CP 8.20 "Do not remove an existing banned name").
+var preCP820Banned = []string{
+	"gets", "strcpy", "strcat", "sprintf", "vsprintf",
+	"scanf", "fscanf", "sscanf", "vscanf", "vfscanf", "vsscanf",
+	"atoi", "atol", "atof", "strtok", "rand", "srand",
+	"system", "popen", "tmpnam", "mktemp", "setjmp", "longjmp",
+	"signal", "raise", "<signal.h>",
+}
+
+// headerFacilities names, for a banned header with no replacement row, the
+// facilities whose recorded gaps stand for it. <setjmp.h> is covered by the
+// setjmp/longjmp gaps until CP 9.14 lands core/t_ctx; when those rows go,
+// the header needs its own replacement row.
+var headerFacilities = map[string][]string{
+	"<setjmp.h>": {"setjmp", "longjmp"},
+}
+
+// bannedRuleForKind is the only rule each kind of table row may report.
+var bannedRuleForKind = map[string][]string{
+	"FUNCTION":  {"T-L1-BANNED-LIBC", "T-L1-NO-SIGNAL"},
+	"HEADER":    {"T-L1-BANNED-HEADER"},
+	"MACRO":     {"T-L1-BANNED-LIBC"},
+	"CHAR_DATA": {"T-L1-BANNED-LIBC"},
+}
+
+// scanLintBannedTable parses kBannedFacilities, one row per line.
+func scanLintBannedTable(repoRoot string) ([]lintBannedRow, error) {
+	path := filepath.Join(repoRoot, "tools", "tartarus-lint", "src", "checks_misra25.cpp")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	src := string(b)
+	idx := strings.Index(src, "kBannedFacilities[] =")
+	if idx < 0 {
+		return nil, fmt.Errorf("kBannedFacilities[] not found in %s", path)
+	}
+	block, err := extractBalancedBlock(src, idx)
+	if err != nil {
+		return nil, fmt.Errorf("kBannedFacilities[] block: %w", err)
+	}
+	rowRe := regexp.MustCompile(`^\s*\{"([^"]+)", BannedFacility::(FUNCTION|HEADER|MACRO|CHAR_DATA), "([^"]*)", "([^"]*)", "([^"]*)", "([^"]*)", "([^"]*)", (true|false)\},\s*$`)
+	var rows []lintBannedRow
+	seen := map[string]bool{}
+	for n, line := range strings.Split(block, "\n") {
+		t := strings.TrimSpace(line)
+		if !strings.HasPrefix(t, "{\"") {
+			continue
+		}
+		m := rowRe.FindStringSubmatch(line)
+		if m == nil {
+			return nil, fmt.Errorf("kBannedFacilities line %d is not one row in the expected form: %q", n+1, t)
+		}
+		r := lintBannedRow{Name: m[1], Kind: m[2], Rule: m[3], Guideline: m[4], Replacement: m[5], Header: m[6], Method: m[7], Tier0Only: m[8] == "true"}
+		id := r.Kind + " " + r.Name
+		if seen[id] {
+			return nil, fmt.Errorf("kBannedFacilities lists %s twice", id)
+		}
+		seen[id] = true
+		ok := false
+		for _, rule := range bannedRuleForKind[r.Kind] {
+			ok = ok || rule == r.Rule
+		}
+		if !ok {
+			return nil, fmt.Errorf("kBannedFacilities %s reports %s, want one of %v", id, r.Rule, bannedRuleForKind[r.Kind])
+		}
+		if (r.Replacement == "") != (r.Header == "") {
+			return nil, fmt.Errorf("kBannedFacilities %s: replacement and header must both be set or both empty", id)
+		}
+		if r.Replacement == "" && r.Method == "" {
+			return nil, fmt.Errorf("kBannedFacilities %s has neither a replacement nor a method in words", id)
+		}
+		rows = append(rows, r)
+	}
+	if len(rows) < len(preCP820Banned) {
+		return nil, fmt.Errorf("kBannedFacilities has %d rows, fewer than the %d names banned before CP 8.20", len(rows), len(preCP820Banned))
+	}
+	return rows, nil
+}
+
+// scanLintBannedNames returns every name tartarus-lint bans: the
+// banned-library table and the malloc family (isMallocFamilyName).
 func scanLintBannedNames(repoRoot string) ([]string, error) {
+	rows, err := scanLintBannedTable(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]bool{}
+	for _, r := range rows {
+		found[r.key()] = true
+	}
+	for _, name := range preCP820Banned {
+		if !found[normalizeBannedName(name)] {
+			return nil, fmt.Errorf("banned name %q (banned before CP 8.20) is missing from kBannedFacilities", name)
+		}
+	}
+
 	astPath := filepath.Join(repoRoot, "tools", "tartarus-lint", "src", "checks_ast.cpp")
 	astBytes, err := os.ReadFile(astPath)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", astPath, err)
 	}
 	astSrc := string(astBytes)
-
-	ppPath := filepath.Join(repoRoot, "tools", "tartarus-lint", "src", "checks_pp.cpp")
-	ppBytes, err := os.ReadFile(ppPath)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", ppPath, err)
-	}
-	ppSrc := string(ppBytes)
-
-	found := map[string]bool{}
-	quotedRe := regexp.MustCompile(`"([^"]+)"`)
 	cmpNameRe := regexp.MustCompile(`\b(?:name|cname)\s*==\s*"([^"]+)"`)
-
-	// 1. isBannedLibcName: kBanned[] string list.
-	idx := strings.Index(astSrc, "bool isBannedLibcName(")
-	if idx < 0 {
-		return nil, fmt.Errorf("isBannedLibcName not found in %s", astPath)
-	}
-	fnBlock, err := extractBalancedBlock(astSrc, idx)
-	if err != nil {
-		return nil, fmt.Errorf("isBannedLibcName block: %w", err)
-	}
-	arrIdx := strings.Index(fnBlock, "kBanned[]")
-	if arrIdx < 0 {
-		return nil, fmt.Errorf("kBanned[] not found in isBannedLibcName")
-	}
-	arrBlock, err := extractBalancedBlock(fnBlock, arrIdx)
-	if err != nil {
-		return nil, fmt.Errorf("kBanned[] block: %w", err)
-	}
-	libcCount := 0
-	for _, m := range quotedRe.FindAllStringSubmatch(arrBlock, -1) {
-		found[normalizeBannedName(m[1])] = true
-		libcCount++
-	}
-	if libcCount < 23 {
-		return nil, fmt.Errorf("expected at least 23 banned libc names in isBannedLibcName, found %d", libcCount)
-	}
-
-	// 2. isMallocFamilyName: name == "..." comparisons.
 	mIdx := strings.Index(astSrc, "bool isMallocFamilyName(")
 	if mIdx < 0 {
 		return nil, fmt.Errorf("isMallocFamilyName not found in %s", astPath)
@@ -206,40 +279,53 @@ func scanLintBannedNames(repoRoot string) ([]string, error) {
 		return nil, fmt.Errorf("expected at least 7 malloc-family names in isMallocFamilyName, found %d", mallocCount)
 	}
 
-	// 3. T-L1-NO-SIGNAL call-site checks in checks_ast.cpp.
-	sigCallRe := regexp.MustCompile(`(?s)if\s*\(([^{]+)\)\s*\{\s*addDiag\("T-L1-NO-SIGNAL"`)
-	sigCount := 0
-	for _, m := range sigCallRe.FindAllStringSubmatch(astSrc, -1) {
-		for _, cm := range cmpNameRe.FindAllStringSubmatch(m[1], -1) {
-			found[normalizeBannedName(cm[1])] = true
-			sigCount++
-		}
-	}
-	if sigCount < 2 {
-		return nil, fmt.Errorf("expected at least 2 signal call names for T-L1-NO-SIGNAL in %s, found %d", astPath, sigCount)
-	}
-
-	// 4. T-L1-NO-SIGNAL header check in checks_pp.cpp.
-	sigHdrRe := regexp.MustCompile(`(?s)if\s*\(([^{]+signal\.h[^{]*)\)\s*\{[^}]*addDiag\("T-L1-NO-SIGNAL"`)
-	hdrCount := 0
-	for _, m := range sigHdrRe.FindAllStringSubmatch(ppSrc, -1) {
-		for _, qm := range quotedRe.FindAllStringSubmatch(m[1], -1) {
-			if strings.HasSuffix(qm[1], ".h") {
-				found[normalizeBannedName(qm[1])] = true
-				hdrCount++
-			}
-		}
-	}
-	if hdrCount < 1 {
-		return nil, fmt.Errorf("expected <signal.h> include check in %s", ppPath)
-	}
-
 	out := make([]string, 0, len(found))
 	for name := range found {
 		out = append(out, name)
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// validateLintTableAgainstReplacements: every table row with a replacement
+// names exactly the Replacements row's symbol, header and rule; every row
+// without one is a CP 7.27 gap, or a header whose facilities are all gaps.
+func validateLintTableAgainstReplacements(rows []lintBannedRow, repl []Replacement, gaps replacementGapsFile) error {
+	gapSet := map[string]bool{}
+	for _, g := range gaps.Gaps {
+		gapSet[normalizeBannedName(g.Banned)] = true
+	}
+	byName := map[string]Replacement{}
+	for _, r := range repl {
+		byName[normalizeBannedName(r.Banned)] = r
+	}
+	for _, r := range rows {
+		k := r.key()
+		if r.Replacement == "" {
+			if gapSet[k] {
+				continue
+			}
+			members, ok := headerFacilities[k]
+			if !ok {
+				return fmt.Errorf("kBannedFacilities %s %s has no replacement and no gap", r.Kind, r.Name)
+			}
+			for _, f := range members {
+				if !gapSet[f] {
+					return fmt.Errorf("kBannedFacilities %s has no replacement row and its facility %s is no longer a gap: add a %s replacement row", k, f, k)
+				}
+			}
+			continue
+		}
+		g, ok := byName[k]
+		if !ok {
+			return fmt.Errorf("kBannedFacilities %s %s names %s but internal/diag/replacements.go has no row", r.Kind, r.Name, r.Replacement)
+		}
+		if g.ReplacementSymbol != r.Replacement || g.Header != r.Header || g.RuleID != r.Rule {
+			return fmt.Errorf("kBannedFacilities %s %s = {%s, %s, %s}, replacements.go = {%s, %s, %s}",
+				r.Kind, r.Name, r.Rule, r.Replacement, r.Header, g.RuleID, g.ReplacementSymbol, g.Header)
+		}
+	}
+	return nil
 }
 
 // stripCCommentsAndLiterals removes C/C++ comments and string/character
@@ -439,6 +525,14 @@ func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []R
 		key := normalizeBannedName(name)
 		_, hasRepl := rowByBanned[key]
 		_, hasGap := gapByBanned[key]
+		if members, ok := headerFacilities[key]; ok && !hasRepl && !hasGap {
+			hasGap = true
+			for _, f := range members {
+				if _, g := gapByBanned[f]; !g {
+					hasGap = false
+				}
+			}
+		}
 		if !hasRepl && !hasGap {
 			return fmt.Errorf("banned lint name %q has neither a row in internal/diag/replacements.go nor an existing gap in replacement_gaps.json", name)
 		}
@@ -697,6 +791,33 @@ func TestReplacementInvariant(t *testing.T) {
 	if err := validateReplacementTable(repoRoot, bannedFromLint, Replacements, gaps); err != nil {
 		t.Fatalf("replacement invariant failed: %v", err)
 	}
+	lintRows, err := scanLintBannedTable(repoRoot)
+	if err != nil {
+		t.Fatalf("scan kBannedFacilities: %v", err)
+	}
+	if err := validateLintTableAgainstReplacements(lintRows, Replacements, gaps); err != nil {
+		t.Fatalf("lint table vs replacements.go: %v", err)
+	}
+	t.Run("rejects_table_drift", func(t *testing.T) {
+		drift := append([]lintBannedRow(nil), lintRows...)
+		for i := range drift {
+			if drift[i].Name == "qsort" {
+				drift[i].Replacement = "t_sort_search"
+			}
+		}
+		if validateLintTableAgainstReplacements(drift, Replacements, gaps) == nil {
+			t.Fatal("a table row naming a different symbol than replacements.go passed")
+		}
+		noSetjmpGap := replacementGapsFile{SchemaVersion: gaps.SchemaVersion}
+		for _, g := range gaps.Gaps {
+			if g.Banned != "setjmp" {
+				noSetjmpGap.Gaps = append(noSetjmpGap.Gaps, g)
+			}
+		}
+		if validateLintTableAgainstReplacements(lintRows, Replacements, noSetjmpGap) == nil {
+			t.Fatal("<setjmp.h> passed without a replacement row after the setjmp gap was removed")
+		}
+	})
 
 	// Verify generated hints and source files contain no forbidden terms.
 	forbiddenRe := regexp.MustCompile(`strtol|explicit_allocator|DP-`)
@@ -713,13 +834,18 @@ func TestReplacementInvariant(t *testing.T) {
 			t.Errorf("%s contains forbidden token matching %s", rel, forbiddenRe.String())
 		}
 	}
+	for _, r := range lintRows {
+		if forbiddenRe.MatchString(r.Method) || strings.Contains(strings.ToLower(r.Method), "permit") {
+			t.Errorf("kBannedFacilities %s hint text contains a forbidden term: %q", r.Name, r.Method)
+		}
+	}
 	for _, doc := range AllRules() {
 		if forbiddenRe.MatchString(doc.Hint) {
 			t.Errorf("rule %s Hint contains forbidden token: %q", doc.ID, doc.Hint)
 		}
 	}
 	for _, ruleID := range []string{
-		"T-L1-BANNED-LIBC", "T-L1-NO-MALLOC", "T-L1-NO-SIGNAL",
+		"T-L1-BANNED-LIBC", "T-L1-BANNED-HEADER", "T-L1-NO-MALLOC", "T-L1-NO-SIGNAL",
 		"T-MISRA-21.3", "T-MISRA-21.5", "T-MISRA-21.6",
 		"T-MISRA-21.7", "T-MISRA-21.8", "T-MISRA-21.9", "T-MISRA-21.10",
 	} {
@@ -743,6 +869,12 @@ func TestReplacementInvariant(t *testing.T) {
 		doc, _ := LookupRule("T-L1-NO-MALLOC")
 		if !strings.Contains(doc.Hint, r.ReplacementSymbol) {
 			t.Errorf("T-L1-NO-MALLOC hint missing %q: %q", r.ReplacementSymbol, doc.Hint)
+		}
+	}
+	for _, r := range ReplacementsForRule("T-L1-BANNED-HEADER") {
+		doc, _ := LookupRule("T-L1-BANNED-HEADER")
+		if !strings.Contains(doc.Hint, r.ReplacementSymbol) {
+			t.Errorf("T-L1-BANNED-HEADER hint missing %q: %q", r.ReplacementSymbol, doc.Hint)
 		}
 	}
 	for _, r := range ReplacementsForRule("T-L1-NO-SIGNAL") {

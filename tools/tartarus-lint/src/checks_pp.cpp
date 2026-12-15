@@ -361,6 +361,61 @@ void TartarusPPCallbacks::checkDirectiveAllowlist(const std::string &AbsPath) {
     }
 }
 
+void TartarusPPCallbacks::InclusionDirective(clang::SourceLocation HashLoc,
+                                             const clang::Token &IncludeTok,
+                                             llvm::StringRef FileName,
+                                             bool IsAngled,
+                                             clang::CharSourceRange FilenameRange,
+                                             clang::OptionalFileEntryRef File,
+                                             llvm::StringRef SearchPath,
+                                             llvm::StringRef RelativePath,
+                                             const clang::Module *SuggestedModule,
+                                             bool ModuleImported,
+                                             clang::SrcMgr::CharacteristicKind FileType) {
+    (void)IncludeTok;
+    (void)FilenameRange;
+    (void)File;
+    (void)SearchPath;
+    (void)RelativePath;
+    (void)SuggestedModule;
+    (void)ModuleImported;
+    // A quoted include of a slice's own header named like a standard one is
+    // not the standard header; addDiag keeps only directives in the slice.
+    if (Cfg_.quarantine || (!IsAngled && FileType == clang::SrcMgr::C_User)) {
+        return;
+    }
+    const BannedFacility *B = findBannedFacility(FileName.str(), BannedFacility::HEADER);
+    if (!B) {
+        return;
+    }
+    addDiag(B->rule, HashLoc,
+            "Including <" + FileName.str() + "> is forbidden" + bannedFacilityGuideline(*B) + ".",
+            bannedFacilityHint(*B));
+}
+
+void TartarusPPCallbacks::MacroExpands(const clang::Token &MacroNameTok,
+                                       const clang::MacroDefinition &MD,
+                                       clang::SourceRange Range,
+                                       const clang::MacroArgs *Args) {
+    (void)MD;
+    (void)Range;
+    (void)Args;
+    if (Cfg_.quarantine) {
+        return;
+    }
+    const clang::IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
+    if (!II) {
+        return;
+    }
+    const BannedFacility *B = findBannedFacility(II->getName().str(), BannedFacility::MACRO);
+    if (!B) {
+        return;
+    }
+    addDiag(B->rule, MacroNameTok.getLocation(),
+            "Library facility '" + II->getName().str() + "' is forbidden" + bannedFacilityGuideline(*B) + ".",
+            bannedFacilityHint(*B));
+}
+
 void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
                                       FileChangeReason Reason,
                                       clang::SrcMgr::CharacteristicKind FileType,
@@ -377,20 +432,6 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
     }
     if (FileType == clang::SrcMgr::C_User && ppAllowlistApplies(file)) {
         PPAllowFiles_.insert(file);
-    }
-
-    // Detect #include <signal.h> initiated from inside --slice-dir.
-    if (!Cfg_.quarantine && file.size() >= 8 && file.substr(file.size() - 8) == "signal.h") {
-        clang::FileID FID = SM.getFileID(SpellLoc);
-        clang::SourceLocation IncLoc = SM.getIncludeLoc(FID);
-        if (IncLoc.isValid()) {
-            std::string incFile = SM.getFilename(SM.getSpellingLoc(IncLoc)).str();
-            if (isPathInSlice(incFile, Cfg_)) {
-                addDiag("T-L1-NO-SIGNAL", IncLoc,
-                        "Including <signal.h> is forbidden under Tartarus Layer 1 rules.",
-                        "Use explicit error returns and deterministic control flow instead of signals.");
-            }
-        }
     }
 
     if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&

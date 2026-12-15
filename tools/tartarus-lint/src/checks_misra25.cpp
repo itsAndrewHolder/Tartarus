@@ -7955,4 +7955,95 @@ void Misra25Visitor::runRules() {
     }
 }
 
+// kBannedFacilities is the banned-library table (CP 8.20, Q39). Every row
+// with a replacement names a symbol declared in an existing, tested core/
+// slice; internal/diag/replacements.go carries the same rows (the hint
+// source for docs) and replacement_test.go checks both agree. Rows without a
+// replacement are the CP 7.27 gaps (internal/diag/replacement_gaps.json).
+// One row per line: replacement_test.go parses this table.
+static const BannedFacility kBannedFacilities[] = {
+    // CP 7.27 names (isBannedLibcName before CP 8.20)
+    {"gets", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_host_read_file", "core/t_host/t_host.h", "", false},
+    {"strcpy", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "t_sb_append_str", "core/t_sb/t_sb.h", "", false},
+    {"strcat", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "t_sb_append_str", "core/t_sb/t_sb.h", "", false},
+    {"sprintf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_sb_append_u32_dec", "core/t_sb/t_sb.h", "", false},
+    {"vsprintf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_sb_append_bytes", "core/t_sb/t_sb.h", "", false},
+    {"scanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"fscanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"sscanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"vscanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"vfscanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"vsscanf", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_str_cur_init", "core/t_str/t_str.h", "", false},
+    {"atoi", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.7", "t_str_parse_i32", "core/t_str/t_str.h", "", false},
+    {"atol", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.7", "t_str_parse_i32", "core/t_str/t_str.h", "", false},
+    {"atof", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.7", "", "", "Parse decimal text with explicit range and error checks.", false},
+    {"strtok", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "t_str_split_next", "core/t_str/t_str.h", "", false},
+    {"rand", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.24", "t_prng_u32", "core/t_prng/t_prng.h", "", false},
+    {"srand", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.24", "t_prng_seed", "core/t_prng/t_prng.h", "", false},
+    {"system", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "", "", "Process spawning stays in adopted or quarantined code.", false},
+    {"popen", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "", "", "Process spawning stays in adopted or quarantined code.", false},
+    {"tmpnam", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_os_temp_open", "core/t_os/t_os.h", "", false},
+    {"mktemp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "t_os_temp_open", "core/t_os/t_os.h", "", false},
+    {"setjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    {"longjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    // Rule 21.9: <stdlib.h> sorting and searching
+    {"qsort", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.9", "t_sort_records", "core/t_sort/t_sort.h", "", false},
+    {"bsearch", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.9", "t_sort_search", "core/t_sort/t_sort.h", "", false},
+    // Rule 21.10: <time.h>
+    {"clock", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_mono", "core/t_os/t_os.h", "", false},
+    {"time", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "", false},
+    {"difftime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_mono", "core/t_os/t_os.h", "Subtract two t_os clock readings.", false},
+    {"mktime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    {"strftime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    {"localtime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    {"gmtime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    {"asctime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    {"ctime", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.10", "t_os_clock_real", "core/t_os/t_os.h", "Keep time as an epoch count; there is no calendar conversion.", false},
+    // Rule 21.5: <signal.h> (calls keep their CP 7.15 rule)
+    {"signal", BannedFacility::FUNCTION, "T-L1-NO-SIGNAL", "21.5", "t_os_signal_watch", "core/t_os/t_os.h", "Watch the signal and poll the flag with t_os_flag_take.", false},
+    {"raise", BannedFacility::FUNCTION, "T-L1-NO-SIGNAL", "21.5", "t_os_raise", "core/t_os/t_os.h", "", false},
+    // Headers (T-L1-BANNED-HEADER)
+    {"stdarg.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
+    {"setjmp.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    {"signal.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.5", "t_os_signal_watch", "core/t_os/t_os.h", "Watch the signal and poll the flag with t_os_flag_take.", false},
+    {"time.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.10", "t_os_clock_mono", "core/t_os/t_os.h", "Read t_os clocks (t_os_clock_real for wall time).", false},
+    // Macros (a C library may define these as macros, never calls)
+    {"va_start", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
+    {"va_arg", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
+    {"va_copy", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
+    {"va_end", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
+    {"setjmp", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    // Rule 21.14 and Tier 0 string comparison: calls on character data
+    {"memcmp", BannedFacility::CHAR_DATA, "T-L1-BANNED-LIBC", "21.14", "t_str_eq", "core/t_str/t_str.h", "Compare string views.", false},
+    {"strcmp", BannedFacility::CHAR_DATA, "T-L1-BANNED-LIBC", "", "t_str_cmp", "core/t_str/t_str.h", "Compare string views.", true},
+    {"strncmp", BannedFacility::CHAR_DATA, "T-L1-BANNED-LIBC", "", "t_str_cmp", "core/t_str/t_str.h", "Compare string views.", true},
+};
+
+const BannedFacility *findBannedFacility(const std::string &name, BannedFacility::Kind kind) {
+    for (const BannedFacility &row : kBannedFacilities) {
+        if (row.kind == kind && name == row.name) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+std::string bannedFacilityHint(const BannedFacility &row) {
+    std::string out = row.method;
+    if (row.replacement[0] != '\0') {
+        if (!out.empty()) {
+            out += " ";
+        }
+        out += "Replacement: " + std::string(row.replacement) + " (" + row.header + ").";
+    }
+    return out;
+}
+
+std::string bannedFacilityGuideline(const BannedFacility &row) {
+    if (row.guideline[0] == '\0') {
+        return "";
+    }
+    return std::string(" (MISRA C:2025 Rule ") + row.guideline + ")";
+}
+
 } // namespace tartarus

@@ -559,5 +559,93 @@
     "file": "r21_17.c",
     "line": 7,
     "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_stdarg",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_sb_append_str"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_qsort",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 14,
+    "hint": "t_sort_records"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_time_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_os_clock_mono"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_time_call",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 8,
+    "hint": "t_os_clock_real"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_signal_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_os_signal_watch"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_setjmp_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "status code"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_memcmp_string",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 7,
+    "hint": "t_str_eq"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_strcmp_tier0",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 7,
+    "hint": "t_str_cmp"
+  },
+  {
+    "slug": "banned",
+    "kind": "pos",
+    "dir": "pos_replacements",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 0
+  },
+  {
+    "slug": "banned",
+    "kind": "pos",
+    "dir": "pos_strcmp_tier1",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 0
   }
 ]

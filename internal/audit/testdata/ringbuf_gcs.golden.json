@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 26,
+    "compliant": 32,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 13,
-    "unenforced": 119
+    "unenforced": 113
   },
   "rows": [
     {
@@ -1675,15 +1675,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "static-decidable",
-        "review"
+        "static-decidable"
       ],
       "evidence": [
-        "T-MISRA-17.1"
+        "T-L1-BANNED-HEADER",
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-17.1",
+        "testdata/misra25/banned/neg_stdarg"
       ],
-      "owner_checkpoint": "8.20"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 17.2",
@@ -2222,13 +2224,15 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable"
       ],
       "evidence": [
+        "T-L1-BANNED-HEADER",
         "T-L1-BANNED-LIBC",
-        "T-MISRA-21.4"
+        "T-MISRA-21.4",
+        "testdata/misra25/banned/neg_setjmp_h"
       ],
       "owner_checkpoint": ""
     },
@@ -2237,13 +2241,15 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable"
       ],
       "evidence": [
+        "T-L1-BANNED-HEADER",
         "T-L1-NO-SIGNAL",
-        "T-MISRA-21.5"
+        "T-MISRA-21.5",
+        "testdata/misra25/banned/neg_signal_h"
       ],
       "owner_checkpoint": ""
     },
@@ -2299,24 +2305,33 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.20"
+      "evidence": [
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.9",
+        "testdata/misra25/banned/neg_qsort"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 21.10",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.20"
+      "evidence": [
+        "T-L1-BANNED-HEADER",
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.10",
+        "testdata/misra25/banned/neg_time_h"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 21.13",
@@ -2339,14 +2354,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-21.14"
+        "T-L1-BANNED-LIBC",
+        "T-MISRA-21.14",
+        "testdata/misra25/banned/neg_memcmp_string"
       ],
-      "owner_checkpoint": "8.20"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 21.15",

@@ -1497,17 +1497,18 @@
   },
   {
    "id": "Rule 17.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
-    "static-decidable",
-    "review"
+    "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-L1-BANNED-LIBC",
     "T-MISRA-17.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/banned/neg_stdarg",
    "owner_checkpoint": "8.20",
-   "note": "Cppcheck addon reports it (CP 8.16); banned-library table (8.20) will enforce it."
+   "note": "Banned-library table (CP 8.20): <stdarg.h> header and va_* macros."
   },
   {
    "id": "Rule 17.2",
@@ -1975,31 +1976,33 @@
   },
   {
    "id": "Rule 21.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-BANNED-LIBC",
     "T-MISRA-21.4"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/banned/neg_setjmp_h",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (CP 8.20): <setjmp.h>, setjmp, longjmp; t_ctx pending (9.14)."
   },
   {
    "id": "Rule 21.5",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-NO-SIGNAL",
     "T-MISRA-21.5"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/banned/neg_signal_h",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (CP 8.20): <signal.h>; signal()/raise() via T-L1-NO-SIGNAL."
   },
   {
    "id": "Rule 21.6",
@@ -2044,25 +2047,32 @@
   },
   {
    "id": "Rule 21.9",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.9"
+   ],
+   "fixture": "testdata/misra25/banned/neg_qsort",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Banned-library table (CP 8.20): qsort/bsearch; hint names t_sort."
   },
   {
    "id": "Rule 21.10",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.10"
+   ],
+   "fixture": "testdata/misra25/banned/neg_time_h",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20); OS confinement (8.21) also covers it."
+   "note": "Banned-library table (CP 8.20): <time.h> and its functions; hint names t_os clocks."
   },
   {
    "id": "Rule 21.13",
@@ -2080,16 +2090,18 @@
   },
   {
    "id": "Rule 21.14",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
     "T-MISRA-21.14"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/banned/neg_memcmp_string",
    "owner_checkpoint": "8.20",
-   "note": "Cppcheck addon reports it (CP 8.16); banned-library table (8.20) will enforce it."
+   "note": "Banned-library table (CP 8.20): memcmp on plain-char data, stricter than the guideline."
   },
   {
    "id": "Rule 21.15",

@@ -843,7 +843,7 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-SIGNAL": {
 		ID:         "T-L1-NO-SIGNAL",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "<signal.h>, signal(), or raise() used in a non-quarantine slice.",
+		Summary:           "signal() or raise() called in a non-quarantine slice (including <signal.h> is T-L1-BANNED-HEADER).",
 		Rationale:         "Asynchronous signal handlers introduce UB and nondeterminism.",
 		Hint:              replacementHintForRule("T-L1-NO-SIGNAL", "Return explicit error status codes synchronously instead of signal handlers; for watched signals (INT, TERM, HUP, USR1, USR2, ALRM) use ", " and poll with t_os_flag_take."),
 		Example:           "Bad:  #include <signal.h>\nGood: t_os_signal_watch(T_OS_SIG_TERM, &g_stop); ... t_os_flag_take(&g_stop, &stop);",
@@ -853,12 +853,22 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-BANNED-LIBC": {
 		ID:         "T-L1-BANNED-LIBC",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Unsafe or nondeterministic libc function (strcpy, sprintf, atoi, rand, system, etc.) called.",
-		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution.",
+		Summary:           "Banned standard library facility used: unsafe or nondeterministic calls (strcpy, sprintf, atoi, rand, system, ...), qsort/bsearch (Rule 21.9), <time.h> functions (Rule 21.10), <stdarg.h> or setjmp macros (Rules 17.1, 21.4), memcmp on character data (Rule 21.14), or strcmp/strncmp in Tier 0.",
+		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution; every ban names a verified core/ replacement (Q39, CP 8.20 table in checks_misra25.cpp).",
 		Hint:              replacementHintForRule("T-L1-BANNED-LIBC", "Use bounded Tier 0 core/ replacements: ", "."),
 		Example:           "Bad:  atoi(s)\nGood: t_str_parse_i32(t_str_from_cstr(s), 10U, &val);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "selecting a bounded replacement changes semantics and needs developer judgement",
+	},
+	"T-L1-BANNED-HEADER": {
+		ID:         "T-L1-BANNED-HEADER",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10).",
+		Rationale:         "These headers bring variadic argument access, non-local jumps, asynchronous signals and unbounded time and date conversions; every ban names its core/ replacement (Q39, CP 8.20).",
+		Hint:              replacementHintForRule("T-L1-BANNED-HEADER", "Use Tier 0 core/ replacements: ", "; replace <setjmp.h> with status codes returned up the call chain."),
+		Example:           "Bad:  #include <time.h>\nGood: t_os_clock_mono(&now);",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "removing a header means rewriting the code that uses it around a different API",
 	},
 	"T-L1-NO-MALLOC": {
 		ID:         "T-L1-NO-MALLOC",

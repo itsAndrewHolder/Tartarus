@@ -140,19 +140,28 @@ const clang::Expr *stripAllCasts(const clang::Expr *E) {
     return E;
 }
 
-bool isBannedLibcName(const std::string &name) {
-    static const char *const kBanned[] = {
-        "gets", "strcpy", "strcat", "sprintf", "vsprintf",
-        "scanf", "fscanf", "sscanf", "vscanf", "vfscanf", "vsscanf",
-        "atoi", "atol", "atof", "strtok", "rand", "srand",
-        "system", "popen", "tmpnam", "mktemp", "setjmp", "longjmp"
-    };
-    for (const char *b : kBanned) {
-        if (name == b) {
-            return true;
-        }
+// isPlainCharData: an argument is a string literal or points to (or is an
+// array of) plain char, Tartarus's character data; t_u8 byte data is not.
+bool isPlainCharData(const clang::Expr *Arg) {
+    const clang::Expr *E = stripAllCasts(Arg);
+    if (!E) {
+        return false;
     }
-    return false;
+    if (llvm::isa<clang::StringLiteral>(E)) {
+        return true;
+    }
+    clang::QualType T = E->getType().getCanonicalType();
+    clang::QualType Elem;
+    if (const auto *PT = T->getAs<clang::PointerType>()) {
+        Elem = PT->getPointeeType();
+    } else if (T->isArrayType()) {
+        Elem = clang::QualType(T->getArrayElementTypeNoTypeQual(), 0);
+    } else {
+        return false;
+    }
+    const auto *BT = Elem.getCanonicalType()->getAs<clang::BuiltinType>();
+    return BT && (BT->getKind() == clang::BuiltinType::Char_S ||
+                  BT->getKind() == clang::BuiltinType::Char_U);
 }
 
 bool isMallocFamilyName(const std::string &name) {
@@ -993,20 +1002,40 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         CrossTU_.test_referenced_funcs.insert(cname);
     }
 
-    if (!Cfg_.quarantine && (cname == "signal" || cname == "raise")) {
-        addDiag("T-L1-NO-SIGNAL", CE->getBeginLoc(),
-                "Signal handler function '" + cname + "' is forbidden.",
-                "Handle errors synchronously via explicit return values.");
-    }
-
-    if (isBannedLibcName(cname)) {
-        addDiag("T-L1-BANNED-LIBC", CE->getBeginLoc(),
-                "Unsafe or nondeterministic libc function '" + cname + "' is forbidden.",
-                "Use bounded, checked C89 alternatives with explicit error handling.");
+    // CP 8.20: the banned-library table (checks_misra25.cpp). A call spelled
+    // through a banned macro of the same name is reported by the macro check.
+    if (const BannedFacility *B = findBannedFacility(cname, BannedFacility::FUNCTION)) {
+        const bool signalRule = std::string(B->rule) == "T-L1-NO-SIGNAL";
+        bool viaBannedMacro = false;
+        if (CE->getBeginLoc().isMacroID()) {
+            llvm::StringRef macro = clang::Lexer::getImmediateMacroName(
+                CE->getBeginLoc(), Ctx_.getSourceManager(), Ctx_.getLangOpts());
+            viaBannedMacro = findBannedFacility(macro.str(), BannedFacility::MACRO) != nullptr;
+        }
+        if (!viaBannedMacro && !(signalRule && Cfg_.quarantine)) {
+            addDiag(B->rule, CE->getBeginLoc(),
+                    signalRule ? "Signal handler function '" + cname + "' is forbidden."
+                               : "Unsafe or nondeterministic libc function '" + cname + "' is forbidden.",
+                    bannedFacilityHint(*B));
+        }
     }
 
     if (Cfg_.quarantine) {
         return true;
+    }
+
+    if (const BannedFacility *B = findBannedFacility(cname, BannedFacility::CHAR_DATA)) {
+        if (!B->tier0_only || normalizeComplianceTier(Cfg_.compliance) == "tier0") {
+            for (unsigned i = 0; i < 2 && i < CE->getNumArgs(); ++i) {
+                if (isPlainCharData(CE->getArg(i))) {
+                    addDiag(B->rule, CE->getBeginLoc(),
+                            "Comparing character data with '" + cname + "' is forbidden" +
+                                bannedFacilityGuideline(*B) + ".",
+                            bannedFacilityHint(*B));
+                    break;
+                }
+            }
+        }
     }
 
     if (isMallocFamilyName(cname)) {

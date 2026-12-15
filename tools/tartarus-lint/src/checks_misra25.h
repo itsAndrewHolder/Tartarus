@@ -79,6 +79,37 @@ public:
 // "cxx17_strict", etc.) to a canonical tier token. Empty defaults to "tier0".
 std::string normalizeComplianceTier(const std::string &compliance);
 
+// BannedFacility is one row of the banned-library table (CP 8.20, Q39): a
+// standard library function, header or macro Tartarus rejects, the rule that
+// reports it, the MISRA C:2025 guideline it serves ("" for a Tartarus-only
+// ban), and its replacement: a core/ symbol and the header declaring it, which
+// internal/diag/replacements.go must list identically (replacement_test.go
+// checks it), or "" with a method in words when the replacement is pending
+// (internal/diag/replacement_gaps.json). CHAR_DATA rows are calls banned only
+// when an argument is plain-char data or a string literal; tier0_only rows
+// apply to Tier 0 alone.
+struct BannedFacility {
+    enum Kind { FUNCTION, HEADER, MACRO, CHAR_DATA };
+    const char *name;
+    Kind kind;
+    const char *rule;
+    const char *guideline;
+    const char *replacement;
+    const char *header;
+    const char *method;
+    bool tier0_only;
+};
+
+// findBannedFacility returns the table row for name of the given kind, or null.
+const BannedFacility *findBannedFacility(const std::string &name, BannedFacility::Kind kind);
+
+// bannedFacilityHint renders a row's hint: the method in words and the
+// replacement symbol with its header.
+std::string bannedFacilityHint(const BannedFacility &row);
+
+// bannedFacilityGuideline renders " (MISRA C:2025 Rule N)" or "".
+std::string bannedFacilityGuideline(const BannedFacility &row);
+
 // isBareTierFlag returns true when compliance is one of the CLI tier aliases
 // ("tier0", "tier1", "tier2", "tier3") rather than a schema_version 2 profile.
 bool isBareTierFlag(const std::string &compliance);
