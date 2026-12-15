@@ -9,14 +9,24 @@
 # The Makefile uses it as SHELL, so every recipe line runs inside it.
 #
 # Env: TARTARUS_HOST_RESERVE_CPUS (default 4), TARTARUS_HOST_SCOPE_MEMORY
-# (default 4G), TARTARUS_HOST_BOUNDED=0 (run the command unchanged, for a
-# caller that is already bounded).
+# (default 4G), TARTARUS_HOST_BOUNDED=0 (skip CPU and memory setup for an
+# already bounded caller). Linux still requires prlimit for the core guard.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
 	echo "usage: host-bounded.sh <command> [args...]" >&2
 	exit 2
 fi
+# Limit this process tree only, including nested and already-bounded calls.
+# Linux skips a piped core handler at exactly one byte. Bash ulimit -c uses
+# blocks, and a soft limit alone can be raised by a child.
+if [[ $OSTYPE == linux* ]]; then
+	prlimit --pid "$$" --core=1:1 || {
+		echo "host-bounded: could not set the one-byte core limit" >&2
+		exit 1
+	}
+fi
+
 if [ "${TARTARUS_HOST_BOUNDED:-1}" = "0" ] || [ "${TARTARUS_HOST_BOUNDED_INNER:-}" = "1" ]; then
 	exec "$@"
 fi
