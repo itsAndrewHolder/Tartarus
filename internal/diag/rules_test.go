@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -278,6 +279,13 @@ func TestEveryRuleHasDialectTag(t *testing.T) {
 		{ID: "T-TEST-BADDIALECT", Claim: ClaimTartarus, Dialects: []string{"c98"}},
 		{ID: "T-TEST-MISRA-C23", Claim: ClaimMisra, Dialects: []string{"c89", "c23"}},
 		{ID: "T-TEST-MISRA-CXX", Claim: ClaimMisra, Dialects: []string{"c89", "cxx17"}},
+		// CP 8.15: a rule carrying a MISRA guideline records the claim's scope.
+		{ID: "T-TEST-GUIDE-NOSCOPE", Claim: ClaimTartarus, Dialects: dialectsAllCAndCx, Guidelines: []string{"Dir 4.9"}},
+		{ID: "T-TEST-GUIDE-C23", Claim: ClaimTartarus, Dialects: dialectsAllCAndCx, Guidelines: []string{"Dir 4.9"}, GuidelineDialects: []string{"c17", "c23"}},
+		{ID: "T-TEST-GUIDE-OUTSIDE", Claim: ClaimTartarus, Dialects: []string{"c23"}, Guidelines: []string{"Dir 4.9"}, GuidelineDialects: []string{"c17"}},
+		{ID: "T-TEST-SCOPE-NOGUIDE", Claim: ClaimTartarus, Dialects: dialectsAllCAndCx, GuidelineDialects: []string{"c17"}},
+		{ID: "T-TEST-OWNSEV-NOGUIDE", Claim: ClaimTartarus, Dialects: dialectsAllCAndCx, OwnSeverity: true},
+		{ID: "T-TEST-OWNSEV-MISRA", Claim: ClaimMisra, Dialects: dialectsMisraC, Guidelines: []string{"Dir 4.9"}, GuidelineDialects: dialectsMisraC, OwnSeverity: true},
 	}
 	for _, doc := range bad {
 		if CheckDialectTag(doc) == nil {
@@ -802,5 +810,38 @@ func TestLintRelatedIdentifier(t *testing.T) {
 	want := Location{File: "a.h", Line: 3, Column: 9, Message: "First spelling: total"}
 	if err != nil || len(ds) != 1 || len(ds[0].Related) != 1 || ds[0].Related[0] != want {
 		t.Fatalf("first identifier location lost: %+v, %v", ds, err)
+	}
+}
+
+// TestNoFnMacroDir49Scope (CP 8.15): T-L1-NO-FN-MACRO is Tartarus policy on
+// every dialect, C23 and C++ included, while its Dir 4.9 claim stops at C17;
+// registering the Advisory directive never downgrades the ban, so a
+// function-like macro stays an error on every compliance tier.
+func TestNoFnMacroDir49Scope(t *testing.T) {
+	doc, ok := LookupRule("T-L1-NO-FN-MACRO")
+	if !ok {
+		t.Fatal("T-L1-NO-FN-MACRO not registered")
+	}
+	// The dynamic T-MISRA-<n> family records its claim scope too.
+	if m, ok := LookupRule("T-MISRA-DIR-4.9"); !ok || CheckDialectTag(m) != nil {
+		t.Fatalf("dynamic T-MISRA-DIR-4.9 doc invalid: %+v", m)
+	}
+	if doc.Claim != ClaimTartarus || !slices.Contains(doc.Dialects, "c23") || !slices.Contains(doc.Dialects, "cxx17") {
+		t.Fatalf("macro ban must stay a tartarus claim on every dialect: %+v", doc)
+	}
+	if !slices.Equal(doc.Guidelines, []string{"Dir 4.9"}) || !slices.Equal(doc.GuidelineDialects, dialectsMisraC) || !doc.OwnSeverity {
+		t.Fatalf("Dir 4.9 claim scope not recorded: %+v", doc)
+	}
+	for _, c := range []string{"portable", "c89_lp64", "c99_strict", "c11_strict", "c17_strict", "gnu99_linux",
+		"gnu11_linux", "gnu17_linux", "gnu11_kernel", "c23_strict", "cxx17_strict", "cxx20_strict", "cxx23_strict",
+		"gnu++17_linux", "gnu++20_linux", "gnu++23_linux"} {
+		ds := []Diagnostic{{RuleID: "T-L1-NO-FN-MACRO", Severity: "error"}}
+		ApplyComplianceSeverity(ds, c)
+		if ds[0].Severity != "error" {
+			t.Errorf("%s: function-like macro severity %q, want error", c, ds[0].Severity)
+		}
+	}
+	if cat, ok := MisraCategoryForCompliance("T-L1-NO-FN-MACRO", "c99_strict"); !ok || cat != "advisory" {
+		t.Errorf("c99_strict Dir 4.9 category = %q %v, want advisory", cat, ok)
 	}
 }

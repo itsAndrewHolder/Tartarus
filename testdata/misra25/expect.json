@@ -516,5 +516,21 @@
     "rule": "T-M25-D4-8",
     "file": "d4_8.c",
     "line": 0
+  },
+  {
+    "slug": "d4_9",
+    "kind": "neg",
+    "dir": "neg_fn_macro",
+    "rule": "T-L1-NO-FN-MACRO",
+    "file": "d4_9.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_9",
+    "kind": "pos",
+    "dir": "pos_inline_function_style",
+    "rule": "T-L1-NO-FN-MACRO",
+    "file": "d4_9.c",
+    "line": 0
   }
 ]

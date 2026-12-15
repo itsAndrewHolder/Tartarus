@@ -3,6 +3,7 @@ package diag
 import (
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -36,6 +37,17 @@ type RuleDoc struct {
 	// so ApplyComplianceSeverity keeps its error severity instead of downgrading
 	// it through the replaced guideline's Disapplied/Advisory category.
 	ReplacesDisapplied bool `json:"replaces_disapplied,omitempty"`
+	// GuidelineDialects (CP 8.15) are the dialects on which the rule's
+	// Guidelines claim holds: MISRA C:2025 stops at C17, so the list never
+	// holds c23 or C++ and is a subset of Dialects. A misra-claim rule's are
+	// its Dialects; a tartarus-claim rule that carries Guidelines states them
+	// itself (its own policy may run on more dialects than the claim covers).
+	GuidelineDialects []string `json:"guideline_dialects,omitempty"`
+	// OwnSeverity (CP 8.15) marks a tartarus-claim rule whose policy is
+	// stricter than the MISRA guideline it also meets (T-L1-NO-FN-MACRO bans
+	// every function-like macro; Dir 4.9 is Advisory): ApplyComplianceSeverity
+	// keeps the rule's own severity instead of the guideline's category.
+	OwnSeverity bool `json:"own_severity,omitempty"`
 }
 
 // Rule claim values (CP 8.1): "misra" covers MISRA C:2025 guidelines (C89..C17
@@ -76,11 +88,34 @@ func CheckDialectTag(doc RuleDoc) error {
 			return fmt.Errorf("%s: misra-claim rule must not list dialect %q", doc.ID, d)
 		}
 	}
+	if len(doc.Guidelines) > 0 {
+		if len(doc.GuidelineDialects) == 0 {
+			return fmt.Errorf("%s: carries guidelines %v but records no guideline dialects", doc.ID, doc.Guidelines)
+		}
+		for _, d := range doc.GuidelineDialects {
+			if !slices.Contains(dialectsMisraC, d) {
+				return fmt.Errorf("%s: guideline dialect %q is outside MISRA C:2025 (c89..c17)", doc.ID, d)
+			}
+			if !slices.Contains(doc.Dialects, d) {
+				return fmt.Errorf("%s: guideline dialect %q is not one of the rule's dialects", doc.ID, d)
+			}
+		}
+	} else if len(doc.GuidelineDialects) > 0 {
+		return fmt.Errorf("%s: guideline dialects without guidelines", doc.ID)
+	}
+	if doc.OwnSeverity && (doc.Claim != ClaimTartarus || len(doc.Guidelines) == 0) {
+		return fmt.Errorf("%s: own severity is for a tartarus-claim rule that also carries guidelines", doc.ID)
+	}
 	return nil
 }
 
 func init() {
 	for id, doc := range ruleRegistry {
+		// CP 8.15: a misra-claim rule's guideline claim holds on its dialects.
+		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
+			doc.GuidelineDialects = slices.Clone(doc.Dialects)
+			ruleRegistry[id] = doc
+		}
 		// Native M8 MISRA rules (T-M25-*) must declare Claim and Dialects
 		// explicitly in ruleRegistry so omissions fail TestEveryRuleHasDialectTag.
 		if strings.HasPrefix(id, "T-M25-") {
@@ -106,6 +141,9 @@ func init() {
 				g = "Dir " + strings.TrimPrefix(g, "DIR-")
 			}
 			doc.Guidelines = []string{g}
+		}
+		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
+			doc.GuidelineDialects = slices.Clone(doc.Dialects)
 		}
 		ruleRegistry[id] = doc
 	}
@@ -751,12 +789,17 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-FN-MACRO": {
 		ID:         "T-L1-NO-FN-MACRO",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Forbidden function-like macro, #undef, #, or ## token-pasting detected.",
-		Rationale:         "Tartarus-owned C has no function-like macros at all (Q44, CP 5.10): callable operations are typed C functions, asserts are t_assert(cond) / t_hot_assert(cond), and compile-time checks are manifest static_checks.",
+		Summary:           "Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9).",
+		Rationale:         "Tartarus-owned C has no function-like macros at all (Q44, CP 5.10): callable operations are typed C functions, asserts are t_assert(cond) / t_hot_assert(cond), and compile-time checks are manifest static_checks. This meets MISRA C:2025 Dir 4.9 (prefer a function to a function-like macro) on C89..C17; the ban itself is Tartarus policy and stays an error on every dialect, C23 and C++ included.",
 		Hint:              "Replace function-like macros with typed static/public C89 functions.",
-		Example:           "Bad:  #define MAX(a,b) ((a)>(b)?(a):(b))\nGood: static t_u32 max_u32(t_u32 a, t_u32 b) { ... }",
+		Example:           "Bad:  #define MAX(a,b) ((a)>(b)?(a):(b))   (Dir 4.9)\nGood: static t_u32 max_u32(t_u32 a, t_u32 b) { ... }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "converting macros to functions changes evaluation semantics the author must confirm",
+		NoMechanicalFix:   "converting macros to functions changes evaluation semantics the author must confirm",
+		Guidelines:        []string{"Dir 4.9"},
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		GuidelineDialects: dialectsMisraC,
+		OwnSeverity:       true,
 	},
 	"T-L1-PP-ALLOWLIST": {
 		ID:         "T-L1-PP-ALLOWLIST",
@@ -875,6 +918,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Hint:              "Move extern object/function declarations into the slice .h header, and replace tentative definitions with a single initialized definition in one .c file.",
 		Example:           "/* foo.h */ extern const t_u32 foo_table[4];\n/* foo.c */ const t_u32 foo_table[4] = { 1U, 2U, 3U, 4U };",
 		Guidelines:        []string{"8.18", "8.19"},
+		GuidelineDialects: dialectsMisraC,
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deciding where objects are defined affects linker and header ownership policy",
 	},
@@ -2729,6 +2773,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Guidelines:         []string{"19.2"},
 		Claim:              ClaimTartarus,
 		Dialects:           []string{"c89", "c99", "c11", "c17", "c23"},
+		GuidelineDialects:  dialectsMisraC,
 		ReplacesDisapplied: true,
 	},
 	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
@@ -2814,6 +2859,7 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			Guidelines:        []string{num},
 			Claim:             ClaimMisra,
 			Dialects:          dialectsMisraC,
+			GuidelineDialects: slices.Clone(dialectsMisraC),
 		}, true
 	}
 

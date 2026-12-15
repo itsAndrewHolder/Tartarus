@@ -752,7 +752,7 @@ func ApplyComplianceSeverity(diags []Diagnostic, compliance string) {
 		// Rules replacing a Disapplied MISRA guideline (e.g. T-L1-TAGGED-UNION
 		// replacing Rule 19.2) enforce Tartarus's own error policy and are
 		// never downgraded via the replaced guideline's Disapplied/Advisory category.
-		if doc, ok := LookupRule(diags[i].RuleID); ok && doc.ReplacesDisapplied {
+		if doc, ok := LookupRule(diags[i].RuleID); ok && (doc.ReplacesDisapplied || doc.OwnSeverity) {
 			continue
 		}
 		cat, ok := MisraCategoryForCompliance(diags[i].RuleID, compliance)

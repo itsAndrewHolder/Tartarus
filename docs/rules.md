@@ -10,7 +10,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 31d6a0053b8df99698ac0efcff033f55134198bed38532492507afacf0973bb1 -->
+<!-- source-sha256: 90b74ee2d9c329806746dc4e017aef60ae729e107f4b1b92dc938304e6d6bfb1 -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **248 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
@@ -106,7 +106,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **248 static rules** a
 | `T-L1-KERNEL-NO-FLOAT` | `L1` | Floating-point type or operation used in a gnu11_kernel slice. | Replace float/double types and operations with integer or fixed-point arithmetic. _(fix: `none`)_ |
 | `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap long declarations, expressions, or string literals to <= 100 columns. _(fix: `none`)_ |
 | `T-L1-NO-BITFIELD-PACK` | `L1` | #pragma pack, __attribute__((packed)), or signed bit-field detected. | Order struct fields naturally and serialize/deserialize wire bytes explicitly. _(fix: `none`)_ |
-| `T-L1-NO-FN-MACRO` | `L1` | Forbidden function-like macro, #undef, #, or ## token-pasting detected. | Replace function-like macros with typed static/public C89 functions. _(fix: `none`)_ |
+| `T-L1-NO-FN-MACRO` | `L1` | Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9). | Replace function-like macros with typed static/public C89 functions. _(fix: `none`)_ |
 | `T-L1-NO-MALLOC` | `L1` | Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used. | Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): malloc/alloca/__builtin_alloca -> t_arena_alloc, calloc -> t_arena_alloc_zero, aligned_alloc -> t_arena_alloc_aligned (core/t_arena/t_arena.h); realloc -> t_vec_reserve (core/t_vec/t_vec.h); free -> t_pool_free (core/t_pool/t_pool.h). _(fix: `none`)_ |
 | `T-L1-NO-MEMCMP-STRUCT` | `L1` | memcmp() called on a struct/union pointer. | Compare struct fields explicitly field-by-field. _(fix: `none`)_ |
 | `T-L1-NO-RECURSION` | `L1` | Direct or mutual recursion detected. | Replace the recursion with an explicit worklist on t_vec (core/t_vec): put the locals of one call in a frame struct, generate a vec instance for it (tartarus gen container --kind vec --type <frame_t> --type-header <file.h>), then loop while the worklist is not empty: pop a frame, and to descend push that frame back with its next step before pushing the child (see the worklist comment in the generated t_vec.h). A full worklist returns FULL instead of overflowing the stack. _(fix: `none`)_ |

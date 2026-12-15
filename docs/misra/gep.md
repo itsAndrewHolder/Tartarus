@@ -20,7 +20,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Dir 4.6 | advisory | required | enforced | T-M25-D4-6 | static-decidable | CP 8.13 | Reports declarations written with basic integer types instead of sized typedefs. |
 | Dir 4.7 | required | mandatory | partial | T-M25-R17-7 | static-decidable, review | CP 10.1 | T-M25-R17-7 catches discarded returns; status-enum enforcement lands in 10.1. |
 | Dir 4.8 | advisory | required | enforced | T-M25-D4-8 | static-decidable | CP 8.14 | Flags units passing only pointers to a slice header's complete type; size or storage counts. |
-| Dir 4.9 | advisory | required | enforced | T-L1-NO-FN-MACRO | static-decidable, review | — | Function-like macro fixture fails tartarus-lint. |
+| Dir 4.9 | advisory | required | enforced | T-L1-NO-FN-MACRO | static-decidable | CP 8.15 | Tier 0 bans every function-like macro; the Dir 4.9 claim covers C89 to C17. |
 | Dir 4.10 | required | mandatory | partial | T-L1-HEADER-POLYGLOT | static-decidable, review | owner needed | Detected, but no negative fixture proves it yet. |
 | Dir 4.11 | required | mandatory | unenforced | — | review | owner needed | No gate checks this yet. |
 | Dir 4.12 | required | mandatory | partial | T-L1-NO-MALLOC | static-decidable, review | owner needed | Detected, but no negative fixture proves it yet. |

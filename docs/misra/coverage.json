@@ -166,15 +166,14 @@
    "id": "Dir 4.9",
    "status": "enforced",
    "evidence_kind": [
-    "static-decidable",
-    "review"
+    "static-decidable"
    ],
    "enforcing_rule_ids": [
     "T-L1-NO-FN-MACRO"
    ],
-   "fixture": "testdata/negative/04_fn_macro",
-   "owner_checkpoint": "",
-   "note": "Function-like macro fixture fails tartarus-lint."
+   "fixture": "testdata/misra25/d4_9",
+   "owner_checkpoint": "8.15",
+   "note": "Tier 0 bans every function-like macro; the Dir 4.9 claim covers C89 to C17."
   },
   {
    "id": "Dir 4.10",

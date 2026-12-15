@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d4_9",
+  "purpose": "Prefer functions to function-like macros for Dir 4.9",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d4_9.h",
+  "sources": ["d4_9.c"],
+  "tests": ["test_d4_9.c"],
+  "formal_harnesses": []
+}
