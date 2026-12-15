@@ -294,7 +294,8 @@ leftover=$(find "$F1" -name '.checkpoint-close.*.tmp' | wc -l | tr -d ' ')
 # =============================================================================
 # Test 2: Close with --summary, --current, --next="M7 close", and --image-budget
 # =============================================================================
-# Ratchet ceiling in fixture is 3500000000 + 100000000 = 3600000000 (negative -5000000 ignored).
+# Recorded size in fixture is 3500000000 + 100000000 - 5000000 = 3595000000
+# (release + every addition, savings included: CP 8.12).
 plan_prefix_before=$(grep '^| Plan revision |' "$F1/docs/v0.4.0/STATE.md" | sed 's/ |$//')
 FAKE_DOCKER_SIZE=3601234567 FAKE_DOCKER_ID=1234567890abcdef \
     "$CLOSE_SH" 7.2 --next="M7 close" --date 2026-12-12 \
@@ -322,9 +323,9 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
 assert last["checkpoint"] == "7.2", last
-assert last["bytes"] == 1234567, last
+assert last["bytes"] == 6234567, last
 assert "1234567890ab" in last["reason"], last
-assert "3601234567 bytes, up from 3600000000" in last["reason"], last
+assert "3601234567 bytes, up from 3595000000" in last["reason"], last
 assert "Runner growth only." in last["reason"], last
 PY
 
@@ -333,7 +334,7 @@ PY
 # =============================================================================
 F3="$WORK/f3"
 make_fixture "$F3"
-# Saving: 3590000000 - 3600000000 = -10000000
+# Saving: 3590000000 - 3595000000 = -5000000
 FAKE_DOCKER_SIZE=3590000000 FAKE_DOCKER_ID=feedface00112233 \
     "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-12 \
     --image-budget --image-reason "Removed runner from image." \
@@ -343,7 +344,7 @@ python3 - "$F3/docker/image-budget.json" <<'PY' || fail "Test 3a: saving delta w
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
-assert last["checkpoint"] == "7.1" and last["bytes"] == -10000000, last
+assert last["checkpoint"] == "7.1" and last["bytes"] == -5000000, last
 PY
 
 # Exact cap boundary: cap_bytes (4500000000) + wine_allowance_bytes (100000) = 4500100000
@@ -357,7 +358,7 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
 assert last["name"] == "extra-tool" and last["checkpoint"] == "7.2", last
-assert last["bytes"] == 900100000, last
+assert last["bytes"] == 910100000, last
 PY
 
 # =============================================================================
@@ -432,10 +433,10 @@ printf '%s\n' "$err" | grep -q "exceeds cap ceiling" \
     || fail "Test 8a: unexpected stderr: $err"
 
 rc=0
-err=$(FAKE_DOCKER_SIZE=3600000000 "$CLOSE_SH" 7.1 --next 7.2 \
+err=$(FAKE_DOCKER_SIZE=3595000000 "$CLOSE_SH" 7.1 --next 7.2 \
     --image-budget --image-reason "Unchanged." --root "$F4" 2>&1 >/dev/null) || rc=$?
 [ "$rc" -ne 0 ] || fail "Test 8b: zero-delta image should fail"
-printf '%s\n' "$err" | grep -q "matches current allowance" \
+printf '%s\n' "$err" | grep -q "matches the recorded size" \
     || fail "Test 8b: unexpected stderr: $err"
 
 rc=0
@@ -597,5 +598,30 @@ grep -q 'strictness-check failed (exit 1); refusing to close' "$WORK/f13_err" \
 grep -q 'LOOSENING e core/t_x/tartarus.json' "$WORK/f13_err" \
     || fail "Test 13: loosening line not shown"
 assert_unchanged "$F13" "$WORK/f13_snap" "Test 13"
+
+# =============================================================================
+# Test 14 (CP 8.12): a close after a saving records the net change, and the
+# real drift-check image-budget edge agrees with the result
+# =============================================================================
+# The fixture already holds a saving (7.0: -5000000). The old code measured
+# against release + positive additions (3600000000) and wrote -4999501 here.
+F14="$WORK/f14"
+make_fixture "$F14"
+FAKE_DOCKER_SIZE=3595000499 FAKE_DOCKER_ID=0123456789abcdef \
+    "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 \
+    --image-budget --image-reason "Small growth after a saving." \
+    --root "$F14" >/dev/null || fail "Test 14: close after a saving failed"
+python3 - "$F14/docker/image-budget.json" <<'PY' || fail "Test 14: entry after a saving wrong"
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+last = data["additions"][-1]
+assert last["checkpoint"] == "7.1" and last["bytes"] == 499, last
+assert "3595000499 bytes, up from 3595000000" in last["reason"], last
+assert data["release_bytes"] + sum(e["bytes"] for e in data["additions"]) == 3595000499
+PY
+drift_out=$(DRIFT_IMAGE_BYTES=3595000499 "$REPO_ROOT/scripts/drift-check.sh" --root "$F14" \
+    --mirrors-dir "$WORK/no-mirrors" --no-docker 2>&1) || true
+printf '%s\n' "$drift_out" | grep -q '^OK image-budget: ' \
+    || fail "Test 14: drift-check image-budget not OK after the close: $(printf '%s\n' "$drift_out" | grep image-budget)"
 
 printf '%s\n' 'checkpoint-close: all tests passed'

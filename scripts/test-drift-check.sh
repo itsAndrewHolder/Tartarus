@@ -124,6 +124,12 @@ EOF
 
 **Goal.** Done card.
 
+**Verify.**
+```bash
+for s in core/*/; do ./bin/tartarus check "$s"; done   # every core/* slice
+ls core/*.c >/dev/null || true
+```
+
 ### CP 7.2: Second M7 task
 
 | Field | Value |
@@ -405,8 +411,8 @@ make_fixture "$T1" "$M1"
 cp -R "$T1" "$WORK/t1_snap"
 FAKE_DOCKER_SIZE=3300 run_drift "$T1" --mirrors-dir "$M1"
 expect_rc 0 "T1 clean"
-expect_line_count 9 "T1 clean"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors strictness; do
+expect_line_count 10 "T1 clean"
+for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors verify-globs strictness; do
     expect_line OK "$e" "T1 clean"
 done
 diff -ru --exclude=.git "$WORK/t1_snap" "$T1" || fail "T1: drift-check modified files (must be read-only)"
@@ -567,7 +573,7 @@ expect_rc 2 "T11 bad CLI option"
 # ===== Test 12: Live repo sanity run (offline, no mirrors, no docker) =====
 run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
 expect_rc 0 "T12 live repo offline"
-expect_line_count 9 "T12 live repo offline"
+expect_line_count 10 "T12 live repo offline"
 for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields; do
     expect_line OK "$e" "T12 live repo offline"
 done
@@ -591,5 +597,44 @@ printf '{"name": "t_x", "max_amendments": 9}\n' >"$T14/core/t_x/tartarus.json"
 FAKE_DOCKER_SIZE=3300 run_drift "$T14" --mirrors-dir "$M14"
 expect_rc 1 "T14 strictness loosening"
 expect_prefix "DRIFT strictness: LOOSENING e core/t_x/tartarus.json" "T14 strictness loosening"
+
+# ===== Test 15: verify-globs (CP 8.12): a bare core/* or examples/* loop =====
+T15="$WORK/t15"
+M15="$WORK/m15"
+make_fixture "$T15" "$M15"
+mutate_file "$T15/docs/v0.4.0/checkpoints/M7.md" 'for s in core/*/; do' 'for s in core/*; do'
+FAKE_DOCKER_SIZE=3300 run_drift "$T15" --mirrors-dir "$M15"
+expect_rc 1 "T15a bare core/* loop"
+expect_prefix "DRIFT verify-globs: 1 Verify line(s) list core/* or examples/* without a trailing slash: CP 7.1 (M7.md:" "T15a bare core/* loop"
+T15B="$WORK/t15b"
+M15B="$WORK/m15b"
+make_fixture "$T15B" "$M15B"
+mutate_file "$T15B/docs/v0.4.0/checkpoints/M7.md" 'for s in core/*/; do' 'for s in core/*/ examples/*; do'
+FAKE_DOCKER_SIZE=3300 run_drift "$T15B" --mirrors-dir "$M15B"
+expect_rc 1 "T15b bare examples/* loop"
+expect_line DRIFT verify-globs "T15b bare examples/* loop"
+
+# T15c: review cases. A quoted '#' hides nothing; a card's second Verify
+# block and a ~~~ fence are read; a glob before a pipe is still bare.
+T15C="$WORK/t15c"
+M15C="$WORK/m15c"
+make_fixture "$T15C" "$M15C"
+mutate_file "$T15C/docs/v0.4.0/checkpoints/M7.md" 'ls core/*.c >/dev/null || true' 'echo "a #"; for s in core/*; do :; done'
+FAKE_DOCKER_SIZE=3300 run_drift "$T15C" --mirrors-dir "$M15C"
+expect_rc 1 "T15c quoted hash"
+expect_line DRIFT verify-globs "T15c quoted hash"
+T15D="$WORK/t15d"
+M15D="$WORK/m15d"
+make_fixture "$T15D" "$M15D"
+cat >>"$T15D/docs/v0.4.0/checkpoints/M7.md" <<'EOF2'
+
+**Verify.** (second block)
+~~~sh
+ls core/* | wc -l
+~~~
+EOF2
+FAKE_DOCKER_SIZE=3300 run_drift "$T15D" --mirrors-dir "$M15D"
+expect_rc 1 "T15d second ~~~ Verify block"
+expect_line DRIFT verify-globs "T15d second ~~~ Verify block"
 
 printf '%s\n' 'drift-check: all tests passed'

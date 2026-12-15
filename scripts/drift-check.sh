@@ -23,6 +23,10 @@
 # and the final FAIL summary are not counted).
 # No flag or environment variable skips this edge.
 #
+# The verify-globs edge (CP 8.12) reports a card whose fenced Verify block
+# lists core/* or examples/* bare (no trailing slash): since CP 7.19
+# core/embed.go sits beside the slices and such a loop fails on it first.
+#
 # Exit codes:
 #   0  all edges are OK or UNCHECKED (zero DRIFT)
 #   1  one or more edges reported DRIFT
@@ -1104,6 +1108,54 @@ def check_standalone_mirrors(root: Path, mirrors_dir: Path) -> tuple[str, str]:
 STRICTNESS_TIMEOUT_S = 300
 
 
+def check_verify_globs(root: Path) -> tuple[str, str]:
+    cards_dir = root / "docs/v0.4.0/checkpoints"
+    if not cards_dir.is_dir():
+        return "UNCHECKED", "docs/v0.4.0/checkpoints absent"
+    heading = re.compile(r"^### CP ([0-9A-Za-z.]+):")
+    bare = re.compile(r"(?<![\w/.])(core|examples)/\*(?![/\w.*])")
+    fence = ("```", "~~~")
+
+    def code_part(line: str) -> str:
+        # Drop a shell comment: a '#' at line start or after whitespace,
+        # outside single and double quotes.
+        quote = ""
+        for i, ch in enumerate(line):
+            if quote:
+                if ch == quote:
+                    quote = ""
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                return line[:i]
+        return line
+
+    bad: list[str] = []
+    blocks = 0
+    for path in sorted(cards_dir.glob("M*.md")):
+        cid, state = None, 0
+        for ln, line in enumerate(read_text_exact(path).splitlines(), 1):
+            m = heading.match(line)
+            if m:
+                cid, state = m.group(1), 0
+                continue
+            if cid is None:
+                continue
+            if state in (0, 3) and line.strip().startswith("**Verify.**"):
+                state = 1
+            elif state == 1 and line.strip().startswith(fence):
+                state = 2
+                blocks += 1
+            elif state == 2:
+                if line.strip().startswith(fence):
+                    state = 3
+                elif bare.search(code_part(line)):
+                    bad.append(f"CP {cid} ({path.name}:{ln})")
+    if bad:
+        return "DRIFT", f"{len(bad)} Verify line(s) list core/* or examples/* without a trailing slash: " + ", ".join(bad[:8]) + (f" (+{len(bad) - 8} more)" if len(bad) > 8 else "")
+    return "OK", f"{blocks} Verify blocks list slice directories only"
+
+
 def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
     """Run the sibling scripts/strictness-check.sh against <root> (no shell)."""
     if not strictness_sh.is_file():
@@ -1209,6 +1261,9 @@ def main() -> int:
 
     st, msg = run_edge("standalone-mirrors", lambda: check_standalone_mirrors(root, mirrors_dir))
     results.append((st, "standalone-mirrors", msg))
+
+    st, msg = run_edge("verify-globs", lambda: check_verify_globs(root))
+    results.append((st, "verify-globs", msg))
 
     strictness_sh = default_root / "scripts" / "strictness-check.sh"
     st, msg = run_edge("strictness", lambda: check_strictness(root, strictness_sh))

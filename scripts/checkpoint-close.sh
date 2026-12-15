@@ -667,7 +667,10 @@ def update_image_budget(
     if not isinstance(additions, list):
         die("docker/image-budget.json: additions must be a list")
 
-    positive_sum = 0
+    # CP 8.12: the image recorded last is release + every addition, savings
+    # included (drift-check's "expected"); a new entry is measured against
+    # that, never against the positive-only ratchet allowance.
+    net_sum = 0
     for idx, entry in enumerate(additions):
         if not isinstance(entry, dict):
             die(f"docker/image-budget.json: additions[{idx}] must be an object")
@@ -677,29 +680,28 @@ def update_image_budget(
         ebytes = entry.get("bytes")
         if not isinstance(ebytes, int) or isinstance(ebytes, bool):
             die(f"docker/image-budget.json: additions[{idx}].bytes must be an integer")
-        if ebytes > 0:
-            positive_sum += ebytes
+        net_sum += ebytes
 
     measured_bytes, short_id = measure_docker_image(image)
 
     cap_ceiling = data["cap_bytes"] + data["wine_allowance_bytes"]
-    ratchet_ceiling = data["release_bytes"] + positive_sum
+    recorded_bytes = data["release_bytes"] + net_sum
     if measured_bytes > cap_ceiling:
         die(
             f"measured image {image} ({measured_bytes} bytes) exceeds cap ceiling "
             f"{cap_ceiling} (cap {data['cap_bytes']} + wine allowance {data['wine_allowance_bytes']})"
         )
 
-    delta = measured_bytes - ratchet_ceiling
+    delta = measured_bytes - recorded_bytes
     if delta == 0:
         die(
-            f"measured image {image} ({measured_bytes} bytes) matches current allowance "
-            f"{ratchet_ceiling}; no budget addition needed"
+            f"measured image {image} ({measured_bytes} bytes) matches the recorded size "
+            f"{recorded_bytes}; no budget addition needed"
         )
     if delta > 0:
-        direction = f"up from {ratchet_ceiling}"
+        direction = f"up from {recorded_bytes}"
     else:
-        direction = f"down from {ratchet_ceiling}"
+        direction = f"down from {recorded_bytes}"
 
     if image_reason.startswith("Measured "):
         full_reason = image_reason
