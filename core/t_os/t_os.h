@@ -67,7 +67,7 @@ typedef enum t_os_status_e {
     T_OS_INTR = 10,
     T_OS_WOULDBLOCK = 11,
     T_OS_CONNREFUSED = 12,
-    T_OS_PIPE = 13,
+    T_OS_ERR_BROKEN_PIPE = 13,
     T_OS_ADDRINUSE = 14
 } t_os_status_t;
 
@@ -89,8 +89,8 @@ enum {
  * WRITE; EXCL (fail when the path exists) needs CREATE.
  */
 typedef enum t_os_flag_e {
-    T_OS_READ = 1,
-    T_OS_WRITE = 2,
+    T_OS_FLAG_READ = 1,
+    T_OS_FLAG_WRITE = 2,
     T_OS_CREATE = 4,
     T_OS_TRUNC = 8,
     T_OS_EXCL = 16,

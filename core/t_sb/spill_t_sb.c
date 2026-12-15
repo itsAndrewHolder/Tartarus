@@ -23,7 +23,7 @@
  * text. Exit 0 means the check passed, 1 that it failed, 2 a usage error.
  */
 
-enum { PAGES = 8, CAP = 128, TRIES = 4, SB_FAULT = 2 };
+enum { PAGES = 8, TEXT_CAPACITY = 128, TRIES = 4, SB_FAULT = 2 };
 
 /* Operations of one builder instance, with statuses as t_u32 (both
  * instances share the status values). */
@@ -52,7 +52,7 @@ static t_sb_min_t min_sb;
 static t_sb_all_t all_sb;
 static t_page_space_t space;
 static t_page_entry_t table[PAGES];
-static char shadow[CAP];
+static char shadow[TEXT_CAPACITY];
 static t_u32 slen;
 
 static t_page_status_t min_start(void)
@@ -174,18 +174,18 @@ static const sb_op_t phase_two[] = {
     { 2U, "", 42U, 0U }
 };
 
-/* The length of the NUL-terminated s (shorter than CAP). */
+/* The length of the NUL-terminated s (shorter than TEXT_CAPACITY). */
 static t_u32 text_len(const char *s)
 {
     t_u32 n = 0U;
 
-    while ((n < (t_u32)CAP) && (s[n] != '\0')) {
+    while ((n < (t_u32)TEXT_CAPACITY) && (s[n] != '\0')) {
         n = n + 1U;
     }
     return n;
 }
 
-/* Write the text the append op adds to out (CAP chars) and return its length. */
+/* Write the text the append op adds to out (TEXT_CAPACITY chars) and return its length. */
 static t_u32 op_text(const sb_op_t *op, char *out)
 {
     static const char digits[] = "0123456789abcdef";
@@ -257,7 +257,7 @@ static t_u32 recover(const sb_api_t *api)
 /* One append, retried; on success its text joins the shadow. */
 static t_u32 do_op(const sb_api_t *api, const sb_op_t *op)
 {
-    char text[CAP];
+    char text[TEXT_CAPACITY];
     t_u32 n = op_text(op, text);
     t_u32 st = (t_u32)SB_FAULT;
     t_u32 i;
@@ -269,7 +269,7 @@ static t_u32 do_op(const sb_api_t *api, const sb_op_t *op)
         }
     }
     if (st == 0U) {
-        t_assert((n <= ((t_u32)CAP - slen)) ? T_TRUE : T_FALSE);
+        t_assert((n <= ((t_u32)TEXT_CAPACITY - slen)) ? T_TRUE : T_FALSE);
         for (i = 0U; i < n; ++i) {
             shadow[slen + i] = text[i];
         }
@@ -293,7 +293,7 @@ static t_u32 do_copy(const sb_api_t *api, t_u32 off, char *dst, t_u32 n)
 /* Read chars off .. off + n - 1 back and emit a position-weighted sum. */
 static t_u32 read_range(const sb_api_t *api, t_u32 off, t_u32 n)
 {
-    char buf[CAP];
+    char buf[TEXT_CAPACITY];
     t_u32 st = do_copy(api, off, buf, n);
 
     if (st == 0U) {
@@ -351,7 +351,7 @@ static t_u32 run(const sb_api_t *api)
  * exactly the acknowledged text. Run with no fault armed. */
 static t_bool t_sb_spill_check(const sb_api_t *api)
 {
-    char buf[CAP];
+    char buf[TEXT_CAPACITY];
     t_bool ok = T_FALSE;
 
     if ((recover(api) == 0U) && (api->len() == slen) && (do_copy(api, 0U, buf, slen) == 0U)) {

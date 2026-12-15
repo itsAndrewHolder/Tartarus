@@ -12,7 +12,7 @@
  */
 
 /* Allocations per iteration. */
-enum { BENCH_SMALL = 16, BENCH_WIDE = 4, BENCH_CHAIN = 20 };
+enum { BENCH_SMALL = 16, BENCH_WIDE = 4, BENCH_CHAIN_COUNT = 20 };
 
 /* Chunks in the chain and the size of each. */
 enum { BENCH_CHUNKS = 4, BENCH_CHUNK_SIZE = 256 };
@@ -25,7 +25,7 @@ static void bench_chain(t_arena_t *c, t_u32 count_ok_expected)
     t_u32 ok = 0U;
 
     (void)t_arena_reset(c);
-    for (k = 0U; k < (t_u32)BENCH_CHAIN; ++k) {
+    for (k = 0U; k < (t_u32)BENCH_CHAIN_COUNT; ++k) {
         ok += (t_arena_alloc(c, (t_u32)40U, &p) == T_ARENA_OK) ? 1U : 0U;
     }
     t_assert((ok == count_ok_expected) ? T_TRUE : T_FALSE);
@@ -60,7 +60,7 @@ static void bench_work(void *ctx, t_u32 count)
         }
         t_assert((ok == (t_u32)(BENCH_SMALL + BENCH_WIDE)) ? T_TRUE : T_FALSE);
         ok = 0U;
-        bench_chain(&c, (t_u32)BENCH_CHAIN);
+        bench_chain(&c, (t_u32)BENCH_CHAIN_COUNT);
     }
 }
 

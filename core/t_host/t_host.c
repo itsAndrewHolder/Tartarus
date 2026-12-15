@@ -6,7 +6,7 @@ enum { T_HOST_LIMIT = 32767 };
 t_host_status_t t_host_init(t_host_t *h, int argc, char *const argv[])
 {
     if ((h == NULL) || (argc < 0) || ((argc != 0) && (argv == NULL))) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     h->args = argv;
     h->count = (t_u32)argc;
@@ -23,7 +23,7 @@ static t_host_status_t host_view(const t_u8 *p, t_bytes_t *view)
     t_u32 n;
 
     if (p == NULL) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     for (n = 0U; n <= (t_u32)T_HOST_LIMIT; ++n) {
         if (p[n] == 0U) {
@@ -39,7 +39,7 @@ static t_host_status_t host_view(const t_u8 *p, t_bytes_t *view)
 t_host_status_t t_host_arg(const t_host_t *h, t_u32 i, t_bytes_t *view)
 {
     if ((i >= t_host_argc(h)) || (view == NULL)) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     /* SAFETY: unsigned character access to the bytes of a main argument. */
     return host_view((const t_u8 *)h->args[i], view);
@@ -92,11 +92,11 @@ t_host_status_t t_host_getenv(const t_host_t *h, t_bytes_t name, t_u8 *out,
     t_u32 i;
 
     if (len == NULL) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     *len = 0U;
     if ((h == NULL) || !host_name(name) || ((out == NULL) && (cap != 0U))) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     if (t_os_backend() != T_OS_BACKEND_POSIX) {
         return T_HOST_UNSUPPORTED;
@@ -127,7 +127,7 @@ static t_host_status_t host_status(t_os_status_t st)
         return T_HOST_UNSUPPORTED;
     }
     if (st == T_OS_ERR_ARG) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     return (st == T_OS_OK) ? T_HOST_OK : T_HOST_IO;
 }
@@ -181,15 +181,15 @@ t_host_status_t t_host_read_file(t_bytes_t path, t_u8 *buf, t_u32 cap, t_u32 *le
     t_host_status_t result;
 
     if (len == NULL) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     *len = 0U;
     if ((buf == NULL) && (cap != 0U)) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     st = t_os_init(&os);
     t_assert((st == T_OS_OK) ? T_TRUE : T_FALSE);
-    st = t_os_open(&os, path, (t_u32)T_OS_READ, &fd);
+    st = t_os_open(&os, path, (t_u32)T_OS_FLAG_READ, &fd);
     if (st != T_OS_OK) {
         return host_status(st);
     }
@@ -226,10 +226,10 @@ t_host_status_t t_host_write_file(t_bytes_t path, t_bytes_t data)
     t_os_fd_t fd = 0U;
     t_os_status_t st;
     t_host_status_t result;
-    t_u32 flags = (t_u32)T_OS_WRITE | (t_u32)T_OS_CREATE | (t_u32)T_OS_TRUNC;
+    t_u32 flags = (t_u32)T_OS_FLAG_WRITE | (t_u32)T_OS_CREATE | (t_u32)T_OS_TRUNC;
 
     if ((data.ptr == NULL) && (data.len != 0U)) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     st = t_os_init(&os);
     t_assert((st == T_OS_OK) ? T_TRUE : T_FALSE);
@@ -247,7 +247,7 @@ static t_host_status_t host_console(t_os_fd_t fd, t_bytes_t data)
     t_os_status_t st = t_os_init(&os);
 
     if ((data.ptr == NULL) && (data.len != 0U)) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     return (st == T_OS_OK) ? host_send(&os, fd, data) : T_HOST_IO;
 }
@@ -265,7 +265,7 @@ t_host_status_t t_host_err(t_bytes_t data)
 t_host_status_t t_host_clock_ns(t_u64 *out)
 {
     if (out == NULL) {
-        return T_HOST_ARG;
+        return T_HOST_ERR_ARGUMENT;
     }
     if (t_os_clock_unit() != T_OS_UNIT_NS) {
         return T_HOST_UNSUPPORTED;

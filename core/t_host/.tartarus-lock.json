@@ -3,12 +3,12 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_host",
-  "locked_at": "2026-12-14T23:04:15Z",
+  "locked_at": "2026-12-15T00:14:03Z",
   "manifest_hash": "33b78d1185b3bcbe4707af269d72d797b3c951fa7b441f92403e715fedcc68a2",
   "header_file": "t_host.h",
-  "header_hash": "97d17b3034b9a9ea0ffcc8a594b1b7af40fa450aae23b2cc1a646c9e023e4309",
+  "header_hash": "f15e6f584acdad9c08412bd0391a8e2c9f79be177ab93e92803982584e5db618",
   "test_hashes": {
-    "test_t_host.c": "5ee089da4fd60305143f3615e536a155ac0dfb08c7bef1d6236b120e5450264e"
+    "test_t_host.c": "8bf539baec568918ec5bca45f37e59d723345fcf845e4bf103b2524915884dd5"
   },
   "formal_hashes": {
     "formal_t_host.c": "07676b3d016afb93331cb5395bab83ebfe3fc48f04e10b29e37e8729fdb3643a"
@@ -18,7 +18,7 @@
   },
   "dep_locks": {
     "t_f64": "fca1f4bf5fd489e937fe3b47f92dde795089fda27b539e97f6d6ea6fb882fcf6",
-    "t_os": "f4514cb9ab0a017bc91b8950268d5e89eeab5d3f6e1fa5bb1978653f55ba099a",
+    "t_os": "08fde93ddf5e1d2fc8a4ac0e7c69ac4848b013be7901634242e7e1334b8a4ed4",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "tree_source_hashes": {
@@ -29,5 +29,5 @@
   },
   "compliance": "portable",
   "memory": "static",
-  "lock_digest": "a9b558786ab86fcf64e31b9f2441300f92ab86c503293e804f1a8ad163f6c4e5"
+  "lock_digest": "ea3646b9e36e6da6221dda6938826a6a7c3d49a603963da931769cecd133e263"
 }

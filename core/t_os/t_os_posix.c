@@ -75,10 +75,10 @@ static int os_posix_oflags(t_u32 flags)
 {
     int of = O_RDONLY;
 
-    t_assert(((flags & ((t_u32)T_OS_READ | (t_u32)T_OS_WRITE)) != 0U) ? T_TRUE : T_FALSE);
-    if (((flags & (t_u32)T_OS_READ) != 0U) && ((flags & (t_u32)T_OS_WRITE) != 0U)) {
+    t_assert(((flags & ((t_u32)T_OS_FLAG_READ | (t_u32)T_OS_FLAG_WRITE)) != 0U) ? T_TRUE : T_FALSE);
+    if (((flags & (t_u32)T_OS_FLAG_READ) != 0U) && ((flags & (t_u32)T_OS_FLAG_WRITE) != 0U)) {
         of = O_RDWR;
-    } else if ((flags & (t_u32)T_OS_WRITE) != 0U) {
+    } else if ((flags & (t_u32)T_OS_FLAG_WRITE) != 0U) {
         of = O_WRONLY;
     } else {
         of = O_RDONLY;
@@ -523,7 +523,7 @@ static t_os_status_t os_posix_sock_status(long r)
     } else if (r == -(long)ECONNREFUSED) {
         st = T_OS_CONNREFUSED;
     } else if (r == -(long)EPIPE) {
-        st = T_OS_PIPE;
+        st = T_OS_ERR_BROKEN_PIPE;
     } else if (r == -(long)EADDRINUSE) {
         st = T_OS_ADDRINUSE;
     } else if (r == -(long)EINTR) {

@@ -11,13 +11,13 @@
  */
 
 /* Fields in the line, records in the buffer, bytes per record. */
-enum { BENCH_FIELDS = 8, BENCH_RECORDS = 8, BENCH_REC_BYTES = 8 };
+enum { BENCH_FIELDS = 8, BENCH_RECORD_COUNT = 8, BENCH_REC_BYTES = 8 };
 
 /* Bytes per iteration: the line and the record buffer. */
-enum { BENCH_LINE = 64, BENCH_BUF = 64 };
+enum { BENCH_LINE_BYTES = 64, BENCH_BUF = 64 };
 
 /* The line: 8 fields of 7 bytes (1 space, 5 letters, 1 space) plus commas. */
-static const t_u8 bench_line[BENCH_LINE] = {
+static const t_u8 bench_line[BENCH_LINE_BYTES] = {
     0x20U, 0x61U, 0x6CU, 0x70U, 0x68U, 0x61U, 0x20U, 0x2CU,
     0x20U, 0x62U, 0x72U, 0x61U, 0x76U, 0x6FU, 0x20U, 0x2CU,
     0x20U, 0x63U, 0x68U, 0x61U, 0x72U, 0x6CU, 0x20U, 0x2CU,
@@ -67,7 +67,7 @@ static t_u32 bench_records(t_bytes_t buf)
     t_u32 k;
 
     t_assert((t_str_cur_init(&c, buf) == T_STR_OK) ? T_TRUE : T_FALSE);
-    for (k = 0U; k < (t_u32)BENCH_RECORDS; ++k) {
+    for (k = 0U; k < (t_u32)BENCH_RECORD_COUNT; ++k) {
         t_assert((t_str_cur_read_u8(&c, &tag) == T_STR_OK) ? T_TRUE : T_FALSE);
         t_assert((t_str_cur_read_le16(&c, &len) == T_STR_OK) ? T_TRUE : T_FALSE);
         t_assert((t_str_cur_read_bytes(&c, (t_u32)len, &payload) == T_STR_OK) ? T_TRUE : T_FALSE);
@@ -88,11 +88,12 @@ static void bench_work(void *ctx, t_u32 count)
     t_u32 acc = 0U;
 
     (void)ctx;
-    for (k = 0U; k < (t_u32)BENCH_RECORDS; ++k) {
+    for (k = 0U; k < (t_u32)BENCH_RECORD_COUNT; ++k) {
         recs[k * (t_u32)BENCH_REC_BYTES] = (t_u8)(k & 0xFFU);
         t_le16_write(&recs[(k * (t_u32)BENCH_REC_BYTES) + 1U], (t_u16)5U);
     }
-    t_assert((t_str_view(bench_line, (t_u32)BENCH_LINE, &line) == T_STR_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_str_view(bench_line, (t_u32)BENCH_LINE_BYTES, &line) == T_STR_OK)
+             ? T_TRUE : T_FALSE);
     t_assert((t_str_view(bench_key, 5U, &key) == T_STR_OK) ? T_TRUE : T_FALSE);
     t_assert((t_str_view(bench_needle, 4U, &needle) == T_STR_OK) ? T_TRUE : T_FALSE);
     t_assert((t_str_view(recs, (t_u32)BENCH_BUF, &rbuf) == T_STR_OK) ? T_TRUE : T_FALSE);

@@ -50,7 +50,7 @@ t_u32 t_map_fuzz_model(t_u32 seed, t_u32 steps);
 enum {
     FZM_KEYS = 24,
     FZM_KLONG = 130,
-    FZM_CAP = T_MAP_CAP,
+    FZM_CAP = T_MAP_CAPACITY,
     FZM_SEL = 32
 };
 
@@ -164,7 +164,7 @@ static void fzm_init(fzm_t *m)
     t_u32 nb = (t_u32)T_MAP_PAGES;
     t_u32 nw = (t_u32)T_MAP_U32_PAGES;
 
-    t_assert(((t_u32)T_MAP_U32_CAP == (t_u32)FZM_CAP) ? T_TRUE : T_FALSE);
+    t_assert(((t_u32)T_MAP_U32_CAPACITY == (t_u32)FZM_CAP) ? T_TRUE : T_FALSE);
     fzm_build();
     ps = t_page_space_init(&m->bsp, nb, m->btab, nb, &T_PAGE_OPS_NONE);
     t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
@@ -454,8 +454,8 @@ static t_u32 fzm_op_query(const fzm_t *m)
 {
     t_u32 bad;
 
-    bad = fzm_diff(t_map_cap(&m->bmap), (t_u32)T_MAP_CAP);
-    bad = t_wrap_add_u32(bad, fzm_diff(t_map_u32_cap(&m->wmap), (t_u32)T_MAP_U32_CAP));
+    bad = fzm_diff(t_map_cap(&m->bmap), (t_u32)T_MAP_CAPACITY);
+    bad = t_wrap_add_u32(bad, fzm_diff(t_map_u32_cap(&m->wmap), (t_u32)T_MAP_U32_CAPACITY));
     bad = t_wrap_add_u32(bad, fzm_diff(t_map_len(&m->bmap), m->bm.n));
     bad = t_wrap_add_u32(bad, fzm_diff(t_map_u32_len(&m->wmap), m->wm.n));
     return bad;

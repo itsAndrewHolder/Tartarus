@@ -3,8 +3,8 @@
   "directives": {
     "4.2": {
       "reviewer": "Codex",
-      "date": "2026-12-12",
-      "evidence": "CP 7.18 retains the reviewed Linux assembly and ABI documentation. Compared all 150 source hashes with the previous 4.2 record. The C adapter now routes anonymous open through the existing open seam and retains checked explicit path cleanup through unlink. No assembly, CPU register, clobber, stack, signal, socket or floating-point convention changed.",
+      "date": "2026-12-15",
+      "evidence": "CP 8.12 compared 150 covered files to the prior review. Only t_os.h, t_os.c and t_os_posix.c among those files changed. Those and the formal and test programs have only read/write flag and EPIPE status renames and line wrapping. No assembly, calling convention, clobber, ABI or register change. Prior assembly evidence remains applicable.",
       "covers": {
         "manifest_hash": "a7946119994cd6b4f298fadfd4b1c7175a613ecf3b98361bf0eebdcf8a8a8d75",
         "source_hashes": {
@@ -144,10 +144,10 @@
           "arch/linux/t_os_sys_write.sparc.S": "1f66cb231ab8841ad4e7050ab9f19cb2e650ca0b8a2094ac11b78d5989049288",
           "arch/linux/t_os_sys_write.sparc64.S": "d0473de6626511ba376f11f765543833d44f9f7a307cba9b74e20d7086431daf",
           "arch/linux/t_os_sys_write.x86_64.S": "3d7791039bb6b7e5500035df6716e9cd5e082a444941830faecceab7e1dd2da2",
-          "t_os.c": "40a8790106b33a355d991d590f01aba722de25beca6fefc40fb75314af25bbc2",
-          "t_os.h": "2187416a0481946a88f3685c86e2bb021fbc3621d6f1b7bb604b0da4dadcf7dc",
+          "t_os.c": "b9688eea5ff3d1c8e414d9eb7674c99518dbc82a1b0b6673f70e25f7bd1fe70c",
+          "t_os.h": "6ede4e67cf0ba58752fbe5fa374402404ddebb36c455bff10951d6d3e8d938d0",
           "t_os_none.c": "8c6c143d8820b4918079e7a48446974099e2dd200c86045b05569adf6e70a90c",
-          "t_os_posix.c": "0cff587a58324f7c2898c9202635e01a5f5dfe194ca7c0285b3aa119ee0d75f0",
+          "t_os_posix.c": "7c53a2754d37ddac8f947e9d38fcb2a8f42cfa129ddf1158dc80ab12ca31f890",
           "t_os_sys_close_libc.c": "d2ad54534ae0ca1abebf4182d5be26a7abd1df2e1f6af25c869c98c75518055f",
           "t_os_sys_exit_libc.c": "81b587c5c8b0c651dc35fb8627622f9613c6ae83d1f7929f7808c034a37e6b9e",
           "t_os_sys_fcntl_libc.c": "e30c437c0c3b0f5ecd059aec17ec50786d905553f1cacf9c8a6f86ec1923bb76",

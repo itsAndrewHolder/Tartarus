@@ -16,7 +16,7 @@
  *     gen + 1 below 4095 and 1 at 4095; in the pool, a slot freed at any
  *     generation g comes back with gen_next(g), never 0, and the old
  *     handle is stale;
- *   - from a pool with SETUP records of which a symbolic one was freed,
+ *   - from a pool with SETUP_RECORD_COUNT records of which a symbolic one was freed,
  *     one symbolic operation (alloc, free, get_copy, put, get_read or
  *     get_write then release, is_live) on a handle alloc returned (live or
  *     stale) or on any 32-bit value at all matches an independent model of
@@ -30,7 +30,7 @@
  *     and holds exactly the slots below high that are not live, each once,
  *     in the model's order; the live count matches; every touched slot has
  *     a generation in 1..4095; no page is left pinned;
- *   - any handle whose slot was never handed out (slot field from SETUP up
+ *   - any handle whose slot was never handed out (slot field from SETUP_RECORD_COUNT up
  *     to 0xFFFFF, any generation) is STALE for free, get_copy, put,
  *     get_read, get_write and release, is not live, and changes nothing;
  *   - iteration returns the live records in slot order whichever record
@@ -39,7 +39,7 @@
  */
 
 /* Records allocated before the symbolic operation. */
-enum { SETUP = 3 };
+enum { SETUP_RECORD_COUNT = 3 };
 
 /* Slots the model tracks: the setup records plus one fresh alloc. */
 enum { MODEL_SLOTS = 4 };
@@ -57,7 +57,7 @@ static t_u32 m_high;
 static t_u32 m_count;
 
 /* The handles the setup allocated. */
-static t_u32 issued[SETUP];
+static t_u32 issued[SETUP_RECORD_COUNT];
 
 /* The slot record of slot s (touched, so its page is resident). */
 static t_pool_slot_t *slot_at(t_u32 s)
@@ -133,7 +133,7 @@ static void start(void)
     t_assert((t_pool_init(&pool, &space) == T_POOL_OK) ? T_TRUE : T_FALSE);
 }
 
-/* Init, SETUP allocations (slots 0.., generation 1) and the free of one. */
+/* Init, SETUP_RECORD_COUNT allocations (slots 0.., generation 1) and the free of one. */
 static void setup(t_u32 which)
 {
     t_u32 i;
@@ -144,15 +144,15 @@ static void setup(t_u32 which)
         m_stack[i] = 0U;
     }
     start();
-    for (i = 0U; i < (t_u32)SETUP; ++i) {
+    for (i = 0U; i < (t_u32)SETUP_RECORD_COUNT; ++i) {
         t_assert((t_pool_alloc(&pool, &issued[i]) == T_POOL_OK) ? T_TRUE : T_FALSE);
         t_assert((issued[i] == ((t_u32)0x100000UL + i)) ? T_TRUE : T_FALSE);
         issued[i] = (t_u32)0x100000UL + i;
         m_live[i] = 1U;
         m_gen[i] = 1U;
     }
-    m_high = (t_u32)SETUP;
-    m_count = (t_u32)SETUP;
+    m_high = (t_u32)SETUP_RECORD_COUNT;
+    m_count = (t_u32)SETUP_RECORD_COUNT;
     t_assert((t_pool_free(&pool, issued[which]) == T_POOL_OK) ? T_TRUE : T_FALSE);
     m_live[which] = 0U;
     m_gen[which] = 2U;
@@ -303,9 +303,9 @@ static void prove_op(void)
     t_u32 h = t_nondet_u32();
     t_u32 v = t_nondet_u32();
 
-    t_assume((which < (t_u32)SETUP) ? T_TRUE : T_FALSE);
+    t_assume((which < (t_u32)SETUP_RECORD_COUNT) ? T_TRUE : T_FALSE);
     setup(which);
-    if (pick < (t_u32)SETUP) {
+    if (pick < (t_u32)SETUP_RECORD_COUNT) {
         h = issued[pick];
     }
     run_op(op, h, v);
@@ -324,7 +324,7 @@ static void prove_far(void)
     const t_u32 *rp = NULL;
     t_u32 *wp = NULL;
 
-    t_assume(((h & (t_u32)0xFFFFFUL) >= (t_u32)SETUP) ? T_TRUE : T_FALSE);
+    t_assume(((h & (t_u32)0xFFFFFUL) >= (t_u32)SETUP_RECORD_COUNT) ? T_TRUE : T_FALSE);
     setup(1U);
     t_assert((t_pool_free(&pool, h) == T_POOL_STALE) ? T_TRUE : T_FALSE);
     t_assert((t_pool_get_copy(&pool, h, &out) == T_POOL_STALE) ? T_TRUE : T_FALSE);
@@ -343,7 +343,7 @@ static void prove_iter(void)
 {
     t_u32 which;
 
-    for (which = 0U; which < (t_u32)SETUP; ++which) {
+    for (which = 0U; which < (t_u32)SETUP_RECORD_COUNT; ++which) {
         t_pool_iter_t it;
         t_u32 got = 0U;
         t_u32 v = t_nondet_u32();

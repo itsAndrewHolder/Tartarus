@@ -14,7 +14,7 @@ int host_cat_run(int argc, char *const argv[], t_bytes_mut_t buf)
         return t_host_exit_code(t_host_out(banner));
     }
     if ((st != T_HOST_OK) || (t_host_argc(&h) != 2U)) {
-        return t_host_exit_code(T_HOST_ARG);
+        return t_host_exit_code(T_HOST_ERR_ARGUMENT);
     }
     st = t_host_arg(&h, 1U, &path);
     if (st == T_HOST_OK) {

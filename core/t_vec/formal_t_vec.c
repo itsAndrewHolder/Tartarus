@@ -11,7 +11,7 @@
  * stored through are kept small (the CP 7.5 lesson: a symbolic offset into
  * the whole frame array makes the formula explode); indices that are only
  * compared stay fully symbolic. The properties:
- *   - from a vector holding SETUP symbolic values, one symbolic operation
+ *   - from a vector holding SETUP_PUSH_COUNT symbolic values, one symbolic operation
  *     (push, pop, get, set, pin_read or pin_write then unpin, clear,
  *     reserve) with a fully symbolic index and value matches an independent
  *     model: statuses (RANGE exactly when the index is at or past len,
@@ -28,7 +28,7 @@
  */
 
 /* Elements pushed before the symbolic operation. */
-enum { SETUP = 3 };
+enum { SETUP_PUSH_COUNT = 3 };
 
 /* Elements the model tracks: the setup plus one push. */
 enum { MODEL_SLOTS = 4 };
@@ -70,7 +70,7 @@ static void check_state(void)
     }
 }
 
-/* Init and SETUP pushes of symbolic values. */
+/* Init and SETUP_PUSH_COUNT pushes of symbolic values. */
 static void setup(void)
 {
     t_u32 i;
@@ -79,13 +79,13 @@ static void setup(void)
     for (i = 0U; i < (t_u32)MODEL_SLOTS; ++i) {
         m_val[i] = 0U;
     }
-    for (i = 0U; i < (t_u32)SETUP; ++i) {
+    for (i = 0U; i < (t_u32)SETUP_PUSH_COUNT; ++i) {
         t_u32 x = t_nondet_u32();
 
         t_assert((t_vec_push(&vec, &x) == T_VEC_OK) ? T_TRUE : T_FALSE);
         m_val[i] = x;
     }
-    m_len = (t_u32)SETUP;
+    m_len = (t_u32)SETUP_PUSH_COUNT;
     check_state();
 }
 
@@ -176,7 +176,7 @@ static void run_op(t_u32 op, t_u32 i, t_u32 x)
     check_state();
 }
 
-/* After SETUP symbolic pushes: one symbolic operation, index and value. */
+/* After SETUP_PUSH_COUNT symbolic pushes: one symbolic operation, index and value. */
 static void prove_op(void)
 {
     t_u32 op = (t_u32)t_nondet_u8();
@@ -265,7 +265,7 @@ static void prove_iter(void)
     t_assert((t_vec_iter_begin(&vec, &it) == T_VEC_OK) ? T_TRUE : T_FALSE);
     t_assert((t_vec_set(&vec, 1U, &x) == T_VEC_OK) ? T_TRUE : T_FALSE);
     m_val[1] = x;
-    for (i = 0U; i < (t_u32)SETUP; ++i) {
+    for (i = 0U; i < (t_u32)SETUP_PUSH_COUNT; ++i) {
         t_assert((t_vec_iter_next(&vec, &it, &got) == T_VEC_OK) ? T_TRUE : T_FALSE);
         t_assert((got == m_val[i]) ? T_TRUE : T_FALSE);
     }

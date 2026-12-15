@@ -221,6 +221,42 @@
       ],
       "reason": "CP 8.11c (Andrew 2026-12-14, fix card for L-010): the default public image stands the mingw-w64 headers in for the MSVC SDK and some do not parse under the MSVC target (process.h via unistd.h); the slice's own diagnostics, fatal errors and unlocated errors are always kept. L-010 is deleted so its signed item cannot re-approve the old whole-failure drop. The /tmp test (CP 4.11) only decides which temp prefix is scrubbed from oracle output.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQP8PrPz4C74uSINd2of7movq+Zzxs/TAmSFV5TuA8TgnUX\n7L4ZNvE4z74Ng4WJ2bzhTmErTyquaSw4czEHZX0gI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-018",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "t_json max_amendments 4 -> 5 (one extra amendment for the Dir 4.5 rename in its locked test)",
+      "kind": "e",
+      "paths": [
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 5"
+      ],
+      "reason": "CP 8.12 (Andrew 2026-12-14, option 1): Dir 4.5 renames the typographically ambiguous test count TV_TOKS to TV_TOKEN_COUNT in core/t_json/test_t_json.c; the test's hash enters the dependency digest t_lock pins, so t_json and t_lock each need one more amendment after spending 4 of 4. Raised for these two slices only; no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEfZxQVGac68K3WTFZgVRSWZ8cjYys5ysIXBUDf1WB5U07\nqgaupC6K1mjGHPKgoU6qE6VZ3sdys6q/Dc1KzEag0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-019",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "t_lock max_amendments 4 -> 5 (one extra amendment to re-pin the t_json dependency digest after the Dir 4.5 rename)",
+      "kind": "e",
+      "paths": [
+        "core/t_lock/tartarus.json:30 max_amendments 4 -> 5"
+      ],
+      "reason": "CP 8.12 (Andrew 2026-12-14, option 1): Dir 4.5 renames the typographically ambiguous test count TV_TOKS to TV_TOKEN_COUNT in core/t_json/test_t_json.c; the test's hash enters the dependency digest t_lock pins, so t_json and t_lock each need one more amendment after spending 4 of 4. Raised for these two slices only; no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKQxi7uvv9SPKXU7gyLaqsCSO+mMXGNG6SfLZEf1UMFn4W\nJ/t4bBflfvFIWVDIx4wP0cyoY7tndDsubFQt7qHww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-020",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "CP 8.12 Verify loop over core/* becomes core/*/ (directories only), the same 28 slices",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:852 CP 8.12 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "CP 8.12: the card's loop 'for s in core/*' also matched core/embed.go (a Go file since CP 7.19) and failed with T-L0-MANIFEST before any slice ran; every other M8 card already loops over core/*/. The set of slices checked is unchanged; no check, flag or slice is dropped.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPzetRI/J6ShQuSbZxsrLtMn6NdEKJt++G8X9smSPUQB3i\n1ebpEajje1DKSpV3kcIyfVn33xVgANzD03EDP2iAA=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

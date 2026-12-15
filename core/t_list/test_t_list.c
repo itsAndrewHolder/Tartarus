@@ -182,7 +182,7 @@ static void test_fill_stale_and_lru(void)
     static t_u32 handles[16];
     static t_u32 lru_h[8];
     static t_u32 lru_k[8];
-    t_list_t l;
+    t_list_t list;
     t_u32 cap = total_slots();
     t_u32 i;
     t_u32 h = 0U;
@@ -190,28 +190,28 @@ static void test_fill_stale_and_lru(void)
     t_u32 hits = 0U;
     t_u32 misses = 0U;
 
-    t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((start_list(&list, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
     for (i = 0U; i < cap; ++i) {
         t_u32 val = (i + 1U) & 0xFFU;
 
-        t_assert((t_list_push_back(&l, &val, &handles[i]) == T_LIST_OK) ? T_TRUE : T_FALSE);
+        t_assert((t_list_push_back(&list, &val, &handles[i]) == T_LIST_OK) ? T_TRUE : T_FALSE);
     }
-    status_is("f_full", t_list_push_front(&l, &cap, &h), T_LIST_FULL);
-    status_is("f_st_full", t_list_insert_after(&l, 0U, &cap, &h), T_LIST_STALE);
+    status_is("f_full", t_list_push_front(&list, &cap, &h), T_LIST_FULL);
+    status_is("f_st_full", t_list_insert_after(&list, 0U, &cap, &h), T_LIST_STALE);
 
     /* Free and verify stale rejections across all handle operations. */
-    status_is("f_rem", t_list_remove(&l, handles[5]), T_LIST_OK);
-    status_is("f_drem", t_list_remove(&l, handles[5]), T_LIST_STALE);
-    status_is("f_smtf", t_list_move_to_front(&l, handles[5]), T_LIST_STALE);
-    status_is("f_sins", t_list_insert_after(&l, handles[5], &cap, &h), T_LIST_STALE);
-    status_is("f_snxt", t_list_next(&l, handles[5], &out), T_LIST_STALE);
-    status_is("f_sprv", t_list_prev(&l, handles[5], &out), T_LIST_STALE);
-    status_is("f_sgc", t_list_get_copy(&l, handles[5], &out), T_LIST_STALE);
-    status_is("f_sput", t_list_put(&l, handles[5], &cap), T_LIST_STALE);
-    bool_is("f_slive", t_list_is_live(&l, handles[5]), T_FALSE);
+    status_is("f_rem", t_list_remove(&list, handles[5]), T_LIST_OK);
+    status_is("f_drem", t_list_remove(&list, handles[5]), T_LIST_STALE);
+    status_is("f_smtf", t_list_move_to_front(&list, handles[5]), T_LIST_STALE);
+    status_is("f_sins", t_list_insert_after(&list, handles[5], &cap, &h), T_LIST_STALE);
+    status_is("f_snxt", t_list_next(&list, handles[5], &out), T_LIST_STALE);
+    status_is("f_sprv", t_list_prev(&list, handles[5], &out), T_LIST_STALE);
+    status_is("f_sgc", t_list_get_copy(&list, handles[5], &out), T_LIST_STALE);
+    status_is("f_sput", t_list_put(&list, handles[5], &cap), T_LIST_STALE);
+    bool_is("f_slive", t_list_is_live(&list, handles[5]), T_FALSE);
 
     /* Capacity-8 LRU over 100 deterministic accesses (mix of hits and evictions). */
-    t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((start_list(&list, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
     for (i = 0U; i < 8U; ++i) {
         lru_h[i] = 0U;
         lru_k[i] = 0U;
@@ -221,7 +221,7 @@ static void test_fill_stale_and_lru(void)
         t_u32 found = 8U;
         t_u32 j;
 
-        for (j = 0U; j < t_list_len(&l); ++j) {
+        for (j = 0U; j < t_list_len(&list); ++j) {
             if (lru_k[j] == key) {
                 found = j;
             }
@@ -231,7 +231,7 @@ static void test_fill_stale_and_lru(void)
             t_u32 fk = lru_k[found];
 
             hits = hits + 1U;
-            t_assert((t_list_move_to_front(&l, fh) == T_LIST_OK) ? T_TRUE : T_FALSE);
+            t_assert((t_list_move_to_front(&list, fh) == T_LIST_OK) ? T_TRUE : T_FALSE);
             for (j = found; j > 0U; --j) {
                 lru_h[j] = lru_h[j - 1U];
                 lru_k[j] = lru_k[j - 1U];
@@ -241,15 +241,15 @@ static void test_fill_stale_and_lru(void)
         } else {
             t_u32 evicted = 0U;
             t_u32 nh = 0U;
-            t_u32 nlen = t_list_len(&l);
+            t_u32 nlen = t_list_len(&list);
 
             misses = misses + 1U;
             if (nlen == 8U) {
-                t_assert((t_list_pop_back(&l, &evicted) == T_LIST_OK) ? T_TRUE : T_FALSE);
+                t_assert((t_list_pop_back(&list, &evicted) == T_LIST_OK) ? T_TRUE : T_FALSE);
                 t_assert((evicted == lru_k[7]) ? T_TRUE : T_FALSE);
                 nlen = 7U;
             }
-            t_assert((t_list_push_front(&l, &key, &nh) == T_LIST_OK) ? T_TRUE : T_FALSE);
+            t_assert((t_list_push_front(&list, &key, &nh) == T_LIST_OK) ? T_TRUE : T_FALSE);
             for (j = nlen; j > 0U; --j) {
                 lru_h[j] = lru_h[j - 1U];
                 lru_k[j] = lru_k[j - 1U];
@@ -260,27 +260,27 @@ static void test_fill_stale_and_lru(void)
     }
     t_assert(((hits > 0U) && (misses > 0U) && ((hits + misses) == 100U)) ? T_TRUE : T_FALSE);
     {
-        t_u32 cur = t_list_first(&l);
+        t_u32 cur = t_list_first(&list);
         t_u32 ov = 0U;
         t_u32 k;
 
         for (k = 0U; k < 8U; ++k) {
             t_assert((cur == lru_h[k]) ? T_TRUE : T_FALSE);
-            t_assert((t_list_get_copy(&l, cur, &ov) == T_LIST_OK) ? T_TRUE : T_FALSE);
+            t_assert((t_list_get_copy(&list, cur, &ov) == T_LIST_OK) ? T_TRUE : T_FALSE);
             t_assert((ov == lru_k[k]) ? T_TRUE : T_FALSE);
-            t_assert((t_list_next(&l, cur, &cur) == T_LIST_OK) ? T_TRUE : T_FALSE);
+            t_assert((t_list_next(&list, cur, &cur) == T_LIST_OK) ? T_TRUE : T_FALSE);
         }
         t_assert((cur == 0U) ? T_TRUE : T_FALSE);
-        cur = t_list_last(&l);
+        cur = t_list_last(&list);
         for (k = 0U; k < 8U; ++k) {
             t_assert((cur == lru_h[7U - k]) ? T_TRUE : T_FALSE);
-            t_assert((t_list_prev(&l, cur, &cur) == T_LIST_OK) ? T_TRUE : T_FALSE);
+            t_assert((t_list_prev(&list, cur, &cur) == T_LIST_OK) ? T_TRUE : T_FALSE);
         }
         t_assert((cur == 0U) ? T_TRUE : T_FALSE);
     }
     t_emit_u32("lru_hits", hits);
     t_emit_u32("lru_miss", misses);
-    u32_is("lru_len", t_list_len(&l), 8U);
+    u32_is("lru_len", t_list_len(&list), 8U);
 }
 
 static void test_iter_wrap_and_faults(void)

@@ -532,7 +532,7 @@ static void prove_sockets(void)
     t_u32 done = 9U;
     t_u32 ready = 9U;
     t_u32 i;
-    t_os_status_t code = T_OS_PIPE;
+    t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
     t_os_status_t st;
     t_os_backend_t kind = t_os_backend();
 
@@ -556,7 +556,7 @@ static void prove_sockets(void)
         st = t_os_sock_accept(&s, fd, &c, &a);
         t_assert(((st != T_OS_OK) || ((c > (t_u32)T_OS_STDERR) && (c != fd))) ? T_TRUE : T_FALSE);
         st = t_os_sock_error(&s, fd, &code);
-        t_assert(((st == T_OS_OK) || (code == T_OS_PIPE)) ? T_TRUE : T_FALSE);
+        t_assert(((st == T_OS_OK) || (code == T_OS_ERR_BROKEN_PIPE)) ? T_TRUE : T_FALSE);
     } else {
         fd = (t_os_fd_t)T_OS_STDOUT;
     }

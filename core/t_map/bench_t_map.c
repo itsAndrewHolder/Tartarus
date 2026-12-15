@@ -224,7 +224,7 @@ int main(void)
     t_u32 full = (t_u32)BENCH_FULL;
     int rc = 1;
 
-    t_assert(((t_u32)T_MAP_CAP == full) ? T_TRUE : T_FALSE);
+    t_assert(((t_u32)T_MAP_CAPACITY == full) ? T_TRUE : T_FALSE);
     bench_keys();
     if ((bench_one("map_u32_n1", &map1, 1U) == T_TRUE) && (bench_one("map_u32_n16", &map16,
                                                                      full) == T_TRUE) &&

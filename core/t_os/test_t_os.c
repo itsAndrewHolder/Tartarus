@@ -25,8 +25,8 @@
  */
 
 /* The two access flags, as t_u32. */
-static const t_u32 g_rd = (t_u32)T_OS_READ;
-static const t_u32 g_wr = (t_u32)T_OS_WRITE;
+static const t_u32 g_rd = (t_u32)T_OS_FLAG_READ;
+static const t_u32 g_wr = (t_u32)T_OS_FLAG_WRITE;
 /* Failed checks in the current section. */
 static t_u32 g_fail = 0U;
 /* A path longer than T_OS_PATH_MAX. */
@@ -78,7 +78,7 @@ static void test_args(t_os_t *os)
 
     os_is(t_os_init(NULL), T_OS_ERR_ARG);
     os_is(t_os_halt(NULL, 3U), T_OS_ERR_ARG);
-    os_is(t_os_open(NULL, view_of("x", 1U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(NULL, view_of("x", 1U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
     os_is(t_os_temp_open(NULL, &fd), T_OS_ERR_ARG);
     os_is(t_os_read(NULL, T_OS_STDIN, b, 1U, &done), T_OS_ERR_ARG);
     u32_is(done, 0U);
@@ -92,13 +92,13 @@ static void test_args(t_os_t *os)
     for (k = 0U; k < (t_u32)(T_OS_PATH_MAX + 1); ++k) {
         g_long_path[k] = (t_u8)'a';
     }
-    os_is(t_os_open(os, bad, (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
-    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, NULL), T_OS_ERR_ARG);
-    os_is(t_os_open(os, view_of("", 0U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
-    os_is(t_os_open(os, view_of("a\0b", 3U), (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, bad, (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ, NULL), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("", 0U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("a\0b", 3U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
     bad.ptr = g_long_path;
     bad.len = (t_u32)T_OS_PATH_MAX + 1U;
-    os_is(t_os_open(os, bad, (t_u32)T_OS_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, bad, (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("x", 1U), 0U, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("x", 1U), 64U, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("x", 1U), g_rd | (t_u32)T_OS_CREATE, &fd), T_OS_ERR_ARG);
@@ -169,7 +169,7 @@ static void test_unsupported(t_os_t *os)
     t_u8 b[2];
     t_u32 done = 9U;
 
-    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &fd), T_OS_UNSUPPORTED);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_UNSUPPORTED);
     os_is(t_os_unlink(view_of("x", 1U)), T_OS_UNSUPPORTED);
     os_is(t_os_be_unlink(view_of("x", 1U)), T_OS_UNSUPPORTED);
     os_is(t_os_temp_open(os, &fd), T_OS_UNSUPPORTED);
@@ -178,7 +178,7 @@ static void test_unsupported(t_os_t *os)
     u32_is(fd, 77U);
     mv.ptr = b;
     mv.len = 2U;
-    os_is(t_os_be_open(view_of("x", 1U), (t_u32)T_OS_READ).st, T_OS_UNSUPPORTED);
+    os_is(t_os_be_open(view_of("x", 1U), (t_u32)T_OS_FLAG_READ).st, T_OS_UNSUPPORTED);
     os_is(t_os_be_temp(0U).st, T_OS_UNSUPPORTED);
     os_is(t_os_be_read(0U, mv).st, T_OS_UNSUPPORTED);
     os_is(t_os_be_seek(3U, 0, T_OS_SEEK_SET).st, T_OS_UNSUPPORTED);
@@ -280,7 +280,7 @@ static void test_paths_and_limit(t_os_t *os, t_os_t *os2)
     t_u32 done = 9U;
     t_u32 k;
 
-    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &fd), T_OS_OK);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_OK);
     os_is(t_os_read(os, fd, b, 4U, &done), T_OS_OK);
     u32_is(done, 0U);
     os_is(t_os_write(os, fd, b, 4U, &done), T_OS_ERR_MODE);
@@ -300,7 +300,7 @@ static void test_paths_and_limit(t_os_t *os, t_os_t *os2)
         os_is(t_os_temp_open(os, &fds[k]), T_OS_OK);
     }
     os_is(t_os_temp_open(os, &extra), T_OS_ERR_FULL);
-    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_READ, &extra), T_OS_ERR_FULL);
+    os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ, &extra), T_OS_ERR_FULL);
     u32_is(extra, 77U);
     /* A second state has its own table. */
     os_is(t_os_temp_open(os2, &extra), T_OS_OK);
@@ -316,11 +316,11 @@ static void test_paths_and_limit(t_os_t *os, t_os_t *os2)
     os_is(t_os_be_seek(4000U, 0, T_OS_SEEK_CUR).st, T_OS_ERR_IO);
     os_is(t_os_be_close(4000U), T_OS_ERR_IO);
     /* The backend's own path check. */
-    os_is(t_os_be_open(view_of("", 0U), (t_u32)T_OS_READ).st, T_OS_ERR_ARG);
-    os_is(t_os_be_open(view_of(NULL, 3U), (t_u32)T_OS_READ).st, T_OS_ERR_ARG);
-    os_is(t_os_be_open(view_of("x", (t_u32)T_OS_PATH_MAX + 1U), (t_u32)T_OS_READ).st,
+    os_is(t_os_be_open(view_of("", 0U), (t_u32)T_OS_FLAG_READ).st, T_OS_ERR_ARG);
+    os_is(t_os_be_open(view_of(NULL, 3U), (t_u32)T_OS_FLAG_READ).st, T_OS_ERR_ARG);
+    os_is(t_os_be_open(view_of("x", (t_u32)T_OS_PATH_MAX + 1U), (t_u32)T_OS_FLAG_READ).st,
           T_OS_ERR_ARG);
-    res = t_os_be_open(view_of("/dev/null", 9U), (t_u32)T_OS_READ);
+    res = t_os_be_open(view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ);
     os_is(res.st, T_OS_OK);
     os_is(t_os_be_close(res.val), T_OS_OK);
     res = t_os_be_temp(4096U);
@@ -847,7 +847,7 @@ static void test_sock_args(t_os_t *os)
     t_os_fd_t fd = 77U;
     t_u32 done = 9U;
     t_u8 b[4];
-    t_os_status_t code = T_OS_PIPE;
+    t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
     t_os_pollfd_t p[T_OS_POLL_MAX + 1];
     t_u32 ready = 9U;
 
@@ -885,7 +885,7 @@ static void test_sock_args(t_os_t *os)
     os_is(t_os_sock_nonblock(os, T_OS_STDOUT, T_TRUE), T_OS_ERR_MODE);
     os_is(t_os_sock_error(os, T_OS_STDOUT, NULL), T_OS_ERR_ARG);
     os_is(t_os_sock_error(os, T_OS_STDOUT, &code), T_OS_ERR_MODE);
-    os_is(code, T_OS_PIPE);
+    os_is(code, T_OS_ERR_BROKEN_PIPE);
     p[0].fd = T_OS_STDOUT;
     p[0].events = (t_u32)T_OS_POLL_OUT;
     p[0].revents = 9U;
@@ -921,7 +921,7 @@ static void test_tcp_posix(t_os_t *os)
     t_u8 buf[8];
     t_u32 done = 0U;
     t_os_status_t st;
-    t_os_status_t code = T_OS_PIPE;
+    t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
 
     os_is(t_os_sock_open(os, T_OS_INET4, T_OS_TCP, &lis), T_OS_OK);
     os_is(bind_free(os, lis, &port), T_OS_OK);
@@ -965,7 +965,7 @@ static void test_tcp_posix(t_os_t *os)
     done = 9U;
     os_is(t_os_sock_recv(os, srv, buf, 8U, NULL, &done), T_OS_OK);
     u32_is(done, 0U);
-    os_is(t_os_sock_send(os, cli, g_ping, 4U, NULL, &done), T_OS_PIPE);
+    os_is(t_os_sock_send(os, cli, g_ping, 4U, NULL, &done), T_OS_ERR_BROKEN_PIPE);
     u32_is(done, 0U);
     os_is(t_os_close(os, cli), T_OS_OK);
     os_is(t_os_close(os, srv), T_OS_OK);

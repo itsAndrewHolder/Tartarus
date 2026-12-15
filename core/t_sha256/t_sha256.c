@@ -3,7 +3,7 @@
 
 /* Rounds per block (FIPS 180-4 section 6.2.2). */
 enum {
-    SHA_ROUNDS = 64
+    SHA_ROUND_COUNT = 64
 };
 /* Rounds per half of the schedule window. */
 enum {
@@ -45,7 +45,7 @@ static const t_u32 SHA_PHASE_ACTIVE = 0x5A3CC3A5U;
 static const t_u32 SHA_PHASE_DONE = 0xD00EF1A7U;
 
 /* Round constants K0..K63 (FIPS 180-4 section 4.2.2). */
-static const t_u32 sha_round_k[SHA_ROUNDS] = {
+static const t_u32 sha_round_k[SHA_ROUND_COUNT] = {
     (t_u32)0x428A2F98UL, (t_u32)0x71374491UL, (t_u32)0xB5C0FBCFUL, (t_u32)0xE9B5DBA5UL,
     (t_u32)0x3956C25BUL, (t_u32)0x59F111F1UL, (t_u32)0x923F82A4UL, (t_u32)0xAB1C5ED5UL,
     (t_u32)0xD807AA98UL, (t_u32)0x12835B01UL, (t_u32)0x243185BEUL, (t_u32)0x550C7DC3UL,
@@ -312,13 +312,13 @@ static void sha_rounds(t_u32 *chain, t_u32 *w)
     v.h = chain[7];
     sha_oct_lo(&v, w, 0U);
     sha_oct_hi(&v, w, SHA_ROUND_GROUP);
-    for (t = T_SHA256_SCHED_WORDS; t < SHA_ROUNDS; t += T_SHA256_SCHED_WORDS) {
+    for (t = T_SHA256_SCHED_WORDS; t < SHA_ROUND_COUNT; t += T_SHA256_SCHED_WORDS) {
         sha_sched_lo(w);
         sha_oct_lo(&v, w, t);
         sha_sched_hi(w);
         sha_oct_hi(&v, w, t + SHA_ROUND_GROUP);
     }
-    t_assert(t == SHA_ROUNDS);
+    t_assert(t == SHA_ROUND_COUNT);
     chain[0] = sha_add(chain[0], v.a);
     chain[1] = sha_add(chain[1], v.b);
     chain[2] = sha_add(chain[2], v.c);

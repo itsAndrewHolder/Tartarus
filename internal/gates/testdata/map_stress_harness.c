@@ -51,8 +51,8 @@ static char names[NAMES][NLEN];
 static t_u32 nlen[NAMES];
 
 /* Oracle: parallel arrays in insertion order, linear scan. */
-static t_u32 o_key[SM_CAP];
-static t_u32 o_val[SM_CAP];
+static t_u32 o_key[SM_CAPACITY];
+static t_u32 o_val[SM_CAPACITY];
 static t_u32 o_n;
 
 static t_u32 lcg = 1U;
@@ -181,10 +181,10 @@ static void bytes_churn(void)
     printf("names_put %lu\n", (unsigned long)(200U - bad));
     printf("names_found %lu\n", (unsigned long)check_window(0U, 200U, 200U));
     printf("names_in_order %lu\n", (unsigned long)iter_in_order(0U));
-    for (i = 200U; i < (t_u32)SM_CAP; ++i) {
+    for (i = 200U; i < (t_u32)SM_CAPACITY; ++i) {
         bad += (sput(i, i) == SM_OK) ? 0U : 1U;
     }
-    hi = (t_u32)SM_CAP;
+    hi = (t_u32)SM_CAPACITY;
     epoch = t_page_epoch(&sspace);
     printf("cap %lu\n", (unsigned long)sm_cap(&sm));
     printf("full %d\n", (int)sput(hi, hi));
@@ -331,7 +331,7 @@ static t_u32 u32_oracle(t_u32 steps)
             if (at < o_n) {
                 bad += (st == WM_OK) ? 0U : 1U;
                 o_val[at] = s;
-            } else if (o_n == (t_u32)WM_CAP) {
+            } else if (o_n == (t_u32)WM_CAPACITY) {
                 bad += (st == WM_FULL) ? 0U : 1U;
             } else {
                 bad += (st == WM_OK) ? 0U : 1U;
@@ -401,7 +401,7 @@ static t_u32 bytes_oracle(t_u32 steps)
             if (at < o_n) {
                 bad += (st == SM_OK) ? 0U : 1U;
                 o_val[at] = s;
-            } else if (o_n == (t_u32)SM_CAP) {
+            } else if (o_n == (t_u32)SM_CAPACITY) {
                 bad += (st == SM_FULL) ? 0U : 1U;
             } else {
                 bad += (st == SM_OK) ? 0U : 1U;

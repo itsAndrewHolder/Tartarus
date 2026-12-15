@@ -20,7 +20,7 @@
  * and T_MAP_U32_SLOTS_PER_PAGE index slots (open addressing with linear probing
  * over all the stripes' slots, so the load factor stays at or below 1/2,
  * deleted entries included).
- * The capacity is T_MAP_U32_CAP entries over T_MAP_U32_PAGES stripes, fixed at
+ * The capacity is T_MAP_U32_CAPACITY entries over T_MAP_U32_PAGES stripes, fixed at
  * generation time.
  * A stripe sits in whichever frame the space gives it: the map reaches a
  * stripe only through the frame its pin returns and pins one page at a
@@ -85,7 +85,7 @@ enum {
     T_MAP_U32_PAGE_SHIFT = 4,
     T_MAP_U32_SLOTS_PER_PAGE = 32,
     T_MAP_U32_SLOT_SHIFT = 5,
-    T_MAP_U32_CAP = 16,
+    T_MAP_U32_CAPACITY = 16,
     T_MAP_U32_SLOTS = 32
 };
 

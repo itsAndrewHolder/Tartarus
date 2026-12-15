@@ -7,7 +7,7 @@
 /* Stable main return codes. No function terminates the caller. */
 typedef enum t_host_status_e {
     T_HOST_OK = 0,
-    T_HOST_ARG = 1,
+    T_HOST_ERR_ARGUMENT = 1,
     T_HOST_TOO_BIG = 2,
     T_HOST_IO = 3,
     T_HOST_UNSUPPORTED = 4,

@@ -17,7 +17,7 @@
  * passed, 1 that it failed, 2 a usage error.
  */
 
-enum { PAGES = 8, SLOTS = 128, TRIES = 4, POOL_FAULT = 5 };
+enum { PAGES = 8, SLOT_COUNT = 128, TRIES = 4, POOL_FAULT = 5 };
 
 /* Operations of one pool instance, with statuses as t_u32 (both instances
  * share the status values). */
@@ -35,9 +35,9 @@ static t_pool_min_t min_pool;
 static t_pool_all_t all_pool;
 static t_page_space_t space;
 static t_page_entry_t table[PAGES];
-static t_u32 handles[SLOTS];
-static t_u32 shadow[SLOTS];
-static t_bool held[SLOTS];
+static t_u32 handles[SLOT_COUNT];
+static t_u32 shadow[SLOT_COUNT];
+static t_bool held[SLOT_COUNT];
 
 static t_page_status_t min_start(void)
 {
@@ -179,8 +179,8 @@ static t_u32 sweep(const pool_api_t *api)
     t_u32 st = 0U;
     t_u32 k;
 
-    for (k = 0U; (k < (t_u32)SLOTS) && (st == 0U); ++k) {
-        t_u32 i = (k * 37U) % (t_u32)SLOTS;
+    for (k = 0U; (k < (t_u32)SLOT_COUNT) && (st == 0U); ++k) {
+        t_u32 i = (k * 37U) % (t_u32)SLOT_COUNT;
         t_u32 v = 0U;
 
         if (held[i] == T_TRUE) {
@@ -199,20 +199,20 @@ static t_u32 run(const pool_api_t *api)
     t_u32 st = 0U;
     t_u32 i;
 
-    for (i = 0U; (i < (t_u32)SLOTS) && (st == 0U); ++i) {
+    for (i = 0U; (i < (t_u32)SLOT_COUNT) && (st == 0U); ++i) {
         st = fill(api, i, 0U);
     }
     if (st == 0U) {
         st = sweep(api);
     }
-    for (i = 0U; (i < (t_u32)SLOTS) && (st == 0U); i += 3U) {
+    for (i = 0U; (i < (t_u32)SLOT_COUNT) && (st == 0U); i += 3U) {
         st = do_free(api, handles[i]);
         if (st == 0U) {
             held[i] = T_FALSE;
             t_emit_u32("free", handles[i]);
         }
     }
-    for (i = 0U; (i < (t_u32)SLOTS) && (st == 0U); i += 3U) {
+    for (i = 0U; (i < (t_u32)SLOT_COUNT) && (st == 0U); i += 3U) {
         st = fill(api, i, 1000U);
     }
     if (st == 0U) {
@@ -232,7 +232,7 @@ static t_bool t_pool_spill_check(const pool_api_t *api)
     t_u32 n = 0U;
     t_u32 i;
 
-    for (i = 0U; i < (t_u32)SLOTS; ++i) {
+    for (i = 0U; i < (t_u32)SLOT_COUNT; ++i) {
         t_u32 v = 0U;
 
         if (held[i] == T_TRUE) {

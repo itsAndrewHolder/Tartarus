@@ -44,8 +44,8 @@ void t_f64_to_words(double v, t_u32 *hi, t_u32 *lo)
      * unsigned char may access any object (C90 6.3), no type punning. */
     const unsigned char *src = (const unsigned char *)&v;
     t_bool little = t_f64_little_endian();
-    t_u32 h = (t_u32)0U;
-    t_u32 l = (t_u32)0U;
+    t_u32 high_word = (t_u32)0U;
+    t_u32 low_word = (t_u32)0U;
     unsigned int i;
     t_assert((hi != NULL) && (lo != NULL));
     /* i counts bytes from the most significant one. */
@@ -53,13 +53,13 @@ void t_f64_to_words(double v, t_u32 *hi, t_u32 *lo)
         unsigned int k = (little == T_TRUE) ? (((unsigned int)T_F64_NBYTES - 1U) - i) : i;
         t_u32 byte = (t_u32)src[k];
         if (i < 4U) {
-            h = (h << 8) | byte;
+            high_word = (high_word << 8) | byte;
         } else {
-            l = (l << 8) | byte;
+            low_word = (low_word << 8) | byte;
         }
     }
-    *hi = h;
-    *lo = l;
+    *hi = high_word;
+    *lo = low_word;
 }
 
 double t_f64_from_words(t_u32 hi, t_u32 lo)

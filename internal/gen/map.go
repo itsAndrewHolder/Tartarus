@@ -119,13 +119,13 @@ func generateMapTemplate(req ContainerRequest) ([]OutputFile, error) {
 	spill := req.Codec != "none"
 	geo := mapResident
 	logical, minPages := "(t_u32)@U@_PAGES", "@U@_PAGES"
-	capDoc := " * The capacity is @U@_CAP entries over @U@_PAGES stripes, fixed at\n * generation time."
+	capDoc := " * The capacity is @U@_CAPACITY entries over @U@_PAGES stripes, fixed at\n * generation time."
 	initDoc := " * at least @U@_PAGES pages (the map uses @U@_PAGES) and at most\n * @U@_PAGES frames,"
 	if spill {
 		geo = mapSpill
 		logical, minPages = mapSpillPages, "1"
 		capDoc = " * The map has one stripe per page of its space (at most 65536); its\n" +
-			" * capacity is @U@_PER_PAGE entries per stripe. @U@_CAP and @U@_SLOTS\n" +
+			" * capacity is @U@_PER_PAGE entries per stripe. @U@_CAPACITY and @U@_SLOTS\n" +
 			" * are the values for @U@_PAGES stripes (as many as the frames)."
 		initDoc = " * at least one page (one stripe per page, at most 65536) and at most\n * @U@_PAGES frames,"
 	}
@@ -409,7 +409,7 @@ enum {
 @B     @U@_KEY_PAGE_BYTES = @KPB@,
 @B     @U@_KEY_PAGE_SHIFT = @KSHIFT@,
 @B     @U@_KEY_MAX = @KMAX@,
-    @U@_CAP = @CAP@,
+    @U@_CAPACITY = @CAP@,
     @U@_SLOTS = @SLOTS@
 };
 
@@ -635,7 +635,7 @@ typedef struct @N@_probe_s {
 static t_u32 @N@_ncap(const @N@_t *m)
 {
 @1     (void)m;
-@1     return (t_u32)@U@_CAP;
+@1     return (t_u32)@U@_CAPACITY;
 @M     return m->stripes << (t_u32)@U@_PAGE_SHIFT;
 }
 

@@ -47,7 +47,7 @@ static t_os_status_t os_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd, t_u32
 
     if (fd <= (t_u32)T_OS_STDERR) {
         *bfd = fd;
-        *flags = (fd == (t_u32)T_OS_STDIN) ? (t_u32)T_OS_READ : (t_u32)T_OS_WRITE;
+        *flags = (fd == (t_u32)T_OS_STDIN) ? (t_u32)T_OS_FLAG_READ : (t_u32)T_OS_FLAG_WRITE;
         *slot = (t_u32)T_OS_OPEN_MAX;
         st = T_OS_OK;
     } else if ((s < (t_u32)T_OS_OPEN_MAX) && (gen != 0U) && (os->slot[s].open == T_TRUE) &&
@@ -133,8 +133,8 @@ static t_os_status_t os_check_flags(t_u32 flags)
 {
     static const t_u32 flags_known = 63U;
     t_os_status_t st = T_OS_OK;
-    t_bool rd = os_has(flags, T_OS_READ);
-    t_bool wr = os_has(flags, T_OS_WRITE);
+    t_bool rd = os_has(flags, T_OS_FLAG_READ);
+    t_bool wr = os_has(flags, T_OS_FLAG_WRITE);
 
     if ((flags & ~flags_known) != 0U) {
         st = T_OS_ERR_ARG;
@@ -219,8 +219,8 @@ t_os_status_t t_os_pipe(t_os_t *os, t_os_fd_t *rd, t_os_fd_t *wr)
         t_os_be_pipe_t res = t_os_be_pipe();
         st = res.st;
         if (st == T_OS_OK) {
-            os_take(os, s_rd, res.rd, (t_u32)T_OS_READ, rd);
-            os_take(os, s_wr, res.wr, (t_u32)T_OS_WRITE, wr);
+            os_take(os, s_rd, res.rd, (t_u32)T_OS_FLAG_READ, rd);
+            os_take(os, s_wr, res.wr, (t_u32)T_OS_FLAG_WRITE, wr);
         }
     }
     t_assert(((st != T_OS_OK) || ((*rd > (t_u32)T_OS_STDERR) && (*wr > (t_u32)T_OS_STDERR) &&
@@ -253,7 +253,7 @@ t_os_status_t t_os_temp_open(t_os_t *os, t_os_fd_t *fd)
         os->seq = os->seq + 1U;
         st = res.st;
         if (st == T_OS_OK) {
-            os_take(os, s, res.val, (t_u32)T_OS_READ | (t_u32)T_OS_WRITE, fd);
+            os_take(os, s, res.val, (t_u32)T_OS_FLAG_READ | (t_u32)T_OS_FLAG_WRITE, fd);
         }
     }
     t_assert(((st != T_OS_OK) || (*fd > (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
@@ -304,7 +304,7 @@ t_os_status_t t_os_read(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n, t_u3
 {
     t_u32 bfd = 0U;
     t_bool buf_ok = ((buf != NULL) || (n == 0U)) ? T_TRUE : T_FALSE;
-    t_os_status_t st = os_io_front(os, fd, buf_ok, done, T_OS_READ, &bfd);
+    t_os_status_t st = os_io_front(os, fd, buf_ok, done, T_OS_FLAG_READ, &bfd);
 
     if ((st == T_OS_OK) && (n > 0U)) {
         t_bytes_mut_t view;
@@ -320,7 +320,7 @@ t_os_status_t t_os_write(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 
 {
     t_u32 bfd = 0U;
     t_bool buf_ok = ((buf != NULL) || (n == 0U)) ? T_TRUE : T_FALSE;
-    t_os_status_t st = os_io_front(os, fd, buf_ok, done, T_OS_WRITE, &bfd);
+    t_os_status_t st = os_io_front(os, fd, buf_ok, done, T_OS_FLAG_WRITE, &bfd);
 
     if ((st == T_OS_OK) && (n > 0U)) {
         t_bytes_t view;
@@ -772,7 +772,8 @@ t_os_status_t t_os_sock_open(t_os_t *os, t_os_family_t family, t_os_socktype_t t
         t_os_be_res_t res = t_os_be_sock_open((t_u32)family, ty);
         st = res.st;
         if (st == T_OS_OK) {
-            os_take(os, s, res.val, (t_u32)T_OS_READ | (t_u32)T_OS_WRITE | os_sock_bit, fd);
+            os_take(os, s, res.val,
+                    (t_u32)T_OS_FLAG_READ | (t_u32)T_OS_FLAG_WRITE | os_sock_bit, fd);
         }
     }
     t_assert(((st != T_OS_OK) || (*fd > (t_u32)T_OS_STDERR)) ? T_TRUE : T_FALSE);
@@ -829,7 +830,8 @@ t_os_status_t t_os_sock_accept(t_os_t *os, t_os_fd_t fd, t_os_fd_t *conn, t_os_a
         t_os_be_conn_t c = t_os_be_sock_accept(bfd);
         st = c.st;
         if (st == T_OS_OK) {
-            os_take(os, s, c.bfd, (t_u32)T_OS_READ | (t_u32)T_OS_WRITE | os_sock_bit, conn);
+            os_take(os, s, c.bfd,
+                    (t_u32)T_OS_FLAG_READ | (t_u32)T_OS_FLAG_WRITE | os_sock_bit, conn);
             if (peer != NULL) {
                 *peer = c.peer;
             }

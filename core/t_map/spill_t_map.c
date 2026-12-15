@@ -21,7 +21,8 @@
  * error.
  */
 
-enum { PAGES = 8, KEYS = 24, ALL = 36, KMAX = 16, TRIES = 4, MAP_ABSENT = 2, MAP_END = 4,
+enum { PAGES = 8, INITIAL_KEY_COUNT = 24, ALL = 36, KMAX = 16,
+       TRIES = 4, MAP_ABSENT = 2, MAP_END = 4,
        MAP_FAULT = 6 };
 
 /* Operations of one map instance, with statuses as t_u32 (both instances
@@ -271,7 +272,7 @@ static t_u32 walk(const map_api_t *api)
 }
 
 /*
- * The workload: KEYS keys, a sweep, every third deleted, some replaced,
+ * The workload: INITIAL_KEY_COUNT keys, a sweep, every third deleted, some replaced,
  * FRESH new keys (the ninth one compacts), a sweep and a walk, then clear
  * and four keys again.
  */
@@ -280,23 +281,23 @@ static t_u32 run(const map_api_t *api)
     t_u32 st = 0U;
     t_u32 i;
 
-    for (i = 0U; (i < (t_u32)KEYS) && (st == 0U); ++i) {
+    for (i = 0U; (i < (t_u32)INITIAL_KEY_COUNT) && (st == 0U); ++i) {
         st = fill(api, i, 0U);
     }
     if (st == 0U) {
         st = sweep(api);
     }
-    for (i = 0U; (i < (t_u32)KEYS) && (st == 0U); i += 3U) {
+    for (i = 0U; (i < (t_u32)INITIAL_KEY_COUNT) && (st == 0U); i += 3U) {
         st = do_del(api, i);
         if (st == 0U) {
             held[i] = T_FALSE;
             t_emit_u32("del", i);
         }
     }
-    for (i = 1U; (i < (t_u32)KEYS) && (st == 0U); i += 5U) {
+    for (i = 1U; (i < (t_u32)INITIAL_KEY_COUNT) && (st == 0U); i += 5U) {
         st = fill(api, i, 500U);
     }
-    for (i = (t_u32)KEYS; (i < (t_u32)ALL) && (st == 0U); ++i) {
+    for (i = (t_u32)INITIAL_KEY_COUNT; (i < (t_u32)ALL) && (st == 0U); ++i) {
         st = fill(api, i, 1000U);
     }
     if (st == 0U) {

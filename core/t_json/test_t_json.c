@@ -48,7 +48,7 @@ enum {
 /* Rows of the generated vector tables. */
 enum {
     TV_ACC_ROWS = 52,
-    TV_TOKS = 135,
+    TV_TOKEN_COUNT = 135,
     TV_REJ_ROWS = 105,
     TV_CNT_ROWS = 9,
     TV_ESC_ROWS = 19,
@@ -154,7 +154,7 @@ static const tv_acc_t tv_acc[TV_ACC_ROWS] = {
 };
 
 /* Expected tokens of the accepted rows, in row order. */
-static const exp_tok_t tv_toks[TV_TOKS] = {
+static const exp_tok_t tv_toks[TV_TOKEN_COUNT] = {
     { T_JSON_OBJECT, 0, 2, 0U, -1 },
     { T_JSON_ARRAY, 0, 2, 0U, -1 },
     { T_JSON_ARRAY, 0, 7, 2U, -1 },

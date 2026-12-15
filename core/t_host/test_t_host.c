@@ -25,22 +25,22 @@ static void arguments(void)
         t_assert((t_host_env_entry(0U) == NULL) ? T_TRUE : T_FALSE);
     }
     expect(t_host_init(&h, 0, NULL), T_HOST_OK);
-    expect(t_host_getenv(NULL, name, NULL, 0U, &n), T_HOST_ARG);
-    expect(t_host_getenv(&h, view_empty, NULL, 0U, &n), T_HOST_ARG);
-    expect(t_host_init(NULL, 0, NULL), T_HOST_ARG);
-    expect(t_host_init(&h, -1, NULL), T_HOST_ARG);
-    expect(t_host_init(&h, 1, NULL), T_HOST_ARG);
+    expect(t_host_getenv(NULL, name, NULL, 0U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_getenv(&h, view_empty, NULL, 0U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_init(NULL, 0, NULL), T_HOST_ERR_ARGUMENT);
+    expect(t_host_init(&h, -1, NULL), T_HOST_ERR_ARGUMENT);
+    expect(t_host_init(&h, 1, NULL), T_HOST_ERR_ARGUMENT);
     expect(t_host_init(&h, 1, args), T_HOST_OK);
     t_assert((t_host_argc(&h) == 1U) ? T_TRUE : T_FALSE);
     expect(t_host_arg(&h, 0U, &view), T_HOST_OK);
     t_assert(((view.len == 3U) && (view.ptr[2] == (t_u8)'t')) ? T_TRUE : T_FALSE);
-    expect(t_host_arg(&h, 1U, &view), T_HOST_ARG);
+    expect(t_host_arg(&h, 1U, &view), T_HOST_ERR_ARGUMENT);
     expect(t_host_init(&h, 2, args), T_HOST_OK);
-    expect(t_host_arg(&h, 1U, &view), T_HOST_ARG);
-    expect(t_host_arg(NULL, 0U, &view), T_HOST_ARG);
-    expect(t_host_getenv(&h, invalid, NULL, 0U, &n), T_HOST_ARG);
-    expect(t_host_getenv(&h, name, NULL, 1U, &n), T_HOST_ARG);
-    expect(t_host_getenv(&h, name, NULL, 0U, NULL), T_HOST_ARG);
+    expect(t_host_arg(&h, 1U, &view), T_HOST_ERR_ARGUMENT);
+    expect(t_host_arg(NULL, 0U, &view), T_HOST_ERR_ARGUMENT);
+    expect(t_host_getenv(&h, invalid, NULL, 0U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_getenv(&h, name, NULL, 1U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_getenv(&h, name, NULL, 0U, NULL), T_HOST_ERR_ARGUMENT);
     st = t_host_getenv(&h, name, value, 4096U, &n);
     if (t_os_backend() == T_OS_BACKEND_POSIX) {
         if (st == T_HOST_OK) {
@@ -83,14 +83,14 @@ int main(void)
     expect(t_host_write_file(path, banner), want);
     expect(t_host_write_file(path, empty), want);
     expect(t_host_clock_ns(&now), want);
-    expect(t_host_clock_ns(NULL), T_HOST_ARG);
-    expect(t_host_read_file(bad, buf, 4U, &n), T_HOST_ARG);
-    expect(t_host_read_file(path, NULL, 1U, &n), T_HOST_ARG);
-    expect(t_host_read_file(path, buf, 4U, NULL), T_HOST_ARG);
-    expect(t_host_write_file(path, bad), T_HOST_ARG);
-    expect(t_host_write_file(bad, empty), T_HOST_ARG);
-    expect(t_host_write_file(bad, bad), T_HOST_ARG);
-    expect(t_host_out(bad), T_HOST_ARG);
+    expect(t_host_clock_ns(NULL), T_HOST_ERR_ARGUMENT);
+    expect(t_host_read_file(bad, buf, 4U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_read_file(path, NULL, 1U, &n), T_HOST_ERR_ARGUMENT);
+    expect(t_host_read_file(path, buf, 4U, NULL), T_HOST_ERR_ARGUMENT);
+    expect(t_host_write_file(path, bad), T_HOST_ERR_ARGUMENT);
+    expect(t_host_write_file(bad, empty), T_HOST_ERR_ARGUMENT);
+    expect(t_host_write_file(bad, bad), T_HOST_ERR_ARGUMENT);
+    expect(t_host_out(bad), T_HOST_ERR_ARGUMENT);
     expect(t_host_out(banner), T_HOST_OK);
     expect(t_host_err(empty), T_HOST_OK);
     t_assert((t_host_exit_code(T_HOST_IO) == 3) ? T_TRUE : T_FALSE);

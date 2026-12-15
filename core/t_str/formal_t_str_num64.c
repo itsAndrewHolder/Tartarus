@@ -59,13 +59,13 @@ static t_u32 ref_col(t_u32 limb, t_u32 base, t_u32 *carry)
 static t_bool ref_mul_add64(t_u32 hi, t_u32 lo, t_u32 base, t_u32 d, t_u32 *oh, t_u32 *ol)
 {
     t_u32 carry = d;
-    t_u32 l0 = ref_col(lo & 0xFFFFU, base, &carry);
-    t_u32 l1 = ref_col(lo >> 16U, base, &carry);
-    t_u32 l2 = ref_col(hi & 0xFFFFU, base, &carry);
-    t_u32 l3 = ref_col(hi >> 16U, base, &carry);
+    t_u32 col0 = ref_col(lo & 0xFFFFU, base, &carry);
+    t_u32 col1 = ref_col(lo >> 16U, base, &carry);
+    t_u32 col2 = ref_col(hi & 0xFFFFU, base, &carry);
+    t_u32 col3 = ref_col(hi >> 16U, base, &carry);
 
-    *ol = (l1 << 16U) | l0;
-    *oh = (l3 << 16U) | l2;
+    *ol = (col1 << 16U) | col0;
+    *oh = (col3 << 16U) | col2;
     return (carry == 0U) ? T_TRUE : T_FALSE;
 }
 
