@@ -245,7 +245,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.11b | Replace the `t_f64` Dir 4.15 exemptions with a detected mechanism | 8.10, 8.11, 8.11a | Andrew 2026-12-14: option A, detected by construction | new (Andrew 2026-12-14) | done |
 | 8.11c | `L4-win-llp64` drops only the diagnostics located in mingw headers | 8.11a | Andrew 2026-12-14: fix card for L-010, run before 8.11b | new (Andrew 2026-12-14) | done |
 | 8.11d | A Tier 0 slice that CBMC cannot read fails `L5-cbmc` | 8.11a | Andrew 2026-12-14: Tier 0 front-end failure fails, other tiers keep the skip; run before 8.11b | new (Andrew 2026-12-14) | done |
-| 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | todo |
+| 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | done |
 | 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | todo |
 | 8.14 | Check struct hiding (Dir 4.8) | 8.1, 2.18 | D17 | 2.13 (split, part 5/6) | todo |
 | 8.15 | Register Dir 4.9 on the function-like-macro check | 8.1, 2.18 | D17 | 2.13 (split, part 6/6) | todo |

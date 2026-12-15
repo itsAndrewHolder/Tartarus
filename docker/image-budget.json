@@ -181,8 +181,13 @@
     },
     {
       "checkpoint": "8.11b",
-      "bytes": -9575128,
-      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.11b (2c359023a4f6, 3678495562 bytes, down from 3688070690). CP 8.11b: lint without t_f64 exemptions, t_f64 sources"
+      "bytes": 499,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.11b (2c359023a4f6, 3678495562 bytes, down from 3688070690). CP 8.11b: lint without t_f64 exemptions, t_f64 sources [Corrected at CP 8.12: bytes were -9575128, measured against the positive-only allowance 3688070690 instead of the CP 8.11 image (3678495063); the net change was +499.]"
+    },
+    {
+      "checkpoint": "8.12",
+      "bytes": 54140,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.12 (93213aa99eca, 3678549702 bytes, up from 3678495562 at CP 8.11b). tartarus-lint gains the Dir 4.5 look-alike identifier check (the tartarus-lint layer 2.43 MB to 2.47 MB)"
     }
   ],
   "wine_allowance_bytes": 0
