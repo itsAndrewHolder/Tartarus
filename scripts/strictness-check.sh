@@ -87,6 +87,8 @@ GUARD_CALL_SITES = (
 GATE_DIR = "internal/gates"
 INVENTORY_DIRS = ("tools/tartarus-lint/src", "internal/gates", "internal/contract")
 CONST_DIRS = ("internal/gates", "internal/contract")
+# Where kind g looks up the Go packages an inventory file imports (CP 8.21h).
+GO_PACKAGE_DIRS = ("internal", "cmd", "tools")
 ENTRY_FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
                 "expires_after", "expires_date", "signature"}
 
@@ -644,24 +646,289 @@ def strip_line_comment(line):
     return line
 
 
+def name_keyed_code(code, names):
+    return bool(NAME_CMP_RE.search(code)) \
+        or any(lit in names for lit in STR_LIT_RE.findall(code)) \
+        or file_keyed(code)
+
+
+# (g) names held in Go constants (CP 8.21h). A `const` (any scope) or a
+# package-level `var` assigned once, whose value is one string literal, is
+# resolved where Go code names it: unqualified in its own package (directory),
+# qualified (`pkg.Name`, exported) where a file imports that package. A line
+# is then judged as if the literal stood there, and the finding's detail ends
+# with the values it was judged on, so repointing a signed constant to another
+# name is a new site. Kind g is an absolute inventory of the tree (every site
+# needs an entry whatever the base holds), so only the tree's constants count.
+GO_LIT = r'(?:"((?:[^"\\\n]|\\.)*)"|`([^`\n]*)`)'
+GO_ITEM = r'(?:' + GO_LIT + r'|([A-Za-z_]\w*))'
+GO_NAMES = r'[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*'
+GO_DECL_RE = re.compile(r'^(\s*)(?:(const|var)\s+)?(' + GO_NAMES + r')\s*(?:[A-Za-z_][\w.]*\s*)?=\s*(.+?)\s*;?\s*$')
+GO_REPEAT_RE = re.compile(r'^\s*(' + GO_NAMES + r')\s*$')
+GO_ITEM_RE = re.compile(r'\s*' + GO_ITEM + r'\s*(?:,|$)')
+GO_BLOCK_RE = re.compile(r'^(\s*)(const|var)\s*\(\s*$')
+GO_PACKAGE_RE = re.compile(r'^package\s+([A-Za-z_]\w*)')
+GO_IMPORT_RE = re.compile(r'^\s*(?:import\s+)?(?:([A-Za-z_]\w*|\.)\s+)?"([^"]+)"\s*$')
+GO_TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|\'(?:[^\'\\]|\\.)*\'')
+
+
+def go_lit_value(m, group):
+    """The literal of a GO_LIT match as it would read inside double quotes."""
+    if m.group(group) is not None:
+        return m.group(group)
+    return m.group(group + 1).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def go_items(rhs):
+    """[("lit", value) | ("ref", ident)] for a list of string literals and
+    plain identifiers, or None when the list holds anything else."""
+    items, pos = [], 0
+    while pos < len(rhs):
+        m = GO_ITEM_RE.match(rhs, pos)
+        if not m or m.end() == pos:
+            return None
+        items.append(("ref", m.group(3)) if m.group(3) else ("lit", go_lit_value(m, 1)))
+        pos = m.end()
+    return items or None
+
+
+def go_blank_block_comments(text):
+    """text with /* ... */ comments (outside literals and // comments) turned
+    into spaces, newlines kept, so line numbers stay put."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif ch in "\"'`":
+            j = i + 1
+            while j < n and text[j] != ch and not (ch != "`" and text[j] == "\n"):
+                j += 2 if (ch != "`" and text[j] == "\\") else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def go_string_decls(text):
+    """{name: (line, item, is_var)} for const/var declarations whose value is
+    one string literal or one identifier (vars only at package level), plus
+    the package clause. Handles blocks, several names per line and a const
+    block's implicit repetition of the previous value list."""
+    out, pkg = {}, None
+    block, prev = None, None
+    for i, line in enumerate(go_blank_block_comments(text or "").splitlines(), 1):
+        code = strip_line_comment(line).rstrip()
+        m = GO_PACKAGE_RE.match(code)
+        if m and pkg is None:
+            pkg = m.group(1)
+            continue
+        m = GO_BLOCK_RE.match(code)
+        if m:
+            block, prev = (m.group(2), m.group(1) == ""), None
+            continue
+        if block and code.strip() == ")":
+            block, prev = None, None
+            continue
+        if not code.strip():
+            continue
+        m = GO_DECL_RE.match(code)
+        r = GO_REPEAT_RE.match(code) if not m else None
+        if m:
+            indent, keyword, names, rhs = m.group(1), m.group(2), m.group(3), m.group(4)
+            if keyword:
+                kind, top = keyword, indent == ""
+            elif block:
+                kind, top = block
+            else:
+                continue  # a plain assignment, not a declaration
+            items = go_items(rhs)
+            if kind == "const" and block and not keyword:
+                prev = items
+        elif r and block and block[0] == "const":
+            names, items, (kind, top) = r.group(1), prev, block
+        else:
+            if block:
+                prev = None
+            continue
+        names = [x.strip() for x in names.split(",")]
+        if items is None or len(items) != len(names) or (kind == "var" and not top):
+            continue
+        for name, item in zip(names, items):
+            if name != "_":
+                out.setdefault(name, (i, item, kind == "var"))
+    return out, pkg
+
+
+def go_reassigned(name, texts, decl_sites):
+    """True when a package-level var is assigned again or has its address taken
+    in the package's non-test files."""
+    n = re.escape(name)
+    pats = [re.compile(r'(?<![\w.])%s\s*(?:\+)?=(?!=)' % n),
+            re.compile(r'(?<![\w.])%s\s*,[\w\s.,]*=(?!=)' % n),
+            re.compile(r',\s*%s\s*(?:,[\w\s.,]*)?=(?!=)' % n),
+            re.compile(r'&\s*%s\b' % n)]
+    for rel, text in texts:
+        for i, line in enumerate(go_blank_block_comments(text).splitlines(), 1):
+            if (rel, i) in decl_sites:
+                continue
+            code = GO_TOKEN_RE.sub('""', strip_line_comment(line))
+            if any(p.search(code) for p in pats):
+                return True
+    return False
+
+
+def go_packages(repo, module):
+    """{dir: {"name": pkg, "consts": {ident: (rel, line, value)}, "path": import path}}
+    over every non-test Go file of the tree."""
+    files = collections.defaultdict(list)
+    for top in GO_PACKAGE_DIRS:
+        for rel in repo.cur_files(top):
+            if rel.endswith(".go") and not is_test_source(rel):
+                files[os.path.dirname(rel)].append(rel)
+    pkgs = {}
+    for d, rels in files.items():
+        texts = [(rel, repo.cur_text(rel) or "") for rel in sorted(set(rels))]
+        decls, name = {}, None
+        for rel, text in texts:
+            found, pkg = go_string_decls(text)
+            name = name or pkg
+            for ident, (ln, item, is_var) in found.items():
+                decls.setdefault(ident, []).append((rel, ln, item, is_var))
+        single = {}
+        sites = set((rel, ln) for v in decls.values() for rel, ln, _, _ in v)
+        for ident, defs in decls.items():
+            if len(defs) != 1:
+                continue  # declared in several scopes: ambiguous, left to review
+            rel, ln, item, is_var = defs[0]
+            if is_var and go_reassigned(ident, texts, sites):
+                continue
+            single[ident] = (rel, ln, item)
+        # A constant named after another one (`const a = b`) takes its value.
+        consts = {}
+        for ident, (rel, ln, item) in single.items():
+            seen = set()
+            while item[0] == "ref" and item[1] in single and item[1] not in seen:
+                seen.add(item[1])
+                item = single[item[1]][2]
+            if item[0] == "lit":
+                consts[ident] = (rel, ln, item[1])
+        pkgs[d] = {"name": name, "consts": consts,
+                   "path": (module + "/" + d) if module else d}
+    return pkgs
+
+
+def go_imports(text):
+    """{local name: import path}; a dot import maps "." to the path list."""
+    out = {}
+    block = False
+    for line in go_blank_block_comments(text or "").splitlines():
+        code = strip_line_comment(line).strip()
+        if re.match(r'^import\s*\($', code):
+            block = True
+            continue
+        if block and code == ")":
+            block = False
+            continue
+        if not block and not code.startswith("import "):
+            continue
+        m = GO_IMPORT_RE.match(code)
+        if m:
+            out.setdefault(m.group(1) or "", []).append(m.group(2))
+    return out
+
+
+def go_scope(rel, text, pkgs):
+    """{token: (shown name, value)} for the constants the file can name."""
+    scope = {}
+    by_path = dict((p["path"], p) for p in pkgs.values())
+    own = pkgs.get(os.path.dirname(rel))
+    if own:
+        for ident, (_, _, value) in own["consts"].items():
+            scope[ident] = (ident, value)
+    for alias, paths in go_imports(text).items():
+        for path in paths:
+            p = by_path.get(path)
+            if not p:
+                continue
+            exported = dict((k, v) for k, v in p["consts"].items() if k[:1].isupper())
+            local = alias or p["name"] or path.rsplit("/", 1)[-1]
+            for ident, (_, _, value) in exported.items():
+                if alias == ".":
+                    scope.setdefault(ident, (ident, value))
+                elif alias != "_":
+                    scope[local + "." + ident] = (local + "." + ident, value)
+    return scope
+
+
+def go_substitute(code, scope, only=None, blank=False):
+    """code with the named constants replaced by their literals (outside
+    literals); blank=True also empties the line's own literals. Returns the
+    new code and the tokens replaced."""
+    used = []
+
+    def repl(m):
+        tok = m.group(0)
+        if tok not in scope or (only is not None and tok != only):
+            return tok
+        used.append(tok)
+        return '"%s"' % scope[tok][1]
+    out, pos = [], 0
+    ident_re = re.compile(r'(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?')
+    for m in GO_TOKEN_RE.finditer(code):
+        out.append(ident_re.sub(repl, code[pos:m.start()]))
+        out.append('""' if blank and m.group(0)[0] != "'" else m.group(0))
+        pos = m.end()
+    out.append(ident_re.sub(repl, code[pos:]))
+    return "".join(out), used
+
+
+def go_module(repo):
+    m = re.search(r'^module\s+(\S+)', repo.cur_text("go.mod") or "", re.M)
+    return m.group(1) if m else ""
+
+
 def check_name_keyed(repo, f):
     names = slice_names(repo)
+    pkgs = None
     for top in INVENTORY_DIRS:
         for rel in repo.cur_files(top):
             if is_test_source(rel) or not re.search(r"\.(go|cpp|cc|h|hpp)$", rel):
                 continue
             text = repo.cur_text(rel) or ""
+            scope, decl_sites = {}, set()
+            if rel.endswith(".go"):
+                if pkgs is None:
+                    pkgs = go_packages(repo, go_module(repo))
+                scope = go_scope(rel, text, pkgs)
+                decl_sites = set(ln for p in pkgs.values() for r, ln, _ in p["consts"].values() if r == rel)
             for i, line in enumerate(text.splitlines(), 1):
                 s = line.strip()
                 if s.startswith("//") or s.startswith("*") or s.startswith("/*"):
                     continue
                 code = strip_line_comment(line)
-                hit = bool(NAME_CMP_RE.search(code))
-                if not hit and any(lit in names for lit in STR_LIT_RE.findall(code)):
-                    hit = True
-                if not hit and file_keyed(code):
-                    hit = True
-                if hit:
+                hit = name_keyed_code(code, names)
+                held = []
+                if scope and i not in decl_sites:
+                    blanked, used = go_substitute(code, scope, blank=True)
+                    if used and name_keyed_code(blanked, names):
+                        for tok in sorted(set(used)):
+                            one, _ = go_substitute(code, scope, only=tok, blank=True)
+                            if name_keyed_code(one, names):
+                                held.append('%s = "%s"' % scope[tok])
+                if held:
+                    f.loose("g", rel, i, "%s [held: %s]" % (s, "; ".join(held)))
+                elif hit:
                     f.loose("g", rel, i, s)
 
 

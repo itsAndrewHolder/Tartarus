@@ -5,7 +5,9 @@
 # read. Every kind a-i has a detected loosening, a passing tightening and a
 # passing signed entry; kind k and the ledger rules (unsigned, tampered,
 # wrong namespace, wrong key, expired, pinned signers, one item per site)
-# are covered too, and the CP 8.13 free re-pin listing. Ends with
+# are covered too, and the CP 8.13 free re-pin listing; CP 8.21h adds names
+# held in Go constants (kind g) and sign-loosening's key discovery without
+# --key (temp HOME). Ends with
 # "test-strictness-check: all tests passed".
 set -eu
 
@@ -451,6 +453,68 @@ fresh; subst "$T/internal/gates/keyed.go" '	if m.Name == "t_a" {
 ' ''
 expect_pass "kind g tightening (site removed)" "OK: no loosening"
 
+# (g) names held in Go constants (CP 8.21h). in_base commits the tree with
+# its kind g sites signed, as the base fixture does: the same condition in
+# the base then passes.
+in_base() { # <id>
+    stage "$1" g
+    sign_all
+    gitc "$T" add -A || fail "git add in_base"
+    gitc "$T" commit -qm "in base" || fail "git commit in_base"
+}
+# A const-held slice name compared with ==.
+fresh; printf 'package gates\n\nconst heldSlice = "t_a"\n\nfunc h(s string) bool { return s == heldSlice }\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g const slice name ==" \
+    'LOOSENING g internal/gates/held.go:5 func h(s string) bool { return s == heldSlice } \[held: heldSlice = "t_a"\]'
+grep -q 'LOOSENING g internal/gates/held.go:3 const heldSlice = "t_a"' "$WORK/out" \
+    || fail "kind g slice-name literal on a declaration still a site"
+in_base L-100; expect_pass "kind g const slice name in base" "OK: no unsigned loosening"
+# A const-held path passed to HasPrefix (the declaration itself is no operand).
+fresh; printf 'package gates\n\nimport "strings"\n\nconst (\n\theldDir = `/include/tartarus`\n)\n\nfunc d(p string) bool {\n\treturn strings.HasPrefix(p, heldDir)\n}\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g const path HasPrefix" \
+    'LOOSENING g internal/gates/held.go:10 return strings.HasPrefix(p, heldDir) \[held: heldDir = "/include/tartarus"\]'
+grep -q 'held.go:6' "$WORK/out" && fail "kind g const declaration is not a site"
+in_base L-100; expect_pass "kind g const path in base" "OK: no unsigned loosening"
+# Repointing the signed constant to another path is a new site.
+subst "$T/internal/gates/held.go" '`/include/tartarus`' '`/include/other`'
+expect_fail "kind g const repointed" 'LOOSENING g internal/gates/held.go:10 .*heldDir = "/include/other"'
+# A const in another file of the same package.
+fresh; printf 'package gates\n\nconst heldFile = "t_b_posix.c"\n' >"$T/internal/gates/heldconst.go"
+printf 'package gates\n\nfunc o(p string) bool { return filepath.Base(p) == heldFile }\n' >"$T/internal/gates/helduse.go"
+expect_fail "kind g const in another file" \
+    'LOOSENING g internal/gates/helduse.go:3 .*\[held: heldFile = "t_b_posix.c"\]'
+in_base L-100; expect_pass "kind g const in another file in base" "OK: no unsigned loosening"
+# A const that names no slice, file or path is not a finding.
+fresh; printf 'package gates\n\nconst greeting = "hello"\n\nfunc g(s string) bool { return s == greeting }\n' \
+    >"$T/internal/gates/held.go"
+expect_pass "kind g const naming nothing" "OK: no unsigned loosening"
+# An exported const of another package, named through its import.
+fresh; printf 'module example.invalid/fx\n\ngo 1.24\n' >"$T/go.mod"
+printf 'package contract\n\nconst HeldPrefix = "core/t_a/"\n' >"$T/internal/contract/held.go"
+printf 'package gates\n\nimport (\n\t"strings"\n\n\tc "example.invalid/fx/internal/contract"\n)\n\nfunc q(p string) bool { return strings.HasPrefix(p, c.HeldPrefix) }\n' \
+    >"$T/internal/gates/helduse.go"
+expect_fail "kind g const of an imported package" \
+    'LOOSENING g internal/gates/helduse.go:9 .*\[held: c.HeldPrefix = "core/t_a/"\]'
+in_base L-100; expect_pass "kind g imported const in base" "OK: no unsigned loosening"
+# A package-level var assigned once counts; one assigned again is not a constant.
+fresh; printf 'package gates\n\nvar heldVar = "/include/tartarus"\n\nfunc v(p string) bool { return strings.Contains(p, heldVar) }\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g single-assignment var" 'LOOSENING g internal/gates/held.go:5 .*\[held: heldVar = "/include/tartarus"\]'
+printf 'func init() { heldVar = strings.ToLower(heldVar) }\n' >>"$T/internal/gates/held.go"
+expect_pass "kind g reassigned var" "OK: no unsigned loosening"
+fresh; printf 'package gates\n\nvar heldVar = "/include/tartarus"\n\nfunc v(p string) bool { return strings.Contains(p, heldVar) }\n' \
+    >"$T/internal/gates/held.go"
+printf 'package gates\n\nfunc ptr() *string { return &heldVar }\n' >"$T/internal/gates/heldptr.go"
+expect_pass "kind g var with its address taken in another file" "OK: no unsigned loosening"
+# Several names on one line, a const block's implicit repetition, a const
+# named after another const, and a commented-out block that declares nothing.
+fresh; printf 'package gates\n\nconst heldA, heldB = "hello", "/include/tartarus"\n\nconst (\n\theldC = "/arch/x"\n\theldD\n)\n\nconst heldE = heldC\n\n/*\nconst (\n*/\nfunc m(p string) bool {\n\treturn p == heldB || p == heldD || p == heldE || p == heldA\n}\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g multi-name, repeated and chained consts" \
+    'LOOSENING g internal/gates/held.go:16 .*\[held: heldB = "/include/tartarus"; heldD = "/arch/x"; heldE = "/arch/x"\]'
+
 # (h) own-findings
 fresh; subst "$T/docs/misra/own-findings.json" '  {
    "guideline": "Rule 8.7",
@@ -676,6 +740,81 @@ cp "$T/docs/loosening-ledger.json" "$WORK/ledger.before"
 "$SIGN" --all --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1 || fail "sign-loosening --all with nothing to sign"
 grep -q "no unsigned entries" "$WORK/out" || fail "sign-loosening nothing-to-sign message"
 cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening rewrote an all-signed ledger"
+
+# --- 5a. sign-loosening without --key finds the allowed_signers key (CP 8.21h) ---
+# A temp HOME: the matching key in a subfolder, a non-matching one beside it.
+no_key_material() { # <case>: neither public blob nor a private-key body line in $WORK/out
+    for blob in "$(cut -d' ' -f2 "$WORK/key.pub")" "$(cut -d' ' -f2 "$WORK/other.pub")" \
+        "$(sed -n 2p "$WORK/key")" "$(sed -n 2p "$WORK/other")"; do
+        grep -qF -- "$blob" "$WORK/out" && fail "sign-loosening printed key material ($1)"
+    done
+    return 0
+}
+mkhome() { # <dir>
+    rm -rf "$1"
+    mkdir -p "$1/.ssh/github"
+    chmod 700 "$1/.ssh" "$1/.ssh/github"
+}
+mkhome "$WORK/home"
+cp -p "$WORK/key" "$WORK/home/.ssh/github/id_match" || fail "copy key"
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/github/id_match.pub" || fail "copy key.pub"
+cp -p "$WORK/other" "$WORK/home/.ssh/id_ed25519" || fail "copy other"
+cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_ed25519.pub" || fail "copy other.pub"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1 || fail "sign-loosening picks the allowed_signers key"
+grep -q "signing with $WORK/home/.ssh/github/id_match " "$WORK/out" || fail "sign-loosening names the key it picked"
+no_key_material "picked key"
+expect_pass "signed with the picked key" "OK: no unsigned loosening"
+# No matching key: stops, ledger unchanged.
+mkhome "$WORK/home"
+cp -p "$WORK/other" "$WORK/home/.ssh/id_ed25519" || fail "copy other"
+cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_ed25519.pub" || fail "copy other.pub"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+cp "$T/docs/loosening-ledger.json" "$WORK/ledger.before"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with no matching key exits 1 (got $rc)"
+grep -q "no key under .* matches the andrew line .*pass --key" "$WORK/out" || fail "sign-loosening no-match message"
+no_key_material "no match"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote without a key"
+# Only the public half: says so.
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/github/agent.pub" || fail "copy key.pub"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with a public half only exits 1 (got $rc)"
+grep -q "public half only: $WORK/home/.ssh/github/agent.pub" "$WORK/out" || fail "sign-loosening public-half message"
+# Several matching keys: stops and lists them.
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote with a public half only"
+cp -p "$WORK/key" "$WORK/home/.ssh/github/agent" || fail "copy key"
+cp -p "$WORK/key" "$WORK/home/.ssh/copy" || fail "copy key"
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/copy.pub" || fail "copy key.pub"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with several matching keys exits 1 (got $rc)"
+grep -q "several keys under .*; pass --key" "$WORK/out" || fail "sign-loosening several-keys message"
+grep -qF "$WORK/home/.ssh/copy" "$WORK/out" || fail "sign-loosening several-keys lists copy"
+grep -qF "$WORK/home/.ssh/github/agent" "$WORK/out" || fail "sign-loosening several-keys lists agent"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote with several keys"
+no_key_material "several keys"
+# A certificate-authority line, or one limited to other namespaces, is no
+# signing key: with both keys in HOME the plain andrew line still decides.
+for opt in cert-authority 'namespaces="git,file"'; do
+    mkhome "$WORK/home"
+    cp -p "$WORK/key" "$WORK/home/.ssh/id_match" || fail "copy key"
+    cp -p "$WORK/key.pub" "$WORK/home/.ssh/id_match.pub" || fail "copy key.pub"
+    cp -p "$WORK/other" "$WORK/home/.ssh/id_other" || fail "copy other"
+    cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_other.pub" || fail "copy other.pub"
+    fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+    printf 'andrew %s %s\n' "$opt" "$(cut -d' ' -f1,2 "$WORK/other.pub")" >>"$T/docs/allowed_signers"
+    stage L-100 a
+    HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1 || fail "sign-loosening skips an andrew $opt line"
+    grep -q "signing with $WORK/home/.ssh/id_match " "$WORK/out" || fail "sign-loosening picked past $opt"
+done
 
 # --- 6. --json shape ---
 fresh; stage L-100 j

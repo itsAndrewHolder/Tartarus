@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -576,7 +577,10 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 // auditGateCache compares the audited gate-cache entries with the fresh run:
 // a reused report by its gate statuses, an invocation by the statuses of its
 // gates in the fresh run's cacheable invocation (a fresh run that is no
-// longer clean is a mismatch).
+// longer clean is a mismatch). An audited invocation whose layer the fresh
+// run did not run at all (no invocation and none of its gates in the report,
+// as when check --fast stops after L1) has nothing to compare with: it is
+// neither compared nor deleted (CP 8.21h, Andrew 2026-12-16).
 func auditGateCache(in CacheInput, reportKey string, report *diag.Report, audited map[string]VerifyInvocation, response VerifyCacheResponse) []CacheAudit {
 	statuses := func(gs []diag.GateResult) string {
 		var parts []string
@@ -597,10 +601,18 @@ func auditGateCache(in CacheInput, reportKey string, report *diag.Report, audite
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	reported := map[string]bool{}
+	for _, g := range response.Report.Gates {
+		reported[g.Name] = true
+	}
 	for _, name := range names {
 		was := statuses(audited[name].Gates)
+		fresh, ok := response.Invocations[name]
+		if !ok && !slices.ContainsFunc(audited[name].Gates, func(g diag.GateResult) bool { return reported[g.Name] }) {
+			continue // the fresh run never ran this layer
+		}
 		now := "(not clean)"
-		if fresh, ok := response.Invocations[name]; ok && fresh.cacheable() {
+		if ok && fresh.cacheable() {
 			now = statuses(fresh.Gates)
 		}
 		out = append(out, CacheAudit{Kind: "gate", Key: Key(in, name), Gate: name, Match: was == now, Detail: auditDetail(was, now)})

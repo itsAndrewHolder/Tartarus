@@ -561,6 +561,56 @@ func TestCacheAudit(t *testing.T) {
 		}
 	})
 
+	t.Run("gate_cache_layer_not_run", func(t *testing.T) {
+		// CP 8.21h: fix --apply's reverify is check --fast (L0 and L1). An
+		// audited layer3 entry that run never reaches is not a mismatch and
+		// stays stored; the same entry is still a mismatch when the fresh run
+		// reports a layer3 gate without a clean invocation.
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "unit.c"), []byte("int foo(void);"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in, err := NewCacheInput(root, &contract.Manifest{Compliance: contract.ComplianceC89LP64}, "sha256:one", []string{"verify", "--fast"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l1 := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass}
+		l3 := diag.GateResult{Name: "L3-sparc-leon3", Status: diag.StatusPass}
+		t.Setenv(envcfg.CacheAuditEnv, "100")
+		for _, tc := range []struct {
+			name  string
+			gates []diag.GateResult
+			want  string
+			kept  bool
+		}{
+			{"fast_run_skips_layer3", []diag.GateResult{l1}, diag.StatusPass, true},
+			{"layer3_reported_not_clean", []diag.GateResult{l1, {Name: "L3-sparc-leon3", Status: diag.StatusSkipped}}, diag.StatusFail, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c := GateCache{Dir: t.TempDir()}
+				c.write(Key(in, "layer3"), VerifyInvocation{Gates: []diag.GateResult{l3}})
+				report, err := RunVerifyCached(ctx, c, func() (CacheInput, error) { return in, nil }, "verify",
+					func(inputs VerifyInvocations) (VerifyCacheResponse, error) {
+						if _, replayed := inputs["layer3"]; replayed {
+							t.Fatal("an audited entry was replayed")
+						}
+						return VerifyCacheResponse{Report: diag.Report{Phase: diag.PhaseVerify, Status: diag.StatusPass, Gates: tc.gates},
+							Invocations: VerifyInvocations{"layer1": {Gates: []diag.GateResult{l1}}}}, nil
+					})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if report.Status != tc.want {
+					t.Fatalf("status %s, want %s: %+v", report.Status, tc.want, report.Diagnostics)
+				}
+				var stored VerifyInvocation
+				if c.read(Key(in, "layer3"), &stored) != tc.kept {
+					t.Fatalf("layer3 entry kept=%v, want %v", !tc.kept, tc.kept)
+				}
+			})
+		}
+	})
+
 	t.Run("response_round_trip", func(t *testing.T) {
 		raw, _ := json.Marshal(VerifyCacheInput{Invocations: VerifyInvocations{}, Execs: &ExecCacheInput{Slice: "t_demo"}, Audit: 5})
 		in, err := DecodeVerifyCacheInput(raw)

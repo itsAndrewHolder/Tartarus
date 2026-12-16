@@ -599,6 +599,46 @@
       ],
       "reason": "Andrew 2026-12-16 (links-only in Markdown, after asking what is best for the long-term plans). The plan pack and STATE.md name files that existed then, by design (14 such mentions in docs/v0.4.0 today); a link to a deleted file is a live broken reference and still fails. Build inputs, tests, scripts, JSON and CMake files are searched for any mention (the CP 8.21b CMakeLists class). One rule for every future plan pack, nothing keyed on a version folder. A new check: nothing that ran before is weakened.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQATprVUa13URxTN/Aa0SJ7BapvGWGwJyFmejp5tukn3bxg\n+IMytshguMX2xbwvAg+vTfOSlke0pe4VHsIZ/uBQc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-047",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "g",
+      "what": "Three conditions older than base that compare through a Go constant, first seen by the CP 8.21h const-resolving kind g: tree sources must start with arch/ (TreeSourcePrefix), the L5 assert-form table schema must be l5-assert-forms/1 (assertFormTableSchema), and migrate recognises its own file stamp /* @tartarus-file (fix.StampPrefix)",
+      "paths": [
+        "internal/contract/treesources.go:56 if !strings.HasPrefix(t, TreeSourcePrefix) || strings.Contains(t, \"..\") { [held: TreeSourcePrefix = \"arch/\"]",
+        "internal/gates/assertform.go:51 if t.Schema != assertFormTableSchema { [held: assertFormTableSchema = \"l5-assert-forms/1\"]",
+        "internal/gates/migrate.go:1131 if strings.HasPrefix(content, fix.StampPrefix) { [held: fix.StampPrefix = \"/* @tartarus-file\"]"
+      ],
+      "reason": "CP 8.21h card, step 1 (Andrew 2026-12-16, Go until Ambrosia Q7): kind g now sees names held in constants. These sites are not new loosenings (CP 7.13, 7.19g and 4.12 wrote them, all in base 6d9d586); the guard could not see them before. Only TreeSourcePrefix is path identity (a path-safety allowance confining tree sources to arch/); the schema version and the comment stamp contain a slash, so they match the existing named-path rule exactly as their literals would. Signing inventories them; any change to a constant's value is a new site.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMEf6rLEvFBmthy3i/MASK2jMQQHOiUoGHKO+HDN/CDCSw\nIthCu3QZ8BXgExOoLlYRdKwqRPitMJydmK+wfiSQg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-048",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "k",
+      "what": "Strictness guard change: kind g resolves Go string constants (const at any scope, package-level var assigned once, several names per line, a const block's implicit repetition, a const named after another, exported constants through imports) and judges the comparison as if the literal stood there, the detail ending [held: NAME = \"value\"]; sign-loosening.sh without --key picks the one ~/.ssh key matching the andrew line of docs/allowed_signers (skipping cert-authority and other-namespace lines) and refuses none or several; test-strictness-check.sh covers both",
+      "paths": [
+        "scripts/sign-loosening.sh:0 sha256=54ba2cc1cb8df9ab3b802d58bd2f6399009f3f868034eb543fc4f69be505399b",
+        "scripts/strictness-check.sh:0 sha256=76748f3caa30da4bca9d84ef75b5f226d3de2aa7b30bfb728bb946d5ea5aec4e",
+        "scripts/test-strictness-check.sh:0 sha256=ff2a7f5242fb6dea157f04e6dd39412303f901862776704a8f1dc05fe784dfe3"
+      ],
+      "reason": "CP 8.21h card, steps 1-4 (Andrew 2026-12-16, Go until Ambrosia Q7, and the 2026-12-16 housekeeping after the first L-046 signing attempt failed on the default key). Tightening only: every earlier kind g pattern and fixture is unchanged and passes; a key is never printed or copied, and a supplied --key behaves as before.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLjiDE2XZecHKkEVqiusYA8OzCI2Rs6/6M0YOMZj0xsL2C\nQdoK3KpBTV9bg+AY4YhT1X4p52gP1wuNo5FVpZwAs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-049",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "j",
+      "what": "The sampled gate-cache audit (T-CACHE-AUDIT, CP 8.21e) no longer compares an audited per-layer result that the fresh run did not run at all (no invocation for that layer and none of its stored gate names in the fresh report, as when check --fast stops after L1); such an entry is neither compared nor deleted. Every layer the fresh run does run is audited as before, including a reported gate with no clean invocation",
+      "paths": [
+        "internal/gates/cache.go:612 auditGateCache skips an audited layer the fresh run never ran"
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.21h, option 'Fix now'): card-verify 8.21h failed TestFixApplyUnlockedE2E on a false alarm: fix --apply's fast reverify had layer3 and layer3-kernel entries set aside by the 5% sample, never ran L3, and the empty fresh side read as a mismatch. Narrowing named by the DeepSeek review: a full run that silently drops a whole layer without reporting any of its gates is no longer flagged by this audit (a crash still fails the check, and a run that reports the layer's gates is still compared). Stricter alternative not taken: pass the run's layer set from cmd/tartarus to the audit so it samples only layers the mode executes. Regression test: TestCacheAudit/gate_cache_layer_not_run.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCT16WVCpDk08DFmc62gRSof5e7Ay31XyRhcoW4jnqY8xi\nBsNQYQgl1M9TiWyRtHALn2et6clCChCsHB/PO7mQo=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

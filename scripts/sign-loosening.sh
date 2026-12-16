@@ -10,8 +10,12 @@
 #
 #   <id>    one entry, e.g. L-002
 #   --all   every entry that has no signature yet
-#   --key   default ~/.ssh/id_ed25519 (a key held by ssh-agent works too:
-#           pass its .pub file)
+#   --key   the private key to sign with (a key held by ssh-agent works too:
+#           pass its .pub file). Without it (CP 8.21h) the script looks under
+#           ~/.ssh (subfolders too) for the one *.pub whose key equals the
+#           "andrew" line of docs/allowed_signers and signs with the private
+#           file next to it; none or several such keys stop it with the paths
+#           to choose from (never the key itself).
 #   --root  repository holding docs/loosening-ledger.json (default: this
 #           script's repo)
 #
@@ -41,6 +45,7 @@ command -v ssh-keygen >/dev/null 2>&1 || {
 
 exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -56,6 +61,92 @@ KINDS = "abcdefghijk"
 FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
           "expires_after", "expires_date", "signature"}
 ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")
+
+
+def key_blob(line):
+    """(options, ("<type>", "<base64>")) of an OpenSSH public key line (options
+    are the allowed_signers fields before the key type), or None."""
+    fields = line.split()
+    for i, tok in enumerate(fields):
+        if (tok.startswith("ssh-") or tok.startswith("ecdsa-") or tok.startswith("sk-")) \
+                and i + 1 < len(fields):
+            return fields[:i], (tok, fields[i + 1])
+    return None
+
+
+def signs_for_us(options):
+    """False for an allowed_signers key that cannot sign a ledger entry: a
+    certificate authority, or a namespaces= list without ours."""
+    for opt in options:
+        low = opt.lower()
+        if low == "cert-authority":
+            return False
+        if low.startswith("namespaces="):
+            spaces = [x.strip() for x in opt.split("=", 1)[1].strip('"').split(",")]
+            if not any(fnmatch.fnmatchcase(NAMESPACE, x) for x in spaces):
+                return False
+    return True
+
+
+def find_key(signers):
+    """(private key path, None) for the one ~/.ssh key listed for PRINCIPAL in
+    the signers file, else (None, message). Reads only public halves."""
+    try:
+        with open(signers, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError as exc:
+        return None, "cannot read %s (%s); pass --key <private key>" % (SIGNERS_REL, exc)
+    wanted = set()
+    for line in lines:
+        fields = line.split()
+        if not fields or line.lstrip().startswith("#"):
+            continue
+        # Principals are a comma list of names or patterns, as -Y verify -I reads them.
+        if not any(fnmatch.fnmatchcase(PRINCIPAL, x) for x in fields[0].split(",")):
+            continue
+        parsed = key_blob(" ".join(fields[1:]))
+        if parsed and signs_for_us(parsed[0]):
+            wanted.add(parsed[1])
+    if not wanted:
+        return None, "%s lists no signing key for %s; pass --key <private key>" % (SIGNERS_REL, PRINCIPAL)
+    ssh_dir = os.path.join(os.path.expanduser("~"), ".ssh")
+    matches, orphans, unread = [], [], []
+    for dirpath, dirnames, filenames in os.walk(ssh_dir):
+        dirnames.sort()
+        for name in sorted(filenames):
+            if not name.endswith(".pub"):
+                continue
+            pub = os.path.join(dirpath, name)
+            try:
+                with open(pub, encoding="utf-8", errors="replace") as fh:
+                    parsed = key_blob(fh.readline())
+            except OSError:
+                unread.append(pub)
+                continue
+            if not parsed or parsed[1] not in wanted:
+                continue
+            # Beside the file, or beside its target when the .pub is a link.
+            private = None
+            for cand in (pub[:-len(".pub")], os.path.realpath(pub)[:-len(".pub")]):
+                if os.path.isfile(cand):
+                    private = cand
+                    break
+            if private is None:
+                orphans.append(pub)
+            elif private not in matches:
+                matches.append(private)
+    if len(matches) == 1:
+        return matches[0], None
+    if not matches:
+        msg = "no key under %s matches the %s line of %s" % (ssh_dir, PRINCIPAL, SIGNERS_REL)
+        if orphans:
+            msg += " with a private file beside it (public half only: %s; for an ssh-agent key " \
+                   "pass its .pub)" % ", ".join(orphans)
+        if unread:
+            msg += " (could not read: %s)" % ", ".join(unread)
+        return None, msg + "; pass --key <private key>"
+    return None, "several keys under %s match the %s line of %s: %s; pass --key with one of them" % (
+        ssh_dir, PRINCIPAL, SIGNERS_REL, ", ".join(matches))
 
 
 def canonical(entry):
@@ -89,12 +180,12 @@ def main():
     parser = argparse.ArgumentParser(prog="sign-loosening.sh")
     parser.add_argument("id", nargs="?")
     parser.add_argument("--all", action="store_true")
-    parser.add_argument("--key", default=os.path.expanduser("~/.ssh/id_ed25519"))
+    parser.add_argument("--key")
     parser.add_argument("--root", default=sys.argv[1])
     args = parser.parse_args(sys.argv[2:])
     if bool(args.id) == bool(args.all):
         parser.error("give exactly one of <id> or --all")
-    if not os.path.exists(args.key):
+    if args.key is not None and not os.path.exists(args.key):
         parser.error("--key %s does not exist" % args.key)
 
     ledger = os.path.join(os.path.realpath(args.root), LEDGER_REL)
@@ -136,6 +227,13 @@ def main():
         if bad:
             print("sign-loosening: refusing malformed %s: %s" % (e.get("id"), ", ".join(bad)), file=sys.stderr)
             return 1
+
+    if args.key is None:
+        args.key, why = find_key(os.path.join(os.path.realpath(args.root), SIGNERS_REL))
+        if args.key is None:
+            print("sign-loosening: %s; ledger unchanged" % why, file=sys.stderr)
+            return 1
+        print("sign-loosening: signing with %s (its .pub matches %s)" % (args.key, SIGNERS_REL))
 
     with tempfile.TemporaryDirectory(prefix="sign-loosening-") as tmp:
         files = []
