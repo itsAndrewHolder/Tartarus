@@ -1078,6 +1078,9 @@ func cmdCheck(args []string) int {
 		fmt.Fprintln(os.Stderr, commandUsageText("check"))
 		return 2
 	}
+	if len(pos) > 1 {
+		return checkMany(pos, flagArgs)
+	}
 	dir := pos[0]
 
 	if *phase != diag.PhaseContract && *phase != diag.PhaseVerify {
@@ -1578,8 +1581,33 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 	if cacheProtocol >= 2 && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
 		proofs = proofStore.Load(id, m.Name)
 	}
+	// CP 8.21e: and the slice's program runs, keyed by what runs (in the
+	// gate cache's directory: a fresh verification starts them cold).
+	execStore := gates.DefaultExecStore()
+	var execs *gates.ExecCacheInput
+	if cacheProtocol >= 2 && args[0] == "verify" && !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--lane-profile=") }) {
+		execs = execStore.Load(m.Name)
+	}
+	audit := envcfg.CacheAuditPercent()
 	commit := func(response gates.VerifyCacheResponse) {
 		proofStore.Save(id, m.Name, response.ProofRecords, response.ProofHits)
+		execStore.Save(m.Name, response.ExecRecords, response.ExecHits)
+		for _, a := range response.Audits {
+			if a.Match {
+				continue
+			}
+			switch a.Kind {
+			case "exec":
+				execStore.Delete(m.Name, a.Key)
+			case "proof":
+				proofStore.Delete(id, m.Name, a.Key)
+			}
+		}
+		if os.Getenv("TARTARUS_CACHE_LOG") != "" || os.Getenv("TARTARUS_PROOF_LOG") == "1" {
+			if line := gates.ExecLogLine(m.Name, execs, response); line != "" {
+				fmt.Fprintln(os.Stderr, line)
+			}
+		}
 	}
 	return gates.RunVerifyCachedWith(ctx, gates.DefaultGateCache(), input, args[0],
 		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
@@ -1590,13 +1618,18 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			var payload []byte
 			var err error
 			if cacheProtocol >= 2 {
-				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs})
-				// The runner reads at most 32 MiB: over 30, send no proofs
-				// rather than lose the whole cache input.
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit})
+				// The runner reads at most 32 MiB: over 30, send no program
+				// runs, then no proofs, rather than lose the whole cache input.
+				if err == nil && len(payload) > 30<<20 && execs != nil {
+					fmt.Fprintf(os.Stderr, "exec cache: %s: input too large, program runs not sent\n", m.Name)
+					execs = nil
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit})
+				}
 				if err == nil && len(payload) > 30<<20 && proofs != nil {
 					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
 					proofs = nil
-					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations})
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Audit: audit})
 				}
 			} else {
 				payload, err = json.Marshal(invocations)
@@ -2946,6 +2979,8 @@ func cmdCleanup(args []string) int {
 	// CP 7.17a: scripts/docker-bounded.sh's exit trap names its own process,
 	// which is still alive while the trap runs, so its leftovers are reaped.
 	exitedOwner := fs.String("exited-owner", "", "treat containers of this owner (<pid>:<start>:<pid-namespace>) as orphaned")
+	// CP 8.21e: a job's own cleanup (check over several slices after a stop).
+	job := fs.String("job", "", "also remove every container labelled tartarus.job=<job>, live or not (only that job's)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2959,7 +2994,12 @@ func cmdCleanup(args []string) int {
 	if *exitedOwner != "" {
 		exited = append(exited, *exitedOwner)
 	}
-	removed, kept, err := docker.CleanupOrphanedContainers(ctx, exited...)
+	removedJob, err := docker.CleanupJobContainers(ctx, *job)
+	removed, kept := 0, 0
+	if err == nil {
+		removed, kept, err = docker.CleanupOrphanedContainers(ctx, exited...)
+	}
+	removed += removedJob
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
@@ -2989,6 +3029,7 @@ func cmdCleanup(args []string) int {
 	runs := gates.SweepRunCaches(gates.RunCacheRoot(), gates.RunCacheMaxIdle, now)
 	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
 	proofs := gates.DefaultProofStore().Sweep(gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes, now)
+	gates.DefaultExecStore().Sweep(gates.ExecStoreMaxAge, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
@@ -3469,6 +3510,8 @@ func runCLI(args []string) int {
 }
 
 func main() {
+	// CP 8.21e: on the CPU island however started (make dogfood, a shell).
+	envcfg.PinToIsland()
 	os.Exit(runCLI(os.Args[1:]))
 }
 

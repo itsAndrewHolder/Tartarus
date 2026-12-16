@@ -105,7 +105,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	const gateName = "L3-sparc-leon3"
 	const archName = "sparc32-leon3"
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-leon3-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-leon3")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
@@ -194,13 +194,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 
 	sizes.elf(lanes.LaneLeon3Bare, elfPath, mapPath)
 
-	qRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-sparc",
-		"-M", "leon3_generic",
-		"-m", "64M",
-		"-nographic",
-		"-no-reboot",
-		"-kernel", elfPath,
-	)
+	qRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: gateName, step: "l3-leon3", timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-sparc",
+		args:  []string{"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elfPath},
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := compRes.Duration.Milliseconds() + qRes.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qRes.Stdout, "\r\n", "\n")
 
@@ -376,7 +374,7 @@ func runSPARC64User(ctx context.Context, sliceDir string, m *contract.Manifest, 
 func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
 	gateName, archName := t.gate, t.arch
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-user-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-user")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
@@ -422,7 +420,11 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 
 	sizes.elf(t.lane, binPath, "")
 
-	rRes := runCmd(ctx, ArchTimeout, nil, tmpDir, t.emulator, "-L", t.sysroot, binPath)
+	rRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: gateName, step: "l3-user", timeout: ArchTimeout, dir: tmpDir, bin: t.emulator,
+		args:  []string{"-L", t.sysroot, binPath},
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()
 	if rRes.TimedOut {
 		return gateOutput{

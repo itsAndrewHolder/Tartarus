@@ -259,7 +259,7 @@ main() {
 		# core_pattern ignores a 0 limit; the kernel skips the dump at 1).
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
 		timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-			docker run --init --label tartarus.ephemeral=true --label "tartarus.owner=$OWNER" --cpuset-cpus "$(host_island)" \
+			docker run --init --label tartarus.ephemeral=true --label "tartarus.owner=$OWNER" --label "tartarus.job=$OWNER" --cpuset-cpus "$(host_island)" \
 			--cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
 		;;
 	pull)

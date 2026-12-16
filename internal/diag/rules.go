@@ -2380,6 +2380,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "registry authentication and network reachability are host and credential concerns",
 	},
+	"T-CACHE-AUDIT": {
+		ID:         "T-CACHE-AUDIT",
+		FaultClass: FaultInfrastructure, Layer: "Cache",
+		Summary:           "A sampled cache audit re-ran a reused result and got a different verdict.",
+		Rationale:         "Reused results (gate cache, program runs keyed by what runs, proofs keyed by the goto program) are trusted only while a sampled re-run agrees with them (CP 8.21e).",
+		Hint:              "The named entry was deleted; run the check again. A repeat means a key misses an input: report the kind, gate and key.",
+		Example:           "TARTARUS_CACHE_AUDIT=100 tartarus check ./my_slice",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a cache key that misses an input is a Tartarus defect, not a project-source fault",
+	},
 	"T-DOCKER-CLEANUP": {
 		ID:         "T-DOCKER-CLEANUP",
 		FaultClass: FaultInfrastructure, Layer: "Docker",

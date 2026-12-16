@@ -201,7 +201,7 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 ## 7. CLI Command Reference
 
 <!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
-<!-- source-sha256: 9208db33e113602bc4fb1bb87babd5e548a45ee5a1b6efca67ecd877a8399874 -->
+<!-- source-sha256: 63afd1ab55174f6a8e6d40be0ab4b52d9f5daa7beede5d1caf76dae64e8ea9d1 -->
 
 Generated from `tartarus help --json` (26 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
 
@@ -210,7 +210,7 @@ Generated from `tartarus help --json` (26 commands). Run `tartarus help <command
 | `doctor` | Verify all toolchains, emulators, sanitizers, CBMC, and t_cscan | `tartarus doctor [--image tartarus:dev] [--max-diagnostics 50] [--format text\|json\|sarif] [--json] [--image-report [--budget-file docker/image-budget.json]] [--impl-profile [--write-docs docs/impl]]` |
 | `image-size` | Report sandbox image layer sizes against docker/image-budget.json | `tartarus image-size [--image tartarus:dev] [--budget-file docker/image-budget.json] [--max-diagnostics 50] [--format text\|json\|sarif] [--json]` |
 | `init` | Scaffold a greenfield Tartarus C89 slice with polyglot header & stub | `tartarus init <dir> [--name <name>] [--env freestanding\|hosted] [--concurrency pure\|concurrent] [--memory no_alloc\|static\|paged]` |
-| `check` | Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification | `tartarus check <dir> [--phase contract\|verify] [--fast \| --only <gate> \| --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]` |
+| `check` | Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification | `tartarus check <dir> [--phase contract\|verify] [--fast \| --only <gate> \| --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]`<br>`tartarus check <dir> <dir>... [same flags]   (several slices side by side: TARTARUS_CHECK_JOBS, default 2; output per slice, in order)` |
 | `diff` | Compare a slice's test traces across native, DOS and SPARC (L4-diff-exec) | `tartarus diff <dir> [--no-cache] [--image tartarus:dev] [--json]` |
 | `bench` | Build and time locked slice benchmarks on one CPU | `tartarus bench <dir> [--image tartarus:dev] [--lint-only] [--aa] [--no-cache] [--json]` |
 | `amend` | Record a justified Layer 0 contract update against amendment budget | `tartarus amend <dir> --reason "<why>" [--image tartarus:dev] [--json]` |
@@ -229,7 +229,7 @@ Generated from `tartarus help --json` (26 commands). Run `tartarus help <command
 | `gen` | Generate plain C89 files from registered templates and verify with gen check | `tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes\|u32] --name <name> --resident-cap <N> [--codec <encode,decode\|none>] [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen check <slice> [--json]`<br>`tartarus gen check --all [--json]`<br>`tartarus gen lanetypes [--force] [--json]`<br>`tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]`<br>`tartarus gen const --rows <file.json> [--std c89\|c99] [--u64] [--json]` |
 | `guide` | Print the compact built-in Tartarus C89 & workflow playbook | `tartarus guide [--persona <name>\|list] [--json]` |
 | `mcp` | Run the stdio MCP server or print client config for a coding harness | `tartarus mcp [--print-config claude\|gemini\|cursor\|codex]` |
-| `cleanup` | Remove any orphaned ephemeral Tartarus sandbox containers | `tartarus cleanup [--json]` |
+| `cleanup` | Remove any orphaned ephemeral Tartarus sandbox containers | `tartarus cleanup [--job <job>] [--json]` |
 | `setup-msvc` | Opt-in download of Windows SDK/UCRT via xwin into local user cache | `tartarus setup-msvc --accept-ms-eula [--image tartarus:dev] [--dir <path>]` |
 | `version` | Print CLI version | `tartarus version` |
 | `help` | Show help for a command (or --json for machine-readable command catalogue) | `tartarus help [<command>] [--json]` |

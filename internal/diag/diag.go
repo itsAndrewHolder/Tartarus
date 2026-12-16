@@ -1012,7 +1012,7 @@ var tidyCheckRe = regexp.MustCompile(`\[([a-zA-Z0-9_.,-]+)\]\s*$`)
 // stagedSliceRoot matches the private tree the assertion lowering compiles
 // from (gates.stageAssertionMode: <tmp>/tartarus-assert-N/tree-0/<slice>/).
 // Tree 0 is the slice under test, so its files map back to slice paths.
-var stagedSliceRoot = regexp.MustCompile(`^/(?:[^/\s]+/)*tartarus-assert-[0-9]+/tree-0/[^/\s]+/`)
+var stagedSliceRoot = regexp.MustCompile(`^/(?:[^/\s]+/)*tartarus-assert-(?:[0-9]+|x[0-9a-f]{16})/tree-0/[^/\s]+/`)
 
 func CleanSlicePath(raw string) string {
 	p := strings.TrimSpace(raw)

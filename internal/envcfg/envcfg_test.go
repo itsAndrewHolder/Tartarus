@@ -40,23 +40,27 @@ func TestSandboxResources(t *testing.T) {
 		wantJobs  int
 		programs  int
 		jobsEnv   string
+		checkJobs string
 	}{
-		{name: "defaults on a 16-core 32g host", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4},
+		{name: "defaults on a 16-core 32g host: two hands on the 12-CPU island", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
+		{name: "TARTARUS_CHECK_JOBS=1: one full-size sandbox", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4, checkJobs: "1"},
+		{name: "a 27g host splits the memory budget", host: Host{16, 27 * g}, wantCPUs: 6, wantMem: (17*g - HostScopeMemory) / 2, programs: 10, wantJobs: 3},
 		{name: "4-CPU 16g CI runner", host: Host{4, 16 * g}, wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "4-CPU runner asks for 64 CPUs", host: Host{4, 16 * g}, cpus: "64", mem: "64g", wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "small host: memory clamped to half", host: Host{8, 6 * g}, wantCPUs: 8, wantMem: 3 * g, programs: 10, wantJobs: 1},
 		{name: "tiny host: half its memory", host: Host{2, 3 * g}, wantCPUs: 2, wantMem: 3 * g / 2, programs: 10, wantJobs: 1},
 		{name: "explicit small values", host: Host{16, 32 * g}, cpus: "2", mem: "2048m", wantCPUs: 2, wantMem: 2 * g, programs: 10, wantJobs: 1},
-		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4},
-		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 8, wantMem: 8 * g, programs: 3, wantJobs: 3},
-		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 1, wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
-		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, jobsEnv: "0", wantJobs: 4},
+		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
+		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 6, wantMem: 8 * g, programs: 3, wantJobs: 3},
+		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 1, wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
+		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "0", wantJobs: 3},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(L5JobsEnv, tc.jobsEnv)
+			t.Setenv(CheckJobsEnv, tc.checkJobs)
 			got := SandboxFor(tc.host, tc.cpus, tc.mem)
 			if got.CPUs != tc.wantCPUs || got.MemoryBytes != tc.wantMem {
 				t.Fatalf("SandboxFor = %+v, want cpus %d mem %d", got, tc.wantCPUs, tc.wantMem)

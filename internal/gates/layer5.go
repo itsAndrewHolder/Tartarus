@@ -772,6 +772,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		} else {
 			var fail *gateOutput
 			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
+			run.audit(res)
 			if fail != nil {
 				return *fail
 			}
@@ -783,6 +784,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			res = cached
 		} else {
 			res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+			run.audit(res)
 			pending = run
 		}
 	}

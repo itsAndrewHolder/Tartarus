@@ -118,7 +118,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
 	}
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l2-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l2")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: err.Error()},
@@ -222,15 +222,16 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	qres := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-i386",
-		"-M", "pc",
-		"-m", "32",
-		"-display", "none",
-		"-no-reboot",
-		"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-		"-serial", "stdio",
-		"-drive", "file="+imgPath+",format=raw,if=floppy",
-	)
+	// CP 8.21e: keyed by the program, the FreeDOS image, the batch file
+	// and mcopy, which build the floppy (its bytes hold copy times).
+	qres := runExec(ctx, execSpec{
+		gate: "L2-dos", step: "l2-dos:" + archTag, timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-i386",
+		args: []string{"-M", "pc", "-m", "32", "-display", "none", "-no-reboot",
+			"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-serial", "stdio",
+			"-drive", "file=" + imgPath + ",format=raw,if=floppy"},
+		roots:   []proofRoot{{"work", tmpDir}},
+		derived: map[string][]string{imgPath: {DefaultDOSImage, exePath, autoBat, "mcopy"}},
+	})
 	totalMs := qres.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
 

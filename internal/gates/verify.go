@@ -45,6 +45,9 @@ type VerifyOptions struct {
 	// Proofs (CP 7.17a) is the host's proof records for this slice and
 	// image; nil runs every L5 program cold.
 	Proofs *ProofSession
+	// Execs (CP 8.21e) is the host's program runs for this slice; nil runs
+	// every program.
+	Execs *ExecSession
 }
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
@@ -170,6 +173,7 @@ func prepareVerify(ctx context.Context, sliceDir string, m *contract.Manifest, o
 	}
 	lockedDir, original := sliceDir, m
 	ctx = withProofSession(ctx, opts.Proofs)
+	ctx = withExecSession(ctx, opts.Execs)
 	staged, sm, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
 		return ctx, invocationArgs{}, restore, err
@@ -225,6 +229,23 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}()
 	}
 	wg.Wait()
+
+	// CP 8.21e: a program run is stored once its gate passed; a gate whose
+	// programs replayed a stored run says so.
+	if opts.Execs != nil {
+		passed := map[string]bool{}
+		for i, result := range results {
+			for j, gate := range result.Gates {
+				if !hits[i] {
+					passed[gate.Name] = gate.Status == diag.StatusPass
+					if note := opts.Execs.ReuseNote(gate.Name); note != "" {
+						results[i].Gates[j].Notes = append(results[i].Gates[j].Notes, note)
+					}
+				}
+			}
+		}
+		opts.Execs.Commit(func(gate string) bool { return passed[gate] })
+	}
 
 	sizes := &sizeRun{budget: m.SizeBudget}
 	var allTraces []TraceResult
@@ -341,6 +362,8 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}
 	}
 	response.ProofRecords, response.ProofHits = opts.Proofs.Results()
+	response.ExecRecords, response.ExecHits, response.Audits = opts.Execs.Results()
+	response.Audits = append(response.Audits, opts.Proofs.Audits()...)
 	return response
 }
 

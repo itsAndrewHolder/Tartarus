@@ -97,7 +97,7 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 		if paths != nil {
 			return nil
 		}
-		stage, err := os.MkdirTemp("", "tartarus-assert-")
+		stage, err := mkdirTempFixed("tartarus-assert")
 		if err != nil {
 			return err
 		}

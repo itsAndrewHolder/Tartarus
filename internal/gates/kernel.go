@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -233,7 +234,7 @@ func runKernelRow(ctx context.Context, sliceDir string, m *contract.Manifest, ro
 	if len(progs) == 0 {
 		return mergeProgramOutputs(kernelGate, progs, nil), []TraceResult{{Gate: kernelGate, Arch: arch, Skipped: true}}
 	}
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-kernel-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-kernel")
 	if err != nil {
 		return fail(0, err.Error(), diag.Diagnostic{
 			Gate: kernelGate, Tool: "tartarus-runner", RuleID: "T-L3-SETUP", Severity: "error", Message: err.Error(),
@@ -399,6 +400,29 @@ func kernelSharedConsole(row lanes.Lane) bool {
 // second serial port, absent on a shared console), the programs and an
 // empty /tmp to run in.
 func kernelInitramfs(row lanes.Lane, initBin []byte, progs []kernelProgram) ([]byte, error) {
+	return kernelInitramfsWith(row, initBin, progs, os.ReadFile)
+}
+
+// kernelInitramfsKey is the exec-cache identity of a boot's initramfs (CP
+// 8.21e): the same archive with the init and each program replaced by the
+// digest of its loaded image, so a rebuild that leaves every loaded image
+// equal keys equal.
+func kernelInitramfsKey(row lanes.Lane, initBin []byte, progs []kernelProgram) (string, error) {
+	archive, err := kernelInitramfsWith(row, []byte(ImageDigest(maskTempDirs(initBin))), progs, func(path string) ([]byte, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(ImageDigest(maskTempDirs(raw))), nil
+	})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(archive)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func kernelInitramfsWith(row lanes.Lane, initBin []byte, progs []kernelProgram, read func(string) ([]byte, error)) ([]byte, error) {
 	entries := []cpioEntry{
 		{Name: "dev", Mode: cpioDir | 0o755},
 		{Name: "dev/console", Mode: cpioChar | 0o600, Major: 5, Minor: 1},
@@ -417,7 +441,7 @@ func kernelInitramfs(row lanes.Lane, initBin []byte, progs []kernelProgram) ([]b
 		cpioEntry{Name: strings.TrimPrefix(kernelGuestDir, "/"), Mode: cpioDir | 0o755},
 	)
 	for _, p := range progs {
-		data, err := os.ReadFile(p.bin)
+		data, err := read(p.bin)
 		if err != nil {
 			return nil, err
 		}
@@ -515,7 +539,24 @@ func bootKernelWith(ctx context.Context, row lanes.Lane, tmpDir, kernel string, 
 	}
 	consoleLog := filepath.Join(tmpDir, "console.log")
 	outputLog := filepath.Join(tmpDir, "output.log")
-	res := runCmd(ctx, kernelBootBudget(row), nil, tmpDir, row.Emulator, kernelQEMUArgs(row, kernel, initrd, consoleLog, outputLog, token, progs)...)
+	// CP 8.21e: keyed by the kernel, the initramfs (init and programs) and
+	// the emulator; the boot token is named by token, so a replay carries
+	// this boot's token where the stored boot had its own.
+	outputs := []string{consoleLog}
+	if !kernelSharedConsole(row) {
+		outputs = append(outputs, outputLog)
+	}
+	spec := execSpec{
+		gate: kernelGate, step: "l3-kernel:" + row.Name, timeout: kernelBootBudget(row), dir: tmpDir, bin: row.Emulator,
+		args:    kernelQEMUArgs(row, kernel, initrd, consoleLog, outputLog, token, progs),
+		roots:   []proofRoot{{"work", tmpDir}},
+		words:   []proofRoot{{"boot-token", token}},
+		outputs: outputs,
+	}
+	if id, err := kernelInitramfsKey(row, initData, progs); err == nil {
+		spec.pinned = map[string]string{initrd: id}
+	}
+	res := runExec(ctx, spec)
 	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res}
 	if kernelSharedConsole(row) {
 		run.output = run.console

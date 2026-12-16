@@ -149,11 +149,12 @@ void f(const char *ptr, int x) {
 
 func TestCleanSlicePathStagedTree(t *testing.T) {
 	for in, want := range map[string]string{
-		"/tmp/tartarus-assert-397741695/tree-0/src/uninit.c": "uninit.c",
-		"/var/tmp/x/tartarus-assert-1/tree-0/slice/sub/a.c":  "sub/a.c",
-		"/tmp/tartarus-assert-1/tree-1/dep/a.c":              "/tmp/tartarus-assert-1/tree-1/dep/a.c",
-		"/workspace/src/a.c":                                 "a.c",
-		"/usr/include/stdio.h":                               "/usr/include/stdio.h",
+		"/tmp/tartarus-assert-397741695/tree-0/src/uninit.c":  "uninit.c",
+		"/var/tmp/x/tartarus-assert-1/tree-0/slice/sub/a.c":   "sub/a.c",
+		"/tmp/tartarus-assert-1/tree-1/dep/a.c":               "/tmp/tartarus-assert-1/tree-1/dep/a.c",
+		"/tmp/tartarus-assert-x0123456789abcdef/tree-0/s/b.c": "b.c",
+		"/workspace/src/a.c":                                  "a.c",
+		"/usr/include/stdio.h":                                "/usr/include/stdio.h",
 	} {
 		if got := CleanSlicePath(in); got != want {
 			t.Errorf("CleanSlicePath(%q) = %q, want %q", in, got, want)

@@ -46,7 +46,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	if m.Triage == "foreign_quarantine" {
 		return runQuarantineLayer4(ctx, sliceDir, m, sizes)
 	}
-	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l4")
 	if err != nil {
 		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
@@ -403,7 +403,10 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if p.Sanitizer != "" {
 		runEnv = withSymbolizer(runEnv)
 	}
-	runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
+	runRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: p.Gate, step: "l4-run", timeout: TestRunTimeout, env: runEnv, dir: tmpDir, bin: binPath,
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := asmMs + compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 
 	var tr TraceResult
@@ -728,7 +731,7 @@ func winMSVCDiagnostics(gateName, srcBase, stderr string) ([]diag.Diagnostic, in
 }
 
 func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
-	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l4q")
 	if err != nil {
 		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
@@ -824,7 +827,10 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			if p.Sanitizer != "" {
 				runEnv = withSymbolizer(runEnv)
 			}
-			runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
+			runRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+				gate: p.Gate, step: "l4-run", timeout: TestRunTimeout, env: runEnv, dir: tmpDir, bin: binPath,
+				roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+			})
 			totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 			combinedOut := runRes.Stdout + "\n" + runRes.Stderr
 			sanHit := strings.Contains(combinedOut, "ERROR: AddressSanitizer") ||

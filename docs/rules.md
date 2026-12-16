@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: c51757100da302084a560042368432ad4a1b29d2d5cb29389e1f18ba8b26fcec -->
+<!-- source-sha256: cfa8781ecb43668202d4971d4db670f68fbcc881ee5b60d9044ddc536a080981 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **253 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -267,6 +267,12 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **253 static rules** a
 | `T-BUILD-IO` | `Build` | Sandbox execution or artifact I/O failed during tartarus build. | Verify Docker is running, the Tartarus image is built, and the output directory is writable. _(fix: `none`)_ | - |
 | `T-BUILD-MANIFEST` | `Build` | Slice manifest (tartarus.json) could not be loaded or validated for build. | Fix the manifest error reported in the message and re-run 'tartarus build'. _(fix: `none`)_ | - |
 | `T-BUILD-UNSUPPORTED-TARGET` | `Build` | The slice compliance tier cannot build for the requested target lane. | Choose a compatible --target (such as --target native) or migrate the slice to a portable tier. _(fix: `none`)_ | - |
+
+## Layer Cache (1 rules)
+
+| Rule ID | Layer | Cause | Fix | CWE |
+| :--- | :--- | :--- | :--- | :--- |
+| `T-CACHE-AUDIT` | `Cache` | A sampled cache audit re-ran a reused result and got a different verdict. | The named entry was deleted; run the check again. A repeat means a key misses an input: report the kind, gate and key. _(fix: `none`)_ | - |
 
 ## Layer Docker (2 rules)
 

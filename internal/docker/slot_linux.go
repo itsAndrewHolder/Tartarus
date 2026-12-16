@@ -89,3 +89,16 @@ func flockCtx(ctx context.Context, f *os.File, how int) error {
 		return ctx.Err()
 	}
 }
+
+// lockFile takes an exclusive flock on path (created if missing) and
+// returns its release (CP 8.21e: the sandbox token ledger's lock).
+func lockFile(ctx context.Context, path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := flockCtx(ctx, f, syscall.LOCK_EX); err != nil {
+		return nil, err
+	}
+	return func() { _ = f.Close() }, nil
+}

@@ -34,7 +34,8 @@ key at CP 7.19e: the per-gate `Code` covers both.
 `--version` output, the image ID, the formal timeout, the step, the root-tree digests taken
 before any program ran (`Roots`, the generated harness files included), the sites table, the
 normalized argv and extra arguments, and the digest of every file or outside tree the argv
-names (`Files`). Only exit 0 without timeout or signal is stored.
+names (`Files`). Only exit 0 without timeout or signal is stored. CP 8.21e keys proofs on
+the goto program instead and moves the store to `v2/<slice>/` (§5).
 
 ## 2. The runner's place (S.1, CP 7.19d)
 
@@ -227,3 +228,72 @@ The diff is against the milestone base (`git merge-base HEAD main`) unless `--ba
 given. An uncommitted change that touches the image's inputs (the Dockerfile's COPY
 sources for the built target) rebuilds the image before the slices are checked.
 `--plan` prints what the diff touches and why, and runs nothing.
+
+## 5. Keyed by what runs (CP 8.21e, Hecatoncheires)
+
+**Gyges: program runs keyed by the program.** The L2 DOS run, the L3 user and kernel
+lanes, the L3 LEON3 run and every L4 run (profiles, sanitizers, musl, quarantine) go
+through `runExec` (`internal/gates/execcache.go`). The key is the sha256 of the step
+name, the deadline, the working directory, the runner or emulator binary, the argv, the
+whole environment (by value; a path a gate passes itself is keyed by content too), the
+outputs it writes and every file, tree or derived input the argv names. An ELF is keyed
+by `ImageDigest`: its header, program headers and loaded segment bytes with the GNU
+build-id zeroed (so debug info and link-time paths drop out, the code does not), plus
+the shared objects its own loader lists (`<PT_INTERP> --list`, so glibc and musl both
+key their libraries) and the QEMU data tree for `qemu-*`. Gate temp directories have
+fixed-length names (`tartarus-<kind>-x<16 hex>`) and are masked before hashing, so a
+path a sanitizer embeds in `.rodata` keys alike run to run. A kernel boot's random
+token is a word of its own, replaced on replay. Records live on the host in
+`<cache>/exec/v1/<slice>/<key>.json`, a sibling of `gates/` (so a fresh verification
+starts cold), go to the runner on stdin with the proofs and come back as new records;
+only runs whose gate passed, without timeout or signal, are stored. A reused run replays
+its exit code, output and output files, and its gate's report says `reused: identical
+program (<n> of <m> run(s))`. Timing (`L4-bench`, the ratio gates) and size gates never
+go through `runExec`. `TARTARUS_EXEC_CACHE=off` turns it off; `--no-cache` bypasses it.
+
+**Proofs keyed by the goto program.** An L5 program's key is the digest of the goto
+binary that `goto-cc` builds from the front-end arguments and inputs (scratch and root
+paths normalized), plus `goto-cc` and `cbmc` identities and versions, the check options,
+the sites table, the assert form and the formal timeout. Sources, include trees and the
+image ID leave the key: a comment, doc or unrelated header edit, or an image rebuild that
+leaves the tools alone, reuses the proof. Front-end flags that change the program model
+(`--16`/`--32`/`--64`, `--arch`, `--os`, endianness, `--include`, preprocessing modes)
+or any failure of the keying compile fall back to the input key of §1. The store is
+`<proofs>/v2/<slice>/<key>.json`, no longer split by image.
+
+**Sampled audit.** `TARTARUS_CACHE_AUDIT=<percent>` (0-100; default 5 in `make
+verify-run`, 0 elsewhere) re-runs that share of reuse decisions: gate-cache report and
+invocation hits on the host, exec records and proofs in the runner. A re-run whose
+verdict differs fails the check with `T-CACHE-AUDIT` naming the kind, gate and key, and
+the entry is deleted. The fresh-cache run at each card end stays.
+
+**Briareus and Cottus: slices side by side.** Measured first (CP 8.21b/8.21d timing
+files): the island was 9-30% busy in every Verify step, under the card's 60% line, so
+`tartarus check <dir>...` over several slices runs `TARTARUS_CHECK_JOBS` (default 2,
+clamped so each sandbox has at least 4 CPUs and 4 GiB) child checks at once, prints each
+slice's output whole and in order under `=== Checking <dir> ===`, and `make dogfood`
+checks all its slices in one such run. The default sandbox is sized for that split
+(island / jobs CPUs, at most 8; the memory budget less the host scope, / jobs, at most
+8 GiB), the size the E2E run already used, so dogfood and E2E share gate-cache keys.
+Every sandbox container (`RunInSandboxWithDeps`, `RunToolInSandbox`) first takes CPU
+tokens equal to its `--cpus` and reserves its `--memory` in a host-wide ledger
+(`~/.cache/tartarus/tokens/ledger.json` under an flock, `internal/docker/tokens.go`):
+the containers of every Tartarus process together never exceed the island's CPUs or the
+memory budget less the host scope, and a start waits while free memory (`MemAvailable`)
+less its reservation would fall below the RAM guard (`TARTARUS_RAM_GUARD`, default
+2 GiB). A dead owner's entries are dropped by the next reader. Every container carries
+`tartarus.job=<job>` (`TARTARUS_JOB`, default the owner value); a side-by-side check
+stopped by SIGINT or SIGTERM stops its children, then runs `CleanupJobContainers` for its
+own job only, and `tartarus cleanup --job <job>` does the same by hand. Every `tartarus`
+process narrows itself to the island at start (`envcfg.PinToIsland`), however it was
+started. `TestSchedulerHostSafety` (run by name) checks it all with more checks than the
+island holds.
+
+**No per-layer split.** Item 5 of the card (Andrew's Q8: only if timing shows real
+minutes won): `internal/gates` stays one package. The per-gate code keys (§3) already
+confine a gate edit to that gate's cached results, and the exec and proof keys above
+reuse every run and proof whose program is unchanged, so a split could win back only
+the package's own test time on a gate-code edit (132 s, CP 8.21e). Of that, 72 s is
+five slice-library tests (`TestF64Div` 26 s, `TestFixedBoundaries` 17 s,
+`TestRunSpillHost` 12 s, `TestMapStress` 6 s, `TestF64Mul` 5 s) that no per-layer
+split would move; the remainder is spread over hundreds of tests under 4 s each.

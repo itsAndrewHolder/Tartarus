@@ -58,7 +58,8 @@ from pathlib import Path
 VALID_STATUSES = ("done", "todo", "superseded", "moved")
 CP_ID_RE = re.compile(r"^[0-9]+\.[0-9]+[a-z]?$")
 MILESTONE_HEADING_RE = re.compile(r"^## M(?:0|[1-9][0-9]*):")
-DOGFOOD_RE = re.compile(r"^=== Dogfood verifying (\S+) \(([0-9]+) gates\) ===\s*$")
+# CP 8.21e: make dogfood's side-by-side check prints "=== Checking <dir> ===".
+DOGFOOD_RE = re.compile(r"^=== (?:Dogfood verifying (\S+) \(([0-9]+) gates\)|Checking (\S+)) ===\s*$")
 VERIFY_STATUS_RE = re.compile(r"^Tartarus \[verify\] status=(PASS|FAIL)\b")
 GATE_LINE_RE = re.compile(
     r"^\s*-\s+([A-Za-z0-9_.-]+)\s+(PASS|FAIL|SKIP|SKIPPED|WARN|pass|fail|skip|skipped|warn)\s+\(([0-9]+)ms\)"

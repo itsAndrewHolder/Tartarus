@@ -179,7 +179,7 @@ make_rf_root() {
 Tartarus [verify] status=PASS slice=t_vec
   - L1-gcc               pass    (120ms)  ok
   - L5-cbmc              pass    (4210ms)  VERIFICATION SUCCESSFUL
-=== Dogfood verifying core/t_map (29 gates) ===
+=== Checking /tmp/x/core/t_map ===
 Tartarus [verify] status=PASS slice=t_map
   - L1-gcc               pass    (95ms)  ok
   - L4-diff-exec         skipped (0ms)  not applicable

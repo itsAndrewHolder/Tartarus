@@ -398,7 +398,12 @@ func main() {
 			}
 			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
 			if !noFormal {
-				verifyOpts.Proofs = gates.NewProofSession(input.Proofs)
+				verifyOpts.Proofs = gates.NewProofSessionAudit(input.Proofs, input.Audit)
+			}
+			// CP 8.21e: program runs keyed by what runs (a lane-profile run
+			// is a test build: it is never cached, so it reuses nothing).
+			if laneProfile == "" {
+				verifyOpts.Execs = gates.NewExecSession(input.Execs, input.Audit)
 			}
 			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, input.Invocations, verifyOpts)))
 		}
