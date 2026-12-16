@@ -90,7 +90,7 @@ var Replacements = []Replacement{
 
 	// Built M7 replacements for MISRA 21.x bans still owned by later cards
 	{Banned: "<fenv.h>", RuleID: "T-MISRA-21.12", ReplacementSymbol: "t_os_fp_round_get", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
-	{Banned: "<stdio.h>", RuleID: "T-MISRA-21.6", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
+	{Banned: "<stdio.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "getenv", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_getenv", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "exit", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_exit_code", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 }

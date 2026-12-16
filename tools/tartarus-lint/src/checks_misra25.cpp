@@ -19,6 +19,7 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <cctype>
 #include <map>
 #include <set>
 
@@ -7694,6 +7695,186 @@ void checkD48(Misra25Ctx &ctx) {
 
 } // namespace
 
+
+// ---------------------------------------------------------------------------
+// T-M25-OS-CONFINE (CP 8.21, Q39/Q39b): OS interfaces live only in core/t_os,
+// and stdio and time stay out of Tier 0 altogether (t_os included). The
+// includes themselves: <stdio.h> and <time.h> are T-L1-BANNED-HEADER rows of
+// the banned-library table; an OS header outside a slice named t_os is
+// reported here. Every use of a name whose declaration or macro comes from
+// one of those headers is reported here too, as are FILE, EOF and errno
+// wherever they come from.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+enum class OSConfineClass { NONE, STDIO, OS };
+
+// osConfineClassOf sorts a header as written, case ignored (<Windows.h>):
+// stdio.h and time.h never in Tier 0; the OS headers only in core/t_os.
+OSConfineClass osConfineClassOf(const std::string &written) {
+    std::string header;
+    for (char c : written) {
+        header.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    }
+    if (header == "stdio.h" || header == "time.h") {
+        return OSConfineClass::STDIO;
+    }
+    if (header.compare(0, 4, "sys/") == 0 || header == "unistd.h" || header == "fcntl.h" ||
+        header == "errno.h" || header == "dirent.h" || header == "windows.h") {
+        return OSConfineClass::OS;
+    }
+    return OSConfineClass::NONE;
+}
+
+// headerAsWritten turns a resolved path into the name an #include writes:
+// "sys/stat.h" only for a file directly in a sys directory, else its base
+// name, so a checkout under some ".../sys/..." path never looks like one.
+std::string headerAsWritten(const std::string &path) {
+    size_t slash = path.rfind('/');
+    std::string base = (slash == std::string::npos) ? path : path.substr(slash + 1U);
+    if (slash != std::string::npos && slash >= 4U && path.compare(slash - 4U, 4U, "/sys") == 0) {
+        return "sys/" + base;
+    }
+    return base;
+}
+
+} // namespace
+
+std::string originSystemHeader(const clang::SourceManager &SM, clang::SourceLocation loc,
+                               std::map<unsigned, std::string> *cache) {
+    if (loc.isInvalid()) {
+        return "";
+    }
+    clang::SourceLocation fileLoc = SM.getFileLoc(loc);
+    if (fileLoc.isInvalid()) {
+        return "";
+    }
+    clang::FileID fid = SM.getFileID(fileLoc);
+    if (fid.isInvalid()) {
+        return "";
+    }
+    const unsigned key = fid.getHashValue();
+    if (cache) {
+        auto hit = cache->find(key);
+        if (hit != cache->end()) {
+            return hit->second;
+        }
+    }
+    std::string found;
+    for (unsigned depth = 0; depth < 64U && fid.isValid(); ++depth) {
+        clang::OptionalFileEntryRef fe = SM.getFileEntryRefForID(fid);
+        if (fe) {
+            std::string written = headerAsWritten(fe->getName().str());
+            if (osConfineClassOf(written) != OSConfineClass::NONE) {
+                found = written;
+                break;
+            }
+        }
+        clang::SourceLocation inc = SM.getIncludeLoc(fid);
+        if (inc.isInvalid()) {
+            break;
+        }
+        fid = SM.getFileID(inc);
+    }
+    if (cache) {
+        (*cache)[key] = found;
+    }
+    return found;
+}
+
+namespace {
+
+const char *const kOSConfineHint =
+    "Write through core/t_host (t_host_out, t_host_write_file, t_host_read_file) or call core/t_os "
+    "(t_os_*) over t_bytes_t buffers and t_os status codes; only core/t_os includes OS headers or reads errno, "
+    "and no Tier 0 file uses <stdio.h> or <time.h>.";
+
+// OSRefCollector gathers every name a slice file writes that refers to a
+// declaration (a function, an object, an enumerator, a typedef or a tag).
+class OSRefCollector : public clang::RecursiveASTVisitor<OSRefCollector> {
+public:
+    struct Ref {
+        const clang::NamedDecl *decl;
+        clang::SourceLocation loc;
+    };
+    std::vector<Ref> refs;
+
+    bool VisitDeclRefExpr(clang::DeclRefExpr *e) {
+        refs.push_back({e->getDecl(), e->getLocation()});
+        return true;
+    }
+    bool VisitTypedefTypeLoc(clang::TypedefTypeLoc tl) {
+        refs.push_back({tl.getTypedefNameDecl(), tl.getNameLoc()});
+        return true;
+    }
+    bool VisitRecordTypeLoc(clang::RecordTypeLoc tl) {
+        refs.push_back({tl.getDecl(), tl.getNameLoc()});
+        return true;
+    }
+};
+
+// reportOSConfine reports one use of name (from origin) when the slice may
+// not use it; FILE, EOF and errno are reported whatever declares them.
+void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::string &name,
+                     std::string origin) {
+    // FILE and EOF are stdio's whatever header declares them, so t_os cannot
+    // reach them through an OS header either; errno is an OS name.
+    OSConfineClass cls = OSConfineClass::NONE;
+    if (name == "FILE" || name == "EOF") {
+        cls = OSConfineClass::STDIO;
+        origin = "stdio.h";
+    } else {
+        cls = osConfineClassOf(origin);
+        if (cls == OSConfineClass::NONE && name == "errno") {
+            cls = OSConfineClass::OS;
+            origin = "errno.h";
+        }
+    }
+    if (cls == OSConfineClass::NONE || (cls == OSConfineClass::OS && ctx.cfg.slice_name == "t_os")) {
+        return;
+    }
+    // Reported as T-L1-BANNED-LIBC by the banned-library table.
+    if (findBannedFacility(name, BannedFacility::FUNCTION) || findBannedFacility(name, BannedFacility::MACRO)) {
+        return;
+    }
+    std::string msg = (cls == OSConfineClass::STDIO)
+        ? "'" + name + "' from <" + origin + "> is forbidden in Tier 0 (no stdio or time, core/t_os included)."
+        : "'" + name + "' from <" + origin + "> is used outside core/t_os (OS interfaces live only there).";
+    ctx.addM25Diag("T-M25-OS-CONFINE", loc, msg, kOSConfineHint);
+}
+
+} // namespace
+
+static void checkOSConfine(Misra25Ctx &ctx) {
+    if (ctx.cfg.quarantine) {
+        return;
+    }
+    const clang::SourceManager &SM = ctx.ast.getSourceManager();
+    for (const auto &ev : ctx.ppState.includes) {
+        // Quoted or angled: a slice names no OS header at all.
+        if (osConfineClassOf(ev.header) == OSConfineClass::OS && ctx.cfg.slice_name != "t_os") {
+            ctx.addM25Diag("T-M25-OS-CONFINE", ev.loc,
+                           "Including <" + ev.header + "> outside core/t_os is forbidden (OS interfaces live only there).",
+                           kOSConfineHint);
+        }
+    }
+    for (const auto &use : ctx.ppState.macroUses) {
+        reportOSConfine(ctx, use.loc, use.name, use.origin);
+    }
+    std::map<unsigned, std::string> origins;
+    OSRefCollector col;
+    col.TraverseDecl(ctx.ast.getTranslationUnitDecl());
+    for (const auto &r : col.refs) {
+        if (!r.decl || !r.decl->getIdentifier() || r.loc.isInvalid() || !r.loc.isFileID() ||
+            !ctx.locInSlice(r.loc)) {
+            continue;
+        }
+        reportOSConfine(ctx, r.loc, r.decl->getNameAsString(),
+                        originSystemHeader(SM, r.decl->getLocation(), &origins));
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -7799,6 +7980,14 @@ static const Misra25Rule kMisra25Rules[] = {
         {"c89", "c99", "c11", "c17", "c23", nullptr},
         &checkTaggedUnion,
     },
+    {
+        "T-M25-OS-CONFINE",
+        "22.1",
+        Misra25Rule::SCOPE_TIER0,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", nullptr},
+        &checkOSConfine,
+    },
 #ifdef TARTARUS_LINT_SELFTEST
     {
         "T-M25-R0-0",
@@ -7898,7 +8087,39 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
     ev.line = PL.getLine();
     ev.column = PL.getColumn();
     ev.isAngled = isAngled;
+    ev.loc = hashLoc;
     State_->includes.push_back(std::move(ev));
+}
+
+// CP 8.21: every macro written in a slice file, with the standard header its
+// definition comes from, for T-M25-OS-CONFINE (EOF leaves no declaration in
+// the AST, and errno is a macro over a hidden function).
+void Misra25PPCallbacks::MacroExpands(const clang::Token &macroNameTok,
+                                      const clang::MacroDefinition &md,
+                                      clang::SourceRange range,
+                                      const clang::MacroArgs *args) {
+    (void)range;
+    (void)args;
+    const clang::IdentifierInfo *ii = macroNameTok.getIdentifierInfo();
+    const clang::MacroInfo *mi = md.getMacroInfo();
+    clang::SourceLocation loc = macroNameTok.getLocation();
+    if (!State_ || !ii || !mi || !loc.isFileID()) {
+        return;
+    }
+    const clang::SourceManager &SM = PP_.getSourceManager();
+    clang::PresumedLoc PL = SM.getPresumedLoc(loc);
+    if (PL.isInvalid() || !isPathInSlice(PL.getFilename(), Cfg_)) {
+        return;
+    }
+    Misra25PPState::MacroUse use;
+    use.loc = loc;
+    use.name = ii->getName().str();
+    use.origin = originSystemHeader(SM, mi->getDefinitionLoc(), &State_->originCache);
+    // Only uses T-M25-OS-CONFINE can report are kept.
+    if (use.origin.empty() && use.name != "FILE" && use.name != "EOF" && use.name != "errno") {
+        return;
+    }
+    State_->macroUses.push_back(std::move(use));
 }
 
 void Misra25PPCallbacks::EndOfMainFile() {
@@ -8007,6 +8228,7 @@ static const BannedFacility kBannedFacilities[] = {
     {"setjmp.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
     {"signal.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.5", "t_os_signal_watch", "core/t_os/t_os.h", "Watch the signal and poll the flag with t_os_flag_take.", false},
     {"time.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.10", "t_os_clock_mono", "core/t_os/t_os.h", "Read t_os clocks (t_os_clock_real for wall time).", false},
+    {"stdio.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.6", "t_host_read_file", "core/t_host/t_host.h", "Tier 0 has no stdio streams: read and write through core/t_host (t_host_read_file, t_host_out) or core/t_os handles.", true},
     // Macros (a C library may define these as macros, never calls)
     {"va_start", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
     {"va_arg", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},

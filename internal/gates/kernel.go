@@ -58,6 +58,13 @@ func kernelInitSource() string {
 	return filepath.Join(archDir(), "kernel", "t_kernel_init.c")
 }
 
+// kernelSysStub is the init's one system-call stub for the row's CPU
+// (CP 8.21): the init calls the kernel through it, with no C library or OS
+// header, by the numbers of the lane's t_kernel_abi.h.
+func kernelSysStub(row lanes.Lane) string {
+	return filepath.Join(archDir(), "kernel", "t_kernel_sys."+row.AsmArch+".S")
+}
+
 // kernelBootBudget bounds one boot of the row, the programs included.
 func kernelBootBudget(row lanes.Lane) time.Duration {
 	return time.Duration(row.Kernel.BootBudgetS) * time.Second
@@ -467,9 +474,11 @@ func bootKernel(ctx context.Context, row lanes.Lane, tmpDir string, progs []kern
 	}
 	initBin := filepath.Join(tmpDir, "init")
 	// CP 8.13: the init declares its words with the lane's generated types
-	// (tartarus_sys.h), so it sees the lane's include directory first.
+	// (tartarus_sys.h), so it sees the lane's include directory first; CP
+	// 8.21: from there it also takes the lane's t_kernel_abi.h, and it links
+	// the row's system-call stub.
 	initArgs := append(kernelCFlags(row), "-I"+laneIncludeDir(row.Name), "-I"+includeDir(),
-		kernelInitSource(), "-o", initBin)
+		kernelInitSource(), kernelSysStub(row), "-o", initBin)
 	if res := runCmd(ctx, CompileTimeout, nil, tmpDir, row.Toolchain, initArgs...); res.ExitCode != 0 {
 		return kernelSetupFault("T-L3-KERNEL-COMPILE", row.Toolchain, "the guest init did not build: "+strings.TrimSpace(res.Stderr))
 	}

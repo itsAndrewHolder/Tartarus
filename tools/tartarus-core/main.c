@@ -104,7 +104,7 @@ static void core_write_json_str(const t_u8 *s, t_u32 len)
                ((s[pos + chunk] & (t_u8)0xC0U) == (t_u8)0x80U)) {
             chunk = chunk - (t_u32)1U;
         }
-        if (t_json_escape_str(s + pos, chunk, esc_buf,
+        if (t_json_escape_str(&s[pos], chunk, esc_buf,
                               (t_u32)sizeof(esc_buf), &out_len) == T_JSON_OK) {
             if (out_len > (t_u32)0U) {
                 core_put_bytes(esc_buf, out_len);

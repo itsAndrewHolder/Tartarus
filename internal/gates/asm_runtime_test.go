@@ -33,7 +33,12 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_host/t_host_env.h"}) {
 		header[sym] = true
 	}
-	for _, sym := range []string{"t_host_env_entry", "t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write"} {
+	// CP 8.21: the real-kernel init's system-call stub (arch/kernel/
+	// t_kernel_sys.<cpu>.S), harness code declared in its own header.
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "arch/kernel/t_kernel_sys.h"}) {
+		header[sym] = true
+	}
+	for _, sym := range []string{"t_host_env_entry", "t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write", "t_kernel_sys_write", "t_kernel_sys_reboot"} {
 		if !header[sym] {
 			t.Fatalf("runtime headers do not declare %s", sym)
 		}

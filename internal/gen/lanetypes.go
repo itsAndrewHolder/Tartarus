@@ -296,6 +296,23 @@ func renderLaneTypes() ([]RenderedFile, error) {
 			return nil, err
 		}
 	}
+	// CP 8.21: the kernel ABI header of every kernel lane, and the analysis
+	// lane's copy that scripts/lint-runtimes.sh parses the init with.
+	for _, l := range KernelABILanes() {
+		name := l.Name
+		if err := add(l, KernelABIFile(name), func(lanes.Lane) (string, error) { return KernelABIHeader(name, name) }); err != nil {
+			return nil, err
+		}
+	}
+	if al, ok := lanes.Get(lanes.LaneAnalysis); ok {
+		if err := add(al, KernelABIFile(al.Name), func(lanes.Lane) (string, error) {
+			return KernelABIHeader(al.Name, KernelABIAnalysisLane)
+		}); err != nil {
+			return nil, err
+		}
+	} else {
+		return nil, fmt.Errorf("analysis lane %s missing from the registry", lanes.LaneAnalysis)
+	}
 	host, ok := lanes.Get(lanes.HostLane)
 	if !ok {
 		return nil, fmt.Errorf("host lane %s missing from the registry", lanes.HostLane)

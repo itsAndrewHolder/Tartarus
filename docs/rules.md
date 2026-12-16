@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 122b39eb045c140916c3bb79f19b56987bea95b3c90b54b77c99e0830093ad12 -->
+<!-- source-sha256: 91bd6376dc5e92a7eab7cadc2ba1feb50206ec0b443e7411aa89fb3f6e3477b8 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **251 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -70,7 +70,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (80 rules)
+## Layer L1 (81 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -92,7 +92,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** a
 | `T-L1-ASM-UNDOCUMENTED` | `L1` | An isolated assembly file has no valid @tartarus-asm annotation in its first comment block. | Start the file with a comment containing @tartarus-asm arch=<arch> reason=<why C cannot do this> symbols=<a,b>; arch must match the file name. _(fix: `suggested`)_ | - |
 | `T-L1-ASSERT-DENSITY` | `L1` | Function > 10 logical lines lacks a t_assert(...) invariant check. | Add a real defensive t_assert(...) precondition or loop postcondition. _(fix: `none`)_ | - |
 | `T-L1-ASSERT-FORM` | `L1` | Tier 0 assertions are t_assert or t_hot_assert expression statements taking one t_bool. | Use t_assert for a condition with side effects. Convert integer conditions using (condition) != 0. _(fix: `machine`)_ | - |
-| `T-L1-BANNED-HEADER` | `L1` | Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10). | Use Tier 0 core/ replacements: <stdarg.h> -> t_sb_append_str (core/t_sb/t_sb.h); <signal.h> -> t_os_signal_watch, <time.h> -> t_os_clock_mono (core/t_os/t_os.h); replace <setjmp.h> with status codes returned up the call chain. _(fix: `none`)_ | - |
+| `T-L1-BANNED-HEADER` | `L1` | Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10). | Use Tier 0 core/ replacements: <stdarg.h> -> t_sb_append_str (core/t_sb/t_sb.h); <signal.h> -> t_os_signal_watch, <time.h> -> t_os_clock_mono (core/t_os/t_os.h); <stdio.h> -> t_host_read_file (core/t_host/t_host.h); replace <setjmp.h> with status codes returned up the call chain. _(fix: `none`)_ | - |
 | `T-L1-BANNED-LIBC` | `L1` | Banned standard library facility used: unsafe or nondeterministic calls (strcpy, sprintf, atoi, rand, system, ...), qsort/bsearch (Rule 21.9), <time.h> functions (Rule 21.10), <stdarg.h> or setjmp macros (Rules 17.1, 21.4), memcmp on character data (Rule 21.14), or strcmp/strncmp in Tier 0. | Use bounded Tier 0 core/ replacements: gets -> t_host_read_file (core/t_host/t_host.h); strcpy/strcat/va_start/va_arg/va_copy/va_end -> t_sb_append_str, sprintf -> t_sb_append_u32_dec, vsprintf -> t_sb_append_bytes (core/t_sb/t_sb.h); scanf/fscanf/sscanf/vscanf/vfscanf/vsscanf -> t_str_cur_init, atoi/atol -> t_str_parse_i32, strtok -> t_str_split_next, memcmp -> t_str_eq, strcmp/strncmp -> t_str_cmp (core/t_str/t_str.h); rand -> t_prng_u32, srand -> t_prng_seed (core/t_prng/t_prng.h); tmpnam/mktemp -> t_os_temp_open, clock/difftime -> t_os_clock_mono, time/mktime/strftime/localtime/gmtime/asctime/ctime -> t_os_clock_real (core/t_os/t_os.h); qsort -> t_sort_records, bsearch -> t_sort_search (core/t_sort/t_sort.h). _(fix: `none`)_ | - |
 | `T-L1-BOUNDED-LOOP` | `L1` | Unbounded, constant-true, or non-progressing loop detected. | Use an explicit counter/capacity upper bound modified on every iteration. _(fix: `none`)_ | - |
 | `T-L1-COMPLEXITY` | `L1` | Function cyclomatic complexity exceeds 20. | Extract helpers or use a flat switch dispatch table. _(fix: `none`)_ | - |
@@ -139,6 +139,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** a
 | `T-M25-D4-5` | `L1` | Two identifiers have look-alike spellings (Dir 4.5). | Rename one identifier so the names differ by a whole word. _(fix: `none`)_ | - |
 | `T-M25-D4-6` | `L1` | A declaration uses a basic integer type instead of a sized typedef (Dir 4.6). | Declare it with a sized typedef from tartarus_types.h (t_u8, t_i8, t_u16, t_i16, t_u32, t_i32) or the t_u64 API for 64-bit values; plain char stays for text. _(fix: `suggested`)_ | - |
 | `T-M25-D4-8` | `L1` | A unit sees a struct or union complete but only handles pointers to it (Dir 4.8). | Split the header: <slice>.h keeps 'typedef struct x_s x_t;' and the functions, <slice>_impl.h defines 'struct x_s { ... };', and only the units that touch members, sizeof or storage include <slice>_impl.h. _(fix: `none`)_ | - |
+| `T-M25-OS-CONFINE` | `L1` | A Tier 0 file uses an OS interface outside core/t_os, or anything from <stdio.h> or <time.h> (CP 8.21). | Write through core/t_host (t_host_out, t_host_write_file, t_host_read_file) or call core/t_os (t_os_*) over t_bytes_t buffers and t_os status codes; only core/t_os includes OS headers or reads errno. _(fix: `none`)_ | CWE-119 (M), CWE-120 (M), CWE-121 (M), CWE-122 (M), CWE-123 (M), CWE-124 (M), CWE-125 (M), CWE-126 (M), CWE-127 (M), CWE-129 (M), CWE-131 (M), CWE-134 (M), CWE-680 (M), CWE-787 (M), CWE-788 (M) |
 | `T-M25-R11-11` | `L1` | A condition or logical operator tests a pointer implicitly. | Compare the pointer with NULL using != or ==. _(fix: `machine`)_ | - |
 | `T-M25-R11-4` | `L1` | Conversion between a pointer and an arithmetic value. | Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing. _(fix: `none`)_ | CWE-119 (M), CWE-587 (M,T), CWE-680 (M), CWE-822 (M) |
 | `T-M25-R17-7` | `L1` | Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7). | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ | CWE-252 (T) |
@@ -272,7 +273,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** a
 | `T-DOCKER-CLEANUP` | `Docker` | Failed to list or remove orphaned tartarus.ephemeral=true containers. | Ensure dockerd is reachable and run 'docker ps -a --filter label=tartarus.ephemeral=true'. _(fix: `none`)_ | - |
 | `T-IMAGE-PULL` | `Docker` | The Tartarus sandbox image is missing locally and could not be pulled. | Start the Docker daemon and get online (the ghcr.io package must be public, or run 'docker login ghcr.io'); for a local build run 'TARTARUS_IMAGE=tartarus:dev make image'. _(fix: `none`)_ | - |
 
-## Layer Doctor (28 rules)
+## Layer Doctor (29 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -283,6 +284,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **249 static rules** a
 | `T-DOCTOR-DOS-IMG` | `Doctor` | FreeDOS boot image missing in container. | Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
 | `T-DOCTOR-DOS-RUN` | `Doctor` | FreeDOS QEMU probe failed to emit expected T_DIFF/exit. | Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
 | `T-DOCTOR-KERNEL` | `Doctor` | A real-kernel row's kernel did not boot and run the doctor's smoke program (CP 7.13d). | Rebuild the image (the kernels are built by docker/build-kernels.sh from the pinned kernel.org source): TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
+| `T-DOCTOR-KERNEL-ABI` | `Doctor` | The real-kernel init's ABI numbers (internal/gen/kernelabi.go) do not match the image's headers (CP 8.21). | Set the table in internal/gen/kernelabi.go to the measured values the message lists and run tartarus gen lanetypes. _(fix: `none`)_ | - |
 | `T-DOCTOR-LEON3-ASM` | `Doctor` | LEON3 crt0.S assembly probe failed. | Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
 | `T-DOCTOR-LEON3-BUILD` | `Doctor` | LEON3 unaligned-trap probe failed to compile/link. | Re-run the command; Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
 | `T-DOCTOR-LEON3-TRAP` | `Doctor` | LEON3 QEMU probe did not catch the injected UNALIGNED_ACCESS trap. | Check arch/leon3/crt0.S. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |

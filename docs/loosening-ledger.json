@@ -423,6 +423,48 @@
       ],
       "reason": "Andrew 2026-12-16 (CP 8.17): 'You can raise the timeout if you want.' Matches nightly.yml (120 s) and every full verification since M3, which already ran at 120 s by hand; a forgotten variable cost two reruns (CP 8.14, 8.17). tartarus check's own 30 s default, used by everyone else, is unchanged; a caller-set value still wins.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEYBpADu1jQeGLuDPMPYvf0VUylCBjuGWkVbwuC12f1IIP\nW7VLPCQ7h/2zt7Y9HRsV6BdSY75j2jd0JpmhOmdwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-033",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "f",
+      "what": "CP 8.21's text search for <stdio.h>/<time.h> includes is replaced by scripts/check-banned-includes.sh: a lexical pass over every #include directive (active or inside #if 0; spaced, trigraph, digraph and line-split forms) after comments are removed, plus a preprocessor pass (gcc -M -MG) for the includes in effect, computed ones included; with a self-test of 15 cases",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.21 Verify lost: ! rg -n 'include <(stdio|time)\\.h>' core include examples || false"
+      ],
+      "reason": "Andrew 2026-12-15 (CP 8.21): 'Recommended solution works best.' The text search matched t_cscan's locked test data, the string \"#include <stdio.h>\\n\" the scanner must classify (t_cscan is out of amendments), and missed spaced, trigraph, digraph, line-split and computed includes. The new check finds every form the text search finds in a directive, plus those, and ignores the header name only inside strings and comments; it fails closed on no files or any unreadable file.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMQljifbRKLWRrt1yGPxtDh98WAWPSmNm4nSVKoovRPoQw\nzHJgc+p3IDjVNCi5CVRG7X7sAUZbCYYMnfqN35sAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-034",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "g",
+      "what": "T-M25-OS-CONFINE names its headers and its one slice: stdio.h and time.h are banned in every Tier 0 file (t_os included); sys/*, unistd.h, fcntl.h, errno.h, dirent.h and windows.h (case ignored) only in the slice named t_os; a header counts as sys/* only when it sits directly in a sys directory",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (header == \"stdio.h\" || header == \"time.h\") {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (header.compare(0, 4, \"sys/\") == 0 || header == \"unistd.h\" || header == \"fcntl.h\" ||",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 header == \"errno.h\" || header == \"dirent.h\" || header == \"windows.h\") {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (slash != std::string::npos && slash >= 4U && path.compare(slash - 4U, 4U, \"/sys\") == 0) {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (cls == OSConfineClass::NONE || (cls == OSConfineClass::OS && ctx.cfg.slice_name == \"t_os\")) {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (osConfineClassOf(ev.header) == OSConfineClass::OS && ctx.cfg.slice_name != \"t_os\") {"
+      ],
+      "reason": "CP 8.21 card, step 1: 'OS-header list ... unless the slice name is \"t_os\"'; its Do-not list forbids exempting t_os from the stdio.h/time.h ban and adding any other slice name, both kept. The header comparisons are the banned list itself (they widen the ban), the t_os comparisons are the single allowance the card prescribes, matched on the manifest name like L-008.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJe59lEBI/foY+END5WKyMyBMHLWfsXpi+4UKLq9tuO0+e\nqgRTmFjoaHefBtU4+IqVY88HG+bzeI2itfG/MrKAU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-035",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "j",
+      "what": "TestNoC2012InUserFacingText (CP 2.8) removes SHA-256 digests (exactly 64 lowercase hex digits between word boundaries) from Go source files before looking for \"2012\"; rule texts, translated Cppcheck output and docs/rules.md keep the plain check. TestMentions2012IgnoresOnlyDigests proves a 64-digit digest passes while 63- and 65-digit, upper-case, misra-c2012 and MISRA C:2012 forms still fail",
+      "paths": [
+        "internal/diag/misra_map_test.go:0 var sha256Token = regexp.MustCompile(`\\b[0-9a-f]{64}\\b`)",
+        "internal/diag/misra_map_test.go:0 return bytes.Contains(sha256Token.ReplaceAll(b, nil), []byte(\"2012\"))"
+      ],
+      "reason": "The generated closure table (internal/gates/closure_gen.go) holds SHA-256 digests that change with every build; one built at CP 8.21 contains ...20d2012cf..., so the test failed by chance and would again at random. A digest is never prose. Andrew 2026-12-15: \"Skip digests only (Recommended)\".",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJPa0i/c6gHNQqOlSp8bCrTQGqWfO2FZBoP8Ju9HHnfIUC\nJu1JGd2S6i1LY5KyuiGODGPQcA4UKxl/4tyCmcQgk=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

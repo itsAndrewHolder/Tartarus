@@ -93,7 +93,9 @@ for d in json.load(open(sys.argv[1])) or []:
 done
 
 # Cppcheck MISRA addon (CP 2.12): same flags as runL1Cppcheck, one file per
-# run; the misra-findings subcommand applies the gate's own parser (rekeying,
+# run, with the header directories of every slice the CLI files include
+# (CP 8.21: without them each call into t_json, t_host and the others read
+# as an implicit declaration, Rule 17.3); the misra-findings subcommand applies the gate's own parser (rekeying,
 # GRP Disapplication, 8.7 scoped to include/tartarus.h exports) and judges
 # Rule 2.3 on a type a public header declares against the whole tree: each
 # run sees one translation unit, and the slices use types no runtime does.
@@ -110,7 +112,9 @@ if [ -z "$dir" ]; then
 			cppcheck --cppcheck-build-dir="$b" --std=c89 \
 				--enable=warning,style,performance,portability --addon=misra \
 				--xml --xml-version=2 -I/src/include/lanes/analysis -I/src/include -I/src/testdata/runtime_stubs \
-				-I/src/core/t_cscan -D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
+				-I/src/core/t_cscan -I/src/core/t_json -I/src/core/t_host -I/src/core/t_os \
+				-I/src/core/t_u64 -I/src/core/t_f64 -I/src/core/t_sha256 -I/src/core/t_diff -I/src/core/t_lock \
+				-D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
 			>"$tmp/cppcheck.xml" || true
 		if ! grep -q '<results' "$tmp/cppcheck.xml"; then
 			printf 'lint-runtimes: %s: cppcheck did not return XML\n' "$f" >&2

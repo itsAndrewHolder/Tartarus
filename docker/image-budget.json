@@ -203,6 +203,11 @@
       "checkpoint": "8.20",
       "bytes": 21892,
       "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.20 (dde461d51fac, 3678995576 bytes, up from 3678973684). CP 8.20: banned-library table, include and macro checks in tartarus-lint (+21 KB)"
+    },
+    {
+      "checkpoint": "8.21",
+      "bytes": 381251,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.21 (58e487cc224a, 3679376827 bytes, up from 3678995576). CP 8.21: OS-confine check in tartarus-lint, kernel-lane init system-call stubs and generated t_kernel_abi.h headers (+381 KB)"
     }
   ],
   "wine_allowance_bytes": 0

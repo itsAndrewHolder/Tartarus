@@ -10,6 +10,7 @@
 #include "clang/Lex/Preprocessor.h"
 
 #include <memory>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -60,9 +61,20 @@ struct Misra25PPState {
         unsigned line = 0;
         unsigned column = 0;
         bool isAngled = false;
+        clang::SourceLocation loc; // the directive's '#' (CP 8.21)
+    };
+    // MacroUse is a macro written in a slice file (CP 8.21: T-M25-OS-CONFINE),
+    // with the standard header its definition comes from ("" when none).
+    struct MacroUse {
+        clang::SourceLocation loc;
+        std::string name;
+        std::string origin;
     };
     std::vector<MacroEvent> macros;
     std::vector<IncludeEvent> includes;
+    std::vector<MacroUse> macroUses;
+    // Origin per declaring file for originSystemHeader (CP 8.21).
+    std::map<unsigned, std::string> originCache;
     std::vector<clang::SourceLocation> pointerArithmetic;
 };
 
@@ -109,6 +121,15 @@ std::string bannedFacilityHint(const BannedFacility &row);
 
 // bannedFacilityGuideline renders " (MISRA C:2025 Rule N)" or "".
 std::string bannedFacilityGuideline(const BannedFacility &row);
+
+// originSystemHeader (CP 8.21) walks the include chain upward from the file
+// that holds loc and returns the first header whose name, as an #include
+// writes it ("stdio.h", "sys/stat.h"), is a stdio, time or OS header; "" when
+// none is. FILE is declared in bits/types/FILE.h, but its origin is
+// stdio.h; pid_t reached through <stdlib.h> still comes from <sys/types.h>.
+// cache, keyed by file, saves the walk for names declared in the same file.
+std::string originSystemHeader(const clang::SourceManager &SM, clang::SourceLocation loc,
+                               std::map<unsigned, std::string> *cache = nullptr);
 
 // isBareTierFlag returns true when compliance is one of the CLI tier aliases
 // ("tier0", "tier1", "tier2", "tier3") rather than a schema_version 2 profile.
@@ -192,6 +213,11 @@ public:
                             const clang::Module *suggestedModule,
                             bool moduleImported,
                             clang::SrcMgr::CharacteristicKind fileType) override;
+
+    void MacroExpands(const clang::Token &macroNameTok,
+                      const clang::MacroDefinition &md,
+                      clang::SourceRange range,
+                      const clang::MacroArgs *args) override;
 
     void EndOfMainFile() override;
 

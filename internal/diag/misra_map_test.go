@@ -1,6 +1,7 @@
 package diag
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,18 +62,48 @@ func TestRekeyLegacyIDs(t *testing.T) {
 	}
 }
 
+// sha256Token matches a SHA-256 digest written as 64 lowercase hex digits.
+// A digest is never prose, and a generated one (internal/gates/closure_gen.go)
+// can contain "2012" by chance (CP 8.21, Andrew: "Skip digests only").
+var sha256Token = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
+
+// mentions2012 reports whether b mentions 2012 outside SHA-256 digests.
+func mentions2012(b []byte) bool {
+	return bytes.Contains(sha256Token.ReplaceAll(b, nil), []byte("2012"))
+}
+
+func TestMentions2012IgnoresOnlyDigests(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		want bool
+	}{
+		{`"layer1": "18c1a253400cfea120d2012cfed135fe3ab5a67729535d1e8c5b2592e0296fea",`, false},
+		{"// MISRA C:2012 Rule 17.7", true},
+		{`id := "misra-c2012-17.7"`, true},
+		{"2012", true},
+		{`"18c1a253400cfea120d2012cfed135fe3ab5a67729535d1e8c5b2592e0296fe"`, true},   // 63 digits: not a digest
+		{`"18c1a253400cfea120d2012cfed135fe3ab5a67729535d1e8c5b2592e0296feaa"`, true}, // 65 digits: not a digest
+		{`"18C1A253400CFEA120D2012CFED135FE3AB5A67729535D1E8C5B2592E0296FEA"`, true},  // upper case: not ours
+		{"18c1a253400cfea120d2012cfed135fe3ab5a67729535d1e8c5b2592e0296fea MISRA C:2012", true},
+	} {
+		if got := mentions2012([]byte(c.text)); got != c.want {
+			t.Errorf("mentions2012(%q) = %v, want %v", c.text, got, c.want)
+		}
+	}
+}
+
 // TestNoC2012InUserFacingText (CP 2.8): outside the adapter and its test, no
-// Go source and no registered rule text mentions 2012.
+// Go source and no registered rule text mentions 2012 (SHA-256 digests aside).
 func TestNoC2012InUserFacingText(t *testing.T) {
 	root := filepath.Join("..", "..")
-	re := regexp.MustCompile(`2012`)
+	re := regexp.MustCompile(`2012`) // rule text and docs: no digest exception
 	for _, dir := range []string{"internal", "cmd"} {
 		_ = filepath.Walk(filepath.Join(root, dir), func(p string, info os.FileInfo, err error) error {
 			if err != nil || info.IsDir() || !strings.HasSuffix(p, ".go") || strings.Contains(filepath.Base(p), "misra_map") {
 				return nil
 			}
 			b, rerr := os.ReadFile(p)
-			if rerr == nil && re.Match(b) {
+			if rerr == nil && mentions2012(b) {
 				t.Errorf("%s mentions 2012", p)
 			}
 			return nil

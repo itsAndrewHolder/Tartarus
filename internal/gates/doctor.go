@@ -261,6 +261,14 @@ int main(void) {
 		rep.Status = diag.StatusFail
 	}
 
+	// 8c2. CP 8.21: the real-kernel init's ABI numbers.
+	kabiGate, kabiDiags := runDoctorKernelABI(ctx)
+	rep.Gates = append(rep.Gates, kabiGate)
+	if kabiGate.Status != diag.StatusPass {
+		rep.Diagnostics = append(rep.Diagnostics, kabiDiags...)
+		rep.Status = diag.StatusFail
+	}
+
 	// 8d. CP 7.13c: the sanitizer system-call hooks around the thunks.
 	hookGate, hookDiags := runDoctorOSHooks(ctx)
 	rep.Gates = append(rep.Gates, hookGate)

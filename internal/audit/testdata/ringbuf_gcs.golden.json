@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 32,
+    "compliant": 38,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
-    "finding": 13,
-    "unenforced": 113
+    "finding": 12,
+    "unenforced": 108
   },
   "rows": [
     {
@@ -1709,19 +1709,16 @@
       "kind": "rule",
       "original_category": "mandatory",
       "tier0_category": "mandatory",
-      "status": "finding",
+      "status": "compliant",
       "evidence_kind": [
         "compiler"
       ],
       "evidence": [
-        "own-findings: core/t_cscan/cli/cscan_main.c:48",
-        "own-findings: tools/tartarus-core/main.c:107",
-        "own-findings: tools/tartarus-core/main.c:421",
-        "own-findings: tools/tartarus-core/main.c:428",
-        "own-findings: tools/tartarus-core/main.c:439",
-        "own-findings: tools/tartarus-core/main.c:442"
+        "T-GCC-*",
+        "T-MISRA-17.3",
+        "testdata/compiler_evidence/rule_17.3"
       ],
-      "owner_checkpoint": "13.16"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 17.4",
@@ -1870,12 +1867,11 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: core/t_cscan/cli/cscan_main.c:130",
         "own-findings: tools/tartarus-core/main.c:172",
         "own-findings: tools/tartarus-core/main.c:315",
         "own-findings: tools/tartarus-core/main.c:322"
       ],
-      "owner_checkpoint": "13.16"
+      "owner_checkpoint": "13.21"
     },
     {
       "id": "Rule 18.5",
@@ -2203,9 +2199,6 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: core/t_cscan/cli/cscan_main.c:122",
-        "own-findings: core/t_cscan/cli/cscan_main.c:139",
-        "own-findings: core/t_cscan/cli/cscan_main.c:143",
         "own-findings: tools/tartarus-core/main.c:166",
         "own-findings: tools/tartarus-core/main.c:216",
         "own-findings: tools/tartarus-core/main.c:220",
@@ -2217,7 +2210,7 @@
         "own-findings: tools/tartarus-core/main.c:398",
         "own-findings: tools/tartarus-core/main.c:399"
       ],
-      "owner_checkpoint": "13.16"
+      "owner_checkpoint": "13.21"
     },
     {
       "id": "Rule 21.4",
@@ -2263,12 +2256,11 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: core/t_cscan/cli/cscan_main.c:1",
         "own-findings: internal/export/export.go:336",
         "own-findings: internal/export/runtime_assets.go:325",
         "own-findings: tools/tartarus-core/main.c:3"
       ],
-      "owner_checkpoint": "13.16"
+      "owner_checkpoint": "8.21"
     },
     {
       "id": "Rule 21.7",
@@ -2328,6 +2320,7 @@
       "evidence": [
         "T-L1-BANNED-HEADER",
         "T-L1-BANNED-LIBC",
+        "T-M25-OS-CONFINE",
         "T-MISRA-21.10",
         "testdata/misra25/banned/neg_time_h"
       ],
@@ -2491,10 +2484,14 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.21"
+      "evidence": [
+        "T-M25-OS-CONFINE",
+        "testdata/misra25/os_confine/neg_unistd_in_core"
+      ],
+      "owner_checkpoint": "8.21a"
     },
     {
       "id": "Rule 22.2",
@@ -2513,12 +2510,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.21"
+      "evidence": [
+        "T-L1-BANNED-HEADER",
+        "T-M25-OS-CONFINE",
+        "testdata/misra25/os_confine/neg_stdio"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.4",
@@ -2563,56 +2565,68 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-22.7"
+        "T-M25-OS-CONFINE",
+        "T-MISRA-22.7",
+        "testdata/misra25/os_confine/neg_stdio"
       ],
-      "owner_checkpoint": "8.21"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.8",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-22.8"
+        "T-M25-OS-CONFINE",
+        "T-MISRA-22.8",
+        "testdata/misra25/os_confine/neg_errno_unset_t_os"
       ],
-      "owner_checkpoint": "8.21"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.9",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-22.9"
+        "T-M25-OS-CONFINE",
+        "T-MISRA-22.9",
+        "testdata/misra25/os_confine/neg_errno_untested_t_os"
       ],
-      "owner_checkpoint": "8.21"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.10",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-22.10"
+        "T-M25-OS-CONFINE",
+        "T-MISRA-22.10",
+        "testdata/misra25/os_confine/neg_errno_stale_t_os"
       ],
-      "owner_checkpoint": "8.21"
+      "owner_checkpoint": ""
     }
   ]
 }

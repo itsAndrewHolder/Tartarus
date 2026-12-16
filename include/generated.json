@@ -185,6 +185,30 @@
       "sha256": "d2668cee74f4bcb87155e3eba634006f157cda3cfcf1bd920a71205de421589a"
     },
     {
+      "lane": "sparc-kernel",
+      "file": "include/lanes/sparc-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "7185445dd10b1eb5b70d1efe8c146d94c7e870b0f8c08b152274dc7437c3b264"
+    },
+    {
+      "lane": "i386-kernel",
+      "file": "include/lanes/i386-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "99d14f209076c58d97410aa92c8cb27d4132998f1d2836a79cf6ba4f97f70dc0"
+    },
+    {
+      "lane": "sparc64-kernel",
+      "file": "include/lanes/sparc64-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "5b4d5c050558300a4e21b5d813a1c9c8c0a7eeeef96bc9369af8fd5400180230"
+    },
+    {
+      "lane": "analysis",
+      "file": "include/lanes/analysis/t_kernel_abi.h",
+      "sync_backend": "single",
+      "sha256": "ed69cf03dd95553fa53bfd47ace7758b7650d7b729f196d4fef08b5fbfc3ffd0"
+    },
+    {
       "lane": "x86_64-gcc",
       "file": "include/tartarus_types.h",
       "sync_backend": "pthreads",

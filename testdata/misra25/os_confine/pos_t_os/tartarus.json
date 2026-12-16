@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_os",
+  "purpose": "A slice named t_os may include <unistd.h> (CP 8.21)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "t_os.h",
+  "sources": [
+    "t_os.c"
+  ],
+  "tests": [
+    "test_t_os.c"
+  ],
+  "formal_harnesses": []
+}

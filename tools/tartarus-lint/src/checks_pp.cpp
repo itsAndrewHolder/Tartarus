@@ -385,7 +385,7 @@ void TartarusPPCallbacks::InclusionDirective(clang::SourceLocation HashLoc,
         return;
     }
     const BannedFacility *B = findBannedFacility(FileName.str(), BannedFacility::HEADER);
-    if (!B) {
+    if (!B || (B->tier0_only && normalizeComplianceTier(Cfg_.compliance) != "tier0")) {
         return;
     }
     addDiag(B->rule, HashLoc,

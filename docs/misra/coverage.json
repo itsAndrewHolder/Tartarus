@@ -2006,17 +2006,19 @@
   },
   {
    "id": "Rule 21.6",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-BANNED-LIBC",
+    "T-M25-OS-CONFINE",
     "T-MISRA-21.6"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
+   "owner_checkpoint": "8.21",
+   "note": "Tier 0 bans <stdio.h> and its names; Tiers 1-3 (outside this plan) get Cppcheck's finding."
   },
   {
    "id": "Rule 21.7",
@@ -2068,11 +2070,12 @@
    "enforcing_rule_ids": [
     "T-L1-BANNED-HEADER",
     "T-L1-BANNED-LIBC",
+    "T-M25-OS-CONFINE",
     "T-MISRA-21.10"
    ],
    "fixture": "testdata/misra25/banned/neg_time_h",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (CP 8.20): <time.h> and its functions; hint names t_os clocks."
+   "note": "Banned-library table (CP 8.20): <time.h>; its names via T-M25-OS-CONFINE (8.21)."
   },
   {
    "id": "Rule 21.13",
@@ -2212,14 +2215,17 @@
   },
   {
    "id": "Rule 22.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_unistd_in_core",
+   "owner_checkpoint": "8.21a",
+   "note": "OS resources confined to core/t_os; the handle-leak gate (8.21a) completes it."
   },
   {
    "id": "Rule 22.2",
@@ -2234,14 +2240,18 @@
   },
   {
    "id": "Rule 22.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "No stdio stream can exist in Tier 0: <stdio.h> and FILE are banned."
   },
   {
    "id": "Rule 22.4",
@@ -2280,55 +2290,63 @@
   },
   {
    "id": "Rule 22.7",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
     "T-MISRA-22.7"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
    "owner_checkpoint": "8.21",
-   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
+   "note": "EOF is banned in Tier 0; Cppcheck covers Tiers 1-3."
   },
   {
    "id": "Rule 22.8",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
     "T-MISRA-22.8"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/os_confine/neg_errno_unset_t_os",
    "owner_checkpoint": "8.21",
-   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   },
   {
    "id": "Rule 22.9",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
     "T-MISRA-22.9"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/os_confine/neg_errno_untested_t_os",
    "owner_checkpoint": "8.21",
-   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   },
   {
    "id": "Rule 22.10",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
     "T-MISRA-22.10"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/os_confine/neg_errno_stale_t_os",
    "owner_checkpoint": "8.21",
-   "note": "Cppcheck addon reports it (CP 8.16); T-M25-OS-CONFINE (8.21) will enforce it."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   }
  ]
 }

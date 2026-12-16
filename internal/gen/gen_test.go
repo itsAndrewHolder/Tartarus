@@ -79,7 +79,8 @@ func TestGenCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !res.Pass() || res.CheckedFiles != 2*len(lanes.All())+4 {
+		// CP 8.21: plus one t_kernel_abi.h per kernel lane and the analysis copy.
+		if !res.Pass() || res.CheckedFiles != 2*len(lanes.All())+4+len(KernelABILanes())+1 {
 			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
 		}
 		for _, l := range lanes.All() {
