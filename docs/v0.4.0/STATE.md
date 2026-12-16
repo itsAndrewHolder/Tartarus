@@ -338,6 +338,48 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 
 ## Notes for later
 
+### Found during CP 8.21f (2026-12-16)
+
+- **Bend Tier 0 sooner (Andrew, 2026-12-16).** Placed at CP 8.21g, each piece tied to a real slice:
+  - a per-lane idiom catalogue, checked by L4-asm-check against the pinned compiler and stored as data that Ambrosia later reads;
+  - generators as the sanctioned way to unroll;
+  - a few lane primitives (`mul_wide`, `add_with_carry`), each with a C89 reference and per-lane assembly thunks.
+
+  Per-lane `-O3`/`-march` flags, SIMD and ISA kernels (SHA-NI) wait for Ambrosia or Tier -1. The no-wrap rule stays: measured, not weakened. Review proposal for the pack: the catalogue is data and a conformance suite, not a compiler contract, because GCC 14.2 merged stores for one copy shape and not for a near-identical one.
+- **CP 8.21f scope (Andrew, 2026-12-16).** All four controls are in: a scalar x86_64 SHA in assembly; a better i386 SHA in assembly; a wrapping-form carry; and the twins built at `-O3` and at `-march=x86-64-v3` (with an i386 equivalent).
+  - The unit is chosen by bound: core cycles for working sets within the 1 MiB L2, TSC ticks with longer batches above it.
+  - The 5% A/A ceiling stays. A case still inconclusive after its one retry holds the card and is reported; the ceiling is never loosened.
+- **Century-path review (Andrew's goal, 2026-12-16).** Two adversarial rounds by five reviewers from two model families. The position and the raw reviews are saved privately: `~/Work/.research/ambrosia-olympos/22-century-path-v2-2026-12-16.md` and `redteam/`. Andrew's rulings:
+  - **Proof certificates are a Zeus v0.5.0 requirement, scoped (Andrew):**
+    - a versioned format, checked by a small checker kept separate from proof search;
+    - certificates are kept only for released artefacts and trusted components; the edit loop keeps fast cached verdicts;
+    - a generator with many outputs is proven once, not once per output;
+    - certificates are deduplicated by content, with a size budget per proof kind;
+    - every release re-checks the kept certificates.
+  - **One semantics document, and Kampe checks against it (Andrew):**
+    - it is written over mathematical integers with stated widths, so byte size is a parameter;
+    - C89 is the meaning on 8/16/32-bit-byte lanes;
+    - Kampe is an oracle checked against the document, not the meaning;
+    - Ambrosia's semantics extends the document to any width; sub-8-bit widths reach C89 only through cell-array emulation.
+
+    Settled at CP 8.21g, before the v0.4.1 Kampe lane is built.
+  - **Outside users (Andrew; names the point Rev 8.3 Q1 left open):** standalone slice repos take early adopters as explicitly unstable 0.x releases, only if they come. The no-break promise is made at the Ambrosia reverse port's Stage 3 (C89 seed lock) and Stage 4 (Ambrosia promise). v0.5.1 stays an internal additive freeze. Reason: a strict promise now would fight Ambrosia improving Tier 0 in Stage 2.
+- **Corrections for this card's report** (raised by the round-1 reviews, checked by Claude):
+  - **Copy gap cause:** the slow twin copy comes from GCC's `-O2` vectorisation cost model, not from C89 lacking `restrict`. Host GCC 16.2 vectorises the same loop at `-O3`; the `-O3` control measures it on the image compiler.
+  - **`twin_sha.c` assert:** its `t_assert` (a write through NULL) is replaced by the production form, and the "generated SHA is faster" claim waits for that re-measure.
+  - **Saved numbers only:** cite only numbers saved by the run that produced them.
+  - **Missing rows:** tabulate addmul8 in cycles; report the generated SHA's code size next to its speed; add misaligned copies.
+  - **What each row is:** the asm column is no ceiling for SHA; 1 MiB measures memory, not code.
+  - **Losses:** proto and generated i386 add8 lose to the twin.
+  - **Timing scope:** timing verdicts are Zen 4 verdicts.
+
+- **Rev 9: the path to Ambrosia (Andrew's goal, 2026-12-16; R1 accepted).** Three sectioned adversarial reviews and a second round, logged in `docs/research/path-to-ambrosia_decisions.md` (working files private: `~/Work/.research/ambrosia-olympos/rev9/`).
+  - **R1 (accepted):** Ambrosia Stage 1 no longer waits for Tier -1, `tplibc` and the owned compiler to be finished.
+    - It enters when the unchanged C mastery gate holds, v0.8.0 Firewall has landed, and the Ambrosia readiness set is done: a grill-me, a core specification, an independent oracle and the archived binary.
+    - The compiler and C89 libraries still start at the gate and converge on the Stage 3 seed lock. That lock is where the Tier 0 promise starts.
+  - **No v0.4.0 card moves:** every one serves an exit criterion. CP 12.22 and 12.33 shrink to the kept lanes.
+  - **The rest** turns the 2026-12-16 rulings into scope and fixes stale Go-to-C89 text in the roadmap and drafts. No gate is loosened.
+
 ### Found during CP 8.21i (2026-12-16)
 
 - **What moved** (sweep, rule and per-file times: `docs/v0.4.0/research/cp8.21i-slice-tests.md`). 28 test files and 23 C fixtures left `internal/gates` for the new test-only package `internal/slicetest` (`doc.go` plus tests): every file whose tests reach no declaration of a non-test gates file, plus `f64mul_test.go` and `f32dr_test.go`, whose only gate declarations were `cStdArgs`, `fpContractOff` and `i386FloatArgs`. Those three, the test helpers `copyDirForMigrateTest`, `writeFixtureFile`, `osHostFlags`, `f64Repo`, `skipIfHostLacksM32` and the core-limit `init` are copied (`internal/slicetest/copies_test.go`, `f64mul_test.go`, `nocore_linux_test.go`; gates keeps `f64Repo` and `skipIfHostLacksM32` in `repohelpers_test.go`), and `TestSliceTestCopiesMatch` in `internal/gates` fails when a copy and its original differ, comments aside (checked with a planted `-ffp-contract=fast`). `TestSliceTestNoGates` runs `go list -deps -test` and fails on any path to `internal/gates` (checked with a planted import). Kept in gates although they call no gate code: `proofcache_image_test.go` and `scheduler_linux_test.go` (they test the proof cache and the scheduler through the binary) and `nocore_linux_test.go` (guards `faultclass_test.go`'s crash tests). `syncbackend_test.go` moved first and came back: the compiler found its `DefaultSPARC32Sysroot`.
@@ -599,9 +641,11 @@ Cards are frozen when written; these notes came later and override the card wher
 | 12.22, 13.22 | "Rev 8.3 decisions" → Q2 | Re-cut (also noted in each card): 12.22 diff-execs only the lanes v0.4.0 keeps (6.5, 12.8, 12.9, 12.12, 12.19, 12.20); 13.22 keeps its job over the examples that remain (13.2–13.4). The moved lanes and examples are wave-2 rows in `docs/v0.6.1/draft.md` |
 | 13.23 | "Rev 8.3 decisions" → Q6 | Re-cut (also noted in the card): the gate runs the existing `lint-go` checks (`gofmt -s`, `go vet`); the staticcheck clause is reversed |
 | 13.8, 13.12, 14.3, 14.4 | "Rev 8.3 decisions" → Q17; "Found during the reorganization review" (drift) | "≥ 1.00×" means the paired rule of `internal/timing/timing.go`: pass when old/new ≥ 1 − noise, noise the larger A/A spread of the two sides, at most 5% (else inconclusive). Where a Verify block checks a raw ratio `>= 1.00`, the card checks the paired verdict instead (`internal/timing` `Judge` is Pass); E5 in `plan.md` says the same |
+| 8.21f | "Found during CP 8.21f" → *CP 8.21f scope* and *Corrections for this card's report* | Andrew's approved scope overrides the card: the four controls (scalar x86_64 SHA in assembly, a better i386 SHA in assembly, a wrapping-form carry, twins at `-O3` and `-march=x86-64-v3` plus the i386 equivalent); the unit chosen by bound (core cycles within L2, TSC ticks with longer batches above it), the 5% A/A ceiling kept and an inconclusive case holding the card. The report carries the listed corrections (the `-O2` cost model, the production `t_assert` in `twin_sha.c` before any SHA claim, saved numbers only, addmul8 and code-size rows, misaligned copies, i386 add8 losses, Zen 4 scope) and frames Tier -1's speed role as a decision; its trust role is a separate CP 8.21g row (Rev 9) |
 | 8.21g | "Found during CP 8.21d" → *Decided: Go until Ambrosia* (`docs/research/go-until-ambrosia_decisions.md`) | Plan coherence reads the plan after the Go-until-Ambrosia patch: no item may still depend on a C89 host port, the v0.6.0 Go deletion or the after-Go-retirement gate hold; the gates the hold released (Q2) are re-placed by their real prerequisites, and every bug class keeps one owner |
 | 8.21g | "Kampe profiles for the CP 8.21g decision pack" | The decision pack chooses Kampe's profiles by pairwise coverage of hostile traits, with `CHAR_BIT` 24 (non-power-of-two byte with `char` as wide as `int`) as a costed candidate; the bar is zero capability loss for Tier 0 |
 | 8.21g | "Found during CP 8.21h" → *CP 8.21e cache-audit false alarm* (Andrew 2026-12-16) | `docs/bug-classes.json` gets the class "a check silently skips a whole layer", its catchers today (`internal/gates/selection_golden_test.go`, the E2E gate counts and `objconst_test.go` "gate missing from the report", `tartarus audit` missing gate evidence in `internal/audit/gcs.go`) and, as its planned tightening, mode-aware audit sampling (the audit samples only layers the run's mode executes, the L-049 skip removed); the pack says whether the class has a per-run catcher before the msvcrt pilot and Andrew rules on scheduling the tightening |
+| 8.21g | "Found during CP 8.21f" (bending, certificates, one semantics document, outside users; century-path review) | Plan coherence places Andrew's 2026-12-16 rulings: (1) the catalogue, generators and lane primitives on real slices; (2) certificates in the v0.5.0 Zeus requirements; (3) the semantics document before the v0.4.1 Kampe lane; (4) roadmap lines on accepting users: 0.x early adopters, the promise at the reverse-port locks. The decision pack also weighs the review's proposals: one rule for the unverified path; a Kampe-tax test (Kampe-hard vs current forms on a GCC lane and a Watcom lane, diffed by L4-asm-check); what the owned compiler is for; caller preconditions for targets; a `long long` multiply measurement on i386. Rev 9 adds two rows: Tier -1's trust role (does a full-source bootstrap rung precede the seed lock?) decided on its own, never as a side effect of CP 8.21f's speed report; and `plan-coherence.sh` checking the Rev 9 spine (`docs/research/path-to-ambrosia_decisions.md`) |
 | 8.1–8.41, 8.44 | "Rev 8.3 decisions" → Q7 | M8's checks stay C++ on libclang (`tartarus-lint`), but each rule's specification and fixtures are written encoding-independent (no libclang node names in the spec), so v0.6.0 rewrites the checks over the owned front end with the fixtures unchanged |
 | 8.20, 9.14 | "Found during CP 7.27" | CP 8.20 relocates the ban table to `checks_misra25.cpp` and updates `scanLintBannedNames` in `internal/diag/replacement_test.go` (it fails loudly until updated); CP 9.14 removes `setjmp`/`longjmp` from `internal/diag/replacement_gaps.json` and updates `initialReplacementGaps` in `replacement_test.go` |
 | 9.5, 9.12 | "Found during CP 7.23" (TSan move to 9.5/9.12) | `core/t_ring` TSan test moved from 7.23 to 9.5 (consumed by `t_threads` queues in 9.12): 9.5 upgrades `write_idx`/`read_idx` to `t_atomic_u32` (`store_release` in `t_ring_commit`/`t_ring_release`, `load_acquire` in `ring_snapshot` for peer/getter reads), switches `concurrency` to `concurrent`, adds `test_t_ring_tsan.c`, and removes this row |

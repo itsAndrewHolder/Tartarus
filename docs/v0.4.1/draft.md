@@ -25,6 +25,21 @@ The grill-me was held 2026-12-10, so this draft is scope-decided; the plan pack 
 - **A17:** the nightly gains a per-fixture pass and flake history; a manual release checklist of about 20 items starts here.
 - Parts B and C: see the next new section and the log.
 
+## Rev 9 changes (Andrew, 2026-12-16; path to Ambrosia)
+
+Decisions: `docs/research/path-to-ambrosia_decisions.md`. The goal is unchanged: every bug class is caught before the stress test.
+- **Added, each with a budget in the plan pack:**
+  - the semantics document, as its own milestone and the root of Kampe, scoped to Tier 0's integer, pointer and object rules;
+  - the idiom catalogue, generators and lane primitives;
+  - the Kampe-tax test;
+  - the unverified-path rule;
+  - survival documents;
+  - an archived open-weights scoreboard row;
+  - the self-hosting scoreboard row (Go until Ambrosia Q5).
+- **Slip order if over capacity** (to v0.5.0's first milestone, rows kept): the open-weights row, the survival documents, the generators. A catcher, Kampe, the semantics document, the catalogue and the lane primitives never slip.
+- **The regex gate:** the comparison of the generated tables against Go's `regexp` is an external oracle, outside the generator's own suite, and runs until Ascension, not "until v0.6.0 deletes Go". This replaces that wording in the Q14 row below.
+- **Kept in v0.6.x, each with a covering catcher recorded in CP 8.21g's table:** `L4-eval-order-diff` (it needs the owned front end's IR; CP 8.32 covers the class), SHARC gen 1 (it needs our own assembler), `L3-kernel-y2038` (the hostile OS seam's past-2038 clock covers the class), and `L5-weak-mm` (the litmus lane covers the class).
+
 ## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
 
 Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions"); plan `docs/v0.4.0/research/plan-of-attack-2026-12-12.md` §4. Where this section and an older line below differ, this section wins; the superseded rows in `grill_me_questions_decisions.md` carry a Rev 8.3 marker.
@@ -33,7 +48,7 @@ Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions"); plan `do
 - **Moved to wave 2 (v0.6.x), as lane-table rows (Q8):** `L2-x86-bare32` (B4), the executed `L3-avr` (B3), the C2000 spike and `cl2000` (B2a), the executed C28x (B2b), the `g21k` spike and SHARC gen 1 with our own assembler and linker (B9 SHARC), CHERIoT (B12; *returned to v0.4.1 on 2026-12-16, see "CHERI lanes" below*). Rows: `docs/v0.6.1/draft.md`, "Moved past v0.6.0 by Rev 8.3". Why: speed and build-once; the C3x stays because moving every lane would leave the 32-bit-char runtime class (`unsigned char` promoting to `unsigned int`, byte wraps, `sizeof` arithmetic) without execution evidence before the freeze. A bug-class-to-lane table is reviewed at each release.
 - **Moved past v0.6.0, written in C (Q9):** `tartarus new`, the L1 preview before the lock, `relock`, `mutate`, `--type-header` (rows in `docs/v0.6.1/draft.md`).
 - **Part E gains the port capabilities (Q13):** a process plane (spawn, timeout, kill, output capture), a JSON writer whose output is canonical and deterministic so reports hash and reproduce, and a Tier 0 test harness (about 3–5 cards); they freeze in v0.5.1 with the library. **Kept (Andrew, 2026-12-16, Go until Ambrosia Q6):** with no host port, all four (with the regex core) stay here, re-justified as the Ambrosia seed path testing and driving itself in C89, with no Go inside the bootstrap.
-- **Regex (Q14):** one Tier 0 automaton core, build-time first: it feeds a hermetic, deterministic build-time scanner generator (ROM-able `static const` tables, one verified table walker, a per-pattern state cap with a hand-scanner fallback); every generated table is differential-tested against Go's `regexp` (RE2 semantics) before v0.6.0 deletes Go. It serves the port, the owned front end's lexer (the flex replacement) and later Ambrosia. A runtime matcher over the same core (`tplibc` `regex.h`, OlympOS tools) comes later, additively. About 2–3 cards. Fact behind it: every one of the 155 non-test `regexp` compile sites in the Go host (213 with tests, in 49 non-test files) uses a pattern known at build time; the only non-literal ones are the repo's own JSON Schema `pattern` values, a temp-dir prefix and a package constant.
+- **Regex (Q14):** one Tier 0 automaton core, build-time first: it feeds a hermetic, deterministic build-time scanner generator (ROM-able `static const` tables, one verified table walker, a per-pattern state cap with a hand-scanner fallback); every generated table is differential-tested against Go's `regexp` (RE2 semantics), an external oracle outside the generator's own suite that runs until Ascension (Rev 9, Andrew, 2026-12-16). It serves the seed path, the owned front end's lexer (the flex replacement) and later Ambrosia. A runtime matcher over the same core (`tplibc` `regex.h`, OlympOS tools) comes later, additively. About 2–3 cards. Fact behind it: every one of the 155 non-test `regexp` compile sites in the Go host (213 with tests, in 49 non-test files) uses a pattern known at build time; the only non-literal ones are the repo's own JSON Schema `pattern` values, a temp-dir prefix and a package constant.
 - **Reproducible and hermetic generation (Q20a, about 1 card):** CP 4.13's reproducibility checks extend to every `tartarus gen` generator (including the Q14 scanner generator: run twice and compare, no network, fixed clock) and to the host binary.
 - **Speed cards (Q4):** all of S.1–S.4b land in v0.4.0 (7.19b–7.19g), so none is left here; the checkpoint scripts land in v0.4.0 too (7.19h–7.19l, Q16).
 
@@ -41,7 +56,7 @@ Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions"); plan `do
 
 - Two full-tier capability-hardware lanes land in v0.4.1, before the v0.5.0 Windows C runtime pilot, which wave 2 would reach too late: **CHERIoT 1.0** (32-bit address, 64-bit capability; ISA frozen since the November 2025 1.0 release) and **Morello** (64-bit address, 128-bit capability; fixed by its 2022 silicon; CheriBSD on the CHERI QEMU fork). Frozen specifications were the selection rule; the RISC-V CHERI standard stays out until it is ratified.
 - Both run freestanding first, as the UB oracle beside the Windows guests (the behaviour oracle): out-of-bounds pointers, provenance laundered through integers, tags lost by byte copies, pointer-width assumptions, at two pointer shapes. OS-touching exports on CHERI need a CHERI OS backend and are not in this scope.
-- Accepted costs (Andrew: "The Go debt is accepted."): the lane runner written in Go now and again in C at v0.6.0; two LLVM forks and the QEMU fork carried in the image. Milestone placement, image budget and simulator speed are settled in the v0.4.1 plan pack. Research (private): `~/Work/.research/arch-lanes/10-cheri-target-for-msvcrt-pilot-2026-12-16.md`.
+- Accepted costs (Andrew: "The Go debt is accepted."): the lane runner written in Go and ported once, at Ascension (Rev 9, Andrew, 2026-12-16); two LLVM forks and the QEMU fork carried in the image. Milestone placement, image budget and simulator speed are settled in the v0.4.1 plan pack. Research (private): `~/Work/.research/arch-lanes/10-cheri-target-for-msvcrt-pilot-2026-12-16.md`.
 
 ## Every bug class caught: the contortion scope (Andrew, 2026-12-16)
 

@@ -2,11 +2,11 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` ("Post-v0.6.0 direction" v0.7.0, "RSI scoreboard", "C mastery before the unknown").
 >
-> **Entry condition:** v0.6.1 is released. Its automated scoreboard, self-upgrade drill and host fault sweeps are the baseline v0.7.0 is measured against. **Release pattern:** every X.Y.0 is followed by an X.Y.1 that hardens and measures it, so v0.7.0 is followed by v0.7.1.
+> **Entry condition:** v0.6.1 is released. Its automated scoreboard, self-upgrade drill and host fault sweeps are the baseline v0.7.0 is measured against. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the baseline is the scoreboard, the self-upgrade drill and the fault sweeps over the C slices and Zeus; the Go host is excluded.] **Release pattern:** every X.Y.0 is followed by an X.Y.1 that hardens and measures it, so v0.7.0 is followed by v0.7.1.
 
 ## Theme
 
-Verify what actually ships, not only the source. The four Crucible items from the SQLite lessons each apply to the self-hosted Tartarus first, then to users:
+Verify what actually ships, not only the source. The four Crucible items from the SQLite lessons each apply to the self-hosted Tartarus first, then to users: [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** each applies to the C slices and the seed path first, then to user slices; the Go host is excluded.]
 
 1. **Proof-backed defensive-site classification.** Keyed by the hidden assertion site ids from CP 5.8, with no macros and zero deviations. It is the strict prerequisite for MC/DC floors.
 2. **As-deployed MC/DC.** `L4-mcdc` measured on the exported amalgamation, plus `L0-export-parity`: the exported drop-in behaves exactly like the verified slice.
@@ -15,10 +15,10 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 ## RSI thread
 
-- **Tartarus's own release is the first Crucible subject.**
-  - The C89 host reaches the MC/DC floor on its own exported build.
-  - Its own state files (`.tartarus-state.json`, locks, the verdict cache) pass crash-consistency tests.
-  - Its own binary is equivalent across compilers and optimisation levels.
+- **Tartarus's own release is the first Crucible subject.** [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the first Crucible subject is the C slices and the seed path, then user slices; the Go host is excluded.]
+  - The C slices and the seed path reach the MC/DC floor on their own exported builds. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the MC/DC floor subject is the C slices and the seed path; the Go host is excluded.]
+  - What must pass crash-consistency tests is the spill and VFS state of the C slices and the seed path. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the Go host's own state files (`.tartarus-state.json`, locks, the verdict cache) are excluded from the subject.]
+  - The builds of the C slices and the seed path are equivalent across compilers and optimisation levels. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the Go host's binary is excluded from `L4-objequiv`; the subject is the C slices and the seed path.]
 - **What Crucible finds feeds axiom 8.** Every new gate ships with a fix or a hint plus an example, and its own negative fixtures. TartarusBench grows tasks for the new defect classes, and its numbers must not regress against v0.6.1.
 
 ## Explicitly not in v0.7.0 (Andrew, 2026-12-08)
@@ -33,11 +33,11 @@ Verify what actually ships, not only the source. The four Crucible items from th
 2. `L4-objequiv`, which has the widest reuse.
 3. `L4-mcdc` and `L0-export-parity`.
 4. `L4-crash`.
-5. Crucible on the Tartarus release, then on user slices.
+5. Crucible on the C slices and the seed path, then on user slices. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the Go host release is excluded.]
 
 ## Exit criteria (draft)
 
-- All four Crucible gates are green on Tartarus's own release.
+- All four Crucible gates are green on the C slices and the seed path. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the Go host release is excluded; C mastery criterion 5 is not narrowed.]
 - Every new rule has a fix or a hint plus an example, and its own negative fixtures.
 - Scoreboard: no regression against v0.6.1. The "C mastery" criteria are assessed and reported, even if not yet met. **Decided (Andrew, 2026-12-10, grill-me C7):** superseded by grill-me C7. The C mastery gate is all five criteria, the four Crucible gates here included as criterion 5, so this release gates on them instead of only assessing them. The order is accepted as intended, not fixed.
 

@@ -77,6 +77,9 @@ hard-coded, a capability dropped without a home) is not allowed.
    C++** on libclang (`checks_ast.cpp` 1,749), replaced by the owned front end in v0.6.0
    (`v0.6.0/draft.md:24`), and M8 adds 44 cards to it. New capability lands as a C slice where it
    can; Go or C++ only when a gate needs it before v0.6.0.
+   [**Changed (Andrew, 2026-12-16, Go until Ambrosia; Rev 9):** Go written now is written again
+   once, in Ambrosia at Ascension, not in C89 in v0.6.0. The rule still holds: new capability
+   lands as a C slice where it can, and Go only where the host needs it.]
 5. **Split the gate from its encoding.** A gate's specification, fixtures and negative fixtures
    survive the port; its Go or C++ code does not. A gate needed now is written so its durable
    part is data.
@@ -589,7 +592,7 @@ Each row: the decision in one line, and where the plan revision put it. The full
 
 | # | Decision | Applied in |
 |:-|:-|:-|
-| Q1 | Two-stage, additive freeze in v0.5.1; a strict no-break promise starts when Tartarus accepts users | `roadmap.md` v0.5.1; `v0.5.1/draft.md` |
+| Q1 | Two-stage, additive freeze in v0.5.1; a strict no-break promise starts when Tartarus accepts users (named Andrew, 2026-12-16: the Ambrosia Stage 3 seed lock; Rev 9) | `roadmap.md` v0.5.1; `v0.5.1/draft.md` |
 | Q2 | Move the 18 breadth cards (12.1–12.3, 12.5–12.7, 12.23–12.32, 13.1, 13.5) to wave 2; E3 and Foundry narrowed (mission change) | `checkpoints/index.md` (status `moved`), the cards, `mission.md`, `plan.md` E3, `v0.6.1/draft.md`; 12.22 and 13.22 re-cut |
 | Q3 | Windows, embedded and OS stay in v0.4.0 after the speed cards; 12.8 gains an msvcrt conformance check | `STATE.md` carry-forward (12.8) |
 | Q4 | Speed cards before CP 7.20: S.3, S.1 with S.2, S.4, S.4b | CP 7.19b, 7.19d–7.19g |
