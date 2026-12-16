@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **324 checkpoint rows (298 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 55 (53 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **325 checkpoint rows (299 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 56 (54 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -226,7 +226,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.26 | Add `t_prng` on `t_u64` | 6.4 | Q15 | 7.16 (modified) | done |
 | 7.27 | Enforce the replacement invariant | 7.14, 7.15, 7.20, 7.25, 7.26 | — | 7.9 (renumbered) | done |
 
-## M8: Native MISRA C:2025 engine (55)
+## M8: Native MISRA C:2025 engine (56)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
