@@ -28,7 +28,12 @@ import (
 // FP environment regops, test_t_os_fp.c and the t_f64 dependency. CP 7.18
 // re-records core/t_page (t_page_release.c and the generated t_page_lane.c)
 // and its dependents core/t_map, core/t_pool, core/t_vec and core/t_sb in
-// both golden files; no other row changed. Paths outside the checkout
+// both golden files; no other row changed. CP 8.21b re-records core/t_os and
+// its dependents (os_bare_ok, os_hosted_ok; in the later file also 101, 103
+// and test_programs_ok): the per-function thunks and handler files become the
+// CPU's one file arch/linux/t_os_sys.<cpu>.S, and the system calls the
+// generated bindings t_os_sys_<fn>_sys.c; then (Path A) the CPU file leaves t_os for
+// the lane runtime, so those rows list no t_os assembly; no other row changed. Paths outside the checkout
 // (container-absolute /opt/tartarus/... assembly thunks) stay absolute so
 // the golden files do not depend on the checkout directory depth. A later
 // change to any manifest's selection re-records only that manifest's rows,

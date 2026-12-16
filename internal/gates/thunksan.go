@@ -10,19 +10,19 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 )
 
-// CP 7.13c: the sanitizer gates link each OS-call thunk behind compiler-rt's
-// system-call hooks.
+// CP 7.13c, CP 8.21b: the sanitizer gates link every system-call entry
+// behind compiler-rt's system-call hooks.
 //
-// A thunk enters the kernel from assembly, which no sanitizer instruments:
+// The entry enters the kernel from assembly, which no sanitizer instruments:
 // MemorySanitizer reports a buffer the kernel filled as uninitialised and
 // AddressSanitizer misses an overflow the kernel makes. So a sanitizer
-// build renames the assembled thunk's symbol to <symbol>_raw (objcopy
-// --redefine-sym; the object's bytes are the ones every other gate links)
-// and links the generated wrapper arch/<os>/san/<symbol>_san.c, compiled
-// with the profile's sanitizer flags: it calls
-// __sanitizer_syscall_pre_<call>, the thunk, then
-// __sanitizer_syscall_post_<call>. The thunk itself still runs under every
-// sanitizer: no exemption, no libc call in its place.
+// build renames every typed entry label t_os_sys_k_<fn> of the assembled
+// CPU file to t_os_sys_k_<fn>_raw (objcopy --redefine-sym; the object's
+// bytes are the ones every other gate links) and links the generated
+// wrapper arch/linux/san/t_os_sys_k_san.c, compiled with the profile's
+// sanitizer flags: each wrapper calls __sanitizer_syscall_pre_<call>, the
+// raw label, then __sanitizer_syscall_post_<call>. The entry itself still
+// runs under every sanitizer: no exemption, no libc call in its place.
 
 // thunkHookSanitizers are the sanitizer profiles (buildProfile.Sanitizer)
 // whose runtime carries the hooks. TypeSanitizer's does not (LLVM 20;
@@ -33,9 +33,8 @@ import (
 // bump that changes either fails the doctor instead of going unnoticed.
 var thunkHookSanitizers = map[string]bool{"asan_ubsan": true, "msan": true, "tsan": true}
 
-// thunkSanWrap returns the wrapping of an assembly input when it is an
-// OS-call thunk of the arch tree (a selected tree source) that sanitizer
-// lanes wrap.
+// thunkSanWrap returns the wrapping of an assembly input when it is the
+// CPU file of the arch tree that sanitizer lanes wrap.
 func thunkSanWrap(asmPath string) (osgen.SanWrap, bool) {
 	rel, err := filepath.Rel(archDir(), asmPath)
 	if err != nil || strings.HasPrefix(rel, "..") {
@@ -49,16 +48,20 @@ func sanWrapperPath(w osgen.SanWrap) string {
 	return treeSourcePath(w.Wrapper)
 }
 
-// wrapThunkObject turns the assembled thunk obj into the pair a sanitizer
-// build links: obj with its symbol renamed to w.Raw, and the wrapper's
+// wrapThunkObject turns the assembled CPU file obj into the pair a sanitizer
+// build links: obj with its entry labels renamed to w.Raws, and the wrapper's
 // object (returned), compiled by the C compiler cc with the profile's
 // flags minus the slice's language flags (the wrapper is harness code that
 // includes the compiler's own header). On failure it returns the failing
 // command's result and what failed.
 func wrapThunkObject(ctx context.Context, sliceDir, obj string, w osgen.SanWrap, cc string, compileArgs, incArgs []string) (string, cmdResult, string) {
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "objcopy", "--redefine-sym", w.Symbol+"="+w.Raw, obj)
+	var rename []string
+	for i, s := range w.Symbols {
+		rename = append(rename, "--redefine-sym", s+"="+w.Raws[i])
+	}
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "objcopy", append(rename, obj)...)
 	if res.ExitCode != 0 {
-		return "", res, fmt.Sprintf("objcopy could not rename %s to %s", w.Symbol, w.Raw)
+		return "", res, fmt.Sprintf("objcopy could not rename the %d system-call entries to their _raw names", len(w.Symbols))
 	}
 	wobj := strings.TrimSuffix(obj, ".o") + "-san.o"
 	args := append([]string{}, stripStdFlags(compileArgs)...)
@@ -77,9 +80,9 @@ func wrapThunkObject(ctx context.Context, sliceDir, obj string, w osgen.SanWrap,
 func thunkWrapNote(sanitizer string, wrapped, unwrapped []string) string {
 	switch {
 	case len(wrapped) > 0:
-		return fmt.Sprintf("wrapped %d OS-call thunk(s) in compiler-rt's system-call hooks: %s", len(wrapped), strings.Join(wrapped, ", "))
+		return fmt.Sprintf("wrapped %d system-call entr(ies) in compiler-rt's system-call hooks: %s", len(wrapped), strings.Join(wrapped, ", "))
 	case len(unwrapped) > 0 && sanitizer != "":
-		return fmt.Sprintf("%d OS-call thunk(s) linked without system-call hooks (this sanitizer's runtime has none): %s", len(unwrapped), strings.Join(unwrapped, ", "))
+		return fmt.Sprintf("%d system-call entr(ies) linked without system-call hooks (this sanitizer's runtime has none): %s", len(unwrapped), strings.Join(unwrapped, ", "))
 	}
 	return ""
 }
@@ -90,4 +93,15 @@ func joinNote(summary, note string) string {
 		return summary
 	}
 	return summary + "; " + note
+}
+
+// linksSysBinding reports whether a build's C inputs include one of t_os's
+// generated system-call bindings, so its C calls the CPU file's entries.
+func linksSysBinding(cInputs []string) bool {
+	for _, src := range cInputs {
+		if osgen.IsBinding(filepath.Base(src)) {
+			return true
+		}
+	}
+	return false
 }

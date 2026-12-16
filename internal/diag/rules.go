@@ -1124,7 +1124,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Summary:           "A tree source (arch/ assembly a manifest lists in tree_sources) in the image's arch directory is missing or differs from the copy built into Tartarus, which the lock pins.",
 		Rationale:         "The gates assemble and check the image's arch/ copy, while the lock's tree_source_hashes, review covers and the export use the copy embedded in the binary (CP 7.13). If the two differ, L1 would attest a file other than the one the contract pins.",
 		Hint:              "Rebuild the image from the same tree as the tartarus binary (make image), or point --image at the image built with it.",
-		Example:           "tree source arch/linux/t_os_sys_write.x86_64.S in /opt/tartarus/arch differs from the copy built into Tartarus (the bytes the lock pins)",
+		Example:           "tree source arch/linux/t_os_sys.x86_64.S in /opt/tartarus/arch differs from the copy built into Tartarus (the bytes the lock pins)",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the image and the binary come from different builds; only rebuilding one from the other's tree reconciles them",
 	},

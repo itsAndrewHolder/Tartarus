@@ -82,7 +82,7 @@ func TestOsAddrPack(t *testing.T) {
 			filepath.Join(f64Repo, "core", "t_u64", u64),
 			filepath.Join(f64Repo, "include", "tartarus_runtime.c"),
 			filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
-			filepath.Join(f64Repo, "arch", "linux", "t_rt_asm."+cpu+".S"),
+			filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+cpu+".S"),
 		}
 	})
 }
@@ -100,10 +100,12 @@ func TestOsAddrPack(t *testing.T) {
 func TestOsSockets(t *testing.T) {
 	t.Run("loopback_tcp_udp_refused", func(t *testing.T) {
 		runOsOracle(t, "os_socket_oracle.c", "os_socket", func(cpu, _ string) []string {
-			var out []string
+			// CP 8.21b: each call's generated C binding and the CPU's one
+			// file (the entry, the socket option table and the runtime).
+			out := []string{filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+cpu+".S")}
 			for _, stem := range []string{"socket", "bind", "listen", "accept4", "connect", "sendto",
 				"recvfrom", "shutdown", "getsockopt", "fcntl", "poll"} {
-				out = append(out, filepath.Join(f64Repo, "arch", "linux", "t_os_sys_"+stem+"."+cpu+".S"))
+				out = append(out, filepath.Join(f64Repo, "core", "t_os", "t_os_sys_"+stem+"_sys.c"))
 			}
 			return out
 		})

@@ -3,8 +3,8 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_host",
-  "locked_at": "2026-12-15T07:08:38Z",
-  "manifest_hash": "33b78d1185b3bcbe4707af269d72d797b3c951fa7b441f92403e715fedcc68a2",
+  "locked_at": "2026-12-16T04:51:59Z",
+  "manifest_hash": "7f7f3149e1ea6e142386b80517d4b656a491b3421da58f34044ebf74077fbaf6",
   "header_file": "t_host.h",
   "header_hash": "032222e678f195703909b1d9e8ede8b115f17c2f32fd1064d58770efb586804a",
   "test_hashes": {
@@ -18,16 +18,16 @@
   },
   "dep_locks": {
     "t_f64": "fca1f4bf5fd489e937fe3b47f92dde795089fda27b539e97f6d6ea6fb882fcf6",
-    "t_os": "cae9285cb45697786cc4f9d77989c1db3acabacef1997b8704764ecd3512492c",
+    "t_os": "937db8ed52ff4f95afb96f2ba14bf05bdf861f1658c6fbc5c62d538dd9cbab28",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
-  },
-  "tree_source_hashes": {
-    "arch/linux/t_os_env.i386.S": "ae8cdb98144614cabf4aef2a4852460342de4e3fe87bb13ac1b0ca849e7a66f9",
-    "arch/linux/t_os_env.sparc.S": "fae3658809fcc2ef1545ea2b24c5cbcd99cc48d273dd9601ef6d708f1152ee63",
-    "arch/linux/t_os_env.sparc64.S": "bdb15ad712d5d2cadf976db232d0a659341d42efd5309cc5f49e6407cfe2a26a",
-    "arch/linux/t_os_env.x86_64.S": "afcab7930360232d85c145704807a6a3429498d5538a079336cd5f8af27b4a44"
   },
   "compliance": "portable",
   "memory": "static",
-  "lock_digest": "d6c326f89a0f07c2fa4b7d15923bdafa5c0d3e19b481280c6e262bcf705216b3"
+  "dep_refresh": {
+    "prev_lock_digest": "f814e3a5cc41b463dd8ece33a82e6d5a98688d1e234b8373906155932d8fbc40",
+    "moved": [
+      "t_os"
+    ]
+  },
+  "lock_digest": "ea0b8e873a49ab8afa9e3f01e8a552a05a9a64a7dc79c3f05c4ef69a33ba1c63"
 }

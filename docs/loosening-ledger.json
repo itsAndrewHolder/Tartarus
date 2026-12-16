@@ -465,6 +465,127 @@
       ],
       "reason": "The generated closure table (internal/gates/closure_gen.go) holds SHA-256 digests that change with every build; one built at CP 8.21 contains ...20d2012cf..., so the test failed by chance and would again at random. A digest is never prose. Andrew 2026-12-15: \"Skip digests only (Recommended)\".",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJPa0i/c6gHNQqOlSp8bCrTQGqWfO2FZBoP8Ju9HHnfIUC\nJu1JGd2S6i1LY5KyuiGODGPQcA4UKxl/4tyCmcQgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-036",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 16 -> 17 (one amendment for CP 8.21b's one system-call entry per CPU)",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 17"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-15, '+1 each, signed (Recommended)'): the per-function thunks, handler, regop and signal-table files become one generated arch/linux/t_os_sys.<cpu>.S per CPU plus generated C bindings core/t_os/t_os_sys_<fn>_sys.c, so t_os's tree sources, sources and source_when change; t_os had spent its 16 amendments. t_os.c, t_os_posix.c, t_os.h and every test stay byte-identical. No other cap changes except t_host's (L-037).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAboThfH8NcXd0o32/rtsaVKJJ9V5OZp7npeYa7FU/YkNA\nSdkz8m7TbpXmh2Gdmi3rHsllLSRS2Zl7TTzI4WQgg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-037",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_host max_amendments 3 -> 4 (one amendment: its four t_os_env.<cpu>.S tree sources move into t_os's per-CPU file)",
+      "paths": [
+        "core/t_host/tartarus.json:31 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-15, '+1 each, signed (Recommended)'; 'Keep a tiny accessor'): t_host_env_entry stays assembly but moves into arch/linux/t_os_sys.<cpu>.S, which t_os owns; t_host drops its tree_sources and gets the accessor through its pinned dependency on t_os, so a later seam change never spends t_host's budget. t_host's C, header and tests stay byte-identical.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMLeykhDOgP9U0uIHt/J7GXuzCBvcJabXDuyRoUmt4/Z3V\nrL4AGaw0u1Txr1iKIxZ4KMwd9rXCOzUFWYLD+0bQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-038",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "The manifest check's review-B4 rule (a source that only a lane profile can select is refused) exempts the os_decl.<fn> term of a C source that is byte-identical to osgen's generated binding of that seam function and whose predicate is exactly {os_backend: posix, os_decl.<fn>: thunk}; the per-function .S thunks it replaces had the same exemption as tree sources",
+      "paths": [
+        "internal/contract/manifest.go:0 if inTree[key] || m.seamBinding(sliceDir, key, when) {",
+        "internal/contract/manifest.go:0 func (m *Manifest) seamBinding(sliceDir, src string, when map[string]string) bool {"
+      ],
+      "reason": "Andrew 2026-12-15 (CP 8.21b): 'Table-keyed + sunset (Recommended)'. The 9 calls every shipped lane takes from libc (open, read, write, close, lseek, unlink, getpid, _exit, fcntl) keep their system-call path for lane profiles (lane_nodecl_write, all-thunk); dropping their bindings would lose that capability. Keyed to the generator's exact bytes and predicate, not to a name: a hand-written or edited file is refused (TestSeamBindingExemption). Sunset: delete the exemption when a libc-free Linux lane selects every binding on a shipped lane, so B4 applies in full.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMMNud9HSU64WelbmZJjMjAp4LrXjTtbnZF8vawAuy9KVx\nfgJCdnNEU+3KreQwSWOWLYBCoqLN4NiYCTPf+tbgg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-039",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "CP 8.21b's card was rewritten before work began (split from 8.21c): its Verify runs scripts/asm-inventory.sh --max-files 7 --max-lines 900 for the Linux files and leaves DOS and LEON3 to CP 8.21c, whose Verify gate is --max-files 5 --max-lines 450",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 scripts/asm-inventory.sh --max-files 7 --max-lines 900"
+      ],
+      "reason": "Andrew 2026-12-15: 'Split in two (Recommended)' and 'Approve (Recommended)' for the card edits. Nothing is dropped: the DOS and LEON3 assembly moves to the new CP 8.21c with a tighter gate; 8.21b's gate counts the whole tree, so DOS and LEON3 count against it too.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLfXlnKsID1e9Xe8fxsQ7my0bz1neFdqv/L2DDQ0FdFxz8\nOa0rdjGREfI17DvjmmgYC9HN2tG+bftoa0NSpYngw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-040",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 17 -> 18 (16 -> 18 against the branch base, with L-036): one more amendment to lock t_os's re-recorded Dir 4.2 assembly review",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 18"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Raise cap 17 -> 18, signed', chosen over undoing the uncommitted amendment): the agent amended t_os (17/17) before re-recording the Dir 4.2 review of the new per-CPU assembly files; the lock pins .tartarus-review.json, so the new review needs one more relock. The order should have been review, then amend (as CP 8.19 did). No code, gate or check changes with this entry; L-036 records the first point of the raise.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLVJiffb05MZUiUZX5804z+oTJmXlLhrEea6VPc35+o84h\ntQ/SjsQu7xl//+ujEBwu47g+E54txKkY6a4XKbhA8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-041",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 18 -> 19 (16 -> 19 against the branch base, with L-036 and L-040): the review record pins the manifest fingerprint, and the L-040 raise changed the manifest after the review was recorded",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 19"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Raise cap 18 -> 19, signed', chosen over undoing the uncommitted amendments): the Dir 4.2 review covers the manifest hash, so raising the cap after recording it made it stale again. Order this time: cap, then review, then one amendment. No code, gate or check changes with this entry.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKA9kIbeHIvRYtcd/fpd0q8JJrOz3Eqn8YOY5s0AzwUxRQ\nrit3lTlUI8PZ+dy/Np+M6acIQ0cRF49EEZt645Mg4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-042",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 19 -> 20 (16 -> 20 against the branch base, with L-036, L-040 and L-041): one amendment to lock the per-CPU files with a section per piece",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 20"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Drop unused code at link (Recommended)' and 'Yes, both raises (Recommended)'): the L4-size gate failed for t_lock on x86_64-clang (.text 21928 -> 22070, +142) because a Linux build linked the whole CPU file. Each piece of arch/linux/t_os_sys.<cpu>.S now has its own section and the measured and kernel-lane links use --gc-sections, so a program carries only what it calls; the files are t_os's tree source, so the lock moves once more. The size baseline is unchanged.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGUdaVXd4PDZ8d7c4sFnql9VZKBnZiFM06TVIPoCedaRjI\nnClkL5IQDeq4mWRW3s2BMK2vyMEd+7TDN+AxO/OQ8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-043",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "CP 8.21b's Verify assembly cap 900 -> 920 lines (scripts/asm-inventory.sh --max-files 7 --max-lines 920)",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 scripts/asm-inventory.sh --max-files 7 --max-lines 920"
+      ],
+      "reason": "Andrew 2026-12-16, 'Drop unused code at link (Recommended)' with 'Yes, both raises (Recommended)': 19 directive lines (a .section per piece: 4 on x86_64, 3 on i386, 3 each on sparc and sparc64 plus the .align 4 a new SPARC section needs) let --gc-sections drop unused pieces instead of raising the t_lock size baseline. No instruction is added; the count was 895 before. Second point (Andrew 2026-12-16, the shared-tail section, after a measured 1 ns jump on a 236 ns getpid): the entry shared its section with t_rt_write, so every asserting program kept the 25-byte system-call entry (t_rtmath +3 to +5 bytes on x86_64, obj-constants baseline). The trap and its return move into a .text.t_rt section with t_rt_write and t_rt_trap; the entry jumps to it (SPARC: its last load fills the branch delay slot). 6 lines (one section line per CPU, an .align 4 on each SPARC, one jump per CPU, less the four jumps t_rt_write no longer needs); one trap instruction per CPU stays, and an asserting-only program links the same bytes as before the card.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPm1Ka22Ni/Wt4qsNm/uIK7rwKuNn9FKerMiMCLKDM05Zt\nFRzSTj/XWYHX7mFIHRvQXfTNMRCi4qMPoUIjRtRgE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-044",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 20 -> 22 (16 -> 22 against the branch base, with L-036, L-040, L-041, L-042): one amendment moves the per-CPU files from t_os's tree sources to the lane runtime; one more because I amended before running t_os's lint, which then flagged the generated rt_sigaction binding (13 logical lines without an assertion; the fix is one branch instead of two, same behaviour)",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 22"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Path A'): as t_os's tree source the per-CPU file's 44 globals had to be declared in a t_os header (T-L1-ASM-UNDECLARED), where the API rules (T-L1-API-TESTED, -PREFIX, -PUBLIC-DOC, -PARAMS) cannot hold for the typed labels (number + 6 words), the generic entry and the runtime, t_host and kernel-init entries. The file is the platform layer under t_os, so it becomes lane runtime, declared in include/tartarus_os_sys.h; no rule changes. Second point (Andrew 2026-12-16, 'Fold into L-044, 22'): my ordering mistake; the rule is unchanged and the binding now meets it.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQILLJ7YCuGcy8ZbmBK4J2QrZ/j2fuBWLNBW3AAZ2ljIvTN\nYYxxhcRjVbYjyH2LzzbFlZz13xbRlPJ4If2akidwI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-045",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "t_os's lock no longer fingerprints the Linux system-call instructions (tree_source_hashes for arch/linux/t_os_sys.<cpu>.S leave it); an edit to those files no longer spends a t_os amendment",
+      "paths": [
+        "core/t_os/tartarus.json:0 tree_sources removed (arch/linux/t_os_sys.x86_64.S, .i386.S, .sparc.S, .sparc64.S)"
+      ],
+      "reason": "Andrew 2026-12-16, 'Path A' after the capability audit. What covers the instructions instead: every gate's cache key includes the files (internal/gates/closure_gen.go), so any edit re-runs every slice's gates; TestCPUFiles requires byte-exact regeneration from arch/os/*.tbl; TestRuntimeAsmIsolation, the asm-inventory cap, the doctor probes, the L3-kernel boots on i386, sparc and sparc64 and the trace-equality tests. Same trust model as include/tartarus_runtime.c. No capability changes: all 59 symbols the old assembly exported remain.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQN4GTEtJ26K+TdxpWso2/E6i/sYZtq9pwJk4BhB4wg4RDg\nNOWIvgHE9/JpGQgr2dgTZdHFlnSr8Ge2AdKVS+yQw=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

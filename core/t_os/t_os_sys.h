@@ -11,8 +11,9 @@
  * (error mapping, chunking, temporary names) and makes each OS call
  * through one of these. A lane links, per function, the libc wrapper
  * t_os_sys_<fn>_libc.c where its arch/<lane>/os_decls.json says libc, or
- * the isolated assembly thunk arch/<os>/t_os_sys_<fn>.<cpu>.S where it
- * says thunk (source_when and tree_sources, one selection model).
+ * the generated binding t_os_sys_<fn>_sys.c where it says thunk
+ * (source_when), which calls the CPU's system-call entry in the lane
+ * runtime (arch/linux/t_os_sys.<cpu>.S, include/tartarus_os_sys.h).
  *
  * A result below 0 means the OS refused (a thunk returns -errno, the C
  * library -1). Thunk-only functions may interpret -errno. Time pairs
@@ -214,5 +215,52 @@ t_u32 t_os_sys_fp_get(void);
  * it. A caller changes some bits by reading the word, changing them and
  * writing it back with no FP operation in between. */
 void t_os_sys_fp_set(t_u32 env);
+
+/*
+ * The one system-call stub of each CPU (CP 8.21b). Per CPU,
+ * arch/linux/t_os_sys.<cpu>.S holds one generic entry (the call number
+ * first, then up to six arguments in the CPU's convention) and, at that same
+ * address, the typed labels t_os_sys_k_<stem>, declared with the entry in
+ * the lane runtime's include/tartarus_os_sys.h: each takes the CPU's
+ * system-call words and returns t_isys. core/t_os/t_os_sys_<stem>_sys.c
+ * widens each argument in C and calls its label with the CPU's number, so no
+ * CPU constant appears in C. The indexes are Funcs order:
+ */
+enum {
+    T_OS_SYS_NR_OPEN = 0,
+    T_OS_SYS_NR_READ = 1,
+    T_OS_SYS_NR_WRITE = 2,
+    T_OS_SYS_NR_CLOSE = 3,
+    T_OS_SYS_NR_LSEEK = 4,
+    T_OS_SYS_NR_UNLINK = 5,
+    T_OS_SYS_NR_GETPID = 6,
+    T_OS_SYS_NR_EXIT = 7,
+    T_OS_SYS_NR_CLOCK_GETTIME = 8,
+    T_OS_SYS_NR_NANOSLEEP = 9,
+    T_OS_SYS_NR_FUTEX = 10,
+    T_OS_SYS_NR_RT_SIGACTION = 11,
+    T_OS_SYS_NR_KILL = 12,
+    T_OS_SYS_NR_PIPE2 = 13,
+    T_OS_SYS_NR_SOCKET = 14,
+    T_OS_SYS_NR_BIND = 15,
+    T_OS_SYS_NR_LISTEN = 16,
+    T_OS_SYS_NR_ACCEPT4 = 17,
+    T_OS_SYS_NR_CONNECT = 18,
+    T_OS_SYS_NR_SENDTO = 19,
+    T_OS_SYS_NR_RECVFROM = 20,
+    T_OS_SYS_NR_SHUTDOWN = 21,
+    T_OS_SYS_NR_GETSOCKOPT = 22,
+    T_OS_SYS_NR_FCNTL = 23,
+    T_OS_SYS_NR_POLL = 24,
+    T_OS_SYS_NR_COUNT = 25
+};
+
+/* The CPU's system-call numbers, in seam order. */
+extern const t_u32 t_os_sys_nr[T_OS_SYS_NR_COUNT];
+
+/* The signal restorer argument the SPARC kernels take in rt_sigaction (the
+ * restorer's address less 8); 0 on the CPUs whose kernel reads the restorer
+ * from the action record. */
+extern const t_usys t_os_sys_sa_restorer;
 
 #endif /* T_OS_SYS_H */

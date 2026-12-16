@@ -60,9 +60,11 @@ func kernelInitSource() string {
 
 // kernelSysStub is the init's one system-call stub for the row's CPU
 // (CP 8.21): the init calls the kernel through it, with no C library or OS
-// header, by the numbers of the lane's t_kernel_abi.h.
+// header, by the numbers of the lane's t_kernel_abi.h. Since CP 8.21b it is
+// the CPU's one generated Linux file, whose t_kernel_sys_* labels sit at
+// the generic system-call entry.
 func kernelSysStub(row lanes.Lane) string {
-	return filepath.Join(archDir(), "kernel", "t_kernel_sys."+row.AsmArch+".S")
+	return runtimeAsmPath("linux", row.AsmArch)
 }
 
 // kernelBootBudget bounds one boot of the row, the programs included.
@@ -300,7 +302,12 @@ func kernelProgPrefix(progs []testProgram, i int) string {
 // thunks) with the row's compiler and ABI flags.
 func assembleKernelRow(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, row lanes.Lane) ([]string, *diag.Diagnostic) {
 	var objs []string
-	for i, src := range laneAsmPaths(sliceDir, m, row.Name) {
+	// CP 8.21b: the row's per-CPU Linux file is assembled here too, with
+	// -fno-pie (the 32-bit SPARC file addresses its flag table and environ
+	// absolutely; as a C-driver input the assembler would turn those into
+	// GOT offsets), once, ahead of the slice's own assembly.
+	cpuFile := runtimeAsmPath("linux", row.AsmArch)
+	for i, src := range append([]string{cpuFile}, withoutPath(laneAsmPaths(sliceDir, m, row.Name), cpuFile)...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
 		args := append(append([]string{}, row.Kernel.CFlags...), "-fno-pie", "-c", src, "-o", obj)
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, row.Toolchain, args...); res.ExitCode != 0 {
@@ -314,11 +321,12 @@ func assembleKernelRow(ctx context.Context, sliceDir, tmpDir string, m *contract
 	return objs, nil
 }
 
-// kernelRuntimeInputs are the hosted runtime's sources for a row: the
-// shared runtime and assert printer, the Linux runtime assembly of the
-// row's CPU and, for a concurrent slice, the row's sync backend.
+// kernelRuntimeInputs are the hosted runtime's C sources for a row: the
+// shared runtime and assert printer and, for a concurrent slice, the row's
+// sync backend. The row's Linux assembly comes assembled from
+// assembleKernelRow (CP 8.21b).
 func kernelRuntimeInputs(m *contract.Manifest, row lanes.Lane) []string {
-	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", row.AsmArch)}
+	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath()}
 	return append(inputs, syncBackendInputs(m, row.Name)...)
 }
 
@@ -336,7 +344,7 @@ func buildKernelProgram(ctx context.Context, sliceDir string, m *contract.Manife
 	args = append(args, asmObjs...)
 	args = append(args, kernelRuntimeInputs(m, row)...)
 	args = append(args, f64RuntimeFor(srcs, prog.tests, deps)...)
-	args = append(args, "-o", bin)
+	args = append(args, gcSections, "-o", bin)
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, row.Toolchain, args...)
 	if res.ExitCode == 0 {
 		return nil

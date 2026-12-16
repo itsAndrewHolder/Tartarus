@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"os"
 	"path"
@@ -582,7 +583,7 @@ func (m *Manifest) Validate(sliceDir string) error {
 }
 
 func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
-	if err := m.validateSourceWhen(); err != nil {
+	if err := m.validateSourceWhenAt(sliceDir); err != nil {
 		return err
 	}
 	for i, check := range m.StaticChecks {
@@ -1627,7 +1628,11 @@ func (m *Manifest) AllSources() []string {
 // at least one executing lane (a predicate no lane matches would silently
 // drop the file; for assembly the predicate is checked as SourceInLaneSet
 // does, so assembly for an arch no lane has yet may still be conditional).
-func (m *Manifest) validateSourceWhen() error {
+func (m *Manifest) validateSourceWhen() error { return m.validateSourceWhenAt(m.Dir) }
+
+// validateSourceWhenAt is validateSourceWhen with the slice directory the
+// sources are read from (for seamBinding).
+func (m *Manifest) validateSourceWhenAt(sliceDir string) error {
 	allowed := map[string]bool{}
 	for _, k := range lanes.SelectionFactKeys() {
 		allowed[k] = true
@@ -1690,8 +1695,16 @@ func (m *Manifest) validateSourceWhen() error {
 		// otherwise never match. Their values are checked above. A slice
 		// source or test keeps the whole predicate (review B4), so one that
 		// only a profile could select is still refused.
+		//
+		// CP 8.21b (Andrew 2026-12-15, signed ledger entry): the C binding
+		// that replaced a thunk gets the same exemption, keyed to the table
+		// and not to a name: only a source byte-identical to the binding
+		// osgen generates for that seam function, with exactly its
+		// predicate (seamBinding). Sunset: delete this when a libc-free
+		// Linux lane selects every binding on a shipped lane; B4 then
+		// applies in full.
 		probeWhen := when
-		if inTree[key] {
+		if inTree[key] || m.seamBinding(sliceDir, key, when) {
 			probeWhen = withoutOSDecl(when)
 		}
 		probe := &Manifest{SourceWhen: map[string]map[string]string{src: probeWhen}}
@@ -1707,6 +1720,30 @@ func (m *Manifest) validateSourceWhen() error {
 		}
 	}
 	return nil
+}
+
+// seamBinding reports whether src, in sliceDir, is osgen's C binding of a
+// seam function (CP 8.21b) in the slice osgen writes to (by manifest name:
+// the sandbox mounts the slice under another directory name): its content
+// is exactly what osgen generates for
+// that function at this manifest's tartarus_version, and when is exactly
+// {os_backend: posix, os_decl.<fn>: thunk}. A hand-written or edited file,
+// or any other predicate, does not qualify.
+func (m *Manifest) seamBinding(sliceDir, src string, when map[string]string) bool {
+	if sliceDir == "" || m.TartarusVersion == "" || m.Name != path.Base(osgen.SliceDir) {
+		return false
+	}
+	for _, f := range osgen.Funcs {
+		if src != path.Base(f.BindingPath()) {
+			continue
+		}
+		if len(when) != 2 || when["os_backend"] != lanes.OSPosix || when[lanes.OSDeclFactPrefix+f.Decl] != lanes.OSDeclThunk {
+			return false
+		}
+		got, err := os.ReadFile(filepath.Join(sliceDir, src))
+		return err == nil && bytes.Equal(got, osgen.Binding(m.TartarusVersion, f))
+	}
+	return false
 }
 
 // withoutOSDecl is a predicate without its os_decl.<fn> terms.

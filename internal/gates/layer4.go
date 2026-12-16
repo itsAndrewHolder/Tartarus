@@ -208,7 +208,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	go func() {
 		defer wg.Done()
 		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, progs, func(p testProgram) []string {
-			return append(append(append(inputsFor(p), runtimeAsmPath("linux", "x86_64")), cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...)
+			return append(inputsFor(p), uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))...)
 		})
 	}()
 	wg.Wait()
@@ -280,8 +280,13 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	// _raw name behind the generated hook wrapper (thunksan.go); every other
 	// profile links the thunk as assembled.
 	var wrappedThunks, unwrappedThunks []string
-	fixedAsm := append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...)
-	for i, src := range append(fixedAsm, p.AsmInputs...) {
+	fixedAsm := uniquePaths(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...))
+	// CP 8.21b: the CPU file is always linked as the lane runtime; it goes
+	// behind the hooks when the build also links a generated binding
+	// (core/t_os/t_os_sys_<stem>_sys.c), the C that calls the system-call
+	// entries.
+	wrapRuntime := linksSysBinding(cInputs)
+	for i, src := range append(fixedAsm, withoutPath(p.AsmInputs, runtimeAsmPath("linux", "x86_64"))...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s%s-asm%d.o", p.Gate, p.BinSuffix, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
@@ -297,11 +302,11 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}
 		asmObjs = append(asmObjs, obj)
 		w, isThunk := thunkSanWrap(src)
-		if i < len(fixedAsm) || !isThunk || p.Sanitizer == "" {
+		if !isThunk || p.Sanitizer == "" || !wrapRuntime {
 			continue
 		}
 		if !thunkHookSanitizers[p.Sanitizer] {
-			unwrappedThunks = append(unwrappedThunks, w.Decl)
+			unwrappedThunks = append(unwrappedThunks, w.Decls...)
 			continue
 		}
 		wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, asmCompiler, p.CompileArgs, incArgs)
@@ -317,7 +322,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, wobj)
-		wrappedThunks = append(wrappedThunks, w.Decl)
+		wrappedThunks = append(wrappedThunks, w.Decls...)
 	}
 	thunkNote := thunkWrapNote(p.Sanitizer, wrappedThunks, unwrappedThunks)
 
@@ -356,7 +361,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 					linkArgs = append(linkArgs, fl)
 				}
 			}
-			linkArgs = append(linkArgs, "-o", binPath)
+			linkArgs = append(linkArgs, gcSections, "-o", binPath)
 			compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, linkArgs...)
 			compRes.Duration += totalDur
 		}
@@ -366,7 +371,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		args = append(args, incArgs...)
 		args = append(args, cInputs...)
 		args = append(args, asmObjs...)
-		args = append(args, "-o", binPath)
+		args = append(args, gcSections, "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
 	}
 	if compRes.ExitCode != 0 {
@@ -468,7 +473,9 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, tr
 	}
 
-	passSummary := ""
+	// CP 8.21b (Path A): the runtime CPU file's wrapping is reported even
+	// when the slice has no assembly of its own.
+	passSummary := thunkNote
 	if len(p.AsmInputs) > 0 {
 		passSummary = joinNote(fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler), thunkNote)
 	}

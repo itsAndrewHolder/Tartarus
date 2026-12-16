@@ -24,7 +24,7 @@ func TestPrngKnownAnswer(t *testing.T) {
 				"core/t_prng/test_t_prng.c", "core/t_prng/t_prng.c", "core/t_prng/fuzz_t_prng.c",
 				"core/t_u64/t_u64_"+backend+".c", "core/t_rtmath/t_rtmath.c",
 				"include/tartarus_runtime.c", "include/tartarus_rt_assert.c",
-				"arch/linux/t_rt_asm.x86_64.S", "-o", bin)
+				"arch/linux/t_os_sys.x86_64.S", "-o", bin)
 			build.Dir = f64Repo
 			if out, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("build: %v\n%s", err, out)

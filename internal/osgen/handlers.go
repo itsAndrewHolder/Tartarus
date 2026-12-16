@@ -187,7 +187,7 @@ func HandlerBody(r Row) ([]byte, string, error) {
 	}
 	sym := sig.Symbol()
 	about := []string{
-		fmt.Sprintf("%s, declared in core/t_os/t_os_sys.h, is the handler of %s on %s (record %d of t_os_sys_sigact), linked on every posix lane of this CPU (core/t_os tree_sources).", sym, sig.Kernel, r.CPU, slot),
+		fmt.Sprintf("%s, declared in core/t_os/t_os_sys.h, is the handler of %s on %s (record %d of t_os_sys_sigact), linked on every posix lane of this CPU (the lane runtime).", sym, sig.Kernel, r.CPU, slot),
 		"What runs: " + runs + ". No other memory is touched and nothing is called.",
 		"Clobbers: " + clob + ".",
 	}
@@ -256,7 +256,7 @@ func SignalTables(r Row, nr int, sigNr map[string]int) ([]byte, string, error) {
 			SASigInfo[r.CPU])
 	}
 	about := []string{
-		RestorerSymbol() + " and the signal tables of " + r.CPU + ", declared in core/t_os/t_os_sys.h and linked on every posix lane of this CPU (core/t_os tree_sources).",
+		RestorerSymbol() + " and the signal tables of " + r.CPU + ", declared in core/t_os/t_os_sys.h and linked on every posix lane of this CPU (the lane runtime).",
 		"What runs: " + runs + "; a trap follows should it ever return. Nothing in C calls it.",
 		fmt.Sprintf("Tables: t_os_sys_signo, the kernel numbers of %s in t_os_signal_t order (from the image's UAPI signal header); t_os_sys_sigslot, %d flag words C registers (NULL: not watched); t_os_sys_sigact, %d rt_sigaction records of %d bytes (handler, flags, restorer, mask): one per flag signal, the default action and ignore. The data is pointer-sized relocated words, so it lives in .data.", joinList(signalKernelNames()), len(flags), len(flags)+2, sigactBytes(r.CPU)),
 		restorerNote,

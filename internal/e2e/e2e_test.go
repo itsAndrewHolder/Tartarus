@@ -3050,14 +3050,15 @@ func assertRecursionDiags(t *testing.T, rep diag.Report, gate string) {
 func TestOsFixturesE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
-	// CP 7.13: the profile case links the generated write thunk
-	// (arch/linux/t_os_sys_write.sparc.S) in place of the libc wrapper and
+	// CP 7.13: the profile case links the generated write binding
+	// (core/t_os/t_os_sys_write_sys.c into arch/linux/t_os_sys.sparc.S, CP
+	// 8.21b) in place of the libc wrapper and
 	// runs the fixture under qemu-sparc32plus.
 	cases := []struct{ fixture, gate, profile string }{
 		{"os_hosted_ok", "L3-sparc-user", ""},
 		{"os_hosted_ok", "L3-sparc-user", "lane_nodecl_write"},
 		// CP 7.13e: the same on 64-bit SPARC under qemu-sparc64, the
-		// profile case through arch/linux/t_os_sys_write.sparc64.S.
+		// profile case through arch/linux/t_os_sys.sparc64.S.
 		{"os_hosted_ok", "L3-sparc64-user", ""},
 		{"os_hosted_ok", "L3-sparc64-user", "lane_nodecl_write"},
 		{"os_hosted_ok", "L2-dos", ""},
@@ -3404,7 +3405,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 25 OS-call thunk(s) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
@@ -3499,26 +3500,28 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 OS-call thunk(s) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 system-call entr(ies) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 34 x86_64 .S file(s)") ||
-			strings.Contains(g.Summary, "OS-call thunk") {
+		// CP 8.21b (Path A): t_os has no assembly of its own; the runtime CPU
+		// file is linked as for every slice, unwrapped and unreported.
+		if code != 0 || g.Status != diag.StatusPass || strings.Contains(g.Summary, "system-call entr") {
 			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		// CP 7.17: the nine socket calls and poll are thunk-only too (no
-		// socket header in Tier 0); fcntl takes the C library on shipped lanes.
-		const want = "wrapped 16 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, " +
-			"socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, poll"
+		// CP 8.21b: the CPU file's 25 entry labels all go behind the hooks;
+		// the shipped lane's bindings call the 16 thunk-only ones (CP 7.17:
+		// the socket calls and poll have no socket header in Tier 0).
+		const want = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
+			"clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll"
 		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("shipped lane must wrap the 16 thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+			t.Fatalf("shipped lane must wrap the 25 entries for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
@@ -3547,7 +3550,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 				// related[]; the location is the first slice frame, the test's call.
 				inWrapper, inHook := false, false
 				for _, r := range d.Related {
-					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_read_san.c") {
+					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_k_san.c") { // CP 8.21b: the one wrapper file
 						inWrapper = true
 					}
 					if strings.Contains(r.File, "sanitizer_common_syscalls") {
@@ -3565,8 +3568,12 @@ func TestThunkSanitizerE2E(t *testing.T) {
 			if !found {
 				t.Fatalf("no T-L4-ASAN-UBSAN diagnostic (profile=%v):\n%s", withProfile, raw)
 			}
-			if withProfile != strings.Contains(g.Summary, wrapped) {
-				t.Errorf("profile=%v: the failing gate says which thunks it wrapped only under the profile: %q", withProfile, g.Summary)
+			// CP 8.21b: every build that links a binding wraps the CPU file's
+			// 25 entries, and the shipped lane always links some (the
+			// thunk-only calls), so both runs report the wrapping; which path
+			// read takes (hook or C-library interceptor) is checked above.
+			if !strings.Contains(g.Summary, wrapped) {
+				t.Errorf("profile=%v: the failing gate must say which entries it wrapped: %q", withProfile, g.Summary)
 			}
 		}
 	})

@@ -1102,6 +1102,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		cFiles = append(cFiles, "t_rtmath.c")
 	}
 
+	treeSeen := make(map[string]bool)
 	copySliceFiles := func(dir string, sm *contract.Manifest) error {
 		hdrName := filepath.Base(sm.Header)
 		hRaw, err := opts.readSource(dir, sm.Name, sm.Header)
@@ -1126,6 +1127,12 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		// arch tree built into Tartarus, beside the slice's own files.
 		for _, t := range sm.TreeSourcesForLaneFacts(lanes.Facts(opts.Lane)) {
 			tName := filepath.Base(t)
+			// CP 8.21b: one arch file may serve several slices (the Linux
+			// per-CPU file); it is written and compiled once.
+			if treeSeen[tName] {
+				continue
+			}
+			treeSeen[tName] = true
 			tRaw, err := contract.TreeSourceBytes(t)
 			if err != nil {
 				return &ExportError{RuleID: "T-EXPORT-IO", Err: err}

@@ -11,7 +11,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 91bd6376dc5e92a7eab7cadc2ba1feb50206ec0b443e7411aa89fb3f6e3477b8 -->
+<!-- source-sha256: b19a7b4768b6a5ff77735404a543806740921582b88d8ffb7989ed8df9104c40 -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **251 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 

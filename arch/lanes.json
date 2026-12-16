@@ -58,7 +58,7 @@
       "toolchain": "gcc",
       "disassembler": "objdump",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
@@ -82,7 +82,7 @@
       "asm_arch": "x86_64",
       "toolchain": "clang-20",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
@@ -106,7 +106,7 @@
       "asm_arch": "x86_64",
       "toolchain": "musl-gcc",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,

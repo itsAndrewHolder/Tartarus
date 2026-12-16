@@ -17,7 +17,6 @@ func TestOptRefVerifierString(t *testing.T) {
 		dir := filepath.Join(f64Repo, "core", name)
 		args = append(args, "-I"+dir, filepath.Join(dir, name+".c"))
 	}
-	args = append(args, filepath.Join(f64Repo, "arch", "linux", "t_os_env.x86_64.S"))
 	for _, driver := range []string{"test_t_opt.c", "fuzz_t_opt.c"} {
 		bin := filepath.Join(t.TempDir(), "opt")
 		sources := append(args, filepath.Join(f64Repo, "core", "t_opt", driver))

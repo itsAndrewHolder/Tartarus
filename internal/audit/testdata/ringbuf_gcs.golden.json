@@ -99,7 +99,7 @@
       ],
       "evidence": [
         "no review attestation for Dir 4.2: run tartarus review \u003cdir\u003e --directive 4.2",
-        "runtime assembly for review: arch/native/cycles.x86_64.S",
+        "runtime assembly for review: arch/linux/t_os_sys.x86_64.S",
         "runtime assembly for review: arch/dos/cycles.asm"
       ],
       "owner_checkpoint": "2.17"

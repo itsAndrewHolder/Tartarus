@@ -18,7 +18,7 @@ func TestHostCatByteForByte(t *testing.T) {
 	host := filepath.Join(f64Repo, "core", "t_host")
 	cat := filepath.Join(f64Repo, "examples", "host_cat")
 	args := append(osHostFlags("c89"), osHostSources(t, "t_os_posix.c")...)
-	args = append(args, "-I"+host, filepath.Join(host, "t_host.c"), filepath.Join(f64Repo, "arch", "linux", "t_os_env.x86_64.S"))
+	args = append(args, "-I"+host, filepath.Join(host, "t_host.c")) // CP 8.21b: t_host_env_entry is in the CPU file osHostSources links
 	build := func(files ...string) {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, "gcc", append(append(args, files...), "-o", bin)...)

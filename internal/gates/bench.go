@@ -149,7 +149,7 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 	common = append(common, f64RuntimeFor(sliceSourcePaths(slice, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
 	common = append(common, filepath.Join(includeDir(), benchHarnessFile))
 	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m, lanes.LaneX8664GCC)...)
-	candidate = append(candidate, laneAsmPaths(slice, m, lanes.LaneX8664GCC)...)
+	candidate = append(candidate, withoutPath(laneAsmPaths(slice, m, lanes.LaneX8664GCC), runtimeAsmPath("linux", "x86_64"))...)
 	var samples [2][3]float64
 	compared := false
 	report := BenchReport{Status: diag.StatusPass, Lane: lanes.LaneX8664GCC, CPU: cpu, TickHz: hz, TickSource: "x86_tsc"}

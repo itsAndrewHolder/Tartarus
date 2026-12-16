@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -58,38 +59,40 @@ func TestThunkHookSanitizersCoverProfiles(t *testing.T) {
 	}
 }
 
-// TestThunkSanWrapPaths (CP 7.13c): only an x86_64 OS-call thunk of the arch
-// directory is wrapped, its wrapper is the generated file beside it, and
-// the report note says which thunks went behind the hooks.
+// TestThunkSanWrapPaths (CP 7.13c, CP 8.21b): only the x86_64 CPU file of
+// the arch directory is wrapped, every typed entry label goes to its _raw
+// name, the one wrapper is the generated file beside it, and the report
+// note says which calls went behind the hooks.
 func TestThunkSanWrapPaths(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("TARTARUS_ARCH_DIR", root)
-	w, ok := thunkSanWrap(filepath.Join(root, "linux", "t_os_sys_read.x86_64.S"))
-	if !ok || w.Decl != "read" || w.Symbol != "t_os_sys_read" || w.Raw != "t_os_sys_read_raw" {
-		t.Fatalf("the x86_64 read thunk: %+v, %v", w, ok)
+	w, ok := thunkSanWrap(filepath.Join(root, "linux", "t_os_sys.x86_64.S"))
+	if !ok || len(w.Symbols) != len(osgen.Funcs) || len(w.Raws) != len(w.Symbols) || len(w.Decls) != len(w.Symbols) {
+		t.Fatalf("the x86_64 CPU file: %+v, %v", w, ok)
 	}
-	if got, want := sanWrapperPath(w), filepath.Join(root, "linux", "san", "t_os_sys_read_san.c"); got != want {
+	for i, f := range osgen.Funcs {
+		if w.Decls[i] != f.Decl || w.Symbols[i] != f.LabelSymbol() || w.Raws[i] != f.LabelSymbol()+"_raw" {
+			t.Errorf("entry %d: %s %s %s, want %s %s %s_raw", i, w.Decls[i], w.Symbols[i], w.Raws[i], f.Decl, f.LabelSymbol(), f.LabelSymbol())
+		}
+	}
+	if got, want := sanWrapperPath(w), filepath.Join(root, "linux", "san", "t_os_sys_k_san.c"); got != want {
 		t.Errorf("wrapper path %s, want %s", got, want)
 	}
-	if w, ok := thunkSanWrap(filepath.Join(root, "linux", "t_os_sys_exit.x86_64.S")); !ok || w.Decl != "_exit" || w.Raw != "t_os_sys_exit_raw" {
-		t.Errorf("the x86_64 _exit thunk: %+v, %v", w, ok)
-	}
 	for _, p := range []string{
-		filepath.Join(root, "linux", "t_os_sys_read.sparc.S"),        // no sanitizer lane on sparc
-		filepath.Join(root, "linux", "t_os_sys_read.i386.S"),         // nor on i386
-		filepath.Join(root, "linux", "t_rt_asm.x86_64.S"),            // the runtime's assembly
-		filepath.Join(root, "native", "cycles.x86_64.S"),             // a cycle counter
-		filepath.Join(t.TempDir(), "t_os_sys_read.x86_64.S"),         // a slice's own file of that name
-		filepath.Join(root, "..", "linux", "t_os_sys_read.x86_64.S"), // outside the arch directory
+		filepath.Join(root, "linux", "t_os_sys.sparc.S"),        // no sanitizer lane on sparc
+		filepath.Join(root, "linux", "t_os_sys.i386.S"),         // nor on i386
+		filepath.Join(root, "dos", "cycles.asm"),                // a cycle counter
+		filepath.Join(t.TempDir(), "t_os_sys.x86_64.S"),         // a slice's own file of that name
+		filepath.Join(root, "..", "linux", "t_os_sys.x86_64.S"), // outside the arch directory
 	} {
 		if w, ok := thunkSanWrap(p); ok {
 			t.Errorf("thunkSanWrap(%s) = %+v, want no wrapping", p, w)
 		}
 	}
-	if got := thunkWrapNote("msan", []string{"read", "write"}, nil); got != "wrapped 2 OS-call thunk(s) in compiler-rt's system-call hooks: read, write" {
+	if got := thunkWrapNote("msan", []string{"read", "write"}, nil); got != "wrapped 2 system-call entr(ies) in compiler-rt's system-call hooks: read, write" {
 		t.Errorf("wrapped note: %q", got)
 	}
-	if got := thunkWrapNote("tysan", nil, []string{"read"}); !strings.Contains(got, "1 OS-call thunk(s) linked without system-call hooks") {
+	if got := thunkWrapNote("tysan", nil, []string{"read"}); !strings.Contains(got, "1 system-call entr(ies) linked without system-call hooks") {
 		t.Errorf("unwrapped note: %q", got)
 	}
 	if got := thunkWrapNote("", nil, nil); got != "" || joinNote("s", got) != "s" || joinNote("s", "n") != "s; n" {

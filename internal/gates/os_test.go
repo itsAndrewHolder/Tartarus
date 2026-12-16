@@ -50,12 +50,12 @@ func osHostSources(t *testing.T, backend string) []string {
 		files = []string{filepath.Join(dir, "t_os.c"), filepath.Join(dir, backend)}
 	}
 	files = append(files, depSourcePaths(m, lanes.LaneX8664GCC)...)
-	return append(files,
+	// CP 8.21b: the CPU file is the lane runtime, linked once.
+	return uniquePaths(append(files,
 		filepath.Join(f64Repo, "include", "tartarus_runtime.c"),
 		filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
-		filepath.Join(f64Repo, "arch", "linux", "t_rt_asm.x86_64.S"),
-		filepath.Join(f64Repo, "arch", "native", "cycles.x86_64.S"),
-		filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c"))
+		filepath.Join(f64Repo, "arch", "linux", "t_os_sys.x86_64.S"),
+		filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c")))
 }
 
 // TestOsHalt (CP 7.12): t_os_halt on the host lane. posix: _exit with the

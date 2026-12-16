@@ -374,7 +374,8 @@ func TestExportBanner(t *testing.T) {
 			want := exportBannerGolden
 			switch filepath.Ext(f) {
 			case ".S":
-				_, body, _ = strings.Cut(body, "*/\n")
+				// After the file's first comment, as the exporter puts it.
+				_, body, _ = strings.Cut(string(b), "*/\n")
 			case ".asm":
 				_, body, _ = strings.Cut(body, "\n")
 				want = dosExportBanner(want)

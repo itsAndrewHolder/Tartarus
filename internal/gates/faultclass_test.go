@@ -78,7 +78,7 @@ func TestAssertTrapIsAssertClass(t *testing.T) {
 	out, err := exec.Command(cc, "-std=c89", "-pedantic-errors", "-I"+filepath.Join(root, "include"),
 		filepath.Join(root, "include", "tartarus_rt_assert.c"),
 		filepath.Join(root, "include", "tartarus_runtime.c"),
-		filepath.Join(root, "arch", "linux", "t_rt_asm.x86_64.S"), src, "-o", bin).CombinedOutput()
+		filepath.Join(root, "arch", "linux", "t_os_sys.x86_64.S"), src, "-o", bin).CombinedOutput()
 	if err != nil {
 		t.Skipf("host is not x86_64 or the build failed: %v\n%s", err, out)
 	}

@@ -83,7 +83,7 @@ Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q2
 
 When these land, 12.22's all-lane differential and 13.22's root workspace extend to them (both were re-cut in v0.4.0).
 
-**Wave 2 lanes, from v0.4.1 (Q8; reverses A1 and A3 (reordered) for these items, and B2a, B2b, B3, B4, B9 (SHARC), B12):** `L2-x86-bare32` (B4); the executed `L3-avr` lane with its `I16P16` execution (B3; the `I16P16` row stays in v0.4.1 as an audit target); the C2000 spike and the opt-in `cl2000` compile lane (B2a); the executed C28x on our own simulator (B2b); the `g21k` compiler spike and the SHARC gen-1 lane with our own clean-room assembler and linker (B9 SHARC); the capability-hardware lane, CHERIoT first (B12). The C3x lane stays in v0.4.1, executed before the freeze.
+**Wave 2 lanes, from v0.4.1 (Q8; reverses A1 and A3 (reordered) for these items, and B2a, B2b, B3, B4, B9 (SHARC), B12):** `L2-x86-bare32` (B4); the executed `L3-avr` lane with its `I16P16` execution (B3; the `I16P16` row stays in v0.4.1 as an audit target); the C2000 spike and the opt-in `cl2000` compile lane (B2a); the executed C28x on our own simulator (B2b); the `g21k` compiler spike and the SHARC gen-1 lane with our own clean-room assembler and linker (B9 SHARC); the capability-hardware lane, CHERIoT first (B12). The C3x lane stays in v0.4.1, executed before the freeze. *[CHERI returned to v0.4.1 by Andrew 2026-12-16 as two full-tier lanes, CHERIoT and Morello: `docs/v0.4.1/draft.md`, "CHERI lanes".]*
 
 **Tools and reports past v0.6.0, written in C:**
 

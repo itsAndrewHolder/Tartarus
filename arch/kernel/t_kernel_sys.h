@@ -4,8 +4,9 @@
  * header (Q39b: OS interfaces live only in core/t_os, and the init must not
  * depend on t_os, the slice it tests).
  *
- * Every name below is an entry label of one generic stub per CPU
- * (arch/kernel/t_kernel_sys.<cpu>.S): the stub makes system call nr with up
+ * Every name below is an entry label of the generic system-call entry of
+ * the CPU's one Linux file (arch/linux/t_os_sys.<cpu>.S since CP 8.21b,
+ * which also declares them in core/t_os/t_os_sys.h): it makes system call nr with up
  * to four arguments. Each name gives that stub the argument types of one
  * call, so no caller converts a pointer to an integer. nr is a
  * T_KABI_NR_* number of the lane's t_kernel_abi.h. Every integer argument

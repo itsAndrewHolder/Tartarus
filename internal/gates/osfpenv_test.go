@@ -49,9 +49,8 @@ func TestOsFpEnv(t *testing.T) {
 				args = append(args, f)
 			}
 			args = append(args, fpContractOff, filepath.Join("testdata", "os_fpenv_oracle.c"))
-			for _, stem := range []string{"fp_get", "fp_set"} {
-				args = append(args, filepath.Join(f64Repo, "arch", "linux", "t_os_sys_"+stem+"."+tc.cpu+".S"))
-			}
+			// CP 8.21b: fp_get, fp_set and the bit table are in the CPU file.
+			args = append(args, filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+tc.cpu+".S"))
 			args = append(args, "-lm", "-o", bin)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {

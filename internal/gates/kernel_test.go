@@ -212,9 +212,9 @@ func TestKernelLaneSelection(t *testing.T) {
 		if linksPosixOSCode(uart, l) {
 			t.Errorf("%s: a uart-only source counts as OS-calling code", row.Name)
 		}
-		// The shipped tables select only the time and futex thunks.
-		if got, want := tos.TreeSourcesOnLaneFacts(l), shippedTimeThunks(row.AsmArch); !slices.Equal(got, want) {
-			t.Errorf("%s: thunks %v without a profile, want %v", row.Name, got, want)
+		// CP 8.21b (Path A): the row's CPU file is lane runtime, not t_os's.
+		if got := tos.TreeSourcesOnLaneFacts(l); len(got) != 0 {
+			t.Errorf("%s: t_os selects tree sources %v, want none", row.Name, got)
 		}
 		progs := tos.TestPrograms(l)
 		if len(progs) < 2 {
@@ -222,10 +222,9 @@ func TestKernelLaneSelection(t *testing.T) {
 		}
 	}
 
-	// The all-thunk profile reaches the kernel rows: every OS call is a
-	// thunk of the row's CPU, beside the row CPU's signal handler files
-	// (CP 7.15: seven per CPU, the six flag bodies and the restorer) and
-	// its FP environment regops (CP 7.16: fp_get and fp_set).
+	// The all-thunk profile reaches the kernel rows: every OS call goes
+	// through its binding into the row CPU's one file (CP 8.21b), the lane
+	// runtime the kernel build links (kernelCPUFile).
 	facts, err := ReadLaneProfile(filepath.Join(root, "testdata", "lane_all_thunk"))
 	if err != nil {
 		t.Fatal(err)
@@ -236,13 +235,12 @@ func TestKernelLaneSelection(t *testing.T) {
 	}
 	for _, row := range lanes.KernelLanes() {
 		l := selectionLane(row.Name)
-		trees := tos.TreeSourcesOnLaneFacts(l)
-		if want := len(lanes.OSDeclFuncs) + len(osgen.FlagSignals()) + 1 + len(osgen.RegopStems); len(trees) != want {
-			t.Errorf("%s under lane_all_thunk: %d files, want %d thunks, handler and regop files: %v", row.Name, len(trees), want, trees)
+		if trees := tos.TreeSourcesOnLaneFacts(l); len(trees) != 0 {
+			t.Errorf("%s under lane_all_thunk: tree sources %v, want none", row.Name, trees)
 		}
-		for _, tr := range trees {
-			if !strings.HasSuffix(tr, "."+row.AsmArch+".S") {
-				t.Errorf("%s under lane_all_thunk links %s, not a %s thunk", row.Name, tr, row.AsmArch)
+		for _, f := range osgen.Funcs {
+			if b := filepath.Base(f.BindingPath()); !tos.SourceOnLaneFacts(b, l) {
+				t.Errorf("%s under lane_all_thunk: %s not selected", row.Name, b)
 			}
 		}
 		if !linksPosixOSCode(tos, l) {

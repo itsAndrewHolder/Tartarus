@@ -51,9 +51,11 @@ func TestOsSignals(t *testing.T) {
 				args = append(args, f)
 			}
 			args = append(args, filepath.Join("testdata", "os_signal_oracle.c"))
-			for _, stem := range []string{"rt_sigaction", "kill", "pipe2", "getpid", "write",
-				"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn"} {
-				args = append(args, filepath.Join(f64Repo, "arch", "linux", "t_os_sys_"+stem+"."+tc.cpu+".S"))
+			// CP 8.21b: the CPU's one file (handler entries, restorer, tables,
+			// the system-call entry) and the calls' generated C bindings.
+			args = append(args, filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+tc.cpu+".S"))
+			for _, stem := range []string{"rt_sigaction", "kill", "pipe2", "getpid", "write"} {
+				args = append(args, filepath.Join(f64Repo, "core", "t_os", "t_os_sys_"+stem+"_sys.c"))
 			}
 			args = append(args, "-o", bin)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

@@ -28,34 +28,16 @@
   "cbmc_unwind": 16,
   "unverified_boundary": "L5 checks file lifetime, mode and capacity against the t_os handle table and nondeterministic OS results for transfers up to three bytes. Startup, environment, clocks and console are checked by lane tests.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "deps": [
     "../t_os"
   ],
   "source_when": {
-    "arch/linux/t_os_env.i386.S": {
-      "os_backend": "posix"
-    },
-    "arch/linux/t_os_env.sparc.S": {
-      "os_backend": "posix"
-    },
-    "arch/linux/t_os_env.sparc64.S": {
-      "os_backend": "posix"
-    },
-    "arch/linux/t_os_env.x86_64.S": {
-      "os_backend": "posix"
-    },
     "t_host_bare.c": {
       "os_backend": "uart"
     },
     "t_host_none.c": {
       "os_backend": "none"
     }
-  },
-  "tree_sources": [
-    "arch/linux/t_os_env.i386.S",
-    "arch/linux/t_os_env.sparc.S",
-    "arch/linux/t_os_env.sparc64.S",
-    "arch/linux/t_os_env.x86_64.S"
-  ]
+  }
 }

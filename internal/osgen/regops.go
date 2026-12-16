@@ -266,7 +266,7 @@ func RegopFile(r Row) ([]byte, string, error) {
 		reason = "write the FP control and status register (CP 7.16, Q39b replaces <fenv.h>)"
 	}
 	about := []string{
-		fmt.Sprintf("%s (%s, declared in core/t_os/t_os_sys.h) %s %s, linked on every posix lane of this CPU (core/t_os tree_sources).", sym, r.Target, map[bool]string{true: "returns", false: "writes"}[r.Func == FPGetStem], what),
+		fmt.Sprintf("%s (%s, declared in core/t_os/t_os_sys.h) %s %s, linked on every posix lane of this CPU (the lane runtime).", sym, r.Target, map[bool]string{true: "returns", false: "writes"}[r.Func == FPGetStem], what),
 		"What runs: " + body.runs + ". No memory but that stack slot is touched, nothing is called and the kernel is not entered.",
 		"Clobbers: " + body.clobbers + ".",
 	}

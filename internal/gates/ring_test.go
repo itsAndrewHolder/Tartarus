@@ -35,7 +35,7 @@ func TestRingModelFuzz(t *testing.T) {
 			filepath.Join(rtDir, "t_rtmath.c"),
 			filepath.Join(incRoot, "tartarus_runtime.c"),
 			filepath.Join(incRoot, "tartarus_rt_assert.c"),
-			filepath.Join(f64Repo, "arch", "linux", "t_rt_asm."+laneName+".S"),
+			filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+laneName+".S"),
 		}
 		return append(args, extra...)
 	}

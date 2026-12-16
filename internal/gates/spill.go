@@ -180,7 +180,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		}
 		objs = append(objs, obj)
 	}
-	asm := append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lane)...), laneAsmPaths(sliceDir, sm, lane)...)
+	asm := uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lane)...), laneAsmPaths(sliceDir, sm, lane)...))
 	for i, s := range asm {
 		obj := filepath.Join(workDir, fmt.Sprintf("spill-asm%d.o", i))
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", "-c", s, "-o", obj); res.ExitCode != 0 {

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -352,6 +354,15 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 	for _, t := range selectedTreeSources(m) {
 		trees = append(trees, contract.TreeSourceArchRel(t))
 	}
+	// CP 8.21b (Path A): the Linux CPU files are lane runtime, no longer t_os
+	// tree sources. A slice whose own or dependency code calls the OS on some
+	// executing lane calls their entries, so their globals get havoc bodies
+	// exactly as when t_os selected them as tree sources on those lanes.
+	if linksLinuxRuntimeOS(m) {
+		for _, cpu := range osgen.CPUs {
+			trees = append(trees, contract.TreeSourceArchRel(osgen.CPUFilePath("linux", cpu)))
+		}
+	}
 	scan(archDir(), trees)
 	out := make([]string, 0, len(set))
 	for s := range set {
@@ -359,4 +370,16 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// linksLinuxRuntimeOS reports whether the slice or a dependency selects
+// OS-calling code (os_backend posix) on some executing lane, the lanes whose
+// builds call the Linux CPU file's system-call, signal and FP entries.
+func linksLinuxRuntimeOS(m *contract.Manifest) bool {
+	for _, l := range lanes.All() {
+		if l.Name != lanes.LaneAnalysis && l.OSBackend == lanes.OSPosix && linksPosixOSCode(m, selectionLane(l.Name)) {
+			return true
+		}
+	}
+	return false
 }

@@ -51,9 +51,11 @@ func osThunksMissing(archRoot string, l lanes.Lane, fns []string) []string {
 			missing = append(missing, fmt.Sprintf("%s: no %s %s row in arch/os/syscalls.tbl", fn, thunkOS, l.AsmArch))
 			continue
 		}
-		p := filepath.Join(archRoot, filepath.FromSlash(contract.TreeSourceArchRel(row.ThunkPath())))
+		// CP 8.21b: the CPU's one generated file holds every entry.
+		cpuFile := osgen.CPUFilePath(thunkOS, l.AsmArch)
+		p := filepath.Join(archRoot, filepath.FromSlash(contract.TreeSourceArchRel(cpuFile)))
 		if _, err := os.Stat(p); err != nil {
-			missing = append(missing, fmt.Sprintf("%s: %s not generated", fn, row.ThunkPath()))
+			missing = append(missing, fmt.Sprintf("%s: %s not generated", fn, cpuFile))
 		}
 	}
 	return missing

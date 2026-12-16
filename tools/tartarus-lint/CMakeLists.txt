@@ -20,7 +20,8 @@ add_library(t_cscan_c89 STATIC
     ../../include/tartarus_runtime.c
     # CP 3.5: the runtime's assert printer and its isolated assembly.
     ../../include/tartarus_rt_assert.c
-    ../../arch/linux/t_rt_asm.x86_64.S
+    # CP 8.21b: t_rt_write and t_rt_trap live in the CPU's one file.
+    ../../arch/linux/t_os_sys.x86_64.S
 )
 set_target_properties(t_cscan_c89 PROPERTIES
     C_STANDARD 90

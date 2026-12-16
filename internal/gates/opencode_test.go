@@ -58,7 +58,7 @@ func TestAssertOpenCodeParity(t *testing.T) {
 				filepath.Join(repo, "core", "t_rtmath", "t_rtmath.c"),
 				filepath.Join(repo, "include", "tartarus_runtime.c"),
 				filepath.Join(repo, "include", "tartarus_rt_assert.c"),
-				filepath.Join(repo, "arch", "linux", "t_rt_asm.x86_64.S"), "-o", bin)
+				filepath.Join(repo, "arch", "linux", "t_os_sys.x86_64.S"), "-o", bin)
 			if buildOut, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("compile %s: %v\n%s", dir, err, buildOut)
 			}

@@ -539,7 +539,7 @@ var registry = []Lane{
 	{
 		Name:            LaneX8664GCC,
 		Disassembler:    "objdump",
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -552,7 +552,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Clang,
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -565,7 +565,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Musl,
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,

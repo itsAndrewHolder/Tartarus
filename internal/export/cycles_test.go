@@ -49,7 +49,7 @@ func TestCycleSourcesInAttestationList(t *testing.T) {
 		if row.ID != "Dir 4.2" {
 			continue
 		}
-		for _, path := range []string{"arch/native/cycles.x86_64.S", "arch/dos/cycles.asm", "arch/dos/cycles.c", "arch/leon3/cycles.c"} {
+		for _, path := range []string{"arch/linux/t_os_sys.x86_64.S", "arch/dos/cycles.asm", "arch/dos/cycles.c", "arch/leon3/cycles.c"} {
 			isAsm := strings.HasSuffix(path, ".S") || strings.HasSuffix(path, ".asm")
 			if slices.Contains(row.Evidence, "runtime assembly for review: "+path) != isAsm {
 				t.Errorf("Dir 4.2 lists %s: %v, want %v (only assembly is listed)", path, !isAsm, isAsm)
@@ -132,7 +132,7 @@ int main(void)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	args := []string{"-D_GNU_SOURCE", "-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-I" + filepath.Join(root, "include"),
-		probe, filepath.Join(root, "arch", "native", "cycles.x86_64.S"), "-o", bin}
+		probe, filepath.Join(root, "arch", "linux", "t_os_sys.x86_64.S"), "-o", bin}
 	if runtime.GOARCH == "386" {
 		args = append([]string{"-m32"}, args...)
 	}
