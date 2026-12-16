@@ -182,9 +182,14 @@ dogfood: build
 # persistent proof store on an exact key). The run cache lives under
 # ~/.cache/tartarus/runs (never /tmp) and is removed on exit; a killed run's
 # is swept by check's daily tidy and tartarus cleanup after 2 days.
+# CP 8.21d: VERIFY_RUN_KEEP=1 keeps the fresh cache and prints
+# "verify-run: kept gate cache <dir>" on exit, pass or fail, so the caller
+# (scripts/card-verify.sh's spine) reuses it for the card's lines and removes
+# it itself. Without it the cache is removed on exit, as before.
 verify-run: build
 	@mkdir -p "$$HOME/.cache/tartarus/runs" || exit 1; \
-		RUN=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") || exit 1; trap 'rm -rf "$$RUN"' EXIT; \
+		RUN=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") || exit 1; \
+		if [ "$${VERIFY_RUN_KEEP:-}" = 1 ]; then trap 'echo "verify-run: kept gate cache $$RUN" >&2' EXIT; else trap 'rm -rf "$$RUN"' EXIT; fi; \
 		echo "verify-run: gate cache $$RUN" >&2; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1

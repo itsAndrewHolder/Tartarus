@@ -27,6 +27,27 @@
 #     `pipefail`; child stdout/stderr are pipe-backed so `tee /dev/stderr` never
 #     truncates a caller's redirected log file. Because `grep -q` drains stdin,
 #     never pipe a non-terminating producer into `grep -q` inside a Verify block.
+#
+# The spine (CP 8.21d): before the card's own lines, card-verify runs, from
+# the root and in this order, stopping at the first failure:
+#   scripts/card-preflight.sh <cp>   (the five-minute check; CP 8.21d)
+#   make image
+#   make build
+#   VERIFY_RUN_KEEP=1 make verify-run   (dogfood + e2e on one fresh gate cache)
+# and exports TARTARUS_CACHE_DIR to the kept fresh cache for the card's lines,
+# so they reuse what the fresh run computed. A card line that is exactly one
+# of these spine commands (optionally behind `timeout <n>`) is skipped with
+# "done by the spine"; every other line runs unchanged. The kept cache is
+# removed when card-verify exits, pass, fail or signal. The fresh-cache rule
+# (CP 7.15a) holds: each slice's first gate run in the card is on an empty
+# cache. There is no switch to leave the spine out.
+#
+# Timing (CP 8.21d): every top-level line's wall time and the CPU island's use
+# ((user+nice+system) jiffies over wall, from /proc/stat) are written to
+# ${TARTARUS_CARD_TIMING_DIR:-$HOME/.cache/tartarus/card-timing}/<cp>-<date>.json
+# and printed as a table on stdout before the result line, with each line's
+# gate cache use (gates reused of gates reported, from TARTARUS_CACHE_LOG,
+# which card-verify sets for every check the block runs).
 # The Verify block runs with TARTARUS_FORMAL_TIMEOUT=120 (nightly's value)
 # unless the caller sets one (Andrew 2026-12-16, ledger L-032), as the
 # Makefile's verification targets do.
@@ -65,6 +86,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+import json
+import time
 from pathlib import Path
 
 CP_ID_RE = re.compile(r"^[0-9]{1,6}\.[0-9]{1,4}[a-z]?$")
@@ -289,10 +312,31 @@ def extract_verify_block(
     return start_line, block_lines
 
 
-def build_prologue(diag_path: str) -> str:
+def build_prologue(diag_path: str, timing_path: str) -> str:
     quoted_diag = shlex.quote(diag_path)
+    quoted_timing = shlex.quote(timing_path)
     return f"""\
 set -E
+_cv_timing={quoted_timing}
+_cv_last_ln=0
+_cv_on_debug() {{
+    if [ "${{BASHPID:-$$}}" != "$$" ] || [ "$1" = "$_cv_last_ln" ]; then
+        return 0
+    fi
+    _cv_last_ln="$1"
+    local -a _cv_st=()
+    local _cv_l
+    mapfile -t _cv_st </proc/stat 2>/dev/null || _cv_st=()
+    {{
+        printf 'L\t%s\t%s\n' "$1" "$EPOCHREALTIME"
+        for _cv_l in "${{_cv_st[@]}}"; do
+            case "$_cv_l" in
+                cpu[0-9]*) printf 'S\t%s\n' "$_cv_l" ;;
+            esac
+        done
+    }} >>"$_cv_timing" 2>/dev/null || true
+    return 0
+}}
 _cv_diag={quoted_diag}
 _cv_on_err() {{
     local _ln="$1" _rc="$2" _cmd="$3"
@@ -379,7 +423,314 @@ grep() {{
     fi
     return "$_cv_rc"
 }}
+trap '_cv_on_debug "$LINENO"' DEBUG
 """
+
+
+# CP 8.21d: the fixed spine. Each entry is (label, bash lines). The labels are
+# what the timing table shows; SPINE_COMMANDS are the card lines it replaces.
+def spine_commands(cp: str) -> list[tuple[str, ...]]:
+    return [
+        ("scripts/card-preflight.sh", cp),
+        ("make", "image"),
+        ("make", "build"),
+        ("make", "verify-run"),
+    ]
+
+
+def build_spine(cp: str, state_dir: str) -> list[str]:
+    q_state = shlex.quote(state_dir)
+    q_cp = shlex.quote(cp)
+    return [
+        f"_cv_state={q_state}",
+        f"echo 'card-verify: spine 1/4: scripts/card-preflight.sh '{q_cp}",
+        f"scripts/card-preflight.sh {q_cp}",
+        "echo 'card-verify: spine 2/4: make image'",
+        "make image",
+        "echo 'card-verify: spine 3/4: make build'",
+        "make build",
+        "echo 'card-verify: spine 4/4: VERIFY_RUN_KEEP=1 make verify-run'",
+        "VERIFY_RUN_KEEP=1 make verify-run 2>&1 | awk -v f=\"$_cv_state/cache_dir\" '{ print; fflush() } /^verify-run: gate cache / { d = $0; sub(/^verify-run: gate cache /, \"\", d); print d > f; close(f) }'",
+        "TARTARUS_CACHE_DIR=$(cat \"$_cv_state/cache_dir\" 2>/dev/null || true)",
+        "[ -n \"$TARTARUS_CACHE_DIR\" ] && [ -d \"$TARTARUS_CACHE_DIR\" ] || { echo 'card-verify: spine: verify-run kept no gate cache FAILED' >&2; false; }",
+        "export TARTARUS_CACHE_DIR",
+        "echo \"card-verify: spine done; the card's lines reuse the fresh gate cache $TARTARUS_CACHE_DIR\"",
+    ]
+
+
+def spine_skip_command(line: str, cp: str) -> bool:
+    """True when the whole line is one spine command, optionally behind timeout."""
+    try:
+        toks = shlex.split(line, comments=True)
+    except ValueError:
+        return False
+    if toks and toks[0] == "timeout":
+        toks = toks[1:]
+        while toks and toks[0].startswith("-"):
+            toks = toks[1:]
+        if not toks:
+            return False
+        toks = toks[1:]  # the duration
+    return tuple(toks) in spine_commands(cp)
+
+
+def rewrite_block(block_lines: list[str], cp: str) -> tuple[list[str], set[int]]:
+    out: list[str] = []
+    skipped: set[int] = set()
+    for i, ln in enumerate(block_lines, start=1):
+        if spine_skip_command(ln, cp):
+            skipped.add(i)
+            msg = f"card-verify: done by the spine: {ln.strip()}"
+            out.append(f"printf '%s\\n' {shlex.quote(msg)}")
+        else:
+            out.append(ln)
+    return out, skipped
+
+
+def island_cpus(default_root: str) -> tuple[str, list[int]]:
+    spec = ""
+    try:
+        res = subprocess.run(
+            ["bash", os.path.join(default_root, "scripts", "host-budget.sh"), "island"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if res.returncode == 0:
+            spec = res.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        spec = ""
+    cpus: list[int] = []
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                a, b = part.split("-", 1)
+                cpus.extend(range(int(a), int(b) + 1))
+            else:
+                cpus.append(int(part))
+        except ValueError:
+            cpus = []
+            break
+    if not cpus:
+        n = os.cpu_count() or 1
+        cpus = list(range(n))
+        spec = f"0-{n - 1}" if n > 1 else "0"
+    return spec, cpus
+
+
+def read_proc_stat() -> dict[int, int]:
+    """CPU id -> user+nice+system jiffies."""
+    out: dict[int, int] = {}
+    try:
+        with open("/proc/stat", "r", encoding="ascii", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return out
+    return parse_stat_lines(lines)
+
+
+def parse_stat_lines(lines: list[str]) -> dict[int, int]:
+    out: dict[int, int] = {}
+    for ln in lines:
+        parts = ln.split()
+        if len(parts) < 4 or not parts[0].startswith("cpu") or parts[0] == "cpu":
+            continue
+        try:
+            out[int(parts[0][3:])] = int(parts[1]) + int(parts[2]) + int(parts[3])
+        except ValueError:
+            continue
+    return out
+
+
+def summarize_timing(
+    timing_path: str,
+    end_t: float,
+    end_stat: dict[int, int],
+    island: list[int],
+    prologue_n: int,
+    spine_lines: list[str],
+    block_lines: list[str],
+    block_start_line: int,
+    skipped: set[int],
+) -> list[dict]:
+    events: list[tuple[int, float, dict[int, int]]] = []
+    try:
+        with open(timing_path, "r", encoding="utf-8", errors="replace") as fh:
+            cur = None
+            stat_lines: list[str] = []
+            for raw in fh.read().splitlines():
+                if raw.startswith("L\t"):
+                    if cur is not None:
+                        events.append((cur[0], cur[1], parse_stat_lines(stat_lines)))
+                    parts = raw.split("\t")
+                    try:
+                        cur = (int(parts[1]), float(parts[2]))
+                    except (IndexError, ValueError):
+                        cur = None
+                    stat_lines = []
+                elif raw.startswith("S\t"):
+                    stat_lines.append(raw[2:])
+            if cur is not None:
+                events.append((cur[0], cur[1], parse_stat_lines(stat_lines)))
+    except OSError:
+        return []
+    try:
+        hz = os.sysconf("SC_CLK_TCK")
+    except (ValueError, OSError):
+        hz = 100
+    # CP 8.21d: gate cache use, one JSON line per check run (TARTARUS_CACHE_LOG),
+    # attributed to the line whose time segment holds it.
+    cache_recs: list[tuple[float, int, int]] = []
+    try:
+        with open(os.path.join(os.path.dirname(timing_path), "state", "cache.jsonl"), "r",
+                  encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                try:
+                    rec = json.loads(raw)
+                    cache_recs.append((float(rec["time"]), int(rec["cached"]), int(rec["gates"])))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    rows: dict[int, dict] = {}
+    order: list[int] = []
+    spine_n = len(spine_lines)
+    for idx, (ln, t0, st0) in enumerate(events):
+        if idx + 1 < len(events):
+            t1, st1 = events[idx + 1][1], events[idx + 1][2]
+        else:
+            t1, st1 = end_t, end_stat
+        wall = max(0.0, t1 - t0)
+        busy = 0
+        for c in island:
+            if c in st0 and c in st1:
+                busy += max(0, st1[c] - st0[c])
+        rel = ln - prologue_n
+        if rel < 1:
+            continue
+        if ln not in rows:
+            if rel <= spine_n:
+                row = {"region": "spine", "line": rel, "card_line": None,
+                       "command": spine_lines[rel - 1].strip(), "skipped": False}
+            else:
+                b = rel - spine_n
+                if b > len(block_lines):
+                    continue
+                row = {"region": "card", "line": b, "card_line": block_start_line + b - 1,
+                       "command": block_lines[b - 1].strip(), "skipped": b in skipped}
+            row.update({"wall_s": 0.0, "busy_jiffies": 0, "runs": 0,
+                        "cache_checks": 0, "cache_hits": 0, "cache_gates": 0})
+            rows[ln] = row
+            order.append(ln)
+        rows[ln]["wall_s"] += wall
+        rows[ln]["busy_jiffies"] += busy
+        rows[ln]["runs"] += 1
+        for (ct, hit, total) in cache_recs:
+            if t0 <= ct < t1 or (idx + 1 == len(events) and ct >= t0):
+                rows[ln]["cache_checks"] += 1
+                rows[ln]["cache_hits"] += hit
+                rows[ln]["cache_gates"] += total
+    out: list[dict] = []
+    for ln in order:
+        r = rows[ln]
+        wall = r["wall_s"]
+        r["wall_s"] = round(wall, 3)
+        # Jiffies tick at 1/CLK_TCK s: under a second of wall the ratio is
+        # noise, so it is not reported (null).
+        if wall >= 1.0 and island:
+            cores = r["busy_jiffies"] / hz / wall
+            r["island_cpus_busy"] = round(cores, 2)
+            r["island_cpu_pct"] = round(100.0 * cores / len(island), 1)
+        else:
+            r["island_cpus_busy"] = None
+            r["island_cpu_pct"] = None
+        del r["busy_jiffies"]
+        out.append(r)
+    return out
+
+
+def write_timing(cp: str, status: str, started: float, finished: float,
+                 island_spec: str, island: list[int], rows: list[dict]) -> str | None:
+    base = os.environ.get("TARTARUS_CARD_TIMING_DIR") or os.path.join(
+        os.path.expanduser("~"), ".cache", "tartarus", "card-timing")
+    stamp = time.strftime("%Y-%m-%dT%H%M%S", time.localtime(started))
+    doc = {
+        "schema": 1,
+        "cp": cp,
+        "status": status,
+        "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
+        "total_wall_s": round(finished - started, 3),
+        "island": island_spec,
+        "island_cpus": len(island),
+        "cpu_measure": "(user+nice+system) jiffies over wall, island CPUs, /proc/stat",
+        "lines": rows,
+    }
+    try:
+        os.makedirs(base, exist_ok=True)
+        path = os.path.join(base, f"{cp}-{stamp}.json")
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp, path)
+        return path
+    except OSError as exc:
+        sys.stderr.write(f"card-verify {cp}: warning: timing not written ({exc})\n")
+        return None
+
+
+def print_timing_table(cp: str, island_spec: str, island: list[int], rows: list[dict],
+                       total: float, path: str | None) -> None:
+    lines = [f"card-verify {cp}: timing (island {island_spec}, {len(island)} CPUs)"]
+    lines.append(f"  {'line':<7} {'wall s':>9} {'island CPUs':>12} {'gate cache':>12}  command")
+    for r in rows:
+        tag = ("S" if r["region"] == "spine" else "") + str(r["line"])
+        cmd = r["command"]
+        if len(cmd) > 90:
+            cmd = cmd[:87] + "..."
+        if r["skipped"]:
+            cmd = "(done by the spine) " + cmd
+        busy = "-" if r["island_cpus_busy"] is None else f"{r['island_cpus_busy']:.1f} ({r['island_cpu_pct']:.0f}%)"
+        cache = f"{r['cache_hits']}/{r['cache_gates']}" if r["cache_checks"] else "-"
+        lines.append(f"  {tag:<7} {r['wall_s']:>9.1f} {busy:>12} {cache:>12}  {cmd}")
+    lines.append(f"  {'total':<7} {total:>9.1f}")
+    lines.append("  gate cache: gates reused / gates reported, summed over the line's check runs")
+    if path:
+        lines.append(f"  timing json: {path}")
+    try:
+        sys.stdout.write("\n".join(lines) + "\n")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        pass
+
+
+def remove_kept_cache(state_dir: str) -> None:
+    marker = os.path.join(state_dir, "cache_dir")
+    try:
+        with open(marker, "r", encoding="utf-8") as fh:
+            cand = fh.read().strip()
+    except OSError:
+        return
+    if not cand:
+        return
+    runs = os.path.realpath(os.path.join(os.path.expanduser("~"), ".cache", "tartarus", "runs"))
+    real = os.path.realpath(cand)
+    if os.path.dirname(real) != runs or not os.path.basename(real).startswith("run-"):
+        sys.stderr.write(f"card-verify: not removing unexpected cache path {cand}\n")
+        return
+    shutil.rmtree(real, ignore_errors=True)
+
+
+def finish_timing(cp: str, status: str, started: float, island_spec: str,
+                  island: list[int], timing_path: str, prologue_n: int,
+                  spine_lines: list[str], block_lines: list[str],
+                  block_start_line: int, skipped: set[int]) -> None:
+    end_t = time.time()
+    rows = summarize_timing(timing_path, end_t, read_proc_stat(), island, prologue_n,
+                            spine_lines, block_lines, block_start_line, skipped)
+    path = write_timing(cp, status, started, end_t, island_spec, island, rows)
+    print_timing_table(cp, island_spec, island, rows, end_t - started, path)
 
 
 def pump_stream(src, dst) -> None:
@@ -430,8 +781,17 @@ def run_verify_block(
     rel_path: str,
     start_line: int,
     block_lines: list[str],
+    default_root: str,
 ) -> int:
     tmp_dir = tempfile.mkdtemp(prefix="card-verify.")
+    island_spec, island = island_cpus(default_root)
+    started = time.time()
+    timing_path = os.path.join(tmp_dir, "timing.tsv")
+    state_dir = os.path.join(tmp_dir, "state")
+    os.mkdir(state_dir, 0o700)
+    spine_lines = build_spine(cp, state_dir)
+    run_lines, skipped = rewrite_block(block_lines, cp)
+    prologue_line_count = 0
     proc = None
     t_out = None
     t_err = None
@@ -447,9 +807,11 @@ def run_verify_block(
     try:
         diag_path = os.path.join(tmp_dir, "diag.tsv")
         script_path = os.path.join(tmp_dir, "verify.sh")
-        prologue = build_prologue(diag_path)
+        prologue = build_prologue(diag_path, timing_path)
         prologue_line_count = len(split_lf_lines(prologue))
-        payload = prologue + "\n".join(block_lines) + "\n"
+        if not prologue.endswith("\n"):
+            prologue += "\n"
+        payload = prologue + "".join(line + "\n" for line in spine_lines + run_lines)
 
         fd = os.open(script_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -466,9 +828,12 @@ def run_verify_block(
         # process group cleanly, and stdout/stderr use pipes drained by threads
         # so `tee /dev/stderr` opens a FIFO (POSIX ignores O_TRUNC) and never
         # truncates a caller's redirected log file.
+        child_env = dict(os.environ)
+        child_env["TARTARUS_CACHE_LOG"] = os.path.join(state_dir, "cache.jsonl")
         proc = subprocess.Popen(
             ["bash", "-euo", "pipefail", script_path],
             cwd=str(root),
+            env=child_env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -485,6 +850,9 @@ def run_verify_block(
         rc = proc.wait()
         t_out.join()
         t_err.join()
+        finish_timing(cp, "pass" if rc == 0 else "fail", started, island_spec, island,
+                      timing_path, prologue_line_count, spine_lines, block_lines,
+                      start_line, skipped)
 
         if rc == 0:
             try:
@@ -495,6 +863,7 @@ def run_verify_block(
             return 0
 
         diag_line = None
+        spine_fail = None
         if os.path.isfile(diag_path):
             try:
                 with open(diag_path, "r", encoding="utf-8", errors="replace") as dfh:
@@ -503,14 +872,21 @@ def run_verify_block(
                     parts = raw[-1].split("\t", 3)
                     if len(parts) == 4 and parts[0] == "ERR":
                         raw_ln = int(parts[1])
-                        block_ln = raw_ln - prologue_line_count
+                        rel_ln = raw_ln - prologue_line_count
+                        if 1 <= rel_ln <= len(spine_lines):
+                            spine_fail = spine_lines[rel_ln - 1].strip()
+                        block_ln = rel_ln - len(spine_lines)
                         if 1 <= block_ln <= len(block_lines):
                             diag_line = block_ln
             except (OSError, ValueError):
                 diag_line = None
 
         try:
-            if diag_line is not None:
+            if spine_fail is not None:
+                sys.stderr.write(
+                    f"card-verify {cp}: fail spine step: {spine_fail} [exit {rc}]\n"
+                )
+            elif diag_line is not None:
                 card_ln = start_line + diag_line - 1
                 src_line = block_lines[diag_line - 1].strip()
                 sys.stderr.write(
@@ -531,6 +907,9 @@ def run_verify_block(
             t_out.join(timeout=2)
         if t_err is not None:
             t_err.join(timeout=2)
+        finish_timing(cp, "interrupted", started, island_spec, island,
+                      timing_path, prologue_line_count, spine_lines, block_lines,
+                      start_line, skipped)
         try:
             sys.stderr.write(f"card-verify {cp}: fail (interrupted)\n")
             sys.stderr.flush()
@@ -540,6 +919,7 @@ def run_verify_block(
     finally:
         signal.signal(signal.SIGTERM, prev_term)
         signal.signal(signal.SIGHUP, prev_hup)
+        remove_kept_cache(state_dir)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
@@ -594,7 +974,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.flush()
         return exc.code
 
-    return run_verify_block(root, cp, rel_path, start_line, block_lines)
+    return run_verify_block(root, cp, rel_path, start_line, block_lines, default_root)
 
 
 if __name__ == "__main__":

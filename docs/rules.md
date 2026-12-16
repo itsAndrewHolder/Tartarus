@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: b19a7b4768b6a5ff77735404a543806740921582b88d8ffb7989ed8df9104c40 -->
+<!-- source-sha256: c51757100da302084a560042368432ad4a1b29d2d5cb29389e1f18ba8b26fcec -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **251 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **253 static rules** across **13 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -26,11 +26,13 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **251 static rules** a
 | `T-CLANG-<flag> / T-CLANG++-<flag>` | `L1` | Strict C89 Clang or C++ polyglot header diagnostic. | Run `tartarus explain T-CLANG-<flag>` and fix the reported compiler error or warning. |
 | `T-L4-<GATE>-COMPILE` | `L4` | Compilation failed while building a Layer 4 lane or sanitizer target. | Fix the compiler error reported in the diagnostic message, then rerun the failed gate via its `repro` command. |
 
-## Layer L0 (39 rules)
+## Layer L0 (41 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
 | `T-ADOPT-MANIFEST` | `L0` | Adopted-mode manifest is missing, malformed, or does not declare mode 'adopted'. | Create or fix tartarus.json with mode='adopted', adopted.compdb (or adopted.build_cmd), and adopted.test_cmd, and omit compliance. _(fix: `none`)_ | - |
+| `T-AMEND-L1-FIRST` | `L0` | tartarus amend refused: the slice's Layer 1 gates have no passing result in the gate cache for its current bytes. | Run `tartarus check <dir> --phase verify --fast` after the last edit (a re-recorded review included), fix what it finds, then amend. There is no override: the order is the fix. _(fix: `none`)_ | - |
+| `T-AMEND-REVIEW-STALE` | `L0` | tartarus amend refused: a recorded review attestation (.tartarus-review.json) is stale against the manifest or sources. | Re-record each named directive with `tartarus review <dir> --directive <id> --evidence ...` (after any cap change), run check --fast, then amend. _(fix: `none`)_ | - |
 | `T-L0-AMEND-READ` | `L0` | Could not read an amended test file during 'tartarus amend'. | Verify all paths in tartarus.json 'tests' exist. _(fix: `none`)_ | - |
 | `T-L0-AMEND-TIMEOUT` | `L0` | Amended test binary timed out during 'tartarus amend'. | Ensure bounded execution in all test cases. _(fix: `none`)_ | - |
 | `T-L0-AMEND-VACUOUS` | `L0` | Amended test file lacks t_assert or non-zero failure return paths. | Include real t_assert(...) checks or non-zero failure return paths in the test file. _(fix: `none`)_ | - |

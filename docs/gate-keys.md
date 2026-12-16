@@ -173,3 +173,57 @@ reach another only when both run).
 | Package closure, as card 7.19e words it | edits in 5 host-only packages only; every gate shares one closure today | under 1 card | none, but near zero gain |
 | Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port |
 | Creative: key on executed code (coverage profile of a reference run per gate) | the tightest key | about 1 card | an input that takes a path the reference run did not is a wrong cache hit; needs the static walk as a floor anyway |
+
+## 4. One fresh run feeds the rest (CP 8.21d)
+
+**The spine.** `scripts/card-verify.sh <cp>` runs four fixed steps before a card's own
+Verify lines, stopping at the first failure: `scripts/card-preflight.sh <cp>` (the
+five-minute check, below), `make image`, `make build`, then `VERIFY_RUN_KEEP=1 make
+verify-run`. With `VERIFY_RUN_KEEP=1`, `make verify-run` keeps its fresh gate cache
+(`$HOME/.cache/tartarus/runs/run-*`, dogfood and the whole E2E suite on one empty cache)
+and prints `verify-run: kept gate cache <dir>` on exit, pass or fail; without it the
+cache is removed on exit as before. card-verify exports `TARTARUS_CACHE_DIR=<dir>` to the
+card's lines, so every later `check` of the same bytes replays the fresh run's results,
+and removes the directory when it exits (pass, fail or signal). A card line that is
+exactly a spine command (optionally behind `timeout <n>`) prints `card-verify: done by
+the spine: <line>` and is not run again; every other line runs unchanged. The fresh-cache
+rule (CP 7.15a) holds: the first gate run of each slice in a card is on an empty cache.
+
+**`check --fast` shares Layer 1 with the full verify.** The full verify's `layer1`
+invocation is `RunLayer1(lockedDir, original)`, the same `runLayer1` on the same unstaged
+tree and manifest that `verify-fast` runs (assertion fixes off). So a `verify-fast` run
+is keyed with the verify mode (`checkCacheInput`, `cmd/tartarus`): its `layer1` entry is
+the full verify's, replayed when clean (`gates.RunVerifyFastWith`) and stored when a new
+run is clean; its report keeps its own gate name (`verify-fast`) and so its own entry,
+and is never stored. `--fast --assert-fixes` and `--no-cache` bypass the cache. On a
+drifted contract `--fast` still runs and caches Layer 1 and fails with the lock finding.
+
+**Counting reuse.** With `TARTARUS_CACHE_LOG=<file>` (card-verify sets it), a `check`
+that went through the cache prints `gate cache: <slice>: <n> of <m> gates reused` and
+appends `{"time", "slice", "cached", "gates"}` to the file; card-verify sums the records
+per Verify line in its timing table (`gate cache` column) and JSON (`cache_hits`,
+`cache_gates`, `cache_checks`), written to
+`~/.cache/tartarus/card-timing/<cp>-<date>.json` with each line's wall time and the CPU
+island's use.
+
+**Amend after Layer 1.** `tartarus amend` refuses with `T-AMEND-REVIEW-STALE` while a
+review attestation is stale against the manifest or sources, then with
+`T-AMEND-L1-FIRST` while the gate cache holds no clean `layer1` entry for the slice's
+current bytes (the full verify's key, which `check --fast` also stores). The review is
+checked first because re-recording it changes the bytes Layer 1 is keyed on. Order: cap,
+review, `check --fast`, amend. No flag skips either guard.
+
+**The preflight** (`scripts/card-preflight.sh <cp> [--base <commit>] [--plan]`): build
+freshness (`closuregen -check`, the osgen outputs, `make build`, `go vet`); drift-check,
+strictness-check, asm-inventory with the card's caps, `make lint-go`, `make lint-docs`;
+`go test` of the packages the diff touches (Go files, embedded files, `testdata/`) and
+their importers; Layer 1 through the cache for every slice whose key inputs the diff
+touches (its files or a dependency's, any image input, or the `layer1` code digest), then
+the L3 lanes for every slice the uncommitted change touches (L3 has no cache, and every
+committed checkpoint ran them all); and `git grep` for every deleted path: any mention
+outside Markdown; in Markdown, link targets `](path)` resolved against the file's folder
+(or the repo root for `/path`), outside code fences (Andrew 2026-12-16, ledger L-046).
+The diff is against the milestone base (`git merge-base HEAD main`) unless `--base` is
+given. An uncommitted change that touches the image's inputs (the Dockerfile's COPY
+sources for the built target) rebuilds the image before the slices are checked.
+`--plan` prints what the diff touches and why, and runs nothing.

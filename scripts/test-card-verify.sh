@@ -48,9 +48,9 @@ expect_rc() {
     _want="$1"
     _label="$2"
     if [ "$RC" -ne "$_want" ]; then
-        printf '--- stdout (%s) ---\n' "$_label" >&2
+        printf '%s\n' "--- stdout ($_label) ---" >&2
         cat "$OUT_FILE" >&2
-        printf '--- stderr (%s) ---\n' "$_label" >&2
+        printf '%s\n' "--- stderr ($_label) ---" >&2
         cat "$ERR_FILE" >&2
         fail "$_label: expected exit $_want, got $RC"
     fi
@@ -64,7 +64,7 @@ expect_stdout_last() {
     fi
     _got=$(tail -n 1 "$OUT_FILE")
     if [ "$_got" != "$_want" ]; then
-        printf '--- stdout (%s) ---\n' "$_label" >&2
+        printf '%s\n' "--- stdout ($_label) ---" >&2
         cat "$OUT_FILE" >&2
         fail "$_label: expected last stdout line '$_want', got '$_got'"
     fi
@@ -74,15 +74,41 @@ expect_stderr_contains() {
     _needle="$1"
     _label="$2"
     if ! grep -Fq -- "$_needle" "$ERR_FILE"; then
-        printf '--- stderr (%s) ---\n' "$_label" >&2
+        printf '%s\n' "--- stderr ($_label) ---" >&2
         cat "$ERR_FILE" >&2
         fail "$_label: stderr missing '$_needle'"
     fi
 }
 
+# CP 8.21d: card-verify runs a fixed spine (scripts/card-preflight.sh <cp>,
+# make image, make build, VERIFY_RUN_KEEP=1 make verify-run) before the card's
+# lines. Fixture roots carry a silent stub of each, so the cases below test
+# the block runner; T17-T19 test the spine and the timing itself.
+# HOME is private to this run: the stub's kept cache and the timing JSON land
+# under it, never in the real ~/.cache.
+export HOME="$WORK/home"
+mkdir -p "$HOME"
+TARTARUS_CARD_TIMING_DIR="$WORK/timing"
+export TARTARUS_CARD_TIMING_DIR
+
+write_stub_spine() {
+    mkdir -p "$1/scripts"
+    cat >"$1/Makefile" <<'MK'
+image:
+	@:
+build:
+	@:
+verify-run:
+	@mkdir -p "$$HOME/.cache/tartarus/runs" && d=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") && echo "verify-run: gate cache $$d" >&2 && echo "verify-run: kept gate cache $$d" >&2
+MK
+    printf '#!/bin/sh\nexit 0\n' >"$1/scripts/card-preflight.sh"
+    chmod +x "$1/scripts/card-preflight.sh"
+}
+
 make_fixture_root() {
     _dir="$WORK/$1"
     mkdir -p "$_dir/docs/v0.4.0/checkpoints"
+    write_stub_spine "$_dir"
     printf '%s' "$_dir"
 }
 
@@ -593,8 +619,10 @@ EOF
 
 PIPE_ERR="$WORK/pipe.err"
 PIPE_FIRST=$("$CV" 7.1 --root "$F14" 2>"$PIPE_ERR" | head -n 1)
-if [ "$PIPE_FIRST" != "line 0" ]; then
-    fail "T14 head -1: expected 'line 0', got '$PIPE_FIRST'"
+# CP 8.21d: the spine prints first; the block's 2000 lines then hit the
+# closed pipe, which is what this case tests.
+if [ "$PIPE_FIRST" != "card-verify: spine 1/4: scripts/card-preflight.sh 7.1" ]; then
+    fail "T14 head -1: expected the spine's first line, got '$PIPE_FIRST'"
 fi
 if grep -Fq "Traceback" "$PIPE_ERR"; then
     cat "$PIPE_ERR" >&2
@@ -660,5 +688,128 @@ expect_rc 2 "T15 nonexistent root"
 if grep -Eq 'command[[:space:]]+grep' "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md; then
     fail "T16: found 'command grep' in a checkpoint card, which bypasses card-verify.sh's SIGPIPE-safe grep wrapper"
 fi
+
+# ---------------------------------------------------------------------------
+# T17. Timing (CP 8.21d): a two-line fixture card prints the per-line table on
+#      stdout before the result line and writes the JSON (spine rows + both
+#      card lines, wall time and island CPU use per line).
+# ---------------------------------------------------------------------------
+F17=$(make_fixture_root f17_timing)
+cat >"$F17/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Two timed lines
+
+**Verify.**
+```bash
+sleep 1
+echo two
+```
+EOF
+rm -rf "$TARTARUS_CARD_TIMING_DIR"
+run_cv 7.1 --root "$F17"
+expect_rc 0 "T17 timing pass"
+expect_stdout_last "card-verify 7.1: pass" "T17 timing stdout"
+grep -Fq 'card-verify 7.1: timing (island ' "$OUT_FILE" || fail "T17: no timing table on stdout"
+grep -Eq '^  1 +[0-9]+\.[0-9] .* sleep 1$' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T17: no table row for card line 1"; }
+grep -Eq '^  S[0-9]+ .*make verify-run' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T17: no spine row"; }
+set -- "$TARTARUS_CARD_TIMING_DIR"/7.1-*.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T17: expected one timing JSON, got: $*"
+python3 -I - "$1" <<'PYCHK' || fail "T17: timing JSON check failed"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["cp"] == "7.1" and d["status"] == "pass", d
+assert d["island_cpus"] >= 1 and d["island"], d
+card = [r for r in d["lines"] if r["region"] == "card"]
+spine = [r for r in d["lines"] if r["region"] == "spine"]
+assert [r["line"] for r in card] == [1, 2], card
+assert card[0]["command"] == "sleep 1" and card[0]["wall_s"] >= 0.9, card[0]
+assert card[0]["card_line"] == 7, card[0]
+assert any("make verify-run" in r["command"] for r in spine), spine
+for r in d["lines"]:
+    assert r["wall_s"] >= 0, r
+    if r["wall_s"] >= 1.0:
+        assert r["island_cpus_busy"] >= 0 and 0 <= r["island_cpu_pct"], r
+    else:
+        assert r["island_cpus_busy"] is None and r["island_cpu_pct"] is None, r
+assert card[0]["island_cpus_busy"] is not None, card[0]
+assert d["total_wall_s"] >= 1.0, d
+PYCHK
+
+# ---------------------------------------------------------------------------
+# T18. Spine hand-off: the card's lines see TARTARUS_CACHE_DIR set to the kept
+#      fresh cache, lines that repeat a spine command are skipped with "done by
+#      the spine" (timeout prefix included), and the kept cache is removed when
+#      card-verify exits.
+# ---------------------------------------------------------------------------
+F18=$(make_fixture_root f18_spine)
+cat >"$F18/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Spine hand-off
+
+**Verify.**
+```bash
+set -euo pipefail
+scripts/card-preflight.sh 7.1
+make image
+make build   # comment
+timeout 3600 make verify-run
+case "$TARTARUS_CACHE_DIR" in "$HOME"/.cache/tartarus/runs/run-*) ;; *) echo "bad cache $TARTARUS_CACHE_DIR"; exit 1 ;; esac
+test -d "$TARTARUS_CACHE_DIR"
+printf '%s\n' "$TARTARUS_CACHE_DIR" > "$HOME/seen-cache"
+make image IMAGE=other
+printf '{"time":%s,"slice":"t_x","cached":3,"gates":4}\n' "$EPOCHREALTIME" >>"$TARTARUS_CACHE_LOG"
+```
+EOF
+cat >>"$F18/Makefile" <<'MK'
+.PHONY: never
+MK
+python3 -I - "$F18/Makefile" <<'PYMK'
+import sys
+p = sys.argv[1]
+s = open(p).read().replace("image:\n\t@:\n", "image:\n\t@test -z \"$(IMAGE)\" || echo \"image ran with IMAGE=$(IMAGE)\"\n")
+open(p, "w").write(s)
+PYMK
+rm -f "$HOME/seen-cache"
+run_cv 7.1 --root "$F18"
+expect_rc 0 "T18 spine pass"
+for want in 'card-verify: done by the spine: scripts/card-preflight.sh 7.1' \
+            'card-verify: done by the spine: make image' \
+            'card-verify: done by the spine: make build   # comment' \
+            'card-verify: done by the spine: timeout 3600 make verify-run' \
+            'image ran with IMAGE=other'; do
+    grep -Fxq -- "$want" "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T18: missing stdout line '$want'"; }
+done
+grep -Eq '^  10 .* 3/4  printf ' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T18: cache use 3/4 not on line 10"; }
+seen=$(cat "$HOME/seen-cache")
+[ -n "$seen" ] || fail "T18: card lines saw no cache"
+[ ! -e "$seen" ] || fail "T18: kept cache $seen not removed"
+
+# ---------------------------------------------------------------------------
+# T19. A failing preflight stops the run before the long spine and before any
+#      card line; the failure names the spine step.
+# ---------------------------------------------------------------------------
+F19=$(make_fixture_root f19_preflight_fail)
+printf '#!/bin/sh\necho "planted preflight failure" >&2\nexit 1\n' >"$F19/scripts/card-preflight.sh"
+cat >"$F19/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Never reached
+
+**Verify.**
+```bash
+touch "$HOME/t19-ran"
+```
+EOF
+rm -f "$HOME/t19-ran"
+before=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+run_cv 7.1 --root "$F19"
+expect_rc 1 "T19 preflight fail"
+expect_stderr_contains 'card-verify 7.1: fail spine step: scripts/card-preflight.sh' "T19 names the spine step"
+[ ! -e "$HOME/t19-ran" ] || fail "T19: a card line ran after the preflight failed"
+grep -Fq 'spine 4/4' "$OUT_FILE" && fail "T19: verify-run started after the preflight failed"
+after=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+[ "$before" -eq "$after" ] || fail "T19: a cache directory was left behind"
 
 printf '%s\n' 'card-verify: all tests passed'

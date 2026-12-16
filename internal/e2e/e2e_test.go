@@ -1316,6 +1316,19 @@ int main(void)
 		if err := os.WriteFile(testPath, []byte(amendedTest), 0644); err != nil {
 			t.Fatal(err)
 		}
+		// CP 8.21d: amend before Layer 1 has passed on these bytes is refused.
+		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected amend to refuse before an L1 pass:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+		// check --fast on the drifted contract fails on the lock but runs and
+		// caches Layer 1, which the amendment then finds.
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected fast verify to report the contract drift:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 {
 			t.Fatalf("expected zero-clobber amend pass (amendments=1), got code=%d:\n%s", code, raw)
@@ -1333,9 +1346,37 @@ int main(void)
 		if err := os.WriteFile(testPath, []byte(vacuousTest), 0644); err != nil {
 			t.Fatal(err)
 		}
+		// CP 8.21d: a test that never calls the API fails Layer 1
+		// (T-L1-API-TESTED), so amend refuses it before the vacuity check.
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected fast verify to fail an API-free test:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-TESTED")
 		code, rep, _ = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected vacuous amend attempt to fail")
+		}
+		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+
+		// A test that calls the API and checks nothing passes Layer 1, so
+		// the amendment reaches the vacuity check, which rejects it.
+		vacuousCallTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
+#include "fdemo.h"
+
+int main(void)
+{
+    (void)fdemo_ready((t_u32)1U);
+    return 0;
+}
+`
+		if err := os.WriteFile(testPath, []byte(vacuousCallTest), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _ = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected vacuous amend attempt to fail:\n%s", raw)
 		}
 		assertHasDiag(t, rep, "L0-amend-nonvacuous", "T-L0-AMEND-VACUOUS")
 

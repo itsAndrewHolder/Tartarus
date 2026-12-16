@@ -1,0 +1,52 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+)
+
+// runScriptTest runs one of the repo's script test suites and requires its
+// final success line.
+func runScriptTest(t *testing.T, limit time.Duration, want string, argv ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = "../.."
+	out, err := cmd.CombinedOutput()
+	if err != nil || !bytes.Contains(out, []byte(want)) {
+		t.Fatalf("%v: %v\n%s", argv, err, out)
+	}
+	t.Logf("%s", bytes.TrimSpace(out))
+}
+
+// TestCardVerifySpine (CP 8.21d) runs scripts/test-card-verify.sh: besides the
+// block runner's cases it checks the per-line timing table and JSON on a
+// two-line fixture card (T17), the spine's hand-off of the kept fresh cache
+// to the card's lines, the "done by the spine" skips and the cache removal
+// (T18), and that a failing preflight stops the run before any card line
+// (T19).
+func TestCardVerifySpine(t *testing.T) {
+	runScriptTest(t, 5*time.Minute, "card-verify: all tests passed", "sh", "scripts/test-card-verify.sh")
+}
+
+// TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
+// planted faults, each in its own fixture tree, each caught by
+// scripts/card-preflight.sh at its own step within five minutes. It needs
+// docker and the tartarus:dev image (the lock and lint faults are found by
+// check --fast). Inside a preflight it skips: the preflight's own go test
+// would otherwise run the preflight again.
+func TestCardPreflight(t *testing.T) {
+	if os.Getenv("TARTARUS_PREFLIGHT") == "1" {
+		t.Skip("inside scripts/card-preflight.sh, which this test runs")
+	}
+	limit := 9 * time.Minute
+	if d, ok := t.Deadline(); ok && time.Until(d) < limit {
+		limit = time.Until(d) - 10*time.Second
+	}
+	runScriptTest(t, limit, "test-card-preflight: all 6 planted faults caught", "bash", "scripts/test-card-preflight.sh")
+}

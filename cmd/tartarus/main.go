@@ -1249,7 +1249,11 @@ func cmdCheck(args []string) int {
 	}
 
 	// Verify phase: enforce lockfile + retry circuit-breaker before spawning container.
-	if err := contract.VerifyLock(dir, m); err != nil {
+	// CP 8.21d: --fast still runs (and caches) Layer 1 on a drifted contract
+	// and fails with the lock finding, so the L1 pass `tartarus amend` asks
+	// for (T-AMEND-L1-FIRST) can be had before the amendment.
+	lockErr := contract.VerifyLock(dir, m)
+	if lockErr != nil && !*fast {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
@@ -1259,9 +1263,9 @@ func cmdCheck(args []string) int {
 			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
+				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: lockErr.Error(),
 			}},
-			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
+			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(lockErr)},
 		}, *asJSON)
 	}
 
@@ -1320,13 +1324,18 @@ func cmdCheck(args []string) int {
 		budget.CPUs, budget.IslandList(), budget.BenchCPU, budget.ReserveCPUs, budgetMem,
 		planned.CPUs, envcfg.FormatMemory(planned.MemoryBytes), envcfg.L5Jobs(1<<20, planned))
 	var rep diag.Report
+	// CP 8.21d: --fast goes through the gate cache (it counts no attempt, so
+	// the retry rule does not bypass it): its Layer 1 is the full verify's
+	// layer1 invocation under the same key (gates.RunVerifyFastWith).
+	fastCached := *fast && !*assertFixes
+	bypass := *noCache || (noCount && !fastCached) || (!fastCached && st.Attempts != 0)
 	if planErr != nil {
 		err = fmt.Errorf("host budget: %w", planErr)
 	} else {
-		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, bypass)
 	}
 	if err != nil {
-		return outputCheckReport(dir, m, diag.Report{
+		rep = diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -1338,7 +1347,20 @@ func cmdCheck(args []string) int {
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
 				Severity: "error", Message: err.Error(),
 			}},
-		}, *asJSON)
+		}
+	}
+	// --fast on a drifted contract: the lock finding leads the report
+	// (a sandbox failure included).
+	if lockErr != nil {
+		rep.Status = diag.StatusFail
+		rep.Gates = append([]diag.GateResult{{Name: "L0-contract-lock", Status: diag.StatusFail, Summary: lockErr.Error()}}, rep.Gates...)
+		rep.Diagnostics = append([]diag.Diagnostic{verifyLockDiagnostic(lockErr)}, rep.Diagnostics...)
+	}
+	if err != nil {
+		return outputCheckReport(dir, m, rep, *asJSON)
+	}
+	if !bypass && planErr == nil {
+		logGateCacheUse(rep)
 	}
 
 	// The fix planner needs every source range before diagnostic grouping.
@@ -1546,23 +1568,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			dependencies[dep.Name] = tree
 		}
-		// CP 7.12a: a run with the reachability skip off is its own entry,
-		// so an audit run never replays a skip-mode report.
-		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String(),
-			fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
-		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
-		if err != nil {
-			return gates.CacheInput{}, err
-		}
-		if sdk, err := docker.HostMSVCSDKDir(); err == nil {
-			if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
-				keyInput.SDK, err = gates.CacheSDKDigest(sdk)
-				if err != nil {
-					return gates.CacheInput{}, err
-				}
-			}
-		}
-		return keyInput, nil
+		return checkCacheInput(dir, m, id, args, dependencies)
 	}
 	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
 	// CP 7.17a: protocol 2 images also take the slice's L5 proofs for this
@@ -1610,6 +1616,129 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			return response, err
 		}, commit)
+}
+
+// checkCacheInput is a check run's gate cache input. CP 8.21d: a verify-fast
+// run is keyed with the verify mode, so its layer1 invocation (the same
+// runLayer1 on the same tree) shares the full verify's entry; its report keeps
+// its own gate name ("verify-fast") and so its own entry.
+//
+//tartarus:closure host
+func checkCacheInput(dir string, m *contract.Manifest, imageID string, args []string, dependencies map[string]string) (gates.CacheInput, error) {
+	keyArgs := append([]string(nil), args...)
+	if len(keyArgs) > 0 && keyArgs[0] == "verify-fast" {
+		keyArgs[0] = "verify"
+	}
+	// CP 7.12a: a run with the reachability skip off is its own entry,
+	// so an audit run never replays a skip-mode report.
+	flags := append(keyArgs, envcfg.FormalTimeout().String(),
+		fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
+	keyInput, err := gates.NewCacheInput(dir, m, imageID, flags, dependencies)
+	if err != nil {
+		return gates.CacheInput{}, err
+	}
+	if sdk, err := docker.HostMSVCSDKDir(); err == nil {
+		if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
+			keyInput.SDK, err = gates.CacheSDKDigest(sdk)
+			if err != nil {
+				return gates.CacheInput{}, err
+			}
+		}
+	}
+	return keyInput, nil
+}
+
+// inspectVerifyImageFn and amendSandboxFn are test seams (CP 8.21d).
+var (
+	inspectVerifyImageFn = docker.InspectVerifyImage
+	amendSandboxFn       = docker.RunInSandboxWithDeps
+)
+
+// amendReviewGuard and amendLayer1Guard return the refusal of `tartarus
+// amend` (CP 8.21d), or nil:
+// (b) a review attestation stale against the manifest or sources
+// (T-AMEND-REVIEW-STALE), then (a) no clean layer1 invocation in the gate
+// cache for the slice's current bytes (T-AMEND-L1-FIRST). The review is
+// checked first because re-recording it changes the bytes Layer 1 is keyed on.
+func amendRefusal(rule, msg string) *diag.Diagnostic {
+	doc, _ := diag.LookupRule(rule)
+	return &diag.Diagnostic{Gate: "L0-amend-guard", Tool: "tartarus", RuleID: rule, Severity: "error", Message: msg, Hint: doc.Hint}
+}
+
+// amendReviewGuard is guard (b).
+func amendReviewGuard(dir string, m *contract.Manifest) *diag.Diagnostic {
+	refuse := amendRefusal
+	review, err := contract.LoadReview(dir)
+	if err != nil {
+		return refuse("T-AMEND-REVIEW-STALE", err.Error())
+	}
+	stale, err := review.Stale(dir, m)
+	if err != nil {
+		return refuse("T-AMEND-REVIEW-STALE", err.Error())
+	}
+	if len(stale) > 0 {
+		return refuse("T-AMEND-REVIEW-STALE", fmt.Sprintf("review attestation for Dir %s is stale against the manifest or sources", strings.Join(stale, ", Dir ")))
+	}
+	return nil
+}
+
+// amendLayer1Guard is guard (a).
+func amendLayer1Guard(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, depFlags []string) *diag.Diagnostic {
+	refuse := amendRefusal
+	id, protocol, err := inspectVerifyImageFn(ctx, image)
+	if err != nil || protocol == 0 {
+		return refuse("T-AMEND-L1-FIRST", fmt.Sprintf("image %s has no gate cache, so no Layer 1 pass can be found for the current bytes", image))
+	}
+	dependencies := make(map[string]string, len(deps))
+	for _, dep := range deps {
+		tree, err := gates.CacheTreeDigest(dep.HostDir)
+		if err != nil {
+			return refuse("T-AMEND-L1-FIRST", err.Error())
+		}
+		dependencies[dep.Name] = tree
+	}
+	input, err := checkCacheInput(dir, m, id, append([]string{"verify"}, depFlags...), dependencies)
+	if err != nil {
+		return refuse("T-AMEND-L1-FIRST", err.Error())
+	}
+	if !gates.DefaultGateCache().HasCleanLayer1(input) {
+		return refuse("T-AMEND-L1-FIRST", "no passing Layer 1 result in the gate cache for the slice's current bytes")
+	}
+	return nil
+}
+
+// logGateCacheUse (CP 8.21d): with TARTARUS_CACHE_LOG set to a file, a check
+// that went through the gate cache prints "gate cache: <slice>: <n> of <m>
+// gates reused" on stderr and appends the same as one JSON line to the file
+// (scripts/card-verify.sh sums them per Verify line).
+func logGateCacheUse(rep diag.Report) {
+	path := os.Getenv("TARTARUS_CACHE_LOG")
+	if path == "" {
+		return
+	}
+	cached := 0
+	for _, g := range rep.Gates {
+		if g.Summary == "cached" || strings.HasSuffix(g.Summary, " (cached)") {
+			cached++
+		}
+	}
+	fmt.Fprintf(os.Stderr, "gate cache: %s: %d of %d gates reused\n", rep.Slice, cached, len(rep.Gates))
+	line, err := json.Marshal(struct {
+		Time   float64 `json:"time"`
+		Slice  string  `json:"slice"`
+		Cached int     `json:"cached"`
+		Gates  int     `json:"gates"`
+	}{float64(time.Now().UnixNano()) / 1e9, rep.Slice, cached, len(rep.Gates)})
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gate cache: log %s: %v\n", path, err)
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
 }
 
 func cmdAmend(args []string) int {
@@ -1708,14 +1837,33 @@ func cmdAmend(args []string) int {
 		prevDigest = prevLock.LockDigest
 	}
 
+	// CP 8.21d: the order is the fix (no override): a stale review is
+	// re-recorded first (no image needed to say so), then Layer 1 must have
+	// passed on these exact bytes.
+	guardRefusal := func(d *diag.Diagnostic) int {
+		return outputCheckReport(dir, m, diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Attempt: st.Attempts, MaxRetries: m.MaxRetries,
+			Amendments: st.BudgetedAmendments(), MaxAmendments: m.MaxAmendments,
+			Gates:       []diag.GateResult{{Name: "L0-amend-guard", Status: diag.StatusFail, Summary: d.Message}},
+			Diagnostics: []diag.Diagnostic{*d},
+		}, *asJSON)
+	}
+	if d := amendReviewGuard(dir, m); d != nil {
+		return guardRefusal(d)
+	}
+
 	ctx, stop := signalContext()
 	defer stop()
-	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
 		return outputCheckReport(dir, m, imagePullReport(diag.PhaseContract, m.Name, err), *asJSON)
+	}
+	if d := amendLayer1Guard(ctx, *image, dir, m, depMounts, depFlags); d != nil {
+		return guardRefusal(d)
 	}
 
 	runnerArgs := append([]string{"amend"}, depFlags...)
-	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+	rep, err := amendSandboxFn(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,

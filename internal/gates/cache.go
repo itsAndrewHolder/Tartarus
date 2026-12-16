@@ -350,6 +350,13 @@ func cacheableReport(r diag.Report) bool {
 	return true
 }
 
+// HasCleanLayer1 reports whether the cache holds a clean layer1 invocation
+// for the slice input (CP 8.21d: `tartarus amend` requires one, T-AMEND-L1-FIRST).
+func (c GateCache) HasCleanLayer1(slice CacheInput) bool {
+	var invocation VerifyInvocation
+	return c.read(Key(slice, verifyInvocationNames[cacheLayer1]), &invocation) && invocation.cacheable()
+}
+
 func (c GateCache) read(key string, dest any) bool {
 	if c.Dir == "" {
 		return false

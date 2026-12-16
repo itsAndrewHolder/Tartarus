@@ -137,11 +137,11 @@ func selectionRel(root string, paths []string) []string {
 func TestSelectionRelOutsideRoot(t *testing.T) {
 	got := selectionRel("/home/runner/work/Tartarus/Tartarus", []string{
 		"/home/runner/work/Tartarus/Tartarus/core/t_os/t_os.c",
-		"/opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+		"/opt/tartarus/arch/linux/t_os_sys.x86_64.S",
 	})
 	want := []string{
 		"core/t_os/t_os.c",
-		"/opt/tartarus/arch/linux/t_os_sys_clock_gettime.x86_64.S",
+		"/opt/tartarus/arch/linux/t_os_sys.x86_64.S",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("selectionRel = %v, want %v", got, want)
