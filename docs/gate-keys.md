@@ -297,3 +297,14 @@ the package's own test time on a gate-code edit (132 s, CP 8.21e). Of that, 72 s
 five slice-library tests (`TestF64Div` 26 s, `TestFixedBoundaries` 17 s,
 `TestRunSpillHost` 12 s, `TestMapStress` 6 s, `TestF64Mul` 5 s) that no per-layer
 split would move; the remainder is spread over hundreds of tests under 4 s each.
+
+**Slice tests apart (CP 8.21i).** The cheaper lever instead: the tests of the C slices
+themselves, which call no gate code, live in their own package, `internal/slicetest`,
+which never imports `internal/gates` (`TestSliceTestNoGates`). A gate-code edit re-runs
+only `internal/gates` and its importers, and the slice tests stay `(cached)`:
+`go test ./internal/gates` went from 128 s to 53 s, and the preflight's go test step
+after a one-line gate edit from 138 s to 58 s. The few gate declarations those tests
+build with (the C standard flag, the float policy flags) are copied there and kept
+equal by `TestSliceTestCopiesMatch` in `internal/gates`. A new test that calls gate
+code goes in `internal/gates`; one that only builds or reads slices goes in
+`internal/slicetest` (sweep and rule: `docs/v0.4.0/research/cp8.21i-slice-tests.md`).

@@ -95,7 +95,7 @@ checks both flag values per CPU against the image's headers. The i386
 bodies find the slot table position-independently (`call`/`pop` and
 `@GOTOFF`); the SPARC lanes build without PIE and use `sethi`/`or`. No
 handler row has a sanitizer hook: the bodies are not system calls and C
-never calls the restorer. `internal/gates/testdata/os_signal_oracle.c`
+never calls the restorer. `internal/slicetest/testdata/os_signal_oracle.c`
 (`TestOsSignals`) checks the thunks, tables and bodies against libc on
 x86_64 and i386; the slice's tests raise every watched signal on every
 posix lane, the real-kernel rows included.

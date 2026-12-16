@@ -16,7 +16,7 @@ import (
 // in the seam (<fenv.h> is C99, outside Tier 0), so the generated regops
 // t_os_sys_fp_get and t_os_sys_fp_set and the bit table t_os_sys_fp_bits
 // get their own hosted oracle, testdata/os_fpenv_oracle.c, the way
-// TestOsSignals runs testdata/os_signal_oracle.c. It links the .S files
+// TestOsSignals (internal/slicetest) runs its testdata/os_signal_oracle.c. It links the .S files
 // straight from arch/linux and checks them against <fenv.h>: each rounding
 // mode's field both ways (libc sets, the word shows the table's value; the
 // regop sets, libc's arithmetic rounds that way, x87 too on i386), each
