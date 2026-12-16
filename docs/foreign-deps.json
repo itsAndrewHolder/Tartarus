@@ -293,7 +293,7 @@
       "role": "Builds the tartarus CLI for the cli-export target (make build-docker); since CP 7.19d tartarus-runner is built on the host with the host Go and mounted read-only, so no Go binary reaches the runtime image.",
       "scope": "build_only",
       "disposition": "keep_oracle",
-      "reason": "builds the host CLI only; not in the runtime image",
+      "reason": "builds the host CLI only; not in the runtime image. The Go host stays until Tartarus is rewritten in Ambrosia and retires at that handoff after an asymmetric dual-run (Andrew 2026-12-16, docs/research/go-until-ambrosia_decisions.md Q5); replace needs a vX.Y.Z target, so the row stays keep_oracle until the handoff has a release",
       "llvm_based": false,
       "image_bytes": 0,
       "introduced_in": "v0.3.0",

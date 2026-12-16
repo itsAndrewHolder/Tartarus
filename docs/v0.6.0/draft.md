@@ -1,4 +1,6 @@
-# v0.6.0 "Ascension" rough draft — Tartarus becomes Tier 0 and verifies itself
+# v0.6.0 "Tempering" rough draft — the stress test's lessons, and libclang out
+
+> **Go until Ambrosia (Andrew, 2026-12-16; `docs/research/go-until-ambrosia_decisions.md`):** "We're keeping Golang until we ascend to Ambrosia." v0.6.0 is now the msvcrt.dll stress test's lessons patched into the Go host and the C slices, plus milestone 3 below (front end stage 2 replaces libclang, Cppcheck's fate decided beside it; Q4). Milestones 1, 2 and 4 (the port and the host's bootstrap fixed point) are dropped; diverse double-compiling moves to the owned C89 compiler and the Ambrosia Stage-0 seed (Q5). Milestones 5 and 6 (microkernel PoC, weak memory) move to v0.6.x (`docs/v0.6.1/draft.md`). The name "Ascension" moves to the Ambrosia handoff (Q10). The rest of this draft is the 2026-12-08 to 2026-12-12 plan, kept as history; the C89-host parts apply to nothing until a later grill-me re-scopes them.
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.6.0, including "RSI scoreboard".
 

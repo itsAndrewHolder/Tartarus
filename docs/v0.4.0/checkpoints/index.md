@@ -258,7 +258,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.21b | One system-call stub per CPU: shrink the hand-written assembly | 8.21, 7.16, 7.13c | Andrew 2026-12-15 | new in Rev 8.3 (2026-12-15) | done |
 | 8.21d | Verify fast: one fresh run feeds the rest, a five-minute preflight, a guarded amend | 8.21b | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
 | 8.21e | Hecatoncheires: verify faster with binary-keyed results and slices side by side on the island | 8.21d, 7.15a, 7.19e | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | todo |
-| 8.21f | Near-assembly speed experiment: three routines, four ways | 8.21e, 5.7 | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | todo |
+| 8.21h | The strictness guard sees names held in constants | 8.21e, 8.11a | Andrew 2026-12-16 (Go until Ambrosia Q7) | new in Rev 8.3 (2026-12-16) | todo |
+| 8.21f | Near-assembly speed experiment: three routines, four ways | 8.21h, 8.21e, 5.7 | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | todo |
 | 8.21g | Plan coherence: every bug class caught in v0.4.1, every item in one place | 8.21f | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | todo |
 | 8.21c | DOS without assembly, and a smaller LEON3 crt0 | 8.21g, 2.10a, 3.3 | Andrew 2026-12-15 | new in Rev 8.3 (2026-12-15) | todo |
 | 8.21a | Resource balance: handle-leak gate and Dir 4.13 | 8.21b, 8.21, 8.1, 7.16 | Andrew 2026-12-15, Q39b | new in Rev 8.3 (2026-12-15) | todo |

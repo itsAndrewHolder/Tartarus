@@ -171,7 +171,7 @@ reach another only when both run).
 | :- | :- | :- | :- |
 | Declaration closure (chosen) | template and generator edits miss only the gates that reach them | about 1.5 cards (a stdlib type walk) | missed dynamic reference (guarded above) |
 | Package closure, as card 7.19e words it | edits in 5 host-only packages only; every gate shares one closure today | under 1 card | none, but near zero gain |
-| Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port |
+| Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port (reopened 2026-12-16: Go stays until Ambrosia, so CP 8.21e takes it if its timing shows real minutes won) |
 | Creative: key on executed code (coverage profile of a reference run per gate) | the tightest key | about 1 card | an input that takes a path the reference run did not is a wrong cache hit; needs the static walk as a floor anyway |
 
 ## 4. One fresh run feeds the rest (CP 8.21d)

@@ -586,6 +586,19 @@
       ],
       "reason": "Andrew 2026-12-16, 'Path A' after the capability audit. What covers the instructions instead: every gate's cache key includes the files (internal/gates/closure_gen.go), so any edit re-runs every slice's gates; TestCPUFiles requires byte-exact regeneration from arch/os/*.tbl; TestRuntimeAsmIsolation, the asm-inventory cap, the doctor probes, the L3-kernel boots on i386, sparc and sparc64 and the trace-equality tests. Same trust model as include/tartarus_runtime.c. No capability changes: all 59 symbols the old assembly exported remain.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQN4GTEtJ26K+TdxpWso2/E6i/sYZtq9pwJk4BhB4wg4RDg\nNOWIvgHE9/JpGQgr2dgTZdHFlnSr8Ge2AdKVS+yQw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-046",
+      "date": "2026-12-16",
+      "checkpoint": "8.21d",
+      "kind": "j",
+      "what": "the card preflight's deleted-path search reads Markdown only for link targets: a retired path named in Markdown prose or a code fence (plan history, done logs) is not a finding; any mention in every other file type, and a Markdown link to it (resolved against the file's folder), is",
+      "paths": [
+        "scripts/card-preflight.sh:453 git grep of deleted paths excludes *.md",
+        "scripts/card-preflight.sh:458 *.md checked for link targets only (outside code fences)"
+      ],
+      "reason": "Andrew 2026-12-16 (links-only in Markdown, after asking what is best for the long-term plans). The plan pack and STATE.md name files that existed then, by design (14 such mentions in docs/v0.4.0 today); a link to a deleted file is a live broken reference and still fails. Build inputs, tests, scripts, JSON and CMake files are searched for any mention (the CP 8.21b CMakeLists class). One rule for every future plan pack, nothing keyed on a version folder. A new check: nothing that ran before is weakened.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQATprVUa13URxTN/Aa0SJ7BapvGWGwJyFmejp5tukn3bxg\n+IMytshguMX2xbwvAg+vTfOSlke0pe4VHsIZ/uBQc=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

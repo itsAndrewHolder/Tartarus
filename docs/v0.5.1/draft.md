@@ -1,4 +1,6 @@
-# v0.5.1 rough draft — Go retirement prep: a fast rewrite loop and an exact oracle
+# v0.5.1 rough draft — the freeze and a fast verify loop
+
+> **Go until Ambrosia (Andrew, 2026-12-16; `docs/research/go-until-ambrosia_decisions.md`):** there is no C89 host port. v0.5.1 keeps the additive freeze (now the base for `tplibc`, the owned compiler and the Ambrosia seed) and the speed work. The Go-vs-C89 host dual-run harness and the port handholding below are dropped (Q3); the A/B comparator survives only as the reference/target twin comparator, and a dual-run returns at the Ambrosia handoff, asymmetric (Q5). Text below that names the rewrite or the port is the 2026-12-08 draft, kept as history.
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` → v0.5.1, including "RSI scoreboard".
 

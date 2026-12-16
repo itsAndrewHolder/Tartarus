@@ -1,4 +1,6 @@
-# v0.6.1 rough draft — harden the self-hosted Tartarus and close the RSI loop's measurement
+# v0.6.1 rough draft — harden v0.6.0 and close the RSI loop's measurement
+
+> **Go until Ambrosia (Andrew, 2026-12-16; `docs/research/go-until-ambrosia_decisions.md`):** there is no self-hosted C89 Tartarus. v0.6.1 hardens v0.6.0 (the stress test's lessons and the owned front end) and automates the scoreboard; text below about the self-hosted host is history.
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` ("Post-v0.6.0 direction" v0.6.x, "RSI scoreboard", "C mastery before the unknown").
 
@@ -57,6 +59,8 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 ## Moved past v0.6.0 by Rev 8.3 (Andrew, 2026-12-12; rows, not yet placed in a release)
 
 Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q20 in `docs/v0.4.0/STATE.md`; plan `docs/v0.4.0/research/plan-of-attack-2026-12-12.md`) moved these items out of v0.4.0, v0.4.1 and v0.5.0. Each keeps a row here so nothing is dropped silently; the grill-me of the release that takes them (wave 2 is v0.6.x, `docs/roadmap.md` "Architecture lane plan") places them. All are admissible because the v0.5.1 freeze is additive (Q1): they join the library and the lane table after the freeze instead of shaping it. Lanes land as rows of the table-driven runner, written once in C. A bug-class-to-lane table is reviewed at each release (Q8), so a class whose lane moved here is never left without evidence unnoticed.
+
+**From v0.6.0 by Go until Ambrosia (Q4, Andrew 2026-12-16):** the microkernel proof of concept (v0.6.0 milestone 5) and the weak-memory gate `L5-weak-mm` (milestone 6) are v0.6.x rows; their specifications stay in `docs/v0.6.0/draft.md` and `docs/roadmap.md` v0.6.0.
 
 **Wave 2 lanes and domains, from v0.4.0 (Q2; the v0.4.0 cards stay in `docs/v0.4.0/checkpoints/` as the specification, status `moved`):**
 
