@@ -338,7 +338,7 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
   - an OS header include (`sys/*`, `unistd.h`, `fcntl.h`, `errno.h`, `dirent.h`, `windows.h`; quoted or angled, any case) outside the slice named `t_os`;
   - every use of a name declared or defined in a stdio, time or OS header. Origin = the first such header on the include chain up from the declaring file, so `pid_t` through `<stdlib.h>` still counts as `<sys/types.h>`, and a `sys/` name counts only for a file directly in a `sys` directory;
   - `FILE`/`EOF` count as stdio and `errno` as OS whatever declares them. `<stdio.h>` became a `T-L1-BANNED-HEADER` row (`tier0_only`, CP 8.20 table), and `checks_pp.cpp` now honours `tier0_only` for header rows.
-  - Signed entry needed: L-034 (the header names and the `t_os` allowance, kind g).
+  - Ledger: L-034 (the header names and the `t_os` allowance, kind g), signed.
 - **Kernel init without a C library** (Andrew: "minimal assembly"). `arch/kernel/t_kernel_init.c` (process 1 of the L3-kernel lanes) included 8 OS headers and must not depend on `t_os`, which it tests. It now makes its own system calls:
   - one generic stub per CPU, `arch/kernel/t_kernel_sys.{i386,sparc,sparc64}.S`: number as first argument, 15 typed labels at one address, listed in `docs/port-kit.md`;
   - the numbers and constants come from generated `include/lanes/<lane>/t_kernel_abi.h` (`internal/gen/kernelabi.go`), checked against each lane's compiler by the doctor probe `doc-kernel-abi`.
@@ -349,7 +349,7 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
   - Files up to 64 MiB are scanned whole; the stdio version classified only the first 2 MiB, so the one large file could get a wrong answer. Larger files are refused (exit 2).
   - `docs/misra/own-findings.json` shrank 111 → 64: the 7 cscan entries, plus 5 `tools/tartarus-core/main.c` Rule 17.3 entries that went stale once `scripts/lint-runtimes.sh` gave Cppcheck the slice include paths. The same change exposed a Rule 18.4 finding at `main.c:107`, fixed in code (`&s[pos]`).
 - **Verify text search replaced** (Andrew: "Recommended solution works best"). `t_cscan`'s locked test feeds its scanner the string `"#include <stdio.h>\n"`, and `t_cscan` is out of amendments.
-  - The new `scripts/check-banned-includes.sh` runs two passes: a lexical pass over every directive (`#if 0`, spaced, trigraph, digraph and line-split forms) and a preprocessor pass (`gcc -M -MG`, computed includes). A self-test covers 15 cases. Signed entry needed: L-033.
+  - The new `scripts/check-banned-includes.sh` runs two passes: a lexical pass over every directive (`#if 0`, spaced, trigraph, digraph and line-split forms) and a preprocessor pass (`gcc -M -MG`, computed includes). A self-test covers 15 cases. Ledger: L-033, signed.
 - **Fixtures.** `testdata/misra25/os_confine/`: the card's six, plus `neg_errno_{unset,untested,stale}_t_os` for 22.8–22.10 (Cppcheck inside `t_os`).
   - Coverage: 21.6, 22.3, 22.7, 22.8, 22.9 and 22.10 enforced; 22.1 partial (owner 8.21a). The 21.6 note no longer claims Tiers 1–3.
 - **Not in the OS-header list:** `pthread.h`, `poll.h`, `signal.h` (the last is already a banned header). A later card can widen the list if a slice reaches them.
