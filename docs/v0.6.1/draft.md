@@ -6,36 +6,36 @@
 
 ## Theme
 
-v0.6.0 proves Tartarus can be Tier 0. v0.6.1 makes the self-hosted Tartarus robust, fast and fault-tested, and it automates the RSI scoreboard so improvement across releases is measured, not claimed. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** there is no Tier 0 C89 Tartarus host; the subject is the C slices, Themis and the seed path, and the Go host is excluded. v0.6.1 hardens the C slices and the seed path, and automates the RSI scoreboard.] No assembly and no libc work (Andrew, 2026-12-08): mastery of RSI in bare C comes first.
+v0.6.0 proves Tartarus can be Tier 0. v0.6.1 makes the self-hosted Tartarus robust, fast and fault-tested, and it automates the RSI scoreboard so improvement across releases is measured, not claimed. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** there is no Tier 0 C89 Tartarus host; the subject is the C slices, Horkos and the seed path, and the Go host is excluded. v0.6.1 hardens the C slices and the seed path, and automates the RSI scoreboard.] No assembly and no libc work (Andrew, 2026-12-08): mastery of RSI in bare C comes first.
 
 ## RSI thread
 
 - **Tartarus fault-tests itself.**
-  - N-th-failure fault sweeps (`L4-faultsweep` over `t_spill`/`t_arena`/`t_os`/`t_threads`, with a shared fault-plan schema) run on the Tartarus host first, so every allocation, file and process failure point is exercised. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the sweeps cover the C slices and Themis; the Go host is excluded (Rev 9: "Fault sweeps cover the C slices and Themis").]
+  - N-th-failure fault sweeps (`L4-faultsweep` over `t_spill`/`t_arena`/`t_os`/`t_threads`, with a shared fault-plan schema) run on the Tartarus host first, so every allocation, file and process failure point is exercised. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the sweeps cover the C slices and Horkos; the Go host is excluded (Rev 9: "Fault sweeps cover the C slices and Horkos").]
   - `L0-reproducible` becomes a dedicated attestation gate, and Tartarus attests its own release with it. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** `L0-reproducible` and attestation cover the C slices and the seed path; the Go host is excluded, and no reproducible-build check applies to it (GUA Q5).]
-- **Speed after the port.** Profile the C89 host and apply zero-penalty discipline to Tartarus's own hot paths: count instructions first (the CP 5.7–5.10 lesson). [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** there is no C89 host to profile; the performance pass covers the C slices, Themis and the seed path, count instructions first; the Go host is excluded, and the host-speed rule moves to the Ambrosia host at the handoff (GUA Q5).]
+- **Speed after the port.** Profile the C89 host and apply zero-penalty discipline to Tartarus's own hot paths: count instructions first (the CP 5.7–5.10 lesson). [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** there is no C89 host to profile; the performance pass covers the C slices, Horkos and the seed path, count instructions first; the Go host is excluded, and the host-speed rule moves to the Ambrosia host at the handoff (GUA Q5).]
 - **The scoreboard runs itself.** Every release candidate automatically produces the scoreboard rows and compares them with the previous release. A regression in any row is a release blocker unless Andrew accepts it with a recorded reason.
 - **Mechanical-precision rows** (`docs/research/ladder-descent-and-mechanical-precision.md`):
   - Performance reports per-symbol ratios with their A/A bands;
   - Upgrade reports slices upgraded with zero hand edits and the Class B residue count.
-- **Self-upgrade drill.** Run the upgrade path on Tartarus's own source from v0.6.0 to v0.6.1, as the release-blocking dogfood. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the v0.5.0 upgrade path applies to Tartarus's C components (the C slices, Themis and the seed path) from v0.6.0, and to the Ambrosia host after the handoff; the Go host is excluded.]
+- **Self-upgrade drill.** Run the upgrade path on Tartarus's own source from v0.6.0 to v0.6.1, as the release-blocking dogfood. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the v0.5.0 upgrade path applies to Tartarus's C components (the C slices, Horkos and the seed path) from v0.6.0, and to the Ambrosia host after the handoff; the Go host is excluded.]
 
 ## Rough milestones
 
-1. Host hardening: fault sweeps over the host, fix what they find, and turn every finding into a negative fixture. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** fault sweeps over the C slices and Themis, not over the Go host.]
+1. Host hardening: fault sweeps over the host, fix what they find, and turn every finding into a negative fixture. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** fault sweeps over the C slices and Horkos, not over the Go host.]
 2. `L0-reproducible` gate and self-attestation. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the gate and attestation cover the C slices and the seed path; the Go host is excluded.]
-3. Host performance pass. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** performance pass over the C slices, Themis and the seed path; the Go host is excluded.]
+3. Host performance pass. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** performance pass over the C slices, Horkos and the seed path; the Go host is excluded.]
 4. Automated scoreboard and release comparison.
-5. Self-upgrade drill, v0.6.0 → v0.6.1. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the drill runs on the C slices, Themis and the seed path; the Go host is excluded.]
+5. Self-upgrade drill, v0.6.0 → v0.6.1. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the drill runs on the C slices, Horkos and the seed path; the Go host is excluded.]
 
 ## Exit criteria (draft)
 
 - Replay the runtime pilot corpus on the self-hosted toolchain and review reopened or outstanding findings. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** on the C slices and the seed path; there is no self-hosted C89 toolchain, and the Go host is excluded.] Each unresolved repair retains its owner and regression case in the next plan. A workaround alone cannot close it.
-- The fault sweep runs on the host with zero unhandled failure points, and every finding has a fixture. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the fault sweep runs over the C slices and Themis with zero unhandled failure points; the Go host is excluded.]
+- The fault sweep runs on the host with zero unhandled failure points, and every finding has a fixture. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the fault sweep runs over the C slices and Horkos with zero unhandled failure points; the Go host is excluded.]
 - `L0-reproducible` is green, and the release is attested. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** green and attested for the C slices and the seed path; the Go host is excluded.]
-- The host is no slower than v0.6.0, and the target is faster. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the C slices, Themis and the seed path are no slower than v0.6.0, and the target is faster; the Go host is excluded.]
+- The host is no slower than v0.6.0, and the target is faster. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the C slices, Horkos and the seed path are no slower than v0.6.0, and the target is faster; the Go host is excluded.]
 - The scoreboard is generated automatically, with no regression against v0.6.0.
-- The self-upgrade drill is green. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the drill is green on the C slices, Themis and the seed path; the Go host is excluded.]
+- The self-upgrade drill is green. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the drill is green on the C slices, Horkos and the seed path; the Go host is excluded.]
 
 ## Open questions
 
@@ -51,10 +51,10 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 - [new] Feed the analyzer `noreturn` contract from the slice manifests so the self-hosted lint gate inherits the same model, and add the null-deref-after-`t_assert` fixture to the host's negative corpus. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** there is no self-hosted C89 host port (GUA Q9); the model goes to the owned front end used by the C slices and the seed path, and the Go host's lint keeps its own copy.]  (why: the fix must not stay a Go-only suppression; the model is data, so the ported lint keeps it for free; source: finding (e), `docs/v0.6.1/draft.md:23`)
 - [new] Run the fault sweeps at shard granularity, so a full sweep fits the job budget and a shard's failure names one allocation/file/process family.  (why: v0.6.1 raises the volume of failure-point tests, which is the same timeout pressure that hit nightly e2e; source: finding (d), `docs/v0.6.1/draft.md:12`)
 
-## Spot check against the Themis plan (2026-12-08; not locked)
+## Spot check against the Horkos plan (2026-12-08; not locked)
 
 - [new] **Two verification rows on the automated scoreboard:** properties settled per rung of the cost ladder (the SAT share should fall release over release), and declared-gap ledger rows (shrink-only).  (acceptance: both rows generated from `settled_by` and the ledger, compared against v0.6.0)
-- [new] **The fault sweep covers Themis.** Themis runs inside the host, so its allocation and file failure points are swept like any other host code; a Themis crash under fault is a refusal (`not_checked`), never a pass.  (acceptance: a fault-injected Themis run yields `not_checked` with the fault named, never `proved`)
+- [new] **The fault sweep covers Horkos.** Horkos runs inside the host, so its allocation and file failure points are swept like any other host code; a Horkos crash under fault is a refusal (`not_checked`), never a pass.  (acceptance: a fault-injected Horkos run yields `not_checked` with the fault named, never `proved`)
 
 ## Moved past v0.6.0 by Rev 8.3 (Andrew, 2026-12-12; rows, not yet placed in a release)
 
@@ -97,7 +97,7 @@ When these land, 12.22's all-lane differential and 13.22's root workspace extend
 | `tartarus audit --ai-trace` (AI-provenance report) | v0.4.0 card 8.43 | Q6 |
 | `tartarus new`, the L1 preview before the lock, `tartarus relock`, `tartarus mutate`, `gen pool`/`gen container --type-header` | v0.4.1 A7 (m6) | Q9; the handholding part (next-action errors, the `gen container` name check, the amend guards) stays in v0.4.1 |
 
-**Themis features past v0.6.0 (Q11; their annotation slots land in v0.5.0, and a lint counts unchecked annotations at every release):** `t_lower` for C99 to C23, GNU and kernel C, and C++ through lowering (reverses C3); checking code under other byte widths (B2 amended; the v0.4.1 lint and audit stay); the constant-time property (B15's v0.4.1 gate stays); reference and target twins as a second projection customer go with `tplibc`, behind the mastery gate. Z4 recursion and `t_hot_assert` removal are v0.5.x after Z6 (`docs/v0.5.1/draft.md`).
+**Horkos features past v0.6.0 (Q11; their annotation slots land in v0.5.0, and a lint counts unchecked annotations at every release):** `t_lower` for C99 to C23, GNU and kernel C, and C++ through lowering (reverses C3); checking code under other byte widths (B2 amended; the v0.4.1 lint and audit stay); the constant-time property (B15's v0.4.1 gate stays); reference and target twins as a second projection customer go with `tplibc`, behind the mastery gate. Z4 recursion and `t_hot_assert` removal are v0.5.x after Z6 (`docs/v0.5.1/draft.md`).
 
 **Trust-chain candidates from the Rev 8.3 re-check against the private Ambrosia notes (not decided; for this release's grill-me):** count the trusted base (lines in the bootstrap chain and the generators the build trusts) as a scoreboard row, since a small trusted base is what keeps independent rebuilds and an auditable seed possible; signed history and independent rebuilders for the source supply chain, which the compiler-side defence does not cover; a formal semantics of Tier 0 C89 as the specification a second, independent implementation is written from, which diverse double-compiling needs over the long run.
 

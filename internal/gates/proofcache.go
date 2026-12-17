@@ -28,7 +28,7 @@ import (
 // summaries and the hot-assert records are recomputed from it exactly as on
 // a cold run. Failures are never stored. The key is engine-neutral: the
 // prover's name and version string are fields, not the key's shape, so a
-// later verifier (Themis) can reuse the layer.
+// later verifier (Horkos) can reuse the layer.
 //
 // The store lives on the host (the sandbox never gets a writable mount to
 // verification evidence, as for the gate cache): the host sends the slice's

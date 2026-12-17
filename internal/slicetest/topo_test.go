@@ -11,7 +11,7 @@ import (
 
 // TestTopoCycleStatus (CP 7.22): compiles and runs core/t_topo's unit test
 // (including 3-node cycle member, cycle-with-downstream-tail, and the 300-node
-// 900-edge Themis-shaped DAG) across x86_64 and i386 host lanes (verifying
+// 900-edge Horkos-shaped DAG) across x86_64 and i386 host lanes (verifying
 // identical traces), and runs the 20,000-step differential fuzz model.
 func TestTopoCycleStatus(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

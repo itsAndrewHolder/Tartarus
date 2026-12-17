@@ -226,7 +226,7 @@ EOF
     cat >"$dir/docs/roadmap.md" <<'EOF'
 # Roadmap (fixture)
 
-## v0.5.0 — Themis
+## v0.5.0 — Horkos
 
 - Measured against `docs/bench/l5-baseline.json` (frozen in v0.4.1 m4).
 - Cppcheck replace target is v0.6.0 in the ledger.

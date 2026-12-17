@@ -35,18 +35,18 @@ Counts: 83 classes, 124 items, 50 decisions, 4 risks; 3 classes are ruled except
 | :- | :- | :- | :- | :- | :- |
 | `BYTE-32` | code assumes an 8-bit byte where CHAR_BIT is 32 and char is as wide as int | `lane:c3x` (v0.4.1): executes every slice with CHAR_BIT 32; `lane:sharc` (v0.4.1): 32-bit bytes with IEEE single floats; `rule:byte-width-lint` (v0.4.1): flags unmasked byte arithmetic; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  | `pilot:msvcrt` (v0.5.0) |
 | `BYTE-16` | code assumes an 8-bit byte where CHAR_BIT is 16 (char and int both 16 bits) | `lane:c28x` (v0.4.1): C28x executes 16-bit bytes; `rule:byte-width-lint` (v0.4.1): flags unmasked byte arithmetic; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
-| `BYTE-ODD` | code assumes a power-of-two byte (CHAR_BIT 9, 24 or 36) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `themis:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+| `BYTE-ODD` | code assumes a power-of-two byte (CHAR_BIT 9, 24 or 36) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
 | `BYTE-MASK` | an 8-bit wrap is relied on without an explicit 0xFF mask | `rule:byte-width-lint` (v0.4.1): flags the unmasked wrap; `lane:c3x` (v0.4.1): executes it with 32-bit chars |  |  |  |
 | `INT-16` | int or size_t assumed wider than 16 bits | `lane:dos16` (v0.4.0): 16-bit int; `lane:L3-avr` (v0.4.1): 16-bit int and size_t; `gate:dos-model-matrix` (v0.4.1): 16-bit size_t in the small models |  |  |  |
 | `INT-LLP64` | long assumed as wide as a pointer | `lane:win-llp64-mingw` (v0.4.0): 32-bit long, 64-bit pointers; `lane:win-llp64-clang-cl` (v0.4.0): same with clang-cl |  |  |  |
-| `INT-NOEXACT` | an exact-width 32-bit (or 16-bit) integer type is assumed to exist | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `types:min-width` (v0.4.1): makes Tier 0 buildable without exact types; `themis:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+| `INT-NOEXACT` | an exact-width 32-bit (or 16-bit) integer type is assumed to exist | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `types:min-width` (v0.4.1): makes Tier 0 buildable without exact types; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
 
 ## int-repr
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `INT-MINRANGE` | int or long assumed to hold more than its minimum C89 range | `lane:dos16` (v0.4.0): int at 16 bits; `lane:i386-gcc` (v0.4.0): long at 32 bits; `lane:win-llp64-mingw` (v0.4.0): long at 32 bits on a 64-bit CPU; `themis:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  |  |
-| `INT-ONES` | two's complement assumed (ones' complement and sign-magnitude are legal C89) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no bitwise operations on possibly negative signed values; `themis:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+| `INT-MINRANGE` | int or long assumed to hold more than its minimum C89 range | `lane:dos16` (v0.4.0): int at 16 bits; `lane:i386-gcc` (v0.4.0): long at 32 bits; `lane:win-llp64-mingw` (v0.4.0): long at 32 bits on a 64-bit CPU; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  |  |
+| `INT-ONES` | two's complement assumed (ones' complement and sign-magnitude are legal C89) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no bitwise operations on possibly negative signed values; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
 | `INT-PAD` | integer types assumed to have no padding bits or trap representations | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no reads of an object's bytes outside a plain copy |  |  | `pilot:msvcrt` (v0.5.0) |
 | `CHAR-SIGN` | plain char signedness assumed | `lane:dos16` (v0.4.0): unsigned plain char (Open Watcom); `lane:dos32` (v0.4.0): unsigned plain char; `gate:L4-unsigned-char` (v0.4.1): -funsigned-char build and diff-exec on x86_64 |  |  |  |
 
@@ -209,8 +209,8 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | Risk | Definition | Owner (release) | By |
 | :- | :- | :- | :- |
 | `CLIFF-ALIAS-KEY` | a module-wide alias summary inside a function's proof key: any edit re-proves every function | `cache:per-function` (v0.5.0) | ambrosia-stage1 |
-| `CLIFF-CONTRACT-TEXT` | contract digests over raw text: reformatting a contract re-proves every caller | `themis:z2-canonical` (v0.5.0) | ambrosia-stage1 |
-| `CLIFF-SOLVER` | solver-encoding instability: a trivially different encoding turns a fast proof into a timeout | `themis:certificates` (v0.5.0) | ambrosia-stage1 |
+| `CLIFF-CONTRACT-TEXT` | contract digests over raw text: reformatting a contract re-proves every caller | `horkos:z2-canonical` (v0.5.0) | ambrosia-stage1 |
+| `CLIFF-SOLVER` | solver-encoding instability: a trivially different encoding turns a fast proof into a timeout | `horkos:certificates` (v0.5.0) | ambrosia-stage1 |
 | `CLIFF-GLOBAL-KEY` | global settings (image ID, timeout) inside a per-function key: every image rebuild re-proves everything | `cache:per-function` (v0.5.0) | ambrosia-stage1 |
 
 ## Decisions cited
@@ -249,7 +249,7 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `cp821h-layer-skip` | `docs/v0.4.0/STATE.md` | layer-skip class carried to CP 8.21g; mode-aware audit sampling proposed |  |
 | `cp821f-timing` | `docs/v0.4.0/STATE.md` | both timing-method items placed and costed at CP 8.21g |  |
 | `kampe-profiles-2026-12-16` | `docs/v0.4.0/STATE.md` | Kampe profiles chosen by pairwise coverage; CHAR_BIT 24 a costed candidate |  |
-| `cp821g-P1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe as a Tier 0 slice on the owned front end; static representation rules; Themis symbolic machine model |  |
+| `cp821g-P1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe as a Tier 0 slice on the owned front end; static representation rules; Horkos symbolic machine model |  |
 | `cp821g-P2a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe byte widths 8, 9, 16, 24, 32, 36 |  |
 | `cp821g-P2b` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe coverage: pairwise every run, three-way at close, growing seeded set |  |
 | `cp821g-P3` | `docs/research/cp8.21g-plan-coherence_decisions.md` | the five Q8 wave-2 lanes return to v0.4.1 |  |

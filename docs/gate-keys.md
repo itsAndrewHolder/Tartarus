@@ -131,7 +131,7 @@ generator is `go run ./internal/gates/closuregen`, run first by `make build`):
    sha256 over the sorted id/digest lines, unit indexes, includes), `dynamic` (reflect method
    lookups a root reaches; must stay empty). `internal/gates/closure_gen.go` holds the gate
    digests, the source digest and the `//go:embed` patterns (the walk type-checks a fixed
-   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Themis's
+   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Horkos's
    per-function verdict cache can read the same format.
 
 **Which table a run trusts.** `gateCodeUsable`: a `make build` binary (runner pinned) was

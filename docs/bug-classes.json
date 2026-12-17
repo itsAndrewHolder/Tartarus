@@ -329,7 +329,7 @@
       "id": "cp821g-P1",
       "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
       "anchor": "| P1 |",
-      "summary": "Kampe as a Tier 0 slice on the owned front end; static representation rules; Themis symbolic machine model"
+      "summary": "Kampe as a Tier 0 slice on the owned front end; static representation rules; Horkos symbolic machine model"
     },
     {
       "id": "cp821g-P2a",
@@ -1303,7 +1303,7 @@
       "note": "generated 6-character single-case external-name map, proven to link"
     },
     {
-      "id": "themis:symbolic-model",
+      "id": "horkos:symbolic-model",
       "kind": "tool",
       "release": "v0.5.0",
       "status": "planned",
@@ -1481,7 +1481,7 @@
       "note": "per-function verdict cache keyed by abstract, body and callee abstracts; settings in a per-run key"
     },
     {
-      "id": "themis:z2-canonical",
+      "id": "horkos:z2-canonical",
       "kind": "tool",
       "release": "v0.5.0",
       "status": "planned",
@@ -1490,7 +1490,7 @@
       "note": "contract digests over a canonical form"
     },
     {
-      "id": "themis:certificates",
+      "id": "horkos:certificates",
       "kind": "tool",
       "release": "v0.5.0",
       "status": "planned",
@@ -1592,7 +1592,7 @@
           "how": "a Kampe machine profile executes it"
         },
         {
-          "item": "themis:symbolic-model",
+          "item": "horkos:symbolic-model",
           "how": "proved for every legal machine shape"
         }
       ],
@@ -1663,7 +1663,7 @@
           "how": "makes Tier 0 buildable without exact types"
         },
         {
-          "item": "themis:symbolic-model",
+          "item": "horkos:symbolic-model",
           "how": "proved for every legal machine shape"
         }
       ],
@@ -1689,7 +1689,7 @@
           "how": "long at 32 bits on a 64-bit CPU"
         },
         {
-          "item": "themis:symbolic-model",
+          "item": "horkos:symbolic-model",
           "how": "proved for every legal machine shape"
         }
       ]
@@ -1708,7 +1708,7 @@
           "how": "no bitwise operations on possibly negative signed values"
         },
         {
-          "item": "themis:symbolic-model",
+          "item": "horkos:symbolic-model",
           "how": "proved for every legal machine shape"
         }
       ],
@@ -2832,14 +2832,14 @@
     {
       "id": "CLIFF-CONTRACT-TEXT",
       "definition": "contract digests over raw text: reformatting a contract re-proves every caller",
-      "owner": "themis:z2-canonical",
+      "owner": "horkos:z2-canonical",
       "by": "ambrosia-stage1",
       "decision": "cp821g-P11"
     },
     {
       "id": "CLIFF-SOLVER",
       "definition": "solver-encoding instability: a trivially different encoding turns a fast proof into a timeout",
-      "owner": "themis:certificates",
+      "owner": "horkos:certificates",
       "by": "ambrosia-stage1",
       "decision": "cp821g-P11"
     },
