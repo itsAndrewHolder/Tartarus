@@ -34,6 +34,15 @@ func TestCardVerifySpine(t *testing.T) {
 	runScriptTest(t, 5*time.Minute, "card-verify: all tests passed", "sh", "scripts/test-card-verify.sh")
 }
 
+// TestTrailingVerify (CP 8.21j) runs scripts/test-trailing-verify.sh: the
+// stamps of the trailing make verify-run (pass, fail, running, crashed,
+// missing, unreadable), last-close across reopens and every index.md,
+// last-pass, check --wait, the close gate, the drift line, wait-idle, and
+// start's refusals; it never starts a run.
+func TestTrailingVerify(t *testing.T) {
+	runScriptTest(t, 5*time.Minute, "test-trailing-verify: all tests passed", "bash", "scripts/test-trailing-verify.sh")
+}
+
 // TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
 // planted faults, each in its own fixture tree, each caught by
 // scripts/card-preflight.sh at its own step within five minutes. It needs
@@ -48,5 +57,5 @@ func TestCardPreflight(t *testing.T) {
 	if d, ok := t.Deadline(); ok && time.Until(d) < limit {
 		limit = time.Until(d) - 10*time.Second
 	}
-	runScriptTest(t, limit, "test-card-preflight: all 6 planted faults caught", "bash", "scripts/test-card-preflight.sh")
+	runScriptTest(t, limit, "test-card-preflight: all 6 planted faults caught, and the base rule holds", "bash", "scripts/test-card-preflight.sh")
 }

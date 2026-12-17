@@ -11,7 +11,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: cfa8781ecb43668202d4971d4db670f68fbcc881ee5b60d9044ddc536a080981 -->
+<!-- source-sha256: 8fdc40560351def807f13d74e1fbb3d7f8f7a5d017d90b0d4eb3ec349ad62646 -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
@@ -239,7 +239,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
-| `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Zeus work). _(fix: `none`)_ | CWE-617 (T) |
+| `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Themis work). _(fix: `none`)_ | CWE-617 (T) |
 | `T-L5-CBMC-FRONTEND` | `L5` | CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers). | Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line. _(fix: `none`)_ | - |
 | `T-L5-CBMC-TIMEOUT` | `L5` | CBMC symbolic execution timed out after FormalTimeout (30s). | Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices. _(fix: `none`)_ | - |
 | `T-L5-OOM` | `L5` | A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory. | Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again. _(fix: `none`)_ | - |

@@ -29,8 +29,14 @@
 #                (Andrew 2026-12-16; prose and plan history may name retired
 #                files, a link to one is broken).
 #
-# The diff: against --base, default the milestone base (`git merge-base HEAD
-# main`), working tree and untracked files included. L3 alone uses the
+# The diff: against --base, default the newest commit on HEAD's first-parent
+# line with a trailing verify-run pass stamp (scripts/trailing-verify.sh
+# last-pass) when it is newer than the milestone base (`git merge-base HEAD
+# main`), else the milestone base; working tree and untracked files included.
+# Everything up to a pass-stamped commit passed the full fresh-cache
+# verify-run (CP 8.21j, Andrew 2026-12-16, ledger L-053). Step 5 alone keeps
+# the milestone base: a new mention of a path deleted earlier in the
+# milestone is still found. L3 alone uses the
 # uncommitted change (against HEAD): it has no cache, and every committed
 # checkpoint ran every slice's L3 in its own full Verify run.
 # "Touches a slice": a file in the slice or one of its dependencies
@@ -88,16 +94,32 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 	echo "card-preflight: $ROOT is not a git work tree" >&2
 	exit 2
 }
+BASE_WHY="given"
 if [ -z "$BASE" ]; then
-	BASE=$(git merge-base HEAD main) || {
+	MBASE=$(git merge-base HEAD main) || {
 		echo "card-preflight: no merge-base of HEAD and main; pass --base" >&2
 		exit 2
 	}
+	BASE=$MBASE
+	BASE_WHY="the milestone base"
+	LAST_PASS=$("$ROOT/scripts/trailing-verify.sh" last-pass --root "$ROOT") || {
+		echo "card-preflight: scripts/trailing-verify.sh last-pass FAILED" >&2
+		exit 1
+	}
+	if [ -n "$LAST_PASS" ] && [ "$LAST_PASS" != "$MBASE" ] && git merge-base --is-ancestor "$MBASE" "$LAST_PASS" &&
+		git merge-base --is-ancestor "$LAST_PASS" HEAD; then
+		BASE=$LAST_PASS
+		BASE_WHY="the newest trailing pass stamp"
+	fi
+else
+	MBASE=$BASE
 fi
-git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null || {
-	echo "card-preflight: --base $BASE is not a commit" >&2
-	exit 2
-}
+for b in "$BASE" "$MBASE"; do
+	git rev-parse --verify --quiet "$b^{commit}" >/dev/null || {
+		echo "card-preflight: base $b is not a commit" >&2
+		exit 2
+	}
+done
 
 START=$(date +%s)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/card-preflight.XXXXXX")
@@ -129,10 +151,10 @@ run() {
 # ---------------------------------------------------------------------------
 # Plan: what the diff touches (python, read-only).
 # ---------------------------------------------------------------------------
-python3 -I - "$ROOT" "$BASE" "$CP" "$WORK" <<'PY' || { echo "card-preflight $CP: FAIL plan: could not read the diff" >&2; exit 1; }
+python3 -I - "$ROOT" "$BASE" "$CP" "$WORK" "$MBASE" <<'PY' || { echo "card-preflight $CP: FAIL plan: could not read the diff" >&2; exit 1; }
 import json, os, re, shlex, subprocess, sys
 
-root, base, cp, work = sys.argv[1:5]
+root, base, cp, work, mbase = sys.argv[1:6]
 
 
 def git(*args: str) -> str:
@@ -149,7 +171,8 @@ def changed(since: str) -> tuple[set[str], set[str]]:
     return ch, deleted
 
 
-milestone, deleted = changed(base)
+milestone, _ = changed(base)
+_, deleted = changed(mbase)  # step 5: deletions since the milestone base
 uncommitted, _ = changed("HEAD")
 
 # Slices and their reverse dependencies.
@@ -360,7 +383,7 @@ with open(os.path.join(work, "plan.sh"), "w") as fh:
 PY
 # shellcheck source=/dev/null
 . "$WORK/plan.sh"
-echo "card-preflight $CP: base $(git rev-parse --short "$BASE"); ${#GO_TEST[@]} Go package(s), ${#L1_SLICES[@]} slice(s) for L1, ${#L3_SLICES[@]} for L3, ${#DELETED[@]} deleted path(s)"
+echo "card-preflight $CP: base $(git rev-parse --short "$BASE") ($BASE_WHY; deleted paths since $(git rev-parse --short "$MBASE")); ${#GO_TEST[@]} Go package(s), ${#L1_SLICES[@]} slice(s) for L1, ${#L3_SLICES[@]} for L3, ${#DELETED[@]} deleted path(s)"
 if [ "$PLAN_ONLY" = 1 ]; then
 	printf '  %s\n' "${WHY[@]}"
 	printf '  go test: %s\n' "${GO_TEST[*]:-none}"

@@ -80,10 +80,15 @@ expect_stderr_contains() {
     fi
 }
 
-# CP 8.21d: card-verify runs a fixed spine (scripts/card-preflight.sh <cp>,
-# make image, make build, VERIFY_RUN_KEEP=1 make verify-run) before the card's
-# lines. Fixture roots carry a silent stub of each, so the cases below test
-# the block runner; T17-T19 test the spine and the timing itself.
+# CP 8.21d/8.21j: card-verify runs a fixed spine before the card's lines: by
+# default the fast spine (scripts/card-preflight.sh <cp>, make image,
+# make build, scripts/trailing-verify.sh last-pass -> make test-e2e-affected
+# BASE=<sha> or make test-e2e, scripts/trailing-verify.sh wait-idle), and
+# with --full the CP 8.21d spine (preflight, image, build,
+# VERIFY_RUN_KEEP=1 make verify-run, wait-idle). Fixture roots carry silent
+# stubs of the preflight and trailing-verify scripts and of the Makefile
+# targets, so the cases below test the block runner; T17-T19 test the --full
+# spine and the timing itself, T20-T25 the fast spine.
 # HOME is private to this run: the stub's kept cache and the timing JSON land
 # under it, never in the real ~/.cache.
 export HOME="$WORK/home"
@@ -100,9 +105,32 @@ build:
 	@:
 verify-run:
 	@mkdir -p "$$HOME/.cache/tartarus/runs" && d=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") && echo "verify-run: gate cache $$d" >&2 && echo "verify-run: kept gate cache $$d" >&2
+test-e2e:
+	@echo "fixture: test-e2e"
+test-e2e-affected:
+	@echo "fixture: test-e2e-affected BASE=$(BASE)"
 MK
     printf '#!/bin/sh\nexit 0\n' >"$1/scripts/card-preflight.sh"
     chmod +x "$1/scripts/card-preflight.sh"
+    cat >"$1/scripts/trailing-verify.sh" <<'TV'
+#!/bin/sh
+# Stub of scripts/trailing-verify.sh for the card-verify spine: last-pass
+# prints $FIXTURE_LAST_PASS (possibly empty); wait-idle prints a marker.
+set -eu
+case ${1:-} in
+last-pass)
+    printf '%s\n' "${FIXTURE_LAST_PASS:-}"
+    ;;
+wait-idle)
+    echo "fixture: wait-idle"
+    ;;
+*)
+    echo "fixture: trailing-verify stub: unexpected args: $*" >&2
+    exit 2
+    ;;
+esac
+TV
+    chmod +x "$1/scripts/trailing-verify.sh"
 }
 
 make_fixture_root() {
@@ -621,7 +649,7 @@ PIPE_ERR="$WORK/pipe.err"
 PIPE_FIRST=$("$CV" 7.1 --root "$F14" 2>"$PIPE_ERR" | head -n 1)
 # CP 8.21d: the spine prints first; the block's 2000 lines then hit the
 # closed pipe, which is what this case tests.
-if [ "$PIPE_FIRST" != "card-verify: spine 1/4: scripts/card-preflight.sh 7.1" ]; then
+if [ "$PIPE_FIRST" != "card-verify: spine 0/4: wait while a trailing verify-run is going" ]; then
     fail "T14 head -1: expected the spine's first line, got '$PIPE_FIRST'"
 fi
 if grep -Fq "Traceback" "$PIPE_ERR"; then
@@ -690,9 +718,9 @@ if grep -Eq 'command[[:space:]]+grep' "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md
 fi
 
 # ---------------------------------------------------------------------------
-# T17. Timing (CP 8.21d): a two-line fixture card prints the per-line table on
-#      stdout before the result line and writes the JSON (spine rows + both
-#      card lines, wall time and island CPU use per line).
+# T17. Timing (CP 8.21d, --full): a two-line fixture card prints the per-line
+#      table on stdout before the result line and writes the JSON (spine rows
+#      + both card lines, wall time and island CPU use per line).
 # ---------------------------------------------------------------------------
 F17=$(make_fixture_root f17_timing)
 cat >"$F17/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
@@ -707,7 +735,7 @@ echo two
 ```
 EOF
 rm -rf "$TARTARUS_CARD_TIMING_DIR"
-run_cv 7.1 --root "$F17"
+run_cv 7.1 --root "$F17" --full
 expect_rc 0 "T17 timing pass"
 expect_stdout_last "card-verify 7.1: pass" "T17 timing stdout"
 grep -Fq 'card-verify 7.1: timing (island ' "$OUT_FILE" || fail "T17: no timing table on stdout"
@@ -737,10 +765,10 @@ assert d["total_wall_s"] >= 1.0, d
 PYCHK
 
 # ---------------------------------------------------------------------------
-# T18. Spine hand-off: the card's lines see TARTARUS_CACHE_DIR set to the kept
-#      fresh cache, lines that repeat a spine command are skipped with "done by
-#      the spine" (timeout prefix included), and the kept cache is removed when
-#      card-verify exits.
+# T18. Spine hand-off (--full, CP 8.21d): the card's lines see
+#      TARTARUS_CACHE_DIR set to the kept fresh cache, lines that repeat a
+#      spine command are skipped with "done by the spine" (timeout prefix
+#      included), and the kept cache is removed when card-verify exits.
 # ---------------------------------------------------------------------------
 F18=$(make_fixture_root f18_spine)
 cat >"$F18/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
@@ -772,7 +800,7 @@ s = open(p).read().replace("image:\n\t@:\n", "image:\n\t@test -z \"$(IMAGE)\" ||
 open(p, "w").write(s)
 PYMK
 rm -f "$HOME/seen-cache"
-run_cv 7.1 --root "$F18"
+run_cv 7.1 --root "$F18" --full
 expect_rc 0 "T18 spine pass"
 for want in 'card-verify: done by the spine: scripts/card-preflight.sh 7.1' \
             'card-verify: done by the spine: make image' \
@@ -787,8 +815,8 @@ seen=$(cat "$HOME/seen-cache")
 [ ! -e "$seen" ] || fail "T18: kept cache $seen not removed"
 
 # ---------------------------------------------------------------------------
-# T19. A failing preflight stops the run before the long spine and before any
-#      card line; the failure names the spine step.
+# T19. A failing preflight stops the run before the long spine (--full) and
+#      before any card line; the failure names the spine step.
 # ---------------------------------------------------------------------------
 F19=$(make_fixture_root f19_preflight_fail)
 printf '#!/bin/sh\necho "planted preflight failure" >&2\nexit 1\n' >"$F19/scripts/card-preflight.sh"
@@ -804,12 +832,214 @@ touch "$HOME/t19-ran"
 EOF
 rm -f "$HOME/t19-ran"
 before=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
-run_cv 7.1 --root "$F19"
+run_cv 7.1 --root "$F19" --full
 expect_rc 1 "T19 preflight fail"
 expect_stderr_contains 'card-verify 7.1: fail spine step: scripts/card-preflight.sh' "T19 names the spine step"
 [ ! -e "$HOME/t19-ran" ] || fail "T19: a card line ran after the preflight failed"
 grep -Fq 'spine 4/4' "$OUT_FILE" && fail "T19: verify-run started after the preflight failed"
 after=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
 [ "$before" -eq "$after" ] || fail "T19: a cache directory was left behind"
+
+# ---------------------------------------------------------------------------
+# T20. Fast spine (CP 8.21j): with a last pass stamp it runs
+#      `make test-e2e-affected BASE=<sha>` and never make verify-run; no gate
+#      cache is kept.
+# ---------------------------------------------------------------------------
+F20=$(make_fixture_root f20_fast_affected)
+cat >"$F20/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Fast spine affected
+
+**Verify.**
+```bash
+set -euo pipefail
+echo "card-line-one"
+```
+EOF
+BASE20=0123456789abcdef0123456789abcdef01234567
+FIXTURE_LAST_PASS="$BASE20"
+export FIXTURE_LAST_PASS
+before20=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+run_cv 7.1 --root "$F20"
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+expect_rc 0 "T20 fast affected pass"
+expect_stdout_last "card-verify 7.1: pass" "T20 fast affected stdout"
+grep -Fxq "fixture: test-e2e-affected BASE=$BASE20" "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T20: make test-e2e-affected did not run with BASE=$BASE20"; }
+if grep -Fq "verify-run: gate cache" "$ERR_FILE"; then
+    cat "$ERR_FILE" >&2
+    fail "T20: the fast spine ran make verify-run"
+fi
+after20=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+[ "$before20" -eq "$after20" ] || fail "T20: the fast spine kept a gate cache"
+
+# ---------------------------------------------------------------------------
+# T21. Fast spine with no last pass stamp runs `make test-e2e` (not -affected).
+# ---------------------------------------------------------------------------
+F21=$(make_fixture_root f21_fast_e2e)
+cat >"$F21/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Fast spine e2e
+
+**Verify.**
+```bash
+set -euo pipefail
+echo "card-line-one"
+```
+EOF
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+run_cv 7.1 --root "$F21"
+expect_rc 0 "T21 fast e2e pass"
+expect_stdout_last "card-verify 7.1: pass" "T21 fast e2e stdout"
+grep -Fxq 'fixture: test-e2e' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T21: make test-e2e did not run"; }
+grep -Fq 'card-verify: spine 4/4: make test-e2e (no commit on this line has a trailing pass stamp; warm gate cache)' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T21: fast spine did not announce make test-e2e"; }
+if grep -Fq 'fixture: test-e2e-affected' "$OUT_FILE"; then
+    cat "$OUT_FILE" >&2
+    fail "T21: make test-e2e-affected ran with no last pass stamp"
+fi
+
+# ---------------------------------------------------------------------------
+# T22. Fast spine defers card lines `make verify-run` (timeout prefix
+#      included) to the trailing run: they are not executed.
+# ---------------------------------------------------------------------------
+F22=$(make_fixture_root f22_deferred)
+cat >"$F22/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Deferred verify-run
+
+**Verify.**
+```bash
+set -euo pipefail
+make verify-run
+timeout 3600 make verify-run
+echo "card-ran-after-deferred"
+```
+EOF
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+run_cv 7.1 --root "$F22"
+expect_rc 0 "T22 deferred pass"
+expect_stdout_last "card-verify 7.1: pass" "T22 deferred stdout"
+for want in 'card-verify: deferred to the trailing run: make verify-run' \
+            'card-verify: deferred to the trailing run: timeout 3600 make verify-run' \
+            'card-ran-after-deferred'; do
+    grep -Fxq -- "$want" "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T22: missing stdout line '$want'"; }
+done
+if grep -Fq "verify-run: gate cache" "$ERR_FILE"; then
+    cat "$ERR_FILE" >&2
+    fail "T22: a deferred make verify-run executed"
+fi
+
+# ---------------------------------------------------------------------------
+# T23. Card line `make test-e2e`: skipped as "done by the spine" in the fast
+#      spine, executed normally under --full.
+# ---------------------------------------------------------------------------
+F23=$(make_fixture_root f23_test_e2e_line)
+cat >"$F23/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Card test-e2e line
+
+**Verify.**
+```bash
+set -euo pipefail
+make test-e2e
+```
+EOF
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+run_cv 7.1 --root "$F23"
+expect_rc 0 "T23 fast test-e2e line"
+expect_stdout_last "card-verify 7.1: pass" "T23 fast test-e2e stdout"
+grep -Fxq 'card-verify: done by the spine: make test-e2e' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T23: fast spine did not skip the card's make test-e2e"; }
+n=$(grep -Fxc 'fixture: test-e2e' "$OUT_FILE" || true)
+[ "$n" -eq 1 ] || { cat "$OUT_FILE" >&2; fail "T23: fast spine expected one make test-e2e (the spine's), got $n"; }
+run_cv 7.1 --root "$F23" --full
+expect_rc 0 "T23 full test-e2e line"
+expect_stdout_last "card-verify 7.1: pass" "T23 full test-e2e stdout"
+if grep -Fxq 'card-verify: done by the spine: make test-e2e' "$OUT_FILE"; then
+    cat "$OUT_FILE" >&2
+    fail "T23: --full skipped the card's make test-e2e"
+fi
+grep -Fxq 'fixture: test-e2e' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T23: --full did not run the card's make test-e2e"; }
+
+# ---------------------------------------------------------------------------
+# T24. The spine's wait-idle output appears before the card's first line.
+# ---------------------------------------------------------------------------
+F24=$(make_fixture_root f24_wait_idle)
+cat >"$F24/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Wait-idle order
+
+**Verify.**
+```bash
+set -euo pipefail
+echo "card-output-after-wait-idle"
+```
+EOF
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+run_cv 7.1 --root "$F24"
+expect_rc 0 "T24 wait-idle pass"
+expect_stdout_last "card-verify 7.1: pass" "T24 wait-idle stdout"
+wline=$(grep -n -F 'fixture: wait-idle' "$OUT_FILE" | head -n 1 | cut -d: -f1)
+cline=$(grep -n -Fx 'card-output-after-wait-idle' "$OUT_FILE" | head -n 1 | cut -d: -f1)
+[ -n "$wline" ] || { cat "$OUT_FILE" >&2; fail "T24: wait-idle stub produced no output"; }
+[ -n "$cline" ] || { cat "$OUT_FILE" >&2; fail "T24: the card's first line produced no output"; }
+if [ "$wline" -ge "$cline" ]; then
+    cat "$OUT_FILE" >&2
+    fail "T24: wait-idle (line $wline) did not run before the card line (line $cline)"
+fi
+# CP 8.21j: the spine itself starts with a wait (a trailing run's timing step
+# never shares the host with the spine), and waits again before the card lines.
+pline=$(grep -n -F 'card-verify: spine 1/4: scripts/card-preflight.sh 7.1' "$OUT_FILE" | head -n 1 | cut -d: -f1)
+[ -n "$pline" ] && [ "$wline" -lt "$pline" ] || { cat "$OUT_FILE" >&2; fail "T24: the spine did not wait before the preflight (wait $wline, preflight $pline)"; }
+[ "$(grep -c -F 'fixture: wait-idle' "$OUT_FILE")" -eq 2 ] || { cat "$OUT_FILE" >&2; fail "T24: expected two waits (spine start, before the card lines)"; }
+
+# ---------------------------------------------------------------------------
+# T25. The timing JSON records the spine: "spine":"fast" by default,
+#      "spine":"full" under --full.
+# ---------------------------------------------------------------------------
+F25=$(make_fixture_root f25_spine_field)
+cat >"$F25/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
+# M7: Fixture
+
+### CP 7.1: Fast spine timing field
+
+**Verify.**
+```bash
+set -euo pipefail
+echo "fast-one"
+```
+
+### CP 7.2: Full spine timing field
+
+**Verify.**
+```bash
+set -euo pipefail
+echo "full-one"
+```
+EOF
+unset FIXTURE_LAST_PASS 2>/dev/null || true
+rm -rf "$TARTARUS_CARD_TIMING_DIR"
+run_cv 7.1 --root "$F25"
+expect_rc 0 "T25 fast spine field"
+set -- "$TARTARUS_CARD_TIMING_DIR"/7.1-*.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T25: expected one fast timing JSON, got: $*"
+python3 -I - "$1" <<'PYCHK' || fail "T25: fast timing JSON does not say spine=fast"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["cp"] == "7.1" and d["spine"] == "fast", d
+PYCHK
+rm -rf "$TARTARUS_CARD_TIMING_DIR"
+run_cv 7.2 --root "$F25" --full
+expect_rc 0 "T25 full spine field"
+set -- "$TARTARUS_CARD_TIMING_DIR"/7.2-*.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T25: expected one full timing JSON, got: $*"
+python3 -I - "$1" <<'PYCHK' || fail "T25: full timing JSON does not say spine=full"
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["cp"] == "7.2" and d["spine"] == "full", d
+PYCHK
 
 printf '%s\n' 'card-verify: all tests passed'

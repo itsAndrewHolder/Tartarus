@@ -290,9 +290,11 @@ That is 66,799 cases per lane, all equal, in both runs. Every timed case then en
 ## Reproduce
 
 ```
-scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1 -timeout 60m
-NEARASM_OUT=testdata/near-asm/results scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1 -timeout 60m
+scripts/run-alone.sh TestNearAsmExperiment -- scripts/host-bounded.sh go test -v ./internal/timing -run '^TestNearAsmExperiment$' -count=1 -timeout 60m
+NEARASM_OUT=testdata/near-asm/results scripts/run-alone.sh TestNearAsmExperiment -- scripts/host-bounded.sh go test -v ./internal/timing -run '^TestNearAsmExperiment$' -count=1 -timeout 60m
 ```
+
+`scripts/run-alone.sh` holds the timing lock (CP 8.21j), so the measurement never runs beside a trailing verify-run. The saved results are checked without the image by `TestNearAsmSavedResults` (plain `go test ./...`); `TestNearAsmSmoke` builds, diff-executes and times three rounds of `add8` per lane, and its diff-exec case count must equal the saved one.
 
 - **The first command** is the card's check.
 - **The second** also writes `results.json` (raw samples, APERF readings, rounds redone) and `tables.md`. From this card's close on, both also list the held cells. The cited run predates that field, so its held cells were derived from its samples.

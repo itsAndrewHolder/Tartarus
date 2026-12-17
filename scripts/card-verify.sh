@@ -4,7 +4,7 @@
 # under `bash -euo pipefail` from the repo root, and print one result line.
 #
 # Usage:
-#   scripts/card-verify.sh <cp> [--root <dir>]
+#   scripts/card-verify.sh <cp> [--full] [--root <dir>]
 #
 # Output:
 #   Pass: stdout ends with `card-verify <cp>: pass`
@@ -28,19 +28,36 @@
 #     truncates a caller's redirected log file. Because `grep -q` drains stdin,
 #     never pipe a non-terminating producer into `grep -q` inside a Verify block.
 #
-# The spine (CP 8.21d): before the card's own lines, card-verify runs, from
-# the root and in this order, stopping at the first failure:
+# The spine (CP 8.21d; fast by default since CP 8.21j): before the card's own
+# lines, card-verify runs, from the root and in this order, stopping at the
+# first failure:
+#   scripts/trailing-verify.sh wait-idle   (CP 8.21j: a trailing run's
+#     timing step never shares the host with the spine)
 #   scripts/card-preflight.sh <cp>   (the five-minute check; CP 8.21d)
 #   make image
 #   make build
-#   VERIFY_RUN_KEEP=1 make verify-run   (dogfood + e2e on one fresh gate cache)
-# and exports TARTARUS_CACHE_DIR to the kept fresh cache for the card's lines,
-# so they reuse what the fresh run computed. A card line that is exactly one
-# of these spine commands (optionally behind `timeout <n>`) is skipped with
-# "done by the spine"; every other line runs unchanged. The kept cache is
-# removed when card-verify exits, pass, fail or signal. The fresh-cache rule
-# (CP 7.15a) holds: each slice's first gate run in the card is on an empty
-# cache. There is no switch to leave the spine out.
+#   make test-e2e-affected BASE=<the newest commit on HEAD's first-parent
+#     line with a trailing pass stamp>, or make test-e2e when none has one
+#     (the E2E tests the change reaches, CP 7.19b/7.19e, on the warm cache)
+#   scripts/trailing-verify.sh wait-idle   (the card's lines, timing lines
+#     included, never run beside a trailing verify-run)
+# No fresh-cache verify-run runs inside the close (Andrew 2026-12-16, CP
+# 8.21j, ledger L-052): it trails on the commit that closes the card
+# (scripts/trailing-verify.sh start <commit>, after the commit), and the next
+# close, PR, merge or tag waits for its pass stamp. A card line `make
+# verify-run` is deferred to that trailing run; a card line `make test-e2e` is
+# done by the spine's affected run (the CP 7.19b rule).
+#
+# --full keeps the CP 8.21d spine: preflight, make image, make build,
+# VERIFY_RUN_KEEP=1 make verify-run (dogfood + e2e on one fresh gate cache),
+# then the wait, and exports TARTARUS_CACHE_DIR to the kept fresh cache for
+# the card's lines, so they reuse what the fresh run computed; the kept cache
+# is removed when card-verify exits, pass, fail or signal. Use it when the
+# close itself must be the full run (CP 8.21j's own close).
+#
+# In either spine, a card line that is exactly one of the spine commands
+# (optionally behind `timeout <n>`) is skipped with "done by the spine"; every
+# other line runs unchanged.
 #
 # Timing (CP 8.21d): every top-level line's wall time and the CPU island's use
 # ((user+nice+system) jiffies over wall, from /proc/stat) are written to
@@ -427,60 +444,92 @@ trap '_cv_on_debug "$LINENO"' DEBUG
 """
 
 
-# CP 8.21d: the fixed spine. Each entry is (label, bash lines). The labels are
-# what the timing table shows; SPINE_COMMANDS are the card lines it replaces.
-def spine_commands(cp: str) -> list[tuple[str, ...]]:
-    return [
-        ("scripts/card-preflight.sh", cp),
-        ("make", "image"),
-        ("make", "build"),
-        ("make", "verify-run"),
-    ]
+# CP 8.21d: the fixed spine; CP 8.21j: fast by default, the CP 8.21d spine
+# with --full. spine_commands are the card lines a spine replaces, each with
+# the reason the timing table and the log show.
+DONE_BY_SPINE = "done by the spine"
+# --full (set once by main): the CP 8.21d spine instead of the fast one.
+FULL_SPINE = False
+DEFERRED = "deferred to the trailing run"
 
 
-def build_spine(cp: str, state_dir: str) -> list[str]:
+def spine_commands(cp: str, full: bool) -> dict[tuple[str, ...], str]:
+    cmds = {
+        ("scripts/card-preflight.sh", cp): DONE_BY_SPINE,
+        ("make", "image"): DONE_BY_SPINE,
+        ("make", "build"): DONE_BY_SPINE,
+    }
+    if full:
+        cmds[("make", "verify-run")] = DONE_BY_SPINE
+    else:
+        cmds[("make", "test-e2e")] = DONE_BY_SPINE
+        cmds[("make", "verify-run")] = DEFERRED
+    return cmds
+
+
+WAIT_IDLE = [
+    "echo 'card-verify: the card lines run with no trailing verify-run beside them'",
+    "scripts/trailing-verify.sh wait-idle",
+]
+
+
+def build_spine(cp: str, state_dir: str, full: bool) -> list[str]:
     q_state = shlex.quote(state_dir)
     q_cp = shlex.quote(cp)
-    return [
+    head = [
         f"_cv_state={q_state}",
+        # A trailing verify-run's timing step must not share the host with the
+        # spine (CP 8.21j: a busy host fails it as inconclusive, which reopens
+        # its card), so the spine starts once no trailing run is going.
+        "echo 'card-verify: spine 0/4: wait while a trailing verify-run is going'",
+        "scripts/trailing-verify.sh wait-idle",
         f"echo 'card-verify: spine 1/4: scripts/card-preflight.sh '{q_cp}",
         f"scripts/card-preflight.sh {q_cp}",
         "echo 'card-verify: spine 2/4: make image'",
         "make image",
         "echo 'card-verify: spine 3/4: make build'",
         "make build",
+    ]
+    if not full:
+        return head + [
+            "_cv_base=$(scripts/trailing-verify.sh last-pass) || { echo 'card-verify: spine: scripts/trailing-verify.sh last-pass FAILED' >&2; false; }",
+            "if [ -n \"$_cv_base\" ]; then echo \"card-verify: spine 4/4: make test-e2e-affected BASE=$_cv_base (the E2E tests the change since the newest commit with a trailing pass stamp reaches; warm gate cache)\"; make test-e2e-affected BASE=\"$_cv_base\"; else echo 'card-verify: spine 4/4: make test-e2e (no commit on this line has a trailing pass stamp; warm gate cache)'; make test-e2e; fi",
+            "echo 'card-verify: spine done (fast close): the fresh-cache make verify-run trails on the commit that closes the card (scripts/trailing-verify.sh start <commit>)'",
+        ] + WAIT_IDLE
+    return head + [
         "echo 'card-verify: spine 4/4: VERIFY_RUN_KEEP=1 make verify-run'",
         "VERIFY_RUN_KEEP=1 make verify-run 2>&1 | awk -v f=\"$_cv_state/cache_dir\" '{ print; fflush() } /^verify-run: gate cache / { d = $0; sub(/^verify-run: gate cache /, \"\", d); print d > f; close(f) }'",
         "TARTARUS_CACHE_DIR=$(cat \"$_cv_state/cache_dir\" 2>/dev/null || true)",
         "[ -n \"$TARTARUS_CACHE_DIR\" ] && [ -d \"$TARTARUS_CACHE_DIR\" ] || { echo 'card-verify: spine: verify-run kept no gate cache FAILED' >&2; false; }",
         "export TARTARUS_CACHE_DIR",
         "echo \"card-verify: spine done; the card's lines reuse the fresh gate cache $TARTARUS_CACHE_DIR\"",
-    ]
+    ] + WAIT_IDLE
 
 
-def spine_skip_command(line: str, cp: str) -> bool:
-    """True when the whole line is one spine command, optionally behind timeout."""
+def spine_skip_command(line: str, cp: str, full: bool) -> str | None:
+    """The skip reason when the whole line is one spine command, optionally behind timeout."""
     try:
         toks = shlex.split(line, comments=True)
     except ValueError:
-        return False
+        return None
     if toks and toks[0] == "timeout":
         toks = toks[1:]
         while toks and toks[0].startswith("-"):
             toks = toks[1:]
         if not toks:
-            return False
+            return None
         toks = toks[1:]  # the duration
-    return tuple(toks) in spine_commands(cp)
+    return spine_commands(cp, full).get(tuple(toks))
 
 
-def rewrite_block(block_lines: list[str], cp: str) -> tuple[list[str], set[int]]:
+def rewrite_block(block_lines: list[str], cp: str, full: bool) -> tuple[list[str], dict[int, str]]:
     out: list[str] = []
-    skipped: set[int] = set()
+    skipped: dict[int, str] = {}
     for i, ln in enumerate(block_lines, start=1):
-        if spine_skip_command(ln, cp):
-            skipped.add(i)
-            msg = f"card-verify: done by the spine: {ln.strip()}"
+        reason = spine_skip_command(ln, cp, full)
+        if reason is not None:
+            skipped[i] = reason
+            msg = f"card-verify: {reason}: {ln.strip()}"
             out.append(f"printf '%s\\n' {shlex.quote(msg)}")
         else:
             out.append(ln)
@@ -552,7 +601,7 @@ def summarize_timing(
     spine_lines: list[str],
     block_lines: list[str],
     block_start_line: int,
-    skipped: set[int],
+    skipped: dict[int, str],
 ) -> list[dict]:
     events: list[tuple[int, float, dict[int, int]]] = []
     try:
@@ -618,7 +667,8 @@ def summarize_timing(
                 if b > len(block_lines):
                     continue
                 row = {"region": "card", "line": b, "card_line": block_start_line + b - 1,
-                       "command": block_lines[b - 1].strip(), "skipped": b in skipped}
+                       "command": block_lines[b - 1].strip(), "skipped": b in skipped,
+                       "skip_reason": skipped.get(b)}
             row.update({"wall_s": 0.0, "busy_jiffies": 0, "runs": 0,
                         "cache_checks": 0, "cache_hits": 0, "cache_gates": 0})
             rows[ln] = row
@@ -658,6 +708,7 @@ def write_timing(cp: str, status: str, started: float, finished: float,
     doc = {
         "schema": 1,
         "cp": cp,
+        "spine": "full" if FULL_SPINE else "fast",
         "status": status,
         "started": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
         "total_wall_s": round(finished - started, 3),
@@ -690,7 +741,7 @@ def print_timing_table(cp: str, island_spec: str, island: list[int], rows: list[
         if len(cmd) > 90:
             cmd = cmd[:87] + "..."
         if r["skipped"]:
-            cmd = "(done by the spine) " + cmd
+            cmd = f"({r.get('skip_reason') or DONE_BY_SPINE}) " + cmd
         busy = "-" if r["island_cpus_busy"] is None else f"{r['island_cpus_busy']:.1f} ({r['island_cpu_pct']:.0f}%)"
         cache = f"{r['cache_hits']}/{r['cache_gates']}" if r["cache_checks"] else "-"
         lines.append(f"  {tag:<7} {r['wall_s']:>9.1f} {busy:>12} {cache:>12}  {cmd}")
@@ -725,7 +776,7 @@ def remove_kept_cache(state_dir: str) -> None:
 def finish_timing(cp: str, status: str, started: float, island_spec: str,
                   island: list[int], timing_path: str, prologue_n: int,
                   spine_lines: list[str], block_lines: list[str],
-                  block_start_line: int, skipped: set[int]) -> None:
+                  block_start_line: int, skipped: dict[int, str]) -> None:
     end_t = time.time()
     rows = summarize_timing(timing_path, end_t, read_proc_stat(), island, prologue_n,
                             spine_lines, block_lines, block_start_line, skipped)
@@ -789,8 +840,8 @@ def run_verify_block(
     timing_path = os.path.join(tmp_dir, "timing.tsv")
     state_dir = os.path.join(tmp_dir, "state")
     os.mkdir(state_dir, 0o700)
-    spine_lines = build_spine(cp, state_dir)
-    run_lines, skipped = rewrite_block(block_lines, cp)
+    spine_lines = build_spine(cp, state_dir, FULL_SPINE)
+    run_lines, skipped = rewrite_block(block_lines, cp, FULL_SPINE)
     prologue_line_count = 0
     proc = None
     t_out = None
@@ -939,7 +990,14 @@ def main(argv: list[str]) -> int:
         default=default_root,
         help="Repository root containing docs/v0.4.0/checkpoints/M<n>.md",
     )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Run the CP 8.21d spine (a fresh-cache make verify-run inside the close) instead of the fast one",
+    )
     args = parser.parse_args(argv[2:])
+    global FULL_SPINE
+    FULL_SPINE = args.full
 
     cp = args.cp
     if not CP_ID_RE.fullmatch(cp):

@@ -1,5 +1,5 @@
-<!-- Requested by Andrew 2026-12-05 as a v0.5.0 task that comes before Zeus ingestion. Drafted by a DeepSeek subagent, citations spot-checked; preliminary until a v0.5.0 grill-me locks it. -->
-# v0.5.0 preliminary plan — repeatable Tier 0 upgrade path (ships before Zeus ingestion)
+<!-- Requested by Andrew 2026-12-05 as a v0.5.0 task that comes before Themis ingestion. Drafted by a DeepSeek subagent, citations spot-checked; preliminary until a v0.5.0 grill-me locks it. -->
+# v0.5.0 preliminary plan — repeatable Tier 0 upgrade path (ships before Themis ingestion)
 
 Status: preliminary, pre-grill-me. No checkpoints, no code. Grounded in `docs/roadmap.md`,
 `docs/v0.4.0/checkpoints/M3.md` (CP 3.12), `internal/contract/{lock,manifest,ratchet}.go`,
@@ -32,7 +32,7 @@ Enumerated, not hand-listed, and versioned in the release:
 - `examples/*` — the slices under `examples/` (5 as of 2026-12-08; counted by the generator, never by hand); only those whose manifest declares (or defaults
   to) `compliance: portable` are Tier 0 (`internal/contract/manifest.go:37-50,112`).
 - shared runtime/headers in `include/` and `tools/tartarus-lint`, which are stamped too.
-- **future self-hosted Tartarus** (v0.6.0): the C89 rewrite of `cmd/` + `internal/`. [**Dropped (Andrew, 2026-12-16, Go until Ambrosia):** no C89 rewrite; the path applies to the C slices, Zeus and the seed path, and to the Ambrosia host after Ascension.]
+- **future self-hosted Tartarus** (v0.6.0): the C89 rewrite of `cmd/` + `internal/`. [**Dropped (Andrew, 2026-12-16, Go until Ambrosia):** no C89 rewrite; the path applies to the C slices, Themis and the seed path, and to the Ambrosia host after Ascension.]
 
 Proposed: `upgrade/tier0-inventory.json` (new) records slice roots + required tier per release; a
 gate fails if a slice exists on disk that the inventory does not cover, so the set can only be

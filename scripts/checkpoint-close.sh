@@ -4,6 +4,7 @@
 #
 # Usage:
 #   scripts/checkpoint-close.sh <cp> --next <next-cp> [options]
+#   scripts/checkpoint-close.sh <cp> --reopen --reason "<text>"   (CP 8.21j)
 #
 # Updates (atomically via same-directory temp file + rename):
 #   - docs/v0.4.0/checkpoints/index.md (flip <cp> todo->done, refresh Totals
@@ -15,6 +16,16 @@
 # Refuses to close (exit 1, no file touched) while scripts/strictness-check.sh
 # (CP 8.11a), run first with --root <root>, reports an unsigned loosening or a
 # bad ledger entry.
+#
+# CP 8.21j: then refuses to close while the previous card's close commit has
+# no trailing verify-run pass stamp (scripts/trailing-verify.sh gate): it
+# waits while that run is going, and on a failed run refuses naming its log.
+# After the close is committed, start its own trailing run:
+#   scripts/trailing-verify.sh start HEAD
+# --reopen undoes a close whose trailing run failed: the index row goes back
+# to todo, STATE.md Current says so, Next becomes that card and the Done log
+# gets a "<cp> (reopened)" row; the card closes again (once its fix is in)
+# with an ordinary close. A reopen needs no stamp.
 #
 # Never infers Next. Never writes in place. Never edits prose sections other
 # than the appended Done log row. Never runs git commit.
@@ -83,6 +94,32 @@ def run_strictness_check(default_root: Path, root: Path) -> None:
         for line in (proc.stdout + proc.stderr).splitlines():
             print(f"checkpoint-close: {line}", file=sys.stderr)
         die(f"strictness-check failed (exit {proc.returncode}); refusing to close")
+
+
+def run_trailing_gate(default_root: Path, root: Path) -> None:
+    """CP 8.21j: refuse to close while the previous card's close commit has no
+    trailing verify-run pass stamp; while that run is going, wait for it
+    (scripts/trailing-verify.sh gate, at most TARTARUS_TRAILING_WAIT seconds)."""
+    script = default_root / "scripts" / "trailing-verify.sh"
+    try:
+        wait_s = int(os.environ.get("TARTARUS_TRAILING_WAIT", "7200"))
+    except ValueError:
+        die("TARTARUS_TRAILING_WAIT must be whole seconds", code=2)
+    try:
+        proc = subprocess.run(
+            [str(script), "gate", "--root", str(root)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=wait_s + 600,
+            text=True,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        die(f"trailing-verify gate could not run ({exc}); refusing to close")
+    for line in (proc.stdout + proc.stderr).splitlines():
+        print(f"checkpoint-close: {line}", file=sys.stderr)
+    if proc.returncode != 0:
+        die("the previous card's trailing verify-run has no pass stamp; refusing to close")
 
 
 def split_md_row(line: str) -> list[str]:
@@ -210,6 +247,16 @@ def parse_args(argv: list[str], default_root: str) -> argparse.Namespace:
         help="Repository root directory (default: repo containing this script)",
     )
     parser.add_argument(
+        "--reopen",
+        action="store_true",
+        help="Reopen a done checkpoint whose trailing verify-run failed (CP 8.21j): index row back to todo, STATE.md Next to it; needs --reason",
+    )
+    parser.add_argument(
+        "--reason",
+        default=None,
+        help="One-line reason for --reopen (the failing trailing run and its log)",
+    )
+    parser.add_argument(
         "--image-budget",
         action="store_true",
         help="Measure the Docker image and append a budget entry to docker/image-budget.json",
@@ -235,11 +282,20 @@ def parse_args(argv: list[str], default_root: str) -> argparse.Namespace:
     if not CP_ID_RE.match(args.cp):
         die(f"invalid checkpoint id {args.cp!r}", code=2)
 
-    if args.next_cp is None or not args.next_cp.strip():
-        die("--next is required (Next is never inferred)", code=2)
-    args.next_cp = args.next_cp.strip()
-    if args.next_cp == args.cp:
-        die(f"--next ({args.next_cp}) must differ from the closed checkpoint ({args.cp})", code=2)
+    if args.reopen:
+        if args.next_cp is not None or args.summary is not None or args.current is not None or args.image_budget:
+            die("--reopen takes only --reason (and --date, --root): Next becomes the reopened card", code=2)
+        if args.reason is None or not args.reason.strip():
+            die("--reopen requires a non-empty --reason", code=2)
+        args.reason = validate_cell_text(args.reason, "--reason")
+    else:
+        if args.reason is not None:
+            die("--reason goes with --reopen", code=2)
+        if args.next_cp is None or not args.next_cp.strip():
+            die("--next is required (Next is never inferred)", code=2)
+        args.next_cp = args.next_cp.strip()
+        if args.next_cp == args.cp:
+            die(f"--next ({args.next_cp}) must differ from the closed checkpoint ({args.cp})", code=2)
 
     if args.date is None:
         args.date = datetime.date.today().isoformat()
@@ -364,12 +420,16 @@ def update_index(
     if len(cp_matches) > 1:
         die(f"checkpoint {cp} appears {len(cp_matches)} times in index.md")
     cp_info = cp_matches[0]
-    if cp_info["status"] != "todo":
-        die(f"checkpoint {cp} has status {cp_info['status']!r} in index.md, expected 'todo'")
+    expect = "done" if next_cp is None else "todo"
+    if cp_info["status"] != expect:
+        die(f"checkpoint {cp} has status {cp_info['status']!r} in index.md, expected {expect!r}")
 
-    # Validate --next explicitly against index.md (never inferred).
-    m_close = MILESTONE_CLOSE_RE.match(next_cp)
-    if m_close:
+    # Validate --next explicitly against index.md (never inferred); a reopen
+    # (CP 8.21j) has none: its Next is the reopened card.
+    m_close = MILESTONE_CLOSE_RE.match(next_cp) if next_cp is not None else None
+    if next_cp is None:
+        next_info = {"kind": "reopen"}
+    elif m_close:
         ms_name = m_close.group(1)
         if ms_name not in ms_heading_idx:
             die(f"--next milestone {ms_name} not found in index.md", code=2)
@@ -396,12 +456,14 @@ def update_index(
             "milestone": row["milestone"],
         }
 
-    # Flip the target row's final status cell (todo -> done), preserving all earlier columns.
+    # Flip the target row's final status cell (todo -> done; done -> todo for a
+    # reopen), preserving all earlier columns.
+    src, dst = ("done", "todo") if next_cp is None else ("todo", "done")
     target_idx = cp_info["line_idx"]
     target_line = lines[target_idx]
-    flipped, count = re.subn(r"(\|\s*)todo(\s*\|\s*)$", r"\1done\2", target_line, count=1)
+    flipped, count = re.subn(rf"(\|\s*){src}(\s*\|\s*)$", rf"\g<1>{dst}\g<2>", target_line, count=1)
     if count != 1:
-        die(f"index.md:{target_idx + 1}: could not flip trailing 'todo' cell for checkpoint {cp}")
+        die(f"index.md:{target_idx + 1}: could not flip trailing '{src}' cell for checkpoint {cp}")
     lines[target_idx] = flipped
 
     # Recompute counts directly from the modified lines (never increment stale numbers).
@@ -484,8 +546,10 @@ def update_state(
     date_str: str,
     summary_arg: str | None,
     current_arg: str | None,
+    reopen_reason: str | None = None,
 ) -> str:
     lines = raw.split("\n")
+    reopen = next_info["kind"] == "reopen"
     if ends_nl:
         lines = lines[:-1]
 
@@ -534,15 +598,20 @@ def update_state(
     if not plan_line.rstrip().endswith("|"):
         die(f"STATE.md:{plan_idx + 1}: malformed Plan revision row")
     plan_body = plan_line.rstrip()[:-1].rstrip()
-    if re.search(rf"\bafter CP {re.escape(cp)}$", plan_body):
-        die(f"STATE.md Plan revision already ends with 'after CP {cp}'")
+    after = f"after reopening CP {cp}" if reopen else f"after CP {cp}"
+    if re.search(rf"\b{re.escape(after)}$", plan_body):
+        die(f"STATE.md Plan revision already ends with '{after}'")
     count_clause = (
         f"; {totals['done']} done, {totals['todo']} to do "
         f"({totals['total']} rows / {totals['active']} active; "
         f"{totals['superseded']} superseded, {totals['moved']} moved) "
-        f"after CP {cp}"
+        f"{after}"
     )
     lines[plan_idx] = f"{plan_body}{count_clause} |"
+
+    if reopen:
+        return reopen_state(lines, ends_nl, cp_info, date_str, reopen_reason or "",
+                            curr_idx, next_idx, done_log_heading_idx)
 
     # 2. Current row.
     prev_match = CURRENT_PREV_CP_RE.search(lines[curr_idx])
@@ -580,6 +649,8 @@ def update_state(
     )
     last_row_idx: int | None = None
     sep_row_idx: int | None = None
+    closes = reopens = 0
+    dup_idx = None
     for idx in range(done_log_heading_idx + 1, done_log_end):
         line = lines[idx]
         if not line.startswith("|"):
@@ -588,10 +659,16 @@ def update_state(
         if len(cells) >= 3:
             if DATE_RE.match(cells[0]):
                 if cells[1] == cp:
-                    die(f"STATE.md:{idx + 1}: Done log already contains an entry for CP {cp}")
+                    closes += 1
+                    dup_idx = idx
+                elif cells[1] == f"{cp} (reopened)":
+                    reopens += 1
                 last_row_idx = idx
             elif cells[0] == ":-" and sep_row_idx is None:
                 sep_row_idx = idx
+    # A card closes again only after a reopen (CP 8.21j) for each earlier close.
+    if closes > reopens:
+        die(f"STATE.md:{dup_idx + 1}: Done log already contains an entry for CP {cp}")
 
     if last_row_idx is None:
         last_row_idx = sep_row_idx
@@ -606,6 +683,37 @@ def update_state(
     done_line = f"| {date_str} | {cp} | {done_result} |"
     lines.insert(last_row_idx + 1, done_line)
 
+    return "\n".join(lines) + ("\n" if ends_nl else "")
+
+
+def reopen_state(lines: list[str], ends_nl: bool, cp_info: dict, date_str: str, reason: str,
+                 curr_idx: int, next_idx: int, done_log_heading_idx: int) -> str:
+    """CP 8.21j: a failed trailing run reopens its card; the fix is the next work."""
+    cp = cp_info["id"]
+    lines[curr_idx] = f"| **Current** | **CP {cp} reopened ({date_str}).** {ensure_sentence(reason)} |"
+    lines[next_idx] = (
+        f"| **Next** | **CP {cp}: {cp_info['title']}** (reopened {date_str}: fix what its trailing "
+        f"verify-run found, then close it again; card in `checkpoints/{cp_info['milestone']}.md`). |"
+    )
+    done_log_end = next(
+        (i for i in range(done_log_heading_idx + 1, len(lines)) if lines[i].startswith("## ")),
+        len(lines),
+    )
+    closes = reopens = 0
+    last_row_idx = None
+    for idx in range(done_log_heading_idx + 1, done_log_end):
+        if not lines[idx].startswith("|"):
+            continue
+        cells = split_md_row(lines[idx])
+        if len(cells) >= 3 and DATE_RE.match(cells[0]):
+            if cells[1] == cp:
+                closes += 1
+            elif cells[1] == f"{cp} (reopened)":
+                reopens += 1
+            last_row_idx = idx
+    if closes <= reopens or last_row_idx is None:
+        die(f"STATE.md Done log has no open close of CP {cp} to reopen")
+    lines.insert(last_row_idx + 1, f"| {date_str} | {cp} (reopened) | {ensure_sentence(reason)} |")
     return "\n".join(lines) + ("\n" if ends_nl else "")
 
 
@@ -853,6 +961,8 @@ def main() -> int:
 
     root = Path(args.root).resolve()
     run_strictness_check(Path(default_root), root)
+    if not args.reopen:
+        run_trailing_gate(Path(default_root), root)
     index_path = root / "docs" / "v0.4.0" / "checkpoints" / "index.md"
     state_path = root / "docs" / "v0.4.0" / "STATE.md"
     budget_path = root / "docker" / "image-budget.json"
@@ -872,6 +982,7 @@ def main() -> int:
         args.date,
         args.summary,
         args.current,
+        args.reason,
     )
 
     writes: list[tuple[Path, str, str, os.stat_result]] = [
@@ -898,10 +1009,23 @@ def main() -> int:
 
     write_files_atomically(writes)
 
+    if args.reopen:
+        print(
+            f"checkpoint-close: reopened CP {args.cp}; Next is CP {args.cp} "
+            f"({totals['done']} done, {totals['todo']} to do, "
+            f"{totals['superseded']} superseded, {totals['moved']} moved; "
+            f"{totals['total']} rows / {totals['active']} active)"
+        )
+        return 0
     next_label = (
         next_info["label"]
         if next_info["kind"] == "milestone_close"
         else f"CP {next_info['id']}"
+    )
+    print(
+        "checkpoint-close: after committing the close, start its trailing run: "
+        "scripts/trailing-verify.sh start HEAD",
+        file=sys.stderr,
     )
     print(
         f"checkpoint-close: closed CP {args.cp} -> next {next_label} "

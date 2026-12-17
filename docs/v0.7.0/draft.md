@@ -2,7 +2,7 @@
 
 > Preliminary rough draft (2026-12-08). It is not a plan and not locked. Canonical direction: `docs/roadmap.md` ("Post-v0.6.0 direction" v0.7.0, "RSI scoreboard", "C mastery before the unknown").
 >
-> **Entry condition:** v0.6.1 is released. Its automated scoreboard, self-upgrade drill and host fault sweeps are the baseline v0.7.0 is measured against. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the baseline is the scoreboard, the self-upgrade drill and the fault sweeps over the C slices and Zeus; the Go host is excluded.] **Release pattern:** every X.Y.0 is followed by an X.Y.1 that hardens and measures it, so v0.7.0 is followed by v0.7.1.
+> **Entry condition:** v0.6.1 is released. Its automated scoreboard, self-upgrade drill and host fault sweeps are the baseline v0.7.0 is measured against. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the baseline is the scoreboard, the self-upgrade drill and the fault sweeps over the C slices and Themis; the Go host is excluded.] **Release pattern:** every X.Y.0 is followed by an X.Y.1 that hardens and measures it, so v0.7.0 is followed by v0.7.1.
 
 ## Theme
 
@@ -59,7 +59,7 @@ Drafted by DeepSeek from the CP 6.2 findings (shared-runtime size tax, hand-writ
 - [amend] `L4-objequiv` and `L4-size` report per symbol with the split slices as the unit, so the comparator names the diverging TU across `{gcc, clang} × {O0, O2, O3, Os, lto}`.  (why: per-slice totals hide a single-function difference, and the split gives a natural attribution unit; source: finding (a), `docs/v0.7.0/draft.md:14`)
 - [amend] MC/DC floors are measured per TU (one function per TU), so a floor breach names a function and not a slice.  (why: attributable floors are what makes a mediocre agent able to act on the verdict; source: finding (a), `docs/v0.7.0/draft.md:11`)
 
-## Spot check against the Zeus plan (2026-12-08; not locked)
+## Spot check against the Themis plan (2026-12-08; not locked)
 
-- [amend] **Item 1 consumes Zeus verdicts.** Proof-backed defensive-site classification reads the per-site verdicts Zeus and the cost ladder record (`settled_by`); a site counts as proved-unreachable only on `proved`, never on `not_checked`.
+- [amend] **Item 1 consumes Themis verdicts.** Proof-backed defensive-site classification reads the per-site verdicts Themis and the cost ladder record (`settled_by`); a site counts as proved-unreachable only on `proved`, never on `not_checked`.
 - [amend] **Item 4 is judged behaviourally.** `L4-objequiv` compares binaries by differential execution and the shared test corpus, not by full-width SAT equivalence, which CP 6.4 showed out of reach for multiplier-heavy code; any property it cannot settle is a declared-gap row.

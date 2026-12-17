@@ -10,7 +10,8 @@
 #   <STATUS> <edge-name>: <detail>
 # where <STATUS> is OK, DRIFT, or UNCHECKED.
 #
-# Edges: index-cards-state, index-headings, index-narrative-deps,
+# Edges (and trailing-verify, CP 8.21j): index-cards-state, index-headings,
+# index-narrative-deps,
 # roadmap-decisions, timing-wording, image-budget, manifest-fields,
 # standalone-mirrors and strictness. The strictness edge (CP 8.11a) runs the
 # sibling scripts/strictness-check.sh that sits next to this script:
@@ -22,6 +23,14 @@
 # (k = the further LOOSENING, UNSIGNED, BAD and EXPIRED lines; TIGHTENED lines
 # and the final FAIL summary are not counted).
 # No flag or environment variable skips this edge.
+#
+# The trailing-verify edge (CP 8.21j) runs the sibling
+#   <this script's dir>/trailing-verify.sh drift --root <root>
+# the same way (argv list, stdin /dev/null, 60 s timeout) and prints its line:
+#   OK trailing-verify: ... (the previous card's close commit has a pass
+#     stamp, or its trailing run is going, or there is no close yet)
+#   DRIFT trailing-verify: ... (the run failed, stopped, or was never started)
+# No flag or environment variable skips this edge either.
 #
 # The verify-globs edge (CP 8.12) reports a card whose fenced Verify block
 # lists core/* or examples/* bare (no trailing slash): since CP 7.19
@@ -1197,6 +1206,38 @@ def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
     return "DRIFT", f"cannot run (exit {proc.returncode})"
 
 
+TRAILING_TIMEOUT_S = 60
+
+
+def check_trailing_verify(root: Path, trailing_sh: Path) -> tuple[str, str]:
+    """CP 8.21j: the previous card's close commit has a trailing pass stamp."""
+    if not trailing_sh.is_file():
+        return "DRIFT", f"cannot run (missing {trailing_sh})"
+    argv = ["/bin/bash", str(trailing_sh), "drift", "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=TRAILING_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {TRAILING_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if proc.returncode != 0 or len(lines) != 1:
+        err = (proc.stderr.strip().splitlines() or ["no output"])[-1]
+        return "DRIFT", f"cannot run (exit {proc.returncode}: {err})"
+    st, _, msg = lines[0].partition(" ")
+    if st not in ("OK", "DRIFT"):
+        return "DRIFT", f"cannot read its line: {lines[0]}"
+    return st, msg
+
+
 def main() -> int:
     default_root = Path(sys.argv[1]).resolve()
     parser = argparse.ArgumentParser(
@@ -1268,6 +1309,10 @@ def main() -> int:
     strictness_sh = default_root / "scripts" / "strictness-check.sh"
     st, msg = run_edge("strictness", lambda: check_strictness(root, strictness_sh))
     results.append((st, "strictness", msg))
+
+    trailing_sh = default_root / "scripts" / "trailing-verify.sh"
+    st, msg = run_edge("trailing-verify", lambda: check_trailing_verify(root, trailing_sh))
+    results.append((st, "trailing-verify", msg))
 
     drift_count = 0
     for st, name, msg in results:

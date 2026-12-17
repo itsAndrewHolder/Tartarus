@@ -9,6 +9,10 @@
 #   cmake     a deleted path still named in a CMakeLists    -> step 5 deleted
 #   mdlink    a Markdown link to a deleted path (prose naming
 #             it is allowed and must not be reported)       -> step 5 deleted
+# and one plan-only case (CP 8.21j, ledger L-053):
+#   base      the default base is the newest trailing pass stamp when it is
+#             newer than the milestone base, else the milestone base; the
+#             deleted-path step keeps the milestone base
 #
 # A fixture tree is a git worktree of a snapshot of the current tree
 # (tracked and untracked files, written through a throwaway index, so the
@@ -25,7 +29,7 @@ REPO=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$REPO"
 LIMIT_S=${CARD_PREFLIGHT_LIMIT_S:-300}
 FAULTS=("$@")
-[ "${#FAULTS[@]}" -gt 0 ] || FAULTS=(closure ledger lock lint cmake mdlink)
+[ "${#FAULTS[@]}" -gt 0 ] || FAULTS=(base closure ledger lock lint cmake mdlink)
 
 mkdir -p "$HOME/.cache/tartarus"
 WORK=$(mktemp -d "$HOME/.cache/tartarus/preflight-fixtures.XXXXXX")
@@ -146,8 +150,44 @@ want_detail() {
 	esac
 }
 
+# check_base: the default base (no --base), from --plan's first line, with
+# stamps in a private directory.
+check_base() {
+	local st head mbase old line want
+	st="$WORK/stamps"
+	mkdir -p "$st"
+	head=$(git rev-parse HEAD)
+	mbase=$(git merge-base HEAD main)
+	old=$(git rev-parse "$mbase~1")
+	plan_line() { TARTARUS_STAMP_DIR="$st" scripts/card-preflight.sh 8.21d --root "$FX" --plan 2>&1 | sed -n 1p; }
+	ndel() { sed -n 's/.* \([0-9][0-9]*\) deleted path(s)$/\1/p'; }
+	line=$(plan_line)
+	want="card-preflight 8.21d: base ${mbase:0:7} (the milestone base; deleted paths since ${mbase:0:7});"
+	case $line in "$want"*) ;; *) fail "base: no stamps: got '$line', want '$want...'" ;; esac
+	local del0
+	del0=$(printf '%s\n' "$line" | ndel)
+	printf '%s pass /logs/old.log\n' "$old" >"$st/$old"
+	line=$(plan_line)
+	case $line in "$want"*) ;; *) fail "base: a stamp older than the milestone base must not move the base: got '$line'" ;; esac
+	printf '%s pass /logs/head.log\n' "$head" >"$st/$head"
+	line=$(plan_line)
+	want="card-preflight 8.21d: base ${head:0:7} (the newest trailing pass stamp; deleted paths since ${mbase:0:7});"
+	case $line in "$want"*) ;; *) fail "base: a pass stamp on HEAD: got '$line', want '$want...'" ;; esac
+	[ "$(printf '%s\n' "$line" | ndel)" = "$del0" ] || fail "base: the deleted-path step lost the milestone base: $line"
+	printf '%s fail /logs/head.log\n' "$head" >"$st/$head"
+	line=$(plan_line)
+	want="card-preflight 8.21d: base ${mbase:0:7} (the milestone base;"
+	case $line in "$want"*) ;; *) fail "base: a fail stamp must not move the base: got '$line'" ;; esac
+	echo "test-card-preflight: base picks the newest trailing pass, keeps the milestone base otherwise and for deleted paths"
+}
+
 for f in "${FAULTS[@]}"; do
 	git worktree add -q --detach "$FX" "$SNAP"
+	if [ "$f" = base ]; then
+		check_base
+		git worktree remove --force "$FX"
+		continue
+	fi
 	BASE=$SNAP
 	plant "$f"
 	log="$WORK/$f.log"
@@ -174,4 +214,9 @@ for f in "${FAULTS[@]}"; do
 	echo "test-card-preflight: $f caught at '${step%%:*}' in ${dt} s"
 	git worktree remove --force "$FX"
 done
-echo "test-card-preflight: all ${#FAULTS[@]} planted faults caught"
+nf=0
+base_ok=""
+for f in "${FAULTS[@]}"; do
+	if [ "$f" = base ]; then base_ok=", and the base rule holds"; else nf=$((nf + 1)); fi
+done
+echo "test-card-preflight: all $nf planted faults caught$base_ok"

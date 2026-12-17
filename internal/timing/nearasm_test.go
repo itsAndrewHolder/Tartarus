@@ -9,14 +9,19 @@ package timing_test
 // ship; this file holds the generator of the (d) variants and the test
 // that builds, diff-executes and times them.
 //
-// Plain `go test ./...` runs only the generated subtest (the checked-in
-// gen_*.c match this generator). The open_coded and lanes subtests need
-// the image and run only in their own invocation (timing.Selected):
+// Plain `go test ./...` runs the generated subtest (the checked-in gen_*.c
+// match this generator) and TestNearAsmSavedResults (the saved measurement
+// in testdata/near-asm/results is whole and judged as saved). The
+// open_coded and lanes subtests, and TestNearAsmSmoke, need the image and
+// run only in their own invocation (timing.Selected). The full measurement:
 //
-//	scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1 -timeout 60m
+//	scripts/run-alone.sh TestNearAsmExperiment -- scripts/host-bounded.sh go test -v ./internal/timing -run '^TestNearAsmExperiment$' -count=1 -timeout 60m
 //
 // (-timeout 60m is required: the lanes subtest refuses less than
-// nearAsmMinTimeout before it measures anything).
+// nearAsmMinTimeout before it measures anything). CP 8.21j: CP 8.21f's
+// Verify block checks the saved results and runs the smoke test (a few
+// rounds of one case per lane); the full re-measurement is CP 8.21g's
+// acceptance test (ledger L-051).
 //
 // NEARASM_REGEN=1 rewrites the gen_*.c files and t_sha256_open.c;
 // NEARASM_OUT=<dir> writes the measurements (results.json) and the report
@@ -30,6 +35,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -235,13 +241,154 @@ func TestNearAsmExperiment(t *testing.T) {
 	})
 }
 
+// nearAsmResultsDir holds the saved measurement CP 8.21f closed on.
+const nearAsmResultsDir = nearAsmDir + "/results"
+
+// nearAsmHeldLine starts judge's paragraph of held cells; results saved
+// before held_after_retry existed have tables without it.
+const nearAsmHeldLine = "\nInconclusive after the retry"
+
+// TestNearAsmSavedResults (CP 8.21j, ledger L-051) checks the saved
+// measurement without the image: results.json parses with no unknown field;
+// both lanes recorded a passing diff-exec ("CHECK ok", the case count);
+// every case has its unit and, for every implementation, nearAsmRounds
+// positive samples and (beside the twin) a replay of its timed input
+// stream; the paired rule applied to the saved samples gives exactly the
+// saved verdicts; tables.md is the judge's rendering of results.json; and
+// the held cells (A/A spread above the ceiling after the retry) are listed,
+// matching held_after_retry where the file records it.
+func TestNearAsmSavedResults(t *testing.T) {
+	root := nearAsmRoot(t)
+	res := loadNearAsmResults(t, root)
+	if res.Rounds != nearAsmRounds || res.Date == "" {
+		t.Fatalf("results.json: rounds %d (want %d), date %q", res.Rounds, nearAsmRounds, res.Date)
+	}
+	if got := slices.Sorted(maps.Keys(res.Lanes)); !slices.Equal(got, slices.Sorted(slices.Values(nearAsmLanes))) {
+		t.Fatalf("results.json lanes %v, want %v", got, nearAsmLanes)
+	}
+	recorded := map[string][]string{}
+	saved := map[string]map[string]map[string]nearAsmComparison{}
+	for _, lane := range nearAsmLanes {
+		l := res.Lanes[lane]
+		if l.CheckCases <= 0 {
+			t.Errorf("%s: no passing diff-exec recorded (diff_exec_cases %d)", lane, l.CheckCases)
+		}
+		if len(l.CodeBytes) == 0 || len(l.Mnemonics) == 0 || len(l.Insns) == 0 {
+			t.Errorf("%s: code map or instruction counts missing", lane)
+		}
+		for _, c := range nearAsmCases() {
+			if u := l.Units[c]; u != "cycles" && u != "ticks" {
+				t.Errorf("%s %s: unit %q", lane, c, u)
+			}
+			if got, want := slices.Sorted(maps.Keys(l.Samples[c])), slices.Sorted(slices.Values(nearAsmImplsFor(c))); !slices.Equal(got, want) {
+				t.Errorf("%s %s: implementations %v, want %v", lane, c, got, want)
+			}
+			for _, impl := range nearAsmImplsFor(c) {
+				s := l.Samples[c][impl]
+				if len(s) != nearAsmRounds || slices.Min(append([]float64{1}, s...)) <= 0 {
+					t.Errorf("%s %s %s: %d samples (want %d, all positive)", lane, c, impl, len(s), nearAsmRounds)
+				}
+				if impl != "twin" && l.Replayed[c][impl] <= 0 {
+					t.Errorf("%s %s %s: timed input stream not replayed beside the twin", lane, c, impl)
+				}
+			}
+		}
+		if len(l.Judged) != len(nearAsmCases()) {
+			t.Errorf("%s: %d judged cases, want %d", lane, len(l.Judged), len(nearAsmCases()))
+		}
+		recorded[lane] = l.Held
+		saved[lane] = l.Judged
+	}
+	if t.Failed() {
+		return
+	}
+	tables := res.judge(t)
+	for _, lane := range nearAsmLanes {
+		l := res.Lanes[lane]
+		if !reflect.DeepEqual(l.Judged, saved[lane]) {
+			t.Errorf("%s: the paired rule on the saved samples does not give the saved verdicts", lane)
+		}
+		if recorded[lane] != nil && !slices.Equal(recorded[lane], l.Held) {
+			t.Errorf("%s: held_after_retry %v, but the samples hold %v", lane, recorded[lane], l.Held)
+		}
+		t.Logf("%s: diff-exec %d cases; %d case(s) measured twice; held after the retry (reported, no verdict): %v", lane, l.CheckCases, len(l.Retried), l.Held)
+	}
+	want, err := os.ReadFile(filepath.Join(root, nearAsmResultsDir, "tables.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tables
+	if recorded[nearAsmLanes[0]] == nil && !strings.Contains(string(want), nearAsmHeldLine) {
+		// Saved before held_after_retry: drop the paragraph judge adds.
+		var kept []string
+		for _, para := range strings.SplitAfter(got, "\n") {
+			if !strings.HasPrefix(para, nearAsmHeldLine[1:]) {
+				kept = append(kept, para)
+			}
+		}
+		got = strings.Join(kept, "")
+		got = strings.ReplaceAll(got, "\n\n\n", "\n\n")
+	}
+	if strings.TrimSpace(got) != strings.TrimSpace(string(want)) {
+		t.Errorf("tables.md is not the judge's rendering of results.json")
+	}
+}
+
+// loadNearAsmResults decodes testdata/near-asm/results/results.json
+// strictly (an unknown field is an error).
+func loadNearAsmResults(t *testing.T, root string) nearAsmResults {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, nearAsmResultsDir, "results.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	var res nearAsmResults
+	if err := dec.Decode(&res); err != nil {
+		t.Fatalf("results.json: %v", err)
+	}
+	return res
+}
+
+// TestNearAsmSmoke (CP 8.21j, ledger L-051) is the smoke run that stands in
+// CP 8.21f's Verify block for the full measurement: per lane it builds,
+// passes the driver check (diff-exec of every implementation against its
+// twin), and times a few rounds of one case with its replay. The driver
+// check's case count must equal the saved results' count for the lane: the
+// saved measurement is of the code as it is today. It needs the image and
+// runs alone (timing.Selected), like every timed test.
+func TestNearAsmSmoke(t *testing.T) {
+	if !timing.Selected("TestNearAsmSmoke") {
+		t.Skip("timed smoke run: runs alone (-run 'TestNearAsmSmoke')")
+	}
+	root := nearAsmRoot(t)
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		image = "tartarus:dev"
+	}
+	const rounds = 3
+	saved := loadNearAsmResults(t, root)
+	for _, lane := range nearAsmLanes {
+		l := &nearAsmLane{
+			Units: map[string]string{}, AperfSpin: map[string]float64{}, Redone: map[string]int{}, Samples: map[string]map[string][]float64{},
+			Replayed: map[string]map[string]int64{}, Insns: map[string]map[string]float64{},
+		}
+		nearAsmTime(context.Background(), t, image, root, lane, []string{"add8"}, l, rounds)
+		if want := saved.Lanes[lane].CheckCases; l.CheckCases <= 0 || l.CheckCases != want {
+			t.Errorf("%s: the driver check ran %d diff-exec cases; the saved results record %d", lane, l.CheckCases, want)
+		}
+		t.Logf("%s: driver check ok (%d diff-exec cases); add8 timed %d rounds per implementation, replayed beside the twin", lane, l.CheckCases, rounds)
+	}
+}
+
 // nearAsmTimeAll times the cases a dozen per sandbox run (each run builds,
 // checks and maps the lane again, well inside the sandbox deadline).
 func nearAsmTimeAll(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane) {
 	t.Helper()
 	for len(cases) > 0 {
 		n := min(len(cases), 12)
-		nearAsmTime(ctx, t, image, root, lane, cases[:n], l)
+		nearAsmTime(ctx, t, image, root, lane, cases[:n], l, nearAsmRounds)
 		cases = cases[n:]
 	}
 }
@@ -270,11 +417,12 @@ func nearAsmCountChunks() [][]string {
 
 // nearAsmTime builds the lane, diff-executes every implementation against
 // its twin (run.sh fails unless "driver check" passes), records the code
-// map and the paired samples of the given cases, and requires each case's
-// replay of every timed input stream beside the twin.
-func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane) {
+// map and the paired samples (rounds per implementation) of the given
+// cases, and requires each case's replay of every timed input stream beside
+// the twin.
+func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane, rounds int) {
 	t.Helper()
-	argv := append([]string{"sh", nearAsmDir + "/run.sh", lane, "time", strconv.Itoa(nearAsmRounds)}, cases...)
+	argv := append([]string{"sh", nearAsmDir + "/run.sh", lane, "time", strconv.Itoa(rounds)}, cases...)
 	out, errOut, err := docker.RunToolInSandbox(ctx, image, root, argv...)
 	if err != nil {
 		t.Fatalf("%s time: %v\n%s\n%s", lane, err, errOut, out)
@@ -358,8 +506,8 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 			t.Fatalf("%s %s: no rounds-redone line", lane, c)
 		}
 		for _, impl := range nearAsmImplsFor(c) {
-			if got := len(l.Samples[c][impl]); got != nearAsmRounds {
-				t.Fatalf("%s %s %s: %d samples, want %d", lane, c, impl, got, nearAsmRounds)
+			if got := len(l.Samples[c][impl]); got != rounds {
+				t.Fatalf("%s %s %s: %d samples, want %d", lane, c, impl, got, rounds)
 			}
 			if impl != "twin" && l.Replayed[c][impl] == 0 {
 				t.Fatalf("%s %s %s: timed input stream not replayed beside the twin", lane, c, impl)

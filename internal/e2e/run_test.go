@@ -23,8 +23,10 @@ import (
 // every container a test starts itself. Waiting for a slot happens before
 // the process starts, so it never counts against a sandbox deadline.
 //
-// TARTARUS_E2E_CONTAINERS sets the cap: default 2 (Andrew 2026-12-12, CP
-// 7.19b: 1239 s to 752 s, same verdicts), at most maxSandboxSlots of the host
+// TARTARUS_E2E_CONTAINERS sets the cap: default 3 (CP 8.21j: the whole suite
+// on one commit, fresh cache each run, alone: 2 slots 811 and 763 s, 3 slots
+// 673, 667 and 643 s, the same verdicts in every run; it was 2 from CP 7.19b,
+// Andrew 2026-12-12: 1239 s to 752 s), at most maxSandboxSlots of the host
 // budget (1 on a host too small to split). Above 1 the island and the memory
 // budget are split between the slots, so the caps of all live sandboxes
 // still fit what scripts/host-bounded.sh allows; 1 keeps the full sandbox.
@@ -44,7 +46,7 @@ import (
 // ContainersEnv sets the run's sandbox cap; DefaultSlots applies when unset.
 const (
 	ContainersEnv = "TARTARUS_E2E_CONTAINERS"
-	DefaultSlots  = 2
+	DefaultSlots  = 3
 	SlotAtEnv     = "TARTARUS_E2E_SLOT_AT"
 )
 
@@ -409,7 +411,7 @@ func TestSandboxSlots(t *testing.T) {
 		want    int
 		wantErr bool
 	}{
-		{"", 3, 2, false}, {"", 1, 1, false}, {"1", 3, 1, false}, {"3", 3, 3, false},
+		{"", 3, 3, false}, {"", 4, 3, false}, {"", 2, 2, false}, {"", 1, 1, false}, {"1", 3, 1, false}, {"3", 3, 3, false},
 		{"9", 3, 3, false}, {" 2 ", 3, 2, false}, {"0", 3, 0, true}, {"-1", 3, 0, true}, {"x", 3, 0, true},
 	} {
 		got, err := sandboxSlots(c.v, c.max)

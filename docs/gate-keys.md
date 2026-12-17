@@ -131,7 +131,7 @@ generator is `go run ./internal/gates/closuregen`, run first by `make build`):
    sha256 over the sorted id/digest lines, unit indexes, includes), `dynamic` (reflect method
    lookups a root reaches; must stay empty). `internal/gates/closure_gen.go` holds the gate
    digests, the source digest and the `//go:embed` patterns (the walk type-checks a fixed
-   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Zeus's
+   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Themis's
    per-function verdict cache can read the same format.
 
 **Which table a run trusts.** `gateCodeUsable`: a `make build` binary (runner pinned) was
@@ -190,6 +190,29 @@ exactly a spine command (optionally behind `timeout <n>`) prints `card-verify: d
 the spine: <line>` and is not run again; every other line runs unchanged. The fresh-cache
 rule (CP 7.15a) holds: the first gate run of each slice in a card is on an empty cache.
 
+**Fast close, trailing full run (CP 8.21j, Andrew 2026-12-16, ledger L-052).** The spine
+above is now `card-verify.sh --full`. Both spines start by waiting while a trailing run
+is going (`trailing-verify.sh wait-idle`): its timing step must not share the host with
+the spine, since a busy host fails it as inconclusive and a failed run reopens its card.
+The default spine ends after `make build` with
+`make test-e2e-affected BASE=<base>` on the warm gate cache, where `<base>` is the newest
+commit on HEAD's first-parent line with a trailing pass stamp (the whole suite when none
+has one), then waits again before the card's lines; no cache is kept or exported, and a
+card line `make verify-run` prints `card-verify: deferred to the trailing run`. The
+unchanged fresh-cache `make verify-run` runs after the close commit, on a clean checkout
+of that commit with its own image tag, in the background (`scripts/trailing-verify.sh
+start <commit>`), and writes `<sha> pass|fail <log>` under
+`~/.cache/tartarus/verify-stamps/`. The next close (`checkpoint-close.sh`) and the
+milestone PR, merge and tag (`git-app.sh`) wait for that stamp and refuse a missing or
+failed one; a failed run reopens its card. The fresh-cache rule now holds per commit
+rather than per card: every closed commit's first gate run of each slice is on an empty
+cache, one card later. The run gets none of the caller's `TARTARUS_*`, `GIT_*`, make or
+Go tuning variables, and holds the timing lock (`flock` on `verify-stamps/timing.lock`)
+from start to end; `scripts/run-alone.sh` takes the same lock, so no timing test runs
+beside a trailing run and none starts beside a timing test. A milestone merge commit is a
+close of its own (it flips rows against its first parent): its own trailing run must pass
+before a tag on it and before the next milestone's first close.
+
 **`check --fast` shares Layer 1 with the full verify.** The full verify's `layer1`
 invocation is `RunLayer1(lockedDir, original)`, the same `runLayer1` on the same unstaged
 tree and manifest that `verify-fast` runs (assertion fixes off). So a `verify-fast` run
@@ -224,8 +247,12 @@ the L3 lanes for every slice the uncommitted change touches (L3 has no cache, an
 committed checkpoint ran them all); and `git grep` for every deleted path: any mention
 outside Markdown; in Markdown, link targets `](path)` resolved against the file's folder
 (or the repo root for `/path`), outside code fences (Andrew 2026-12-16, ledger L-046).
-The diff is against the milestone base (`git merge-base HEAD main`) unless `--base` is
-given. An uncommitted change that touches the image's inputs (the Dockerfile's COPY
+The diff is against the newest commit on HEAD's first-parent line with a trailing
+verify-run pass stamp when it is newer than the milestone base (`git merge-base HEAD
+main`), else against the milestone base (CP 8.21j, Andrew 2026-12-16, ledger L-053:
+everything up to that commit passed the full fresh-cache run), unless `--base` is given;
+the deleted-path step alone always uses the milestone base, so a new mention of a path
+deleted earlier in the milestone is still found. An uncommitted change that touches the image's inputs (the Dockerfile's COPY
 sources for the built target) rebuilds the image before the slices are checked.
 `--plan` prints what the diff touches and why, and runs nothing.
 

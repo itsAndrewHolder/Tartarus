@@ -89,17 +89,20 @@ test-unit:
 #
 # CP 7.19b: independent tests run in parallel (E2E_PARALLEL at once); the
 # sandbox containers they start are capped run-wide by
-# TARTARUS_E2E_CONTAINERS (default 2, Andrew 2026-12-12; at most what the host budget holds;
+# TARTARUS_E2E_CONTAINERS (default 3 since CP 8.21j, measured faster with the same verdicts;
+# 2 from CP 7.19b, Andrew 2026-12-12; at most what the host budget holds;
 # above 1 the island and memory are split between them; internal/e2e/run_test.go).
 # Shared fixtures are copied once per run. test-e2e-affected BASE=<commit>
 # runs only the tests the change since BASE reaches (Go code by the closure
 # table, CP 7.19e; other paths by internal/e2e/affected.json; a path neither
-# covers selects the whole suite): checkpoint edit
-# loops only, never a milestone close; make verify-run runs the whole suite.
+# covers selects the whole suite): checkpoint edit loops and the fast card
+# close (scripts/card-verify.sh, CP 8.21j, BASE = the newest commit with a
+# trailing pass stamp), never a milestone close; make verify-run runs the
+# whole suite, in the trailing run of every closed commit.
 # -count=1: go's test cache cannot see what the run reads (the image, the
 # binary's sandboxes, the env TestMain reads), so it would replay a pass.
 OBJCONST_PRE := 4d27dde860fb2b6fca1313d589f4d6d22d309091
-TARTARUS_E2E_CONTAINERS ?= 2
+TARTARUS_E2E_CONTAINERS ?= 3
 E2E_PARALLEL ?= 64
 E2E_ENV = TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" TARTARUS_E2E_CONTAINERS="$(TARTARUS_E2E_CONTAINERS)"
 test-e2e: build
@@ -134,7 +137,9 @@ transcripts-regen: build
 # 1 - A/A spread) with a 5% spread ceiling: above it a test measures once
 # more, then fails "timing inconclusive"; rerun the timing set when quiet.
 # scripts/run-alone.sh fails unless each named test printed --- PASS (a -run
-# that matches nothing, or a skip, exits 0).
+# that matches nothing, or a skip, exits 0). CP 8.21j: it first takes the
+# timing lock (scripts/trailing-verify.sh timing-lock), which a trailing
+# verify-run holds from start to end, so no timing test runs beside one.
 test-timing-e2e: build
 	TARTARUS_E2E=1 TARTARUS_E2E_CONTAINERS=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
 		go test -v -count=1 -timeout 55m ./internal/e2e -run '^TestObjConstZeroCostE2E$$/^bench$$'
