@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 82 classes, 124 items, 49 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 83 classes, 124 items, 50 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -94,7 +94,7 @@ Counts: 82 classes, 124 items, 49 decisions, 4 risks; 3 classes are ruled except
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `EVAL-ORDER` | a result depends on an unspecified evaluation order | `card:8.32` (v0.4.0): Rule 13.2 with dynamic evidence; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
+| `EVAL-ORDER` | a result depends on an unspecified evaluation order | `card:8.32` (v0.4.0): Rule 13.2 with dynamic evidence; `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `gate:L4-eval-order-diff` (v0.4.1): the interpreter flags read/write conflicts between unordered operands, naming the expression |  |  |  |
 
 ## float
 
@@ -179,6 +179,7 @@ Counts: 82 classes, 124 items, 49 decisions, 4 risks; 3 classes are ruled except
 | `UB-SHIFT` | shift by the width or more, or by a negative count | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `lib:total-numeric` (v0.4.1): total shifts |  |  |  |
 | `UB-UNINIT` | read of uninitialised storage | `gate:L4-msan` (v0.4.0): MemorySanitizer; `rule:T-MISRA-9.1` (v0.4.0): read before set; `gate:poison-fill` (v0.4.1): poison-fill diff-exec on every lane |  |  |  |
 | `UB-TEMPORAL` | use after free or after the object's lifetime | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
+| `UB-UNSEQ` | a scalar modified twice, or modified and read for another purpose, between sequence points | `card:8.32` (v0.4.0): Rule 13.2 static detector; `gate:L4-eval-order-diff` (v0.4.1): the interpreter tracks accesses between sequence points |  |  |  |
 | `UB-ALIAS` | access through an incompatible type (effective type) | `gate:L4-tysan` (v0.4.0): TypeSanitizer |  |  |  |
 | `UB-OOB` | out-of-bounds access | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `gate:L5-cbmc` (v0.4.0): --bounds-check, --pointer-check; `lane:cheriot` (v0.4.1): bounds trap |  |  | `pilot:msvcrt` (v0.5.0) |
 | `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
@@ -265,3 +266,4 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `cp821g-P11` | `docs/research/cp8.21g-plan-coherence_decisions.md` | proof-latency homes and owners of the four latency cliffs |  |
 | `cp821g-I1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | two layered images: base and dev-ext |  |
 | `cp821g-D1a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | image diet through Ambrosia tools |  |
+| `cp821g-P12` | `docs/research/cp8.21g-plan-coherence_decisions.md` | L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document) |  |

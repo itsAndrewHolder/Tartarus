@@ -38,7 +38,7 @@ Decisions: `docs/research/path-to-ambrosia_decisions.md`. The goal is unchanged:
   - the self-hosting scoreboard row (Go until Ambrosia Q5).
 - **Slip order if over capacity** (to v0.5.0's first milestone, rows kept): the open-weights row, the survival documents, the generators. A catcher, Kampe, the semantics document, the catalogue and the lane primitives never slip.
 - **The regex gate:** the comparison of the generated tables against Go's `regexp` is an external oracle, outside the generator's own suite, and runs until Ascension, not "until v0.6.0 deletes Go". This replaces that wording in the Q14 row below.
-- **Kept in v0.6.x, each with a covering catcher recorded in CP 8.21g's table:** `L4-eval-order-diff` (it needs the owned front end's IR; CP 8.32 covers the class), SHARC gen 1 (it needs our own assembler) [**Returned to v0.4.1 (Andrew, 2026-12-17, CP 8.21g P3)** with its own assembler and linker], `L3-kernel-y2038` (the hostile OS seam's past-2038 clock covers the class), and `L5-weak-mm` (the litmus lane covers the class).
+- **Kept in v0.6.x, each with a covering catcher recorded in CP 8.21g's table:** `L4-eval-order-diff` (it needs the owned front end's IR; CP 8.32 covers the class) [**Moved to v0.4.1 (Andrew, 2026-12-17, CP 8.21g P12)** as a C89 interpreter, once P1 brought front end stage 1 here], SHARC gen 1 (it needs our own assembler) [**Returned to v0.4.1 (Andrew, 2026-12-17, CP 8.21g P3)** with its own assembler and linker], `L3-kernel-y2038` (the hostile OS seam's past-2038 clock covers the class), and `L5-weak-mm` (the litmus lane covers the class).
 
 ## Rev 8.3 changes (Andrew, 2026-12-12; grill-me on the plan of attack)
 
@@ -79,6 +79,11 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
   - An OS side runs macOS-like, Windows-like and DOS-like personalities: 12 profiles every run, 40 at close.
   - A character-set trait catches EBCDIC; this reopens B10, so Tier 0 becomes character-set neutral.
   - A renaming trait proves a generated 6-character map links (B13's gap).
+- **The evaluation-order interpreter (P12, ruled after the close).** `L4-eval-order-diff` is built as a C89 interpreter in Tier 0 C89 on the owned front end, as the runnable form of the semantics document. It starts after front end stage 1 and takes about 6–8 checkpoints.
+  - It takes Kampe's machine settings as parameters.
+  - It records what each operand reads and writes, and flags any conflict between operands whose order C89 leaves open, naming the expression, in one run. It also flags a scalar modified twice, or modified and read, between sequence points.
+  - Budget like Kampe: changed slices on every run, every slice at milestone close.
+  - Where the interpreter, Kampe or Themis disagree, one of them has a bug. Its further UB checks, and its later role as the owned compiler's reference, are scoped at the plan pack.
 - **The five lanes Rev 8.3 Q8 moved return (P3):** `L2-x86-bare32`; the executed `L3-avr`; the C2000 spike and `cl2000`; the executed C28x; the `g21k` spike and SHARC gen 1, with our own assembler and linker.
 - **New lanes and gates (P5, P6b):**
   - a ppc64 big-endian lane;

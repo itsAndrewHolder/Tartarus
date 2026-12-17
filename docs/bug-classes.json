@@ -426,6 +426,12 @@
       "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
       "anchor": "| D1a |",
       "summary": "image diet through Ambrosia tools"
+    },
+    {
+      "id": "cp821g-P12",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P12 |",
+      "summary": "L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document)"
     }
   ],
   "items": [
@@ -1103,13 +1109,18 @@
     {
       "id": "gate:L4-eval-order-diff",
       "kind": "gate",
-      "release": "v0.6.x",
+      "release": "v0.4.1",
       "status": "planned",
-      "home": "docs/v0.6.1/draft.md",
-      "decision": "rev9-v041",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P12",
       "names": [
         "L4-eval-order-diff"
-      ]
+      ],
+      "after": [
+        "fe:stage1",
+        "doc:semantics"
+      ],
+      "note": "C89 interpreter in Tier 0 C89, the runnable semantics document; Kampe settings as parameters"
     },
     {
       "id": "gate:L3-kernel-y2038",
@@ -2043,6 +2054,10 @@
         {
           "item": "lane:kampe",
           "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "gate:L4-eval-order-diff",
+          "how": "the interpreter flags read/write conflicts between unordered operands, naming the expression"
         }
       ]
     },
@@ -2609,6 +2624,21 @@
         {
           "item": "rule:T-L1-NO-MALLOC",
           "how": "no heap in Tier 0"
+        }
+      ]
+    },
+    {
+      "id": "UB-UNSEQ",
+      "axis": "ub-core",
+      "definition": "a scalar modified twice, or modified and read for another purpose, between sequence points",
+      "catchers": [
+        {
+          "item": "card:8.32",
+          "how": "Rule 13.2 static detector"
+        },
+        {
+          "item": "gate:L4-eval-order-diff",
+          "how": "the interpreter tracks accesses between sequence points"
         }
       ]
     },

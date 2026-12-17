@@ -90,7 +90,7 @@ These follow from the 2026-12-16 rulings and change no gate.
 **v0.4.1**
 - **Unchanged goal.** Every bug class is caught before the stress test.
 - **Kept in v0.6.x**, each with a covering catcher recorded in CP 8.21g's table:
-  - `L4-eval-order-diff` (it needs the owned front end's IR; CP 8.32 covers the class);
+  - `L4-eval-order-diff` [**Moved to v0.4.1 (Andrew, 2026-12-17, CP 8.21g P12):** built as a C89 interpreter on the owned front end] (it needs the owned front end's IR; CP 8.32 covers the class);
   - SHARC gen 1 (it needs our own assembler);
   - `L3-kernel-y2038` (the hostile OS seam's past-2038 clock covers the class);
   - `L5-weak-mm` (the litmus lane covers the class).
