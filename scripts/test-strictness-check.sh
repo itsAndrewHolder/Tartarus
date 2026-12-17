@@ -7,7 +7,8 @@
 # wrong namespace, wrong key, expired, pinned signers, one item per site)
 # are covered too, and the CP 8.13 free re-pin listing; CP 8.21h adds names
 # held in Go constants (kind g) and sign-loosening's key discovery without
-# --key (temp HOME). Ends with
+# --key (temp HOME); CP 8.21c adds kind l (docs/bug-classes.json and
+# docs/asm-budget.json). Ends with
 # "test-strictness-check: all tests passed".
 set -eu
 
@@ -264,6 +265,100 @@ scripts/thing.sh --strict
 ```bash
 scripts/other.sh
 ```
+EOF
+cat >"$B/docs/bug-classes.json" <<'EOF'
+{
+ "schema": 1,
+ "markers": [
+  "moved",
+  "superseded"
+ ],
+ "stale_phrases": [
+  {
+   "text": "old plan",
+   "decision": "d1"
+  }
+ ],
+ "classes": [
+  {
+   "id": "BYTE-32",
+   "catchers": [
+    {
+     "item": "lane:c3x",
+     "how": "runs it"
+    },
+    {
+     "item": "rule:width",
+     "how": "flags it"
+    }
+   ]
+  },
+  {
+   "id": "MEM-X",
+   "catchers": [],
+   "exception": {
+    "decision": "d2",
+    "why": "ruled"
+   }
+  }
+ ]
+}
+EOF
+cat >"$B/docs/asm-budget.json" <<'EOF'
+{
+ "schema": 1,
+ "hand_written": {
+  "files": 1,
+  "lines": 156
+ },
+ "generated": {
+  "files": 4,
+  "lines": 478
+ }
+}
+EOF
+mkdir -p "$B/docs/bench"
+cat >"$B/docs/runtime-size-budget.json" <<'EOF'
+{
+ "schema": 1,
+ "probe": "testdata/site_assert_bench/t_rtonly",
+ "lanes": {
+  "dos16": {
+   "text": 6083,
+   "rodata": 164,
+   "data": 120,
+   "bss": 106
+  },
+  "leon3-bare": {
+   "text": 12992,
+   "rodata": 280,
+   "data": 0,
+   "bss": 64
+  }
+ }
+}
+EOF
+cat >"$B/docs/bench/assert-baseline.json" <<'EOF'
+{
+ "schema": "assert-baseline/3",
+ "text_size": {
+  "dos16": {
+   "t_json": 17030,
+   "t_sha256": 13276
+  }
+ }
+}
+EOF
+cat >"$B/docs/bench/obj-constants-baseline.json" <<'EOF'
+{
+ "schema": "obj-constants-baseline/2",
+ "text_size": {
+  "leon3-bare": {
+   "ringbuf": 2152,
+   "t_sha256": 13272
+  }
+ }
+}
 EOF
 printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/key.pub")" >"$B/docs/allowed_signers"
 T="$B"
@@ -569,6 +664,69 @@ printf '# tamper\n' >>"$T/scripts/strictness-check.sh"
 expect_fail "kind k changed after signing" "LOOSENING k scripts/strictness-check.sh:0 sha256="
 fresh; mkdir -p "$T/scripts"; printf 'x\nscripts/strictness-check.sh --root .\n' >"$T/scripts/drift-check.sh"
 expect_fail "kind k call site" "LOOSENING k scripts/drift-check.sh:0 strictness call sites sha256="
+
+# (l) plan tables and budgets (CP 8.21c)
+fresh; subst "$T/docs/bug-classes.json" '"item": "rule:width"' '"item": "rule:other"'
+expect_fail "kind l catcher removed" "LOOSENING l docs/bug-classes.json:.* class BYTE-32 catcher rule:width removed"
+grep -q 'TIGHTENED l .*class BYTE-32 catcher rule:other added' "$WORK/out" || fail "kind l catcher added (no TIGHTENED)"
+stage L-100 l; sign_all; expect_pass "kind l signed"
+fresh; subst "$T/docs/bug-classes.json" '"id": "BYTE-32",' '"id": "BYTE-32", "exception": {"decision": "d9", "why": "agent"},'
+expect_fail "kind l new exception" "LOOSENING l .*class BYTE-32 new exception"
+fresh; subst "$T/docs/bug-classes.json" '"why": "ruled"' '"why": "changed"'
+expect_fail "kind l exception changed" "LOOSENING l .*class MEM-X exception changed"
+fresh; subst "$T/docs/bug-classes.json" '"superseded"' '"superseded", "obsolete"'
+expect_fail "kind l new marker" 'LOOSENING l docs/bug-classes.json:.* new marker "obsolete"'
+fresh; subst "$T/docs/bug-classes.json" '"text": "old plan"' '"text": "older plan"'
+expect_fail "kind l stale phrase removed" 'LOOSENING l .*stale phrase "old plan" removed'
+fresh; subst "$T/docs/bug-classes.json" '"id": "MEM-X"' '"id": "MEM-Y"'
+expect_fail "kind l class removed" "LOOSENING l docs/bug-classes.json:0 class MEM-X removed"
+grep -q 'LOOSENING l .*class MEM-Y new exception' "$WORK/out" || fail "kind l renamed class keeps its exception (no LOOSENING)"
+fresh; rm "$T/docs/bug-classes.json"
+expect_fail "kind l table removed" "LOOSENING l docs/bug-classes.json:0 bug-classes.json removed"
+fresh; printf '{' >"$T/docs/bug-classes.json"
+expect_fail "kind l table unparseable" "LOOSENING l .*bug-classes.json unparseable"
+fresh; subst "$T/docs/bug-classes.json" '"exception": {
+    "decision": "d2",
+    "why": "ruled"
+   }' '"definition": "now caught"'
+subst "$T/docs/bug-classes.json" '"moved",' ''
+expect_pass "kind l tightening" "TIGHTENED l .*class MEM-X exception removed"
+grep -q 'TIGHTENED l .*marker "moved" removed' "$WORK/out" || fail "kind l marker removed (no TIGHTENED)"
+fresh; subst "$T/docs/asm-budget.json" '"lines": 156' '"lines": 160'
+expect_fail "kind l budget raised" "LOOSENING l docs/asm-budget.json:0 hand_written.lines 156 -> 160"
+stage L-100 l; sign_all; expect_pass "kind l budget signed"
+fresh; subst "$T/docs/asm-budget.json" '"lines": 478' '"lines": "478"'
+expect_fail "kind l budget not a number" "LOOSENING l .*generated.lines missing or not a whole number"
+fresh; rm "$T/docs/asm-budget.json"
+expect_fail "kind l budget removed" "LOOSENING l docs/asm-budget.json:0 asm-budget.json removed"
+fresh; subst "$T/docs/asm-budget.json" '"files": 4' '"files": 3'
+expect_pass "kind l budget lowered" "TIGHTENED l docs/asm-budget.json:0 generated.files 4 -> 3"
+
+fresh; subst "$T/docs/runtime-size-budget.json" '"text": 6083' '"text": 6100'
+expect_fail "kind l runtime raised" "LOOSENING l docs/runtime-size-budget.json:.* lane dos16 text 6083 -> 6100"
+stage L-100 l; sign_all; expect_pass "kind l runtime signed"
+fresh; subst "$T/docs/runtime-size-budget.json" '"bss": 64' '"bss": 60'
+expect_pass "kind l runtime lowered" "TIGHTENED l .*lane leon3-bare bss 64 -> 60"
+fresh; subst "$T/docs/runtime-size-budget.json" '"leon3-bare"' '"leon3-other"'
+expect_fail "kind l runtime lane removed" "LOOSENING l docs/runtime-size-budget.json:0 lane leon3-bare removed"
+grep -q 'TIGHTENED l .*lane leon3-other text new budget 12992' "$WORK/out" || fail "kind l runtime new lane (no TIGHTENED)"
+fresh; subst "$T/docs/runtime-size-budget.json" '"rodata": 164' '"rodata": -1'
+expect_fail "kind l runtime negative" "LOOSENING l .*lane dos16 rodata missing or not a whole number"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_sha256": 13276' '"t_sha256": 13300'
+expect_fail "kind l baseline raised" "LOOSENING l docs/bench/assert-baseline.json:0 text_size dos16 t_sha256 13276 -> 13300"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_json": 17030,' ''
+expect_fail "kind l baseline row removed" "LOOSENING l .*text_size dos16 t_json removed"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_json": 17030' '"t_json": 17000'
+expect_pass "kind l baseline lowered" "TIGHTENED l .*text_size dos16 t_json 17030 -> 17000"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"assert-baseline/3"' '"assert-baseline/4"'
+expect_fail "kind l baseline new schema" "LOOSENING l docs/bench/assert-baseline.json:0 schema assert-baseline/3 -> assert-baseline/4"
+stage L-100 l; sign_all; expect_pass "kind l baseline new schema signed"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"ringbuf": 2152' '"ringbuf": 2200'
+expect_fail "kind l objconst raised" "LOOSENING l docs/bench/obj-constants-baseline.json:0 text_size leon3-bare ringbuf 2152 -> 2200"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"ringbuf": 2152' '"ringbuf": 2100'
+expect_pass "kind l objconst lowered" "TIGHTENED l .*obj-constants-baseline.json:0 text_size leon3-bare ringbuf 2152 -> 2100"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"obj-constants-baseline/2"' '"obj-constants-baseline/3"'
+expect_fail "kind l objconst new schema" "LOOSENING l docs/bench/obj-constants-baseline.json:0 schema obj-constants-baseline/2 -> obj-constants-baseline/3"
 
 # --- 3b. Review-found escapes (CP 8.11a DeepSeek review) ---
 fresh; subst "$T/docs/v0.4.0/checkpoints/index.md" '| 1.1 | First card | - | - | - | done |' '| 1.1 | First card | - | - | - | todo |'

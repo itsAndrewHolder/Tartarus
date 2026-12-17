@@ -31,7 +31,12 @@
 # Verify line lost or changed, g name-keyed rule/gate condition (absolute
 # inventory, every site needs an entry), h own-findings entry added,
 # i verdict constant loosened, j declared semantic narrowing (ledger only),
-# k the guard itself changed.
+# k the guard itself changed, l a plan table or budget loosened (CP 8.21c,
+# Andrew 2026-12-17): in docs/bug-classes.json a class or catcher removed, a
+# new or changed exception, a new marker word, a stale phrase removed; in
+# docs/asm-budget.json a count raised; in docs/runtime-size-budget.json a
+# lane's size raised or a lane removed; in docs/bench/assert-baseline.json a
+# text_size row raised or removed.
 #
 # Free dependency re-pins (CP 8.13): every new dep_refresh record, and every
 # slice lock whose dependency pins moved while everything the slice owns
@@ -70,7 +75,7 @@ import tempfile
 
 NAMESPACE = "tartarus-loosening"
 PRINCIPAL = "andrew"
-KINDS = "abcdefghijk"
+KINDS = "abcdefghijkl"
 LEDGER_REL = "docs/loosening-ledger.json"
 SIGNERS_REL = "docs/allowed_signers"
 GUARD_FILES = (
@@ -1085,6 +1090,194 @@ def check_guard(repo, f):
             f.loose("k", rel, 0, "strictness call sites sha256=%s" % digest)
 
 
+# (l) plan tables and budgets (CP 8.21c, Andrew 2026-12-17)
+BUG_CLASSES_REL = "docs/bug-classes.json"
+ASM_BUDGET_REL = "docs/asm-budget.json"
+ASM_BUDGET_COUNTS = (("hand_written", "files"), ("hand_written", "lines"),
+                     ("generated", "files"), ("generated", "lines"))
+
+
+def plan_doc(repo, f, rel):
+    # (base, cur, cur_text) as dicts, or None after reporting the file lost.
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base is None and cur is None:
+        return None
+    if cur == "UNPARSEABLE" or (cur is None and base is not None) or \
+            (cur is not None and not isinstance(cur, dict)):
+        f.loose("l", rel, 0, "%s %s" % (rel.rsplit("/", 1)[-1], "removed" if cur is None else "unparseable"))
+        return None
+    if not isinstance(base, dict):
+        base = {}
+    return base, cur, ctext
+
+
+def check_bug_classes(repo, f):
+    rel = BUG_CLASSES_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+
+    def classes(doc):
+        out = {}
+        for c in doc.get("classes", []) or []:
+            if isinstance(c, dict) and isinstance(c.get("id"), str):
+                out[c["id"]] = c
+        return out
+
+    def catchers(c):
+        return set(str(x.get("item")) for x in c.get("catchers", []) or [] if isinstance(x, dict))
+
+    def canon(v):
+        return json.dumps(v, sort_keys=True)
+
+    bcl, ccl = classes(base), classes(cur)
+    for cid, b in sorted(bcl.items()):
+        ln = line_of(ctext, '"id": "%s"' % cid)
+        c = ccl.get(cid)
+        if c is None:
+            f.loose("l", rel, 0, "class %s removed" % cid)
+            continue
+        for item in sorted(catchers(b) - catchers(c)):
+            f.loose("l", rel, ln, "class %s catcher %s removed" % (cid, item))
+        for item in sorted(catchers(c) - catchers(b)):
+            f.tight("l", rel, ln, "class %s catcher %s added" % (cid, item))
+        be, ce = b.get("exception"), c.get("exception")
+        if ce is not None and be is None:
+            f.loose("l", rel, ln, "class %s new exception %s" % (cid, canon(ce)))
+        elif ce is not None and canon(ce) != canon(be):
+            f.loose("l", rel, ln, "class %s exception changed to %s" % (cid, canon(ce)))
+        elif ce is None and be is not None:
+            f.tight("l", rel, ln, "class %s exception removed" % cid)
+    for cid, c in sorted(ccl.items()):
+        if cid in bcl:
+            continue
+        ln = line_of(ctext, '"id": "%s"' % cid)
+        if c.get("exception") is not None:
+            f.loose("l", rel, ln, "class %s new exception %s" % (cid, canon(c.get("exception"))))
+        else:
+            f.tight("l", rel, ln, "class %s added" % cid)
+
+    def strings(doc, field, key=None):
+        out = set()
+        for x in doc.get(field, []) or []:
+            if key is None and isinstance(x, str):
+                out.add(x)
+            elif key is not None and isinstance(x, dict) and isinstance(x.get(key), str):
+                out.add(x[key])
+        return out
+
+    bm, cm = strings(base, "markers"), strings(cur, "markers")
+    for word in sorted(cm - bm):
+        f.loose("l", rel, line_of(ctext, json.dumps(word)), "new marker %s" % json.dumps(word))
+    for word in sorted(bm - cm):
+        f.tight("l", rel, 0, "marker %s removed" % json.dumps(word))
+    bs, cs = strings(base, "stale_phrases", "text"), strings(cur, "stale_phrases", "text")
+    for text in sorted(bs - cs):
+        f.loose("l", rel, 0, "stale phrase %s removed" % json.dumps(text))
+    for text in sorted(cs - bs):
+        f.tight("l", rel, line_of(ctext, json.dumps(text)), "stale phrase %s added" % json.dumps(text))
+
+
+RUNTIME_BUDGET_REL = "docs/runtime-size-budget.json"
+ASSERT_BASELINE_REL = "docs/bench/assert-baseline.json"
+# CP 8.21c: the object-constants baseline has the same text_size shape (lane ->
+# core -> slice-code bytes) and the same rules.
+OBJ_CONST_BASELINE_REL = "docs/bench/obj-constants-baseline.json"
+
+
+def whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def check_runtime_budget(repo, f):
+    rel = RUNTIME_BUDGET_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    blanes = base.get("lanes") if isinstance(base.get("lanes"), dict) else {}
+    clanes = cur.get("lanes") if isinstance(cur.get("lanes"), dict) else {}
+    for lane in sorted(set(blanes) - set(clanes)):
+        f.loose("l", rel, 0, "lane %s removed" % lane)
+    for lane in sorted(clanes):
+        b = blanes.get(lane) if isinstance(blanes.get(lane), dict) else None
+        c = clanes[lane] if isinstance(clanes[lane], dict) else {}
+        ln = line_of(ctext, '"%s"' % lane)
+        for sec in ("text", "rodata", "data", "bss"):
+            cv = c.get(sec)
+            if not whole(cv) or cv < 0:
+                f.loose("l", rel, ln, "lane %s %s missing or not a whole number" % (lane, sec))
+                continue
+            bv = None if b is None else b.get(sec)
+            if not whole(bv):
+                # A new budget only narrows: TestSiteAssertGate holds it to
+                # the measured size exactly.
+                f.tight("l", rel, ln, "lane %s %s new budget %d" % (lane, sec, cv))
+            elif cv > bv:
+                f.loose("l", rel, ln, "lane %s %s %d -> %d" % (lane, sec, bv, cv))
+            elif cv < bv:
+                f.tight("l", rel, ln, "lane %s %s %d -> %d" % (lane, sec, bv, cv))
+
+
+def check_assert_baseline(repo, f, rel=ASSERT_BASELINE_REL):
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    if base.get("schema") != cur.get("schema"):
+        # A change of measurement form (CP 8.21c: whole binary -> slice code)
+        # cannot be compared row by row, so the change itself needs a signed
+        # entry: otherwise a schema bump would hide any raise.
+        f.loose("l", rel, 0, "schema %s -> %s (rows not comparable across a change of form)" % (base.get("schema"), cur.get("schema")))
+        return
+    btab = base.get("text_size") if isinstance(base.get("text_size"), dict) else {}
+    ctab = cur.get("text_size") if isinstance(cur.get("text_size"), dict) else {}
+    for lane in sorted(set(btab) | set(ctab)):
+        brow = btab.get(lane) if isinstance(btab.get(lane), dict) else {}
+        crow = ctab.get(lane) if isinstance(ctab.get(lane), dict) else {}
+        for core in sorted(set(brow) | set(crow)):
+            bv, cv = brow.get(core), crow.get(core)
+            name = "text_size %s %s" % (lane, core)
+            if core not in crow or not whole(cv):
+                f.loose("l", rel, 0, "%s removed or not a whole number" % name)
+            elif not whole(bv):
+                f.tight("l", rel, 0, "%s new row %d" % (name, cv))
+            elif cv > bv:
+                f.loose("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+            elif cv < bv:
+                f.tight("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+
+
+def check_obj_const_baseline(repo, f):
+    check_assert_baseline(repo, f, OBJ_CONST_BASELINE_REL)
+
+
+def check_asm_budget(repo, f):
+    rel = ASM_BUDGET_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    for part, field in ASM_BUDGET_COUNTS:
+        bv = (base.get(part) or {}).get(field) if isinstance(base.get(part), dict) else None
+        cv = (cur.get(part) or {}).get(field) if isinstance(cur.get(part), dict) else None
+        name = "%s.%s" % (part, field)
+        ok_b = isinstance(bv, int) and not isinstance(bv, bool)
+        ok_c = isinstance(cv, int) and not isinstance(cv, bool)
+        if not ok_c:
+            f.loose("l", rel, 0, "%s missing or not a whole number" % name)
+        elif not ok_b:
+            # A new budget only narrows: asm-inventory.sh holds it to the
+            # measured count exactly.
+            f.tight("l", rel, 0, "%s new budget %d" % (name, cv))
+        elif cv > bv:
+            f.loose("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+        elif cv < bv:
+            f.tight("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+
+
 # Ledger
 ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")
 
@@ -1256,7 +1449,8 @@ def main():
     f = Findings()
     for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
                   check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
-                  check_guard):
+                  check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
+                  check_assert_baseline, check_obj_const_baseline):
         check(repo, f)
     repins = []
     check_repins(repo, f, repins)

@@ -24,9 +24,24 @@ type assertBaseline struct {
 		Bench  BenchResult `json:"bench"`
 		AABand BenchAABand `json:"aa_band"`
 	} `json:"cores"`
+	// TextSize is slice code only since CP 8.21c (schema /3): each core's
+	// linked .text minus the runtime-only probe's on the same lane.
 	TextSize map[string]map[string]uint64   `json:"text_size"`
 	AsmCalls map[string]map[string][]string `json:"asm_check_calls"`
 }
+
+// runtimeSizeBudget is docs/runtime-size-budget.json (CP 8.21c, Andrew
+// 2026-12-17): each lane's runtime size, exact and shrink-only.
+type runtimeSizeBudget struct {
+	Schema int                       `json:"schema"`
+	Probe  string                    `json:"probe"`
+	Lanes  map[string]map[string]int `json:"lanes"`
+}
+
+// siteAssertRuntimeProbe is the smallest locked slice: its binaries are each
+// lane's shared runtime plus a few bytes, so the gate subtracts them to
+// measure slice code (CP 8.21c).
+const siteAssertRuntimeProbe = "t_rtonly"
 
 // siteAssertMacroCommit is the last tree on the retired T_ASSERT macro form
 // (the parent of CP 5.10, daa97bd). Its cores are benched beside the current
@@ -51,7 +66,7 @@ func TestSiteAssertGate(t *testing.T) {
 	}
 	// The baseline was recorded on the retired macro form (CP 5.7); its
 	// assert_form names that form, which no tool recognizes any more.
-	if baseline.Schema != "assert-baseline/2" || !strings.HasSuffix(baseline.Form, " macro") {
+	if baseline.Schema != "assert-baseline/3" || !strings.HasSuffix(baseline.Form, " macro") {
 		t.Fatalf("expected the recorded macro-form baseline, got %q", baseline.Form)
 	}
 	// One archive of the macro tree, shared by both subtests (only the timed
@@ -67,9 +82,15 @@ func TestSiteAssertGate(t *testing.T) {
 		}
 		return filepath.Join(macroTree, "core", name)
 	}
+	// The runtime-only probe, measured once: its .text is subtracted from
+	// every core's, and its sizes must equal the runtime budget exactly.
+	var runtimeText map[string]uint64
+	if image := os.Getenv("TARTARUS_IMAGE"); image != "" {
+		runtimeText = checkRuntimeSizeBudget(t, repo, image)
+	}
 	t.Run("prototype_cores", func(t *testing.T) {
 		for _, name := range []string{"t_sha256", "t_json", "t_lock"} {
-			checkSiteAssertCore(t, filepath.Join(repo, "testdata", "site_assert_bench", name), name, baseline, true, macroDir)
+			checkSiteAssertCore(t, filepath.Join(repo, "testdata", "site_assert_bench", name), name, baseline, runtimeText, true, macroDir)
 		}
 	})
 	t.Run("all_cores", func(t *testing.T) {
@@ -82,22 +103,17 @@ func TestSiteAssertGate(t *testing.T) {
 		}
 		for _, entry := range entries {
 			if entry.IsDir() {
-				checkSiteAssertCore(t, filepath.Join(repo, "core", entry.Name()), entry.Name(), baseline, false, macroDir)
+				checkSiteAssertCore(t, filepath.Join(repo, "core", entry.Name()), entry.Name(), baseline, runtimeText, false, macroDir)
 			}
 		}
 	})
 }
 
-func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaseline, requireBench bool, macroDir func(*testing.T, string) string) {
+// siteAssertSandbox loads and lock-checks the slice at path and returns its
+// absolute directory with the dependency mounts and flags for a verify-only
+// run.
+func siteAssertSandbox(t *testing.T, path string) (string, *contract.Manifest, []docker.DepMount, []string) {
 	t.Helper()
-	image := os.Getenv("TARTARUS_IMAGE")
-	if image == "" {
-		t.Skip("set TARTARUS_IMAGE to run the assertion size, disassembly and timed lanes")
-	}
-	base, ok := baseline.Cores[name]
-	if !ok {
-		t.Fatalf("missing macro baseline for %s", name)
-	}
 	dir, err := filepath.Abs(path)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +135,81 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 		mounts = append(mounts, docker.DepMount{Name: dep.Name, HostDir: dep.Dir})
 		flags = append(flags, "--dep", dep.Name)
 	}
+	return dir, m, mounts, flags
+}
 
+// checkRuntimeSizeBudget measures the runtime-only probe with L4-size, checks
+// every lane's sizes against docs/runtime-size-budget.json exactly, and
+// returns each lane's runtime .text.
+func checkRuntimeSizeBudget(t *testing.T, repo, image string) map[string]uint64 {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repo, "docs", "runtime-size-budget.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var budget runtimeSizeBudget
+	if err := json.Unmarshal(raw, &budget); err != nil {
+		t.Fatal(err)
+	}
+	if budget.Schema != 1 || budget.Probe != "testdata/site_assert_bench/"+siteAssertRuntimeProbe {
+		t.Fatalf("runtime-size-budget.json: schema %d, probe %q", budget.Schema, budget.Probe)
+	}
+	dir, _, mounts, flags := siteAssertSandbox(t, filepath.Join(repo, budget.Probe))
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+	report, err := docker.RunInSandboxWithDeps(ctx, image, dir, mounts,
+		append([]string{"verify-only", "--gate", sizeGate}, flags...)...)
+	cancel()
+	sizes := siteAssertGateResult(t, report, err, siteAssertRuntimeProbe, sizeGate).Sizes
+	text := map[string]uint64{}
+	seen := map[string]bool{}
+	for _, size := range sizes {
+		text[size.Lane] = size.Text
+		want, ok := budget.Lanes[size.Lane]
+		if !ok {
+			t.Errorf("runtime-size-budget.json has no lane %s: add it (%s .text=%d .rodata=%d .data=%d .bss=%d)",
+				size.Lane, size.Lane, size.Text, size.ROData, size.Data, size.BSS)
+			continue
+		}
+		seen[size.Lane] = true
+		for _, sec := range []struct {
+			name string
+			got  uint64
+		}{{"text", size.Text}, {"rodata", size.ROData}, {"data", size.Data}, {"bss", size.BSS}} {
+			w, ok := want[sec.name]
+			switch {
+			case !ok || w < 0:
+				t.Errorf("runtime-size-budget.json %s has no %s", size.Lane, sec.name)
+			case sec.got > uint64(w):
+				t.Errorf("runtime %s .%s grew to %d bytes (budget %d): raising the budget is a loosening, a signed ledger entry",
+					size.Lane, sec.name, sec.got, w)
+			case sec.got < uint64(w):
+				t.Errorf("runtime %s .%s shrank to %d bytes (budget %d): lower the budget to %d in this change",
+					size.Lane, sec.name, sec.got, w, sec.got)
+			}
+		}
+	}
+	for lane := range budget.Lanes {
+		if !seen[lane] {
+			t.Errorf("runtime-size-budget.json lane %s was not measured", lane)
+		}
+	}
+	if len(text) == 0 {
+		t.Fatal("no runtime-only measurements")
+	}
+	return text
+}
+
+func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaseline, runtimeText map[string]uint64, requireBench bool, macroDir func(*testing.T, string) string) {
+	t.Helper()
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		t.Skip("set TARTARUS_IMAGE to run the assertion size, disassembly and timed lanes")
+	}
+	base, ok := baseline.Cores[name]
+	if !ok {
+		t.Fatalf("missing macro baseline for %s", name)
+	}
+	dir, m, mounts, flags := siteAssertSandbox(t, path)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	report, err := docker.RunInSandboxWithDeps(ctx, image, dir, mounts,
 		append([]string{"verify-only", "--gate", sizeGate}, flags...)...)
@@ -140,10 +230,14 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 		if !exists {
 			t.Fatalf("no macro text size for %s/%s", name, size.Lane)
 		}
-		if size.Text > before {
+		rt, measured := runtimeText[size.Lane]
+		if !measured || rt > size.Text {
+			t.Fatalf("%s/%s: no runtime-only .text to subtract (runtime %d, core %d)", name, size.Lane, rt, size.Text)
+		}
+		if slice := size.Text - rt; slice > before {
 			bigger = true
-			t.Errorf("%s/%s .text grew from %d to %d bytes (+%d)",
-				name, size.Lane, before, size.Text, size.Text-before)
+			t.Errorf("%s/%s slice .text grew from %d to %d bytes (+%d; core %d minus runtime %d)",
+				name, size.Lane, before, slice, slice-before, size.Text, rt)
 		}
 	}
 	if len(sizes) == 0 {

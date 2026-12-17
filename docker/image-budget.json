@@ -213,6 +213,11 @@
       "checkpoint": "8.21b",
       "bytes": -657389,
       "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.21b (82a1bbc65d24, 3678719438 bytes, down from 3679376827). CP 8.21b: 169 per-call Linux .S files and the san wrappers replaced by one generated file per CPU (-657389 bytes)"
+    },
+    {
+      "checkpoint": "8.21c",
+      "bytes": 5572,
+      "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.21c (916a3b0f90d0, 3678725010 bytes, up from 3678719438; first measured at b005c1805145, 3678725029, before a shorter port-kit comment). CP 8.21c: the DOS port kit and timer in C, arch/devices.json and the internal/devmap generator, a smaller LEON3 crt0 (+5572 bytes)"
     }
   ],
   "wine_allowance_bytes": 0

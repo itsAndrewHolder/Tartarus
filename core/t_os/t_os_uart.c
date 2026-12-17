@@ -6,7 +6,7 @@
 /*
  * The UART backend of core/t_os (CP 7.12; os_backend=uart): bare guest
  * lanes whose console is a UART. A write goes through t_rt_write, the
- * lane's one console loop (DOS COM1 in arch/dos/t_rt_asm.asm, LEON3
+ * lane's one console loop (DOS COM1 in arch/dos/t_rt_port.c, LEON3
  * APBUART in arch/leon3/leon3_runtime.c), which sends '\n' as "\r\n" and
  * ignores the descriptor; the program end is t_rt_halt
  * (arch/dos/t_os_uart.c, arch/leon3/t_os_uart.c). There is no file

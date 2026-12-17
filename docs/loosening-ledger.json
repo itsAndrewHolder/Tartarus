@@ -689,6 +689,130 @@
       ],
       "reason": "Andrew 2026-12-16 ('I approve the fix', during CP 8.21j): against the milestone base every M8 card checked all 28 slices for the rest of the milestone (image inputs changed early in M8: 422 paths), so the five-minute check ran 460 s and grew with the milestone. Everything up to a pass-stamped commit passed the unchanged full fresh-cache make verify-run (dogfood of every slice, the whole E2E suite) and its card's own go test ./..., so the preflight need not repeat it. Narrowing: a slice or Go package changed only before the newest trailing pass, and not reached by any change since it (its files, dependencies, image inputs, gate code digest), is no longer rechecked by the preflight; the card's own Verify lines and the next trailing run still cover it. Regression test: scripts/test-card-preflight.sh base (a pass stamp on HEAD moves the base; no stamp, a fail stamp or a stamp older than the milestone base does not; deleted paths keep the milestone base).",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHCh6DocHtnbSs+pnqj/oyQ2ithL9D/zoOXzqG0K4SDwnO\nexSCHU9q5Vlk1rJ8mRUtaS9Fm58I66qhxE5jQ4mwg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-054",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "j",
+      "what": "The site-assert gate (TestSiteAssertGate) measures slice code: each core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane, against docs/bench/assert-baseline.json converted at bd01253c42f7 (every HEAD verdict preserved). The runtime gets its own exact, shrink-only per-lane budget, docs/runtime-size-budget.json (text, rodata, data, bss per lane), accepted at its CP 8.21c sizes: against HEAD the DOS port kit in C grew dos16 text +727, data +20, bss +4 bytes (Watcom's intdos/segread/intdosx library modules replace hand-written INT 21h), and the smaller LEON3 crt0 left leon3-bare text +16",
+      "paths": [
+        "internal/gates/siteassert_test.go:144 checkRuntimeSizeBudget: the t_rtonly probe matches docs/runtime-size-budget.json exactly per lane and section",
+        "internal/gates/siteassert_test.go:202 checkSiteAssertCore: a core's text minus the lane's runtime text is compared with the baseline",
+        "docs/runtime-size-budget.json:0 new budget at the CP 8.21c sizes (dos16 text 6083, leon3-bare text 12992)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Split it now', judged against Ambrosia and OlympOS, during CP 8.21c): the gate guards the cost of site asserts in slice code; with the runtime in the same number, removing DOS assembly read as +690 bytes of t_sha256 on dos16. The runtime's size now has a budget of its own, so neither half can grow unseen",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOXm7wwmMa+xPtn+VngZXsCvjE7RxxTQxXSfiGkUp/xzob\n/LHk7+KZ/X+HBXddG/ANR4RPxLZ0MLEqYn04LfCgc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-055",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "docs/bench/assert-baseline.json moves from schema assert-baseline/2 (whole linked binary) to assert-baseline/3 (slice code only, L-054): every text_size row lowered by its lane's runtime text at bd01253c42f7 (runtime_text_at_conversion), t_rtmath/dos16 held at 0; rows are not comparable across the change of form",
+      "paths": [
+        "docs/bench/assert-baseline.json:0 schema assert-baseline/2 -> assert-baseline/3 (rows not comparable across a change of form)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Split it now', CP 8.21c); the conversion is the measurement change of L-054, not a raise",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJBtN48RaycPWaIMBrbwjRZu5ERhbL3W0YnKDLnT/Tm5/J\nAqInISyhe+a+/H0luUwRNDbPjRYiVk647yk92zOA8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-056",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "e",
+      "what": "t_os max_amendments 22 -> 23 (16 -> 23 against the branch base, with L-036, L-040, L-041, L-042, L-044): one amendment for a comment-only change. t_os_uart.c's comment named the deleted DOS assembly port kit file, which fails the preflight's deleted-path step; it now names arch/dos/t_rt_port.c. The Dir 4.2 review (it hashes every t_os source) was re-recorded and re-pinned; t_host, t_page_policy, t_opt, t_spill and examples/host_cat re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 23"
+      ],
+      "reason": "Andrew 2026-12-17 ('Raise 22 to 23', CP 8.21c), after the explanation that the comment maps the OS seam OlympOS replaces and that locked reviews are Ambrosia's provenance chain; later t_os cards each need their own raise",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHgCLJlhalp98VenWCVcB/zwpJlgijmi7u2GJRJxbSBcn4\n7FxpsagxcQr1nlhqAkaPr3OTtrCrW1sFd/mgYklwY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-057",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "Starting point for the new bug-classes guard (kind l, docs/bug-classes.json): the 20 plan-coherence markers and the 3 class exceptions (MEM-HARVARD, MEM-LOCALSTORE, PTR-CAP-RVY, decision cp821g-P6a) recorded at CP 8.21g, after the branch base; from here a new marker, a new or widened exception or a removed class needs a signed entry",
+      "paths": [
+        "docs/bug-classes.json:55 new marker \"moved\"",
+        "docs/bug-classes.json:56 new marker \"Moved\"",
+        "docs/bug-classes.json:57 new marker \"returned\"",
+        "docs/bug-classes.json:58 new marker \"Returned\"",
+        "docs/bug-classes.json:59 new marker \"superseded\"",
+        "docs/bug-classes.json:60 new marker \"Superseded\"",
+        "docs/bug-classes.json:61 new marker \"Changed\"",
+        "docs/bug-classes.json:62 new marker \"Dropped\"",
+        "docs/bug-classes.json:63 new marker \"Kept\"",
+        "docs/bug-classes.json:64 new marker \"kept\"",
+        "docs/bug-classes.json:65 new marker \"record\"",
+        "docs/bug-classes.json:66 new marker \"replaced\"",
+        "docs/bug-classes.json:67 new marker \"Replaced\"",
+        "docs/bug-classes.json:68 new marker \"formerly\"",
+        "docs/bug-classes.json:69 new marker \"reopen\"",
+        "docs/bug-classes.json:70 new marker \"instead of\"",
+        "docs/bug-classes.json:71 new marker \"Decided\"",
+        "docs/bug-classes.json:72 new marker \"Go until Ambrosia\"",
+        "docs/bug-classes.json:73 new marker \"Ascension\"",
+        "docs/bug-classes.json:74 new marker \"there is no\"",
+        "docs/bug-classes.json:2288 class MEM-HARVARD new exception {\"decision\": \"cp821g-P6a\", \"why\": \"constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system\"}",
+        "docs/bug-classes.json:2321 class MEM-LOCALSTORE new exception {\"decision\": \"cp821g-P6a\", \"why\": \"Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system\"}",
+        "docs/bug-classes.json:2813 class PTR-CAP-RVY new exception {\"decision\": \"cp821g-P6a\", \"reopen\": \"the RISC-V CHERI standard is ratified\", \"why\": \"the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics\"}"
+      ],
+      "reason": "Andrew 2026-12-17 ('I want your extra protection for the bug classes'); the CP 8.21g rulings themselves were signed off at that close",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBEZjryNuT6bpqFw6xljoC3abArpfPZl6dchfnTQqSQyJ2\nEMhKvhpRJTvAvx7WG/aoOU2LqzFW8/gTqniBNyZQU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-058",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "k",
+      "what": "The strictness guard gains kind l (plan tables and budgets): docs/bug-classes.json (markers, classes, exceptions), docs/asm-budget.json (hand-written and generated assembly counts), docs/runtime-size-budget.json (per-lane runtime sections) and docs/bench/assert-baseline.json (text_size rows; a schema change needs a signed entry); a new budget or row is a tightening, a raise, removal or non-number is a loosening; sign-loosening.sh accepts kind l; the guard suite covers each",
+      "paths": [
+        "scripts/sign-loosening.sh:0 sha256=b5b5f81f8279fb9b518c5666850b4d0a7a8c1522b8569d49d5c0e91ab1e84b32",
+        "scripts/strictness-check.sh:0 sha256=82e473326d32ce60ef28ad49b2213d96d4a8106cf649ae222d4e32fd78d4d212",
+        "scripts/test-strictness-check.sh:0 sha256=f9313fdaddd9d172754107b80cd07bc8da78be6a772df15fa2149597b6fe1532"
+      ],
+      "reason": "Andrew 2026-12-17: 'I want your extra protection for the bug classes' and 'Shrink-only budget file (Recommended)' (CP 8.21c)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKR6qpz6nk6CPwC58VAkEVTwMe5n85uTA6ubOZ3SVlNgb8\ns8iIe3bYjYDymPEiz44Mr8zXRTncizT3ReL9/m3QQ=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-059",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "j",
+      "what": "TestObjConstZeroCostE2E/size_calls_misra compares slice code: each core's L4-size .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly, measured in the same run) on the same lane, against docs/bench/obj-constants-baseline.json converted to slice code at bd01253c42f7 (each row minus that lane's runtime_text_at_conversion, the assert baseline's figures; every verdict at that commit unchanged). The whole-binary form read the DOS port kit's runtime growth as t_sha256/dos16 19332 > 18640",
+      "paths": [
+        "internal/e2e/objconst_test.go:186 size_calls_misra: slice text (core minus runtime probe) against the baseline",
+        "docs/bench/obj-constants-baseline.json:0 text_size rows converted to slice code (schema obj-constants-baseline/2)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Extend the split', CP 8.21c): the same measurement change as L-054 for the second size baseline; the runtime keeps its own exact budget (docs/runtime-size-budget.json)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCgJ7WH2OBW2kjnQgAlXgEiUJ8uwogBm8hGsJinbxjPvrE\nkpUJmLMfiOWH9WSjZ+joQ9E51NNECkZIchvY1U5QE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-060",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "docs/bench/obj-constants-baseline.json moves from schema obj-constants-baseline/1 (whole linked binary) to /2 (slice code only, L-059); rows are not comparable across the change of form",
+      "paths": [
+        "docs/bench/obj-constants-baseline.json:0 schema obj-constants-baseline/1 -> obj-constants-baseline/2 (rows not comparable across a change of form)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Extend the split', CP 8.21c)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEjiDPpxIrowCLpAO0LxK8FQ7i6ikx4iSBui30dk2DoqyB\nTmr05oHUruEsPVTD0LbXGXmjJtasRCngzyzDiD9QE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-061",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "k",
+      "what": "The kind-l guard also covers docs/bench/obj-constants-baseline.json with the assert baseline's rules (a raised, removed or non-number text_size row or a schema change is a loosening; a lowered or new row a tightening); the guard suite tests each",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=eccb5919d5bdaacf9ca9c84ee9033184d60c59cbd30410c4bbd3a6d862aff326",
+        "scripts/test-strictness-check.sh:0 sha256=3b797b6a4b1c2f417dc55fd2ea61218e2185804f85a0e8cb381157101bad9326"
+      ],
+      "reason": "Andrew 2026-12-17: 'I want your extra protection for the bug classes'; the converted baseline (L-059) must not drift unguarded",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIpDE+q0m1fuZaFoakWQqzq9jZE1VUg9UdmCqH2/UtloKE\nLd2U5ENdlXkTBlF21J5G0XuqassQmDFRNlpN8pNQE=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -1,22 +1,30 @@
 # Port kit: the runtime's assembly (CP 6.10c)
 
-Tartarus runtimes use assembly only for instructions C89 has no syntax for:
-a system call, an I/O port access, a software interrupt, a privileged
-register write, a trap table or trap return, a time-stamp read, and
-startup before a stack exists. Everything else is C: memory-mapped
-devices are `extern volatile` register-block objects that a linker script
-places (LEON3 APBUART and GPTIMER, `docs/misra/mechanisms.md`
-mech-mmio-windows), and values such as a zero high word are plain C.
-No runtime C file calls a toolchain library routine that hides
-assembly (Watcom `outp`, `inp`, `exit`, `_dos_setvect`): those
-instructions sit in the declared files below, where `T-L1-ASM-*`
-checks them.
+Tartarus runtimes use assembly only for instructions C89 has no syntax for
+and no toolchain reaches from C: a system call, a privileged register
+write, a trap table or trap return, a time-stamp read, and startup before
+a stack exists. Everything else is C: memory-mapped devices are `extern
+volatile` objects that the linker places (LEON3 APBUART and GPTIMER through
+`arch/leon3/leon3.ld`; the DOS BIOS tick word through a generated device
+object, below; `docs/misra/mechanisms.md` mech-mmio-windows), and values
+such as a zero high word are plain C.
+
+Since CP 8.21c the DOS lanes have no assembly. Their I/O port accesses
+and DOS calls are C in the declared port-kit files below, through Open
+Watcom's `inp`/`outp` intrinsics (compiled with `-oi`: one `in` or `out`
+instruction each, no library call; a flag rather than `#pragma intrinsic`,
+which the Tier 0 preprocessor allow-list forbids) and its `intdos`,
+`intdosx` and `segread` routines. Each C row lists exactly the toolchain routines its
+file calls, and no other runtime C file calls one (Watcom `outp`, `inp`,
+`exit`, `_dos_setvect`, `int86`, `intdos`, ...).
 
 `TestPortKit/only_irreducible_assembly` requires the assembly files under
 `arch/` and their exported symbols to equal these tables (the runtime's
-below, the generated per-CPU files after it), and
-`TestPortKit/no_hidden_toolchain_io` requires runtime C to call none of
-those library routines.
+below, the generated per-CPU files after it);
+`TestPortKit/port_kit_c` requires each C row's file to define exactly its
+symbols and call exactly its routines; and
+`TestPortKit/no_hidden_toolchain_io` requires every other runtime C file to
+call none of those library routines.
 
 On Linux the runtime's `t_rt_write` and `t_rt_trap`, and on x86_64 the
 cycle counter `t_cycles_lo`/`t_cycles_hi` (`rdtsc` between `lfence`s), live in
@@ -34,9 +42,39 @@ link, where the assembler would turn those addresses into GOT offsets.
 
 | File | Symbols | Instructions C has no syntax for |
 | :- | :- | :- |
-| `arch/dos/t_rt_asm.asm` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `in`, `out` (COM1, QEMU exit port), `int 21h` (exit, set vector) |
-| `arch/dos/cycles.asm` | `t_cycles_lo` | `cli`, `out 43h`, `in 40h` (PIT latch) with flags saved |
-| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `_leon3_halt` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
+| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `_leon3_halt`, `t_leon3_enable_traps` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
+
+The DOS port kit in C (CP 8.21c, was `arch/dos/t_rt_asm.asm` and
+`arch/dos/cycles.asm`):
+
+| File | Symbols | Toolchain routines it calls |
+| :- | :- | :- |
+| `arch/dos/t_rt_port.c` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `inp`, `outp` (COM1, QEMU exit port), `intdos` (INT 21h exit), `intdosx`, `segread` (INT 21h set vector) |
+| `arch/dos/cycles.c` | `t_cycles_lo`, `t_cycles_hi` | `inp`, `outp` (PIT channel 0 latch and count) |
+
+`t_cycles_lo` reads the BIOS tick word, then latches and reads the PIT,
+then reads the tick word again, and retries if IRQ0 changed it in between:
+interrupts stay on (no `cli`), and the value is the one the assembly
+returned (tick word high, inverted PIT count low). The tick word is the
+device object `t_bios_tick` (`arch/dos/t_dos_devices.h`). Open Watcom's
+linker has no script language, so `internal/devmap` writes, from
+`arch/devices.json`, a per-lane linker object that only declares the
+symbol at its address (an absolute OMF public: 0040:006C on `dos16`, linear
+0x46C on `dos32`); the gates link it, and modular exports ship it as
+`arch/dos/t_devices_<lane>.obj` beside `cycles.c`. The 16-bit lane compiles
+`cycles.c` with `-zt0`, so the compiler reaches that object through its own
+segment rather than DGROUP. A new fixed-address device on a Watcom lane is
+a row in `arch/devices.json` and a declaration in the lane's device header.
+
+LEON3 traps (v0.4.1 grill-me B8): `crt0.S` leaves PSR.ET clear;
+`t_leon3_enable_traps`, a leaf with no `save`, sets it, and C calls it
+right after zeroing `.bss`, so no trap handler runs before static storage
+is set up (a trap before then puts the CPU in error mode). The fatal-trap
+path in `crt0.S` resets the windows and switches to the trap stack with
+traps still off; `t_leon3_report_trap` turns them on before it reports.
+`TestPortKit/trap_order` pins the order on LEON3 and DOS, and the C call
+depth with traps off on LEON3 (at most the six windows crt0 leaves before
+an overflow).
 
 ## Generated OS-call thunks (CP 7.13)
 
@@ -235,8 +273,9 @@ program. It is admitted only when the family ships our own system-call code
 and no other lane already runs that ABI on a real kernel.
 
 The C side of each lane: `arch/leon3/leon3_runtime.c` (`t_rt_write`,
-`t_rt_trap`, `.bss` zeroing), `arch/leon3/cycles.c` (`t_cycles_lo`,
-`t_cycles_hi`, timer start), `arch/dos/cycles.c` (`t_cycles_hi`). The DOS
+`t_rt_trap`, `.bss` zeroing, trap enabling, the fatal-trap report),
+`arch/leon3/cycles.c` (`t_cycles_lo`, `t_cycles_hi`, timer start),
+`arch/dos/t_rt_port.c` and `arch/dos/cycles.c` (the port kit above). The DOS
 runtime still runs on Open Watcom's startup code and DOS itself
 (`env=hosted`); a freestanding 16-bit lane is the bare-lane work in
 `docs/research/bare-16bit-lane.md`. `__interrupt` (the interrupt service

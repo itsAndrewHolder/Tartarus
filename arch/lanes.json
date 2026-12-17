@@ -170,7 +170,6 @@
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
       "cycle_sources": [
-        "dos/cycles.asm",
         "dos/cycles.c"
       ],
       "sync_backend": "single",
@@ -195,7 +194,6 @@
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
       "cycle_sources": [
-        "dos/cycles.asm",
         "dos/cycles.c"
       ],
       "sync_backend": "single",

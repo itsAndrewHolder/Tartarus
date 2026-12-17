@@ -123,8 +123,13 @@ static void uart_put_hex32(t_u32 v)
     }
 }
 
+/* The fatal-trap report (CP 8.21c: the trap enable moved here from
+ * crt0.S). crt0's _fatal_trap has reset the windows and switched to the
+ * emergency trap stack with traps off; traps go back on first, so a window
+ * overflow while reporting is handled. */
 void t_leon3_report_trap(t_urt tt, t_urt pc)
 {
+    t_leon3_enable_traps();
     /* crt0.S passes the 8-bit SPARC trap type. A failure ends in _leon3_halt
      * with traps disabled (error mode), so it cannot recurse (CP 3.5). */
     t_assert(tt <= 0xFFU);
@@ -290,12 +295,16 @@ static void leon3_zero_bss(void)
     }
 }
 
-/* Board set-up before main (CP 6.10c, was crt0.S): .bss, then GPTIMER
- * timer 1 as a full-width auto-reloading downcounter for t_cycles_lo
- * (arch/leon3/cycles.c), then the transmitter. */
+/* Board set-up before main (CP 6.10c, was crt0.S): .bss, then traps on
+ * (CP 8.21c, v0.4.1 grill-me B8: crt0 leaves them off, so no trap handler
+ * runs before static storage is set up), then GPTIMER timer 1 as a
+ * full-width auto-reloading downcounter for t_cycles_lo
+ * (arch/leon3/cycles.c), then the transmitter. TestPortKit/trap_order pins
+ * this order and the window depth of the C that runs with traps off. */
 static void leon3_board_init(void)
 {
     leon3_zero_bss();
+    t_leon3_enable_traps();
     t_leon3_gptimer1.reload = (t_u32)0xFFFFFFFFUL;
     t_leon3_gptimer1.ctrl = (t_u32)T_LEON3_GPTIMER_START;
     uart_init();

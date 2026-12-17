@@ -601,7 +601,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS16,
 		Disassembler:    "wdis",
-		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
+		CycleSources:    []string{"dos/cycles.c"},
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -616,7 +616,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS32,
 		Disassembler:    "wdis",
-		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
+		CycleSources:    []string{"dos/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,

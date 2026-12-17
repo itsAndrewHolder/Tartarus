@@ -554,15 +554,13 @@ func rtHaltRuntimeFor(dir string, fileLists ...[]string) []string {
 }
 
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
-// and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
-// variant ("x86_64", "sparc") and is ignored for the DOS `.asm`. On Linux
-// it is the CPU's one generated file (CP 8.21b), which also holds t_os's
-// system-call entry and t_host's environment read, so a build that links
-// it and a t_os tree source passes the path through uniquePaths.
+// and t_rt_trap. lane is "linux" or "leon3"; arch names the `.S` variant
+// ("x86_64", "sparc"). The DOS lanes have none since CP 8.21c (their port
+// kit is C, dosPortKitSourcePath). On Linux it is the CPU's one generated
+// file (CP 8.21b), which also holds t_os's system-call entry and t_host's
+// environment read, so a build that links it and a t_os tree source passes
+// the path through uniquePaths.
 func runtimeAsmPath(lane, arch string) string {
-	if lane == "dos" {
-		return filepath.Join(archDir(), "dos", "t_rt_asm.asm")
-	}
 	if lane == "linux" {
 		return filepath.Join(archDir(), osgen.CPUFileRel(arch))
 	}

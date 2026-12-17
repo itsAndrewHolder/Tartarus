@@ -205,7 +205,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 126,
+   "line": 130,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -213,7 +213,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 189,
+   "line": 194,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -221,7 +221,7 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 198,
+   "line": 203,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -229,53 +229,13 @@
   {
    "guideline": "Rule 12.1",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 207,
+   "line": 212,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 228,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 231,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 241,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 244,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 252,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 233,
    "tool_or_manual": "cppcheck",
@@ -285,7 +245,7 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 257,
+   "line": 236,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -293,15 +253,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 269,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 8.7",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 304,
+   "line": 246,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -309,7 +261,55 @@
   {
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 255,
+   "line": 249,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 257,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 11.5",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 238,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 11.5",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 262,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 274,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 313,
+   "tool_or_manual": "cppcheck",
+   "owner_checkpoint": "13.20",
+   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
+  },
+  {
+   "guideline": "Rule 11.5",
+   "file": "arch/leon3/leon3_runtime.c",
+   "line": 260,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"

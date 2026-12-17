@@ -10,8 +10,14 @@ import "embed"
 // registry's cycle_sources (assembly only where C has no syntax for the
 // instruction, CP 6.10c).
 //
-//go:embed dos/cycles.asm dos/cycles.c leon3/cycles.c leon3/t_leon3_regs.h linux/t_os_sys.x86_64.S
+//go:embed dos/cycles.c dos/t_dos_devices.h leon3/cycles.c leon3/t_leon3_regs.h linux/t_os_sys.x86_64.S
 var CycleSources embed.FS
+
+// Devices is arch/devices.json (CP 8.21c): fixed-address device objects for
+// lanes whose linker has no script language, read by internal/devmap.
+//
+//go:embed devices.json
+var Devices []byte
 
 // OSDecls contains every committed <lane>/os_decls.json (CP 7.12), read by
 // internal/lanes as the lanes' os_decl.<fn> facts (CP 7.13a).

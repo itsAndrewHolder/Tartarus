@@ -2592,7 +2592,8 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 
 	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
 	// 66000-byte table (after line 5) takes the DOS/32A fallback, which links
-	// the T_RT_FLAT half of arch/dos/t_rt_asm.asm.
+	// the DOS port kit (arch/dos/t_rt_port.c) compiled for the flat model
+	// (CP 8.21c; formerly the flat-model half of the assembly port kit).
 	big := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), big)
 	appendFile := func(name, text string) {

@@ -1,22 +1,32 @@
 /*
- * Tartarus Layer 3 Bare-Metal SPARC V8 (LEON3) Startup & Trap Table
- * Traps handled explicitly:
- *   0x05 window_overflow (with _stack_limit bound check)
- *   0x06 window_underflow
- *   0x07 mem_address_not_aligned
- *   0x08 fp_exception
- *   0x09 data_access_exception
- *   0x2A division_by_zero
+ * Tartarus Layer 3 bare-metal SPARC V8 (LEON3): the trap table, the
+ * register-window overflow and underflow handlers, the entry up to the
+ * first stack, the halt, and the trap-enable entry C calls (CP 8.21c).
+ * Everything else is C (arch/leon3/leon3_runtime.c): .bss, the timer,
+ * enabling traps once static storage is set up, and the fatal-trap report.
+ *
+ * Trap order (v0.4.1 grill-me B8): the entry leaves PSR.ET clear, and only
+ * t_leon3_enable_traps sets it, called from C after .bss is zeroed. A trap
+ * before then puts the CPU in error mode (QEMU stops), so no trap handler
+ * runs before static storage is set up. The entry sets WIM to window 1, so
+ * C has six saves before a window overflow; TestPortKit/trap_order pins
+ * the C call depth with traps off below that.
+ *
+ * Every trap other than the window traps is fatal: the table loads its trap
+ * type into %g2 and _fatal_trap reports it in C (0x07 unaligned access,
+ * 0x08 FP exception, 0x09 data access, 0x2A division by zero are named
+ * there; 0 is the overflow handler's stack-limit check).
  */
     .section .text.boot, "ax", @progbits
     .align 4096
     .global _trap_table
     .global _start
     .global _leon3_halt
+    .global t_leon3_enable_traps
 
 _trap_table:
     /* 0x00 reset */
-    ba  _start_entry
+    ba  _start
     nop
     nop
     nop
@@ -24,8 +34,8 @@ _trap_table:
     /* 0x01..0x04 */
     .set tt, 0x01
     .rept 4
-    mov tt, %l4
-    ba  _trap_generic
+    ba  _fatal_trap
+    mov tt, %g2
     nop
     nop
     .set tt, tt + 1
@@ -43,89 +53,40 @@ _trap_table:
     nop
     nop
 
-    /* 0x07 mem_address_not_aligned */
-    ba  _trap_unaligned
-    nop
-    nop
-    nop
-
-    /* 0x08 fp_exception */
-    ba  _trap_fpu
-    nop
-    nop
-    nop
-
-    /* 0x09 data_access_exception */
-    ba  _trap_data_access
-    nop
-    nop
-    nop
-
-    /* 0x0A..0x29 */
-    .set tt, 0x0A
-    .rept (0x2A - 0x0A)
-    mov tt, %l4
-    ba  _trap_generic
-    nop
-    nop
-    .set tt, tt + 1
-    .endr
-
-    /* 0x2A division_by_zero */
-    ba  _trap_div_zero
-    nop
-    nop
-    nop
-
-    /* 0x2B..0xFF */
-    .set tt, 0x2B
-    .rept (256 - 0x2B)
-    mov tt, %l4
-    ba  _trap_generic
+    /* 0x07..0xFF */
+    .set tt, 0x07
+    .rept (256 - 0x07)
+    ba  _fatal_trap
+    mov tt, %g2
     nop
     nop
     .set tt, tt + 1
     .endr
 
 _start:
-_start_entry:
-    /* Set supervisor (S=1, PS=1), FPU enabled (EF=1), traps disabled initially */
+    /* Supervisor (S=1, PS=1), FPU on (EF=1), traps off (ET=0), CWP=0 */
     set 0x000010C0, %g1
     wr  %g1, %psr
     nop
     nop
     nop
 
-    /* Configure 8-window WIM=2 and Trap Base Register */
+    /* 8 windows, window 1 invalid; trap base */
     mov 2, %g1
     wr  %g1, %wim
     nop
     nop
     nop
-
     set _trap_table, %g1
     wr  %g1, %tbr
     nop
     nop
     nop
 
-    /* Initialize primary stack */
+    /* First stack, then C (t_leon3_start does not return) */
     set _stack_top, %sp
     sub %sp, 96, %sp
     mov %sp, %fp
-
-    /* .bss is zeroed in C at the start of t_leon3_start (CP 6.10c). */
-
-    /* Enable traps (ET=1 -> bit 5 = 0x20) */
-    rd  %psr, %g1
-    or  %g1, 0x20, %g1
-    wr  %g1, %psr
-    nop
-    nop
-    nop
-
-    /* Timer 1 is started in C (leon3_board_init, arch/leon3/leon3_runtime.c). */
-
     call t_leon3_start
     nop
 
@@ -141,11 +102,29 @@ _leon3_halt:
     ba  3b
     nop
 
-/* SPARC V8 Window Overflow (8 windows on LEON3) */
+/* void t_leon3_enable_traps(void): set PSR.ET (bit 5). A leaf with no
+ * save, so it runs in its caller's window and costs C no window. */
+t_leon3_enable_traps:
+    rd  %psr, %g1
+    or  %g1, 0x20, %g1
+    wr  %g1, %psr
+    nop
+    nop
+    nop
+    retl
+    nop
+
+/* SPARC V8 Window Overflow (8 windows on LEON3). This window's %fp is the
+ * trapped code's %sp, its newest frame: below the stack limit is fatal,
+ * trap type 0, with %l1 the PC of the overflowing save (the annulled delay
+ * slot runs only when the branch is taken). Checking the newest frame, not
+ * the window being spilled, catches a deep recursion within one frame. */
 _trap_win_ovf:
+    set _stack_limit, %l5
+    cmp %fp, %l5
+    blu,a _fatal_trap
+    mov 0, %g2
     mov %g1, %l3
-    mov %g2, %l6
-    mov %g3, %l7
     rd  %wim, %l4
     srl %l4, 1, %g1
     sll %l4, 7, %l5
@@ -155,12 +134,8 @@ _trap_win_ovf:
     nop
     nop
     nop
-    set _stack_limit, %g2
+    /* Into the window to spill; store its %l/%i at its %sp. */
     save
-    /* Inside window to spill: preserve all %l/%i registers until spilled. */
-    cmp %sp, %g2
-    blu _trap_stack_ovf_from_win
-    nop
     std %l0, [%sp + 0]
     std %l2, [%sp + 8]
     std %l4, [%sp + 16]
@@ -175,8 +150,6 @@ _trap_win_ovf:
     nop
     nop
     mov %l3, %g1
-    mov %l6, %g2
-    mov %l7, %g3
     jmp %l1
     rett %l2
 
@@ -210,36 +183,12 @@ _trap_win_unf:
     jmp %l1
     rett %l2
 
-_trap_stack_ovf_from_win:
-    set 0, %o0
-    ba  _dispatch_fatal_trap
-    mov %o0, %l5
-
-_trap_unaligned:
-    ba  _dispatch_fatal_trap
-    mov 7, %o0
-
-_trap_fpu:
-    ba  _dispatch_fatal_trap
-    mov 8, %o0
-
-_trap_data_access:
-    ba  _dispatch_fatal_trap
-    mov 9, %o0
-
-_trap_div_zero:
-    ba  _dispatch_fatal_trap
-    mov 42, %o0
-
-_trap_generic:
-    ba  _dispatch_fatal_trap
-    mov %l4, %o0
-
-/* Switch to safe emergency trap stack and clean register window to report via APBUART */
-_dispatch_fatal_trap:
-    mov %o0, %g2
+/* Fatal trap: %g2 holds the trap type, %l1 the trapped PC. Reset the
+ * windows (CWP=0, WIM=2, traps still off), switch to the emergency trap
+ * stack, and report in C: t_leon3_report_trap enables traps, names the
+ * trap and halts. */
+_fatal_trap:
     mov %l1, %g3
-    /* Reset CWP=0, WIM=2, EF=1, S=1, ET=1 */
     set 0x000010C0, %g1
     wr  %g1, %psr
     nop
@@ -253,12 +202,6 @@ _dispatch_fatal_trap:
     set _trap_stack_top, %sp
     sub %sp, 96, %sp
     mov %sp, %fp
-    rd  %psr, %g1
-    or  %g1, 0x20, %g1
-    wr  %g1, %psr
-    nop
-    nop
-    nop
     mov %g2, %o0
     call t_leon3_report_trap
     mov %g3, %o1

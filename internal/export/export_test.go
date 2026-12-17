@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/devmap"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
@@ -365,6 +366,13 @@ func TestExportBanner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// CP 8.21c: a lane's device object is a linker object holding
+			// only symbols (no text to carry a banner); it must be exactly
+			// what internal/devmap writes for its lane.
+			if filepath.Ext(f) == ".obj" {
+				checkDeviceObjectAsset(t, f, b)
+				continue
+			}
 			// The banner opens the file, or follows a line 1 provenance
 			// comment it must never displace.
 			body := string(b)
@@ -418,4 +426,32 @@ func TestPortableExportUnchanged(t *testing.T) {
 			}
 		}
 	}
+}
+
+// checkDeviceObjectAsset fails unless body is the device object internal/devmap
+// writes for the lane its export path names (CP 8.21c).
+func checkDeviceObjectAsset(t *testing.T, f string, body []byte) {
+	t.Helper()
+	table, err := devmap.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lane := range table.Lanes() {
+		name, err := DeviceObjectAsset(lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.ToSlash(f) != name {
+			continue
+		}
+		want, _, err := table.WatcomOMF(lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != string(want) {
+			t.Fatalf("%s differs from the device object devmap writes for %s", f, lane)
+		}
+		return
+	}
+	t.Fatalf("%s: an exported object that is no lane's device object", f)
 }

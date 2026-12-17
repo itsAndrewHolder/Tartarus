@@ -81,7 +81,7 @@ func TestThunkSanWrapPaths(t *testing.T) {
 	for _, p := range []string{
 		filepath.Join(root, "linux", "t_os_sys.sparc.S"),        // no sanitizer lane on sparc
 		filepath.Join(root, "linux", "t_os_sys.i386.S"),         // nor on i386
-		filepath.Join(root, "dos", "cycles.asm"),                // a cycle counter
+		filepath.Join(root, "dos", "cycles.c"),                  // a cycle counter
 		filepath.Join(t.TempDir(), "t_os_sys.x86_64.S"),         // a slice's own file of that name
 		filepath.Join(root, "..", "linux", "t_os_sys.x86_64.S"), // outside the arch directory
 	} {

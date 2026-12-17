@@ -13,7 +13,7 @@
 # Usage: scripts/lint-runtimes.sh [--dir DIR] [--image IMAGE]
 #   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c
 #                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
-#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c
+#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/leon3/leon3_runtime.c
 #                  arch/leon3/cycles.c arch/kernel/t_kernel_init.c
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
@@ -40,7 +40,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
+	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 
@@ -56,7 +56,7 @@ for f in $files; do
 	# meant to expand there, not here.
 	# shellcheck disable=SC2016
 	# One file per tartarus-lint run, as a pure/freestanding/no_alloc unit; the
-	# dos.h stub dir only satisfies the DOS fault handler's Watcom include;
+	# stub dir only satisfies the DOS files' Watcom includes (dos.h, conio.h);
 	# -D__interrupt= -D__far= strip the two Watcom keywords for the host parse.
 	# The analysis lane's generated headers come first, as for slice L1 (CP 8.14):
 	# its single sync backend matches tartarus_sync_single.c, which the host

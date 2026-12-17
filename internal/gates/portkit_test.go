@@ -13,9 +13,43 @@ import (
 // portKitRoot is the repository root seen from this package's tests.
 var portKitRoot = filepath.Join("..", "..")
 
-// portKitRowRe reads one row of docs/port-kit.md's table: the file and its
-// symbol list.
-var portKitRowRe = regexp.MustCompile("^\\| `(arch/[^`]+)` \\| ([^|]+) \\|")
+// portKitRowRe reads one row of docs/port-kit.md's tables: the file, its
+// symbol list and its third column (for a C row, the toolchain routines it
+// may call).
+var portKitRowRe = regexp.MustCompile("^\\| `(arch/[^`]+)` \\| ([^|]+) \\|([^|]*)\\|")
+
+// portKitRoutineRe is a backquoted name in a C row's third column.
+var portKitRoutineRe = regexp.MustCompile("`([A-Za-z_][A-Za-z0-9_]*)`")
+
+// portKitHiddenRe matches a call of a toolchain library routine whose body
+// is port I/O, a DOS call or an interrupt: such calls hide instructions, so
+// runtime C makes them only in the port kit's declared C files (CP 8.21c),
+// each listing exactly the routines it calls.
+var portKitHiddenRe = regexp.MustCompile(`\b(outp|inp|outpw|inpw|outpd|inpd|_outp|_inp|_outpw|_inpw|exit|_exit|_dos_[a-z]+|_bios_[a-z]+|bdos|int86|int86x|int386|int386x|intdos|intdosx|intr|segread|_chain_intr|_disable|_enable)\s*\(`)
+
+// portKitCTable returns docs/port-kit.md's C rows (CP 8.21c): file ->
+// sorted toolchain routines it may call.
+func portKitCTable(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(portKitRoot, "docs", "port-kit.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := map[string][]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		m := portKitRowRe.FindStringSubmatch(line)
+		if m == nil || filepath.Ext(m[1]) != ".c" {
+			continue
+		}
+		var routines []string
+		for _, r := range portKitRoutineRe.FindAllStringSubmatch(m[3], -1) {
+			routines = append(routines, r[1])
+		}
+		slices.Sort(routines)
+		table[m[1]] = slices.Compact(routines)
+	}
+	return table
+}
 
 // portKitTable returns docs/port-kit.md's file -> sorted symbols table.
 func portKitTable(t *testing.T) map[string][]string {
@@ -105,16 +139,59 @@ func TestPortKit(t *testing.T) {
 			}
 		}
 		for file := range want {
+			if filepath.Ext(file) == ".c" {
+				continue // a C row (port_kit_c)
+			}
 			if _, ok := got[file]; !ok {
 				t.Errorf("docs/port-kit.md lists %s, which does not exist", file)
 			}
 		}
 	})
+	t.Run("port_kit_c", func(t *testing.T) {
+		// CP 8.21c: a C row is a declared port-kit file. It defines exactly
+		// its listed symbols and calls exactly its listed toolchain routines
+		// (port I/O intrinsics, DOS calls), and no other runtime C calls any.
+		symbols := portKitTable(t)
+		routines := portKitCTable(t)
+		if len(routines) == 0 {
+			t.Fatal("docs/port-kit.md has no C port-kit rows")
+		}
+		defRe := regexp.MustCompile(`(?m)^[A-Za-z_][A-Za-z0-9_ \t\*]*?\b([a-z_][a-z0-9_]*)\s*\([^;{]*\)\s*\n\{`)
+		for file, want := range routines {
+			raw, err := os.ReadFile(filepath.Join(portKitRoot, filepath.FromSlash(file)))
+			if err != nil {
+				t.Errorf("docs/port-kit.md lists %s: %v", file, err)
+				continue
+			}
+			code := stripCComments(string(raw))
+			var used []string
+			for _, m := range portKitHiddenRe.FindAllStringSubmatch(code, -1) {
+				used = append(used, m[1])
+			}
+			slices.Sort(used)
+			used = slices.Compact(used)
+			if !slices.Equal(used, want) {
+				t.Errorf("%s calls %v; docs/port-kit.md lists %v", file, used, want)
+			}
+			var defs []string
+			for _, m := range defRe.FindAllStringSubmatch(code, -1) {
+				if !strings.Contains(m[0], "static") {
+					defs = append(defs, m[1])
+				}
+			}
+			slices.Sort(defs)
+			if !slices.Equal(defs, symbols[file]) {
+				t.Errorf("%s defines %v; docs/port-kit.md lists %v", file, defs, symbols[file])
+			}
+		}
+	})
 	t.Run("no_hidden_toolchain_io", func(t *testing.T) {
 		// Library routines whose bodies are port I/O, a DOS call or an
-		// interrupt: calling them hides assembly from T-L1-ASM-*.
-		hidden := regexp.MustCompile(`\b(outp|inp|outpw|inpw|outpd|inpd|exit|_exit|_dos_setvect|_dos_getvect|int86|int86x|intdos|intdosx|intr)\s*\(`)
+		// interrupt: calling them hides instructions, so only the port
+		// kit's declared C files may (port_kit_c checks those exactly).
+		hidden := portKitHiddenRe
 		hiddenInc := regexp.MustCompile(`#\s*include\s*<(conio|i86)\.h>`)
+		declared := portKitCTable(t)
 		var files []string
 		for _, pattern := range []string{"arch/*/*.c", "include/tartarus_*.c"} {
 			m, err := filepath.Glob(filepath.Join(portKitRoot, pattern))
@@ -137,6 +214,10 @@ func TestPortKit(t *testing.T) {
 			// slice; it calls the guest's C library by design (fork,
 			// execv, _exit), which is what docs/port-kit.md says of it.
 			if filepath.ToSlash(f) == filepath.ToSlash(filepath.Join(portKitRoot, "arch", "kernel", "t_kernel_init.c")) {
+				continue
+			}
+			rel, _ := filepath.Rel(portKitRoot, f)
+			if _, ok := declared[filepath.ToSlash(rel)]; ok {
 				continue
 			}
 			raw, err := os.ReadFile(f)
@@ -164,7 +245,7 @@ func TestPortKit(t *testing.T) {
 			t.Errorf("leon3_runtime.c stores to the APBUART data register %d times; want 1 (one loop)", n)
 		}
 		// DOS: the C runtime never polls COM1 itself; the wait loop lives in
-		// t_rt_asm.asm, once per model half.
+		// the port kit, t_rt_port.c (CP 8.21c, one file for both models).
 		dosC, err := os.ReadFile(filepath.Join(portKitRoot, "arch", "dos", "tartarus_dos_runtime.c"))
 		if err != nil {
 			t.Fatal(err)
@@ -172,14 +253,18 @@ func TestPortKit(t *testing.T) {
 		if strings.Contains(stripCComments(string(dosC)), "COM1_LSR)") {
 			t.Error("tartarus_dos_runtime.c polls the COM1 line status itself; com1_putc must use t_rt_write")
 		}
-		dosAsm, err := os.ReadFile(filepath.Join(portKitRoot, "arch", "dos", "t_rt_asm.asm"))
+		dosPort, err := os.ReadFile(filepath.Join(portKitRoot, "arch", "dos", "t_rt_port.c"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(string(dosAsm), "mov     dx, 3FDh"); n != 2 {
-			t.Errorf("t_rt_asm.asm has %d COM1 wait loops; want 2 (one per model half)", n)
+		if n := strings.Count(stripCComments(string(dosPort)), "inp(T_COM1_LSR)"); n != 1 {
+			t.Errorf("t_rt_port.c has %d COM1 wait loops; want 1", n)
+		}
+		if n := strings.Count(stripCComments(string(dosPort)), "outp(T_COM1_DATA,"); n != 1 {
+			t.Errorf("t_rt_port.c stores to the COM1 data port %d times; want 1 (one loop)", n)
 		}
 	})
+	t.Run("trap_order", testTrapOrder)
 }
 
 // stripCComments blanks /* */ and // comments, keeping line breaks so line

@@ -297,7 +297,43 @@ int main(void) {
 func runDoctorDOS(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
 	const gateName = "doc-freedos-qemu"
 	start := time.Now()
-	dosDir := filepath.Join(tmpDir, "dos")
+	baseImg, err := os.ReadFile(DefaultDOSImage)
+	if err != nil {
+		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: gateName, Tool: "qemu-system-i386", RuleID: "T-DOCTOR-DOS-IMG", Severity: "error", Message: err.Error(),
+		})
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	}
+	// CP 8.21c: both DOS models, each in its own boot (the runtime's exit
+	// stops QEMU), so the flat lane's port kit and timer are probed too.
+	for _, model := range []doctorDOSModel{
+		{name: "16-bit", lane: lanes.LaneDOS16, cc: "wcc", model: []string{"-ml"}, system: "dos", fault: "t_dos_fault16.c", faultZA: false},
+		{name: "32-bit", lane: lanes.LaneDOS32, cc: "wcc386", system: "dos32a", fault: "t_dos_fault32.c", faultZA: true,
+			link: []string{"option", "stub=/opt/watcom/binw/dos32a.exe"}},
+	} {
+		if res, ok := runDoctorDOSModel(ctx, filepath.Join(tmpDir, "dos"+model.lane[3:]), baseImg, model, gateName, rep); !ok {
+			res.DurationMs = time.Since(start).Milliseconds()
+			return res
+		}
+	}
+	return diag.GateResult{
+		Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+		Summary: "16-bit and 32-bit Open Watcom + FreeDOS COM1 and timer ok",
+	}
+}
+
+// doctorDOSModel is one DOS memory model the FreeDOS probe builds.
+type doctorDOSModel struct {
+	name, lane, cc, system, fault string
+	model, link                   []string
+	faultZA                       bool // the fault file compiles with -za (no __interrupt)
+}
+
+// runDoctorDOSModel builds the probe with the lane runtime for one model,
+// boots FreeDOS on it and checks the markers; ok is false with the failing
+// result.
+func runDoctorDOSModel(ctx context.Context, dosDir string, baseImg []byte, md doctorDOSModel, gateName string, rep *diag.Report) (diag.GateResult, bool) {
 	_ = os.MkdirAll(dosDir, 0755)
 	probeC := filepath.Join(dosDir, "probe.c")
 	_ = os.WriteFile(probeC, []byte(`#include "tartarus.h"
@@ -311,72 +347,63 @@ int main(void) {
     return 0;
 }
 `), 0644)
-
-	objUser := filepath.Join(dosDir, "u.obj")
-	objRT := filepath.Join(dosDir, "rt.obj")
-	exePath := filepath.Join(dosDir, "TEST.EXE")
-
-	r1 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-dmain=t_dos_user_main",
-		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objUser, probeC)
-	r2 := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-za", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objRT,
-		filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
-	// CP 2.4: the runtime installs a divide-fault handler from its own file.
-	objFault := filepath.Join(dosDir, "flt.obj")
-	r2f := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objFault,
-		filepath.Join(archDir(), "dos", "t_dos_fault16.c"))
-	// CP 3.5: the runtime asserts through the shared printer and the
-	// isolated t_rt_write/t_rt_trap assembly, as the L2-dos lane links them.
-	objAssert := filepath.Join(dosDir, "rtassert.obj")
-	r2a := runCmd(ctx, CompileTimeout, nil, dosDir, "wcc",
-		"-ml", "-za", "-wx", "-zq", "-bt=dos",
-		"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+objAssert, runtimeAssertSourcePath())
-	objAsm := filepath.Join(dosDir, "rtasm.obj")
-	r2s := runCmd(ctx, CompileTimeout, nil, dosDir, "wasm",
-		"-ml", "-zq", "-we", "-bt=dos", "-fo="+objAsm, runtimeAsmPath("dos", ""))
-	// CP 6.10c: the registry's cycle sources, assembly by wasm and C by wcc.
-	cycAsm, cycC := splitAsmC(cycleSourcePaths(lanes.LaneDOS16))
-	linkArgs := []string{"system", "dos", "option", "quiet", "name", exePath, "file", objUser, "file", objRT, "file", objFault,
-		"file", objAssert, "file", objAsm}
-	cycMsg := ""
-	cycFailed := false
-	for i, src := range append(cycAsm, cycC...) {
-		obj := filepath.Join(dosDir, fmt.Sprintf("cycles%d.obj", i))
-		var rc cmdResult
-		if i < len(cycAsm) {
-			rc = runCmd(ctx, CompileTimeout, nil, dosDir, "wasm", "-ml", "-zq", "-we", "-bt=dos", "-fo="+obj, src)
-		} else {
-			rc = runCmd(ctx, CompileTimeout, nil, dosDir, "wcc", "-ml", "-za", "-wx", "-zq", "-bt=dos",
-				"-i=/opt/watcom/h", "-i="+laneIncludeDir(lanes.LaneDOS16), "-i="+includeDir(), "-fo="+obj, src)
-		}
-		cycMsg += rc.Stdout + rc.Stderr
-		cycFailed = cycFailed || rc.ExitCode != 0
-		linkArgs = append(linkArgs, "file", obj)
+	inc := []string{"-i=/opt/watcom/h", "-i=" + laneIncludeDir(md.lane), "-i=" + includeDir()}
+	rtFlags := append(append(slices.Clone(md.model), "-za", "-wx", "-zq", "-bt=dos"), inc...)
+	faultFlags := append(slices.Clone(md.model), "-wx", "-zq", "-bt=dos")
+	if md.faultZA {
+		faultFlags = append(faultFlags, "-za")
 	}
-	r3 := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink", linkArgs...)
-	if r1.ExitCode != 0 || r2.ExitCode != 0 || r2f.ExitCode != 0 || r2a.ExitCode != 0 || r2s.ExitCode != 0 || cycFailed || r3.ExitCode != 0 {
+	faultFlags = append(faultFlags, inc...)
+	exePath := filepath.Join(dosDir, "TEST.EXE")
+	var msg strings.Builder
+	failed := false
+	var objs []string
+	compile := func(obj string, flags []string, src string) {
+		r := runCmd(ctx, CompileTimeout, nil, dosDir, md.cc, append(slices.Clone(flags), "-fo="+filepath.Join(dosDir, obj), src)...)
+		msg.WriteString(r.Stdout + r.Stderr)
+		failed = failed || r.ExitCode != 0
+		objs = append(objs, filepath.Join(dosDir, obj))
+	}
+	compile("u.obj", append(slices.Clone(rtFlags), "-we", "-dmain=t_dos_user_main"), probeC)
+	compile("rt.obj", rtFlags, filepath.Join(archDir(), "dos", "tartarus_dos_runtime.c"))
+	// CP 2.4: the runtime installs a divide-fault handler from its own file.
+	compile("flt.obj", faultFlags, filepath.Join(archDir(), "dos", md.fault))
+	// CP 3.5: the shared assert printer, and the lane's t_rt_write and
+	// t_rt_trap: the C port kit since CP 8.21c.
+	compile("rtassert.obj", rtFlags, runtimeAssertSourcePath())
+	compile("rtport.obj", dosPortKitFlags(rtFlags), dosPortKitSourcePath())
+	// CP 6.10c: the registry's cycle sources (C only since CP 8.21c), with
+	// the lane's device object (internal/devmap) for the BIOS tick word.
+	_, cycC := splitAsmC(cycleSourcePaths(md.lane))
+	for i, src := range cycC {
+		compile(fmt.Sprintf("cycles%d.obj", i), dosCycleFlags(rtFlags, md.lane == lanes.LaneDOS32), src)
+	}
+	if devObj, err := writeDeviceObject(dosDir, md.lane); err != nil {
+		msg.WriteString(err.Error())
+		failed = true
+	} else if devObj != "" {
+		objs = append(objs, devObj)
+	}
+	if !failed {
+		linkArgs := append([]string{"system", md.system, "option", "quiet"}, md.link...)
+		linkArgs = append(linkArgs, "name", exePath)
+		for _, o := range objs {
+			linkArgs = append(linkArgs, "file", o)
+		}
+		r := runCmd(ctx, CompileTimeout, nil, dosDir, "wlink", linkArgs...)
+		msg.WriteString(r.Stdout + r.Stderr)
+		failed = r.ExitCode != 0
+	}
+	if failed {
 		rep.Status = diag.StatusFail
-		msg := strings.TrimSpace(r1.Stdout + r1.Stderr + r2.Stdout + r2.Stderr + r2f.Stdout + r2f.Stderr +
-			r2a.Stdout + r2a.Stderr + r2s.Stdout + r2s.Stderr + cycMsg + r3.Stdout + r3.Stderr)
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: gateName, Tool: "wcc", RuleID: "T-DOCTOR-DOS-BUILD", Severity: "error", Message: msg,
+			Gate: gateName, Tool: md.cc, RuleID: "T-DOCTOR-DOS-BUILD", Severity: "error",
+			Message: md.name + ": " + strings.TrimSpace(msg.String()),
 		})
-		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "compile failed"}
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: md.name + " compile failed"}, false
 	}
 
 	fdImg := filepath.Join(dosDir, "fd.img")
-	baseImg, err := os.ReadFile(DefaultDOSImage)
-	if err != nil {
-		rep.Status = diag.StatusFail
-		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: gateName, Tool: "qemu-system-i386", RuleID: "T-DOCTOR-DOS-IMG", Severity: "error", Message: err.Error(),
-		})
-		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
-	}
 	_ = os.WriteFile(fdImg, baseImg, 0644)
 	bat := filepath.Join(dosDir, "FDAUTO.BAT")
 	_ = os.WriteFile(bat, []byte("@ECHO OFF\r\nA:\\TEST.EXE\r\nA:\\HALT.COM\r\n"), 0644)
@@ -390,17 +417,14 @@ int main(void) {
 		"-drive", "file="+fdImg+",format=raw,if=floppy")
 	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
 	if strings.Contains(serial, "T_DIFF:cycle_hi_2=0") && strings.Contains(serial, "T_DIFF:doc=42") && strings.Contains(serial, "T_DOS_EXIT:0") {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "16-bit Open Watcom + FreeDOS COM1 ok",
-		}
+		return diag.GateResult{}, true
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 		Gate: gateName, Tool: "qemu-system-i386", RuleID: "T-DOCTOR-DOS-RUN",
-		Severity: "error", Message: strings.TrimSpace(serial + "\n" + qres.Stderr),
+		Severity: "error", Message: md.name + ": " + strings.TrimSpace(serial+"\n"+qres.Stderr),
 	})
-	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "FreeDOS boot/run failed"}
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: md.name + " FreeDOS boot/run failed"}, false
 }
 
 func runDoctorLEON3(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
@@ -420,10 +444,29 @@ func runDoctorLEON3(ctx context.Context, tmpDir string, rep *diag.Report) diag.G
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 	}
 
+	// CP 8.21c: doc_depth nests 20 calls (window overflow and underflow
+	// traps both ways; the sum is 210 only if every spilled window comes
+	// back intact), and doc_burn recurses until crt0's overflow handler
+	// finds the stack limit (STACK_OVERFLOW). Both are probe code, not
+	// Tier 0, so recursion is allowed here.
 	helperC := filepath.Join(ldir, "u_helper.c")
 	_ = os.WriteFile(helperC, []byte(`#include "tartarus.h"
 t_u32 doc_read_u32(const void *p) {
     return *(const volatile t_u32 *)p;
+}
+t_u32 doc_depth(t_u32 n) {
+    volatile t_u32 pad[8];
+    pad[0] = n;
+    if (n == 0U) {
+        return 0U;
+    }
+    return doc_depth(n - 1U) + pad[0];
+}
+t_u32 doc_burn(t_u32 n) {
+    volatile t_u32 pad[64];
+    pad[0] = n;
+    pad[63] = n + 1U;
+    return doc_burn(n + 1U) + pad[0] + pad[63];
 }
 `), 0644)
 
@@ -431,46 +474,66 @@ t_u32 doc_read_u32(const void *p) {
 	_ = os.WriteFile(probeC, []byte(`#include "tartarus.h"
 #include "tartarus_cycles.h"
 extern t_u32 doc_read_u32(const void *p);
+extern t_u32 doc_depth(t_u32 n);
 int main(void) {
     t_u8 buf[8];
     t_emit_u32("cycle_lo_1", t_cycles_lo());
     t_emit_u32("cycle_hi_1", t_cycles_hi());
     t_emit_u32("cycle_lo_2", t_cycles_lo());
     t_emit_u32("cycle_hi_2", t_cycles_hi());
+    t_emit_u32("depth", doc_depth(20U));
     buf[1] = 1U;
     return (doc_read_u32((const void *)(buf + 1)) == 0U) ? 1 : 0;
 }
 `), 0644)
-	elfPath := filepath.Join(ldir, "trap_probe.elf")
+	stackC := filepath.Join(ldir, "stack_probe.c")
+	_ = os.WriteFile(stackC, []byte(`#include "tartarus.h"
+extern t_u32 doc_burn(t_u32 n);
+int main(void) {
+    t_emit_u32("burn", doc_burn(0U));
+    return 0;
+}
+`), 0644)
 	// CP 6.10c: crt0.S is the lane's only assembly; the runtime and cycle
 	// counter are C.
-	leonArgs := []string{"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
-		"-I" + laneIncludeDir(lanes.LaneLeon3Bare), "-I" + includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"), crt0Obj}
-	leonArgs = append(leonArgs, cycleSourcePaths(lanes.LaneLeon3Bare)...)
-	leonArgs = append(leonArgs, filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probeC, "-lgcc", "-o", elfPath)
-	rComp := runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc", leonArgs...)
-	if rComp.ExitCode != 0 {
-		rep.Status = diag.StatusFail
-		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
-			Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-LEON3-BUILD", Severity: "error", Message: rComp.Stderr,
-		})
-		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+	build := func(probe, elfPath string) cmdResult {
+		leonArgs := []string{"-m32", "-mcpu=v8", cStdArgs(nil)[0], "-O2", fpContractOff, "-ffreestanding", "-fno-pie", "-no-pie", "-static", "-nostdlib",
+			"-I" + laneIncludeDir(lanes.LaneLeon3Bare), "-I" + includeDir(), "-T", filepath.Join(archDir(), "leon3", "leon3.ld"), crt0Obj}
+		leonArgs = append(leonArgs, cycleSourcePaths(lanes.LaneLeon3Bare)...)
+		leonArgs = append(leonArgs, filepath.Join(archDir(), "leon3", "leon3_runtime.c"), runtimeAssertSourcePath(), helperC, probe, "-lgcc", "-o", elfPath)
+		return runCmd(ctx, CompileTimeout, nil, ldir, "sparc64-linux-gnu-gcc", leonArgs...)
+	}
+	elfPath := filepath.Join(ldir, "trap_probe.elf")
+	stackElf := filepath.Join(ldir, "stack_probe.elf")
+	for _, b := range []struct{ src, elf string }{{probeC, elfPath}, {stackC, stackElf}} {
+		if rComp := build(b.src, b.elf); rComp.ExitCode != 0 {
+			rep.Status = diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-DOCTOR-LEON3-BUILD", Severity: "error", Message: rComp.Stderr,
+			})
+			return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
+		}
 	}
 
-	qRes := runCmd(ctx, ArchTimeout, nil, ldir, "qemu-system-sparc",
-		"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elfPath)
-	if strings.Contains(qRes.Stdout, "T_DIFF:cycle_hi_2=0") && strings.Contains(qRes.Stdout, "T_LEON3_TRAP:UNALIGNED_ACCESS") {
+	run := func(elf string) cmdResult {
+		return runCmd(ctx, ArchTimeout, nil, ldir, "qemu-system-sparc",
+			"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elf)
+	}
+	qRes := run(elfPath)
+	sRes := run(stackElf)
+	if strings.Contains(qRes.Stdout, "T_DIFF:cycle_hi_2=0") && strings.Contains(qRes.Stdout, "T_DIFF:depth=210") &&
+		strings.Contains(qRes.Stdout, "T_LEON3_TRAP:UNALIGNED_ACCESS") && strings.Contains(sRes.Stdout, "T_LEON3_TRAP:STACK_OVERFLOW") {
 		return diag.GateResult{
 			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "LEON3 trap table caught live UNALIGNED_ACCESS fault",
+			Summary: "LEON3 trap table caught live UNALIGNED_ACCESS and STACK_OVERFLOW faults; register windows spill and fill",
 		}
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 		Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-DOCTOR-LEON3-TRAP",
-		Severity: "error", Message: strings.TrimSpace(qRes.Stdout + "\n" + qRes.Stderr),
+		Severity: "error", Message: strings.TrimSpace(qRes.Stdout + "\n" + qRes.Stderr + "\n" + sRes.Stdout + "\n" + sRes.Stderr),
 	})
-	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "expected LEON3 trap"}
+	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "expected LEON3 traps"}
 }
 
 func runDoctorSPARCUser(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {

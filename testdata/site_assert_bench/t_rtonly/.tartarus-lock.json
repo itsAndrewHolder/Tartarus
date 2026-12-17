@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_rtonly",
+  "locked_at": "2026-12-17T18:26:22Z",
+  "manifest_hash": "158ffc0c7946969e067787a49f77249a3026c928907fcda7439deef6466b5c25",
+  "header_file": "t_rtonly.h",
+  "header_hash": "dd6982cc915f04e9b0e0a89919af644970360c2528aff9c6b4988f3e4a2716de",
+  "test_hashes": {
+    "test_t_rtonly.c": "dc1c3efd33059922e334320a3e055e7af712e66fc23ea9e2258e1092bc5d4111"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "lock_digest": "93fccc0d5e65622ac953d44bc027ceb1b4af8710261792209ddc0846bd9c6fee"
+}

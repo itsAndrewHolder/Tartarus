@@ -57,7 +57,7 @@ NAMESPACE = "tartarus-loosening"
 LEDGER_REL = "docs/loosening-ledger.json"
 SIGNERS_REL = "docs/allowed_signers"
 PRINCIPAL = "andrew"
-KINDS = "abcdefghijk"
+KINDS = "abcdefghijkl"
 FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
           "expires_after", "expires_date", "signature"}
 ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")

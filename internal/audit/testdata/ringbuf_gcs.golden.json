@@ -99,8 +99,7 @@
       ],
       "evidence": [
         "no review attestation for Dir 4.2: run tartarus review \u003cdir\u003e --directive 4.2",
-        "runtime assembly for review: arch/linux/t_os_sys.x86_64.S",
-        "runtime assembly for review: arch/dos/cycles.asm"
+        "runtime assembly for review: arch/linux/t_os_sys.x86_64.S"
       ],
       "owner_checkpoint": "2.17"
     },
@@ -1198,12 +1197,12 @@
       ],
       "evidence": [
         "own-findings: arch/dos/tartarus_dos_runtime.c:173",
-        "own-findings: arch/leon3/leon3_runtime.c:189",
-        "own-findings: arch/leon3/leon3_runtime.c:231",
-        "own-findings: arch/leon3/leon3_runtime.c:233",
-        "own-findings: arch/leon3/leon3_runtime.c:244",
-        "own-findings: arch/leon3/leon3_runtime.c:255",
-        "own-findings: arch/leon3/leon3_runtime.c:257",
+        "own-findings: arch/leon3/leon3_runtime.c:194",
+        "own-findings: arch/leon3/leon3_runtime.c:236",
+        "own-findings: arch/leon3/leon3_runtime.c:238",
+        "own-findings: arch/leon3/leon3_runtime.c:249",
+        "own-findings: arch/leon3/leon3_runtime.c:260",
+        "own-findings: arch/leon3/leon3_runtime.c:262",
         "own-findings: include/tartarus_runtime.c:37"
       ],
       "owner_checkpoint": "13.20"
@@ -1280,8 +1279,8 @@
         "own-findings: arch/dos/tartarus_dos_runtime.c:182",
         "own-findings: arch/dos/tartarus_dos_runtime.c:191",
         "own-findings: arch/dos/tartarus_dos_runtime.c:230",
-        "own-findings: arch/leon3/leon3_runtime.c:198",
-        "own-findings: arch/leon3/leon3_runtime.c:207"
+        "own-findings: arch/leon3/leon3_runtime.c:203",
+        "own-findings: arch/leon3/leon3_runtime.c:212"
       ],
       "owner_checkpoint": "13.20"
     },

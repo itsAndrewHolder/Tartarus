@@ -1,11 +1,13 @@
 package export
 
 import (
+	"fmt"
 	"io/fs"
 	"path"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/arch"
+	"github.com/itsAndrewHolder/Tartarus/internal/devmap"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -31,8 +33,13 @@ const TartarusU64OptH = `/*
 
 // cycleRuntimeAssets returns the optional cycle-counter sources in modular
 // exports. Compile the files selected for the target alongside the lane
-// runtime.
+// runtime. A lane that places device objects (arch/devices.json, CP 8.21c:
+// the DOS BIOS tick word) also gets its generated device object,
+// arch/<asm_arch>/t_devices_<lane>.obj, to link with them.
 func cycleRuntimeAssets(write func(string, string) error) error {
+	if err := deviceObjectAssets(write); err != nil {
+		return err
+	}
 	seen := make(map[string]bool)
 	for _, lane := range lanes.All() {
 		for _, source := range lane.CycleSources {
@@ -63,6 +70,42 @@ func cycleRuntimeAssets(write func(string, string) error) error {
 		}
 	}
 	return nil
+}
+
+// deviceObjectAssets writes each device-placing lane's generated linker
+// object (internal/devmap), named DeviceObjectAsset(lane).
+func deviceObjectAssets(write func(string, string) error) error {
+	table, err := devmap.Load()
+	if err != nil {
+		return err
+	}
+	for _, lane := range table.Lanes() {
+		obj, ok, err := table.WatcomOMF(lane)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		name, err := DeviceObjectAsset(lane)
+		if err != nil {
+			return err
+		}
+		if err := write(name, string(obj)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeviceObjectAsset is the export path of lane's device object, beside the
+// lane's other arch sources.
+func DeviceObjectAsset(lane string) (string, error) {
+	profile, ok := lanes.Get(lane)
+	if !ok || profile.AsmArch == "" {
+		return "", fmt.Errorf("devices: lane %q has no arch directory", lane)
+	}
+	return path.Join("arch", profile.AsmArch, devmap.ObjectName(lane)), nil
 }
 
 // localIncludes returns the quoted #include names in src.

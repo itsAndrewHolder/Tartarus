@@ -53,7 +53,7 @@ name = "STACK_OVERFLOW" / "UNALIGNED_ACCESS" / "FP_EXCEPTION"
      / "DATA_ACCESS_FAULT" / "DIV_BY_ZERO" / "TRAP_0x" 8HEXDIG
 ```
 
-Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker).
+Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker). Every trap other than the window traps reaches it through `crt0.S`'s one fatal path with its SPARC trap type (CP 8.21c); `STACK_OVERFLOW` is the window-overflow handler finding the trapped code's newest frame below `_stack_limit`, with the PC of the overflowing `save`.
 
 ## T_LEON3_EXIT
 
@@ -104,3 +104,22 @@ Since CP 8.21b each Linux CPU has one assembly file, `arch/linux/t_os_sys.<cpu>.
 | Runtime write and trap marker | `t_rt_write` (joins the entry's trap), `t_rt_trap` | `TestRtAssertGoldenBytes`, `TestAssertTrapIsAssertClass` | every Linux lane |
 | Sanitizer system-call hooks | `arch/linux/san/t_os_sys_k_san.c` wraps every typed label (renamed `_raw` by objcopy) | `TestThunkSanitizerE2E`, `TestThunkSanWrapPaths` | L4-asan-ubsan, L4-msan, L4-tsan (L4-tysan unwrapped) |
 | Kernel init system calls | `t_kernel_sys_*` labels at the same entry | `TestKernelLanesE2E`, `TestKernelLaneSelection` | i386/sparc/sparc64-kernel |
+
+## DOS and LEON3 runtime capabilities (CP 8.21c)
+
+Since CP 8.21c the DOS lanes have no assembly (the port kit is `arch/dos/t_rt_port.c`, the timer `arch/dos/cycles.c`; `docs/port-kit.md`), and LEON3's `crt0.S` keeps only the trap table, the window handlers, the entry up to the first stack, the halt and the trap-enable entry. Each capability and the test that proves it on its lanes:
+
+| Capability | Where it lives now | Test | Lanes |
+| :- | :- | :- | :- |
+| Timing counter: BIOS tick word (device object) and PIT latch, read again on a tick, interrupts on | `t_cycles_lo`/`t_cycles_hi` in `arch/dos/cycles.c`; `t_devices_<lane>.obj` from `internal/devmap` | `TestDoctorE2E` (`doc-freedos-qemu`, both models), `TestBIOSTick`, `TestWatcomOMF`, `TestCycleSourcesInAttestationList` | dos16, dos32, export |
+| COM1 output (`T_DIFF`, `T_DOS_EXIT`, assert markers), '\n' as CR LF | `t_rt_write` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestPositiveExamplesE2E`, `TestPortKit/one_console_loop_per_lane` | dos16, dos32 |
+| Trap: exit code 13h on the QEMU exit port (`T-L2-DOS-ASSERT`) | `t_rt_trap` in `arch/dos/t_rt_port.c` | `TestGuestAssertLocatedE2E` (16-bit and the 32-bit fallback), `TestNegativeFixturesE2E` (`67_guest_assert_located`, `99_dos32_int_width`) | dos16, dos32 |
+| Port I/O and DOS exit (QEMU halt codes 10h, 11h, 20h, 12h) | `t_port_in8`/`t_port_out8`/`t_dos_exit` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestNegativeFixturesE2E` (`16_dos_canary`) | dos16, dos32 |
+| Divide-error vector and `T_DOS_FAULT` | `t_dos_set_vector` in `arch/dos/t_rt_port.c`, handler in `t_dos_fault16.c` | `TestDosFaultLocatedE2E`, `TestNegativeFixturesE2E` (`68_dos_div_located`), `TestDos32Unlocated` | dos16 (dos32 unlocated) |
+| Only the declared port kit touches ports or DOS | `docs/port-kit.md` C rows | `TestPortKit/port_kit_c`, `TestPortKit/no_hidden_toolchain_io` | DOS |
+| LEON3 timing counter | `arch/leon3/cycles.c` | `TestDoctorE2E` (`doc-sparc-leon3`) | leon3-bare |
+| Register-window overflow and underflow | `_trap_win_ovf`/`_trap_win_unf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3`: 20 nested calls must sum to 210), every LEON3 run | leon3-bare |
+| Fatal traps (`T-L3-SPARC-TRAP`): unaligned access, and every other trap type through the same path | trap table and `_fatal_trap` in `crt0.S`, report in `t_leon3_report_trap` | `TestNegativeFixturesE2E` (`18_sparc_unaligned`, `62_leon3_trap_located`), `TestDoctorE2E` | leon3-bare |
+| `STACK_OVERFLOW` (newest frame below `_stack_limit`) | `_trap_win_ovf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3` stack probe) | leon3-bare |
+| No trap handler before static storage is set up; C with traps off stays within the register windows | ET clear at entry, `t_leon3_enable_traps` after `.bss`; DOS installs its one vector from the runtime's `main` | `TestPortKit/trap_order` | leon3-bare, dos16 |
+| Exit marker `T_LEON3_EXIT` | `t_leon3_start` | `TestPositiveExamplesE2E`, `TestDoctorE2E` | leon3-bare |

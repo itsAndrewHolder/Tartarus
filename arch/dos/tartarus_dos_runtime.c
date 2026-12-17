@@ -6,8 +6,8 @@
  * truly freestanding 16-bit lane is the bare-lane work in
  * docs/research/bare-16bit-lane.md. It calls no Watcom library function:
  * every port access, the exit and the vector set go through the declared
- * port kit in arch/dos/t_rt_asm.asm (CP 6.10c), so it compiles with -za
- * like the slices (-za -wx -we -dmain=t_dos_user_main).
+ * port kit (CP 6.10c; C in arch/dos/t_rt_port.c since CP 8.21c), so it
+ * compiles with -za like the slices (-za -wx -we -dmain=t_dos_user_main).
  */
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"

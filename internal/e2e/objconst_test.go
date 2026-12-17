@@ -22,7 +22,9 @@ import (
 )
 
 // objConstBaseline is docs/bench/obj-constants-baseline.json, recorded on the
-// object-like #define form before CP 5.12a converted the constants.
+// object-like #define form before CP 5.12a converted the constants. Since
+// CP 8.21c (schema /2) its text_size rows are slice code only: linked .text
+// minus the runtime-only probe's on the same lane (objConstRuntimeProbe).
 type objConstBaseline struct {
 	Schema string `json:"schema"`
 	Cores  map[string]struct {
@@ -43,6 +45,11 @@ type objConstBaseline struct {
 // constants (step 0 only retired findings); the paired bench times it. The
 // full id lets a shallow clone (the nightly checkout) fetch exactly it.
 const objConstPreConversion = "4d27dde860fb2b6fca1313d589f4d6d22d309091"
+
+// objConstRuntimeProbe is the runtime-only probe (CP 8.21c): its L4-size text
+// is the lane runtime, subtracted from each core's before the baseline
+// compare, as TestSiteAssertGate does.
+const objConstRuntimeProbe = "testdata/site_assert_bench/t_rtonly"
 
 // objConstRounds is the number of alternating old/new bench pairs per core.
 const objConstRounds = 5
@@ -115,7 +122,7 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var base objConstBaseline
-	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/1" {
+	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/2" {
 		t.Fatalf("baseline: %v (schema %q)", err, base.Schema)
 	}
 	// CP 7.15a: check and bench write state next to the slice, so they run on
@@ -177,6 +184,22 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	// L4-size never grows, L4-asm-check calls are unchanged, and the MISRA
 	// pass reports no Rule 8.9 (a typed const in the wrong scope).
 	t.Run("size_calls_misra", func(t *testing.T) {
+		// The lane runtime's .text, measured now; its own exact budget is
+		// docs/runtime-size-budget.json (TestSiteAssertGate).
+		var probe objConstGates
+		runObjConstJSON(t, bin, image, &probe, "check", filepath.Join(work, filepath.FromSlash(objConstRuntimeProbe)), "--only", "L4-size", "--json", "--image", image)
+		runtime := map[string]int64{}
+		for _, g := range probe.Gates {
+			if g.Name != "L4-size" {
+				continue
+			}
+			if g.Status != "pass" {
+				t.Fatalf("runtime probe L4-size: status %s", g.Status)
+			}
+			for _, s := range g.Sizes {
+				runtime[s.Lane] = s.Text
+			}
+		}
 		for _, n := range names {
 			dir := filepath.Join(work, base.Cores[n].Dir)
 			for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
@@ -192,8 +215,15 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 						t.Errorf("%s %s: status %s", n, gate, g.Status)
 					}
 					for _, s := range g.Sizes {
-						if b, ok := base.TextSize[s.Lane][n]; ok && s.Text > b {
-							t.Errorf("%s %s: text %d > baseline %d", n, s.Lane, s.Text, b)
+						b, ok := base.TextSize[s.Lane][n]
+						if !ok {
+							continue
+						}
+						rt, measured := runtime[s.Lane]
+						if !measured {
+							t.Errorf("%s %s: no runtime probe size for the lane", n, s.Lane)
+						} else if s.Text-rt > b {
+							t.Errorf("%s %s: slice text %d (%d - runtime %d) > baseline %d", n, s.Lane, s.Text-rt, s.Text, rt, b)
 						}
 					}
 					if gate == "L4-asm-check" {
@@ -338,7 +368,7 @@ func objConstTree(t *testing.T, root string) string {
 	if out, err := exec.Command("git", "init", "-q", dst).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	for _, rel := range []string{"core", filepath.Join("examples", "ringbuf"), filepath.Join("docs", "specs"), filepath.Join("docs", "cleanroom")} {
+	for _, rel := range []string{"core", filepath.Join("examples", "ringbuf"), filepath.Join("docs", "specs"), filepath.Join("docs", "cleanroom"), filepath.FromSlash(objConstRuntimeProbe)} {
 		src := filepath.Join(root, rel)
 		if _, err := os.Stat(src); os.IsNotExist(err) {
 			continue

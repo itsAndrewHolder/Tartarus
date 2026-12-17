@@ -1,11 +1,13 @@
 /* @tartarus-file version=0.4.0 schema=1 env=freestanding mem=no_alloc */
 /* Runtime output primitives (CP 3.5, Q39; CP 6.10c). t_rt_write and
- * t_rt_trap are in isolated assembly where C has no syntax for the
- * instruction (a system call or port I/O): arch/linux/t_rt_asm.<cpu>.S
- * (x86_64, sparc, sparc64) or arch/dos/t_rt_asm.asm. On the bare-metal
- * LEON3 lane they are C (arch/leon3/leon3_runtime.c: the APBUART is a
- * memory-mapped object). The printers in include/tartarus_rt_assert.c and
- * the DOS runtime's COM1 printer call them. */
+ * t_rt_trap are in isolated assembly where neither C nor the toolchain
+ * reaches the instruction (a system call): the Linux CPU's generated
+ * arch/linux/t_os_sys.<cpu>.S (CP 8.21b). Elsewhere they are C: on the
+ * bare-metal LEON3 lane arch/leon3/leon3_runtime.c (the APBUART is a
+ * memory-mapped object), on DOS the port kit arch/dos/t_rt_port.c (CP 8.21c:
+ * Open Watcom's inp/outp intrinsics and DOS calls). The printers in
+ * include/tartarus_rt_assert.c and the DOS runtime's COM1 printer call
+ * them. */
 #ifndef TARTARUS_RT_ASM_H
 #define TARTARUS_RT_ASM_H
 
@@ -42,13 +44,14 @@ void t_rt_halt(t_irt code);
 void t_rt_print_line(t_irt fd, const char *head, const char *name, const char *sep,
                      t_usys value, const char *tail);
 
-/* DOS port kit (CP 6.10c, arch/dos/t_rt_asm.asm): the DOS runtime's only
- * hardware and DOS access, in place of Watcom's outp/inp/exit/_dos_setvect.
+/* DOS port kit (CP 6.10c; C since CP 8.21c, arch/dos/t_rt_port.c): the DOS
+ * runtime's only hardware and DOS access. No other runtime C file calls
+ * Watcom's outp/inp/intdos/_dos_setvect (TestPortKit).
  * Read a byte from an I/O port. */
 t_u8 t_port_in8(t_urt port);
 /* Write the low byte of value to an I/O port. */
 void t_port_out8(t_urt port, t_urt value);
-/* End the program with DOS exit code code (INT 21h/4Ch); never returns. */
+/* End the program with DOS exit code code (INT 21h/4Ch); does not return. */
 void t_dos_exit(t_irt code);
 /* Set interrupt vector n to seg:off (INT 21h/25h); 16-bit DOS lane only. */
 void t_dos_set_vector(t_urt n, t_urt seg, t_urt off);

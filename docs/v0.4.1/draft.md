@@ -188,7 +188,7 @@ Decisions: the log's "Later rulings" (B2b, B9 executor; B9 SHARC second change; 
 - *[Kept by Rev 8.3 Q11; the Themis constant-time property moved after v0.6.0.]* **B15:** a constant-time gate for secret-dependent branches and array indices, on the abstract's secret marker.
 - **B7:** `memory` gains `heap`, for Tiers 1 to 3 and adopted code only.
 - **B8 (TySan):** a recorded skip rule with a fixture, re-tested at each compiler update.
-- **B8 (`size_budget`):** the 32-bit DOS binary gets its own reported row.
+- **B8 (`size_budget`):** the 32-bit DOS binary gets its own reported row. **CP 8.21c (Andrew, 2026-12-17) started the runtime half:** `docs/runtime-size-budget.json` holds each lane's runtime size, exact and shrink-only, measured on the probe `testdata/site_assert_bench/t_rtonly`; the site-assert gate measures slice code apart from it. `size_budget` builds on that file rather than measuring the runtime again.
 - **B8 (`asm_ops`):** a declared expected instruction count per operation and lane; exceeding it fails.
 - **B8 (`t_map`):** the held-pin fast path lands in the proof-cost milestone (m5 after the A3 reorder).
 - **Not done:** EBCDIC (B10), a small-compiler lane (B11), a separate flush-to-zero rerun (B14, narrowed 2026-12-15: rounding modes and x87 double rounding are `L4-fp-modes`), `api_prefixes` (B8).
