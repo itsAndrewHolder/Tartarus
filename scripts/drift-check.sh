@@ -10,7 +10,7 @@
 #   <STATUS> <edge-name>: <detail>
 # where <STATUS> is OK, DRIFT, or UNCHECKED.
 #
-# Edges (and trailing-verify, CP 8.21j): index-cards-state, index-headings,
+# Edges (and trailing-verify, CP 8.21j; plan-coherence, below): index-cards-state, index-headings,
 # index-narrative-deps,
 # roadmap-decisions, timing-wording, image-budget, manifest-fields,
 # standalone-mirrors and strictness. The strictness edge (CP 8.11a) runs the
@@ -31,6 +31,17 @@
 #     stamp, or its trailing run is going, or there is no close yet)
 #   DRIFT trailing-verify: ... (the run failed, stopped, or was never started)
 # No flag or environment variable skips this edge either.
+#
+# The plan-coherence edge (CP 8.21g follow-up, Andrew 2026-12-17) runs the
+# sibling
+#   <this script's dir>/plan-coherence.sh --root <root>
+# the same way (argv list, stdin /dev/null, 120 s timeout) and prints
+#   OK plan-coherence: <its pass line>
+#   DRIFT plan-coherence: <its first FAIL line> (+<k> more)
+#   DRIFT plan-coherence: cannot run (exit <N or error>)
+# so every card catches plan drift (a class without a catcher by v0.4.1, an
+# item with two homes, a stale phrase), not only release closes. No flag or
+# environment variable skips this edge.
 #
 # The verify-globs edge (CP 8.12) reports a card whose fenced Verify block
 # lists core/* or examples/* bare (no trailing slash): since CP 7.19
@@ -1207,6 +1218,40 @@ def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
 
 
 TRAILING_TIMEOUT_S = 60
+PLAN_COHERENCE_TIMEOUT_S = 120
+
+
+def check_plan_coherence(root: Path, pc_sh: Path) -> tuple[str, str]:
+    """CP 8.21g follow-up: the bug-class table and the plan files agree."""
+    if not pc_sh.is_file():
+        return "DRIFT", f"cannot run (missing {pc_sh})"
+    argv = ["/bin/bash", str(pc_sh), "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=PLAN_COHERENCE_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {PLAN_COHERENCE_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    prefix = "plan-coherence: "
+    if proc.returncode == 0 and lines and lines[-1].startswith(prefix + "pass"):
+        return "OK", lines[-1][len(prefix):]
+    fails = [ln[len("FAIL "):] for ln in lines if ln.startswith("FAIL ")]
+    # A stale generated view follows most table edits: name the real finding first.
+    fails.sort(key=lambda ln: ln.startswith("md:"))
+    if proc.returncode == 1 and fails:
+        more = f" (+{len(fails) - 1} more)" if len(fails) > 1 else ""
+        return "DRIFT", fails[0] + more
+    err = (proc.stderr.strip().splitlines() or lines[-1:] or ["no output"])[-1]
+    return "DRIFT", f"cannot run (exit {proc.returncode}: {err})"
 
 
 def check_trailing_verify(root: Path, trailing_sh: Path) -> tuple[str, str]:
@@ -1309,6 +1354,10 @@ def main() -> int:
     strictness_sh = default_root / "scripts" / "strictness-check.sh"
     st, msg = run_edge("strictness", lambda: check_strictness(root, strictness_sh))
     results.append((st, "strictness", msg))
+
+    pc_sh = default_root / "scripts" / "plan-coherence.sh"
+    st, msg = run_edge("plan-coherence", lambda: check_plan_coherence(root, pc_sh))
+    results.append((st, "plan-coherence", msg))
 
     trailing_sh = default_root / "scripts" / "trailing-verify.sh"
     st, msg = run_edge("trailing-verify", lambda: check_trailing_verify(root, trailing_sh))

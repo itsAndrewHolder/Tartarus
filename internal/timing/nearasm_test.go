@@ -20,8 +20,9 @@ package timing_test
 // (-timeout 60m is required: the lanes subtest refuses less than
 // nearAsmMinTimeout before it measures anything). CP 8.21j: CP 8.21f's
 // Verify block checks the saved results and runs the smoke test (a few
-// rounds of one case per lane); the full re-measurement is CP 8.21g's
-// acceptance test (ledger L-051).
+// rounds of one case per lane); the full re-measurement is CP 8.21k's
+// acceptance test (ledger L-051; moved from CP 8.21g by Andrew's ruling P8,
+// 2026-12-17).
 //
 // NEARASM_REGEN=1 rewrites the gen_*.c files and t_sha256_open.c;
 // NEARASM_OUT=<dir> writes the measurements (results.json) and the report
@@ -709,7 +710,7 @@ func nearAsmMark(v string) string {
 // held, never a result (its ratio keeps the paired rule's mark, a fail when
 // the gap is wider than even that noise). It is reported, not failed (Andrew's
 // ruling 2026-12-16, CP 8.21f, ledger L-050: the card closes with its held
-// cells reported; the timing-harness layout fix that CP 8.21g places
+// cells reported; the timing-harness layout fix that CP 8.21g placed in CP 8.21k
 // re-measures this experiment as its acceptance test). The ceiling and the
 // paired rule are unchanged.
 func (r *nearAsmResults) judge(t *testing.T) string {

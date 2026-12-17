@@ -353,6 +353,11 @@ EOF
     printf '{"attempts":99}\n' >"$mdir/tartarus-sha256/.tartarus-state.json"
     printf '# tartarus-sha256\n' >"$mdir/tartarus-sha256/README.md"
 
+    # CP 8.21g follow-up: the plan-coherence edge reads a clean bug-class
+    # table written by the script's own fixture mode.
+    /bin/bash "$SCRIPT_DIR/plan-coherence.sh" --fixture "$dir" >/dev/null ||
+        fail "make_fixture: plan-coherence.sh --fixture failed in $dir"
+
     git_base "$dir"
 }
 
@@ -424,8 +429,8 @@ make_fixture "$T1" "$M1"
 cp -R "$T1" "$WORK/t1_snap"
 FAKE_DOCKER_SIZE=3300 run_drift "$T1" --mirrors-dir "$M1"
 expect_rc 0 "T1 clean"
-expect_line_count 11 "T1 clean"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors verify-globs strictness trailing-verify; do
+expect_line_count 12 "T1 clean"
+for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors verify-globs strictness plan-coherence trailing-verify; do
     expect_line OK "$e" "T1 clean"
 done
 diff -ru --exclude=.git "$WORK/t1_snap" "$T1" || fail "T1: drift-check modified files (must be read-only)"
@@ -595,8 +600,8 @@ if [ -n "$LC12" ]; then
 fi
 run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
 expect_rc 0 "T12 live repo offline"
-expect_line_count 11 "T12 live repo offline"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields trailing-verify; do
+expect_line_count 12 "T12 live repo offline"
+for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields plan-coherence trailing-verify; do
     expect_line OK "$e" "T12 live repo offline"
 done
 expect_line UNCHECKED image-budget "T12 live repo offline"
@@ -733,5 +738,33 @@ export TARTARUS_STAMP_DIR
 FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
 expect_rc 0 "T16g reopened close"
 expect_prefix "OK trailing-verify: no card close on this line of history" "T16g reopened close"
+
+# ===== Test 17: plan-coherence edge (CP 8.21g follow-up, Andrew 2026-12-17) =====
+# 17a: a class loses its ruled exception and has no catcher.
+T17="$WORK/t17"
+M17="$WORK/m17"
+make_fixture "$T17" "$M17"
+jq '.classes[1].exception = null' "$T17/docs/bug-classes.json" >"$WORK/t17.json" ||
+    fail "T17a: cannot edit the bug-class table"
+mv "$WORK/t17.json" "$T17/docs/bug-classes.json"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17" --mirrors-dir "$M17"
+expect_rc 1 "T17a class without a catcher"
+expect_prefix "DRIFT plan-coherence: no-catcher: C2 has no catcher in or before v9.1.0 and no ruled exception (+1 more)" "T17a class without a catcher"
+# 17b: a plan file places an item in a second release with no marker.
+T17B="$WORK/t17b"
+M17B="$WORK/m17b"
+make_fixture "$T17B" "$M17B"
+printf 'The `lane-a` lane also lands in v9.2.0.\n' >>"$T17B/docs/rel2/draft.md"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17B" --mirrors-dir "$M17B"
+expect_rc 1 "T17b double home"
+expect_prefix "DRIFT plan-coherence: double-home: lane-a (home v9.1.0) placed in v9.2.0 at docs/rel2/draft.md:2 with no marker" "T17b double home"
+# 17c: no bug-class table at all is drift, never a skip.
+T17C="$WORK/t17c"
+M17C="$WORK/m17c"
+make_fixture "$T17C" "$M17C"
+rm "$T17C/docs/bug-classes.json"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17C" --mirrors-dir "$M17C"
+expect_rc 1 "T17c missing table"
+expect_prefix "DRIFT plan-coherence: schema: $T17C/docs/bug-classes.json not found" "T17c missing table"
 
 printf '%s\n' 'drift-check: all tests passed'

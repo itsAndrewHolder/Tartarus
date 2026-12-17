@@ -209,7 +209,7 @@ Per call, core cycles (APERF) unless marked "ticks". Ratios are twin/implementat
 **The ruling (Andrew, 2026-12-16).** The card closes with its held cells reported.
 
 - **Ledger entry L-050:** `TestNearAsmExperiment` now logs a cell that is still held after the retry instead of failing on it. The ceiling, the paired rule, the retry and every correctness check are unchanged.
-- **The two timing-method items CP 8.21g plans** (Andrew: both):
+- **The two timing-method items CP 8.21g plans** (Andrew: both) [**Placed (Andrew, 2026-12-17, CP 8.21g P8):** layout spread and a quiet mode in CP 8.21k; the static pipeline model in v0.4.1 milestone 4]:
   1. Spread every paired-rule timing's rounds across fresh layouts, with a warm-up round, so a layout regime shows as noise instead of as a verdict.
   2. Judge short routines deterministically, from instruction counts and a static pipeline model. Measurement checks the model on lanes that have a clock, and a disagreement between them is reported as a finding. Such a model is also the first piece of the machine model Ambrosia's code generator needs.
 - **Acceptance test:** re-running this experiment on the fixed harness. This report is updated then.

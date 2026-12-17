@@ -7,6 +7,8 @@
 #   scripts/plan-coherence.sh [--root <dir>]   check (exit 0 = pass, 1 = fail)
 #   scripts/plan-coherence.sh --write-md        regenerate docs/bug-classes.md
 #   scripts/plan-coherence.sh --self-test       seeded defects are each caught
+#   scripts/plan-coherence.sh --fixture <dir>   write a clean fixture into <dir>
+#                                               (for other scripts' tests)
 #
 # Reads <root>/docs/bug-classes.json and prints one line per finding:
 #   FAIL <check>: <detail>
@@ -41,7 +43,8 @@ while [ $# -gt 0 ]; do
 	--root) ROOT="${2:?--root needs a directory}"; shift 2 ;;
 	--write-md) MODE=write-md; shift ;;
 	--self-test) MODE=self-test; shift ;;
-	-h | --help) sed -n '2,32p' "$0"; exit 0 ;;
+	--fixture) MODE=fixture; FIXDIR="${2:?--fixture needs a directory}"; shift 2 ;;
+	-h | --help) sed -n '2,36p' "$0"; exit 0 ;;
 	*) echo "plan-coherence: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -102,10 +105,8 @@ if [ "$MODE" = write-md ]; then
 	exit 0
 fi
 
-# ---------------------------------------------------------------- self-test
-if [ "$MODE" = self-test ]; then
-	tmp="$(mktemp -d)" || exit 2
-	trap 'rm -rf "$tmp"' EXIT
+# mkfix <dir> writes a clean fixture repository (used by --self-test, and by
+# --fixture for other scripts' tests, such as scripts/test-drift-check.sh).
 	mkfix() { # mkfix <dir>: a clean fixture repository
 		local d="$1"
 		mkdir -p "$d/docs/rel1" "$d/docs/rel2" "$d/docs/research" "$d/src"
@@ -135,6 +136,17 @@ if [ "$MODE" = self-test ]; then
 		EOF
 		bash "$SELF" --root "$d" --write-md >/dev/null || return 1
 	}
+
+if [ "$MODE" = fixture ]; then
+	mkfix "$FIXDIR" || { echo "plan-coherence: fixture FAILED in $FIXDIR" >&2; exit 1; }
+	echo "plan-coherence: wrote a clean fixture in $FIXDIR"
+	exit 0
+fi
+
+# ---------------------------------------------------------------- self-test
+if [ "$MODE" = self-test ]; then
+	tmp="$(mktemp -d)" || exit 2
+	trap 'rm -rf "$tmp"' EXIT
 	# expect <name> <check> <jq filter or empty> [plan edit command]
 	fails=0
 	expect() {
