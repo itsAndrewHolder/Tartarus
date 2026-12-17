@@ -639,6 +639,18 @@
       ],
       "reason": "Andrew 2026-12-16 (CP 8.21h, option 'Fix now'): card-verify 8.21h failed TestFixApplyUnlockedE2E on a false alarm: fix --apply's fast reverify had layer3 and layer3-kernel entries set aside by the 5% sample, never ran L3, and the empty fresh side read as a mismatch. Narrowing named by the DeepSeek review: a full run that silently drops a whole layer without reporting any of its gates is no longer flagged by this audit (a crash still fails the check, and a run that reports the layer's gates is still compared). Stricter alternative not taken: pass the run's layer set from cmd/tartarus to the audit so it samples only layers the mode executes. Regression test: TestCacheAudit/gate_cache_layer_not_run.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCT16WVCpDk08DFmc62gRSof5e7Ay31XyRhcoW4jnqY8xi\nBsNQYQgl1M9TiWyRtHALn2et6clCChCsHB/PO7mQo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-050",
+      "date": "2026-12-16",
+      "checkpoint": "8.21f",
+      "kind": "j",
+      "what": "TestNearAsmExperiment (the CP 8.21f near-assembly experiment) no longer fails on an implementation whose A/A spread stays above the 5% ceiling after its one retry: it logs it and lists it under held_after_retry in results.json and in a line of tables.md, and the report draws no conclusion from it (its ratio keeps the paired rule's mark: '?', or '*' when the gap is wider than even that noise). The ceiling (timing.AASpreadCeiling), timing.Judge, the one retry and every other check (diff-exec against the twins, replay of every timed input stream, the APERF check, the rounds-redone line, the sample counts) are unchanged and still fail the test",
+      "paths": [
+        "internal/timing/nearasm_test.go:572 judge logs an A/A spread above the ceiling after the retry instead of failing the test"
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.21f, option 'Close + re-measure later'). Two measured runs: SMT on held 8 cells, CPU 10 offline held 10, only 2 in both, so the held set is this host's noise floor on 10-30-cycle routines (one-cycle state flips, a slow first round, memory-speed changes at 1 MiB), not particular routines. The second run also found a per-process layout regime the A/A rounds cannot see (x86_64 generated SHA 763 cycles in one process, 615-622 in seven others). The card closes with its held cells reported; the 5% ceiling is not loosened. Re-running this experiment is the acceptance test of the timing-harness layout fix and the deterministic short-routine verdict CP 8.21g plans (Andrew, 'Both items'); that card decides how held cells are judged from then on. Narrowing: a run whose cells stay noisy after the retry now passes this test (it still cannot pass without CHECK ok and a replay of every timed stream).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJRHJnOcXrkV8di3NJPlee/hKI58Q2V0Ej7paJsbHgdox3\n8zTMMxZVPd+pcil+QD6SGuIevlHozGx3jf+dphLQs=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

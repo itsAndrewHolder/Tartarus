@@ -13,7 +13,10 @@ package timing_test
 // gen_*.c match this generator). The open_coded and lanes subtests need
 // the image and run only in their own invocation (timing.Selected):
 //
-//	scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1
+//	scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1 -timeout 60m
+//
+// (-timeout 60m is required: the lanes subtest refuses less than
+// nearAsmMinTimeout before it measures anything).
 //
 // NEARASM_REGEN=1 rewrites the gen_*.c files and t_sha256_open.c;
 // NEARASM_OUT=<dir> writes the measurements (results.json) and the report
@@ -46,6 +49,13 @@ var nearAsmLanes = []string{"x86_64-gcc", "i386-gcc"}
 // assembly, the SHA-extension kernel, proto-Ambrosia, generated, and the
 // wrapping-form carry. A case runs the ones it has (driver.c's tables).
 var nearAsmImpls = []string{"twin", "o3", "v3", "asm", "ni", "proto", "gen", "wrap"}
+
+// nearAsmMinTimeout is the least time the measurement asks of go test's
+// deadline. A full run takes about 11 minutes (two lanes, 53 cases each,
+// plus the retries); go test's default -timeout of 10m ends it mid-run and
+// throws the measurement away, as CP 8.21f's first card-verify found. The
+// documented setting is -timeout 60m; less than this is refused up front.
+const nearAsmMinTimeout = 30 * time.Minute
 
 // nearAsmRounds is the number of paired rounds per case (each sample the
 // median of 15 batches interleaved with the other implementations'; driver.c).
@@ -167,6 +177,10 @@ func TestNearAsmExperiment(t *testing.T) {
 		// CP 7.15a: a timed test runs only in its own invocation.
 		if !timing.Selected("TestNearAsmExperiment") {
 			t.Skip("timing experiment: runs alone (-run 'TestNearAsmExperiment')")
+		}
+		if dl, ok := t.Deadline(); ok && time.Until(dl) < nearAsmMinTimeout {
+			t.Fatalf("the measurement takes about 11 minutes: run with -timeout 60m (go test's deadline leaves %s, the experiment needs at least %s)",
+				time.Until(dl).Round(time.Second), nearAsmMinTimeout)
 		}
 		// Checked before the run: a missing directory once cost a whole
 		// measurement's saved numbers (go test runs in the package dir).
@@ -487,6 +501,7 @@ type nearAsmResults struct {
 type nearAsmLane struct {
 	CheckCases int                                     `json:"diff_exec_cases"`
 	Retried    []string                                `json:"retried,omitempty"`
+	Held       []string                                `json:"held_after_retry,omitempty"`
 	CodeBytes  map[string]map[string]int               `json:"code_bytes_reachable"`
 	Mnemonics  map[string]map[string]map[string]int    `json:"mnemonics_reachable"`
 	Units      map[string]string                       `json:"unit"`
@@ -541,14 +556,20 @@ func nearAsmMark(v string) string {
 }
 
 // judge applies the paired rule to every implementation against the twin
-// and against the hand assembly, fails the test on a spread still above the
-// ceiling after the retry (timing inconclusive: never a result, the card is
-// held), and returns the report tables.
+// and against the hand assembly, and returns the report tables. A spread
+// still above the ceiling after the retry makes the cell held: listed as
+// held, never a result (its ratio keeps the paired rule's mark, a fail when
+// the gap is wider than even that noise). It is reported, not failed (Andrew's
+// ruling 2026-12-16, CP 8.21f, ledger L-050: the card closes with its held
+// cells reported; the timing-harness layout fix that CP 8.21g places
+// re-measures this experiment as its acceptance test). The ceiling and the
+// paired rule are unchanged.
 func (r *nearAsmResults) judge(t *testing.T) string {
 	var b strings.Builder
 	for _, lane := range nearAsmLanes {
 		l := r.Lanes[lane]
 		l.Judged = map[string]map[string]nearAsmComparison{}
+		l.Held = nil
 		for _, c := range nearAsmCases() {
 			s := l.Samples[c]
 			l.Judged[c] = map[string]nearAsmComparison{}
@@ -561,7 +582,8 @@ func (r *nearAsmResults) judge(t *testing.T) string {
 					VsAsm: va.Ratio, AsmNoise: va.Noise, AsmVerdict: va.Verdict.String(),
 				}
 				if sp := timing.Spread(s[impl]); sp > timing.AASpreadCeiling {
-					t.Errorf("%s %s %s: %s (A/A spread %.2f%% after the retry)", lane, c, impl, timing.InconclusiveMessage, 100*sp)
+					l.Held = append(l.Held, fmt.Sprintf("%s %s %.2f%%", c, impl, 100*sp))
+					t.Logf("%s %s %s: inconclusive, A/A spread %.2f%% above the %.0f%% ceiling after the retry (reported, no verdict)", lane, c, impl, 100*sp, 100*timing.AASpreadCeiling)
 				}
 			}
 		}
@@ -654,6 +676,9 @@ func (r *nearAsmResults) judge(t *testing.T) string {
 		}
 		if len(l.Retried) > 0 {
 			fmt.Fprintf(&b, "\nMeasured twice (A/A spread above %.0f%% the first time): %s\n", 100*timing.AASpreadCeiling, strings.Join(l.Retried, ", "))
+		}
+		if len(l.Held) > 0 {
+			fmt.Fprintf(&b, "\nInconclusive after the retry (A/A spread above %.0f%%; no verdict): %s\n", 100*timing.AASpreadCeiling, strings.Join(l.Held, ", "))
 		}
 	}
 	return b.String()
