@@ -811,5 +811,69 @@
     "rule": "T-M25-R10-5",
     "file": "essential.c",
     "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_fnptr_to_voidptr",
+    "rule": "T-M25-R11-1",
+    "file": "conversions.c",
+    "line": 19
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_incomplete_cast",
+    "rule": "T-M25-R11-2",
+    "file": "conversions.c",
+    "line": 13
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_bare_designator",
+    "rule": "T-M25-R17-12",
+    "file": "conversions.c",
+    "line": 18
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_temp_array",
+    "rule": "T-M25-R18-9",
+    "file": "conversions.c",
+    "line": 17
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_matching_fnptr",
+    "rule": "T-M25-R11-1",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_complete_handle",
+    "rule": "T-M25-R11-2",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_address_of",
+    "rule": "T-M25-R17-12",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_local_array",
+    "rule": "T-M25-R18-9",
+    "file": "conversions.c",
+    "line": 0
   }
 ]

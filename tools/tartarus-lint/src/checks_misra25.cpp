@@ -22,6 +22,7 @@
 #include <cctype>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace tartarus {
 
@@ -8674,6 +8675,255 @@ static void checkR141(Misra25Ctx &ctx) {
     EssentialTypeRules(ctx, EssentialTypeRules::R14_1).run();
 }
 
+// ---- Pointer conversions and decays (CP 8.23: 11.1, 11.2, 17.12, 18.9) ----
+//
+// One walk over every conversion in the slice, written or implicit, and over
+// every use of a function's name. In Tartarus's own words:
+//  11.1  A value of function-pointer type is converted to any other type, or
+//        any other value is converted to a function-pointer type.
+//  11.2  A pointer whose pointed-to type is incomplete where the conversion
+//        happens (a structure or union declared but not yet defined there, or
+//        an array of unknown size) is converted to any other type, or a value
+//        is converted to such a pointer. A pointer to void is not counted:
+//        Rule 11.5 governs it.
+//  17.12 A function's name is used other than as the function a call calls
+//        or as the operand of a unary &.
+//  18.9  An array that is not an lvalue (an array member of a structure or
+//        union value: a call's result, an assignment, a conditional or a comma
+//        expression) is converted to a pointer to its first element.
+// For 11.1 and 11.2 these conversions are not counted: a function becoming a
+// pointer to its own type, a null pointer constant becoming a pointer, a cast
+// to void, and a conversion that only changes qualifiers on the same
+// pointed-to type. Reading an object's value and an array becoming a pointer
+// to its first element change no pointer type either. A pointer tested for
+// truth, if (p) or !p, converts nothing in C (Rule 11.11 judges it); a pointer
+// stored in a _Bool does, and is counted.
+static const char *const kR111Hint =
+    "Keep each function-pointer object or table to one function-pointer type whose "
+    "signature matches every function stored in it; pass data through a typed "
+    "argument instead of converting the function pointer.";
+static const char *const kR112Hint =
+    "Keep an opaque handle in its own pointer type end to end; only the slice that "
+    "defines the structure converts or reads it.";
+static const char *const kR1712Hint =
+    "Write &name to take the function's address, or call it with an argument list.";
+static const char *const kR189Hint =
+    "Store the structure or union value in a local object first, then index or pass "
+    "the local object's array member.";
+
+class PointerConversionRules : public clang::RecursiveASTVisitor<PointerConversionRules> {
+public:
+    enum Rule { R11_1, R11_2, R17_12, R18_9 };
+
+    PointerConversionRules(Misra25Ctx &ctx, Rule rule) : ctx_(ctx), rule_(rule) {}
+
+    void run() { TraverseDecl(ctx_.ast.getTranslationUnitDecl()); }
+
+    bool VisitCastExpr(clang::CastExpr *cast) {
+        if (!cast) return true;
+        if (rule_ == R18_9) {
+            checkTemporaryDecay(cast);
+        } else if (rule_ == R11_1 || rule_ == R11_2) {
+            checkConversion(cast);
+        }
+        return true;
+    }
+
+    bool VisitDeclRefExpr(clang::DeclRefExpr *ref) {
+        if (rule_ == R17_12 && ref) checkDesignator(ref);
+        return true;
+    }
+
+private:
+    bool inSlice(clang::SourceLocation loc) const {
+        const clang::SourceManager &sm = ctx_.ast.getSourceManager();
+        if (loc.isInvalid() || !ctx_.locInSlice(loc)) return false;
+        return !sm.isInSystemHeader(sm.getSpellingLoc(loc));
+    }
+
+    // One finding per expression: the walk meets an initializer list's
+    // expressions twice (as written and as completed), and a place in the
+    // source can hold two findings (nested conversions, one macro body).
+    void report(const char *ruleId, const clang::Expr *at, clang::SourceLocation loc,
+                const std::string &msg, const char *hint) {
+        if (!seen_.insert(at).second) return;
+        ctx_.addM25Diag(ruleId, loc, msg, hint);
+    }
+
+    static std::string typeName(clang::QualType t) {
+        return t.isNull() ? std::string("unknown") : t.getAsString();
+    }
+
+    // The conversions neither 11.1 nor 11.2 counts (see the block comment).
+    static bool exemptKind(clang::CastKind kind) {
+        switch (kind) {
+        case clang::CK_FunctionToPointerDecay:
+        case clang::CK_BuiltinFnToFnPtr:
+        case clang::CK_NullToPointer:
+        case clang::CK_ToVoid:
+        case clang::CK_LValueToRValue:
+        case clang::CK_ArrayToPointerDecay:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    // unatomic: the type an _Atomic type holds (C11 on), else t itself; an
+    // atomic load or store changes no pointed-to type.
+    static clang::QualType unatomic(clang::QualType t) {
+        if (t.isNull()) return t;
+        if (const auto *at = t->getAs<clang::AtomicType>()) return at->getValueType();
+        return t;
+    }
+
+    // sameUnqualifiedPointee: both are pointers to the same type, qualifiers
+    // on the pointed-to type ignored, or both are the same type.
+    bool sameUnqualifiedPointee(clang::QualType a, clang::QualType b) const {
+        a = unatomic(a);
+        b = unatomic(b);
+        if (a.isNull() || b.isNull()) return false;
+        const clang::ASTContext &ast = ctx_.ast;
+        if (ast.hasSameUnqualifiedType(a, b)) return true;
+        const auto *pa = a->getAs<clang::PointerType>();
+        const auto *pb = b->getAs<clang::PointerType>();
+        if (!pa || !pb) return false;
+        return ast.hasSameUnqualifiedType(pa->getPointeeType(), pb->getPointeeType());
+    }
+
+    static bool isFunctionPointer(clang::QualType t) {
+        t = unatomic(t);
+        return !t.isNull() && t->isFunctionPointerType();
+    }
+
+    // incompleteAt: t is a pointer whose pointed-to type, other than void, is
+    // incomplete at loc: a structure or union with no definition, or one
+    // whose definition ends after loc, or an array of unknown size.
+    bool incompleteAt(clang::QualType t, clang::SourceLocation loc) const {
+        t = unatomic(t);
+        if (t.isNull()) return false;
+        const auto *ptr = t->getAs<clang::PointerType>();
+        if (!ptr) return false;
+        const clang::QualType pointee = ptr->getPointeeType();
+        if (pointee.isNull() || pointee->isVoidType() || pointee->isFunctionType()) return false;
+        if (const clang::RecordDecl *rd = pointee->getAsRecordDecl()) {
+            const clang::RecordDecl *def = rd->getDefinition();
+            if (!def) return true;
+            // The unresolved places: clang orders those through macro bodies
+            // and macro arguments, in the order the compiler reads the tokens.
+            const clang::SourceLocation end = def->getEndLoc();
+            if (end.isInvalid() || loc.isInvalid()) return false;
+            return ctx_.ast.getSourceManager().isBeforeInTranslationUnit(loc, end);
+        }
+        return pointee->isIncompleteType();
+    }
+
+    void checkConversion(const clang::CastExpr *cast) {
+        if (exemptKind(cast->getCastKind())) return;
+        const clang::Expr *sub = cast->getSubExpr();
+        if (!sub) return;
+        const clang::QualType from = sub->getType();
+        const clang::QualType to = cast->getType();
+        if (sameUnqualifiedPointee(from, to)) return;
+        const clang::SourceLocation loc = cast->getBeginLoc();
+        if (!inSlice(loc)) return;
+        const std::string pair = "'" + typeName(from) + "' to '" + typeName(to) + "'";
+        if (rule_ == R11_1) {
+            if (!isFunctionPointer(from) && !isFunctionPointer(to)) return;
+            report("T-M25-R11-1", cast, loc,
+                   "Conversion between a function pointer and another type (" + pair + ").",
+                   kR111Hint);
+            return;
+        }
+        if (!incompleteAt(from, loc) && !incompleteAt(to, loc)) return;
+        report("T-M25-R11-2", cast, loc,
+               "Conversion to or from a pointer whose pointed-to type is not complete here (" + pair + ").",
+               kR112Hint);
+    }
+
+    // checkDesignator: from the name, step out through parentheses and the
+    // one conversion of a function to a pointer; the name is used rightly
+    // when that reaches a call as its callee, or a unary & before any
+    // conversion.
+    void checkDesignator(const clang::DeclRefExpr *ref) {
+        const auto *fn = llvm::dyn_cast<clang::FunctionDecl>(ref->getDecl());
+        if (!fn) return;
+        const clang::SourceLocation loc = ref->getLocation();
+        if (!inSlice(loc)) return;
+        const clang::Expr *cur = ref;
+        bool decayed = false;
+        for (;;) {
+            const auto parents = ctx_.ast.getParents(*cur);
+            if (parents.size() != 1) break;
+            // Code the compiler could not build (an error is reported for
+            // it): a recovery node, or a call left with an undecayed callee
+            // because an argument failed. No use to judge.
+            if (const auto *up = parents[0].get<clang::Expr>()) {
+                if (up->containsErrors()) return;
+            }
+            if (const auto *pe = parents[0].get<clang::ParenExpr>()) {
+                cur = pe;
+                continue;
+            }
+            if (const auto *ice = parents[0].get<clang::ImplicitCastExpr>()) {
+                const clang::CastKind kind = ice->getCastKind();
+                if (!decayed && (kind == clang::CK_FunctionToPointerDecay ||
+                                 kind == clang::CK_BuiltinFnToFnPtr)) {
+                    decayed = true;
+                    cur = ice;
+                    continue;
+                }
+                break;
+            }
+            if (const auto *uo = parents[0].get<clang::UnaryOperator>()) {
+                if (!decayed && uo->getOpcode() == clang::UO_AddrOf) return;
+                break;
+            }
+            if (const auto *call = parents[0].get<clang::CallExpr>()) {
+                if (decayed && call->getCallee() == cur) return;
+                break;
+            }
+            break;
+        }
+        report("T-M25-R17-12", ref, loc,
+               "Function '" + fn->getNameAsString() +
+                   "' is named without a call or a preceding &.",
+               kR1712Hint);
+    }
+
+    void checkTemporaryDecay(const clang::CastExpr *cast) {
+        if (cast->getCastKind() != clang::CK_ArrayToPointerDecay) return;
+        const clang::Expr *sub = cast->getSubExpr();
+        if (!sub || sub->isGLValue()) return;
+        const clang::SourceLocation loc = sub->getBeginLoc();
+        if (!inSlice(loc)) return;
+        report("T-M25-R18-9", cast, loc,
+               "An array member of a temporary structure or union value is converted "
+               "to a pointer.",
+               kR189Hint);
+    }
+
+    Misra25Ctx &ctx_;
+    Rule rule_;
+    std::set<const clang::Expr *> seen_;
+};
+
+static void checkR111(Misra25Ctx &ctx) {
+    PointerConversionRules(ctx, PointerConversionRules::R11_1).run();
+}
+
+static void checkR112(Misra25Ctx &ctx) {
+    PointerConversionRules(ctx, PointerConversionRules::R11_2).run();
+}
+
+static void checkR1712(Misra25Ctx &ctx) {
+    PointerConversionRules(ctx, PointerConversionRules::R17_12).run();
+}
+
+static void checkR189(Misra25Ctx &ctx) {
+    PointerConversionRules(ctx, PointerConversionRules::R18_9).run();
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -8740,6 +8990,22 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkR105,
     },
     {
+        "T-M25-R11-1",
+        "11.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR111,
+    },
+    {
+        "T-M25-R11-2",
+        "11.2",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR112,
+    },
+    {
         "T-M25-R11-4",
         "11.4",
         Misra25Rule::SCOPE_ALL,
@@ -8772,6 +9038,14 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkR177,
     },
     {
+        "T-M25-R17-12",
+        "17.12",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR1712,
+    },
+    {
         "T-M25-R18-2",
         "18.2",
         Misra25Rule::SCOPE_ALL,
@@ -8794,6 +9068,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR186,
+    },
+    {
+        "T-M25-R18-9",
+        "18.9",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR189,
     },
     {
         "T-M25-R19-3",

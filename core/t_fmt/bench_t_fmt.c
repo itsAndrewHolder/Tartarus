@@ -36,7 +36,7 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config digits_config = {
-        bench_digits, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * 26UL)
+        &bench_digits, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * 26UL)
     };
     t_bench_result result;
     t_i32 rc = 1;

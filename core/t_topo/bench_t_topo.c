@@ -89,7 +89,7 @@ static void bench_work(void *ctx, t_u32 count)
 int main(void)
 {
     static t_u32 samples[21];
-    const t_bench_config cfg = { bench_work, 50U, 4U, 500U };
+    const t_bench_config cfg = { &bench_work, 50U, 4U, 500U };
     t_bench_result result;
     t_topo_t g;
 

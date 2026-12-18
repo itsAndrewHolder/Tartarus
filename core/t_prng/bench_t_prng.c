@@ -18,7 +18,7 @@ int main(void)
 {
     t_u32 samples[21];
     t_bench_result result;
-    const t_bench_config config = { bench_prng, 512U, 4U, 2048U };
+    const t_bench_config config = { &bench_prng, 512U, 4U, 2048U };
 
     if (!t_bench_run(&config, NULL, samples, 21U, &result)) {
         return 1;

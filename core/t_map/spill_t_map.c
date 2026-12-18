@@ -131,10 +131,12 @@ static t_u32 all_len(void)
 }
 
 static const map_api_t min_api = {
-    min_start, t_map_min_stop, min_put, min_get, min_del, min_clear, min_begin, min_next, min_len
+    &min_start, &t_map_min_stop, &min_put, &min_get, &min_del, &min_clear, &min_begin, &min_next,
+    &min_len
 };
 static const map_api_t all_api = {
-    all_start, t_map_all_stop, all_put, all_get, all_del, all_clear, all_begin, all_next, all_len
+    &all_start, &t_map_all_stop, &all_put, &all_get, &all_del, &all_clear, &all_begin, &all_next,
+    &all_len
 };
 
 static t_u32 mix(t_u32 i)

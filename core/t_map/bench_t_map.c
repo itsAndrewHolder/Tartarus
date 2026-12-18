@@ -215,12 +215,12 @@ static t_bool bench_one(const char *name, const t_bench_config *config, t_u32 n)
 int main(void)
 {
     /* 20000 lookups per sample for every workload. */
-    const t_bench_config map1 = {bench_map_u32, (t_u32)5000UL, (t_u32)4U, (t_u32)20000UL};
-    const t_bench_config map16 = {bench_map_u32, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
-    const t_bench_config scan1 = {bench_scan_u32, (t_u32)5000UL, (t_u32)4U, (t_u32)20000UL};
-    const t_bench_config scan16 = {bench_scan_u32, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
-    const t_bench_config bmap16 = {bench_map_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
-    const t_bench_config bscan16 = {bench_scan_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
+    const t_bench_config map1 = {&bench_map_u32, (t_u32)5000UL, (t_u32)4U, (t_u32)20000UL};
+    const t_bench_config map16 = {&bench_map_u32, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
+    const t_bench_config scan1 = {&bench_scan_u32, (t_u32)5000UL, (t_u32)4U, (t_u32)20000UL};
+    const t_bench_config scan16 = {&bench_scan_u32, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
+    const t_bench_config bmap16 = {&bench_map_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
+    const t_bench_config bscan16 = {&bench_scan_bytes, (t_u32)313UL, (t_u32)4U, (t_u32)20032UL};
     t_u32 full = (t_u32)BENCH_FULL;
     t_i32 rc = 1;
 

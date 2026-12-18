@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_list",
-  "locked_at": "2026-12-15T07:08:46Z",
+  "locked_at": "2026-12-18T12:26:44Z",
   "manifest_hash": "d159c8710261528d9536a35d3a9cce7dca21a21ca39f497df4a0407d1cd04769",
   "header_file": "t_list.h",
   "header_hash": "014a1d6a7c45571e8c62abc2664cb7c24b25c0290ff39e7aa2fd0478fa479a8b",
@@ -17,23 +17,23 @@
     "formal_t_list_stale.c": "105342896b7c29486ef07e026c3c2e9779e4a4bbbad550319ae8739583843848"
   },
   "bench_hashes": {
-    "bench_t_list.c": "c67e010d6c36d9e6d45b6fc75922b580ff7ea6e2a35bb7dbcc67b9486280045c"
+    "bench_t_list.c": "f37a4b897f578829c74941c0fb2bdfd2970b5a75de43358e195cedb0eeac279e"
   },
   "dep_locks": {
-    "t_page": "44bdc933ec8514c4f71a60885b9a0d784f82a6c3acc113e062b9922c6e85f472"
+    "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3"
   },
   "generated_output_hashes": {
     "t_list.c": "02c53aaafd73aec21f079cf031076a240605e2d4090f9b4d6e5b777b4dc678bd",
     "t_list.h": "014a1d6a7c45571e8c62abc2664cb7c24b25c0290ff39e7aa2fd0478fa479a8b"
   },
   "spill_hashes": {
-    "spill_t_list.c": "04c3d3b3d519415aa14e484f9b872fd0a89a4cf08665c3701e547e1fb71639e5",
-    "t_list_all.c": "1580b39828bec65507ce147b6e3e8baba589f210545ec787ec18cc9709e1d0ad",
+    "spill_t_list.c": "7d5842fe1fe4d60085e33460e515059150c182f6d27e591e58d010b7c7ee5b2c",
+    "t_list_all.c": "204cc007590056deb2f9f1846a061c36a5e2b60364a49705a9fa252dfa70e80e",
     "t_list_all.h": "696038571a5cb87dffb524cffea81818f8a022230a0792f7307d8f7392393069",
-    "t_list_min.c": "21c000a22bfe51978fea2a3da44819e16ece04bacc6d98c8197070598408f037",
+    "t_list_min.c": "8b2911c4b73ae6f8a0f1df5a9f1193516aeb215242e274201dcee62e6d87a862",
     "t_list_min.h": "9723e4e5b99f3a26a8c4920b94f89e110b6e571d683779dc5cd6cb37d3522b8f"
   },
   "compliance": "portable",
   "memory": "paged",
-  "lock_digest": "52821c57bba43e6e0774e6a55151017d5889b17f9fa2db01479dcbdb80ef82e4"
+  "lock_digest": "687831b0711eb1edc876cda7bad4358d05982f886d5c2529e6205b81a370dfd8"
 }

@@ -26,7 +26,7 @@
  */
 
 /* The program end: _exit through the seam (no atexit handlers, no flush). */
-void (*const t_os_be_exit)(t_i32 code) = t_os_sys_exit;
+void (*const t_os_be_exit)(t_i32 code) = &t_os_sys_exit;
 
 t_os_backend_t t_os_be_kind(void)
 {

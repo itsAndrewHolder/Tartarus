@@ -84,12 +84,12 @@ static t_u32 all_last(void) { return t_list_all_last(&all_list); }
 static t_u32 all_len(void) { return t_list_all_len(&all_list); }
 
 static const list_api_t min_api = {
-    min_start, t_list_min_stop, min_pb, min_pf, min_ins, min_rem, min_mtf,
-    min_pob, min_gc, min_nxt, min_prv, min_first, min_last, min_len
+    &min_start, &t_list_min_stop, &min_pb, &min_pf, &min_ins, &min_rem, &min_mtf,
+    &min_pob, &min_gc, &min_nxt, &min_prv, &min_first, &min_last, &min_len
 };
 static const list_api_t all_api = {
-    all_start, t_list_all_stop, all_pb, all_pf, all_ins, all_rem, all_mtf,
-    all_pob, all_gc, all_nxt, all_prv, all_first, all_last, all_len
+    &all_start, &t_list_all_stop, &all_pb, &all_pf, &all_ins, &all_rem, &all_mtf,
+    &all_pob, &all_gc, &all_nxt, &all_prv, &all_first, &all_last, &all_len
 };
 
 static t_u32 mix(t_u32 i)

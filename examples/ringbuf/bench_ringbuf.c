@@ -25,7 +25,7 @@ int main(void)
     t_ringbuf_t rb;
     t_bench_result result;
     const t_bench_config config = {
-        ringbuf_bench_transfer, (t_u32)2000000UL, (t_u32)4U, (t_u32)2000000UL
+        &ringbuf_bench_transfer, (t_u32)2000000UL, (t_u32)4U, (t_u32)2000000UL
     };
     if (ringbuf_init(&rb, backing, (t_u32)RINGBUF_BENCH_CAPACITY) != RINGBUF_OK) {
         return 1;

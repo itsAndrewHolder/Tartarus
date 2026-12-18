@@ -22,7 +22,7 @@ static void os_uart_exit(t_i32 code)
 }
 
 /* The program end through the runtime's halt. */
-void (*const t_os_be_exit)(t_i32 code) = os_uart_exit;
+void (*const t_os_be_exit)(t_i32 code) = &os_uart_exit;
 
 /* An UNSUPPORTED result. */
 static t_os_be_res_t os_uart_unsupported(void)

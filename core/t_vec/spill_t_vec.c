@@ -99,10 +99,10 @@ static t_u32 all_len(void)
 }
 
 static const vec_api_t min_api = {
-    min_start, t_vec_min_stop, min_push, min_pop, min_get, min_set, min_len
+    &min_start, &t_vec_min_stop, &min_push, &min_pop, &min_get, &min_set, &min_len
 };
 static const vec_api_t all_api = {
-    all_start, t_vec_all_stop, all_push, all_pop, all_get, all_set, all_len
+    &all_start, &t_vec_all_stop, &all_push, &all_pop, &all_get, &all_set, &all_len
 };
 
 static t_u32 mix(t_u32 i)

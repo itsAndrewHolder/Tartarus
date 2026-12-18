@@ -26,7 +26,7 @@
   "cbmc_unwind": 8,
   "unverified_boundary": "CBMC checks cursor progress and consumption for up to two words of up to three bytes, spec vo: and long name v. Longer inputs and tables are checked by tests and model fuzzing.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "deps": [
     "../t_host",
     "../t_str"

@@ -11,5 +11,5 @@ static int banned_cmp(const void *a, const void *b)
 
 void banned_sort(t_u32 *v, t_u32 n)
 {
-    qsort(v, n, sizeof(t_u32), banned_cmp);
+    qsort(v, n, sizeof(t_u32), &banned_cmp);
 }

@@ -904,6 +904,31 @@
       ],
       "reason": "Andrew 2026-12-17 ('Sign a raise (Recommended)', CP 8.22): a value-to-enum step without a cast needs a check and a load; the old cast let an out-of-range kind depend on the enum's size. The baseline file is not a strictness-check detector, so this entry is declared",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLgnjpaJx9zjKC18VF6cNExMhtcnpEq5MZ5nQBUZ0alGky\nbu0WjMxWcvNBJ85hgPb0e83Tjs6BgrghQkNewO3wg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-069",
+      "date": "2026-12-17",
+      "checkpoint": "8.23",
+      "kind": "e",
+      "what": "max_amendments +1 for the 14 slices at their cap (t_f64 3 -> 4, t_host 4 -> 5, t_json 5 -> 6, t_lock 5 -> 6, t_map 4 -> 5, t_opt 3 -> 4, t_os 26 -> 27, t_pool 4 -> 5, t_sb 5 -> 6, t_sha256 4 -> 5, t_spill 3 -> 4, t_str 4 -> 5, t_vec 4 -> 5, ringbuf 7 -> 8): one amendment each for the CP 8.23 Rule 17.12 sweep. Every locked bench, spill, test and formal file now names a function only with & or in a call (initializers and tables, a t_os test comparison); & gives the same pointer and the same compiled code. The nine other amended slices (t_arena, t_fmt, t_list, t_page, t_page_policy, t_prng, t_ring, t_sort, t_topo) have budget left, and examples/concurrent_counter is not locked; t_os's Dir 4.2 review is re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_f64/tartarus.json:57 max_amendments 3 -> 4",
+        "core/t_host/tartarus.json:31 max_amendments 3 -> 5",
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 6",
+        "core/t_lock/tartarus.json:30 max_amendments 4 -> 6",
+        "core/t_map/tartarus.json:57 max_amendments 3 -> 5",
+        "core/t_opt/tartarus.json:29 max_amendments 3 -> 4",
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 27",
+        "core/t_pool/tartarus.json:42 max_amendments 3 -> 5",
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 6",
+        "core/t_sha256/tartarus.json:26 max_amendments 4 -> 5",
+        "core/t_spill/tartarus.json:30 max_amendments 3 -> 4",
+        "core/t_str/tartarus.json:36 max_amendments 3 -> 5",
+        "core/t_vec/tartarus.json:42 max_amendments 3 -> 5",
+        "examples/ringbuf/tartarus.json:18 max_amendments 6 -> 8"
+      ],
+      "reason": "Andrew 2026-12-17 ('Strict now (Recommended)', CP 8.23): T-M25-R17-12 follows the rule with no initializer exemption (the card had one), so 17.12 is enforced in fact; every bare function name in core and examples gets &, and each slice whose locked files hold one is amended once; no file, slice or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPu1FEp4DCZxKakdsfAUMieRNuuuo+FNWIjQVkz9TeyZrG\nuI404YVuQre+SZHgERVvPJUOEP/1LGwjzPBbol9gs=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

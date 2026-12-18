@@ -117,8 +117,8 @@ static void tr_time(t_u32 *fails)
 
 /* The handler bodies, in slot order (t_os_sys_sigact records 0 .. 5). */
 static void (*const tr_bodies[T_OS_SYS_SIG_FLAGS])(void) = {
-    t_os_sys_sig_int, t_os_sys_sig_term, t_os_sys_sig_hup,
-    t_os_sys_sig_usr1, t_os_sys_sig_usr2, t_os_sys_sig_alrm
+    &t_os_sys_sig_int, &t_os_sys_sig_term, &t_os_sys_sig_hup,
+    &t_os_sys_sig_usr1, &t_os_sys_sig_usr2, &t_os_sys_sig_alrm
 };
 
 /* The flag word of the signal trace. */
@@ -148,7 +148,7 @@ static void tr_signals(t_isys pid, t_u32 *fails)
 
     for (i = 0U; i < (t_u32)T_OS_SYS_SIG_FLAGS; ++i) {
         if ((t_os_sys_sigact[i].handler != tr_bodies[i]) ||
-            (t_os_sys_sigact[i].restorer != t_os_sys_sigreturn)) {
+            (t_os_sys_sigact[i].restorer != &t_os_sys_sigreturn)) {
             same = T_FALSE;
         }
     }

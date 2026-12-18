@@ -163,6 +163,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "essential" {
 				t.Run("model", func(t *testing.T) { checkEssentialTypes(t, image) })
 			}
+			if slug == "conversions" {
+				t.Run("probe", func(t *testing.T) { checkConversionDecays(t, image) })
+			}
 			if slug == "d4_8" {
 				t.Run("uses", func(t *testing.T) { checkStructHidingUses(t, image) })
 			}
@@ -2217,6 +2220,160 @@ int main(void) {
 	for line, rule := range want {
 		if got[line] != 1 {
 			t.Errorf("line %d (%s): %d reports, want 1", line, rule, got[line])
+		}
+	}
+	if t.Failed() {
+		t.Fatalf("lint output: %s %s", out, stderr)
+	}
+}
+
+// checkConversionDecays (CP 8.23) runs the lint on one translation unit that
+// exercises Rules 11.1, 11.2, 17.12 and 18.9 in C17, where every array
+// decays. A line ending in "want <rule>" must hold exactly one report of
+// that rule; every other line must hold none of the four.
+func checkConversionDecays(t *testing.T, image string) {
+	dir := t.TempDir()
+	body := `#include "tartarus.h"
+typedef void (*probe_fn)(t_u32 x);
+typedef t_u32 (*probe_get)(void);
+struct probe_opaque;
+struct probe_full { t_u32 v; };
+struct probe_late;
+struct probe_ml_s;
+struct probe_mk_s;
+struct probe_mu_s;
+struct probe_box { t_u8 bytes[4]; t_u32 n; };
+static void probe_a(t_u32 x) { (void)x; }
+static void probe_b(t_u32 x) { (void)x; }
+static t_u32 probe_c(void) { return 1U; }
+static struct probe_box probe_make(void) { struct probe_box b = { { 1U, 2U, 3U, 4U }, 4U }; return b; }
+static t_u8 probe_first(const t_u8 *p) { return p[0]; }
+static void probe_take(struct probe_opaque *h) { (void)h; }
+static void probe_const(const struct probe_opaque *h) { (void)h; }
+static void probe_sink(const void *a) { (void)a; }
+static probe_fn probe_pick(t_u32 k) { return (k == 0U) ? &probe_a : &probe_b; }
+static probe_fn probe_bare(void) { return probe_a; } /* want T-M25-R17-12 */
+static void *probe_early(struct probe_late *l) { return l; } /* want T-M25-R11-2 */
+struct probe_late { t_u32 w; };
+static void *probe_after(struct probe_late *l) { return l; }
+#define PROBE_BOTH ((void)probe_a, (void)probe_b)
+#define PROBE_EARLY_LATE static void *probe_ml(struct probe_ml_s *m) { return m; } struct probe_ml_s { t_u32 z; };
+PROBE_EARLY_LATE /* want T-M25-R11-2 */
+#define PROBE_DEF_FIRST(DEF) DEF static void *probe_mk(struct probe_mk_s *m) { return m; }
+PROBE_DEF_FIRST(struct probe_mk_s { t_u32 z; };)
+#define PROBE_USE_FIRST(USE) USE struct probe_mu_s { t_u32 z; };
+PROBE_USE_FIRST(static void *probe_mu(struct probe_mu_s *m) { return m; }) /* want T-M25-R11-2 */
+int main(void) {
+    probe_fn table[2] = { &probe_a, &probe_b };
+    probe_fn bad_table[2] = { probe_a, &probe_b }; /* want T-M25-R17-12 */
+    probe_fn p = &probe_a;
+    probe_fn q = 0;
+    probe_fn same = (probe_fn)&probe_a;
+    probe_get g = &probe_c;
+    void (*zero)(void) = (void (*)(void))0;
+    void *v = (void *)&probe_a; /* want T-M25-R11-1 */
+    unsigned long addr = (unsigned long)p; /* want T-M25-R11-1 */
+    probe_fn r = (probe_fn)g; /* want T-M25-R11-1 */
+    probe_fn s = (probe_fn)&probe_c; /* want T-M25-R11-1 */
+    probe_fn t = (probe_fn)addr; /* want T-M25-R11-1 */
+    _Bool truth = p; /* want T-M25-R11-1 */
+    struct probe_opaque *h = 0;
+    struct probe_full full = { 1U };
+    struct probe_full *fp = &full;
+    void *vf = fp;
+    const struct probe_opaque *ch = h;
+    void *vh = h; /* want T-M25-R11-2 */
+    struct probe_opaque *h2 = (struct probe_opaque *)vf; /* want T-M25-R11-2 */
+    struct probe_full *f2 = (struct probe_full *)h; /* want T-M25-R11-2 */
+    unsigned long ha = (unsigned long)h; /* want T-M25-R11-2 */
+    _Bool held = h; /* want T-M25-R11-2 */
+    _Bool full_held = fp;
+    struct probe_late late = { 0U };
+    void *vl = &late;
+    _Atomic(struct probe_opaque *) ah = 0;
+    struct probe_opaque *h3 = ah;
+    _Atomic(probe_fn) af = &probe_a;
+    probe_fn p3 = af;
+    struct probe_box box = probe_make();
+    t_u8 x = probe_first(box.bytes);
+    x = probe_make().bytes[1]; /* want T-M25-R18-9 */
+    x = probe_first(probe_make().bytes); /* want T-M25-R18-9 */
+    x = (box = probe_make()).bytes[0]; /* want T-M25-R18-9 */
+    x = (t_u8)(sizeof probe_make().bytes);
+    x = box.bytes[2];
+    p(1U);
+    (*p)(2U);
+    probe_a(3U);
+    (probe_a)(4U);
+    (&probe_b)(5U);
+    table[0](6U);
+    (void)p;
+    (void)probe_a; /* want T-M25-R17-12 */
+    if (p == &probe_a) { x = 1U; }
+    if (p == probe_b) { x = 2U; } /* want T-M25-R17-12 */
+    p = probe_b; /* want T-M25-R17-12 */
+    PROBE_BOTH; /* want T-M25-R17-12 x2 */
+    probe_sink((probe_get)p); /* want T-M25-R11-1 x2 */
+    if (p) { x = 3U; }
+    if (!h) { x = 4U; }
+    if (p && h) { x = 5U; }
+    p = probe_pick(1U);
+    probe_take(h);
+    probe_const(h);
+    (void)ch; (void)h2; (void)f2; (void)vf; (void)vl; (void)v; (void)q; (void)same;
+    (void)zero; (void)r; (void)s; (void)t; (void)bad_table; (void)ha; (void)vh;
+    (void)probe_bare(); (void)probe_early(&late); (void)probe_after(&late);
+    (void)probe_ml(0); (void)probe_mk(0); (void)probe_mu(0); (void)h3; (void)p3;
+    (void)truth; (void)held; (void)full_held;
+    return (int)x + (int)fp->v + (int)g();
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rules := map[string]bool{"T-M25-R11-1": true, "T-M25-R11-2": true, "T-M25-R17-12": true, "T-M25-R18-9": true}
+	want := map[int]string{}
+	wantN := map[int]int{}
+	for i, line := range strings.Split(body, "\n") {
+		if at := strings.Index(line, "want T-M25-"); at >= 0 {
+			// "want <rule>" is one report; "want <rule> x2" two (two
+			// findings from one macro body or one token, CP 8.23 review).
+			fields := strings.Fields(strings.TrimSuffix(strings.TrimSpace(line[at+len("want "):]), "*/"))
+			want[i+1] = fields[0]
+			wantN[i+1] = 1
+			if len(fields) > 1 && fields[1] == "x2" {
+				wantN[i+1] = 2
+			}
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	got := map[int]int{}
+	for _, d := range ds {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatal(d)
+		}
+		if !rules[d.RuleID] {
+			continue
+		}
+		got[d.Line]++
+		if d.File != "probe.c" || want[d.Line] != d.RuleID {
+			t.Errorf("unexpected report: %+v", d)
+		}
+	}
+	for line, rule := range want {
+		if got[line] != wantN[line] {
+			t.Errorf("line %d (%s): %d reports, want %d", line, rule, got[line], wantN[line])
 		}
 	}
 	if t.Failed() {

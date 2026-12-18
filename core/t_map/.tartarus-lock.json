@@ -3,8 +3,8 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_map",
-  "locked_at": "2026-12-15T07:08:46Z",
-  "manifest_hash": "4b9610a4fa54996a8759eb5c0941724f041596297489fc8dc2a2fc5c350b7b75",
+  "locked_at": "2026-12-18T12:27:22Z",
+  "manifest_hash": "fdd43a165353b2627fd1cad4be56aa15ba18531c25992b88c955d44e56d882b5",
   "header_file": "t_map.h",
   "header_hash": "fd66376b18d68c89e0db507878e27d8ea1e6396fcd58b55398b5bbdac251fd0d",
   "test_hashes": {
@@ -19,10 +19,10 @@
     "formal_t_map_u32_put.c": "014ca2ecfa5cab17f674e2c297f5a048678f65bd57caefd8751e36ebb7318558"
   },
   "bench_hashes": {
-    "bench_t_map.c": "936e4f8a6e1ad08e0e3581a698256aebc1f28f4e27cc5c500255af5f5981bc3e"
+    "bench_t_map.c": "7c0fb1be896403b8141b756c1113e62b2adab415aaaa6329abcec7617858d11b"
   },
   "dep_locks": {
-    "t_page": "44bdc933ec8514c4f71a60885b9a0d784f82a6c3acc113e062b9922c6e85f472"
+    "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3"
   },
   "generated_output_hashes": {
     "t_map.c": "45d23de294f8ef1c0802e35e50bea736c62221db91ed40202f165cf59cf02149",
@@ -31,13 +31,13 @@
     "t_map_u32.h": "f75fcea1cc2e40b575e69457f5b527a1cffb0995a83ccc447b0f59add59d5d4f"
   },
   "spill_hashes": {
-    "spill_t_map.c": "bd3e8c42bfd544f3151a91042828b258ae759f85bac87ffedb3d9d5c03e179ae",
-    "t_map_all.c": "8c3e88a628a50018bc4b78ee9066a4664fc8b2c7603224f77ad5ed9e3cd276bb",
+    "spill_t_map.c": "eb0022d219b4fd607669cce781d7b882560a70dae65574ddf613c2178e3abbe0",
+    "t_map_all.c": "7b7aeabf12ba70a0ae9e99a4d7aaeac761e5cf26b11df43b338f591970c08f00",
     "t_map_all.h": "03b59d7f022aa0ad0b53fff41914d2cdb6730ff95897ee753dd3f236e5a4190d",
-    "t_map_min.c": "304e333bbb23c449a9d805d0587be842c05dda759302907a47b06bf528cdbcb4",
+    "t_map_min.c": "5c44c8721b66210ce83e57f1e58124ba7e514909de197840ffc0d32950911cce",
     "t_map_min.h": "5753ef07a1b3657b47678c52622bb3733a7ef35b897996f766443c47ec706908"
   },
   "compliance": "portable",
   "memory": "paged",
-  "lock_digest": "ee43ed16b515c4995e40e826d612a52d045faf1bddc0ee71f7fb0456b445de6e"
+  "lock_digest": "10df49650c53830332f6f0ba80948ddba1b9bf2f2690a324800ceb05a60d1abc"
 }

@@ -268,7 +268,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.21l | Timing follow-ups: quiet mode everywhere, one paired rule, interrupts off the bench CPUs | 8.21k | Andrew 2026-12-17 (after CP 8.21k) | new in Rev 8.3 (2026-12-17) | done |
 | 8.21a | Resource balance: handle-leak gate and Dir 4.13 | 8.21b, 8.21, 8.1, 7.16 | Andrew 2026-12-15, Q39b | new in Rev 8.3 (2026-12-15) | done |
 | 8.22 | Close the essential-type gaps (10.2, 10.5, 14.1) | 8.1 | D17 | 8.15 (renumbered) | done |
-| 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | todo |
+| 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | done |
 | 8.24 | Check Rule 17.13 | 8.1 | D17 | 8.16 (split, part 2/3) | todo |
 | 8.25 | Check Rule 21.15 | 8.1 | D17 | 8.16 (split, part 3/3) | todo |
 | 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | todo |

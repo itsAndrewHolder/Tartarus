@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 41,
+    "compliant": 45,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 12,
-    "unenforced": 105
+    "unenforced": 101
   },
   "rows": [
     {
@@ -1132,30 +1132,34 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-11.1"
+        "T-M25-R11-1",
+        "T-MISRA-11.1",
+        "testdata/misra25/conversions/neg_fnptr_to_voidptr"
       ],
-      "owner_checkpoint": "8.23"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 11.2",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-11.2"
+        "T-M25-R11-2",
+        "T-MISRA-11.2",
+        "testdata/misra25/conversions/neg_incomplete_cast"
       ],
-      "owner_checkpoint": "8.23"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 11.3",
@@ -1792,12 +1796,15 @@
       "kind": "rule",
       "original_category": "advisory",
       "tier0_category": "required",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.23"
+      "evidence": [
+        "T-M25-R17-12",
+        "testdata/misra25/conversions/neg_bare_designator"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 17.13",
@@ -1913,12 +1920,15 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.23"
+      "evidence": [
+        "T-M25-R18-9",
+        "testdata/misra25/conversions/neg_temp_array"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 19.1",

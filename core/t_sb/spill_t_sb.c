@@ -146,12 +146,12 @@ static t_u32 all_status(void)
 }
 
 static const sb_api_t min_api = {
-    min_start, t_sb_min_stop, min_bytes, min_ch, min_dec, min_hex, min_copy, min_clear, min_len,
-    min_status
+    &min_start, &t_sb_min_stop, &min_bytes, &min_ch, &min_dec, &min_hex, &min_copy, &min_clear,
+    &min_len, &min_status
 };
 static const sb_api_t all_api = {
-    all_start, t_sb_all_stop, all_bytes, all_ch, all_dec, all_hex, all_copy, all_clear, all_len,
-    all_status
+    &all_start, &t_sb_all_stop, &all_bytes, &all_ch, &all_dec, &all_hex, &all_copy, &all_clear,
+    &all_len, &all_status
 };
 
 /* The appends of each phase; a kind-0 text ends at its NUL. */

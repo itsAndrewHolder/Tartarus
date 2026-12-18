@@ -1014,31 +1014,33 @@
   },
   {
    "id": "Rule 11.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R11-1",
     "T-MISRA-11.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/conversions/neg_fnptr_to_voidptr",
    "owner_checkpoint": "8.23",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: any conversion to or from a function pointer, except decay, null and void."
   },
   {
    "id": "Rule 11.2",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R11-2",
     "T-MISRA-11.2"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/conversions/neg_incomplete_cast",
    "owner_checkpoint": "8.23",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: conversions to or from pointers to types incomplete at that point."
   },
   {
    "id": "Rule 11.3",
@@ -1605,14 +1607,16 @@
   },
   {
    "id": "Rule 17.12",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R17-12"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_bare_designator",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: a function name only as a call's callee or under unary &."
   },
   {
    "id": "Rule 17.13",
@@ -1711,14 +1715,16 @@
   },
   {
    "id": "Rule 18.9",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R18-9"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_temp_array",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: no array-to-pointer conversion of an array that is not an lvalue."
   },
   {
    "id": "Rule 19.1",

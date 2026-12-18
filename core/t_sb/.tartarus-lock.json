@@ -3,8 +3,8 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_sb",
-  "locked_at": "2026-12-18T05:11:13Z",
-  "manifest_hash": "0eb4fda1b9bb69c555698450a1724b8e828c1a60b45501895ae7bcccee9d2070",
+  "locked_at": "2026-12-18T12:27:52Z",
+  "manifest_hash": "0daa89312156dd753f5ed3d6800f4b1d36e1051c67fe0b69ed6564776c35ac02",
   "header_file": "t_sb.h",
   "header_hash": "832a6dc1ee3b10ee2205f8c454d1beae3379c093ccb71e29f5888c1612cf1820",
   "test_hashes": {
@@ -15,11 +15,11 @@
     "formal_t_sb_paged.c": "e9242b28d0f5bd1c5b878aeacabd2a2bdc9a42528f20e49924d8c5d8757bd20a"
   },
   "bench_hashes": {
-    "bench_t_sb.c": "a6e1c344e3360c6a0bfb3f5065c1b343d981c2cdc4d0b58f23fef127e982f3bb"
+    "bench_t_sb.c": "5d55a52ce012d55bd4e41089683ee01a47ad48b1faafc1a232ff71e7521a7e4e"
   },
   "dep_locks": {
     "t_fmt": "edad00091eb8daffe2095806acc7e16428fa945b254fbb4c37635dd3dab95a7f",
-    "t_page": "44bdc933ec8514c4f71a60885b9a0d784f82a6c3acc113e062b9922c6e85f472",
+    "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "generated_output_hashes": {
@@ -27,13 +27,13 @@
     "t_sb.h": "832a6dc1ee3b10ee2205f8c454d1beae3379c093ccb71e29f5888c1612cf1820"
   },
   "spill_hashes": {
-    "spill_t_sb.c": "471e8cebda1290c9165d465a865d573b4eb3766d30d43d8662572e3b9491a378",
-    "t_sb_all.c": "88ec49c04d04398f17b3d295dcab47bed59d6a8ccd8a3f4c5814ee0bab5b7400",
+    "spill_t_sb.c": "2315d09e2ee59e189dd559c03773d1e827a3b570a301b233698072c74290e534",
+    "t_sb_all.c": "22e4f61f73ea26d175276f95ac20356acffb233384ab2d298b0f4a6c5cdbbad8",
     "t_sb_all.h": "d05bf1db16597c2ce87ef78b18a8dcabdfab520b74e0bb627e4c947ceeac003d",
-    "t_sb_min.c": "0cd1dd13281b69cca7171d9bd31d4ad260ea70c55302070da61a8de444714932",
+    "t_sb_min.c": "f59e4dd91b80d94b67eeda3c683decd4d433b45ccffbe23fd2a45686d9247444",
     "t_sb_min.h": "f727d9acbd5a9f8ab1567d62962923aee8c7b55fe6ffcd15904468908427c0f2"
   },
   "compliance": "portable",
   "memory": "paged",
-  "lock_digest": "6e1f6f9cf220a10cd007e48e8e3b92b4808c6a8783be5cfeb1ce91a22c68cb5c"
+  "lock_digest": "b1272a45ec729d8d2ee73cfba8f8e24f1f94a6bd01085668fd64b5b22d35b961"
 }

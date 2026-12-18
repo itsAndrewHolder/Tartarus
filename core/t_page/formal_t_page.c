@@ -326,7 +326,7 @@ static t_page_status_t proof_store(t_u32 page, t_u32 frame)
 
 static void prove_fault(void)
 {
-    static const t_page_ops_t ops = { proof_load, proof_store };
+    static const t_page_ops_t ops = { &proof_load, &proof_store };
     static t_page_space_t sp;
     static t_page_entry_t table[2];
     t_u32 f = 0U;

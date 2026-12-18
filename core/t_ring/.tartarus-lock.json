@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_ring",
-  "locked_at": "2026-12-15T07:08:49Z",
+  "locked_at": "2026-12-18T12:27:48Z",
   "manifest_hash": "1759cb26278ef316bae963a2386d911a8d21ca902adbcdcebcaff8cc43622245",
   "header_file": "t_ring.h",
   "header_hash": "9a1f9353c37a08d63bdd284a8d67efc793bfcdb4e157a2d7b44cc9177da55107",
@@ -16,7 +16,7 @@
     "formal_t_ring_wrap.c": "779951bac1281c483ec4a91afaa90c3668ccb2c6ebecaa666d2cc20803f383f8"
   },
   "bench_hashes": {
-    "bench_t_ring.c": "1b9331125e8f517682d030e15cb7ae5fe2d553768faea11c3077716ce2d7bc20"
+    "bench_t_ring.c": "4968327a82d0d83d97694ddd8d23c9dabcf71dd51ce722a67763bc3e35dff53e"
   },
   "compliance": "portable",
   "memory": "static",

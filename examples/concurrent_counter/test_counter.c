@@ -34,7 +34,7 @@ int main(void)
     }
 
     for (i = 0U; i < 4U; ++i) {
-        if (pthread_create(&threads[i], NULL, worker_thread, &dummy) != 0) {
+        if (pthread_create(&threads[i], NULL, &worker_thread, &dummy) != 0) {
             counter_destroy();
             return 4;
         }

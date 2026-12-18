@@ -228,6 +228,11 @@
       "checkpoint": "8.22",
       "bytes": 341328,
       "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.22 (e9314d572f7f, 3679121841 bytes, up from 3678780513). CP 8.22: the essential-type model and three rules in tartarus-lint (T-M25-R10-2, T-M25-R10-5, T-M25-R14-1; a new AST visitor), t_lock/t_pcheck kind comparisons and the digit lookups in the DOS, LEON3 and kernel runtimes. Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.23",
+      "bytes": 325356,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.23 (f08572dfe282, 3679447197 bytes, up from 3679121841). CP 8.23: the pointer-conversion and decay rules in tartarus-lint (T-M25-R11-1, T-M25-R11-2, T-M25-R17-12, T-M25-R18-9; one new AST visitor). Code growth only; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0
