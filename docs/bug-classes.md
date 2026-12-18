@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 85 classes, 127 items, 53 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -113,13 +113,13 @@ Counts: 85 classes, 127 items, 53 decisions, 4 risks; 3 classes are ruled except
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `ABI-ASM` | hand assembly breaks the calling convention or clobbers state | `gate:L4-asm-check` (v0.4.0): assembly checks; `gate:L1-asm-isolation` (v0.4.0): isolated .S only; `gate:L4-diff-exec` (v0.4.0): outputs equal across lanes |  |  |  |
+| `ABI-ASM` | hand assembly breaks the calling convention or clobbers state | `gate:L4-asm-check` (v0.4.0): assembly checks; `gate:L1-asm-isolation` (v0.4.0): isolated .S only; `gate:L4-diff-exec` (v0.4.0): outputs equal across lanes; `card:9.14` (v0.4.0): generated register-clobber test per ABI row |  |  |  |
 | `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
-| `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows |  |  |  |
+| `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
 | `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
-| `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion |  |  |  |
-| `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane |  |  |  |
+| `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
+| `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
 | `KERNEL-FLOAT` | floating point used in kernel context | `rule:T-L1-KERNEL-NO-FLOAT` (v0.4.0): kernel slices use no float |  |  |  |
 
 ## memspace
@@ -272,3 +272,7 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `cp821a-R4` | `docs/v0.4.0/STATE.md` | only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0) |  |
 | `cp821a-R3` | `docs/v0.4.0/STATE.md` | program-level resource balance in L5's model OS now; per-function proofs in Horkos |  |
 | `cp821a-R5` | `docs/v0.4.0/STATE.md` | memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test |  |
+| `asm-A1` | `docs/v0.4.0/STATE.md` | CP 9.5 atomics generated from an arch/ machine-operations table; DOS through intrinsics; twin diff on every lane; litmus inputs from the same rows |  |
+| `asm-A2` | `docs/v0.4.0/STATE.md` | CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model |  |
+| `asm-A3` | `docs/v0.4.0/STATE.md` | one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane |  |
+| `asm-A4` | `docs/v0.4.0/STATE.md` | whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region |  |

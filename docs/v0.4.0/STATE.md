@@ -379,6 +379,32 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
   - **Fixtures.** The d4_13 fixtures are `static` (a `no_alloc` slice may not depend on t_os).
   - **Lint review (DeepSeek, criteria A1-A6, checked against the e2e).** No blocking defect; the five d4_13 fixtures and `hlb.c` report exactly as `expect.json` and the e2e expect, and t_host passes through the `host_finish` summary. Two limits go to the v0.4.1 memory-pairs card (`docs/v0.4.1/draft.md`): the failing edge is trusted by the name `T_OS_OK`, and `&handle` passed to any other call counts as a hand-off.
 
+### Assembly path rulings (Andrew, 2026-12-17, after CP 8.21a)
+
+The decision round on the review of past assembly choices (`~/Work/.research/asm-review/2026-12-17-past-asm-choices.md`, written at CP 8.21c), held after CP 8.21a at Andrew's request. On every item he asked for "the more thorough option that is best and the path to Ambrosia is better for it", and chose it.
+
+- **The common thread: one machine description as data.** `arch/` gains tables for machine operations, ABI facts, startup layout and memory maps. Generators in `internal/` write the assembly and linker scripts from them, and tests come from the same rows. Our own compiler, Horkos, OlympOS boot and Ambrosia's backends read the same tables. After the v0.4.1 card, hand-written product assembly is 0 lines, so the Stage 3 trust root is generators plus tables, and a new ISA costs rows, not files.
+- **Budget correction.** `docs/asm-budget.json` counts generated lines exactly, as it counts hand-written ones. Each card that adds generated assembly takes a signed raise (kind l) of the generated count; the v0.4.1 card lowers the hand-written count 156 -> 0 in the same change.
+- **Assembly ruling A1 (CP 9.5 atomics):** "Thorough: ops table". Overrides card 9.5 wherever it says hand-written `.S` or DOS assembly.
+  - The operations are rows of an `arch/` machine-operations table (operation x ISA x memory order); an emitter in `internal/` (like `internal/osgen`) writes each CPU's file.
+  - DOS (single-core) has no assembly: Open Watcom's `_disable`/`_enable` intrinsics mask interrupts in the declared C port kit.
+  - Checks: CBMC proves the C model (the C89 twin); a diff test runs every operation against the twin on every lane; the same rows generate the litmus inputs for the v0.4.1 memory-model lane (`lane:litmus`), kept as data until the lane exists.
+  - Cost: about +0.5 checkpoint at 9.5, plus the signed generated-count raise.
+- **Assembly ruling A2 (CP 9.14 t_ctx):** "Thorough, DOS generated". Overrides card 9.14 wherever it says hand-written `.S` or `.asm`.
+  - An `arch/` ABI table (saved registers, stack alignment, red zone, SPARC window flush, DOS memory models), later shared with the own compiler's calling conventions; the emitter writes each ABI's stack switch.
+  - DOS gets a generated `.asm` from the same table: this one generated file reverses CP 8.21c's "DOS without assembly"; hand-written DOS assembly stays at zero.
+  - The same rows generate a register-clobber test (fill every saved register with a pattern, switch, check), so the table tests itself; L5 gets an abstract save/restore model of the switch so `t_ctx` users can be proved.
+  - Cost: about +0.5 checkpoint at 9.14, plus the signed generated-count raise.
+- **Assembly ruling A3 (startup generator):** "Thorough: generator, LEON3 too". A v0.4.1 card, "Arch facts: startup and memory map" (`docs/v0.4.1/draft.md`), placed before the first bare lane, which moves back by it (about 1 to 1.5 checkpoints).
+  - Per-lane startup tables (vector layout, reset, stack set-up, trap enable) and one generator.
+  - LEON3's hand-written `arch/leon3/crt0.S` (156 lines) is regenerated from it and checked equal to today's behaviour.
+  - Each lane gets a generated startup self-test; B8's trap-order rule becomes a generator invariant.
+- **Assembly ruling A4 (memory maps and stack bounds):** "Thorough: whole map + bound". In the same v0.4.1 card (about +0.5 checkpoint).
+  - Every lane's whole memory map goes in the table (devices, RAM/ROM regions, stack and trap-stack sizes), and linker scripts are generated whole; LEON3's addresses leave `leon3.ld`.
+  - CP 9.10's whole-chain bound (`T-L1-STACK-CALLGRAPH`) checks each lane's real stack size. 9.10 comes first, so it reads the size from one place per lane (today the linker script's value), which the v0.4.1 card then fills from the table.
+  - LEON3 gets a guard region below the stack, a backstop for code the lint never sees (runtime, startup). Already closed: `T-L1-STACK-FRAME` caps a freestanding function's locals at 2 KiB, below the 4 KiB trap stack.
+- **Plan coherence.** Decisions `asm-A1`..`asm-A4`, item `card:arch-facts` (the bare lanes come after it), catchers on `ABI-STACK`, `TRAP-BEFORE-INIT`, `ABI-ASM` and `ABI-REGWIN`, and stale phrases that flag a plan line still saying "port-kit crt0" without a marker.
+
 ### Found during CP 8.21l (2026-12-17)
 
 CP 8.21l is the CP 8.21k notes for later, done before CP 8.21a at Andrew's request ("Let's do the proposals before we do the next goal").
@@ -907,6 +933,8 @@ Cards are frozen when written; these notes came later and override the card wher
 | 8.1–8.41, 8.44 | "Rev 8.3 decisions" → Q7 | M8's checks stay C++ on libclang (`tartarus-lint`), but each rule's specification and fixtures are written encoding-independent (no libclang node names in the spec), so v0.6.0 rewrites the checks over the owned front end with the fixtures unchanged |
 | 8.20, 9.14 | "Found during CP 7.27" | CP 8.20 relocates the ban table to `checks_misra25.cpp` and updates `scanLintBannedNames` in `internal/diag/replacement_test.go` (it fails loudly until updated); CP 9.14 removes `setjmp`/`longjmp` from `internal/diag/replacement_gaps.json` and updates `initialReplacementGaps` in `replacement_test.go` |
 | 9.5, 9.12 | "Found during CP 7.23" (TSan move to 9.5/9.12) | `core/t_ring` TSan test moved from 7.23 to 9.5 (consumed by `t_threads` queues in 9.12): 9.5 upgrades `write_idx`/`read_idx` to `t_atomic_u32` (`store_release` in `t_ring_commit`/`t_ring_release`, `load_acquire` in `ring_snapshot` for peer/getter reads), switches `concurrency` to `concurrent`, adds `test_t_ring_tsan.c`, and removes this row |
+| 9.5, 9.10, 9.14 | "Assembly path rulings (Andrew, 2026-12-17, after CP 8.21a)" (A1, A2, A4) | 9.5: atomics generated from an `arch/` machine-operations table, DOS through `_disable`/`_enable` intrinsics, twin diff on every lane, litmus inputs from the same rows. 9.14: stack switch generated per ABI from an `arch/` ABI table (DOS as a generated `.asm`), generated register-clobber test, L5 save/restore model. 9.10: check the bound against each lane's stack size read from one place per lane. Each generated addition takes a signed raise of the generated count in `docs/asm-budget.json` |
+| M14 close (v0.4.1 plan pack) | "Assembly path rulings (Andrew, 2026-12-17, after CP 8.21a)" (A3, A4) | Place the "Arch facts: startup and memory map" card before the first bare lane: startup generator for every lane (LEON3's crt0 regenerated, hand-written product assembly 156 -> 0), whole memory maps and generated linker scripts, 9.10's bound on each lane's real stack, LEON3 guard region |
 | 10.10 | "CP 7.2 follow-ups" (a); "Found during CP 7.10" | Read `core/t_arena/fuzz_t_arena.c` first; the libFuzzer build of `fuzz_t_str.c` links a `t_u64` backend and adds `-I core/t_u64` |
 | 13.20 | "CP 0.13 deviations from the card" (under "Notes for CP 5.12 (done)") | The runtime harness state (canary arenas, scratch buffers, the COM ready flag) that 13.20 restructures, and the 15 recorded lint findings |
 | M14 close | "Post-v0.4.0 direction" → *The question-and-answer session*; "Andrew's domain-coverage and SHARC+ questions" | Next after the release is the follow-up pass of the v0.4.1 grill-me and the v0.4.1 plan pack, not v0.5.0 planning; bring the domain gaps and the SHARC+ gate investigation to it |

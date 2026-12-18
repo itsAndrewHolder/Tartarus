@@ -101,6 +101,14 @@
     {
       "text": "the host port",
       "decision": "gua-Q2"
+    },
+    {
+      "text": "port-kit crt0",
+      "decision": "asm-A3"
+    },
+    {
+      "text": "crt0.S precedent",
+      "decision": "asm-A3"
     }
   ],
   "axes": {
@@ -450,6 +458,30 @@
       "source": "docs/v0.4.0/STATE.md",
       "anchor": "**CP 8.21a ruling 5 (memory pairs before the stress test):**",
       "summary": "memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test"
+    },
+    {
+      "id": "asm-A1",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A1 (CP 9.5 atomics):**",
+      "summary": "CP 9.5 atomics generated from an arch/ machine-operations table; DOS through intrinsics; twin diff on every lane; litmus inputs from the same rows"
+    },
+    {
+      "id": "asm-A2",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A2 (CP 9.14 t_ctx):**",
+      "summary": "CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model"
+    },
+    {
+      "id": "asm-A3",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A3 (startup generator):**",
+      "summary": "one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane"
+    },
+    {
+      "id": "asm-A4",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A4 (memory maps and stack bounds):**",
+      "summary": "whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region"
     }
   ],
   "items": [
@@ -822,8 +854,8 @@
       "release": "v0.4.0",
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M9.md",
-      "decision": "rev82-plan",
-      "note": "t_atomic_u32 on isolated .S, t_ring acquire/release"
+      "decision": "asm-A1",
+      "note": "t_atomic_u32 generated from the arch/ machine-operations table, t_ring acquire/release"
     },
     {
       "id": "card:9.6",
@@ -841,7 +873,16 @@
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
-      "note": "cumulative stack call graph"
+      "note": "cumulative stack call graph, checked against each lane stack size (asm-A4)"
+    },
+    {
+      "id": "card:9.14",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "asm-A2",
+      "note": "t_ctx stack switch generated per ABI from the arch/ ABI table; register-clobber test; L5 switch model"
     },
     {
       "id": "card:9.17",
@@ -916,7 +957,10 @@
       "names": [
         "C3x lane"
       ],
-      "note": "CHAR_BIT 32, TI non-IEEE float, own simulator"
+      "note": "CHAR_BIT 32, TI non-IEEE float, own simulator",
+      "after": [
+        "card:arch-facts"
+      ]
     },
     {
       "id": "lane:cheriot",
@@ -927,6 +971,9 @@
       "decision": "cheri-2026-12-16",
       "names": [
         "CHERIoT"
+      ],
+      "after": [
+        "card:arch-facts"
       ]
     },
     {
@@ -973,7 +1020,7 @@
       "names": [
         "herdtools7"
       ],
-      "note": "memory-model lane: x86-TSO, ARMv8, RVWMO, POWER"
+      "note": "memory-model lane: x86-TSO, ARMv8, RVWMO, POWER; inputs include the CP 9.5 atomics generated from the ops table (asm-A1)"
     },
     {
       "id": "gate:dos-model-matrix",
@@ -1171,7 +1218,10 @@
       "names": [
         "L3-avr"
       ],
-      "note": "16-bit int and pointers, 32-bit double, Harvard"
+      "note": "16-bit int and pointers, 32-bit double, Harvard",
+      "after": [
+        "card:arch-facts"
+      ]
     },
     {
       "id": "lane:L2-x86-bare32",
@@ -1182,6 +1232,9 @@
       "decision": "cp821g-P3",
       "names": [
         "L2-x86-bare32"
+      ],
+      "after": [
+        "card:arch-facts"
       ]
     },
     {
@@ -1203,7 +1256,10 @@
       "status": "planned",
       "home": "docs/v0.4.1/draft.md",
       "decision": "cp821g-P3",
-      "note": "executed C28x on our own simulator, opt-in"
+      "note": "executed C28x on our own simulator, opt-in",
+      "after": [
+        "card:arch-facts"
+      ]
     },
     {
       "id": "lane:sharc",
@@ -1585,6 +1641,18 @@
         "card:8.21a"
       ],
       "note": "t_pool handles and page pins, t_arena marks through the Dir 4.13 lint"
+    },
+    {
+      "id": "card:arch-facts",
+      "kind": "card",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "asm-A3",
+      "names": [
+        "Arch facts: startup and memory map"
+      ],
+      "note": "startup generator for every lane (LEON3 crt0 regenerated), whole memory maps, generated linker scripts, LEON3 guard region (asm-A3, asm-A4)"
     }
   ],
   "classes": [
@@ -2232,6 +2300,10 @@
         {
           "item": "gate:L4-diff-exec",
           "how": "outputs equal across lanes"
+        },
+        {
+          "item": "card:9.14",
+          "how": "generated register-clobber test per ABI row"
         }
       ]
     },
@@ -2266,6 +2338,10 @@
         {
           "item": "lane:sparc64-user",
           "how": "SPARC V9 windows"
+        },
+        {
+          "item": "card:9.14",
+          "how": "SPARC window-flush row in the ABI table, clobber test on SPARC"
         }
       ]
     },
@@ -2310,6 +2386,10 @@
         {
           "item": "rule:T-L1-NO-RECURSION",
           "how": "no recursion"
+        },
+        {
+          "item": "card:arch-facts",
+          "how": "bound against each lane real stack from the memory-map table; LEON3 guard region"
         }
       ]
     },
@@ -2321,6 +2401,10 @@
         {
           "item": "rule:port-kit-startup",
           "how": "port-kit startup rule, checked per lane"
+        },
+        {
+          "item": "card:arch-facts",
+          "how": "trap order as a startup-generator invariant, generated self-test per lane"
         }
       ]
     },
