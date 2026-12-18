@@ -86,6 +86,7 @@ TOTALS_LINE_RE = re.compile(
     r"^\*\*Totals:\*\* \*\*(\d+) checkpoint rows \((\d+) active, (\d+) superseded, (\d+) moved\)\*\* in (\d+) milestones: ([^.\n]+)\."
 )
 CURRENT_CP_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?) done\b")
+CURRENT_REOPENED_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?) reopened\b")
 CURRENT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) (?:close|closed)\b")
 NEXT_CP_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?):")
 NEXT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) close\b")
@@ -351,7 +352,9 @@ def parse_state_sections(root: Path):
     raw = read_text_exact(root / "docs/v0.4.0/STATE.md")
     lines = raw.splitlines()
     top_rows: dict[str, list[str]] = {}
-    done_log_ids: set[str] = set()
+    # Per card: closes minus "<cp> (reopened)" rows (checkpoint-close.sh
+    # --reopen). 1 is a closed card, 0 a reopened one.
+    done_log: dict[str, int] = {}
     carry_rows: list[list[str]] = []
 
     section = "top"
@@ -376,14 +379,16 @@ def parse_state_sections(root: Path):
                 top_rows.setdefault(cells[0], []).append(cells[1])
         elif section == "done_log":
             cells = split_md_row(ln)
-            if len(cells) >= 2 and CP_ID_RE.match(cells[1]):
-                done_log_ids.add(cells[1])
+            if len(cells) >= 2:
+                cp = cells[1].removesuffix(" (reopened)")
+                if CP_ID_RE.match(cp):
+                    done_log[cp] = done_log.get(cp, 0) + (1 if cp == cells[1] else -1)
         elif section == "carry":
             cells = split_md_row(ln)
             if len(cells) >= 3 and cells[0] not in ("Checkpoint", ":-", "---"):
                 carry_rows.append(cells)
 
-    return top_rows, done_log_ids, carry_rows
+    return top_rows, done_log, carry_rows
 
 
 def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
@@ -479,7 +484,12 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
                 drifts.append(f"deps mismatch on {cid}: index={sorted(parse_dep_ids(r['deps']))} card={sorted(parse_dep_ids(c_deps))}")
 
     # Check STATE.md top metadata table and Done log
-    top_rows, done_log_ids, _ = parse_state_sections(root)
+    top_rows, done_log, _ = parse_state_sections(root)
+    done_log_ids = {cid for cid, n in done_log.items() if n > 0}
+    reopened_ids = {cid for cid, n in done_log.items() if n == 0}
+    unmatched = sorted(cid for cid, n in done_log.items() if n < 0)
+    if unmatched:
+        drifts.append(f"STATE.md Done log reopens without a close: {','.join(unmatched[:5])}")
 
     pr_vals = top_rows.get("Plan revision", [])
     if len(pr_vals) != 1:
@@ -521,7 +531,19 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
     else:
         cur = cur_vals[0]
         cm = CURRENT_CP_RE.search(cur)
-        if cm:
+        rm = CURRENT_REOPENED_RE.search(cur)
+        if rm:
+            # A card its failed trailing run reopened (CP 8.21j): open in the
+            # index, reopened in the Done log, and the next work.
+            cur_cp = rm.group(1)
+            if cur_cp not in rows or rows[cur_cp]["status"] != "todo":
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, index.md does not have it as todo")
+            if cur_cp not in reopened_ids:
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, the Done log does not")
+            nm = NEXT_CP_RE.search(" ".join(top_rows.get("**Next**", [])))
+            if not nm or nm.group(1) != cur_cp:
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, Next is another item")
+        elif cm:
             cur_cp = cm.group(1)
             if cur_cp not in rows or rows[cur_cp]["status"] != "done":
                 drifts.append(f"STATE.md Current CP {cur_cp} is not done in index.md")
@@ -548,6 +570,9 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
     not_done_in_log = sorted(cid for cid in done_log_ids if cid not in rows or rows[cid]["status"] != "done")
     if not_done_in_log:
         drifts.append(f"STATE.md Done log CPs not done in index: {','.join(not_done_in_log[:5])}")
+    done_but_reopened = sorted(cid for cid in reopened_ids if cid in rows and rows[cid]["status"] == "done")
+    if done_but_reopened:
+        drifts.append(f"STATE.md Done log reopened CPs still done in index: {','.join(done_but_reopened[:5])}")
 
     if drifts:
         return "DRIFT", "; ".join(drifts)

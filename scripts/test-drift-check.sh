@@ -513,6 +513,33 @@ FAKE_DOCKER_SIZE=3300 run_drift "$T7C" --mirrors-dir "$M7C"
 expect_rc 1 "T7c missing card"
 expect_line DRIFT index-cards-state "T7c missing card"
 
+# 7d-7g (CP 8.24): the state checkpoint-close.sh --reopen writes is clean; a
+# half-done one (Done log row, index status or Next missing) drifts.
+reopen_fixture() {
+    make_fixture "$1" "$2"
+    mutate_file "$1/docs/v0.4.0/STATE.md" "**CP 9.9 done (2026-12-13).**" "**CP 9.9 reopened (2026-12-14).**"
+    [ "$3" = next ] || mutate_file "$1/docs/v0.4.0/STATE.md" "**CP 7.2: Second M7 task**" "**CP 9.9: Reopened task** (reopened 2026-12-14)"
+    [ "$3" = log ] || mutate_file "$1/docs/v0.4.0/STATE.md" "| 2026-12-13 | 9.9 | Done. |" \
+        "| 2026-12-13 | 9.9 | Done. |
+| 2026-12-14 | 9.9 (reopened) | Its trailing run failed. |"
+    [ "$3" = index ] || {
+        mutate_file "$1/docs/v0.4.0/checkpoints/index.md" \
+            "| 9.9 | Cross-thread paging protocol | 7.1 | Q25 | new | done |" \
+            "| 9.9 | Cross-thread paging protocol | 7.1 | Q25 | new | todo |"
+        mutate_file "$1/docs/v0.4.0/STATE.md" "2 done, 3 to do" "1 done, 4 to do"
+    }
+}
+for miss in none log index next; do
+    reopen_fixture "$WORK/t7r-$miss" "$WORK/m7r-$miss" "$miss"
+    FAKE_DOCKER_SIZE=3300 run_drift "$WORK/t7r-$miss" --mirrors-dir "$WORK/m7r-$miss"
+    if [ "$miss" = none ]; then
+        expect_line OK index-cards-state "T7d reopened card"
+    else
+        expect_rc 1 "T7e reopened card without its $miss edit"
+        expect_line DRIFT index-cards-state "T7e reopened card without its $miss edit"
+    fi
+done
+
 # ===== Test 8: image-budget (mismatch, --no-docker, docker fail, duplicate cp) =====
 T8="$WORK/t8"
 M8="$WORK/m8"
