@@ -65,6 +65,22 @@ export TARTARUS_STAMP_DIR="$S" TARTARUS_TRAILING_WAIT=120
 # Fast path for most cases: registration still happens, the CPU island and
 # memory scope do not (T2 checks the full path).
 export TARTARUS_HOST_BOUNDED=0
+# run-alone.sh reads interrupts through bench-irqs.sh (CP 8.21l): a fake
+# machine with nothing movable on the bench CPUs (T11 uses another).
+irq_tree() { # irq_tree <dir> <affinity of irq 115>
+	mkdir -p "$1/sys/devices/system/cpu/cpu11/topology" "$1/proc/irq/115/snd_hda_intel:card1"
+	printf '0-15\n' >"$1/sys/devices/system/cpu/online"
+	printf '10-11\n' >"$1/sys/devices/system/cpu/cpu11/topology/thread_siblings_list"
+	printf 'f3ff\n' >"$1/proc/irq/default_smp_affinity"
+	printf '%s\n' "$2" >"$1/proc/irq/115/smp_affinity_list"
+	{
+		printf '      CPU10      CPU11\n'
+		printf ' 115:          0          3  IR-PCI-MSI 0-edge  snd_hda_intel:card1\n'
+		printf ' RES:          0          4  Rescheduling interrupts\n'
+	} >"$1/proc/interrupts"
+}
+irq_tree "$WORK/irq-quiet" 0-9,12-15
+export TARTARUS_BENCH_CPU=11 BENCH_IRQS_PROC="$WORK/irq-quiet/proc" BENCH_IRQS_SYS="$WORK/irq-quiet/sys"
 
 # hold <name>: stand-in for registered work: touches <name>.started, runs
 # until <name>.release (or all.release) appears, touches <name>.done. It also
@@ -345,5 +361,47 @@ printf '%s\n' "$out" | grep -qF 'still running after 3s (timing step not started
 gate_free || fail "T9: the failed step left the gate held"
 release w9
 wait "$p" || true
+
+# --- T10: a $ in the arguments reaches the command unchanged (CP 8.21l) ---
+args=('a$$b' '${HOME}' '$HOME' 'x ${HOME} y' '$NO_SUCH_VAR_T10')
+want=$(printf '[%s]\n' "${args[@]}")
+# The real path: systemd-run's scope where this host has a user manager, the
+# taskset fallback otherwise; neither may rewrite anything.
+got=$(env -u TARTARUS_HOST_BOUNDED "$HB" printf '[%s]\n' "${args[@]}" 2>/dev/null) || fail "T10: the real path failed"
+[ "$got" = "$want" ] || fail "T10: the real path rewrote a \$: $got"
+# Fake systemd-run: one that knows --expand-environment gets that option and
+# the arguments as they are; an older one (systemd before 254) gets every $
+# doubled, which its own expansion turns back into one.
+for v in new old; do
+	mkdir -p "$WORK/fakebin-$v"
+	cat >"$WORK/fakebin-$v/systemd-run" <<B
+#!/bin/sh
+if [ "\$1" = --help ]; then
+	[ $v = old ] || echo '     --expand-environment=BOOL'
+	exit 0
+fi
+printf '%s\n' "\$@" >"$WORK/sr-$v.args"
+B
+	printf '#!/bin/sh\nexit 0\n' >"$WORK/fakebin-$v/systemctl"
+	chmod +x "$WORK/fakebin-$v/systemd-run" "$WORK/fakebin-$v/systemctl"
+	env -u TARTARUS_HOST_BOUNDED PATH="$WORK/fakebin-$v:$PATH" "$HB" printf '[%s]\n' "${args[@]}" >/dev/null 2>&1 ||
+		fail "T10: the host-bounded.sh run with the $v fake systemd-run failed"
+done
+grep -qx -e '--expand-environment=no' "$WORK/sr-new.args" || fail "T10: --expand-environment=no not passed: $(cat "$WORK/sr-new.args")"
+[ "$(tail -n 5 "$WORK/sr-new.args")" = "$(printf '%s\n' "${args[@]}")" ] || fail "T10: arguments changed on the way to a new systemd-run: $(cat "$WORK/sr-new.args")"
+! grep -q -e '--expand-environment' "$WORK/sr-old.args" || fail "T10: an old systemd-run was given --expand-environment"
+[ "$(tail -n 5 "$WORK/sr-old.args")" = "$(printf '%s\n' "${args[@]//\$/\$\$}")" ] || fail "T10: an old systemd-run did not get every \$ doubled: $(cat "$WORK/sr-old.args")"
+
+# --- T11: a timing step warns about interrupts on the bench CPUs and counts them ---
+out=$("$WORK/step" - - 2>&1) || fail "T11: a step on a quiet machine failed: $out"
+! printf '%s\n' "$out" | grep -q 'warning' || fail "T11: a warning with no movable interrupt on the bench CPUs: $out"
+printf '%s\n' "$out" | grep -qF 'run-alone: bench-irqs: bench CPU 11 took 0 device interrupt(s) during the step and 0 IPI(s)' ||
+	fail "T11: no interrupt count after the step: $out"
+irq_tree "$WORK/irq-noisy" 0-15
+out=$(BENCH_IRQS_PROC="$WORK/irq-noisy/proc" BENCH_IRQS_SYS="$WORK/irq-noisy/sys" "$WORK/step" - - 2>&1) ||
+	fail "T11: a movable interrupt on the bench CPUs failed the step (a warning only): $out"
+printf '%s\n' "$out" | grep -qF 'run-alone: warning: bench-irqs: check FAILED: 1 interrupt(s) can land on the bench CPUs 10-11' ||
+	fail "T11: no warning for a movable interrupt on the bench CPUs: $out"
+printf '%s\n' "$out" | grep -qF -- '--- PASS: TestQ' || fail "T11: the step did not run: $out"
 
 printf '%s\n' 'test-host-bounded: all tests passed'

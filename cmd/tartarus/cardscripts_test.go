@@ -52,6 +52,24 @@ func TestHostBoundedQuiet(t *testing.T) {
 	runScriptTest(t, 5*time.Minute, "test-host-bounded: all tests passed", "bash", "scripts/test-host-bounded.sh")
 }
 
+// TestDockerBounded (CP 8.21l) runs scripts/test-docker-bounded.sh with fake
+// docker, timeout, systemd-run and tartarus: the CPU island, the cgroup-capped
+// builder, the cleanup trap's orphan check, and quiet mode (a Docker job is
+// registered host work; island takes no lock; work inside a registration
+// takes no second one).
+func TestDockerBounded(t *testing.T) {
+	runScriptTest(t, 5*time.Minute, "test-docker-bounded: PASS", "sh", "scripts/test-docker-bounded.sh")
+}
+
+// TestBenchIRQs (CP 8.21l) runs scripts/test-bench-irqs.sh on a fake /proc,
+// /sys, /run and /: which interrupts can land on the bench CPUs, apply
+// (movable ones and the default moved, a managed one recorded as kept),
+// masks past 32 CPUs, the per-step count, install and uninstall, and the
+// refusal without root on the real machine.
+func TestBenchIRQs(t *testing.T) {
+	runScriptTest(t, 2*time.Minute, "test-bench-irqs: all tests passed", "bash", "scripts/test-bench-irqs.sh")
+}
+
 // TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
 // planted faults, each in its own fixture tree, each caught by
 // scripts/card-preflight.sh at its own step within five minutes. It needs

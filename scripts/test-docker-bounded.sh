@@ -17,6 +17,12 @@ BASH_BIN=$(command -v bash) || fail "bash is required (docker-bounded.sh is a ba
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/docker-bounded-test.XXXXXX") || fail "mktemp failed"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
+# CP 8.21l: docker-bounded.sh registers as quiet-mode host work. Its locks go
+# to this test's own directory, outside any registration of the caller.
+unset TARTARUS_HOST_WORK_FD TARTARUS_QUIET_WAIT TARTARUS_QUIET_NOTE
+TARTARUS_STAMP_DIR="$WORK/stamps"
+export TARTARUS_STAMP_DIR
+
 FAKEBIN="$WORK/bin"
 mkdir -p "$FAKEBIN"
 TARTARUS_TEST_LOG="$WORK/calls.log"
@@ -28,6 +34,18 @@ export TARTARUS_TEST_LOG TARTARUS_TEST_INSPECT_COUNTER
 cat >"$FAKEBIN/docker" <<'FAKE'
 #!/bin/sh
 printf 'docker %s\n' "$*" >>"${TARTARUS_TEST_LOG:-/dev/null}"
+# Quiet mode: is this run registered host work while it runs? A shared
+# registration makes an exclusive try conflict (exit 75); any other result,
+# a missing lock directory included, is no registration.
+if [ "${1:-}" = "run" ] && [ -n "${TARTARUS_STAMP_DIR:-}" ]; then
+	probe=0
+	flock -x -n -E 75 "$TARTARUS_STAMP_DIR/host-work.lock" true 2>/dev/null || probe=$?
+	if [ "$probe" -eq 75 ]; then
+		echo 'docker-probe registered'
+	else
+		echo 'docker-probe unregistered'
+	fi >>"${TARTARUS_TEST_LOG:-/dev/null}"
+fi
 if [ "${1:-}" = "buildx" ] && [ "${2:-}" = "inspect" ]; then
 	cnt_file="${TARTARUS_TEST_INSPECT_COUNTER:-/dev/null}"
 	n=0
@@ -248,5 +266,45 @@ rc=0
 FAKE_DOCKER_RC=7 TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
 	"$BASH_BIN" "$SCRIPT" run --rm tartarus:dev true || rc=$?
 [ "$rc" -eq 7 ] || fail "expected exit 7 from the failing docker command, got $rc"
+
+# ------------------------------- 7. quiet mode: a Docker job is host work
+log="$WORK/quiet.log"
+: >"$log"
+TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" run --rm tartarus:dev true 2>/dev/null || fail "quiet: the run failed"
+require_line "$log" "a run was not registered host work while docker ran" "docker-probe registered"
+# A timing step holds the gate: island takes no lock, a new job waits for it
+# (here past TARTARUS_QUIET_WAIT, so it fails before any docker call), and a
+# job inside registered work is already covered and goes ahead.
+mkdir -p "$TARTARUS_STAMP_DIR"
+flock -x "$TARTARUS_STAMP_DIR/host-gate.lock" sh -c '
+	touch "$1/gate.held"
+	n=0
+	while [ -d "$1" ] && [ ! -e "$1/gate.release" ] && [ "$n" -lt 2400 ]; do
+		n=$((n + 1))
+		sleep 0.05
+	done' sh "$WORK" &
+holder=$!
+n=0
+while [ ! -e "$WORK/gate.held" ]; do
+	n=$((n + 1))
+	[ "$n" -lt 600 ] || fail "quiet: the gate holder never started"
+	sleep 0.05
+done
+"$BASH_BIN" "$SCRIPT" island >/dev/null || fail "quiet: island failed while the gate was held"
+: >"$log"
+rc=0
+# 01: whole seconds are decimal, leading zeros too (as the binary reads them).
+out=$(TARTARUS_QUIET_WAIT=01 TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" run --rm tartarus:dev true 2>&1) || rc=$?
+[ "$rc" -eq 1 ] || fail "quiet: a run while a timing step held the gate was not held back (rc $rc): $out"
+case $out in *"docker-bounded: a timing step still held the quiet gate after 1s: FAILED"*) ;; *) fail "quiet: unexpected refusal: $out" ;; esac
+if grep -q '^docker run' "$log"; then fail "quiet: docker ran while a timing step held the gate"; fi
+: >"$log"
+TARTARUS_HOST_WORK_FD=9 TARTARUS_QUIET_WAIT=1 TARTARUS_TEST_LOG="$log" TARTARUS_BIN="$FAKEBIN/tartarus-ok" \
+	"$BASH_BIN" "$SCRIPT" run --rm tartarus:dev true 2>/dev/null || fail "quiet: a run inside registered work waited for the gate"
+require_line "$log" "a run inside registered work took a registration of its own" "docker-probe unregistered"
+touch "$WORK/gate.release"
+wait "$holder" || fail "quiet: the gate holder failed"
 
 printf 'test-docker-bounded: PASS\n'

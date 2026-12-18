@@ -9,7 +9,8 @@
 # Env: TARTARUS_TRAILING_WAIT (seconds to wait for the timing lock, default
 # 7200), TARTARUS_QUIET_WAIT (seconds to wait for registered host work,
 # default 7200), TARTARUS_QUIET_NOTE (seconds between progress lines while
-# waiting, default 60), TARTARUS_STAMP_DIR (where the locks live).
+# waiting, default 60), TARTARUS_STAMP_DIR (where the locks live),
+# TARTARUS_BENCH_CPU (the CPU scripts/bench-irqs.sh watches, CP 8.21l).
 set -euo pipefail
 
 [ "$#" -ge 3 ] && [ "$2" = "--" ] || {
@@ -70,8 +71,13 @@ restore() {
 	}
 }
 log=
+irqs=$(dirname -- "$0")/bench-irqs.sh irq_snap=
 finish() {
 	[ -z "$log" ] || rm -f "$log"
+	if [ -n "$irq_snap" ]; then
+		timeout 30 "$irqs" delta "$irq_snap" 2>&1 | sed 's/^/run-alone: /' >&2 || :
+		rm -f "$irq_snap"
+	fi
 	restore || true
 }
 trap finish EXIT
@@ -162,6 +168,18 @@ fi
 # The step's own children are inside it: a host-bounded.sh they run is
 # covered by this step and never waits at the gate this step holds.
 export TARTARUS_HOST_WORK_FD=$work
+# CP 8.21l: interrupts on the bench CPU (scripts/bench-irqs.sh). One that
+# can land there is a warning, never a failure (a host without the root step,
+# such as a CI runner, still times); what the bench CPU took during the step
+# is printed when it ends.
+if [ -x "$irqs" ]; then
+	timeout 30 "$irqs" check --quiet 2>&1 | sed 's/^/run-alone: warning: /' >&2 || :
+	irq_snap=$(mktemp "${TMPDIR:-/tmp}/tartarus-run-alone-irqs.XXXXXX") || irq_snap=
+	[ -z "$irq_snap" ] || timeout 30 "$irqs" count >"$irq_snap" 2>/dev/null || {
+		rm -f "$irq_snap"
+		irq_snap=
+	}
+fi
 log=$(mktemp "${TMPDIR:-/tmp}/tartarus-run-alone.XXXXXX")
 rc=0
 "$@" 2>&1 | tee "$log" || rc=$?

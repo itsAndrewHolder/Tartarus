@@ -112,7 +112,7 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 	cmd.Stderr = &stderr
 	report, err := cmd.Output()
 	if err != nil {
-		return nil, nil, fmt.Errorf("open-code %s: %w: %s", rel, err, stderr.String())
+		return nil, nil, lintError("open-code "+rel, err, stderr.String())
 	}
 	var ranges []assertRange
 	if err := json.Unmarshal(report, &ranges); err != nil {

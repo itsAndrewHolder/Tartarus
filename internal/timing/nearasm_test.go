@@ -171,7 +171,7 @@ func TestNearAsmExperiment(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		raw, err := docker.RunInSandboxRaw(ctx, os.Getenv("TARTARUS_IMAGE"), filepath.Join(root, "core", "t_sha256"), "opencode")
+		raw, err := docker.RunInSandboxRaw(ctx, nearAsmImage(), filepath.Join(root, "core", "t_sha256"), "opencode")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +220,7 @@ func TestNearAsmExperiment(t *testing.T) {
 			}
 		}
 		ctx := context.Background()
-		image := os.Getenv("TARTARUS_IMAGE")
+		image := nearAsmImage()
 		res := nearAsmResults{Rounds: nearAsmRounds, Date: time.Now().UTC().Format("2006-01-02"), Lanes: map[string]*nearAsmLane{}}
 		for _, lane := range nearAsmLanes {
 			l := &nearAsmLane{
@@ -377,15 +377,22 @@ func loadNearAsmResults(t *testing.T, root string) nearAsmResults {
 // check's case count must equal the saved results' count for the lane: the
 // saved measurement is of the code as it is today. It needs the image and
 // runs alone (timing.Selected), like every timed test.
+// nearAsmImage is the image the near-assembly tests use: TARTARUS_IMAGE, else
+// the local tartarus:dev (CP 8.21l: the pinned published image can predate
+// the runner's tools until the release re-pins it, as make's targets assume).
+func nearAsmImage() string {
+	if image := os.Getenv("TARTARUS_IMAGE"); image != "" {
+		return image
+	}
+	return docker.LocalDevImage
+}
+
 func TestNearAsmSmoke(t *testing.T) {
 	if !timing.Selected("TestNearAsmSmoke") {
 		t.Skip("timed smoke run: runs alone (-run 'TestNearAsmSmoke')")
 	}
 	root := nearAsmRoot(t)
-	image := os.Getenv("TARTARUS_IMAGE")
-	if image == "" {
-		image = "tartarus:dev"
-	}
+	image := nearAsmImage()
 	const rounds = 3
 	saved := loadNearAsmResults(t, root)
 	for _, lane := range nearAsmLanes {

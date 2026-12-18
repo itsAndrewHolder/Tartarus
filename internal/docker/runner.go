@@ -446,6 +446,11 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 		args = append([]string{"run", "-i"}, args[1:]...)
 	}
 
+	// CP 8.21l: quiet mode, before anything else waits (a timing step may
+	// hold this process back until it ends).
+	if err := registerHostWork(ctx); err != nil {
+		return nil, err
+	}
 	// CP 7.19d: the run's sandbox slot, before the deadline starts.
 	release, err := acquireSandboxSlot(ctx)
 	if err != nil {
@@ -622,6 +627,9 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		image,
 		"xwin", "--accept-license", "--cache-dir", "/out/.xwin-cache", "splat", "--output", "/out",
 	)
+	if err := registerHostWork(ctx); err != nil { // CP 8.21l quiet mode
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, dockerBin, args...)
 	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
@@ -669,6 +677,9 @@ func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string
 	args = append(args[:len(args)-1], argv...)
 	args = append(args[:2], append([]string{"-w", "/workspace/src"}, args[2:]...)...)
 
+	if err := registerHostWork(ctx); err != nil { // CP 8.21l quiet mode
+		return "", "", err
+	}
 	release, err := acquireSandboxSlot(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("sandbox slot: %w", err)

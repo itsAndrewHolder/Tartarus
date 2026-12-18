@@ -718,7 +718,7 @@ no_leftovers 11f
 # steps are registered host work, and its timing step waits for host work
 # registered outside the run (and not for the run's own registration): the
 # step's command fails unless the outside work has finished.
-cp "$SCRIPT_DIR/host-bounded.sh" "$SCRIPT_DIR/host-budget.sh" "$SR/scripts/"
+cp "$SCRIPT_DIR/host-bounded.sh" "$SCRIPT_DIR/host-budget.sh" "$SCRIPT_DIR/host-quiet.sh" "$SR/scripts/"
 SQ=$(commit_mode quiet)
 rm -f "$MARK/outside-done" "$MARK/outside-release"
 touch "$MARK/caller-gone"

@@ -216,7 +216,13 @@ them ends), and `run-alone.sh`, holding the timing lock, closes `host-gate.lock`
 registrations and waits for the exclusive lock, so a timing step starts on a quiet host and
 new host-bounded work waits until it ends; its own registration (the make recipe around
 it, or a trailing run's `make verify-run`) never counts. `wait-idle` and `check --wait`
-refuse inside registered work while a run is going (its timing step would wait for them). A milestone merge commit is a
+refuse inside registered work while a run is going (its timing step would wait for them).
+Since CP 8.21l the registration is `scripts/host-quiet.sh`, shared by `host-bounded.sh` and
+`scripts/docker-bounded.sh`, and the `tartarus` binary registers the same way before its
+first image pull or container (`internal/docker/hostwork_linux.go`), so every container
+Tartarus starts is seen, whatever started it. A timing step also warns when a movable
+interrupt can land on the bench CPU or its SMT sibling (`scripts/bench-irqs.sh check`),
+and prints what the bench CPU took during the step. A milestone merge commit is a
 close of its own (it flips rows against its first parent): its own trailing run must pass
 before a tag on it and before the next milestone's first close.
 

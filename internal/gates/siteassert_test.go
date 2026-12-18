@@ -292,24 +292,27 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 	// image would have been built with at that commit.
 	includes := [2]string{siteAssertImageInclude(t, filepath.Dir(filepath.Dir(old))), ""}
 	var samples [2][]float64
-	for round := 0; round < siteAssertPairRounds; round++ {
-		for offset := 0; offset < 2; offset++ {
-			side := (round + offset) % 2
-			samples[side] = append(samples[side], siteAssertBenchMedian(t, image, dirs[side], includes[side]))
+	measure := func() ([]float64, []float64) {
+		samples = [2][]float64{}
+		for round := 0; round < siteAssertPairRounds; round++ {
+			for offset := 0; offset < 2; offset++ {
+				side := (round + offset) % 2
+				samples[side] = append(samples[side], siteAssertBenchMedian(t, image, dirs[side], includes[side]))
+			}
 		}
+		return samples[0], samples[1]
 	}
-	mid := func(s []float64) float64 {
-		s = slices.Clone(s)
-		slices.Sort(s)
-		return s[len(s)/2]
-	}
-	spread := func(s []float64) float64 { return (slices.Max(s) - slices.Min(s)) / slices.Min(s) }
-	ratio := mid(samples[0]) / mid(samples[1])
-	noise := max(spread(samples[0]), spread(samples[1]))
-	t.Logf("%s: macro %.0f ticks, open-code %.0f ticks (medians of %d paired rounds), ratio %.4f, A/A spread %.2f%% (recorded macro median %d)",
-		name, mid(samples[0]), mid(samples[1]), siteAssertPairRounds, ratio, 100*noise, base.Bench.Median)
-	if ratio < 1.0-noise {
-		t.Fatalf("%s failed the zero-penalty timing gate: %.4fx is below 1.00x by more than the A/A spread %.2f%%", name, ratio, 100*noise)
+	// CP 8.21l: timing.Judge's rule with its 5% ceiling on the spread, one
+	// more measurement above the ceiling, then "timing inconclusive": a
+	// failure, never a pass or a skip, as in TestObjConstZeroCostE2E.
+	r, tries := timing.JudgeWithRetry(measure)
+	t.Logf("%s: macro %.0f ticks, open-code %.0f ticks (medians of %d paired rounds, measurement %d): %s (recorded macro median %d)",
+		name, timing.Median(samples[0]), timing.Median(samples[1]), siteAssertPairRounds, tries, r, base.Bench.Median)
+	switch r.Verdict {
+	case timing.Fail:
+		t.Fatalf("%s failed the zero-penalty timing gate: %.4fx is below 1.00x by more than the A/A spread %.2f%%", name, r.Ratio, 100*r.Noise)
+	case timing.Inconclusive:
+		t.Fatalf("%s failed the zero-penalty timing gate: %s (%s)", name, timing.InconclusiveMessage, r)
 	}
 }
 

@@ -10,6 +10,8 @@
         "scripts/host-budget.sh",
         "scripts/run-alone.sh",
         "scripts/docker-bounded.sh",
+        "scripts/host-quiet.sh",
+        "scripts/bench-irqs.sh",
         "tools/**",
         "docker/**",
         "arch/**",
@@ -378,10 +380,12 @@
         "scripts/host-bounded.sh",
         "scripts/host-budget.sh",
         "scripts/run-alone.sh",
-        "scripts/docker-bounded.sh"
+        "scripts/docker-bounded.sh",
+        "scripts/host-quiet.sh",
+        "scripts/bench-irqs.sh"
       ],
       "none": true,
-      "why": "checkpoint and repo scripts; the E2E run uses only the four scripts the first rule lists"
+      "why": "checkpoint and repo scripts; the E2E run uses only the six scripts the first rule lists (host-quiet.sh is sourced by host-bounded.sh and docker-bounded.sh, bench-irqs.sh is run by run-alone.sh, CP 8.21l)"
     },
     {
       "paths": [
