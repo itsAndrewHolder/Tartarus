@@ -281,6 +281,23 @@ void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                                           const clang::Diagnostic &info) {
     clang::DiagnosticConsumer::HandleDiagnostic(level, info);
     const unsigned id = info.getID();
+    if (id == clang::diag::ext_typecheck_function_qualifiers_unspecified) {
+        auto current = state.lock();
+        if (!current || info.getLocation().isInvalid()) return;
+        Misra25PPState::QualifiedFunction found{info.getLocation(), "const or volatile", "unknown"};
+        for (unsigned i = 0; i < info.getNumArgs(); ++i) {
+            const auto kind = info.getArgKind(i);
+            if (kind == clang::DiagnosticsEngine::ak_c_string) {
+                found.qualifier = info.getArgCStr(i);
+            } else if (kind == clang::DiagnosticsEngine::ak_qualtype) {
+                const auto type = clang::QualType::getFromOpaquePtr(
+                    reinterpret_cast<void *>(info.getRawArg(i)));
+                if (!type.isNull()) found.type = type.getAsString();
+            }
+        }
+        current->qualifiedFunctions.push_back(std::move(found));
+        return;
+    }
     if (id != clang::diag::err_cast_pointer_from_non_pointer_int &&
         id != clang::diag::err_cast_pointer_to_non_pointer_int &&
         id != clang::diag::err_typecheck_convert_incompatible) return;
@@ -8924,6 +8941,80 @@ static void checkR189(Misra25Ctx &ctx) {
     PointerConversionRules(ctx, PointerConversionRules::R18_9).run();
 }
 
+// Rule 17.13, in Tartarus's own words: const or volatile written on a function
+// type. A function type gets a name through a typedef (or typeof), and a
+// qualifier beside that name lands on the function type itself:
+//   typedef void step_fn(void);
+//   const step_fn *p;      reported: the function type is qualified
+//   step_fn const *p;      reported: the same type, other order
+//   void run(const step_fn step);          reported, in any declaration,
+//                                          type name, cast or sizeof
+//   step_fn *const p;      not reported: the pointer is const
+//   const step_t p;        not reported when step_t is a pointer to function
+// C leaves the meaning undefined, and compilers drop the qualifier, so the
+// type in the syntax tree no longer holds it. The finding is taken where the
+// compiler drops it (Misra25Diagnostics), one per qualifier as written.
+static const char *const kR1713Hint =
+    "Delete the qualifier; where the pointer must not change, qualify the pointer: "
+    "name its type (typedef step_fn *step_t; const step_t p) or write step_fn *const p.";
+
+void pinJudgedDiagnostics(clang::DiagnosticsEngine &diags, clang::SourceLocation loc) {
+    diags.setSeverity(clang::diag::ext_typecheck_function_qualifiers_unspecified,
+                      clang::diag::Severity::Warning, loc);
+}
+
+// spelledOutside: the text at loc comes from a system header that is not one of
+// the slice's own files. A slice file that calls itself a system header
+// (#pragma GCC system_header) is still the slice's.
+static bool spelledOutside(const Misra25Ctx &ctx, clang::SourceLocation loc) {
+    const clang::SourceManager &sm = ctx.ast.getSourceManager();
+    const clang::SourceLocation spelled = sm.getSpellingLoc(loc);
+    return sm.isInSystemHeader(spelled) &&
+           !isPathInSlice(sm.getFilename(spelled).str(), ctx.cfg);
+}
+
+// deleteWordFix builds the edit that deletes the word at loc and the blanks
+// after it. It declines (false) unless the word is written there as itself:
+// inside a macro the same text serves other uses, and a test file is locked.
+static bool deleteWordFix(const Misra25Ctx &ctx, clang::SourceLocation loc,
+                          const std::string &word, const char *id, LintFix &fix) {
+    const clang::SourceManager &sm = ctx.ast.getSourceManager();
+    if (!loc.isFileID() || !ctx.locInSlice(loc, true)) return false;
+    bool invalid = false;
+    const auto at = sm.getDecomposedLoc(loc);
+    const llvm::StringRef text = sm.getBufferData(at.first, &invalid);
+    if (invalid) return false;
+    const size_t length = clang::Lexer::MeasureTokenLength(loc, sm, ctx.ast.getLangOpts());
+    if (length != word.size() || text.substr(at.second, length) != word) return false;
+    size_t end = at.second + length;
+    while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) ++end;
+    const auto range = clang::CharSourceRange::getCharRange(
+        loc, loc.getLocWithOffset(static_cast<int>(end - at.second)));
+    return ctx.makeLintFix(range, "", "machine", id, fix);
+}
+
+static void checkR1713(Misra25Ctx &ctx) {
+    const clang::SourceManager &sm = ctx.ast.getSourceManager();
+    const char *const fixId = "T-M25-R17-13-delete-qualifier";
+    // The compiler builds the type once per declarator (const step_fn *a, *b;),
+    // so one written qualifier arrives more than once.
+    std::set<clang::SourceLocation> seen;
+    for (const auto &found : ctx.ppState.qualifiedFunctions) {
+        if (!ctx.locInSlice(found.loc) || spelledOutside(ctx, found.loc)) continue;
+        if (!seen.insert(found.loc).second) continue;
+        LintFix fix;
+        std::vector<LintFix> fixes;
+        const clang::SourceLocation place = sm.getExpansionLoc(found.loc);
+        if (deleteWordFix(ctx, found.loc, found.qualifier, fixId, fix) ||
+            ctx.makeLintFix(clang::CharSourceRange::getCharRange(place, place), "", "none", fixId, fix)) {
+            fixes.push_back(fix);
+        }
+        ctx.addM25Diag("T-M25-R17-13", found.loc,
+                       "Function type '" + found.type + "' is qualified " + found.qualifier + ".",
+                       kR1713Hint, fixes);
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9044,6 +9135,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR1712,
+    },
+    {
+        "T-M25-R17-13",
+        "17.13",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR1713,
     },
     {
         "T-M25-R18-2",
@@ -9233,6 +9332,31 @@ void Misra25PPCallbacks::MacroExpands(const clang::Token &macroNameTok,
         return;
     }
     State_->macroUses.push_back(std::move(use));
+}
+
+// Clang drops the warnings of a system header, and any file becomes one by
+// saying so (#pragma GCC system_header). Inside the slice's own files they are
+// kept; every other file keeps clang's default.
+void Misra25PPCallbacks::FileChanged(clang::SourceLocation loc,
+                                     FileChangeReason reason,
+                                     clang::SrcMgr::CharacteristicKind fileType,
+                                     clang::FileID prevFile) {
+    (void)reason;
+    (void)fileType;
+    (void)prevFile;
+    const clang::SourceManager &SM = PP_.getSourceManager();
+    const std::string file = SM.getFilename(SM.getExpansionLoc(loc)).str();
+    PP_.getDiagnostics().setSuppressSystemWarnings(!isPathInSlice(file, Cfg_));
+}
+
+void Misra25PPCallbacks::PragmaDiagnostic(clang::SourceLocation loc,
+                                          llvm::StringRef nameSpace,
+                                          clang::diag::Severity mapping,
+                                          llvm::StringRef group) {
+    (void)nameSpace;
+    (void)mapping;
+    (void)group;
+    pinJudgedDiagnostics(PP_.getDiagnostics(), loc);
 }
 
 void Misra25PPCallbacks::EndOfMainFile() {

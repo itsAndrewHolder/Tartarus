@@ -249,8 +249,29 @@ func compileBench(ctx context.Context, slice, bin string, inputs []string, adapt
 	return nil
 }
 
+// benchWakeSeconds is how long the bench CPU is kept busy before each timed
+// program (CP 8.24, Andrew 2026-12-18).
+const benchWakeSeconds = "0.5"
+
+// runOnBenchCPU runs one timed program on the bench CPU, after keeping that
+// CPU busy for benchWakeSeconds. While a bench compiles, its CPU idles and
+// drops to its lowest clock; on a power-saving profile it climbs back slowly,
+// and the counter ticks at a fixed rate, so the climb read as slower code
+// (identical ringbuf runs 23% apart, under 1% after the wake-up). The program
+// starts only if the wake-up ran its full time: timeout reports that as 124.
+func runOnBenchCPU(ctx context.Context, dir, cpu string, command ...string) (cmdResult, error) {
+	wake := runCmd(ctx, ArchTimeout, nil, dir, "timeout", benchWakeSeconds, "taskset", "-c", cpu, "sh", "-c", "while :; do :; done")
+	if wake.ExitCode != 124 {
+		return cmdResult{}, fmt.Errorf("wake bench CPU %s: exit %d, want 124 (busy until timeout ended it): %v: %s", cpu, wake.ExitCode, wake.Err, wake.Stderr)
+	}
+	return runCmd(ctx, ArchTimeout, nil, dir, "taskset", append([]string{"-c", cpu}, command...)...), nil
+}
+
 func executeBench(ctx context.Context, slice, program string, hz float64, cpu string, command []string) ([]BenchResult, error) {
-	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", append([]string{"-c", cpu}, command...)...)
+	run, err := runOnBenchCPU(ctx, slice, cpu, command...)
+	if err != nil {
+		return nil, fmt.Errorf("run bench %s: %w", program, err)
+	}
 	if run.ExitCode != 0 {
 		return nil, fmt.Errorf("run bench %s: %v: %s%s", program, run.Err, run.Stderr, run.Stdout)
 	}
@@ -363,7 +384,10 @@ int main(int argc, char **argv)
 		return samples, err
 	}
 	for round := 0; round < 3; round++ {
-		run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", "-c", cpu, bin, libraries[0], libraries[1], strconv.Itoa(round))
+		run, err := runOnBenchCPU(ctx, slice, cpu, bin, libraries[0], libraries[1], strconv.Itoa(round))
+		if err != nil {
+			return samples, fmt.Errorf("run benchmark pair %s round %d: %w", file, round, err)
+		}
 		if run.ExitCode != 0 {
 			return samples, fmt.Errorf("run benchmark pair %s round %d: %v: %s", file, round, run.Err, run.Stderr)
 		}

@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 21b034fd90cf6b366f332a4886cb677936d577c42afbe615c44a45b062d2225f -->
+<!-- source-sha256: 034c117129614d819f8905087eb8f93ea35983d25cbcd18d98cb152af917b11e -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **264 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **265 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **264 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (89 rules)
+## Layer L1 (90 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -151,6 +151,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **264 static rules** a
 | `T-M25-R11-4` | `L1` | Conversion between a pointer and an arithmetic value. | Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing. _(fix: `none`)_ | CWE-119 (M), CWE-587 (M,T), CWE-680 (M), CWE-822 (M) |
 | `T-M25-R14-1` | `L1` | Loop counter with floating type (Rule 14.1). | Count iterations with an integer (t_u32) and compute the floating value from the count inside the loop (x = start + ((double)i * step)). _(fix: `none`)_ | - |
 | `T-M25-R17-12` | `L1` | Function named without a call or a preceding & (Rule 17.12). | Write &name to take the function's address, or call it with an argument list. _(fix: `none`)_ | - |
+| `T-M25-R17-13` | `L1` | const or volatile on a function type (Rule 17.13). | Delete the qualifier; where the pointer must not change, qualify the pointer: name its type (typedef step_fn *step_t; const step_t p) or write step_fn *const p. _(fix: `machine`)_ | - |
 | `T-M25-R17-7` | `L1` | Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7). | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ | CWE-252 (T) |
 | `T-M25-R18-2` | `L1` | Pointer subtraction between pointers not provably into the same array (Rule 18.2). | Replace pointer subtraction with integer array indices or offsets into the same array, or pass a base pointer and index instead of two independent pointers. _(fix: `none`)_ | CWE-469 (T) |
 | `T-M25-R18-3` | `L1` | Relational comparison between pointers not provably into the same object (Rule 18.3). | Replace address ordering with integer array indices or t_pool handles instead of comparing pointer addresses. _(fix: `none`)_ | - |

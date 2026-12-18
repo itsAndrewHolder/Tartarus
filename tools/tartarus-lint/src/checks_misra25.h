@@ -76,15 +76,29 @@ struct Misra25PPState {
     // Origin per declaring file for originSystemHeader (CP 8.21).
     std::map<unsigned, std::string> originCache;
     std::vector<clang::SourceLocation> pointerArithmetic;
+    // QualifiedFunction (CP 8.24, Rule 17.13) is one const or volatile written
+    // on a function type: where the qualifier stands, its word, and the type.
+    struct QualifiedFunction {
+        clang::SourceLocation loc;
+        std::string qualifier;
+        std::string type;
+    };
+    std::vector<QualifiedFunction> qualifiedFunctions;
 };
 
-// Some invalid C conversions are diagnosed before an expression is built.
+// Some facts exist only as compiler diagnostics: an invalid conversion is
+// refused before an expression is built, and a qualifier on a function type is
+// dropped while the type is built, so no syntax tree node holds it.
 class Misra25Diagnostics final : public clang::DiagnosticConsumer {
 public:
     std::weak_ptr<Misra25PPState> state;
     void HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                           const clang::Diagnostic &info) override;
 };
+
+// pinJudgedDiagnostics (CP 8.24) keeps the warnings a rule is built on switched
+// on from loc onward, whatever a diagnostic pragma in the code under test says.
+void pinJudgedDiagnostics(clang::DiagnosticsEngine &diags, clang::SourceLocation loc);
 
 // normalizeComplianceTier maps a manifest compliance profile or explicit tier
 // flag ("tier0".."tier3", "portable", "c89_lp64", "c99_strict", "gnu11_linux",
@@ -258,6 +272,16 @@ public:
                       const clang::MacroDefinition &md,
                       clang::SourceRange range,
                       const clang::MacroArgs *args) override;
+
+    void FileChanged(clang::SourceLocation loc,
+                     FileChangeReason reason,
+                     clang::SrcMgr::CharacteristicKind fileType,
+                     clang::FileID prevFile) override;
+
+    void PragmaDiagnostic(clang::SourceLocation loc,
+                          llvm::StringRef nameSpace,
+                          clang::diag::Severity mapping,
+                          llvm::StringRef group) override;
 
     void EndOfMainFile() override;
 

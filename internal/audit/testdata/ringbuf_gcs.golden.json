@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 45,
+    "compliant": 46,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 12,
-    "unenforced": 101
+    "unenforced": 100
   },
   "rows": [
     {
@@ -1811,12 +1811,15 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.24"
+      "evidence": [
+        "T-M25-R17-13",
+        "testdata/misra25/r17_13/neg_const_typedef_fn"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 18.1",

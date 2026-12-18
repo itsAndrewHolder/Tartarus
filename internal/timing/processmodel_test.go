@@ -54,6 +54,8 @@ var timingChecks = []timingCheck{
 	{"internal/gates/bench.go", "RunBench", perRound,
 		"a slice's bench run: one bench process (executeBench) per program, its harness warming up first; every check " +
 			"that compares bench numbers runs it once per round, each in its own sandbox"},
+	{"internal/gates/bench.go", "runOnBenchCPU", perRound,
+		"starts every timed bench program, one process per call, after keeping the bench CPU busy so its clock is up (CP 8.24)"},
 	{"internal/gates/bench.go", "calibrateBenchTicks", noCode,
 		"reads the TSC against wall time to turn ticks into seconds; no routine is timed, so no code layout enters it"},
 	{"internal/e2e/objconst_test.go", "TestObjConstZeroCostE2E", perRound,
@@ -68,6 +70,8 @@ var timingChecks = []timingCheck{
 		"three sandbox bench runs, each its own process; the bench harness warms up first"},
 	{"internal/gates/bench_test.go", "TestBenchRatioStability", perRound,
 		"three sandbox bench runs; each run's oracle comparison is compareBenchSources"},
+	{"internal/gates/bench_test.go", "TestBenchWakesCPU", noCode,
+		"a stand-in taskset prints a fixed bench line; the test checks what is started and in which order"},
 	{"internal/gates/bench.go", "measureBenchAA", perRound,
 		"L4-bench's A/A band: 20 pairs, each run its own bench process (executeBench), the harness warming up first"},
 	{"internal/gates/bench.go", "compareBench", perRound,
@@ -82,7 +86,7 @@ var timingChecks = []timingCheck{
 // "1.0-noise" window), a bench run on the bench CPU. A tripwire for the
 // usual shapes, not a proof: a check written another way must still be
 // added to the list by hand.
-var timingMarkers = regexp.MustCompile(`\btiming\.(Judge|JudgeWithRetry)\(|\bJudgeWithRetry\(|\bJudge\(|\b1(\.0)?\s*-\s*noise\b|\bexecuteBench\(|"taskset",\s*"-c"`)
+var timingMarkers = regexp.MustCompile(`\btiming\.(Judge|JudgeWithRetry)\(|\bJudgeWithRetry\(|\bJudge\(|\b1(\.0)?\s*-\s*noise\b|\b(executeBench|runOnBenchCPU)\(|"taskset",\s*"-c"`)
 
 // TestTimingProcessModels checks the list against the tree: every entry
 // names a function that exists, with a known model and a reason, and every

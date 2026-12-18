@@ -166,6 +166,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "conversions" {
 				t.Run("probe", func(t *testing.T) { checkConversionDecays(t, image) })
 			}
+			if slug == "r17_13" {
+				t.Run("probe", func(t *testing.T) { checkQualifiedFunctionTypes(t, image) })
+			}
 			if slug == "d4_8" {
 				t.Run("uses", func(t *testing.T) { checkStructHidingUses(t, image) })
 			}
@@ -2378,6 +2381,183 @@ int main(void) {
 	}
 	if t.Failed() {
 		t.Fatalf("lint output: %s %s", out, stderr)
+	}
+}
+
+// checkQualifiedFunctionTypes (CP 8.24) runs the lint on one translation unit
+// that writes const and volatile beside a function type in every place a type
+// can stand, in C89 and C17. A line ending in "want" holds one report of Rule
+// 17.13 ("want x2" two), every other line none. Each report must carry one
+// deletion whose range is exactly the qualifier and the blanks after it, or,
+// on a line marked "nofix" (the word comes from a macro), a declined one. It
+// is Go code, not a transcript, because it reads each range back from the
+// source.
+func checkQualifiedFunctionTypes(t *testing.T, image string) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"probe.h": `#ifndef PROBE_H
+#define PROBE_H
+typedef void probe_fn(void);
+void probe_hdr(const probe_fn *cb); /* want */
+#endif
+`,
+		// A slice file that calls itself a system header is still judged.
+		"probe_sys.h": `#pragma GCC system_header
+typedef void probe_sys_fn(void);
+void probe_sys(const probe_sys_fn *cb); /* want */
+`,
+		"probe.c": `#include "probe.h"
+#include "probe_sys.h"
+typedef probe_fn probe_alias;
+typedef probe_fn *probe_ptr;
+typedef const probe_fn probe_cfn; /* want */
+typedef const int probe_ci;
+extern const probe_fn probe_decl; /* want */
+extern probe_fn volatile probe_die; /* want */
+void probe_real(void);
+const probe_fn *g1, *g2; /* want */
+probe_fn const *g3; /* want */
+const volatile probe_fn *g4; /* want x2 */
+const probe_alias *g5; /* want */
+const __typeof__(probe_real) *g6; /* want */
+probe_cfn *g7;
+__extension__ const probe_fn *g8; /* want */
+struct probe_s { const probe_fn *f; probe_fn *const g; const probe_ptr h; }; /* want */
+void probe_param(const probe_fn cb); /* want */
+void probe_order(probe_fn const cb); /* want */
+void probe_ok(probe_fn *const cb, const probe_ptr cb2, probe_ci n);
+const probe_fn *probe_ret(void); /* want */
+probe_fn *const *probe_ok2(void);
+void (*const g9)(void) = &probe_real;
+static probe_fn *const table[2] = { &probe_real, &probe_real };
+#define PC const
+PC probe_fn *m1; /* want nofix */
+#define PCF const volatile probe_fn
+PCF *m2; /* want x2 nofix */
+PCF *m3; /* want x2 nofix */
+#define PARM(T) T *
+PARM(const probe_fn) m4; /* want nofix */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wignored-qualifiers"
+const probe_fn *q1; /* want */
+#pragma clang diagnostic pop
+const probe_fn *q2; /* want */
+#pragma clang diagnostic ignored "-Weverything"
+const probe_fn *q3; /* want */
+#pragma GCC diagnostic ignored "-Wignored-qualifiers"
+const probe_fn *q4; /* want */
+_Pragma("clang diagnostic ignored \"-Wignored-qualifiers\"") const probe_fn *q5; /* want */
+void probe_kr(cb) const probe_fn cb; { (void)cb; } /* want */
+void probe_body(void)
+{
+    const probe_fn *local = &probe_real; /* want */
+    probe_fn *const fine = &probe_real;
+    (void)sizeof(const probe_fn *); /* want */
+    (void)(const probe_fn *)fine; /* want */
+    (void)local; (void)table;
+}
+void probe_more(int n, ...)
+{
+    __builtin_va_list ap;
+    __builtin_va_start(ap, n);
+    (void)__builtin_va_arg(ap, const probe_fn *); /* want */
+    (void)_Generic(&probe_real, const probe_fn *: 1, default: 0); /* want */
+    (void)sizeof(__typeof__(const probe_fn) *); /* want */
+    __builtin_va_end(ap);
+}
+probe_fn const*w1; /* want */
+const/* why */probe_fn *w2; /* want */
+const	 probe_fn *w3; /* want */
+`,
+	}
+	type spot struct {
+		file string
+		line int
+	}
+	want := map[spot]int{}
+	noFix := map[spot]bool{}
+	lines := map[string][]string{}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lines[name] = strings.Split(body, "\n")
+		for i, line := range lines[name] {
+			_, mark, ok := strings.Cut(line, "/* want")
+			if !ok {
+				continue
+			}
+			at := spot{name, i + 1}
+			want[at] = 1
+			if strings.Contains(mark, "x2") {
+				want[at] = 2
+			}
+			noFix[at] = strings.Contains(mark, "nofix")
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	for _, std := range []string{"c89", "c17"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
+			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
+		ctxErr := ctx.Err()
+		cancel()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil || ctxErr != nil {
+			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
+		}
+		got := map[spot]int{}
+		for _, d := range ds {
+			if d.RuleID == "T-LINT-PARSE" {
+				t.Fatal(d)
+			}
+			if d.RuleID != "T-M25-R17-13" {
+				continue
+			}
+			at := spot{d.File, d.Line}
+			got[at]++
+			if want[at] == 0 {
+				continue // named below as unexpected
+			}
+			if len(d.Fixes) != 1 || d.Fixes[0].Replacement != "" {
+				t.Errorf("%s: want one deletion: %+v", std, d)
+				continue
+			}
+			fx := d.Fixes[0]
+			if noFix[at] {
+				if fx.Applicability != diag.ApplicabilityNone {
+					t.Errorf("%s: a macro's word must not be edited: %+v", std, d)
+				}
+				continue
+			}
+			src := lines[d.File][d.Line-1]
+			cut := ""
+			if fx.Range.StartLine == d.Line && fx.Range.EndLine == d.Line && fx.Range.StartCol >= 1 &&
+				fx.Range.StartCol <= fx.Range.EndCol && fx.Range.EndCol <= len(src)+1 {
+				cut = src[fx.Range.StartCol-1 : fx.Range.EndCol-1]
+			}
+			word := strings.TrimRight(cut, " \t")
+			if fx.Applicability != diag.ApplicabilityMachine || (word != "const" && word != "volatile") ||
+				!strings.HasSuffix(d.Message, " "+word+".") || strings.HasPrefix(src[fx.Range.EndCol-1:], " ") {
+				t.Errorf("%s: the edit deletes %q: %+v", std, cut, d)
+			}
+		}
+		for at, n := range want {
+			if got[at] != n {
+				t.Errorf("%s: %s:%d: %d reports, want %d", std, at.file, at.line, got[at], n)
+			}
+		}
+		for at, n := range got {
+			if want[at] == 0 {
+				t.Errorf("%s: %s:%d: %d unexpected reports", std, at.file, at.line, n)
+			}
+		}
+		if t.Failed() {
+			t.Fatalf("%s lint output: %s %s", std, out, stderr)
+		}
 	}
 }
 

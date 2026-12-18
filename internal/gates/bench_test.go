@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,4 +144,60 @@ func TestBenchOutput(t *testing.T) {
 			t.Errorf("accepted invalid output %q", bad)
 		}
 	}
+}
+
+// TestBenchWakesCPU (CP 8.24): the bench CPU is kept busy right before every
+// timed program, and a wake-up that ends early stops the bench.
+func TestBenchWakesCPU(t *testing.T) {
+	const program = "T_BENCH:foo median=100 p95=125 cpb=2.000000 bytes=50"
+	// The stand-in taskset logs its arguments; $WAKE says how it behaves
+	// when asked to spin, and anything else is the timed program.
+	fake := func(t *testing.T, wake string) string {
+		t.Helper()
+		dir := t.TempDir()
+		log := filepath.Join(dir, "log")
+		script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$*\" in\n*'while :'*) " + wake + " ;;\n*) echo '" + program + "' ;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(dir, "taskset"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		return log
+	}
+	t.Run("order", func(t *testing.T) {
+		log := fake(t, "exec sleep 10")
+		for range 2 {
+			if out, err := executeBench(context.Background(), "", "bench.c", 2e9, "3", []string{"/bench", "arg"}); err != nil || len(out) != 1 {
+				t.Fatalf("executeBench = %+v, %v", out, err)
+			}
+		}
+		got, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Repeat("-c 3 sh -c while :; do :; done\n-c 3 /bench arg\n", 2)
+		if string(got) != want {
+			t.Fatalf("runs on the bench CPU:\n%swant:\n%s", got, want)
+		}
+	})
+	t.Run("early_end_fails", func(t *testing.T) {
+		log := fake(t, "exit 0")
+		if out, err := executeBench(context.Background(), "", "bench.c", 2e9, "3", []string{"/bench"}); err == nil {
+			t.Fatalf("a wake-up that never ran gave a result: %+v", out)
+		}
+		if got, _ := os.ReadFile(log); strings.Contains(string(got), "/bench") {
+			t.Fatalf("the timed program ran after a failed wake-up:\n%s", got)
+		}
+	})
+	// Every timed program starts through runOnBenchCPU: taskset is named for
+	// the wake-up, the program, and the counter's calibration, which times
+	// no code.
+	t.Run("one_way_in", func(t *testing.T) {
+		src, err := os.ReadFile("bench.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(src), `"taskset"`); n != 3 {
+			t.Fatalf("bench.go names taskset %d times, want 3: start a timed program with runOnBenchCPU", n)
+		}
+	})
 }

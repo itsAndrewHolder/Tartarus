@@ -875,5 +875,29 @@
     "rule": "T-M25-R18-9",
     "file": "conversions.c",
     "line": 0
+  },
+  {
+    "slug": "r17_13",
+    "kind": "neg",
+    "dir": "neg_const_typedef_fn",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 18
+  },
+  {
+    "slug": "r17_13",
+    "kind": "neg",
+    "dir": "neg_param",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 16
+  },
+  {
+    "slug": "r17_13",
+    "kind": "pos",
+    "dir": "pos_const_ptr_to_fn",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 0
   }
 ]

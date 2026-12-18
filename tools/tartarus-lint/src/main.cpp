@@ -196,6 +196,7 @@ public:
         (void)InFile;
         auto m25PPState = std::make_shared<tartarus::Misra25PPState>();
         Diagnostics_.state = m25PPState;
+        tartarus::pinJudgedDiagnostics(CI.getDiagnostics(), clang::SourceLocation());
         CI.getPreprocessor().addPPCallbacks(
             std::make_unique<tartarus::TartarusPPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_));

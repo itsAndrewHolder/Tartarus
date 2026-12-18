@@ -1620,14 +1620,16 @@
   },
   {
    "id": "Rule 17.13",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R17-13"
+   ],
+   "fixture": "testdata/misra25/r17_13/neg_const_typedef_fn",
    "owner_checkpoint": "8.24",
-   "note": "No gate checks this yet."
+   "note": "Native: no const or volatile on a function type, wherever the type is written."
   },
   {
    "id": "Rule 18.1",
