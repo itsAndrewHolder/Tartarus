@@ -37,6 +37,13 @@
 # gets none of the caller's TARTARUS_*, GIT_*, make, bash-startup or Go tuning
 # variables: it is the commit's own `make verify-run`, nothing the caller set.
 #
+# Quiet mode (CP 8.21k, scripts/host-bounded.sh): <stamps>/host-gate.lock and
+# <stamps>/host-work.lock sit beside the timing lock. The run closes any
+# descriptor of them it inherited, its own steps register as host work, and
+# its timing step (scripts/run-alone.sh) waits for every other registration.
+# wait-idle and check --wait refuse inside registered work while a run is
+# going: that run's timing step would wait for the waiting work.
+#
 # The timing lock (flock on <stamps>/timing.lock): the run holds it from start
 # to end, and scripts/run-alone.sh takes it around every timing test, so no
 # timing test runs beside a trailing run and no trailing run starts beside a
@@ -204,6 +211,7 @@ check_sha() {
 			;;
 		running*)
 			if [ "$wait" -eq 1 ] && [ "$waited" -lt "$WAIT_S" ]; then
+				refuse_inside_work "$sha"
 				if [ "$announced" -eq 0 ]; then
 					printf 'trailing-verify: %s: waiting for its trailing verify-run (log %s; at most %ss)\n' "$what" "${st#running }" "$WAIT_S" >&2
 					announced=1
@@ -317,9 +325,19 @@ trail_drift() {
 	esac
 }
 
+# refuse_inside_work: waiting for a trailing run from inside registered host
+# work (scripts/host-bounded.sh, CP 8.21k quiet mode) is a cycle: the run's
+# own timing step waits for that work to finish, so both would wait until a
+# timeout and the run would fail. Refused at once instead.
+refuse_inside_work() {
+	[ -z "${TARTARUS_HOST_WORK_FD:-}" ] ||
+		die "refusing to wait for the trailing verify-run of ${1:0:12} from inside registered host work (TARTARUS_HOST_WORK_FD is set): its timing step waits for this work to finish (quiet mode); run this outside scripts/host-bounded.sh and make"
+}
+
 trail_wait_idle() {
 	local other waited=0 announced=0
 	while other=$(running_other) && [ -n "$other" ]; do
+		refuse_inside_work "$other"
 		if [ "$waited" -ge "$WAIT_S" ]; then
 			die "the trailing verify-run of ${other:0:12} is still running after ${WAIT_S}s; a timing job never runs beside it"
 		fi
@@ -534,7 +552,11 @@ trail_run() {
 	for fdp in /proc/$$/fd/*; do
 		fdn=${fdp##*/}
 		case $fdn in '' | *[!0-9]*) continue ;; esac
-		if [ "$fdn" -gt 2 ] && [ "$fdp" -ef "$STAMPS/timing.lock" ]; then
+		# CP 8.21k: likewise a registration (host-work.lock) or the quiet
+		# gate inherited from the caller: the run's own timing step would
+		# wait for it, and the caller's registration is not this run's work.
+		if [ "$fdn" -gt 2 ] && { [ "$fdp" -ef "$STAMPS/timing.lock" ] ||
+			[ "$fdp" -ef "$STAMPS/host-work.lock" ] || [ "$fdp" -ef "$STAMPS/host-gate.lock" ]; }; then
 			eval "exec $fdn>&-"
 		fi
 	done

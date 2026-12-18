@@ -19,6 +19,8 @@
  *   _ni     SHA-256 with the SHA extensions (sha256rnds2), an ISA kernel
  *   _wrap   the bignum twins with each carry in the wrapping form
  *           (s = a + b; c = s < a), which the Tier 0 no-wrap rule forbids
+ *   _ll     addmul8 with each product in `unsigned long long` (C99, the
+ *           one file built -std=c99; CP 8.21k data point, review D3)
  *
  * Contracts shared by every implementation:
  *   copy:   dst[0..n) = src[0..n); the two ranges never overlap.
@@ -56,6 +58,7 @@ t_u32 na_addmul8_asm(t_u32 *r, const t_u32 *a, t_u32 m);
 t_u32 na_addmul8_proto(t_u32 *r, const t_u32 *a, t_u32 m);
 t_u32 na_addmul8_gen(t_u32 *r, const t_u32 *a, t_u32 m);
 t_u32 na_addmul8_wrap(t_u32 *r, const t_u32 *a, t_u32 m);
+t_u32 na_addmul8_ll(t_u32 *r, const t_u32 *a, t_u32 m);
 
 void na_sha_twin(t_u32 *state, const t_u8 *block);
 void na_sha_o3(t_u32 *state, const t_u8 *block);

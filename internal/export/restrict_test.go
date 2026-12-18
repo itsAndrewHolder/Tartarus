@@ -251,6 +251,10 @@ int main(void)
         dst[i] = (t_u32)i * 2654435761U;
         src[i] = (t_u32)i ^ 0x5A5A5A5AU;
     }
+    /* CP 8.21k: one warm-up sample, untimed, in every process. */
+    for (r = 0; r < 2000; ++r) {
+        t_rtmath_vec_add_u32(dst, src, 0U, 4096U, 4096U);
+    }
     for (i = 0; i < 21; ++i) {
         unsigned long t0 = now_ns();
         for (r = 0; r < 2000; ++r) {

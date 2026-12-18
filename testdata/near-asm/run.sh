@@ -4,12 +4,27 @@
 # docker.RunToolInSandbox with the repository mounted read-only as the working
 # directory; everything it builds goes to a fresh directory under /tmp.
 #
-#   run.sh <lane> time <rounds> <case>...   build, diff-exec (driver check),
+#   run.sh <lane> time <first> <count> <case>[=<calls>]...
+#                                           build, diff-exec (driver check),
 #                                           code sizes, then paired timing on
 #                                           TARTARUS_BENCH_CPU, one case at a
-#                                           time, nothing else running; each
-#                                           case ends with the replay of every
-#                                           timed input stream beside the twin
+#                                           time, nothing else running: rounds
+#                                           <first> to <first>+<count>-1, each
+#                                           implementation's round in a fresh
+#                                           process of its own after a
+#                                           discarded warm-up round (CP
+#                                           8.21k), in an order the round
+#                                           rotates; every process but the
+#                                           twin's ends with the replay of its
+#                                           timed input stream beside the
+#                                           twin. The batch
+#                                           sizes are calibrated once per case
+#                                           (CALLS <case> <n>..., n per
+#                                           implementation), or given as
+#                                           <case>=<n>,<n>,... by an earlier
+#                                           run of the same case, so a case
+#                                           split over several runs keeps one
+#                                           calibration
 #   run.sh <lane> count <case>...           build, then the dynamic
 #                                           instruction count of each call
 #                                           under QEMU (-one-insn-per-tb, one
@@ -22,7 +37,7 @@
 # -O2 -march=x86-64-v3 (suffix _v3), renamed with objcopy after the build.
 set -eu
 
-lane=${1:?usage: run.sh <lane> time <rounds> <case>... | run.sh <lane> count <case>...}
+lane=${1:?usage: run.sh <lane> time <first> <count> <case>[=<calls>]... | run.sh <lane> count <case>...}
 mode=${2:?mode}
 shift 2
 
@@ -73,6 +88,8 @@ cc_obj gen_copy.o -O2 -ffreestanding "$src/gen_copy.c"
 cc_obj gen_sha.o -O2 -ffreestanding "$src/gen_sha.c"
 cc_obj gen_bignum.o -O2 -ffreestanding "$src/lane/$lane/gen_bignum.c"
 cc_obj wrap.o -O2 -ffreestanding "$src/wrap.c"
+# The one C99 file (CP 8.21k data point): -std=c99 after common's -std=c89.
+cc_obj ll.o -O2 -ffreestanding -std=c99 "$src/ll.c"
 cc_obj driver.o -O2 "$src/driver.c"
 # shellcheck disable=SC2086
 gcc $laneflags -c -o "$out/asm.o" "$src/$asm" || { echo "run.sh: assemble $asm FAILED" >&2; exit 1; }
@@ -117,13 +134,44 @@ codemap() {
 
 case $mode in
 time)
-	rounds=${1:?rounds}
-	shift
+	first=${1:?first round}
+	count=${2:?round count}
+	shift 2
+	case $first$count in *[!0-9]*)
+		echo "run.sh: time: <first> and <count> are whole numbers" >&2
+		exit 2
+		;;
+	esac
 	"$out/driver" check || { echo "run.sh: driver check FAILED" >&2; exit 1; }
 	codemap
 	cpu=${TARTARUS_BENCH_CPU:?TARTARUS_BENCH_CPU unset}
-	for c in "$@"; do
-		taskset -c "$cpu" "$out/driver" time "$c" "$rounds" || { echo "run.sh: time $c FAILED" >&2; exit 1; }
+	# CP 8.21k layout spread: the batch sizes are calibrated once per case,
+	# then every implementation's round runs in a fresh process (its own
+	# memory layout) that warms up for one round and discards it.
+	for arg in "$@"; do
+		c=${arg%%=*}
+		if [ "$c" = "$arg" ]; then
+			calls=$(taskset -c "$cpu" "$out/driver" calls "$c") || { echo "run.sh: calls $c FAILED" >&2; exit 1; }
+		else
+			calls=$(printf '%s\n' "${arg#*=}" | tr ',' ' ')
+		fi
+		# shellcheck disable=SC2086 # calls is a word list
+		echo CALLS "$c" $calls
+		# shellcheck disable=SC2086 # calls is a word list: one per implementation
+		np=$(printf '%s\n' $calls | wc -l)
+		r=$first
+		while [ "$r" -lt $((first + count)) ]; do
+			# One process per implementation (CP 8.21k: each is its process's
+			# first and only runner), in the order the round rotates.
+			slot=0
+			while [ "$slot" -lt "$np" ]; do
+				# shellcheck disable=SC2086 # calls is a word list
+				taskset -c "$cpu" "$out/driver" time "$c" "$r" "$slot" $calls ||
+					{ echo "run.sh: time $c round $r slot $slot FAILED" >&2; exit 1; }
+				slot=$((slot + 1))
+			done
+			r=$((r + 1))
+		done
 	done
 	;;
 count)

@@ -43,6 +43,15 @@ func TestTrailingVerify(t *testing.T) {
 	runScriptTest(t, 5*time.Minute, "test-trailing-verify: all tests passed", "bash", "scripts/test-trailing-verify.sh")
 }
 
+// TestHostBoundedQuiet (CP 8.21k) runs scripts/test-host-bounded.sh: quiet
+// mode's registration (scripts/host-bounded.sh) and timing step
+// (scripts/run-alone.sh) in a private stamp directory: wait, block, inherit,
+// a killed or TERMed process, no cycle with a trailing run's step, the
+// refusals and the progress lines.
+func TestHostBoundedQuiet(t *testing.T) {
+	runScriptTest(t, 5*time.Minute, "test-host-bounded: all tests passed", "bash", "scripts/test-host-bounded.sh")
+}
+
 // TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
 // planted faults, each in its own fixture tree, each caught by
 // scripts/card-preflight.sh at its own step within five minutes. It needs

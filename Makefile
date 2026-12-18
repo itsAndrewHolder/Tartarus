@@ -140,6 +140,11 @@ transcripts-regen: build
 # that matches nothing, or a skip, exits 0). CP 8.21j: it first takes the
 # timing lock (scripts/trailing-verify.sh timing-lock), which a trailing
 # verify-run holds from start to end, so no timing test runs beside one.
+# CP 8.21k quiet mode: every recipe line is registered host work
+# (scripts/host-bounded.sh, this file's SHELL); run-alone.sh then closes the
+# gate to new registrations and waits for the others to finish, so a timing
+# test runs on a quiet host. Its own registration (this recipe's) never
+# counts.
 test-timing-e2e: build
 	TARTARUS_E2E=1 TARTARUS_E2E_CONTAINERS=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
 		go test -v -count=1 -timeout 55m ./internal/e2e -run '^TestObjConstZeroCostE2E$$/^bench$$'

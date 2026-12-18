@@ -5,19 +5,26 @@
  *                                     each SHA-256 compression over the full
  *                                     known-answer vectors; exit 1 on a miss
  *   driver impls <case>               the implementations a case has
- *   driver time <case> <rounds>       paired timing: in each round every
- *                                     present implementation runs 15 batches,
- *                                     interleaved with the others' in rotated
- *                                     order, and its sample is the median of
- *                                     the 15 (see pick); prints
- *                                     "U <case> cycles|ticks", then
- *                                     "S <case> <impl> <round> <per call>",
- *                                     then "Q <case> <rounds measured again>"
- *                                     (sibling_idle), then one
- *                                     "R <case> <impl> <calls>"
- *                                     line per implementation once its whole
- *                                     timed input stream has been replayed
- *                                     beside the twin (exit 1 on a miss)
+ *   driver calls <case>               the calls per batch of each present
+ *                                     implementation, calibrated, one line
+ *   driver time <case> <round> <slot> <calls>...
+ *                                     one implementation's paired round in
+ *                                     this process (CP 8.21k: run.sh starts
+ *                                     one per round and implementation),
+ *                                     after one warm-up round it discards:
+ *                                     implementation (round + slot) mod np
+ *                                     of the case's np runs 15 batches of
+ *                                     its calls, and its sample is the
+ *                                     median of the 15 (see pick); prints
+ *                                     "U <case> cycles|ticks", "P <case>
+ *                                     <impl> <round> <stack offset>", "S
+ *                                     <case> <impl> <round> <per call>",
+ *                                     "Q <case> <rounds measured again>"
+ *                                     (sibling_idle), then, for any
+ *                                     implementation but the twin, "R <case>
+ *                                     <impl> <calls>" once its whole timed
+ *                                     input stream has been replayed beside
+ *                                     the twin (exit 1 on a miss)
  *   driver count <case> <impl> <k>    k calls and nothing else, for the
  *                                     instruction counts taken under QEMU
  *
@@ -50,7 +57,7 @@
 #include "na.h"
 #include "tartarus.h"
 
-enum { NA_IMPLS = 8, NA_BATCHES = 15, NA_MAX_COPY = 1048576, NA_GUARD = 64 };
+enum { NA_IMPLS = 9, NA_BATCHES = 15, NA_MAX_COPY = 1048576, NA_GUARD = 64 };
 
 /* The bench core's private L2 (Zen 4: 1 MiB per core). */
 static const unsigned long NA_L2_BYTES = 1048576UL;
@@ -70,19 +77,19 @@ typedef t_u32 (*add_fn)(t_u32 *r, const t_u32 *a, const t_u32 *b);
 typedef t_u32 (*addmul_fn)(t_u32 *r, const t_u32 *a, t_u32 m);
 typedef void (*sha_fn)(t_u32 *state, const t_u8 *block);
 
-static const char *const impl_name[NA_IMPLS] = { "twin", "o3", "v3", "asm", "ni", "proto", "gen", "wrap" };
+static const char *const impl_name[NA_IMPLS] = { "twin", "o3", "v3", "asm", "ni", "proto", "gen", "wrap", "ll" };
 static const copy_fn copy_impl[NA_IMPLS] = {
-    na_copy_twin, na_copy_o3, na_copy_v3, na_copy_asm, NULL, na_copy_proto, na_copy_gen, NULL
+    na_copy_twin, na_copy_o3, na_copy_v3, na_copy_asm, NULL, na_copy_proto, na_copy_gen, NULL, NULL
 };
 static const add_fn add_impl[NA_IMPLS] = {
-    na_add8_twin, na_add8_o3, na_add8_v3, na_add8_asm, NULL, na_add8_proto, na_add8_gen, na_add8_wrap
+    na_add8_twin, na_add8_o3, na_add8_v3, na_add8_asm, NULL, na_add8_proto, na_add8_gen, na_add8_wrap, NULL
 };
 static const addmul_fn addmul_impl[NA_IMPLS] = {
     na_addmul8_twin, na_addmul8_o3, na_addmul8_v3, na_addmul8_asm, NULL, na_addmul8_proto, na_addmul8_gen,
-    na_addmul8_wrap
+    na_addmul8_wrap, na_addmul8_ll
 };
 static const sha_fn sha_impl[NA_IMPLS] = {
-    na_sha_twin, na_sha_o3, na_sha_v3, na_sha_asm, na_sha_ni, na_sha_proto, na_sha_gen, NULL
+    na_sha_twin, na_sha_o3, na_sha_v3, na_sha_asm, na_sha_ni, na_sha_proto, na_sha_gen, NULL, NULL
 };
 
 /* The runtime's assertion failure path (include/tartarus_runtime.c), in
@@ -587,18 +594,31 @@ static int sibling_idle(void)
 }
 
 /* APERF cycles of na_spin(1000000), the dependent chain of one cycle per
- * iteration on an idle core; exits when APERF cannot be what it claims. */
+ * iteration on an idle core; exits when APERF cannot be what it claims. A
+ * reading above the bound is taken again, at most three reads in all (CP
+ * 8.21k): APERF counts the core's cycles while an interrupt or another task
+ * runs on it, so one read can be too high on a working clock, never too low
+ * (CP 8.21k saw 8,742,797 once in about 6,900 processes). A broken clock
+ * misreads every time; the bounds are unchanged. */
 static double aperf_check(void)
 {
-    t_u32 a0 = na_aperf_lo();
-    double c;
+    double c = 0.0;
+    int i;
 
-    na_spin(1000000U);
-    c = (double)(t_u32)(na_aperf_lo() - a0);
-    if ((c < 900000.0) || (c > 2500000.0)) {
-        fprintf(stderr, "driver: APERF read %.0f cycles for 1000000 dependent iterations\n", c);
-        exit(3);
+    for (i = 0; i < 3; ++i) {
+        t_u32 a0 = na_aperf_lo();
+
+        na_spin(1000000U);
+        c = (double)(t_u32)(na_aperf_lo() - a0);
+        if (c < 900000.0) {
+            break;
+        }
+        if (c <= 2500000.0) {
+            return c;
+        }
     }
+    fprintf(stderr, "driver: APERF read %.0f cycles for 1000000 dependent iterations (read %d of 3)\n", c, i + (i < 3));
+    exit(3);
     return c;
 }
 
@@ -664,81 +684,139 @@ static double pick(double *v, int n)
     return v[n / 2];
 }
 
-static int time_case(const char *name, int rounds)
+/* "driver calls <case>": the calls per batch of every implementation the
+ * case has, in table order, on one line; each calibrated (calibrate) after
+ * one untimed call. run.sh runs it once per case and passes the line to
+ * every "time" process, so all of a case's processes time the same batches. */
+static int calls_case(const char *name)
 {
     static state_t st[NA_IMPLS];
+    work_t w;
+    double min_ticks;
+    int first = 1;
+    int j;
+
+    work_init(&w, name);
+    min_ticks = ((w.kind == 0) && ((2UL * (unsigned long)w.n) > NA_L2_BYTES)) ? NA_TICK_BATCH : NA_CYCLE_BATCH;
+    for (j = 0; j < NA_IMPLS; ++j) {
+        if (present(w.kind, j)) {
+            state_init(&st[j], &w);
+            work_run(&w, &st[j], j, 1UL);
+            printf("%s%lu", first ? "" : " ", calibrate(&w, &st[j], j, min_ticks));
+            first = 0;
+        }
+    }
+    printf("\n");
+    return 0;
+}
+
+/* "driver time <case> <round> <slot> <calls>...": one implementation's
+ * round of the case, in a process of its own (CP 8.21k). run.sh starts one
+ * process per round and implementation, so the rounds sample as many memory
+ * layouts (the stack's offset in its page changes with every process), and
+ * a regime that lasts a process's whole life shows in the A/A spread instead
+ * of deciding a verdict. One implementation per process: in a fresh process
+ * the implementation that runs first reads about 3 cycles a call faster for
+ * the process's whole life (the first-runner effect, CP 8.21k), so each
+ * implementation is always its process's first and only runner (Andrew,
+ * 2026-12-17). The process times implementation order[(round + slot) % np]
+ * of the case's np present ones (table order), so run.sh's slots 0..np-1 of
+ * a round run them in an order rotated by the round. It first runs one
+ * warm-up round, timed exactly like the measured one and discarded. */
+static int time_case(const char *name, int round, int slot, int ncalls, char **callv)
+{
+    static state_t st;
     work_t w;
     unsigned long calls[NA_IMPLS];
     int order[NA_IMPLS];
     int np = 0;
     int redone = 0;
     int ticks;
-    double min_ticks;
-    int r;
+    int pass;
     int j;
+    int k;
+    char probe = 0;
 
     work_init(&w, name);
-    ticks = (w.kind == 0) && ((2UL * (unsigned long)w.n) > NA_L2_BYTES);
-    min_ticks = ticks ? NA_TICK_BATCH : NA_CYCLE_BATCH;
-    printf("A %s %.0f\n", name, aperf_check());
-    printf("U %s %s\n", name, ticks ? "ticks" : "cycles");
     for (j = 0; j < NA_IMPLS; ++j) {
         if (present(w.kind, j)) {
             order[np] = j;
             ++np;
-            state_init(&st[j], &w);
-            work_run(&w, &st[j], j, 1UL);
-            calls[j] = calibrate(&w, &st[j], j, min_ticks);
         }
     }
-    for (r = 0; r < rounds; ++r) {
-        double v[NA_IMPLS][NA_BATCHES];
+    if ((ncalls != np) || (round < 0) || (slot < 0) || (slot >= np)) {
+        fprintf(stderr, "driver: %s: want a round >= 0, a slot below %d and %d calls-per-batch counts (driver calls), got %d\n",
+                name, np, np, ncalls);
+        exit(2);
+    }
+    for (j = 0; j < np; ++j) {
+        char *end = NULL;
+
+        k = order[j];
+        calls[k] = ((callv[j][0] >= '0') && (callv[j][0] <= '9')) ? strtoul(callv[j], &end, 10) : 0UL;
+        if ((end == NULL) || (*end != '\0') || (calls[k] == 0UL) || (calls[k] > 1048576UL)) {
+            fprintf(stderr, "driver: %s %s: bad calls per batch %s\n", name, impl_name[k], callv[j]);
+            exit(2);
+        }
+    }
+    k = order[(round + slot) % np];
+    ticks = (w.kind == 0) && ((2UL * (unsigned long)w.n) > NA_L2_BYTES);
+    printf("A %s %.0f\n", name, aperf_check());
+    printf("U %s %s\n", name, ticks ? "ticks" : "cycles");
+    /* This process's layout: the offset of a local in its stack page (every
+     * frame of the timed calls sits at a fixed distance from it). */
+    printf("P %s %s %d %lu\n", name, impl_name[k], round, (unsigned long)&probe & 4095UL);
+    state_init(&st, &w);
+    work_run(&w, &st, k, 1UL);
+    for (pass = 0; pass < 2; ++pass) {
+        double v[NA_BATCHES];
         int s;
         int tries;
 
         /* A round counts only when every sibling probe in it (one before
-         * it, one after each set of batches) found the SMT sibling idle,
-         * the condition single-thread code is measured under; else it is
-         * measured again. */
+         * it, one after each batch) found the SMT sibling idle, the
+         * condition single-thread code is measured under; else it is
+         * measured again. Pass 0 is the warm-up round. */
         for (tries = 0;; ++tries) {
+            double t0 = ticks_now();
+            double until;
             int clean = sibling_idle();
 
-            for (j = 0; j < np; ++j) {
-                int k = order[(r + j) % np];
-
-                work_run(&w, &st[k], k, calls[k]);
-            }
-            /* The batches of all implementations interleave, so each
-             * sample spans the whole round and an interrupt taints a few
-             * batches of every implementation rather than every batch of
-             * one. */
+            work_run(&w, &st, k, calls[k]);
             for (s = 0; s < NA_BATCHES; ++s) {
-                for (j = 0; j < np; ++j) {
-                    int k = order[(r + j + s) % np];
-
-                    v[k][s] = ticks ? batch_ticks(&w, &st[k], k, calls[k]) : batch_cycles(&w, &st[k], k, calls[k]);
-                }
+                v[s] = ticks ? batch_ticks(&w, &st, k, calls[k]) : batch_cycles(&w, &st, k, calls[k]);
                 clean = sibling_idle() && clean;
             }
             if (clean) {
                 break;
             }
             if (tries == NA_ROUND_TRIES) {
-                fprintf(stderr, "driver: %s round %d: SMT sibling busy in %d tries\n", name, r, tries + 1);
+                fprintf(stderr, "driver: %s %s round %d (%s): SMT sibling busy in %d tries\n", name, impl_name[k], round,
+                        (pass == 0) ? "warm-up" : "measured", tries + 1);
                 exit(3);
             }
-            ++redone;
+            if (pass == 1) {
+                ++redone;
+            }
+            /* Same patience as when one try timed every implementation (CP
+             * 8.21f): after a busy try, wait as long as the other np - 1
+             * implementations' batches would have taken, so NA_ROUND_TRIES
+             * tries still span as much time. Nothing is timed meanwhile. */
+            until = ticks_now() + ((ticks_now() - t0) * (double)(np - 1));
+            while (ticks_now() < until) {
+                na_spin(1000U);
+            }
         }
-        for (j = 0; j < np; ++j) {
-            int k = order[j];
-
-            printf("S %s %s %d %.3f\n", name, impl_name[k], r, pick(v[k], NA_BATCHES) / (double)calls[k]);
+        if (pass == 1) {
+            printf("S %s %s %d %.3f\n", name, impl_name[k], round, pick(v, NA_BATCHES) / (double)calls[k]);
         }
     }
     printf("Q %s %d\n", name, redone);
     fflush(stdout);
-    for (j = 1; j < np; ++j) {
-        replay(&w, order[j], st[order[j]].calls, name);
+    /* The twin is order[0]: every other implementation's whole input stream,
+     * warm-up and redone rounds included, is replayed beside it. */
+    if (k != order[0]) {
+        replay(&w, k, st.calls, name);
     }
     return 0;
 }
@@ -769,8 +847,11 @@ int main(int argc, char **argv)
         printf("\n");
         return 0;
     }
-    if ((argc == 4) && (strcmp(argv[1], "time") == 0)) {
-        return time_case(argv[2], atoi(argv[3]));
+    if ((argc == 3) && (strcmp(argv[1], "calls") == 0)) {
+        return calls_case(argv[2]);
+    }
+    if ((argc >= 6) && (strcmp(argv[1], "time") == 0)) {
+        return time_case(argv[2], atoi(argv[3]), atoi(argv[4]), argc - 5, argv + 5);
     }
     if ((argc == 5) && (strcmp(argv[1], "count") == 0)) {
         work_t w;
@@ -786,6 +867,6 @@ int main(int argc, char **argv)
         work_run(&w, &s, k, strtoul(argv[4], NULL, 10));
         return 0;
     }
-    fputs("usage: driver check | impls <case> | time <case> <rounds> | count <case> <impl> <calls>\n", stderr);
+    fputs("usage: driver check | impls <case> | calls <case> | time <case> <round> <slot> <calls>... | count <case> <impl> <calls>\n", stderr);
     return 2;
 }

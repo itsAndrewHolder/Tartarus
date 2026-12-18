@@ -9,6 +9,18 @@ package timing_test
 // ship; this file holds the generator of the (d) variants and the test
 // that builds, diff-executes and times them.
 //
+// CP 8.21k: every implementation's round runs in a fresh process of its own
+// after a warm-up round it discards (run.sh, driver.c), so the A/A spread
+// sees the per-process regimes CP 8.21f found (x86_64 generated SHA, 615 or
+// 763 cycles by process), and no implementation gains the first-runner edge
+// (in a fresh process, the first implementation to run read about 3 cycles
+// a call faster for the process's whole life; Andrew, 2026-12-17: one
+// implementation per process). Each process's stack offset is recorded
+// (stack_offsets, per case and implementation) and each implementation's
+// rounds must have run in more than one layout. The data point of
+// the century-path review's D3 rides along: addmul8 with its products in
+// C99 `unsigned long long` (impl "ll", testdata/near-asm/ll.c).
+//
 // Plain `go test ./...` runs the generated subtest (the checked-in gen_*.c
 // match this generator) and TestNearAsmSavedResults (the saved measurement
 // in testdata/near-asm/results is whole and judged as saved). The
@@ -53,19 +65,25 @@ const nearAsmDir = "testdata/near-asm"
 var nearAsmLanes = []string{"x86_64-gcc", "i386-gcc"}
 
 // nearAsmImpls in table order: the twin, its two rebuilt controls, the hand
-// assembly, the SHA-extension kernel, proto-Ambrosia, generated, and the
-// wrapping-form carry. A case runs the ones it has (driver.c's tables).
-var nearAsmImpls = []string{"twin", "o3", "v3", "asm", "ni", "proto", "gen", "wrap"}
+// assembly, the SHA-extension kernel, proto-Ambrosia, generated, the
+// wrapping-form carry, and addmul8 in C99 long long (CP 8.21k). A case runs
+// the ones it has (driver.c's tables).
+var nearAsmImpls = []string{"twin", "o3", "v3", "asm", "ni", "proto", "gen", "wrap", "ll"}
 
 // nearAsmMinTimeout is the least time the measurement asks of go test's
-// deadline. A full run takes about 11 minutes (two lanes, 53 cases each,
-// plus the retries); go test's default -timeout of 10m ends it mid-run and
-// throws the measurement away, as CP 8.21f's first card-verify found. The
-// documented setting is -timeout 60m; less than this is refused up front.
-const nearAsmMinTimeout = 30 * time.Minute
+// deadline. A full run takes about 25 minutes since CP 8.21k (two lanes, 53
+// cases each, plus the retries: a process per implementation and round, each
+// with a warm-up round and a replay, over at least three sandbox runs per
+// case; 11 minutes at CP 8.21f); go test's default -timeout of 10m ends it
+// mid-run and throws the measurement away, as CP 8.21f's first card-verify
+// found. The documented setting is -timeout 60m; less than this is refused
+// up front.
+const nearAsmMinTimeout = 40 * time.Minute
 
-// nearAsmRounds is the number of paired rounds per case (each sample the
-// median of 15 batches interleaved with the other implementations'; driver.c).
+// nearAsmRounds is the number of paired rounds per case, each in a process
+// of its own after a discarded warm-up round (CP 8.21k; each sample the
+// median of 15 batches interleaved with the other implementations';
+// driver.c).
 const nearAsmRounds = 21
 
 // nearAsmMisaligned are the copy sizes also timed with src at +1 and dst
@@ -93,6 +111,7 @@ func nearAsmImplsFor(c string) []string {
 		switch {
 		case impl == "ni" && c != "sha":
 		case impl == "wrap" && c != "add8" && c != "addmul8":
+		case impl == "ll" && c != "addmul8":
 		default:
 			out = append(out, impl)
 		}
@@ -186,7 +205,7 @@ func TestNearAsmExperiment(t *testing.T) {
 			t.Skip("timing experiment: runs alone (-run 'TestNearAsmExperiment')")
 		}
 		if dl, ok := t.Deadline(); ok && time.Until(dl) < nearAsmMinTimeout {
-			t.Fatalf("the measurement takes about 11 minutes: run with -timeout 60m (go test's deadline leaves %s, the experiment needs at least %s)",
+			t.Fatalf("the measurement takes about 25 minutes: run with -timeout 60m (go test's deadline leaves %s, the experiment needs at least %s)",
 				time.Until(dl).Round(time.Second), nearAsmMinTimeout)
 		}
 		// Checked before the run: a missing directory once cost a whole
@@ -206,7 +225,7 @@ func TestNearAsmExperiment(t *testing.T) {
 		for _, lane := range nearAsmLanes {
 			l := &nearAsmLane{
 				Units: map[string]string{}, AperfSpin: map[string]float64{}, Redone: map[string]int{}, Samples: map[string]map[string][]float64{},
-				Replayed: map[string]map[string]int64{}, Insns: map[string]map[string]float64{},
+				Replayed: map[string]map[string]int64{}, Insns: map[string]map[string]float64{}, Layouts: map[string]map[string][]int{},
 			}
 			res.Lanes[lane] = l
 			nearAsmTimeAll(ctx, t, image, root, lane, nearAsmCases(), l)
@@ -214,10 +233,6 @@ func TestNearAsmExperiment(t *testing.T) {
 			// A/A spread was above the ceiling.
 			if again := l.noisy(); len(again) > 0 {
 				t.Logf("%s: measuring %d case(s) once more: %v", lane, len(again), again)
-				for _, c := range again {
-					delete(l.Samples, c)
-					delete(l.Replayed, c)
-				}
 				nearAsmTimeAll(ctx, t, image, root, lane, again, l)
 				l.Retried = again
 			}
@@ -285,6 +300,9 @@ func TestNearAsmSavedResults(t *testing.T) {
 				t.Errorf("%s %s: implementations %v, want %v", lane, c, got, want)
 			}
 			for _, impl := range nearAsmImplsFor(c) {
+				if err := nearAsmLayoutSpread(l.Layouts[c][impl], nearAsmRounds); err != nil {
+					t.Errorf("%s %s %s: %v", lane, c, impl, err)
+				}
 				s := l.Samples[c][impl]
 				if len(s) != nearAsmRounds || slices.Min(append([]float64{1}, s...)) <= 0 {
 					t.Errorf("%s %s %s: %d samples (want %d, all positive)", lane, c, impl, len(s), nearAsmRounds)
@@ -373,9 +391,11 @@ func TestNearAsmSmoke(t *testing.T) {
 	for _, lane := range nearAsmLanes {
 		l := &nearAsmLane{
 			Units: map[string]string{}, AperfSpin: map[string]float64{}, Redone: map[string]int{}, Samples: map[string]map[string][]float64{},
-			Replayed: map[string]map[string]int64{}, Insns: map[string]map[string]float64{},
+			Replayed: map[string]map[string]int64{}, Insns: map[string]map[string]float64{}, Layouts: map[string]map[string][]int{},
 		}
-		nearAsmTime(context.Background(), t, image, root, lane, []string{"add8"}, l, rounds)
+		nearAsmReset(l, []string{"add8"})
+		nearAsmTime(context.Background(), t, image, root, lane, []string{"add8"}, l, 0, rounds)
+		nearAsmCheckTimed(t, lane, []string{"add8"}, l, rounds)
 		if want := saved.Lanes[lane].CheckCases; l.CheckCases <= 0 || l.CheckCases != want {
 			t.Errorf("%s: the driver check ran %d diff-exec cases; the saved results record %d", lane, l.CheckCases, want)
 		}
@@ -383,14 +403,65 @@ func TestNearAsmSmoke(t *testing.T) {
 	}
 }
 
+// nearAsmSlowCases are the cases whose 21 rounds do not fit in one sandbox
+// run (docker's 180 s deadline), with the rounds each run takes. Every
+// process of the 1 MiB copy replays its whole input stream, warm-up round
+// and redone rounds included, beside the twin's byte loop: 12-28 s a round,
+// measured in the image (CP 8.21k).
+var nearAsmSlowCases = map[string]int{"copy1048576": 2}
+
+// nearAsmRunRounds is the most rounds of a case one sandbox run takes (CP
+// 8.21k): every case's rounds are spread over at least three sandbox runs,
+// each a fresh container and build. A regime that held one implementation
+// slow for a whole run (i386 SHA-extension 192.5 cycles in every process of
+// one run, 147 in every other run) then shows as A/A spread instead of
+// deciding a verdict.
+const nearAsmRunRounds = 7
+
 // nearAsmTimeAll times the cases a dozen per sandbox run (each run builds,
-// checks and maps the lane again, well inside the sandbox deadline).
+// diff-executes and maps the code again), nearAsmRunRounds rounds a run (a
+// slow case alone, fewer), with each case's batch sizes calibrated by its
+// first run and passed to the rest, so the case keeps one calibration. Then
+// it checks every case whole.
 func nearAsmTimeAll(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane) {
 	t.Helper()
-	for len(cases) > 0 {
-		n := min(len(cases), 12)
-		nearAsmTime(ctx, t, image, root, lane, cases[:n], l, nearAsmRounds)
-		cases = cases[n:]
+	nearAsmReset(l, cases)
+	var fast []string
+	for _, c := range cases {
+		if per, slow := nearAsmSlowCases[c]; slow {
+			nearAsmTimeSpread(ctx, t, image, root, lane, []string{c}, l, per)
+		} else {
+			fast = append(fast, c)
+		}
+	}
+	for len(fast) > 0 {
+		n := min(len(fast), 12)
+		nearAsmTimeSpread(ctx, t, image, root, lane, fast[:n], l, nearAsmRunRounds)
+		fast = fast[n:]
+	}
+	nearAsmCheckTimed(t, lane, cases, l, nearAsmRounds)
+}
+
+// nearAsmTimeSpread times all nearAsmRounds rounds of the given cases, per
+// rounds a sandbox run.
+func nearAsmTimeSpread(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane, per int) {
+	t.Helper()
+	calls := map[string]string{}
+	for first := 0; first < nearAsmRounds; first += per {
+		args := make([]string, len(cases))
+		for i, c := range cases {
+			args[i] = c
+			if calls[c] != "" {
+				args[i] = c + "=" + calls[c]
+			}
+		}
+		got := nearAsmTime(ctx, t, image, root, lane, args, l, first, min(per, nearAsmRounds-first))
+		for _, c := range cases {
+			if calls[c] != "" && got[c] != calls[c] {
+				t.Fatalf("%s %s: rounds from %d ran with batch sizes %q, not the case's %q", lane, c, first, got[c], calls[c])
+			}
+			calls[c] = got[c]
+		}
 	}
 }
 
@@ -416,14 +487,29 @@ func nearAsmCountChunks() [][]string {
 	return append(out, small...)
 }
 
+// nearAsmReset clears the given cases' measurements: a case measured again
+// (the retry) replaces its earlier data. Its samples, redone rounds, replays
+// and layouts are then added up over the processes of this measurement (one
+// per round, in one sandbox run or a slow case's several), never over the
+// first attempt's.
+func nearAsmReset(l *nearAsmLane, cases []string) {
+	for _, c := range cases {
+		delete(l.Samples, c)
+		delete(l.Replayed, c)
+		delete(l.Redone, c)
+		delete(l.Layouts, c)
+	}
+}
+
 // nearAsmTime builds the lane, diff-executes every implementation against
 // its twin (run.sh fails unless "driver check" passes), records the code
-// map and the paired samples (rounds per implementation) of the given
-// cases, and requires each case's replay of every timed input stream beside
-// the twin.
-func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, cases []string, l *nearAsmLane, rounds int) {
+// map, and adds rounds first to first+count-1 of the given cases (a case,
+// or case=<batch sizes> to reuse a calibration) to their paired samples.
+// It returns each case's batch sizes as run.sh's CALLS line gave them.
+func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, args []string, l *nearAsmLane, first, count int) map[string]string {
 	t.Helper()
-	argv := append([]string{"sh", nearAsmDir + "/run.sh", lane, "time", strconv.Itoa(rounds)}, cases...)
+	argv := append([]string{"sh", nearAsmDir + "/run.sh", lane, "time", strconv.Itoa(first), strconv.Itoa(count)}, args...)
+	batch := map[string]string{}
 	out, errOut, err := docker.RunToolInSandbox(ctx, image, root, argv...)
 	if err != nil {
 		t.Fatalf("%s time: %v\n%s\n%s", lane, err, errOut, out)
@@ -456,6 +542,8 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 				mns[a] = map[string]int{}
 			}
 			mns[a][f[2]] += n
+		case len(f) >= 3 && f[0] == "CALLS":
+			batch[f[1]] = strings.Join(f[2:], ",")
 		case len(f) == 3 && f[0] == "U":
 			l.Units[f[1]] = f[2]
 		case len(f) == 3 && f[0] == "Q":
@@ -463,7 +551,16 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 			if err != nil {
 				t.Fatalf("%s: bad line %q", lane, line)
 			}
-			l.Redone[f[1]] = n
+			l.Redone[f[1]] += n
+		case len(f) == 5 && f[0] == "P":
+			off, err := strconv.Atoi(f[4])
+			if err != nil || off < 0 || off > 4095 {
+				t.Fatalf("%s: bad layout line %q", lane, line)
+			}
+			if l.Layouts[f[1]] == nil {
+				l.Layouts[f[1]] = map[string][]int{}
+			}
+			l.Layouts[f[1]][f[2]] = append(l.Layouts[f[1]][f[2]], off)
 		case len(f) == 3 && f[0] == "A":
 			v, err := strconv.ParseFloat(f[2], 64)
 			if err != nil {
@@ -487,7 +584,7 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 			if l.Replayed[f[1]] == nil {
 				l.Replayed[f[1]] = map[string]int64{}
 			}
-			l.Replayed[f[1]][f[2]] = n
+			l.Replayed[f[1]][f[2]] += n
 		}
 	}
 	if !checked {
@@ -496,6 +593,20 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 	if l.CodeBytes == nil {
 		l.CodeBytes, l.Mnemonics = nearAsmCodeMap(t, lane, fns, mns, calls)
 	}
+	for _, a := range args {
+		if c, _, _ := strings.Cut(a, "="); batch[c] == "" {
+			t.Fatalf("%s %s: no CALLS line (batch sizes)", lane, c)
+		}
+	}
+	return batch
+}
+
+// nearAsmCheckTimed requires every given case whole: its unit, APERF check
+// and rounds-redone line, one process layout per round with the layouts
+// spread, rounds samples per implementation, and a replay of every timed
+// input stream beside the twin.
+func nearAsmCheckTimed(t *testing.T, lane string, cases []string, l *nearAsmLane, rounds int) {
+	t.Helper()
 	for _, c := range cases {
 		if l.Units[c] != "cycles" && l.Units[c] != "ticks" {
 			t.Fatalf("%s %s: unit %q", lane, c, l.Units[c])
@@ -507,6 +618,9 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 			t.Fatalf("%s %s: no rounds-redone line", lane, c)
 		}
 		for _, impl := range nearAsmImplsFor(c) {
+			if err := nearAsmLayoutSpread(l.Layouts[c][impl], rounds); err != nil {
+				t.Fatalf("%s %s %s: %v", lane, c, impl, err)
+			}
 			if got := len(l.Samples[c][impl]); got != rounds {
 				t.Fatalf("%s %s %s: %d samples, want %d", lane, c, impl, got, rounds)
 			}
@@ -515,6 +629,27 @@ func nearAsmTime(ctx context.Context, t *testing.T, image, root, lane string, ca
 			}
 		}
 	}
+}
+
+// nearAsmLayoutSpread checks one implementation's layouts in a case: one per
+// round (a process per round, CP 8.21k), and distinct stack offsets among
+// them: at least 4
+// when there are 8 rounds or more, else 2. It proves the layout changes
+// between processes (address randomization on: Linux moves the stack by a
+// random multiple of 16 bytes within 8 KiB, so 21 rounds see about 20
+// offsets), not how well the rounds cover the layouts.
+func nearAsmLayoutSpread(offs []int, rounds int) error {
+	if len(offs) != rounds {
+		return fmt.Errorf("%d process layouts, want one per round (%d)", len(offs), rounds)
+	}
+	want := 2
+	if rounds >= 8 {
+		want = 4
+	}
+	if n := len(slices.Compact(slices.Sorted(slices.Values(offs)))); rounds > 1 && n < want {
+		return fmt.Errorf("%d processes ran at only %d stack offset(s) %v: the rounds did not spread across layouts (is address randomization off?)", rounds, n, offs)
+	}
+	return nil
 }
 
 type nearAsmFn struct {
@@ -658,6 +793,7 @@ type nearAsmLane struct {
 	Redone     map[string]int                          `json:"rounds_redone_sibling_busy"`
 	Samples    map[string]map[string][]float64         `json:"per_call"`
 	Replayed   map[string]map[string]int64             `json:"replayed_calls"`
+	Layouts    map[string]map[string][]int             `json:"stack_offsets"`
 	Insns      map[string]map[string]float64           `json:"insns_per_call"`
 	Judged     map[string]map[string]nearAsmComparison `json:"judged,omitempty"`
 }

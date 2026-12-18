@@ -296,8 +296,11 @@ func compareBench(ctx context.Context, slice, file, tmp, cpu string, hz float64,
 }
 
 // The source form uses the same adapter in two locally scoped shared objects.
-// Loading each object per round resets its static data without changing CPUs
-// or paying process startup costs between the timed workloads.
+// Loading each object per round resets its static data without changing
+// CPUs. CP 8.21k (layout spread): each round runs in a process of its own, so
+// the three rounds sample three memory layouts and a layout regime that lasts
+// a process's whole life cannot decide the ratio; each process first runs a
+// warm-up pair (both sides, in the round's order) and discards it.
 func compareBenchSources(ctx context.Context, slice, file, tmp, cpu string, hz float64, inputs [2][]string, workload BenchResult) ([2][3]float64, error) {
 	var samples [2][3]float64
 	var libraries [2]string
@@ -319,11 +322,13 @@ func compareBenchSources(ctx context.Context, slice, file, tmp, cpu string, hz f
 int main(int argc, char **argv)
 {
     int round;
+    int pass;
     int offset;
-    if (argc != 3) {
+    if (argc != 4 || argv[3][0] < '0' || argv[3][0] > '2' || argv[3][1] != '\0') {
         return 1;
     }
-    for (round = 0; round < 3; ++round) {
+    round = argv[3][0] - '0';
+    for (pass = 0; pass < 2; ++pass) {
         for (offset = 0; offset < 2; ++offset) {
             int side = (round + offset) % 2;
             void *handle = dlopen(argv[side + 1], RTLD_NOW | RTLD_LOCAL);
@@ -338,7 +343,7 @@ int main(int argc, char **argv)
                 return 1;
             }
             memcpy(&workload, &symbol, sizeof(workload));
-            if (printf("T_BENCH_ROUND:%d\n", side) < 0 || fflush(stdout) != 0) {
+            if (printf("%s:%d\n", pass == 0 ? "T_BENCH_WARMUP" : "T_BENCH_ROUND", side) < 0 || fflush(stdout) != 0) {
                 return 1;
             }
             if (workload() != 0 || fflush(stdout) != 0 || dlclose(handle) != 0) {
@@ -357,30 +362,36 @@ int main(int argc, char **argv)
 	if err := compileBench(ctx, slice, bin, []string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror"}, src); err != nil {
 		return samples, err
 	}
-	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", "-c", cpu, bin, libraries[0], libraries[1])
-	if run.ExitCode != 0 {
-		return samples, fmt.Errorf("run benchmark pair %s: %v: %s", file, run.Err, run.Stderr)
-	}
-	rounds := strings.Split(run.Stdout, "T_BENCH_ROUND:")
-	if len(rounds) != 7 {
-		return samples, fmt.Errorf("bench oracle expected six paired runs, got %d", len(rounds)-1)
-	}
-	for i, round := range rounds[1:] {
-		side := (i/2 + i%2) % 2
-		prefix := fmt.Sprintf("%d\n", side)
-		output, ok := strings.CutPrefix(round, prefix)
-		if !ok {
-			return samples, fmt.Errorf("unexpected benchmark round order")
+	for round := 0; round < 3; round++ {
+		run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", "-c", cpu, bin, libraries[0], libraries[1], strconv.Itoa(round))
+		if run.ExitCode != 0 {
+			return samples, fmt.Errorf("run benchmark pair %s round %d: %v: %s", file, round, run.Err, run.Stderr)
 		}
-		results, err := parseBenchOutput(file, output, hz)
-		if err != nil {
-			return samples, err
+		// The warm-up pair's output comes first, in the round's side order,
+		// and is discarded whole.
+		parts := strings.Split(run.Stdout, "T_BENCH_ROUND:")
+		warm := strings.Split(parts[0], "T_BENCH_WARMUP:")
+		if len(parts) != 3 || len(warm) != 3 || !strings.HasPrefix(warm[1], fmt.Sprintf("%d\n", round%2)) ||
+			!strings.HasPrefix(warm[2], fmt.Sprintf("%d\n", (round+1)%2)) {
+			return samples, fmt.Errorf("bench oracle round %d expected a warm-up pair and one paired run, got %d run(s) after %d warm-up(s)",
+				round, len(parts)-1, len(warm)-1)
 		}
-		result, ok := benchWorkload(results, workload.Name)
-		if !ok || result.Bytes != workload.Bytes {
-			return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+		for offset, part := range parts[1:] {
+			side := (round + offset) % 2
+			output, ok := strings.CutPrefix(part, fmt.Sprintf("%d\n", side))
+			if !ok {
+				return samples, fmt.Errorf("unexpected benchmark round order")
+			}
+			results, err := parseBenchOutput(file, output, hz)
+			if err != nil {
+				return samples, err
+			}
+			result, ok := benchWorkload(results, workload.Name)
+			if !ok || result.Bytes != workload.Bytes {
+				return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+			}
+			samples[side][round] = result.MBPerSecond
 		}
-		samples[side][i/2] = result.MBPerSecond
 	}
 	return samples, nil
 }

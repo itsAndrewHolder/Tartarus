@@ -264,7 +264,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.21j | Close on a fast check; the full fresh run trails one card behind | 8.21f, 8.21e, 8.21d | Andrew 2026-12-16 (after CP 8.21f) | new in Rev 8.3 (2026-12-16) | done |
 | 8.21g | Plan coherence: every bug class caught in v0.4.1, every item in one place | 8.21j | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
 | 8.21c | DOS without assembly, and a smaller LEON3 crt0 | 8.21g, 2.10a, 3.3 | Andrew 2026-12-15 | new in Rev 8.3 (2026-12-15) | done |
-| 8.21k | Timing you can trust: rounds in fresh processes and a quiet host | 8.21c, 8.21j, 8.21f | Andrew 2026-12-17 (CP 8.21g P8) | new in Rev 8.3 (2026-12-17) | todo |
+| 8.21k | Timing you can trust: rounds in fresh processes and a quiet host | 8.21c, 8.21j, 8.21f | Andrew 2026-12-17 (CP 8.21g P8) | new in Rev 8.3 (2026-12-17) | done |
 | 8.21a | Resource balance: handle-leak gate and Dir 4.13 | 8.21b, 8.21, 8.1, 7.16 | Andrew 2026-12-15, Q39b | new in Rev 8.3 (2026-12-15) | todo |
 | 8.22 | Close the essential-type gaps (10.2, 10.5, 14.1) | 8.1 | D17 | 8.15 (renumbered) | todo |
 | 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | todo |

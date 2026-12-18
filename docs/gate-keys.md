@@ -209,7 +209,14 @@ rather than per card: every closed commit's first gate run of each slice is on a
 cache, one card later. The run gets none of the caller's `TARTARUS_*`, `GIT_*`, make or
 Go tuning variables, and holds the timing lock (`flock` on `verify-stamps/timing.lock`)
 from start to end; `scripts/run-alone.sh` takes the same lock, so no timing test runs
-beside a trailing run and none starts beside a timing test. A milestone merge commit is a
+beside a trailing run and none starts beside a timing test. Quiet mode (CP 8.21k):
+`scripts/host-bounded.sh` registers every command it runs (a shared `flock` on
+`verify-stamps/host-work.lock`, held by the command and its children until the last of
+them ends), and `run-alone.sh`, holding the timing lock, closes `host-gate.lock` to new
+registrations and waits for the exclusive lock, so a timing step starts on a quiet host and
+new host-bounded work waits until it ends; its own registration (the make recipe around
+it, or a trailing run's `make verify-run`) never counts. `wait-idle` and `check --wait`
+refuse inside registered work while a run is going (its timing step would wait for them). A milestone merge commit is a
 close of its own (it flips rows against its first parent): its own trailing run must pass
 before a tag on it and before the next milestone's first close.
 

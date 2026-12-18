@@ -27,6 +27,9 @@ cleanup() {
 		[ -e "$_r" ] || continue
 		read -r _ _ _p _ _ <"$_r" || continue
 		kill -KILL -- "-$_p" 2>/dev/null || true
+		# Its steps run under timeout, which leads a process group of its
+		# own: the run's session (setsid) holds them all.
+		pkill -KILL -s "$_p" 2>/dev/null || true
 	done
 	if [ -s "$WORK/mark/sleep.pid" ]; then
 		kill -KILL "$(cat "$WORK/mark/sleep.pid")" 2>/dev/null || true
@@ -44,6 +47,10 @@ trap cleanup EXIT HUP INT TERM
 # --- 0. Syntax check ---
 bash -n "$TV" || fail "bash -n failed on $TV"
 bash -n "$0" || fail "bash -n failed on $0"
+
+# CP 8.21k: a registration this suite inherited (run under make or
+# host-bounded.sh) names the real stamp dir, never this suite's.
+unset TARTARUS_HOST_WORK_FD
 
 # The stamp dir and the checkout dir live under $WORK: never the real cache.
 TARTARUS_TRAILING_DIR="$WORK/trailing"
@@ -420,7 +427,26 @@ out=$(TARTARUS_TRAILING_WAIT=2 bash "$TV" wait-idle 2>&1) || rc=$?
 printf '%s\n' "$out" \
 	| grep -qF "the trailing verify-run of ${C72:0:12} is still running after 2s; a timing job never runs beside it" \
 	|| fail "7d: unexpected wait-idle refusal: $out"
+
+# 7e (CP 8.21k quiet mode): inside registered host work, wait-idle and
+# check --wait refuse at once while a run is going (its timing step waits for
+# that work); with nothing going, wait-idle still returns at once.
+rc=0
+SECONDS=0
+out=$(TARTARUS_HOST_WORK_FD=11 TARTARUS_TRAILING_WAIT=30 bash "$TV" wait-idle 2>&1) || rc=$?
+[ "$rc" -eq 1 ] && [ "$SECONDS" -lt 5 ] || fail "7e: wait-idle inside registered work exited $rc after ${SECONDS}s, want an immediate 1: $out"
+printf '%s\n' "$out" | grep -qF "refusing to wait for the trailing verify-run of ${C72:0:12} from inside registered host work" \
+	|| fail "7e: unexpected wait-idle output: $out"
+rc=0
+SECONDS=0
+out=$(TARTARUS_HOST_WORK_FD=11 TARTARUS_TRAILING_WAIT=30 bash "$TV" check --wait "$C72" --root "$REPO" 2>&1) || rc=$?
+[ "$rc" -eq 1 ] && [ "$SECONDS" -lt 5 ] || fail "7e: check --wait inside registered work exited $rc after ${SECONDS}s, want an immediate 1: $out"
+printf '%s\n' "$out" | grep -qF "refusing to wait for the trailing verify-run of ${C72:0:12}" \
+	|| fail "7e: unexpected check --wait output: $out"
 rm -f "$TARTARUS_STAMP_DIR/$C72.running"
+rc=0
+out=$(TARTARUS_HOST_WORK_FD=11 bash "$TV" wait-idle 2>&1) || rc=$?
+[ "$rc" -eq 0 ] && [ -z "$out" ] || fail "7e: wait-idle inside registered work with nothing running exited $rc: $out"
 
 # =============================================================================
 # Section 8: run is internal: only the private copy `start` makes may run it
@@ -529,6 +555,8 @@ verify-run:
 	fail) exit 1 ;; \
 	sleep) echo $$$$ >"$$TVT_MARK/sleep.pid"; exec sleep 60 ;; \
 	alone) scripts/run-alone.sh TestStub -- sh -c "echo '--- PASS: TestStub (0.00s)'" ;; \
+	quiet) n=0; while [ ! -e "$$TVT_MARK/caller-gone" ] && [ $$n -lt 600 ]; do n=$$((n + 1)); sleep 0.05; done; \
+		scripts/run-alone.sh TestStub -- sh -c "test -e $$TVT_MARK/outside-done && echo '--- PASS: TestStub (0.00s)'" ;; \
 	esac
 EOF
 # docker is a stub that logs its calls; `image ls` shows one leftover trail tag.
@@ -685,6 +713,52 @@ if grep -qE 'image rm tartarus:(dev|trail-mine)$' "$MARK/docker.log"; then fail 
 out=$(TARTARUS_TRAILING_WAIT=60 bash "$TV" check --wait "$SA" --root "$SR" 2>&1) \
 	|| fail "11f: a run whose verify-run calls run-alone.sh did not pass: $out"
 no_leftovers 11f
+
+# 11g (CP 8.21k quiet mode): with the real host-bounded.sh, the run's own
+# steps are registered host work, and its timing step waits for host work
+# registered outside the run (and not for the run's own registration): the
+# step's command fails unless the outside work has finished.
+cp "$SCRIPT_DIR/host-bounded.sh" "$SCRIPT_DIR/host-budget.sh" "$SR/scripts/"
+SQ=$(commit_mode quiet)
+rm -f "$MARK/outside-done" "$MARK/outside-release"
+touch "$MARK/caller-gone"
+TARTARUS_HOST_BOUNDED=0 "$SCRIPT_DIR/host-bounded.sh" sh -c "n=0; while [ -d '$MARK' ] && [ ! -e '$MARK/outside-release' ] && [ \$n -lt 2400 ]; do n=\$((n + 1)); sleep 0.05; done; touch '$MARK/outside-done'" &
+outside=$!
+SLEEPERS+=("$outside")
+wait_for 10 sh -c "! flock -x -n '$TARTARUS_STAMP_DIR/host-work.lock' true" || fail "11g: the outside work holds no registration"
+bash "$TV" start "$SQ" --root "$SR" >/dev/null 2>&1 || fail "11g: start failed"
+qlog=$(bash "$TV" status "$SQ" --root "$SR")
+qlog=${qlog#running }
+# The outside work ends only once the run's step is seen waiting for it.
+wait_for 60 grep -qF 'quiet mode: waiting for registered host work to finish' "$qlog" \
+	|| fail "11g: the run's step did not wait for the outside work: $(cat "$qlog")"
+wait_for 30 grep -qF "outside-release" "$qlog" || fail "11g: the wait did not name the outside work: $(cat "$qlog")"
+touch "$MARK/outside-release"
+out=$(TARTARUS_TRAILING_WAIT=90 bash "$TV" check --wait "$SQ" --root "$SR" 2>&1) || {
+	fail "11g: the run's timing step did not pass once the outside work ended: $out $(cat "$qlog" 2>/dev/null)"
+}
+wait "$outside" || fail "11g: the outside work failed"
+no_leftovers 11g
+
+# 11h: start called from inside registered work: the run closes the caller's
+# registration it inherited (its own timing step would wait for it) and
+# passes, with nothing else registered. The run's step starts only once the
+# caller has exited (caller-gone): until then the caller is registered work
+# the step rightly waits for.
+SQ2=$(commit_empty "start inside registered work")
+touch "$MARK/outside-done"
+rm -f "$MARK/caller-gone"
+TARTARUS_HOST_BOUNDED=0 "$SCRIPT_DIR/host-bounded.sh" bash "$TV" start "$SQ2" --root "$SR" >/dev/null 2>&1 \
+	|| fail "11h: start inside registered work failed"
+touch "$MARK/caller-gone"
+out=$(TARTARUS_TRAILING_WAIT=60 bash "$TV" check --wait "$SQ2" --root "$SR" 2>&1) || {
+	qlog=$(bash "$TV" status "$SQ2" --root "$SR")
+	fail "11h: a run started inside registered work did not pass (did it keep the caller's registration?): $out $(cat "${qlog#* }" 2>/dev/null)"
+}
+q2log=$(bash "$TV" status "$SQ2" --root "$SR")
+q2log=${q2log#pass }
+if grep -qF 'waiting for registered host work' "$q2log"; then fail "11h: the run's step waited (for the caller's registration): $(cat "$q2log")"; fi
+no_leftovers 11h
 
 # =============================================================================
 # Section 12: a merge commit counts by its first-parent diff (a milestone

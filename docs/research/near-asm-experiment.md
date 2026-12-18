@@ -1,15 +1,98 @@
-# Near-assembly speed experiment (CP 8.21f)
+# Near-assembly speed experiment (CP 8.21f, re-measured at CP 8.21k)
 
 Three routines, written four ways plus controls, measured on two lanes, to decide what form **Tier -1** (assembly) should take for speed. Date: 2026-12-16 (Alaska time; `results.json` records the UTC date, 2026-12-17). Host: one Zen 4 laptop part. **Timing verdicts are Zen 4 verdicts.**
 
-**Status: closed with its held cells reported (Andrew's ruling, 2026-12-16).** The experiment was measured twice. Each run left a few of its 642 implementation cells (every implementation of 53 cases on two lanes) above the 5% A/A ceiling after their one retry: 8 with CPU 10 (the bench core's SMT sibling) online, 10 with it offline. Only 2 cells held in both runs. The ceiling is not loosened. A held cell is inconclusive, and no conclusion here rests on one. Andrew ruled that the card closes with them reported (ledger entry L-050). Re-running this experiment is the acceptance test of the two timing-method items that CP 8.21g plans. See [Held cells and the two runs](#held-cells-and-the-two-runs).
+**Status: re-measured at CP 8.21k on the fixed harness (2026-12-17).** Every implementation's round now runs in a process of its own after a discarded warm-up round, each case's rounds are spread over at least three sandbox runs, and the timing step runs alone on a quiet host. The final run held 260 of 644 cells, mostly routines under 50 cycles. Getting there found two regimes the CP 8.21f harness could not see: the *first-runner* effect and *run-wide* regimes. **How held cells are judged from now on (Andrew, 2026-12-17):** they stay reported with no verdict (ledger L-050 unchanged), and the harness times one implementation per process. See [Re-measured at CP 8.21k](#re-measured-at-cp-821k).
 
-**Numbers.** Every number comes from the run with CPU 10 offline (the **cited run**), as that run saved it in `testdata/near-asm/results/`:
+**CP 8.21f's status (kept as that card's record): closed with its held cells reported (Andrew's ruling, 2026-12-16).** The experiment was measured twice. Each run left a few of its 642 implementation cells (every implementation of 53 cases on two lanes) above the 5% A/A ceiling after their one retry: 8 with CPU 10 (the bench core's SMT sibling) online, 10 with it offline. Only 2 cells held in both runs. The ceiling is not loosened. A held cell is inconclusive, and no conclusion here rests on one. Andrew ruled that the card closes with them reported (ledger entry L-050). See [Held cells and the two runs](#held-cells-and-the-two-runs).
 
-- [`tables.md`](../../testdata/near-asm/results/tables.md): the printed tables;
-- `results.json`: every round's sample, the APERF readings and the rounds redone.
+**Numbers.** The CP 8.21k section cites the CP 8.21k run, as it saved itself in `testdata/near-asm/results/`:
 
-The **first run's** tables, saved verbatim from its log, are in [`tables-run1.md`](../../testdata/near-asm/results/tables-run1.md). That run saved no raw samples because of a path bug, since fixed. The layout diagnostic's output is in [`diag-layout-sha.txt`](../../testdata/near-asm/results/diag-layout-sha.txt). Where the two runs disagree, both values are given.
+- [`tables.md`](../../testdata/near-asm/results/tables.md): the printed tables, with the held cells listed;
+- `results.json`: every round's sample, each process's stack offset (`stack_offsets`), the APERF readings and the rounds redone.
+
+Every other section cites CP 8.21f's run with CPU 10 offline (the **cited run**). Its tables are kept as [`tables-cp8.21f.md`](../../testdata/near-asm/results/tables-cp8.21f.md), and its `results.json` stays in the history (`git show 9723497:testdata/near-asm/results/results.json`). The **first run's** tables, saved verbatim from its log, are in [`tables-run1.md`](../../testdata/near-asm/results/tables-run1.md). That run saved no raw samples because of a path bug, since fixed. The layout diagnostic's output is in [`diag-layout-sha.txt`](../../testdata/near-asm/results/diag-layout-sha.txt). Where the two CP 8.21f runs disagree, both values are given.
+
+## Re-measured at CP 8.21k
+
+**The final harness** (CP 8.21k; nothing loosened):
+
+- **One process per implementation and round** (Andrew's ruling, 2026-12-17). `run.sh` calibrates each case's batch sizes once (`driver calls`). Then, for every round, it starts one process per implementation, in an order the round rotates (`driver time <case> <round> <slot> <calls>...`). Each process runs one warm-up round, timed exactly like the measured one and thrown away. It then runs the measured round and, unless it timed the twin, replays every call it made beside the twin.
+- **Rounds spread over sandbox runs.** A sandbox run (a fresh container and build) takes at most 7 rounds of a case, so each case's 21 rounds come from at least three runs. The 1 MiB copy takes 2 rounds a run: each of its rounds replays about 2 GiB beside the twin's byte loop (12-28 s a round, measured in the image), and docker gives a run 180 s. The first run's batch sizes are passed to the later runs, so a case keeps one calibration.
+- **Layouts are recorded and checked.** Each process prints its stack offset within the page (`stack_offsets`, per case and implementation). The test requires one offset per round and at least 4 distinct offsets among 21. The final run saw 17-21 distinct offsets per implementation.
+- **Same patience for a busy sibling.** A try now times one implementation, about 1/6 of the old try. After a busy try, the driver waits as long as the other implementations' batches would have taken, so the unchanged 200 tries still cover as much time as before. One run failed before this, when the sibling stayed busy for about 4 s.
+- **The APERF check re-reads a high reading, at most three reads.** APERF counts the core's cycles while an interrupt or another task runs on it, so a working clock can read too high once but never too low. One run failed on a single reading of 8,742,797 cycles (bound 2,500,000), in about 6,900 processes. A low reading still fails at once, and the bounds are unchanged.
+- **Quiet mode.** The run went through `scripts/run-alone.sh`, which now also waits until no registered host work (`scripts/host-bounded.sh`) is running and holds new work back until it ends.
+- **One measurement row** (century-path review D3): `ll`, `addmul8` with one C99 `unsigned long long` product per limb (`ll.c`). It is a data point only; no dialect changes.
+
+**Three runs, one finding each.** All used `TARTARUS_IMAGE=tartarus:dev` (built 2026-12-17), CPU 10 online and AC power. Diff-exec cases: 70,799 per lane (66,799 plus 4,000 for `ll`), all equal, and every timed input stream was replayed beside the twin.
+
+| Run | Harness | Held | What it found | Tables |
+| :- | :- | -: | :- | :- |
+| shared | one process per round, all implementations in it | 358 | the first-runner effect | [`tables-cp8.21k-shared.md`](../../testdata/near-asm/results/tables-cp8.21k-shared.md) |
+| one run | one process per implementation and round, each case in one sandbox run | 231 | a run-wide regime (i386 SHA extension) | [`tables-cp8.21k-onerun.md`](../../testdata/near-asm/results/tables-cp8.21k-onerun.md) |
+| **final** | the same, rounds over at least three sandbox runs | 260 | (the run cited below) | [`tables.md`](../../testdata/near-asm/results/tables.md) |
+
+**The first-runner effect** (found by the shared run; the mechanism is not measured).
+
+- In a fresh process, the implementation that runs first in the rotation reads about 3 cycles a call faster than in the other processes, for the whole process. The samples show it as a period: on x86_64 `copy0`, the twin read 6.0 cycles in rounds 0, 6, 12 and 18 (where it ran first) and 9.0 in the rest, o3 6.0 in rounds 1, 7, 13 and 19, and so on.
+- It explained most of that run's x86_64 held cells: without each implementation's first-runner processes, 56 of the 212 would still have been held. On i386 it explained part (105 of 146).
+- **It biased the CP 8.21f run.** There all rounds shared one process, and the twin, calibrated first, kept the edge in every round. So CP 8.21f's short-routine ratios against the twin are skewed by a few cycles, on routines of 6-30 cycles.
+- **One implementation per process removes it:** each implementation is always its process's first and only runner. In the final run, x86_64 `copy0` reads 6.0 cycles for twin, o3 and v3 alike (the median of 21 processes each).
+
+**Run-wide regimes** (found by the one-run run; the mechanism is not measured).
+
+- In that run, the i386 SHA-extension kernel read 192.5 cycles in all 21 of its processes. In eight later sandbox runs of the same source, it read 146-147.
+- One probe run read generated SHA at 988 cycles in every process, against about 690 in every other run.
+- Every build put the functions at the same addresses (the driver is not position-independent, and the build is deterministic), so the code's addresses are not the cause.
+- Such a regime holds for every process of one sandbox run, so per-process spreading cannot see it. Spreading each case over at least three runs turns it into A/A spread: a held cell, not a verdict.
+
+**What stands** (medians; spread = the cell's A/A spread over its 21 processes):
+
+| Lane | Cell | CP 8.21f cited run | CP 8.21k one run | CP 8.21k final (spread) | Held |
+| :- | :- | -: | -: | -: | :- |
+| x86_64 | sha ni | 146.2 | 145.5 | 145.5 (0.18%) | no |
+| x86_64 | sha twin | 727.9 | 727.9 | 727.4 (1.53%) | no |
+| x86_64 | sha asm | 596.5 | 595.8 | 595.8 (0.73%) | no |
+| x86_64 | sha gen | 763.0 | 610.2 | 610.9 (1.11%) | no |
+| i386 | sha ni | 146.7 | 192.5 | 146.7 (1.02%) | no |
+| i386 | sha twin | 834.8 | 832.2 | 832.9 (0.54%) | no |
+| i386 | sha asm | 798.2 | 798.7 | 797.7 (1.99%) | no |
+| i386 | sha gen | 694.2 | 690.6 | 690.4 (0.81%) | no |
+| i386 | addmul8 twin | 141.9 | 127.7 | 127.7 (20.84%) | yes |
+| i386 | addmul8 asm | 22.2 | 22.2 | 22.2 (2.60%) | no |
+| i386 | addmul8 ll | | 33.0 | 33.0 (0.28%) | no |
+| i386 | addmul8 gen | 150.8 | 139.7 | 139.5 (2.94%) | no |
+| x86_64 | addmul8 asm | 9.0 | 8.8 | 8.8 (9.17%) | yes |
+| x86_64 | addmul8 gen | 13.8 | 13.3 | 13.3 (3.75%) | no |
+| x86_64 | addmul8 ll | | 21.4 | 21.4 (25.11%) | yes |
+| x86_64 | add8 asm | 10.0 | 7.0 | 7.0 (0.01%) | no |
+| x86_64 | add8 gen | 14.0 | 14.0 | 14.0 (0.01%) | no |
+
+- **SHA-256: every cell is clean, and both layout questions are settled.**
+  - The SHA extensions run 5.00× (x86_64) and 5.68× (i386) faster than the twin.
+  - On i386, generated C89 beats the hand scalar assembly by 13.5% (690.4 against 797.7).
+  - On x86_64, generated SHA ran 610.9 cycles across 21 processes in three sandbox runs, within 2.5% of the hand assembly. CP 8.21f's 763 was one slow process, and the one-run run's i386 `ni` at 192.5 was one slow sandbox run.
+- **`mul_wide` and `add_with_carry`: the gaps hold, with verdicts where the cells are clean.**
+  - i386 `addmul8`: the hand `mull` chain runs 22.2 cycles (2.60% spread), against 139.5 for generated C89. The twin's cell is held: 127.7 in 20 processes and 152.5 in one.
+  - x86_64 `add8`: asm runs 7.0 against generated C89's 14.0, 2.00×, both clean.
+  - x86_64 `addmul8`: asm runs 8.8 against generated C89's 13.3, 1.51×, but the asm cell is held (one process at 9.5).
+  - The Tier -1 ruling (Andrew, 2026-12-16) is not reopened here.
+- **D3: C99 `long long` on i386.** One `unsigned long long` product per limb runs `addmul8` in 33.0 cycles (0.28% spread), 3.87× faster than the twin by medians. That is no verdict, because the twin's cell is held. The hand `mull` chain is 1.49× faster again. On x86_64, `ll` runs 21.4 cycles, as fast as proto there (held: its processes ran 19.5-24.4).
+- **What the held cells are now.** Leaving out the 1 MiB copy, 255 cells are held in the final run. 250 of them have spread inside a sandbox run, and only 5 differ just between runs. Mostly that is one process of 21 reading high: x86_64 `copy0` twin 9 cycles in 2 processes and 6.0 in the rest, i386 `copy4096u` proto 391.2 in one and about 296 in the rest. 224 of the 260 are routines under 50 cycles. On this host, wall-clock timing of short routines is decided by single processes, which is the case for the static pipeline model in v0.4.1 milestone 4.
+
+**Every paired-rule timing, and its process model** (Do step 1). `internal/timing/processmodel_test.go` (`TestTimingProcessModels`) lists them, with the reason each cannot keep a layout regime, and fails when a timing check appears that is not in the list:
+
+| Check | Process model |
+| :- | :- |
+| near-assembly experiment (`judge`) | one process per implementation and round, warm-up discarded, rounds over at least three sandbox runs (this card) |
+| L4-bench (`RunBench`, `measureBenchAA`, `compareBench`, `compareBenchSources`) | one sandbox and bench process per sample; the source-form oracle now runs one process per round with an ordered warm-up pair (this card) |
+| `TestBenchRepeatStability`, `TestBenchRatioStability` | one bench process per run |
+| `TestObjConstZeroCostE2E`, `TestInlineParity`, `TestRestrictParity`, `checkSiteAssertCore` | one bench process per round and side; `TestRestrictParity`'s bench gained an untimed warm-up block (this card) |
+| `TestSlowSyntheticCoreFails` | a planted 2× slowdown in both sides of each process: common-mode, no layout can hide it |
+| `TestPairedVerdict`, `calibrateBenchTicks` | time no code (fixed samples; the TSC against wall time) |
+
+**Host note.** NVMe queue 8 and the audio controller deliver their interrupts on CPU 11, the bench CPU (about 30,000 NVMe interrupts by this card's end). Moving them needs root; it is in STATE.md's notes for later.
 
 ## The answer in brief
 
@@ -27,7 +110,7 @@ The **first run's** tables, saved verbatim from its log, are in [`tables-run1.md
 - **Scalar SHA-256 is generator territory, with a layout caveat.**
   - On i386, generated, fully unrolled C89 beats the best hand scalar assembly by 15% (694 vs 798 cycles, in both runs).
   - On x86_64 it ran within 3.1% of the hand assembly (615.0 vs 596.5) in the first run and within 3.0-4.1% in each of six fresh diagnostic processes.
-  - In the cited run it ran 28% slower (763), in a slow regime that lasted that process's whole life. The evidence points to memory layout; the mechanism is not measured.
+  - In the cited run it ran 28% slower (763), in a slow regime that lasted that process's whole life. The evidence points to memory layout; the mechanism is not measured. [**CP 8.21k:** 615.5 cycles in all 21 fresh processes, 0.04% spread.]
 - **Tier -1's speed role is ruled narrow (Andrew, 2026-12-16).**
   - Tier -1 gets a short, named list: ISA kernels and a few lane primitives, each behind a C89 twin.
   - Everything else is reached from Tier 0 through generators and per-lane build choices.
@@ -35,7 +118,7 @@ The **first run's** tables, saved verbatim from its log, are in [`tables-run1.md
 - **The timing rule has a blind spot, which this card found.**
   - All A/A rounds of a case share one process. So a layout regime that lasts the whole process never shows in the spread.
   - Example: x86_64 generated SHA was a 0.95× "fail" with a 0.9% band in one run, and 1.18× faster than the twin in the other.
-  - CP 8.21g plans the fix: rounds spread across fresh layouts, plus deterministic verdicts for short routines.
+  - CP 8.21g plans the fix: rounds spread across fresh layouts, plus deterministic verdicts for short routines. [**Spread across fresh processes at CP 8.21k**, which found the first-runner effect: see [Re-measured at CP 8.21k](#re-measured-at-cp-821k).]
 
 ## Tier -1: the speed role (ruled)
 
@@ -178,11 +261,11 @@ Per call, core cycles (APERF) unless marked "ticks". Ratios are twin/implementat
 | Run | CPU 10 | Held after the retry (A/A spread) |
 | :- | :- | :- |
 | first ([`tables-run1.md`](../../testdata/near-asm/results/tables-run1.md)) | online; rounds with a busy sibling redone | x86_64 copy40 asm 9.98%, copy264 v3 6.43%; i386 copy16 twin 11.17%, copy88 proto 6.65%, copy104 proto 6.24%, copy152 proto 5.25%, copy224 gen 6.06%, addmul8 proto 9.21% |
-| cited ([`tables.md`](../../testdata/near-asm/results/tables.md)) | offline (Andrew's ruling) | x86_64 copy152 asm 6.06%, copy320u asm 10.77%; i386 copy16 twin 8.60%, copy128 gen 6.73%, copy152 asm 51.87%, copy1048576 o3 13.56% and proto 11.67%, addmul8 o3 7.79%, proto 6.79%, gen 8.53% |
+| cited ([`tables-cp8.21f.md`](../../testdata/near-asm/results/tables-cp8.21f.md)) | offline (Andrew's ruling) | x86_64 copy152 asm 6.06%, copy320u asm 10.77%; i386 copy16 twin 8.60%, copy128 gen 6.73%, copy152 asm 51.87%, copy1048576 o3 13.56% and proto 11.67%, addmul8 o3 7.79%, proto 6.79%, gen 8.53% |
 
 **SMT is not the cause.** With the sibling offline, 10 cells held instead of 8, and only i386 copy16 twin and i386 addmul8 proto held in both runs. The sibling probe still flagged rounds with CPU 10 offline: 164 rounds redone on x86_64 and 178 on i386, over 53 cases each. So the probe also catches slow readings that have nothing to do with a sibling.
 
-**What the held cells are** (the raw samples are in `results.json`):
+**What the held cells are** (the raw samples are in the cited run's `results.json`):
 
 - **A slow first round.** On i386 `addmul8`, every column ran slower in round 0 (twin 144.4 cycles, then 140.9-143.5; proto 184.6, then 172.8-176.9). The spread is round 0 against the rest.
 - **One-cycle flips, or one odd round, in short copies.**
@@ -212,7 +295,7 @@ Per call, core cycles (APERF) unless marked "ticks". Ratios are twin/implementat
 - **The two timing-method items CP 8.21g plans** (Andrew: both) [**Placed (Andrew, 2026-12-17, CP 8.21g P8):** layout spread and a quiet mode in CP 8.21k; the static pipeline model in v0.4.1 milestone 4]:
   1. Spread every paired-rule timing's rounds across fresh layouts, with a warm-up round, so a layout regime shows as noise instead of as a verdict.
   2. Judge short routines deterministically, from instruction counts and a static pipeline model. Measurement checks the model on lanes that have a clock, and a disagreement between them is reported as a finding. Such a model is also the first piece of the machine model Ambrosia's code generator needs.
-- **Acceptance test:** re-running this experiment on the fixed harness. This report is updated then.
+- **Acceptance test:** re-running this experiment on the fixed harness. This report is updated then. [**Done at CP 8.21k (2026-12-17):** [Re-measured at CP 8.21k](#re-measured-at-cp-821k).]
 
 **What does not depend on held or moved cells.**
 
@@ -251,7 +334,7 @@ That is 66,799 cases per lane, all equal, in both runs. Every timed case then en
 **Timing.**
 
 - **Where it runs.** On one core (`TARTARUS_BENCH_CPU`, CPU 11), with nothing else timed beside it, inside the island 0-11. In the cited run, its SMT sibling CPU 10 was offline (Andrew took it offline and back, since that needs root). In the first run it was online and ran desktop work.
-- **Processes.** `run.sh` starts the driver once per case, and once more for a retry.
+- **Processes.** `run.sh` starts the driver once per case, and once more for a retry. [**CP 8.21k:** one process per implementation and round, over at least three sandbox runs; see [Re-measured at CP 8.21k](#re-measured-at-cp-821k).]
 - **Rounds.** In each of 21 rounds, every implementation runs 15 batches, interleaved with the other implementations' batches in rotated order. Its sample for the round is the **median** of its 15.
 - **Unit, chosen by bound** (Andrew's scope for this card):
   - A working set within the 1 MiB L2 is timed in **core cycles**: APERF, the core's actual clock cycles in C0, read from user mode with `rdpru`.
@@ -298,5 +381,5 @@ NEARASM_OUT=testdata/near-asm/results scripts/run-alone.sh TestNearAsmExperiment
 
 - **The first command** is the card's check.
 - **The second** also writes `results.json` (raw samples, APERF readings, rounds redone) and `tables.md`. From this card's close on, both also list the held cells. The cited run predates that field, so its held cells were derived from its samples.
-- **Run time:** a full run takes about ten minutes, on CPU 11 only.
+- **Run time:** a full run takes about 26 minutes (CP 8.21k: one process per round, a warm-up round and a replay in each), on CPU 11 only. The CP 8.21k run used `TARTARUS_IMAGE=tartarus:dev`.
 - **For the cited run's condition:** before starting, take CPU 10 offline with `echo 0 | sudo tee /sys/devices/system/cpu/cpu10/online`. Afterwards, bring it back with `echo 1`.
