@@ -6,7 +6,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -375,6 +377,9 @@ type kernelRun struct {
 	output  string
 	console string
 	qemu    cmdResult
+	// guest is what watchKernelBoot read from a boot near the end of its
+	// budget ("" for one that ended before that).
+	guest string
 }
 
 // kernelSerialMinor returns the minor number of a serial device node
@@ -472,11 +477,104 @@ func kernelQEMUArgs(row lanes.Lane, kernel, initrd, consoleLog, outputLog, token
 	args := append([]string{}, row.Kernel.Machine...)
 	args = append(args,
 		"-accel", "tcg", "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
-		"-serial", "file:"+consoleLog)
+		"-qmp", "unix:"+kernelControlSocket+",server=on,wait=off", "-serial", "file:"+consoleLog)
 	if !kernelSharedConsole(row) {
 		args = append(args, "-serial", "file:"+outputLog)
 	}
 	return append(args, "-kernel", kernel, "-initrd", initrd, "-append", cmdline)
+}
+
+// kernelControlSocket is the emulator's control socket, in the boot's own
+// directory (the emulator runs there; a Unix socket's path must be short).
+const kernelControlSocket = "qmp.sock"
+
+// watchKernelBoot (CP 8.24) keeps the evidence of a boot that hangs: one
+// sparc64-kernel boot stood still before init for its whole minute, with
+// nothing on its console to say where. Shortly before budget ends it reads
+// the guest's registers from a still running emulator. It changes no
+// verdict: the text is only part of a timed-out boot's diagnostic. The
+// returned stop ends the watch and returns the text.
+func watchKernelBoot(ctx context.Context, socket string, budget time.Duration) (stop func() string) {
+	ctx, cancel := context.WithCancel(ctx)
+	text := make(chan string, 1)
+	go func() {
+		select {
+		case <-ctx.Done():
+			text <- ""
+		case <-time.After(budget - min(8*time.Second, budget/2)):
+			text <- kernelGuestState(ctx, socket)
+		}
+	}()
+	return func() string {
+		cancel()
+		return <-text
+	}
+}
+
+// kernelGuestState reads the guest's registers three times, a second apart,
+// over the emulator's control socket: the first reading whole, then only the
+// lines that changed, so a guest that stands still tells from one that loops.
+// What went wrong, if anything, is part of the text.
+func kernelGuestState(ctx context.Context, socket string) string {
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return "no registers: " + err.Error()
+	}
+	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
+	replies := json.NewDecoder(conn)
+	ask := func(command string) (string, error) {
+		if _, err := conn.Write([]byte(command + "\n")); err != nil {
+			return "", err
+		}
+		for {
+			var m struct {
+				Return any `json:"return"`
+				Error  any `json:"error"`
+			}
+			if err := replies.Decode(&m); err != nil {
+				return "", err
+			}
+			if m.Error != nil {
+				return "", fmt.Errorf("the emulator refused: %v", m.Error)
+			}
+			if m.Return != nil { // else its greeting, or an event
+				s, _ := m.Return.(string)
+				return strings.ReplaceAll(s, "\r\n", "\n"), nil
+			}
+		}
+	}
+	if _, err := ask(`{"execute":"qmp_capabilities"}`); err != nil {
+		return "no registers: " + err.Error()
+	}
+	var out strings.Builder
+	var last []string
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		s, err := ask(`{"execute":"human-monitor-command","arguments":{"command-line":"info registers"}}`)
+		if err != nil {
+			fmt.Fprintf(&out, "reading %d: %v\n", i+1, err)
+			break
+		}
+		lines := strings.Split(strings.TrimSpace(s), "\n")
+		fmt.Fprintf(&out, "reading %d:", i+1)
+		changed := 0
+		for k, l := range lines {
+			if k >= len(last) || last[k] != l {
+				out.WriteString("\n" + l)
+				changed++
+			}
+		}
+		if changed == 0 {
+			out.WriteString(" unchanged")
+		}
+		out.WriteString("\n")
+		last = lines
+	}
+	return strings.TrimSpace(out.String())
 }
 
 // kernelToken draws the token of one boot: init ends every marker with it
@@ -556,8 +654,9 @@ func bootKernelWith(ctx context.Context, row lanes.Lane, tmpDir, kernel string, 
 	if id, err := kernelInitramfsKey(row, initData, progs); err == nil {
 		spec.pinned = map[string]string{initrd: id}
 	}
+	stop := watchKernelBoot(ctx, filepath.Join(tmpDir, kernelControlSocket), kernelBootBudget(row))
 	res := runExec(ctx, spec)
-	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res}
+	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res, guest: stop()}
 	if kernelSharedConsole(row) {
 		run.output = run.console
 	} else {
@@ -753,7 +852,8 @@ func kernelIncompleteDiagnostic(row lanes.Lane, run kernelRun, booted bool, resu
 
 // kernelPortsTail is the end of a boot's output for a diagnostic: the last
 // lines of the output port and, where it is a port of its own, of the
-// console, then the emulator's own complaints.
+// console, then the emulator's own complaints and, for a boot cut off at its
+// budget, the guest's registers.
 func kernelPortsTail(row lanes.Lane, run kernelRun) string {
 	var msg string
 	if t := tailLines(run.output, 12); t != "" {
@@ -765,6 +865,9 @@ func kernelPortsTail(row lanes.Lane, run kernelRun) string {
 	}
 	if t := tailLines(console, 12); t != "" {
 		msg += " Console: " + t
+	}
+	if run.timedOut && run.guest != "" {
+		msg += " Guest registers before the cut-off: " + run.guest
 	}
 	return msg
 }

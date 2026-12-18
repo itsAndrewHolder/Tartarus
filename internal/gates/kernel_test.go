@@ -1,15 +1,18 @@
 package gates
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -325,7 +328,7 @@ func TestKernelBootPlan(t *testing.T) {
 		}
 		for _, need := range []string{
 			strings.Join(row.Kernel.Machine, " "), "-accel tcg", "-display none", "-monitor none", "-nic none", "-no-reboot",
-			serial, "-kernel /k/img", "-initrd /tmp/i.cpio",
+			"-qmp unix:qmp.sock,server=on,wait=off", serial, "-kernel /k/img", "-initrd /tmp/i.cpio",
 		} {
 			if !strings.Contains(line, need) {
 				t.Errorf("%s: emulator arguments lack %q: %s", row.Name, need, line)
@@ -707,6 +710,9 @@ func TestKernelBootWith(t *testing.T) {
 			tests := []testProgram{{label: "test_a.c"}, {label: "test_hang.c"}}
 			if d := kernelIncompleteDiagnostic(row, run, booted, res, tests, guests); d.RuleID != "T-L3-KERNEL-TIMEOUT" || d.File != "test_hang.c" {
 				t.Errorf("hung boot diagnostic %+v", d)
+			} else if !strings.Contains(d.Message, "Guest registers before the cut-off: no registers: ") {
+				// The stand-in opens no control socket: that is said, not hidden.
+				t.Errorf("hung boot diagnostic says nothing about the guest's registers: %s", d.Message)
 			}
 
 			// A cancelled check stops the emulator at once.
@@ -724,5 +730,53 @@ func TestKernelBootWith(t *testing.T) {
 	if run.setup == nil || run.setup.RuleID != "T-L3-KERNEL-BOOT" || run.setup.FaultClass != diag.FaultInfrastructure ||
 		!strings.Contains(run.setup.Message, "linux-sparc64 is missing") {
 		t.Errorf("missing kernel image: %+v", run.setup)
+	}
+}
+
+// TestKernelGuestState (CP 8.24): the registers of a boot near its cut-off,
+// read from a stand-in control socket that greets, sends events between its
+// replies and, at the third reading, refuses.
+func TestKernelGuestState(t *testing.T) {
+	dir, err := os.MkdirTemp("", "qmp") // a Unix socket's path must be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, kernelControlSocket)
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprintln(c, `{"QMP": {"version": {}, "capabilities": []}}`)
+			in := bufio.NewScanner(c)
+			for _, reply := range []string{
+				`{"return": {}}`,
+				`{"event": "RESUME"}` + "\n" + `{"return": "pc: 1000\r\npil: 15\r\n"}`,
+				`{"return": "pc: 1004\r\npil: 15\r\n"}`,
+				`{"error": {"class": "GenericError", "desc": "gone"}}`,
+			} {
+				if !in.Scan() {
+					break
+				}
+				fmt.Fprintln(c, reply)
+			}
+			c.Close()
+		}
+	}()
+	got := kernelGuestState(context.Background(), socket)
+	if want := "reading 1:\npc: 1000\npil: 15\nreading 2:\npc: 1004\nreading 3: the emulator refused: "; !strings.HasPrefix(got, want) {
+		t.Errorf("guest state %q, want prefix %q", got, want)
+	}
+	// A boot that ends in time is never asked, and the watch ends with it.
+	start := time.Now()
+	if s := watchKernelBoot(context.Background(), socket, time.Minute)(); s != "" || time.Since(start) > time.Second {
+		t.Errorf("a finished boot's watch returned %q after %s", s, time.Since(start))
 	}
 }
