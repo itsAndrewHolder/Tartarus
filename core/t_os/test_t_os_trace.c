@@ -46,13 +46,14 @@ static void tr_str(const char *s)
 /* Prints v in decimal (v >= 0). */
 static void tr_dec(t_isys v)
 {
+    static const char digits[] = "0123456789";
     char d[24];
     t_u32 i = (t_u32)sizeof(d);
     t_usys u = (t_usys)v;
 
     do {
         --i;
-        d[i] = (char)('0' + (int)(u % 10UL));
+        d[i] = digits[u % 10UL];
         u /= 10UL;
     } while ((u != 0UL) && (i > 0U));
     tr_out(&d[i], (t_u32)sizeof(d) - i);

@@ -79,7 +79,7 @@ static void com1_put_u32(t_u32 v)
         return;
     }
     while ((v > 0U) && (idx < 15)) {
-        buf[idx] = (char)('0' + (int)(v % 10U));
+        buf[idx] = "0123456789"[v % 10U];
         v /= 10U;
         ++idx;
     }

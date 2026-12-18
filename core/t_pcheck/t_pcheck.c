@@ -569,6 +569,19 @@ static void pcheck_scan_single_line(const t_u8 *buf,
                                       t_bool in_comment,
                                       pcheck_out_t *out)
 {
+    /* The finding kinds in code order: a kind code picks its kind here, so
+     * no cast gives the enum a value it does not name (Rule 10.5, CP 8.22). */
+    static const t_pcheck_kind_t kinds[9] = {
+        T_PCHECK_KIND_NONE,
+        T_PCHECK_KIND_PROVENANCE_STAMP,
+        T_PCHECK_KIND_LINE_LEN,
+        T_PCHECK_KIND_PRAGMA_PACK,
+        T_PCHECK_KIND_PRAGMA_ONCE,
+        T_PCHECK_KIND_UNDEF,
+        T_PCHECK_KIND_HEADER_GUARD,
+        T_PCHECK_KIND_HEADER_EXTERN_C,
+        T_PCHECK_KIND_PUBLIC_DOC
+    };
     t_u32 line_end = raw_end;
     t_u32 line_len;
     t_assert(line_start <= raw_end);
@@ -584,8 +597,9 @@ static void pcheck_scan_single_line(const t_u8 *buf,
     }
     if ((in_comment == T_FALSE) && (line_len > (t_u32)0U)) {
         t_u32 pp_kind = t_pcheck_check_pp_line(&buf[line_start], line_len);
-        if (pp_kind != (t_u32)T_PCHECK_KIND_NONE) {
-            pcheck_record(out, (t_pcheck_kind_t)pp_kind, line_no, (t_u32)1U, (t_u32)0U);
+        if ((pp_kind != (t_u32)T_PCHECK_KIND_NONE) &&
+            (pp_kind < (t_u32)(sizeof(kinds) / sizeof(kinds[0])))) {
+            pcheck_record(out, kinds[pp_kind], line_no, (t_u32)1U, (t_u32)0U);
         }
     }
 }

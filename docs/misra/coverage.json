@@ -915,17 +915,18 @@
   },
   {
    "id": "Rule 10.2",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R10-2",
     "T-MISRA-10.2"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/essential/neg_char_add",
    "owner_checkpoint": "8.22",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: character +/- only as digit or letter offsets, or constant offsets stored back."
   },
   {
    "id": "Rule 10.3",
@@ -959,17 +960,18 @@
   },
   {
    "id": "Rule 10.5",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R10-5",
     "T-MISRA-10.5"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/essential/neg_cast_bool",
    "owner_checkpoint": "8.22",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: casts into or out of Boolean, into another enum, char to or from floating."
   },
   {
    "id": "Rule 10.6",
@@ -1264,16 +1266,18 @@
   },
   {
    "id": "Rule 14.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R14-1",
     "T-MISRA-14.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/essential/neg_float_loop",
    "owner_checkpoint": "8.22",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: a floating object deciding a loop exit and modified in the loop."
   },
   {
    "id": "Rule 14.2",

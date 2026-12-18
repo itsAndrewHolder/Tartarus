@@ -837,6 +837,73 @@
       ],
       "reason": "Andrew 2026-12-17 ('Well, if you want to amend again, I allow it', CP 8.21a), after undoing the uncommitted first amendment in the local amendment counter was refused as editing a budget counter; same route as L-041 (a raise chosen over undoing uncommitted amendments) and L-044 (+1 for an agent ordering mistake). No gate, check or other cap changes with this entry.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHwZ6V5tUo2gCCnGouSc9RCOJzg3IgXVyBokCLLN1XS+lk\nlqf9mLNoqpVGv4t8otpVarw3ccEYoHptZvveWNUAc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-064",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_os max_amendments 25 -> 26 (16 -> 26 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056, L-062, L-063): one amendment for the CP 8.22 essential-type rules. test_t_os.c traces Booleans with bool_is instead of casting them to t_u32 (12 lines) and builds its out-of-range whence, signal, rounding, family, socket-type and shutdown arguments with a byte store (raw_store) instead of a cast into the enum (11 lines); test_t_os_trace.c prints digits from a table instead of '0' + n; formal_t_os.c builds its nondeterministic signal, rounding mode and t_bool the same byte-wise way (3 lines). Same values on every lane; the Dir 4.2 review is re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 26"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCURRmzCWcjRx1s2RmRWrUaNz6bdWgJBA19q/henpGKQwV\nmmGjwGfdmhSmBzCmGB20p6yxNTnSctuy0WCekTzww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-065",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_sb max_amendments 4 -> 5 (3 -> 5 against the branch base, with L-025): one amendment for the CP 8.22 essential-type rules. test_t_sb.c writes the out-of-range builder status 7 byte by byte (raw_store) instead of casting 7 into t_sb_status_t; the check it feeds (t_sb_status refuses a corrupt builder) is unchanged",
+      "paths": [
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 5"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBvUj9Jtr3BcF6SmQmwACklR7ZI+Sy6xyaFQxaRkR1O3s7\nl71JkOapwAd2Pd/1LOpysVFFWZPV190/p/r/Sd6w4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-066",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_str max_amendments 3 -> 4: one amendment for the CP 8.22 essential-type rules. test_t_str.c's bool_is traces a Boolean as 0 (T_FALSE), 1 (T_TRUE) or 2 (neither) instead of casting it to t_u32; the traced values for every correct result are unchanged",
+      "paths": [
+        "core/t_str/tartarus.json:36 max_amendments 3 -> 4"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAeLvnB+zJPqQZS9Dii4BcHDjpESpal2Y6lgPW05aAG5kL\n+m4Oal1T0FD0G8/KkJMQ+8NsQ9lEKhIN46bQpAOg4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-067",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "l",
+      "what": "Runtime size budget raised for the CP 8.22 character rule (T-M25-R10-2 kept as strict as the card): the DOS and LEON3 decimal printers (com1_put_u32, uart_put_u32) pick each digit from \"0123456789\" instead of computing (char)('0' + v % 10U). dos16 .text 6083 -> 6085 and .rodata 164 -> 174; leon3-bare .text 12992 -> 13000 (.rodata unchanged at 280); every other lane and field unchanged. The two recorded Cppcheck Rule 10.8 runtime findings on the old lines are gone (own-findings.json shrinks by two)",
+      "paths": [
+        "docs/runtime-size-budget.json:6 lane dos16 text 6083 -> 6085",
+        "docs/runtime-size-budget.json:6 lane dos16 rodata 164 -> 174",
+        "docs/runtime-size-budget.json:12 lane leon3-bare text 12992 -> 13000"
+      ],
+      "reason": "Andrew 2026-12-17 (CP 8.22, ruling 2): 'Is raising the better path forward on the path to Ambrosia? ... I don't mind raising it. Keep a positive attitude and try and maintain strictness wherever possible.' The strict 10.2 rule stays; a digit table works on every character set. The budget file is new on this milestone (CP 8.21c), so strictness-check reads it as a new budget and sees no loosening; this entry records the raise TestSiteAssertGate names",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQL54f/ioJ1CZoYN8ieGqhuIwUKgYFclSqn1afVedyh0ooA\n1rNEEsBuCX42Ewb6R4gwS64KD8sY+Wkk2iJx/LyAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-068",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "l",
+      "what": "Slice text baselines raised for the CP 8.22 cast-free kind lookups (TestObjConstZeroCostE2E, docs/bench/obj-constants-baseline.json): t_lock and t_pcheck no longer cast a t_u32 into their kind enums; a block-scope table of each enum's own constants, read after a range check, gives the kind. t_lock dos16 23085 -> 23095, win-llp64-clang-cl 6768 -> 6784, win-llp64-mingw 9024 -> 9056; t_pcheck win-llp64-clang-cl 7392 -> 7408, win-llp64-mingw 9888 -> 9920 (the Windows steps look like 16-byte function alignment over a few bytes, not confirmed); every other lane and core keeps its baseline. The negative fixture 33_size_budget is recalibrated after L-067's leon3-bare runtime growth so it still fails by exactly one byte (budget 12987 -> 12995, actual 12996); no gate or check is weakened",
+      "paths": [
+        "docs/bench/obj-constants-baseline.json:81 text_size dos16 t_lock 23085 -> 23095",
+        "docs/bench/obj-constants-baseline.json:101 text_size win-llp64-clang-cl t_lock 6768 -> 6784",
+        "docs/bench/obj-constants-baseline.json:111 text_size win-llp64-mingw t_lock 9024 -> 9056",
+        "docs/bench/obj-constants-baseline.json:102 text_size win-llp64-clang-cl t_pcheck 7392 -> 7408",
+        "docs/bench/obj-constants-baseline.json:112 text_size win-llp64-mingw t_pcheck 9888 -> 9920",
+        "testdata/negative/33_size_budget/tartarus.json:14 size_budget text 12987 -> 12995"
+      ],
+      "reason": "Andrew 2026-12-17 ('Sign a raise (Recommended)', CP 8.22): a value-to-enum step without a cast needs a check and a load; the old cast let an out-of-range kind depend on the enum's size. The baseline file is not a strictness-check detector, so this entry is declared",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLgnjpaJx9zjKC18VF6cNExMhtcnpEq5MZ5nQBUZ0alGky\nbu0WjMxWcvNBJ85hgPb0e83Tjs6BgrghQkNewO3wg=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -88,7 +88,7 @@ static void uart_put_u32(t_u32 v)
     char buf[16];
     t_i32 idx = 0;
     do {
-        buf[idx] = (char)('0' + (int)(v % 10U));
+        buf[idx] = "0123456789"[v % 10U];
         v /= 10U;
         ++idx;
     } while ((v > 0U) && (idx < 15));

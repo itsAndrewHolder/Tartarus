@@ -8191,6 +8191,489 @@ static void checkOSConfine(Misra25Ctx &ctx) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Essential type model (CP 8.22, D17) and the rules built on it: 10.2
+// (arithmetic on characters), 10.5 (casts between unrelated categories) and
+// 14.1 (floating loop counters). The model is described in checks_misra25.h.
+
+// The configured Boolean type of a Tier 0 slice (include/tartarus_types.h)
+// and its two constants.
+static const char *const kBooleanTypedefName = "t_bool";
+
+static bool isBooleanConstantName(llvm::StringRef name) {
+    return name == "T_TRUE" || name == "T_FALSE";
+}
+
+// An enum counts as named when it has a tag or a typedef name; the constants
+// of an enum with neither are plain signed values.
+static bool isNamedEnum(const clang::EnumDecl *ed) {
+    return ed && (!ed->getName().empty() || ed->getTypedefNameForAnonDecl() != nullptr);
+}
+
+static EssentialType makeEssential(EssentialCategory category,
+                                   const clang::EnumDecl *ed = nullptr) {
+    EssentialType et;
+    et.category = category;
+    et.enumDecl = ed ? ed->getCanonicalDecl() : nullptr;
+    return et;
+}
+
+const char *essentialCategoryName(EssentialCategory category) {
+    switch (category) {
+    case EssentialCategory::Boolean: return "Boolean";
+    case EssentialCategory::Character: return "character";
+    case EssentialCategory::Signed: return "signed";
+    case EssentialCategory::Unsigned: return "unsigned";
+    case EssentialCategory::Enum: return "enum";
+    case EssentialCategory::Floating: return "floating";
+    case EssentialCategory::Other: break;
+    }
+    return "other";
+}
+
+EssentialType essentialTypeOfType(clang::QualType type) {
+    if (type.isNull()) return {};
+    // The Boolean typedef counts at any depth of typedef sugar.
+    for (clang::QualType cur = type; !cur.isNull();) {
+        const auto *td = cur->getAs<clang::TypedefType>();
+        if (!td) break;
+        if (td->getDecl()->getName() == kBooleanTypedefName) {
+            return makeEssential(EssentialCategory::Boolean);
+        }
+        cur = td->getDecl()->getUnderlyingType();
+    }
+    const clang::Type *ct = type.getCanonicalType().getTypePtr();
+    if (const auto *bt = llvm::dyn_cast<clang::BuiltinType>(ct)) {
+        if (bt->getKind() == clang::BuiltinType::Bool) {
+            return makeEssential(EssentialCategory::Boolean);
+        }
+        if (bt->getKind() == clang::BuiltinType::Char_S || bt->getKind() == clang::BuiltinType::Char_U) {
+            return makeEssential(EssentialCategory::Character);
+        }
+    }
+    if (const auto *et = llvm::dyn_cast<clang::EnumType>(ct)) {
+        return makeEssential(EssentialCategory::Enum, et->getDecl());
+    }
+    if (ct->isRealFloatingType()) return makeEssential(EssentialCategory::Floating);
+    if (ct->isSignedIntegerType()) return makeEssential(EssentialCategory::Signed);
+    if (ct->isUnsignedIntegerType()) return makeEssential(EssentialCategory::Unsigned);
+    return {};
+}
+
+EssentialType essentialType(const clang::Expr *expr) {
+    if (!expr) return {};
+    const clang::Expr *e = expr->IgnoreParens();
+    // Promotions and arithmetic conversions leave the category alone.
+    if (const auto *ice = llvm::dyn_cast<clang::ImplicitCastExpr>(e)) {
+        return essentialType(ice->getSubExpr());
+    }
+    if (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(e)) {
+        return essentialTypeOfType(cast->getTypeAsWritten());
+    }
+    if (const auto *ch = llvm::dyn_cast<clang::CharacterLiteral>(e)) {
+        if (ch->getKind() == clang::CharacterLiteralKind::Ascii ||
+            ch->getKind() == clang::CharacterLiteralKind::UTF8) {
+            return makeEssential(EssentialCategory::Character);
+        }
+        return essentialTypeOfType(ch->getType());
+    }
+    if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+        if (const auto *ec = llvm::dyn_cast<clang::EnumConstantDecl>(ref->getDecl())) {
+            if (isBooleanConstantName(ec->getName())) {
+                return makeEssential(EssentialCategory::Boolean);
+            }
+            const auto *ed = llvm::dyn_cast<clang::EnumDecl>(ec->getDeclContext());
+            if (isNamedEnum(ed)) return makeEssential(EssentialCategory::Enum, ed);
+            EssentialType t = essentialTypeOfType(ref->getType());
+            if (t.category == EssentialCategory::Enum) t = makeEssential(EssentialCategory::Signed);
+            return t;
+        }
+        return essentialTypeOfType(ref->getType());
+    }
+    if (const auto *un = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+        switch (un->getOpcode()) {
+        case clang::UO_LNot:
+            return makeEssential(EssentialCategory::Boolean);
+        case clang::UO_Extension:
+        case clang::UO_PreInc:
+        case clang::UO_PreDec:
+        case clang::UO_PostInc:
+        case clang::UO_PostDec:
+            return essentialType(un->getSubExpr());
+        case clang::UO_Plus:
+        case clang::UO_Minus:
+        case clang::UO_Not: {
+            const EssentialType sub = essentialType(un->getSubExpr());
+            if (sub.isInteger() || sub.category == EssentialCategory::Floating) return sub;
+            break;
+        }
+        default:
+            break;
+        }
+        return essentialTypeOfType(un->getType());
+    }
+    if (const auto *bin = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+        if (bin->isComparisonOp() || bin->isLogicalOp()) {
+            return makeEssential(EssentialCategory::Boolean);
+        }
+        if (bin->isAssignmentOp()) return essentialType(bin->getLHS());
+        if (bin->getOpcode() == clang::BO_Comma) return essentialType(bin->getRHS());
+        const EssentialType l = essentialType(bin->getLHS());
+        const EssentialType r = essentialType(bin->getRHS());
+        const bool lc = l.category == EssentialCategory::Character;
+        const bool rc = r.category == EssentialCategory::Character;
+        switch (bin->getOpcode()) {
+        case clang::BO_Add:
+            // A character moved by an integer offset is still a character.
+            if ((lc && r.isInteger()) || (rc && l.isInteger())) {
+                return makeEssential(EssentialCategory::Character);
+            }
+            break;
+        case clang::BO_Sub:
+            if (lc && r.isInteger()) return makeEssential(EssentialCategory::Character);
+            // The distance between two characters is a signed number.
+            if (lc && rc) return makeEssential(EssentialCategory::Signed);
+            break;
+        case clang::BO_Shl:
+        case clang::BO_Shr:
+            if (l.isInteger()) return l;
+            break;
+        default:
+            break;
+        }
+        if (l == r && (l.isInteger() || l.category == EssentialCategory::Floating)) return l;
+        return essentialTypeOfType(bin->getType());
+    }
+    if (const auto *cond = llvm::dyn_cast<clang::AbstractConditionalOperator>(e)) {
+        const EssentialType t = essentialType(cond->getTrueExpr());
+        if (t == essentialType(cond->getFalseExpr())) return t;
+        return essentialTypeOfType(cond->getType());
+    }
+    if (const auto *ov = llvm::dyn_cast<clang::OpaqueValueExpr>(e)) {
+        if (ov->getSourceExpr()) return essentialType(ov->getSourceExpr());
+    }
+    return essentialTypeOfType(e->getType());
+}
+
+const char *const kR102Hint =
+    "Keep byte data in t_u8 and cast character constants to it ((t_u8)'0'); convert a "
+    "digit or letter with c - '0', c - 'a' or c - 'A'; or map values through a lookup table.";
+const char *const kR105Hint =
+    "Turn a Boolean into a number with a choice (b == T_TRUE) ? 1U : 0U and a number "
+    "into a Boolean with a comparison (x != 0U); map other values into an enum with a "
+    "switch or lookup table.";
+const char *const kR141Hint =
+    "Count iterations with an integer (t_u32) and compute the floating value from the "
+    "count inside the loop (x = start + ((double)i * step)).";
+
+// EssentialTypeRules walks the whole translation unit once per rule and
+// reports what that rule owns (CP 8.22). Code outside the slice, and code
+// spelled in a system header, is skipped.
+class EssentialTypeRules : public clang::RecursiveASTVisitor<EssentialTypeRules> {
+public:
+    enum Rule { R10_2, R10_5, R14_1 };
+
+    EssentialTypeRules(Misra25Ctx &ctx, Rule rule) : ctx_(ctx), rule_(rule) {}
+
+    void run() { TraverseDecl(ctx_.ast.getTranslationUnitDecl()); }
+
+    bool VisitBinaryOperator(clang::BinaryOperator *bin) {
+        if (rule_ == R10_2) checkCharacterArithmetic(bin);
+        return true;
+    }
+    bool VisitCStyleCastExpr(clang::CStyleCastExpr *cast) {
+        if (rule_ == R10_5) checkCast(cast);
+        return true;
+    }
+    bool VisitForStmt(clang::ForStmt *s) {
+        if (rule_ == R14_1) checkLoop(s, s->getCond(), s->getInc(), s->getBody());
+        return true;
+    }
+    bool VisitWhileStmt(clang::WhileStmt *s) {
+        if (rule_ == R14_1) checkLoop(s, s->getCond(), nullptr, s->getBody());
+        return true;
+    }
+    bool VisitDoStmt(clang::DoStmt *s) {
+        if (rule_ == R14_1) checkLoop(s, s->getCond(), nullptr, s->getBody());
+        return true;
+    }
+
+private:
+    struct FloatRead {
+        std::string key;
+        clang::SourceLocation loc;
+        std::string text;
+    };
+
+    bool inSlice(clang::SourceLocation loc) const {
+        const clang::SourceManager &sm = ctx_.ast.getSourceManager();
+        if (loc.isInvalid() || !ctx_.locInSlice(loc)) return false;
+        return !sm.isInSystemHeader(sm.getSpellingLoc(loc));
+    }
+
+    void report(const char *ruleId, clang::SourceLocation loc, const std::string &msg,
+                const char *hint) {
+        const clang::SourceManager &sm = ctx_.ast.getSourceManager();
+        const unsigned key = sm.getExpansionLoc(loc).getRawEncoding();
+        if (!seen_.insert(key).second) return;
+        ctx_.addM25Diag(ruleId, loc, msg, hint);
+    }
+
+    std::string text(const clang::Expr *e) const {
+        const clang::SourceManager &sm = ctx_.ast.getSourceManager();
+        bool invalid = false;
+        llvm::StringRef s = clang::Lexer::getSourceText(
+            clang::CharSourceRange::getTokenRange(sm.getExpansionRange(e->getSourceRange()).getAsRange()),
+            sm, ctx_.ast.getLangOpts(), &invalid);
+        if (invalid || s.empty()) return "expression";
+        std::string out = s.str();
+        if (out.size() > 60) out = out.substr(0, 57) + "...";
+        return out;
+    }
+
+    // ---- Rule 10.2 -------------------------------------------------------
+
+    // c - '0', c - 'a' and c - 'A': the offset forms for digits and letters.
+    static bool isOffsetBase(const clang::Expr *e) {
+        const auto *ch = llvm::dyn_cast<clang::CharacterLiteral>(e->IgnoreParenImpCasts());
+        if (!ch || (ch->getKind() != clang::CharacterLiteralKind::Ascii &&
+                    ch->getKind() != clang::CharacterLiteralKind::UTF8)) {
+            return false;
+        }
+        const unsigned v = ch->getValue();
+        return v == static_cast<unsigned>('0') || v == static_cast<unsigned>('a') ||
+               v == static_cast<unsigned>('A');
+    }
+
+    // storedAsCharacter: the value of e goes, through parentheses, implicit
+    // conversions and explicit casts to char, straight into a char object by
+    // a plain assignment or a variable's initializer.
+    bool storedAsCharacter(const clang::Expr *e) const {
+        const clang::Expr *cur = e;
+        for (;;) {
+            const auto parents = ctx_.ast.getParents(*cur);
+            if (parents.size() != 1) return false;
+            if (const auto *pe = parents[0].get<clang::ParenExpr>()) {
+                cur = pe;
+                continue;
+            }
+            if (const auto *ice = parents[0].get<clang::ImplicitCastExpr>()) {
+                cur = ice;
+                continue;
+            }
+            if (const auto *cast = parents[0].get<clang::CStyleCastExpr>()) {
+                if (essentialTypeOfType(cast->getTypeAsWritten()).category !=
+                    EssentialCategory::Character) {
+                    return false;
+                }
+                cur = cast;
+                continue;
+            }
+            if (const auto *bin = parents[0].get<clang::BinaryOperator>()) {
+                return bin->getOpcode() == clang::BO_Assign && bin->getRHS() == cur &&
+                       essentialType(bin->getLHS()).category == EssentialCategory::Character;
+            }
+            if (const auto *vd = parents[0].get<clang::VarDecl>()) {
+                return vd->getInit() == cur &&
+                       essentialTypeOfType(vd->getType()).category == EssentialCategory::Character;
+            }
+            return false;
+        }
+    }
+
+    void checkCharacterArithmetic(const clang::BinaryOperator *bin) {
+        const clang::BinaryOperatorKind op = bin->getOpcode();
+        const bool add = op == clang::BO_Add || op == clang::BO_AddAssign;
+        const bool sub = op == clang::BO_Sub || op == clang::BO_SubAssign;
+        if ((!add && !sub) || !inSlice(bin->getOperatorLoc())) return;
+        const clang::Expr *lhs = bin->getLHS();
+        const clang::Expr *rhs = bin->getRHS();
+        const EssentialType l = essentialType(lhs);
+        const EssentialType r = essentialType(rhs);
+        const bool lc = l.category == EssentialCategory::Character;
+        const bool rc = r.category == EssentialCategory::Character;
+        if (!lc && !rc) return;
+        if (sub && lc && isOffsetBase(rhs)) return;
+        if (add && (lc != rc)) {
+            const clang::Expr *offset = lc ? rhs : lhs;
+            const EssentialType o = lc ? r : l;
+            const bool stored = bin->isCompoundAssignmentOp() ? lc : storedAsCharacter(bin);
+            if (o.isInteger() && offset->isIntegerConstantExpr(ctx_.ast) && stored) return;
+        }
+        report("T-M25-R10-2", bin->getOperatorLoc(),
+               "Arithmetic on a character value: '" + text(bin) + "' combines " +
+                   essentialCategoryName(l.category) + " and " + essentialCategoryName(r.category) +
+                   " operands; only c - '0', c - 'a', c - 'A', and c + <numeric constant> stored "
+                   "back into a char, are allowed.",
+               kR102Hint);
+    }
+
+    // ---- Rule 10.5 -------------------------------------------------------
+
+    static const char *inappropriateCast(const EssentialType &from, const EssentialType &to) {
+        if (to.category == EssentialCategory::Boolean && from.category != EssentialCategory::Boolean) {
+            return "only a Boolean value becomes a Boolean";
+        }
+        if (from.category == EssentialCategory::Boolean && to.category != EssentialCategory::Boolean) {
+            return "a Boolean value becomes only a Boolean";
+        }
+        if (to.category == EssentialCategory::Enum && from != to) {
+            return "an enum type takes only values of the same enum";
+        }
+        if ((from.category == EssentialCategory::Character && to.category == EssentialCategory::Floating) ||
+            (from.category == EssentialCategory::Floating && to.category == EssentialCategory::Character)) {
+            return "character and floating values do not convert to each other";
+        }
+        return nullptr;
+    }
+
+    void checkCast(const clang::CStyleCastExpr *cast) {
+        if (!inSlice(cast->getBeginLoc())) return;
+        const EssentialType to = essentialTypeOfType(cast->getTypeAsWritten());
+        if (to.category == EssentialCategory::Other) return;
+        const EssentialType from = essentialType(cast->getSubExpr());
+        if (from.category == EssentialCategory::Other) return;
+        const char *why = inappropriateCast(from, to);
+        if (!why) return;
+        clang::PrintingPolicy policy(ctx_.ast.getLangOpts());
+        report("T-M25-R10-5", cast->getBeginLoc(),
+               std::string("Cast of a ") + essentialCategoryName(from.category) + " value to '" +
+                   cast->getTypeAsWritten().getAsString(policy) + "' (" +
+                   essentialCategoryName(to.category) + "): " + why + ".",
+               kR105Hint);
+    }
+
+    // ---- Rule 14.1 -------------------------------------------------------
+
+    static bool isBreakTarget(const clang::Stmt *s) {
+        return llvm::isa<clang::ForStmt>(s) || llvm::isa<clang::WhileStmt>(s) ||
+               llvm::isa<clang::DoStmt>(s) || llvm::isa<clang::SwitchStmt>(s);
+    }
+
+    // containsOwnBreak: s holds a break that leaves the loop being checked
+    // (one not inside a nested loop or switch).
+    static bool containsOwnBreak(const clang::Stmt *s) {
+        if (!s) return false;
+        if (llvm::isa<clang::BreakStmt>(s)) return true;
+        if (isBreakTarget(s)) return false;
+        for (const clang::Stmt *child : s->children()) {
+            if (containsOwnBreak(child)) return true;
+        }
+        return false;
+    }
+
+    // collectBreakGuards: the condition of every if in the loop body whose
+    // branches can break out of the loop being checked.
+    static void collectBreakGuards(const clang::Stmt *s, bool own,
+                                   std::vector<const clang::Expr *> &out) {
+        if (!s) return;
+        if (const auto *ifs = llvm::dyn_cast<clang::IfStmt>(s)) {
+            if (own && (containsOwnBreak(ifs->getThen()) || containsOwnBreak(ifs->getElse()))) {
+                out.push_back(ifs->getCond());
+            }
+        }
+        const bool childOwn = own && !isBreakTarget(s);
+        for (const clang::Stmt *child : s->children()) collectBreakGuards(child, childOwn, out);
+    }
+
+    // objectKey names a variable or a field path from one (s.f, p->f).
+    static std::string objectKey(const clang::Expr *e) {
+        if (!e) return "";
+        e = e->IgnoreParenImpCasts();
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            if (llvm::isa<clang::VarDecl>(ref->getDecl())) {
+                return "v" + ptrKey(ref->getDecl()->getCanonicalDecl());
+            }
+            return "";
+        }
+        if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            const std::string base = objectKey(me->getBase());
+            if (base.empty()) return "";
+            return base + (me->isArrow() ? "->" : ".") + ptrKey(me->getMemberDecl());
+        }
+        return "";
+    }
+
+    void collectFloatReads(const clang::Stmt *s, std::vector<FloatRead> &out) const {
+        if (!s || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s)) return; // sizeof: not evaluated
+        if (llvm::isa<clang::DeclRefExpr>(s) || llvm::isa<clang::MemberExpr>(s)) {
+            const auto *e = llvm::cast<clang::Expr>(s);
+            if (essentialTypeOfType(e->getType()).category == EssentialCategory::Floating) {
+                const std::string key = objectKey(e);
+                if (!key.empty()) {
+                    out.push_back({key, e->getExprLoc(), text(e)});
+                    return;
+                }
+            }
+        }
+        for (const clang::Stmt *child : s->children()) collectFloatReads(child, out);
+    }
+
+    static void collectWrites(const clang::Stmt *s, std::vector<std::string> &out) {
+        if (!s || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(s)) return;
+        if (const auto *bin = llvm::dyn_cast<clang::BinaryOperator>(s)) {
+            if (bin->isAssignmentOp()) out.push_back(objectKey(bin->getLHS()));
+        } else if (const auto *un = llvm::dyn_cast<clang::UnaryOperator>(s)) {
+            // A taken address may be written through: count it as a write.
+            if (un->isIncrementDecrementOp() || un->getOpcode() == clang::UO_AddrOf) {
+                out.push_back(objectKey(un->getSubExpr()));
+            }
+        }
+        for (const clang::Stmt *child : s->children()) collectWrites(child, out);
+    }
+
+    // A write to an object also writes every field reached from it.
+    static bool written(const std::string &key, const std::vector<std::string> &writes) {
+        for (const std::string &w : writes) {
+            if (w.empty() || key.compare(0, w.size(), w) != 0) continue;
+            if (key.size() == w.size() || key[w.size()] == '.' || key[w.size()] == '-') return true;
+        }
+        return false;
+    }
+
+    void checkLoop(const clang::Stmt *loop, const clang::Expr *cond, const clang::Expr *inc,
+                   const clang::Stmt *body) {
+        if (!inSlice(loop->getBeginLoc())) return;
+        // The loop's exit decisions: its controlling expression and every if
+        // in its body that can break out of it.
+        std::vector<const clang::Expr *> decisions;
+        if (cond) decisions.push_back(cond);
+        collectBreakGuards(body, true, decisions);
+        std::vector<FloatRead> reads;
+        for (const clang::Expr *d : decisions) collectFloatReads(d, reads);
+        if (reads.empty()) return;
+        std::vector<std::string> writes;
+        collectWrites(cond, writes);
+        collectWrites(inc, writes);
+        collectWrites(body, writes);
+        std::set<std::string> done;
+        for (const FloatRead &rd : reads) {
+            if (done.count(rd.key) || !written(rd.key, writes)) continue;
+            done.insert(rd.key);
+            report("T-M25-R14-1", rd.loc,
+                   "Loop counter '" + rd.text + "' has floating type: it decides when the loop "
+                   "ends and is modified inside the loop.",
+                   kR141Hint);
+        }
+    }
+
+    Misra25Ctx &ctx_;
+    Rule rule_;
+    std::set<unsigned> seen_;
+};
+
+static void checkR102(Misra25Ctx &ctx) {
+    EssentialTypeRules(ctx, EssentialTypeRules::R10_2).run();
+}
+
+static void checkR105(Misra25Ctx &ctx) {
+    EssentialTypeRules(ctx, EssentialTypeRules::R10_5).run();
+}
+
+static void checkR141(Misra25Ctx &ctx) {
+    EssentialTypeRules(ctx, EssentialTypeRules::R14_1).run();
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -8241,6 +8724,22 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkD415,
     },
     {
+        "T-M25-R10-2",
+        "10.2",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR102,
+    },
+    {
+        "T-M25-R10-5",
+        "10.5",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR105,
+    },
+    {
         "T-M25-R11-4",
         "11.4",
         Misra25Rule::SCOPE_ALL,
@@ -8255,6 +8754,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR1111,
+    },
+    {
+        "T-M25-R14-1",
+        "14.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR141,
     },
     {
         "T-M25-R17-7",

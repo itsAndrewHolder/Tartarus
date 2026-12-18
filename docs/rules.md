@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: c0145cdc60276356c6daa88ea4bd92efdc363b22c4eefb7689cec1d3040bfba7 -->
+<!-- source-sha256: b0cf6051c7f1dbdd66e3a18e41ec5e1f8de3028de5d8ab669508eb68897ae408 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **257 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **260 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **257 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (82 rules)
+## Layer L1 (85 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -143,8 +143,11 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **257 static rules** a
 | `T-M25-D4-6` | `L1` | A declaration uses a basic integer type instead of a sized typedef (Dir 4.6). | Declare it with a sized typedef from tartarus_types.h (t_u8, t_i8, t_u16, t_i16, t_u32, t_i32) or the t_u64 API for 64-bit values; plain char stays for text. _(fix: `suggested`)_ | - |
 | `T-M25-D4-8` | `L1` | A unit sees a struct or union complete but only handles pointers to it (Dir 4.8). | Split the header: <slice>.h keeps 'typedef struct x_s x_t;' and the functions, <slice>_impl.h defines 'struct x_s { ... };', and only the units that touch members, sizeof or storage include <slice>_impl.h. _(fix: `none`)_ | - |
 | `T-M25-OS-CONFINE` | `L1` | A Tier 0 file uses an OS interface outside core/t_os, or anything from <stdio.h> or <time.h> (CP 8.21). | Write through core/t_host (t_host_out, t_host_write_file, t_host_read_file) or call core/t_os (t_os_*) over t_bytes_t buffers and t_os status codes; only core/t_os includes OS headers or reads errno. _(fix: `none`)_ | CWE-119 (M), CWE-120 (M), CWE-121 (M), CWE-122 (M), CWE-123 (M), CWE-124 (M), CWE-125 (M), CWE-126 (M), CWE-127 (M), CWE-129 (M), CWE-131 (M), CWE-134 (M), CWE-680 (M), CWE-787 (M), CWE-788 (M) |
+| `T-M25-R10-2` | `L1` | Arithmetic on a character value outside the digit and letter offset forms (Rule 10.2). | Keep byte data in t_u8 and cast character constants to it ((t_u8)'0'); convert a digit or letter with c - '0', c - 'a' or c - 'A'; or map values through a lookup table ("0123456789"[d]). _(fix: `none`)_ | - |
+| `T-M25-R10-5` | `L1` | Explicit cast to an essential type that cannot carry the value's meaning (Rule 10.5). | Turn a Boolean into a number with a choice (b == T_TRUE) ? 1U : 0U and a number into a Boolean with a comparison (x != 0U); map other values into an enum with a switch or lookup table. _(fix: `none`)_ | - |
 | `T-M25-R11-11` | `L1` | A condition or logical operator tests a pointer implicitly. | Compare the pointer with NULL using != or ==. _(fix: `machine`)_ | - |
 | `T-M25-R11-4` | `L1` | Conversion between a pointer and an arithmetic value. | Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing. _(fix: `none`)_ | CWE-119 (M), CWE-587 (M,T), CWE-680 (M), CWE-822 (M) |
+| `T-M25-R14-1` | `L1` | Loop counter with floating type (Rule 14.1). | Count iterations with an integer (t_u32) and compute the floating value from the count inside the loop (x = start + ((double)i * step)). _(fix: `none`)_ | - |
 | `T-M25-R17-7` | `L1` | Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7). | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ | CWE-252 (T) |
 | `T-M25-R18-2` | `L1` | Pointer subtraction between pointers not provably into the same array (Rule 18.2). | Replace pointer subtraction with integer array indices or offsets into the same array, or pass a base pointer and index instead of two independent pointers. _(fix: `none`)_ | CWE-469 (T) |
 | `T-M25-R18-3` | `L1` | Relational comparison between pointers not provably into the same object (Rule 18.3). | Replace address ordering with integer array indices or t_pool handles instead of comparing pointer addresses. _(fix: `none`)_ | - |

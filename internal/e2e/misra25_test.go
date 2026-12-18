@@ -160,6 +160,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "d4_6" {
 				t.Run("declarations", func(t *testing.T) { checkSizedTypedefs(t, image) })
 			}
+			if slug == "essential" {
+				t.Run("model", func(t *testing.T) { checkEssentialTypes(t, image) })
+			}
 			if slug == "d4_8" {
 				t.Run("uses", func(t *testing.T) { checkStructHidingUses(t, image) })
 			}
@@ -2000,6 +2003,225 @@ int main(int argc, char **argv) { (void)argc; (void)argv; return (int)probe_resu
 		t.Fatalf("lint output: %s %s", out, stderr)
 	}
 	checkSizedTypesHeaderSkip(t, image)
+}
+
+// checkEssentialTypes (CP 8.22) runs the lint on one translation unit that
+// exercises the essential-type helper through Rules 10.2, 10.5 and 14.1. A
+// line ending in "want <rule>" must hold exactly one report of that rule;
+// every other line must hold none of the three.
+func checkEssentialTypes(t *testing.T, image string) {
+	dir := t.TempDir()
+	body := `#include "tartarus.h"
+enum probe_color { P_RED = 1, P_GREEN = 2 };
+typedef enum { A_ONE = 1, A_TWO = 2 } probe_anon_t;
+enum { U_ONE = 1, U_TWO = 2 };
+struct probe_stat { t_u8 count; t_bool ready; float ratio; };
+struct probe_rec { struct probe_stat stat; int key; };
+static void probe_touch(float *p) { *p = *p + 0.0f; }
+static t_bool probe_ok(int v) { return (v > 0); }
+int main(void) {
+    char c = 'a';
+    char d = 'b';
+    char *p = &c;
+    char *q = &d;
+    int n = 3;
+    int i;
+    t_u8 u8 = 1U;
+    t_u32 u32 = 2U;
+    t_bool b = T_FALSE;
+    float f = 0.0f;
+    double dbl = 0.0;
+    enum probe_color col = P_RED;
+    enum probe_color col2 = P_GREEN;
+    probe_anon_t anon = A_ONE;
+    struct probe_stat st = { 0U, T_TRUE, 0.0f };
+    struct probe_rec rec = { { 0U, T_FALSE, 0.0f }, 0 };
+    char init = c + 4;
+    /* Rule 10.2: the allowed forms. */
+    c = c - '0';
+    n = c - 'a';
+    c = c - 'A';
+    c = c + 1;
+    c += 1;
+    c = 1 + c;
+    c = (char)(c + 2);
+    c = (char)(3 + c);
+    c = c + U_ONE;
+    c -= '0';
+    u8 = (t_u8)((t_u8)'0' + u8);
+    n = init;
+    /* Rule 10.2: reported. */
+    c = c + d; /* want T-M25-R10-2 */
+    c = n - c; /* want T-M25-R10-2 */
+    c = c + n; /* want T-M25-R10-2 */
+    c = c - 1; /* want T-M25-R10-2 */
+    c = c - 'b'; /* want T-M25-R10-2 */
+    c = c + b; /* want T-M25-R10-2 */
+    c = c + T_TRUE; /* want T-M25-R10-2 */
+    c = c + col; /* want T-M25-R10-2 */
+    c = c + f; /* want T-M25-R10-2 */
+    q = p + c; /* want T-M25-R10-2 */
+    c += n; /* want T-M25-R10-2 */
+    c -= 1; /* want T-M25-R10-2 */
+    c = c + 'a'; /* want T-M25-R10-2 */
+    c = c + u8; /* want T-M25-R10-2 */
+    n = c + 1; /* want T-M25-R10-2 */
+    c = (char)('0' + (int)u32); /* want T-M25-R10-2 */
+    /* Rule 10.5: allowed casts. */
+    b = (t_bool)(n == 3);
+    b = (t_bool)T_TRUE;
+    b = (t_bool)b;
+    b = (t_bool)((n > 0) ? T_TRUE : T_FALSE);
+    b = (t_bool)probe_ok(n);
+    b = (t_bool)st.ready;
+    u8 = (t_u8)c;
+    c = (char)u8;
+    u32 = (t_u32)(t_u8)c;
+    u32 = (t_u32)col;
+    f = (float)n;
+    dbl = (double)f;
+    col = (enum probe_color)P_RED;
+    col = (enum probe_color)col2;
+    anon = (probe_anon_t)A_TWO;
+    (void)n;
+    q = (char *)&n;
+    p = (char *)p;
+    /* Rule 10.5: reported. */
+    b = (t_bool)n; /* want T-M25-R10-5 */
+    n = (int)b; /* want T-M25-R10-5 */
+    u32 = (t_u32)T_FALSE; /* want T-M25-R10-5 */
+    u32 = (t_u32)st.ready; /* want T-M25-R10-5 */
+    u32 = (t_u32)probe_ok(n); /* want T-M25-R10-5 */
+    col = (enum probe_color)n; /* want T-M25-R10-5 */
+    col = (enum probe_color)U_ONE; /* want T-M25-R10-5 */
+    col = (enum probe_color)anon; /* want T-M25-R10-5 */
+    f = (float)c; /* want T-M25-R10-5 */
+    c = (char)f; /* want T-M25-R10-5 */
+    c = (char)0.5; /* want T-M25-R10-5 */
+    n = (int)(n < 5); /* want T-M25-R10-5 */
+    b = (t_bool)(u32 & 1U); /* want T-M25-R10-5 */
+    /* Rule 14.1: not loop counters. */
+    for (i = 0; i < 4; i++) {
+        f += 1.0f;
+    }
+    while (rec.stat.ratio > 0.0f) {
+        n++;
+        if (n > 5) { break; }
+    }
+    do {
+        n--;
+    } while ((f > 0.0f) && (n > 0));
+    while (n > 0) {
+        for (i = 0; i < 2; i++) {
+            if (f > 5.0f) { break; }
+        }
+        f = 0.0f;
+        n--;
+    }
+    while (n > 0) {
+        switch (n) {
+        case 1:
+            if (f > 1.0f) { break; }
+            break;
+        default:
+            break;
+        }
+        f += 0.1f;
+        n--;
+    }
+    while (n < 10) {
+        if (st.ratio > 0.0f) { return 0; }
+        st.ratio = 1.0f;
+        n++;
+    }
+    while (f < 9.0f) {
+        n = n + (int)sizeof(f += 1.0f);
+    }
+    /* Rule 14.1: reported. */
+    while (f < 1.0f) { /* want T-M25-R14-1 */
+        f += 0.1f;
+    }
+    for (f = 0.0f; f < 1.0f; f += 0.1f) { /* want T-M25-R14-1 */
+        n++;
+    }
+    do {
+        f -= 1.0f;
+    } while (f > 0.0f); /* want T-M25-R14-1 */
+    while (st.ratio < 2.0f) { /* want T-M25-R14-1 */
+        st.ratio += 0.5f;
+    }
+    while (rec.stat.ratio < 2.0f) { /* want T-M25-R14-1 */
+        rec.stat = st;
+    }
+    while (n > 0) {
+        if (f > 1.0f) { break; } /* want T-M25-R14-1 */
+        f = 0.0f;
+        n--;
+    }
+    while (f < 1.0f) { /* want T-M25-R14-1 */
+        probe_touch(&f);
+        n++;
+    }
+    for (i = 0; i < 3; i++) {
+        while (f < 1.0f) { /* want T-M25-R14-1 */
+            f += 0.25f;
+        }
+    }
+    while ((f += 1.0f) < 2.0f) { /* want T-M25-R14-1 */
+        n++;
+    }
+    for (;;) {
+        dbl = dbl + 0.5;
+        if (dbl > 3.0) { /* want T-M25-R14-1 */
+            break;
+        }
+    }
+    return n + (int)u32 + (int)dbl + (int)c + (int)u8 + (int)anon + (int)q[0];
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{}
+	for i, line := range strings.Split(body, "\n") {
+		if at := strings.Index(line, "want T-M25-"); at >= 0 {
+			want[i+1] = strings.TrimSuffix(strings.TrimSpace(line[at+len("want "):]), "*/")
+			want[i+1] = strings.TrimSpace(want[i+1])
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	got := map[int]int{}
+	for _, d := range ds {
+		if d.RuleID == "T-LINT-PARSE" {
+			t.Fatal(d)
+		}
+		if d.RuleID != "T-M25-R10-2" && d.RuleID != "T-M25-R10-5" && d.RuleID != "T-M25-R14-1" {
+			continue
+		}
+		got[d.Line]++
+		if d.File != "probe.c" || want[d.Line] != d.RuleID {
+			t.Errorf("unexpected report: %+v", d)
+		}
+	}
+	for line, rule := range want {
+		if got[line] != 1 {
+			t.Errorf("line %d (%s): %d reports, want 1", line, rule, got[line])
+		}
+	}
+	if t.Failed() {
+		t.Fatalf("lint output: %s %s", out, stderr)
+	}
 }
 
 // checkSizedTypesHeaderSkip (CP 8.13): a slice's own file named

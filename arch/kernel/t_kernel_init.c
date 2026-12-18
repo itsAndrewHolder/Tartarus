@@ -99,7 +99,7 @@ static t_u32 t_kernel_digits(char *buf, t_u32 n, t_u32 v)
 
     do {
         i--;
-        buf[i] = (char)('0' + (rest % 10U));
+        buf[i] = "0123456789"[rest % 10U];
         rest /= 10U;
     } while ((rest != 0U) && (i > 0U));
     return i;

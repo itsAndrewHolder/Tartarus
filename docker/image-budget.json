@@ -223,6 +223,11 @@
       "checkpoint": "8.21a",
       "bytes": 55503,
       "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.21a (dbab9b3586cb, 3678780513 bytes, up from 3678725010). CP 8.21a: the Dir 4.13 check in tartarus-lint (resource pairs, CFG dataflow, the three resource flags), the t_os balance calls, the L5 model OS's open-file count and the t_rt_print_line L5 stub (+55503 bytes)"
+    },
+    {
+      "checkpoint": "8.22",
+      "bytes": 341328,
+      "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.22 (e9314d572f7f, 3679121841 bytes, up from 3678780513). CP 8.22: the essential-type model and three rules in tartarus-lint (T-M25-R10-2, T-M25-R10-5, T-M25-R14-1; a new AST visitor), t_lock/t_pcheck kind comparisons and the digit lookups in the DOS, LEON3 and kernel runtimes. Code growth only; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0

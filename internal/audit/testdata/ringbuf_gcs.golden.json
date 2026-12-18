@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 38,
+    "compliant": 41,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 12,
-    "unenforced": 108
+    "unenforced": 105
   },
   "rows": [
     {
@@ -1024,15 +1024,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-10.2"
+        "T-M25-R10-2",
+        "T-MISRA-10.2",
+        "testdata/misra25/essential/neg_char_add"
       ],
-      "owner_checkpoint": "8.22"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 10.3",
@@ -1071,15 +1073,17 @@
       "kind": "rule",
       "original_category": "advisory",
       "tier0_category": "required",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-10.5"
+        "T-M25-R10-5",
+        "T-MISRA-10.5",
+        "testdata/misra25/essential/neg_cast_bool"
       ],
-      "owner_checkpoint": "8.22"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 10.6",
@@ -1119,11 +1123,9 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: arch/dos/tartarus_dos_runtime.c:82",
-        "own-findings: arch/leon3/leon3_runtime.c:91",
         "own-findings: tools/tartarus-core/main.c:145"
       ],
-      "owner_checkpoint": "13.20"
+      "owner_checkpoint": "13.21"
     },
     {
       "id": "Rule 11.1",
@@ -1414,14 +1416,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-14.1"
+        "T-M25-R14-1",
+        "T-MISRA-14.1",
+        "testdata/misra25/essential/neg_float_loop"
       ],
-      "owner_checkpoint": "8.22"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 14.2",

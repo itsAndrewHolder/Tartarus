@@ -126,7 +126,21 @@ t_i32 t_lock_hash_begin(t_lock_hasher_t *h,
 
 static t_i32 lock_entry_prefix(t_u32 kind, const char **out_pfx, t_u32 *out_len)
 {
-    t_lock_entry_kind_t k = (t_lock_entry_kind_t)kind;
+    /* The entry kinds in tag order: a tag picks its kind here, so no cast
+     * gives the enum a value it does not name (Rule 10.5, CP 8.22). */
+    static const t_lock_entry_kind_t kinds[5] = {
+        T_LOCK_ENTRY_TEST,
+        T_LOCK_ENTRY_FORMAL,
+        T_LOCK_ENTRY_ORACLE_SRC,
+        T_LOCK_ENTRY_ORACLE_DIFF,
+        T_LOCK_ENTRY_DEP
+    };
+    t_lock_entry_kind_t k;
+
+    if (kind >= (t_u32)(sizeof(kinds) / sizeof(kinds[0]))) {
+        return (t_i32)T_LOCK_ERR_ARG;
+    }
+    k = kinds[kind];
     if (k == T_LOCK_ENTRY_TEST) {
         *out_pfx = "|";
         *out_len = (t_u32)1U;
@@ -139,11 +153,10 @@ static t_i32 lock_entry_prefix(t_u32 kind, const char **out_pfx, t_u32 *out_len)
     } else if (k == T_LOCK_ENTRY_ORACLE_DIFF) {
         *out_pfx = "|oracle_diff:";
         *out_len = (t_u32)13U;
-    } else if (k == T_LOCK_ENTRY_DEP) {
+    } else {
+        t_assert(k == T_LOCK_ENTRY_DEP);
         *out_pfx = "|dep:";
         *out_len = (t_u32)5U;
-    } else {
-        return (t_i32)T_LOCK_ERR_ARG;
     }
     t_assert(*out_len > (t_u32)0U);
     return (t_i32)T_LOCK_OK;

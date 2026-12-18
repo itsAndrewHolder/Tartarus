@@ -763,5 +763,53 @@
     "rule": "T-M25-D4-13",
     "file": "d4_13.c",
     "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_char_add",
+    "rule": "T-M25-R10-2",
+    "file": "essential.c",
+    "line": 9
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_cast_bool",
+    "rule": "T-M25-R10-5",
+    "file": "essential.c",
+    "line": 8
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_float_loop",
+    "rule": "T-M25-R14-1",
+    "file": "essential.c",
+    "line": 9
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_digit_offset",
+    "rule": "T-M25-R10-2",
+    "file": "essential.c",
+    "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_int_loop",
+    "rule": "T-M25-R14-1",
+    "file": "essential.c",
+    "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_cast_compare",
+    "rule": "T-M25-R10-5",
+    "file": "essential.c",
+    "line": 0
   }
 ]

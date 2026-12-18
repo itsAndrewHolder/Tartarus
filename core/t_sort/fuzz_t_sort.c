@@ -62,6 +62,9 @@ static void check_sort(const t_u8 *src, const t_u32 *ref, t_u32 n,
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     static const t_u32 widths[6] = { 1U, 2U, 4U, 4U, 8U, 0U };
+    static const t_sort_kind_t kinds[6] = {
+        T_SORT_U8, T_SORT_U16, T_SORT_U32, T_SORT_I32, T_SORT_U64, T_SORT_BYTES
+    };
     t_sort_key_t key;
     t_u32 ref[CAP];
     t_u8 scratch[(CAP / 2) * SIZE];
@@ -74,7 +77,7 @@ t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
     }
     n = (t_u32)((size - 10U) / 8U);
     key.offset = 1U;
-    key.kind = (t_sort_kind_t)(data[0] % 6U);
+    key.kind = kinds[data[0] % 6U];
     key.width = (key.kind == T_SORT_BYTES) ? (1U + (data[1] % 8U)) : widths[key.kind];
     key.order = ((data[1] & 8U) == 0U) ? T_SORT_ASC : T_SORT_DESC;
     src = &data[10];

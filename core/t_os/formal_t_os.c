@@ -283,6 +283,25 @@ static void prove_wait_notify(void)
     }
 }
 
+/*
+ * Out-of-range arguments (CP 8.22): no cast may give an enum or t_bool a
+ * value outside its named constants (Rule 10.5), so the value's bytes are
+ * written into the object at obj (size bytes), in the lane's byte order.
+ */
+static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+{
+    t_u32 probe = 1U;
+    const t_u8 *first = (const t_u8 *)&probe;
+    const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 k;
+
+    t_assert((size > 0U) && (size <= 4U));
+    for (k = 0U; k < size; ++k) {
+        const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
+        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+    }
+}
+
 /* Signal calls (CP 7.15) refuse what is not a t_os_signal_t value (PIPE
  * cannot be watched) and a NULL flag before any backend runs; otherwise
  * posix answers OK or ERR_IO and uart and none are UNSUPPORTED. The
@@ -291,13 +310,14 @@ static void prove_signal_calls(void)
 {
     volatile t_u32 word = 0U;
     t_u32 raw = t_nondet_u32();
-    t_os_signal_t sig = (t_os_signal_t)(raw & 15U);
+    t_os_signal_t sig = T_OS_SIG_INT;
     t_u32 op = t_nondet_u32() & 3U;
     t_bool with_flag = t_nondet_bool();
     t_os_backend_t kind = t_os_backend();
     t_bool bad;
     t_os_status_t st;
 
+    raw_store((t_u8 *)&sig, (t_u32)sizeof(sig), raw & 15U);
     if (op == 0U) {
         bad = (((raw & 15U) >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
         st = t_os_signal_watch(sig, (with_flag == T_TRUE) ? &word : NULL);
@@ -416,8 +436,11 @@ static void prove_fp_calls(void)
         st = t_os_fp_round_get((with_out == T_TRUE) ? &mode : NULL);
         t_assert(((st == T_OS_OK) || (mode == T_OS_FP_UP)) ? T_TRUE : T_FALSE);
     } else if (op == 1U) {
+        t_os_fp_round_t want = T_OS_FP_NEAREST;
+
+        raw_store((t_u8 *)&want, (t_u32)sizeof(want), raw & 7U);
         bad = ((raw & 7U) > 3U) ? T_TRUE : T_FALSE;
-        st = t_os_fp_round_set((t_os_fp_round_t)(raw & 7U));
+        st = t_os_fp_round_set(want);
     } else if (op == 2U) {
         bad = (with_out == T_FALSE) ? T_TRUE : T_FALSE;
         st = t_os_fp_flags_get((with_out == T_TRUE) ? &mask : NULL);
@@ -427,8 +450,11 @@ static void prove_fp_calls(void)
         bad = (raw > (t_u32)T_OS_FP_ALL) ? T_TRUE : T_FALSE;
         st = t_os_fp_flags_clear(raw);
     } else {
+        t_bool ftz = T_FALSE;
+
+        raw_store((t_u8 *)&ftz, (t_u32)sizeof(ftz), raw & 3U);
         bad = ((raw & 3U) > 1U) ? T_TRUE : T_FALSE;
-        st = t_os_fp_ftz_set((t_bool)(raw & 3U));
+        st = t_os_fp_ftz_set(ftz);
     }
     if (bad == T_TRUE) {
         t_assert((st == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);

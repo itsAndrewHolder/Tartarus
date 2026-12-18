@@ -145,6 +145,46 @@ bool ruleApplies(const Misra25Rule &rule,
                  const std::string &complianceTier,
                  const std::string &dialect);
 
+// Essential type model (CP 8.22, D17), in Tartarus's own words. Every value
+// belongs to one category; the category of an operand is the one it had
+// before C's implicit promotions and arithmetic conversions, and an explicit
+// cast gives the category of the type it names.
+//   Boolean    results of comparisons, && || and !; the configured Boolean
+//              typedef t_bool at any typedef depth; its constants T_TRUE and
+//              T_FALSE; _Bool
+//   Character  plain char objects and character constants ('a')
+//   Signed     signed char, short, int, long (and their sized typedefs);
+//              constants of an enum with neither tag nor typedef name
+//   Unsigned   the unsigned integer types; sizeof results
+//   Enum       objects and constants of an enum with a tag or typedef name
+//   Floating   float, double, long double
+//   Other      pointers, arrays, structs, unions, void
+// Rules 10.2, 10.5 and 14.1 use it; later essential-type rules reuse it.
+enum class EssentialCategory { Boolean, Character, Signed, Unsigned, Enum, Floating, Other };
+
+struct EssentialType {
+    EssentialCategory category = EssentialCategory::Other;
+    const clang::EnumDecl *enumDecl = nullptr; // canonical declaration, Enum only
+
+    bool operator==(const EssentialType &other) const {
+        return category == other.category && enumDecl == other.enumDecl;
+    }
+    bool operator!=(const EssentialType &other) const { return !(*this == other); }
+    bool isInteger() const {
+        return category == EssentialCategory::Signed || category == EssentialCategory::Unsigned;
+    }
+};
+
+// essentialTypeOfType classifies a declared type (typedef sugar is read for
+// the Boolean typedef).
+EssentialType essentialTypeOfType(clang::QualType type);
+
+// essentialType classifies an expression by the model above.
+EssentialType essentialType(const clang::Expr *expr);
+
+// essentialCategoryName names a category for messages ("Boolean", "enum").
+const char *essentialCategoryName(EssentialCategory category);
+
 struct PointerTest {
     const clang::Expr *operand;
     const clang::UnaryOperator *negation;
