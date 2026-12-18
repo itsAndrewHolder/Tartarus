@@ -26,6 +26,9 @@ type testProgram struct {
 	// names the program (an unmet status is then T-TEST-EXIT).
 	exit     int
 	declared bool
+	// openAtHalt is how many t_os handles the program declares it leaves open
+	// at t_os_halt (open_at_halt, CP 8.21a); 0 declares a clean halt.
+	openAtHalt int
 }
 
 // testPrograms returns the test programs the build for the lane called lane
@@ -36,7 +39,7 @@ func testPrograms(sliceDir string, m *contract.Manifest, lane string) []testProg
 	labelled := m.PerProgramTests() && len(m.Tests) > 1
 	out := make([]testProgram, 0, len(progs))
 	for _, p := range progs {
-		tp := testProgram{exit: p.Exit, declared: p.Declared}
+		tp := testProgram{exit: p.Exit, declared: p.Declared, openAtHalt: p.OpenAtHalt}
 		if labelled {
 			tp.label = p.Name
 		}

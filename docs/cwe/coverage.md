@@ -52,7 +52,7 @@ MITRE's ranking of the most dangerous weaknesses, in rank order.
 
 Every weakness in CWE's memory-safety grouping.
 
-37 weaknesses: 11 proven by a Tartarus fixture, 15 through a MISRA guideline Tartarus enforces, 6 through a partly enforced guideline, 0 candidates only, 5 with no coverage.
+37 weaknesses: 11 proven by a Tartarus fixture, 16 through a MISRA guideline Tartarus enforces, 6 through a partly enforced guideline, 0 candidates only, 4 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -81,7 +81,7 @@ Every weakness in CWE's memory-safety grouping.
 | CWE-680 | An integer overflow in a size calculation leads to a too-small buffer and an overrun. | Dir 4.1 (partial)<br>Dir 4.7 (partial)<br>Dir 4.11 (unenforced)<br>Rule 1.3 (partial)<br>Rule 9.1 (enforced)<br>Rule 11.1 (partial)<br>Rule 11.2 (partial)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial)<br>Rule 22.2 (unenforced) | - | - | MISRA, enforced |
 | CWE-690 | A result that can be null is used without checking, then dereferenced. | Dir 4.1 (partial)<br>Dir 4.7 (partial) | - | - | MISRA, partial |
 | CWE-761 | A free call is given a pointer to the middle of an allocation. | Rule 22.2 (unenforced) | - | - | none |
-| CWE-762 | Memory is released with a routine that does not match how it was obtained. | Dir 4.13 (unenforced)<br>Rule 22.2 (unenforced) | - | - | none |
+| CWE-762 | Memory is released with a routine that does not match how it was obtained. | Dir 4.13 (enforced)<br>Rule 22.2 (unenforced) | - | - | MISRA, enforced |
 | CWE-763 | A release routine is given a pointer it should not receive. | Rule 22.2 (unenforced) | - | - | none |
 | CWE-786 | Memory just ahead of a buffer's start is accessed. | Rule 18.1 (enforced) | - | - | MISRA, enforced |
 | CWE-787 | A write stores bytes outside the object being written. | Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-L2-DOS-CANARY` (gate; `testdata/negative/16_dos_canary`)<br>`T-L4-ASAN-UBSAN` (gate; `testdata/negative/61_asan_located`) | `T-L5-CBMC` (fixture: proof finds an index that writes past an array) | proven |

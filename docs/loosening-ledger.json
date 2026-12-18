@@ -813,6 +813,30 @@
       ],
       "reason": "Andrew 2026-12-17: 'I want your extra protection for the bug classes'; the converted baseline (L-059) must not drift unguarded",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIpDE+q0m1fuZaFoakWQqzq9jZE1VUg9UdmCqH2/UtloKE\nLd2U5ENdlXkTBlF21J5G0XuqassQmDFRNlpN8pNQE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-062",
+      "date": "2026-12-17",
+      "checkpoint": "8.21a",
+      "kind": "e",
+      "what": "t_os max_amendments 23 -> 24 (16 -> 24 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056): one amendment for resource balance (Dir 4.13). t_os gains t_os_open_count and t_os_fini (T_OS_ERR_LEAK = 15, a finished state refuses every open until t_os_init), t_os_halt prints T_OS_LEAK:<n> when it has to close n handles, and t_os.h carries the @tartarus-resource line the L1 lint reads; the test and formal harness prove and test both calls. The Dir 4.2 review (it hashes every t_os source) is re-recorded and its dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 24"
+      ],
+      "reason": "Andrew 2026-12-17 ('Raise 23 to 24', CP 8.21a): the handle-leak gate needs t_os to report open handles; only t_os declares a resource pair ('t_os only + record the rest')",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQP1KaGdiivl5hq1Ue8UtHRxcb+TRPY9gBEzRpquu5ZkS06\nfxHhsTHJXrBmnHRlx49pu7/ooogFztBvcHtM7boww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-063",
+      "date": "2026-12-17",
+      "checkpoint": "8.21a",
+      "kind": "e",
+      "what": "t_os max_amendments 24 -> 25 (16 -> 25 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056, L-062): one more amendment because the first CP 8.21a amendment locked a formal harness whose L5 proof failed. t_rt_print_line had no L5 body (a stub now sits in include/tartarus_runtime_verify.c), and prove_fini's per-handle read loop on the symbolic run's state took L5 to 29.2 s against the 30 s formal timeout. The harness now proves fini on a fresh os (prove_fini) and ends the symbolic run with fini alone (prove_end); L5 takes 23.0 s. The Dir 4.2 review was re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 25"
+      ],
+      "reason": "Andrew 2026-12-17 ('Well, if you want to amend again, I allow it', CP 8.21a), after undoing the uncommitted first amendment in the local amendment counter was refused as editing a budget counter; same route as L-041 (a raise chosen over undoing uncommitted amendments) and L-044 (+1 for an agent ordering mistake). No gate, check or other cap changes with this entry.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHwZ6V5tUo2gCCnGouSc9RCOJzg3IgXVyBokCLLN1XS+lk\nlqf9mLNoqpVGv4t8otpVarw3ccEYoHptZvveWNUAc=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -69,6 +69,16 @@ Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions"); plan `do
 - **Library and proof items from the same research.** Total numeric primitives in the first tplibc-core work or Part E: checked division and remainder, total shifts, and a checked float-to-integer conversion (today no mechanism covers that class). m5 proof cost gains a counterexample-first small-domain enumeration rung before CBMC. Research (private): `~/Work/.research/libc-future/02-academic-libcs-zero-ub-2026-12-16.md`, `~/Work/.research/ambrosia-olympos/16-plan-postulate-backward-forward-2026-12-16.md`.
 - **Earlier rulings this scope may reopen** [**Decided (Andrew, 2026-12-17, CP 8.21g P6a, P6b):** B10 and B11 reopened; B13's 6-character gap is caught by Kampe; the 31/509/15 limits stand] (only by Andrew, through the 8.21g pack): B10 (ASCII promised), B11 (no small-compiler lane), B13 (C89 limits 31/509/15).
 
+## Memory resource pairs (Andrew, 2026-12-17, CP 8.21a ruling 5)
+
+Every bug class is caught before the msvcrt.dll stress test, so the memory resource pairs get their catcher here, not in Horkos. The card reuses CP 8.21a's Dir 4.13 lint (`T-M25-D4-13`) and its `@tartarus-resource` annotation:
+- `t_pool` handles (`t_pool_alloc` to `t_pool_free`) and page pins (`t_pool_get_read`/`t_pool_get_write` to `t_pool_release`; the lint learns a pair whose handle is passed by value);
+- `t_arena` marks (`t_arena_mark` to `t_arena_rewind` or `t_arena_reset`).
+
+Two limits of CP 8.21a's lint this card lifts (found by its review): the failing edge it trusts is `== T_OS_OK`/`!= T_OS_OK` by name, so the annotation gains a success-status field (`t_pool` and `t_arena` have their own status enums); and passing `&handle` to any other call counts as handing it off, so a call that only reads or clears the handle hides a leak (the run-time `T_OS_LEAK` line still sees t_os's).
+
+What the lint flags is fixed at the source, each locked slice under its own signed raise (`t_pool` has 4 of 4 amendments used). Ruling: `docs/v0.4.0/STATE.md`, "Found during CP 8.21a". Bug class `RES-PAIR-MEM` in `docs/bug-classes.json`.
+
 ## CP 8.21g rulings (Andrew, 2026-12-17)
 
 The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.md` and checked by `scripts/plan-coherence.sh`; every class has a catcher in or before v0.4.1 or a ruled exception. Pack: `docs/research/cp8.21g-plan-coherence.md`. Rulings: `docs/research/cp8.21g-plan-coherence_decisions.md`. The v0.4.1 plan pack places each item below in a milestone; the slip order above does not apply to catchers.

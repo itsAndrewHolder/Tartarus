@@ -476,6 +476,21 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, tr
 	}
 
+	// CP 8.21a: the exit matched and no sanitizer fired, so the t_os_halt
+	// handle-leak report is the only witness left.
+	if d := handleLeakDiagnostic(p.Gate, p.Compiler, testFileName(p.Program), combinedOut, p.Program.openAtHalt); d != nil {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       p.Gate,
+				Status:     diag.StatusFail,
+				DurationMs: totalMs,
+				Summary:    "t_os handles left open at halt",
+			},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
+		}, tr
+	}
+
 	// CP 8.21b (Path A): the runtime CPU file's wrapping is reported even
 	// when the slice has no assembly of its own.
 	passSummary := thunkNote
@@ -750,6 +765,11 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 	extraC89 = append(extraC89, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 	dialect := m.EffectiveForeignDialect()
+	// One program holds every test; a single test names it.
+	quarantineProgram := "tests"
+	if len(tests) == 1 {
+		quarantineProgram = filepath.Base(tests[0])
+	}
 
 	type qProfile struct {
 		Gate      string
@@ -856,6 +876,17 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 					},
 					Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
 						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, m.AssertSites), runFaultClass(runRes, sanHit))},
+				}
+				return
+			}
+			// CP 8.21a: exit 0 and no sanitizer hit; judge the t_os_halt
+			// handle-leak report. A quarantine slice runs its tests as one
+			// program and cannot declare open_at_halt (schema v2 only).
+			if d := handleLeakDiagnostic(p.Gate, compTool, quarantineProgram, combinedOut, 0); d != nil {
+				outputs[idx] = gateOutput{
+					Gate:     diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+					Diags:    []diag.Diagnostic{*d},
+					RunClass: diag.FaultTestFailure,
 				}
 				return
 			}
@@ -1108,6 +1139,15 @@ func coverageProgram(ctx context.Context, sliceDir, covTmp string, m *contract.M
 		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d%s)", runRes.ExitCode, signalSuffix(runRes))},
 			Diags: []diag.Diagnostic{d},
+		}, totalMs, false
+	}
+
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report.
+	if d := handleLeakDiagnostic(gateName, covCompiler, testFileName(p), runRes.Stdout+"\n"+runRes.Stderr, p.openAtHalt); d != nil {
+		return binPath, gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
 		}, totalMs, false
 	}
 

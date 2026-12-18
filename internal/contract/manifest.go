@@ -362,10 +362,14 @@ type Manifest struct {
 	// that the slice links on the lanes its source_when predicate selects.
 	// Every entry needs a predicate; the lock pins each file's bytes
 	// (tree_source_hashes) and the export copies the selected ones.
-	TreeSources     []string         `json:"tree_sources,omitempty"`
-	Generated       []GeneratedEntry `json:"generated,omitempty"`
-	Tests           []string         `json:"tests"`
-	TestExit        map[string]int   `json:"test_exit,omitempty"`
+	TreeSources []string         `json:"tree_sources,omitempty"`
+	Generated   []GeneratedEntry `json:"generated,omitempty"`
+	Tests       []string         `json:"tests"`
+	TestExit    map[string]int   `json:"test_exit,omitempty"`
+	// CP 8.21a: open_at_halt declares, per test program, how many t_os
+	// handles the program leaves open on purpose at t_os_halt (1..13). A
+	// run whose t_os_halt report disagrees is T-L4-HANDLE-LEAK.
+	OpenAtHalt      map[string]int   `json:"open_at_halt,omitempty"`
 	BenchOracle     *BenchOracle     `json:"bench_oracle,omitempty"`
 	Benches         []string         `json:"benches,omitempty"`
 	TaintSanitizers SanitizerNames   `json:"taint_sanitizers,omitempty"`
@@ -625,6 +629,7 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 			{"size_budget", m.SizeBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
 			{"test_exit", len(m.TestExit) > 0},
+			{"open_at_halt", len(m.OpenAtHalt) > 0},
 			{"tree_sources", len(m.TreeSources) > 0},
 			{"spill", m.Spill != nil},
 		}

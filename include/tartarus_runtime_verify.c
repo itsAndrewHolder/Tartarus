@@ -120,3 +120,26 @@ void t_rt_report_site(const char *marker, t_u32 site)
     (void)site;
     __CPROVER_assume(0);
 }
+
+/*
+ * CP 8.21a: t_os_halt prints T_OS_LEAK:<n> through t_rt_print_line before
+ * the backend's end. Output only: it reads the first character of each
+ * string (so the pointer checks see them) and returns.
+ */
+void t_rt_print_line(t_irt fd, const char *head, const char *name, const char *sep,
+                     t_usys value, const char *tail)
+{
+    char h = head[0];
+    char m = name[0];
+    char s = sep[0];
+
+    (void)fd;
+    (void)h;
+    (void)m;
+    (void)s;
+    (void)value;
+    if (tail != NULL) {
+        char t = tail[0];
+        (void)t;
+    }
+}

@@ -458,6 +458,24 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			args = append(args, "--taint-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
 		}
 	}
+	// CP 8.21a: the resource pairs the slice's header and its dependencies'
+	// headers declare (@tartarus-resource), for T-M25-D4-13 (Dir 4.13).
+	pairs, rerr := m.ResourceFunctions(sliceDir)
+	if rerr != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "malformed @tartarus-resource"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error",
+				Message: "malformed @tartarus-resource declaration in " + rerr.Error(),
+			}},
+		}
+	}
+	if len(pairs.Acquire) > 0 && len(pairs.Release) > 0 {
+		args = append(args, "--resource-acquire="+strings.Join(pairs.Acquire, ","), "--resource-release="+strings.Join(pairs.Release, ","))
+		if len(pairs.ReleaseAll) > 0 {
+			args = append(args, "--resource-release-all="+strings.Join(pairs.ReleaseAll, ","))
+		}
+	}
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())

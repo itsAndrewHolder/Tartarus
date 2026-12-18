@@ -50,6 +50,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
 | `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
+| `open_at_halt` | How many t_os handles a test program leaves open on purpose at `t_os_halt` (CP 8.21a): `{"<listed test>": <1..13>}`, default 0. A run whose `T_OS_LEAK:<n>` line disagrees is `T-L4-HANDLE-LEAK`. Schema v2, greenfield, per-program only. |
 | `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
 | `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
 | `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |

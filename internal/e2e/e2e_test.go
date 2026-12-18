@@ -569,6 +569,74 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		}
 	})
 
+	// CP 8.21a: a test program that halts with a t_os handle open fails
+	// every posix lane gate that runs it (T-L4-HANDLE-LEAK), although it
+	// exits 0; the uart lanes never run it. 105 leaves the handle open on an
+	// error path of the slice itself, which L5's model OS finds as well
+	// (T-L5-HANDLE-LEAK) and the L1 lint reports (T-M25-D4-13). A Go test,
+	// not a transcript (CP 7.19c): it needs the set of gates that reported
+	// the rule and the uart lanes' absence from it, like 101 above.
+	handleLeak := func(t *testing.T, rel, program string) diag.Report {
+		dir := mirrorOsFixture(t, root, rel, nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%s must fail:\n%s", rel, raw)
+		}
+		byGate := map[string]bool{}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID != "T-L4-HANDLE-LEAK" {
+				continue
+			}
+			if d.File != program || !strings.Contains(d.Message, "T_OS_LEAK:1") {
+				t.Errorf("T-L4-HANDLE-LEAK names the program and the count: %+v", d)
+			}
+			byGate[d.Gate] = true
+		}
+		t.Logf("T-L4-HANDLE-LEAK on: %v", byGate)
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+			if !byGate[name] {
+				t.Errorf("no T-L4-HANDLE-LEAK on %s", name)
+			}
+		}
+		for _, g := range rep.Gates {
+			if g.Name == "L2-dos" && g.Status != diag.StatusPass {
+				t.Errorf("L2-dos never runs %s and passes: %+v", program, g)
+			}
+		}
+		return rep
+	}
+	hasRule := func(rep diag.Report, gate, rule, file string) bool {
+		for _, d := range rep.Diagnostics {
+			if d.Gate == gate && d.RuleID == rule && filepath.Base(d.File) == file {
+				return true
+			}
+		}
+		return false
+	}
+	t.Run("104_handle_leak", func(t *testing.T) {
+		rep := handleLeak(t, "negative/104_handle_leak", "test_hl_leak.c")
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L5-HANDLE-LEAK" {
+				t.Errorf("the formal harness opens nothing: %+v", d)
+			}
+		}
+	})
+	t.Run("105_handle_leak_branch", func(t *testing.T) {
+		rep := handleLeak(t, "negative/105_handle_leak_branch", "test_hlb_leak.c")
+		l5 := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate == "L5-cbmc" && d.RuleID == "T-L5-HANDLE-LEAK" {
+				l5 = true
+			}
+		}
+		if !l5 {
+			t.Errorf("L5 must find the error path that leaves the file open (T-L5-HANDLE-LEAK): %+v", rep.Diagnostics)
+		}
+		if !hasRule(rep, "L1-tartarus-lint", "T-M25-D4-13", "hlb.c") {
+			t.Errorf("the L1 lint must report the leaking path in hlb.c (T-M25-D4-13): %+v", rep.Diagnostics)
+		}
+	})
+
 	t.Run("68_fn_macro_in_include", func(t *testing.T) {
 		dir := filepath.Join(root, "testdata", "negative", "68_fn_macro_in_include")
 		defer acquireProcessSlot(t)() // in-process internal/docker: CP 7.19d

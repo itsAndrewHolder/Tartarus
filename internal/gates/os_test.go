@@ -93,11 +93,19 @@ func TestOsHalt(t *testing.T) {
 		if code != 7 || !strings.Contains(out, "T_DIFF:before=1") || strings.Contains(out, "after") {
 			t.Errorf("exit %d, output %q; want 7 and only the line before the halt", code, out)
 		}
+		// CP 8.21a: the temporary file was still open, so t_os_halt closed
+		// it and said so.
+		if n, found := osLeakCount(out); !found || n != 1 || !strings.Contains(out, "T_OS_LEAK:1\n") {
+			t.Errorf("output %q: want the line T_OS_LEAK:1 before the exit", out)
+		}
 	})
 	t.Run("none_traps", func(t *testing.T) {
 		out, code := run(t, "t_os_none.c")
 		if code == 0 || code == 7 || !strings.Contains(out, "T_OS_HALT code=00000007") || strings.Contains(out, "after") {
 			t.Errorf("exit %d, output %q; want the trap after T_OS_HALT code=00000007", code, out)
+		}
+		if strings.Contains(out, "T_OS_LEAK") {
+			t.Errorf("output %q: the none backend opens nothing, so nothing leaks", out)
 		}
 	})
 }

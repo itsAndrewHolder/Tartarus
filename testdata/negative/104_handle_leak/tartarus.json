@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "kind": "executable",
+  "name": "t_hl",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 8.21a negative: test_hl_leak.c ends through t_os_halt with status 0 and a temporary file still open, so t_os_halt prints T_OS_LEAK:1 and every posix lane gate that runs it fails with T-L4-HANDLE-LEAK",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "hl.h",
+  "sources": [
+    "hl.c"
+  ],
+  "source_when": {
+    "test_hl_leak.c": {
+      "os_backend": "posix"
+    }
+  },
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "tests": [
+    "test_hl.c",
+    "test_hl_leak.c"
+  ],
+  "formal_harnesses": [
+    "formal_hl.c"
+  ],
+  "unverified_boundary": "The operating system behind core/t_os, which ends the halting test program; the fixture checks only what its tests print and how each program ends",
+  "max_retries": 10,
+  "max_amendments": 3
+}

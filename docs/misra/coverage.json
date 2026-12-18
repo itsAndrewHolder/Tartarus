@@ -216,14 +216,20 @@
   },
   {
    "id": "Dir 4.13",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-13",
+    "T-L4-HANDLE-LEAK",
+    "T-L5-HANDLE-LEAK"
+   ],
+   "fixture": "testdata/misra25/d4_13/neg_leak_on_error_path",
    "owner_checkpoint": "8.21a",
-   "note": "Owner CP 8.21a (resource balance: run-time handle-leak marker, L5 acquire/release balance, L1 lint)."
+   "note": "t_os handles: lint per function, T_OS_LEAK marker, L5 balance (fixtures 104, 105)."
   },
   {
    "id": "Dir 4.14",

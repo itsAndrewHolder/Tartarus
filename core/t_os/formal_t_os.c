@@ -388,6 +388,8 @@ static void prove_pipe(void)
     } else {
         t_assert(((rd == 7U) && (wr == 7U)) ? T_TRUE : T_FALSE);
     }
+    /* Balanced (CP 8.21a): both ends are closed. */
+    t_assert((t_os_fini(&p) == T_OS_OK) ? T_TRUE : T_FALSE);
 }
 
 /* FP environment calls (CP 7.16) refuse a mode above T_OS_FP_ZERO, a flag
@@ -555,6 +557,9 @@ static void prove_sockets(void)
         t_assert(((done <= 2U) && ((st == T_OS_OK) || (done == 0U))) ? T_TRUE : T_FALSE);
         st = t_os_sock_accept(&s, fd, &c, &a);
         t_assert(((st != T_OS_OK) || ((c > (t_u32)T_OS_STDERR) && (c != fd))) ? T_TRUE : T_FALSE);
+        if (st == T_OS_OK) {
+            t_assert((t_os_close(&s, c) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+        }
         st = t_os_sock_error(&s, fd, &code);
         t_assert(((st == T_OS_OK) || (code == T_OS_ERR_BROKEN_PIPE)) ? T_TRUE : T_FALSE);
     } else {
@@ -582,6 +587,58 @@ static void prove_sockets(void)
         t_assert((t_os_sock_shutdown(&s, fd, T_OS_SHUT_RDWR) == T_OS_ERR_BADF) ? T_TRUE
                                                                              : T_FALSE);
     }
+    /* Balanced (CP 8.21a): every handle this state opened is closed. */
+    t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+}
+
+/*
+ * t_os_fini and t_os_open_count (CP 8.21a, Dir 4.13) on a fresh os: a
+ * temporary file (opened or refused) is counted, fini closes it and reports
+ * the leak, and the finished os refuses opens until t_os_init.
+ */
+static void prove_fini(void)
+{
+    t_os_t f;
+    t_u8 b[1];
+    t_u32 done = 0U;
+    t_os_fd_t fd = 0U;
+    t_os_fd_t again = 0U;
+    t_os_status_t st;
+
+    b[0] = 0U;
+    t_assert((t_os_init(&f) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&f) == 0U) ? T_TRUE : T_FALSE);
+    st = t_os_temp_open(&f, &fd);
+    t_assert((t_os_open_count(&f) == ((st == T_OS_OK) ? 1U : 0U)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&f) == ((st == T_OS_OK) ? T_OS_ERR_LEAK : T_OS_OK)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&f) == 0U) ? T_TRUE : T_FALSE);
+    if (st == T_OS_OK) {
+        t_assert((t_os_read(&f, fd, b, 1U, &done) == T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+    }
+    t_assert((t_os_temp_open(&f, &again) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&f) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(NULL) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+}
+
+/*
+ * The end of the symbolic run (CP 8.21a): the count equals the handles the
+ * run left open, t_os_fini closes them and reports any, and none is open for
+ * the L5 balance check.
+ */
+static void prove_end(void)
+{
+    t_u32 n = 0U;
+    t_u32 k;
+
+    for (k = 0U; k < (t_u32)PROOF_HANDLES; ++k) {
+        if ((k < g_n_h) && (g_open[k] == T_TRUE)) {
+            n = n + 1U;
+        }
+    }
+    t_assert((t_os_open_count(&g_os) == n) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&g_os) == ((n == 0U) ? T_OS_OK : T_OS_ERR_LEAK)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&g_os) == 0U) ? T_TRUE : T_FALSE);
 }
 
 int main(void)
@@ -596,6 +653,7 @@ int main(void)
     prove_flag_take();
     prove_pipe();
     prove_fp_calls();
+    prove_fini();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
         t_u32 op = t_nondet_u32();
@@ -613,5 +671,6 @@ int main(void)
             step_close();
         }
     }
+    prove_end();
     return 0;
 }

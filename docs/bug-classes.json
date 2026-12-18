@@ -432,6 +432,24 @@
       "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
       "anchor": "| P12 |",
       "summary": "L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document)"
+    },
+    {
+      "id": "cp821a-R4",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 4 (pairs):**",
+      "summary": "only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0)"
+    },
+    {
+      "id": "cp821a-R3",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 3 (L5 design):**",
+      "summary": "program-level resource balance in L5's model OS now; per-function proofs in Horkos"
+    },
+    {
+      "id": "cp821a-R5",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 5 (memory pairs before the stress test):**",
+      "summary": "memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test"
     }
   ],
   "items": [
@@ -1534,6 +1552,39 @@
       "status": "planned",
       "home": "docs/v0.5.0/draft.md",
       "note": "Windows C runtime (msvcrt.dll) stress test"
+    },
+    {
+      "id": "card:8.21a",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "cp821a-R3",
+      "note": "t_os handle balance: T_OS_LEAK marker, L5 model OS balance, Dir 4.13 lint"
+    },
+    {
+      "id": "horkos:resource-contracts",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821a-R3",
+      "note": "per-function acquire/release proofs from @tartarus-resource and contract pairs"
+    },
+    {
+      "id": "card:mem-resource-pairs",
+      "kind": "card",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821a-R5",
+      "names": [
+        "memory resource pairs"
+      ],
+      "after": [
+        "card:8.21a"
+      ],
+      "note": "t_pool handles and page pins, t_arena marks through the Dir 4.13 lint"
     }
   ],
   "classes": [
@@ -2819,6 +2870,35 @@
         "why": "the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics",
         "reopen": "the RISC-V CHERI standard is ratified"
       }
+    },
+    {
+      "id": "RES-HANDLE-LEAK",
+      "axis": "resource",
+      "definition": "an OS handle is still open when its program ends",
+      "catchers": [
+        {
+          "item": "card:8.21a",
+          "how": "t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint"
+        }
+      ]
+    },
+    {
+      "id": "RES-PAIR-MEM",
+      "axis": "resource",
+      "definition": "an arena mark, pool handle or pool page pin is not released on some path",
+      "catchers": [
+        {
+          "item": "card:mem-resource-pairs",
+          "how": "Dir 4.13 lint on declared t_pool and t_arena pairs"
+        },
+        {
+          "item": "horkos:resource-contracts",
+          "how": "per-function proof of each declared pair"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
     }
   ],
   "risks": [

@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 2c95f1ba8f455ea6045a8f25c658212e383c87331700fe1cdcead59db8d9dc71 -->
+<!-- source-sha256: c0145cdc60276356c6daa88ea4bd92efdc363b22c4eefb7689cec1d3040bfba7 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **257 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (81 rules)
+## Layer L1 (82 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -136,6 +136,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 | `T-L1-U64-OPAQUE` | `L1` | Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof). | use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values. _(fix: `none`)_ | - |
 | `T-LINT-ERROR` | `L1` | tartarus-lint exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |
 | `T-LINT-PARSE` | `L1` | Failed to parse JSON output from tartarus-lint. | Check tartarus-lint stderr or run 'tartarus doctor'. _(fix: `none`)_ | - |
+| `T-M25-D4-13` | `L1` | A handle from a declared acquirer can reach the end of its function still open (Dir 4.13). | Release the handle on every path, error paths included, or hand it to the caller through an out-parameter or the return value. _(fix: `none`)_ | CWE-762 (M) |
 | `T-M25-D4-14` | `L1` | External input reaches a sensitive operation without validation (Dir 4.14). | Validate against the buffer capacity or documented range before use, with a dominating comparison or a declared taint_sanitizers function. _(fix: `none`)_ | CWE-120 (T), CWE-129 (T), CWE-805 (T) |
 | `T-M25-D4-15` | `L1` | Floating-point boundary operation lacks a dominating guard (Dir 4.15). | Guard the floating-point divisor against zero, test domain-limited call arguments against the function domain, or test float-to-integer inputs against both lower and upper bounds before converting. _(fix: `none`)_ | CWE-369 (T), CWE-681 (T) |
 | `T-M25-D4-5` | `L1` | Two identifiers have look-alike spellings (Dir 4.5). | Rename one identifier so the names differ by a whole word. _(fix: `none`)_ | - |
@@ -193,7 +194,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 | `T-L3-SPARC-TIMEOUT` | `L3` | SPARC QEMU execution timed out. | Check loop bounds and test termination. _(fix: `none`)_ | - |
 | `T-L3-SPARC-TRAP` | `L3` | Bare-metal LEON3 hardware trap fired (e.g., UNALIGNED_ACCESS). | Never cast unaligned t_u8* buffers to t_u32*; assemble words byte-by-byte. _(fix: `none`)_ | - |
 
-## Layer L4 (37 rules)
+## Layer L4 (38 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -217,6 +218,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 | `T-L4-GCC-ANALYZER` | `L4` | GCC -fanalyzer detected a static bug (double-free, use-after-free, leak, or null dereference). | Fix the reported memory lifetime, double-free, or null-dereference defect at the cited file:line. _(fix: `none`)_ | CWE-415 (T) |
 | `T-L4-GCC-O0` | `L4` | GCC -O0 compile or test execution failed. | Fix the reported GCC error or failing test assertion. _(fix: `none`)_ | - |
 | `T-L4-GCC-O2` | `L4` | GCC -O2 -fstrict-aliasing compile or test execution failed. | Avoid type-punning pointer casts; use byte reads or memcpy. _(fix: `none`)_ | - |
+| `T-L4-HANDLE-LEAK` | `L4` | A test program ended with t_os handles still open. | close each handle on every path, or end with t_os_fini/t_os_halt and check its status; a test that halts with handles open on purpose declares open_at_halt in its manifest _(fix: `none`)_ | CWE-762 (M) |
 | `T-L4-MSAN` | `L4` | MemorySanitizer detected a read of uninitialized memory. | Deterministically initialize every local variable, struct, and array before reading. _(fix: `none`)_ | CWE-457 (T) |
 | `T-L4-MUSL` | `L4` | musl-gcc strict C89 compile or test execution failed. | Remove any glibc-only headers or extensions and fix test failures. _(fix: `none`)_ | - |
 | `T-L4-NEGPROBE-PASSED` | `L4` | A negative probe passed: the gate it names is blind to the fault the probe injects. | Find out why the gate missed the probe (wrong flags, a sanitizer that is off, an optimised-away fault) and fix the gate or lane; editing the locked probe needs 'tartarus amend'. _(fix: `none`)_ | - |
@@ -235,13 +237,14 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **254 static rules** a
 | `T-L4-WIN-LLP64` | `L4` | Windows LLP64 (mingw-w64 / clang-msvc / clang-cl UCRT) check failed. | Never cast pointers to long, and fix any MSVC/mingw-w64 conversion warnings. _(fix: `none`)_ | - |
 | `T-TEST-EXIT` | `L4` | A test program ended cleanly with a status other than the one its test_exit entry names. | Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong. _(fix: `none`)_ | - |
 
-## Layer L5 (5 rules)
+## Layer L5 (6 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
 | `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Horkos work). _(fix: `none`)_ | CWE-617 (T) |
 | `T-L5-CBMC-FRONTEND` | `L5` | CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers). | Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line. _(fix: `none`)_ | - |
 | `T-L5-CBMC-TIMEOUT` | `L5` | CBMC symbolic execution timed out after FormalTimeout (30s). | Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices. _(fix: `none`)_ | - |
+| `T-L5-HANDLE-LEAK` | `L5` | CBMC found a path on which the program ends with a file it opened still open. | Close every handle on every path before the program ends (error paths included); end with t_os_fini and check its status. _(fix: `none`)_ | CWE-762 (M) |
 | `T-L5-OOM` | `L5` | A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory. | Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again. _(fix: `none`)_ | - |
 | `T-L5-SETUP` | `L5` | Failed to create temporary directory for CBMC. | Verify container /tmp is writable. _(fix: `none`)_ | - |
 

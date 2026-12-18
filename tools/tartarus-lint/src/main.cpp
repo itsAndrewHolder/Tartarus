@@ -140,6 +140,22 @@ llvm::cl::list<std::string> OptTaintHeaders(
     "taint-header", llvm::cl::desc("Resolved t_os or t_host dependency header"),
     llvm::cl::cat(TartarusLintCat));
 
+// CP 8.21a: Dir 4.13 resource pairs, from @tartarus-resource declarations.
+llvm::cl::list<std::string> OptResourceAcquire(
+    "resource-acquire",
+    llvm::cl::desc("Dir 4.13: function that hands out a handle through an out-parameter"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptResourceRelease(
+    "resource-release",
+    llvm::cl::desc("Dir 4.13: function that takes back the handle it is given"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptResourceReleaseAll(
+    "resource-release-all",
+    llvm::cl::desc("Dir 4.13: function that takes back every handle at once"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptGeneratedFiles(
     "generated-file",
     llvm::cl::desc("Relative path of a manifest generated[] output (quarantine mode only, CP 4.7)"),
@@ -749,6 +765,9 @@ int main(int argc, const char **argv) {
     cfg.compliance = OptCompliance;
     cfg.taint_sanitizers.insert(OptTaintSanitizers.begin(), OptTaintSanitizers.end());
     cfg.taint_headers.insert(OptTaintHeaders.begin(), OptTaintHeaders.end());
+    cfg.resource_acquirers.insert(OptResourceAcquire.begin(), OptResourceAcquire.end());
+    cfg.resource_releasers.insert(OptResourceRelease.begin(), OptResourceRelease.end());
+    cfg.resource_release_all.insert(OptResourceReleaseAll.begin(), OptResourceReleaseAll.end());
     cfg.assert_fixes = OptAssertFixes;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);

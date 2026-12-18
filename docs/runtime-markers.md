@@ -63,6 +63,14 @@ Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `l
 
 The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; non-zero: `T-L3-SPARC-RUNTIME`.
 
+## T_OS_LEAK
+
+```
+"T_OS_LEAK:" nonzero-digit { digit } LF
+```
+
+Printed by `t_os_halt` (CP 8.21a) to `T_OS_STDERR` (the console on uart) when it has to close n > 0 handles the program left open, before the exit marker or `_exit`. The count has no padding and is never 0 (no line is printed then). Every lane gate that runs a test program reads it, L2-dos included (`osLeakCount` in `sanlocate.go`): a count other than the program's `open_at_halt` (default 0) is `T-L4-HANDLE-LEAK`.
+
 ## Rules every runtime follows
 
 1. Prefixes match byte for byte. Hosts tolerate text before a marker.

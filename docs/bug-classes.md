@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 83 classes, 124 items, 50 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 85 classes, 127 items, 53 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -189,6 +189,8 @@ Counts: 83 classes, 124 items, 50 decisions, 4 risks; 3 classes are ruled except
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
 | `RES-EXHAUST` | resources assumed available | `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0; `gate:hostile-os-seam` (v0.4.1): ENOSPC and allocation failure from the OS |  |  |  |
+| `RES-HANDLE-LEAK` | an OS handle is still open when its program ends | `card:8.21a` (v0.4.0): t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint |  |  |  |
+| `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.1): Dir 4.13 lint on declared t_pool and t_arena pairs; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
 
 ## harness
 
@@ -267,3 +269,6 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `cp821g-I1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | two layered images: base and dev-ext |  |
 | `cp821g-D1a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | image diet through Ambrosia tools |  |
 | `cp821g-P12` | `docs/research/cp8.21g-plan-coherence_decisions.md` | L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document) |  |
+| `cp821a-R4` | `docs/v0.4.0/STATE.md` | only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0) |  |
+| `cp821a-R3` | `docs/v0.4.0/STATE.md` | program-level resource balance in L5's model OS now; per-function proofs in Horkos |  |
+| `cp821a-R5` | `docs/v0.4.0/STATE.md` | memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test |  |

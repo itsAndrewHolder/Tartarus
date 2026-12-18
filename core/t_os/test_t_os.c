@@ -238,6 +238,50 @@ static void test_temp_file(t_os_t *os, const t_os_t *os2)
     os_is(t_os_close(os, fd2), T_OS_OK);
 }
 
+/*
+ * t_os_open_count and t_os_fini (CP 8.21a): the standard handles never
+ * count; fini closes what is open and reports it, then every open of the
+ * finished state is ERR_ARG until t_os_init. On posix with a real handle,
+ * elsewhere with none (the temporary file is UNSUPPORTED there).
+ */
+static void test_fini(t_os_backend_t kind)
+{
+    t_os_t os;
+    t_os_fd_t fd = 0U;
+    t_u32 done = 0U;
+    static const t_u8 dot = 46U;
+
+    u32_is(t_os_open_count(NULL), 0U);
+    os_is(t_os_fini(NULL), T_OS_ERR_ARG);
+    os_is(t_os_init(&os), T_OS_OK);
+    u32_is(t_os_open_count(&os), 0U);
+    if (kind == T_OS_BACKEND_POSIX) {
+        os_is(t_os_temp_open(&os, &fd), T_OS_OK);
+        u32_is(t_os_open_count(&os), 1U);
+        os_is(t_os_close(&os, fd), T_OS_OK);
+        u32_is(t_os_open_count(&os), 0U);
+        os_is(t_os_temp_open(&os, &fd), T_OS_OK);
+        os_is(t_os_fini(&os), T_OS_ERR_LEAK);
+        /* Closed all the same. */
+        os_is(t_os_close(&os, fd), T_OS_ERR_BADF);
+    } else {
+        os_is(t_os_fini(&os), T_OS_OK);
+    }
+    u32_is(t_os_open_count(&os), 0U);
+    os_is(t_os_temp_open(&os, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(&os, view_of(".", 1U), g_rd, &fd), T_OS_ERR_ARG);
+    /* The standard handles still work, and a second fini has nothing. */
+    os_is(t_os_write(&os, T_OS_STDOUT, &dot, 0U, &done), T_OS_OK);
+    os_is(t_os_fini(&os), T_OS_OK);
+    /* t_os_init makes the state usable again. */
+    os_is(t_os_init(&os), T_OS_OK);
+    if (kind == T_OS_BACKEND_POSIX) {
+        os_is(t_os_temp_open(&os, &fd), T_OS_OK);
+        os_is(t_os_close(&os, fd), T_OS_OK);
+    }
+    os_is(t_os_fini(&os), T_OS_OK);
+}
+
 /* posix: /dev/null, a missing path, EXCL on an existing path, the limit,
  * and the backend called directly on a descriptor that is not open. */
 /*
@@ -1130,5 +1174,7 @@ int main(void)
         test_sock_without_os(&os);
     }
     section_end("os_sockets");
+    test_fini(kind);
+    section_end("os_fini");
     return 0;
 }

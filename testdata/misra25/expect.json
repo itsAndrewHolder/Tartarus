@@ -723,5 +723,45 @@
     "rule": "T-M25-OS-CONFINE",
     "file": "t_os.c",
     "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_leak_on_error_path",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_pipe_end_leaked",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 9
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_closed_all_paths",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_out_param_transfer",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_declared_acquirer",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
   }
 ]

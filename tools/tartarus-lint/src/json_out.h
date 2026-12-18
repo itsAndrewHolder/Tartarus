@@ -86,6 +86,12 @@ struct LintConfig {
     std::string compliance;
     std::set<std::string> taint_sanitizers;
     std::set<std::string> taint_headers;
+    // CP 8.21a: the resource pairs the slice's and its dependencies' headers
+    // declare with @tartarus-resource (--resource-acquire, --resource-release,
+    // --resource-release-all), for Dir 4.13.
+    std::set<std::string> resource_acquirers;
+    std::set<std::string> resource_releasers;
+    std::set<std::string> resource_release_all;
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);

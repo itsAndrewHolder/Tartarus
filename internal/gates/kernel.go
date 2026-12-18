@@ -828,6 +828,15 @@ func judgeKernelProgram(m *contract.Manifest, row lanes.Lane, prog testProgram, 
 		}, trace
 	}
 	if r.signal == 0 && !asserted && rc == prog.exit {
+		// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report
+		// printed by the guest before its end marker.
+		if d := handleLeakDiagnostic(kernelGate, row.Emulator, testFileName(prog), r.output, prog.openAtHalt); d != nil {
+			return gateOutput{
+				Gate:     diag.GateResult{Name: kernelGate, Status: diag.StatusFail, Summary: "t_os handles left open at halt"},
+				Diags:    []diag.Diagnostic{*d},
+				RunClass: diag.FaultTestFailure,
+			}, trace
+		}
 		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusPass, Summary: fmt.Sprintf("exit %d", rc)}}, trace
 	}
 	summary := fmt.Sprintf("exited %d", rc)

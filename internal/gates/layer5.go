@@ -314,6 +314,11 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 		vargs = append(vargs, inputs...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
+		if len(osModel) > 0 {
+			// CP 8.21a: the model OS checks resource balance when the
+			// program ends (tartarus_l5_entry, include/tartarus_cbmc_os.c).
+			vargs = append(vargs, l5BalanceArgs...)
+		}
 		backend := l5Backend(variant)
 		if !perHarness {
 			names := make([]string, len(harnesses))
@@ -962,7 +967,7 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 		}
 		if pm := cbmcPropFailRe.FindStringSubmatch(raw); pm != nil {
 			lineNum, _ := strconv.Atoi(pm[2])
-			diags = append(diags, diag.Diagnostic{
+			d := diag.Diagnostic{
 				Gate:     gateName,
 				Tool:     "cbmc",
 				RuleID:   "T-L5-CBMC",
@@ -971,7 +976,13 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 				Line:     lineNum,
 				Message:  fmt.Sprintf("Property %s failed at line %s: %s", pm[1], pm[2], strings.TrimSpace(pm[3])),
 				Hint:     "Inspect invariants, array bounds, or arithmetic preconditions checked by CBMC.",
-			})
+			}
+			// CP 8.21a: the model OS's resource-balance check.
+			if strings.Contains(pm[3], l5HandleLeakRule+":") {
+				d.RuleID = l5HandleLeakRule
+				d.Hint = "Close every handle on every path before the program ends (Dir 4.13); end with t_os_fini and check its status."
+			}
+			diags = append(diags, d)
 		}
 	}
 	if len(diags) > 0 {
@@ -1164,8 +1175,15 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // runCBMCWithAsm runs the CBMC check through goto-cc and goto-instrument so the
 // slice's assembly symbols get havocing bodies (CP 3.4). args is the direct
 // cbmc argument list: front-end flags first, then check flags, then inputs.
-func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string, tier0 bool) (cmdResult, *gateOutput) {
-	var front, checks, inputs []string
+// cbmcValueOptions are the cbmc options L5 passes that take a value: the
+// value stays with its option among the check arguments, never an input.
+// CP 8.21a added --function and --unwindset (l5BalanceArgs).
+var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true}
+
+// splitAsmCBMCArgs splits one L5 program's cbmc arguments for the goto-cc
+// pipeline: the front end's options (language, -D, -I), cbmc's check
+// options, and the input files.
+func splitAsmCBMCArgs(args []string) (front, checks, inputs []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -1177,7 +1195,7 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 			// goto-cc is already a gcc driver; omit --gcc from cbmc check args.
 		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
 			front = append(front, a)
-		case a == "--object-bits" || a == "--unwind":
+		case cbmcValueOptions[a] && i+1 < len(args):
 			checks = append(checks, a, args[i+1])
 			i++
 		case strings.HasPrefix(a, "--"):
@@ -1186,6 +1204,11 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 			inputs = append(inputs, a)
 		}
 	}
+	return front, checks, inputs
+}
+
+func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string, tier0 bool) (cmdResult, *gateOutput) {
+	front, checks, inputs := splitAsmCBMCArgs(args)
 	setupFail := func(tool string, r cmdResult) *gateOutput {
 		return &gateOutput{
 			Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: tool + " failed"},
@@ -1260,6 +1283,15 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 	}
 	return []string{staged, stagedVerify}, nil
 }
+
+// l5HandleLeakRule is the rule of a failed balance check.
+const l5HandleLeakRule = "T-L5-HANDLE-LEAK"
+
+// l5BalanceArgs start an L5 program that proves against the model OS at
+// the model's tartarus_l5_entry, which runs the program's main (renamed)
+// and then asserts that every file it opened is closed (CP 8.21a). The
+// API-boundary harness keeps its own main.
+var l5BalanceArgs = []string{"-Dmain=tartarus_l5_program", "--function", "tartarus_l5_entry"}
 
 // osModelInputs stages the nondeterministic OS of L5 (CP 7.12,
 // include/tartarus_cbmc_os.c, tartarus_cprover.h injected) for a variant

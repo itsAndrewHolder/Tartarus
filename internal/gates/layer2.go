@@ -323,6 +323,14 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			}},
 		}, trace
 	}
+	// CP 8.21a: judge the t_os_halt handle-leak report on DOS too.
+	if d := handleLeakDiagnostic("L2-dos", "qemu-system-i386", testFileName(prog), serial, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
 
 	return gateOutput{
 		Gate: diag.GateResult{

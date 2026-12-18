@@ -277,6 +277,16 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, trace
 	}
 
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report
+	// from the serial console (serial lines may end in \r).
+	if d := handleLeakDiagnostic(gateName, "qemu-system-sparc", testFileName(prog), serial+"\n"+qRes.Stderr, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
+
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       gateName,
@@ -470,6 +480,15 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		return gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
 			Diags: []diag.Diagnostic{d},
+		}, trace
+	}
+
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report.
+	if d := handleLeakDiagnostic(gateName, t.emulator, testFileName(prog), rRes.Stdout+"\n"+rRes.Stderr, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
 		}, trace
 	}
 

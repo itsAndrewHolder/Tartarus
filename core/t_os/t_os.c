@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_os_backend.h"
+#include "tartarus_rt_asm.h"
 
 /*
  * The handle table and argument checks of core/t_os (CP 7.12); the
@@ -16,6 +17,10 @@ static const t_u32 os_slot_bits = 4U;
 /* Largest generation (gen << os_slot_bits must fit a t_u32); the next one
  * after it is 1. */
 static const t_u32 os_gen_max = (t_u32)0xFFFFFFFFUL >> 4U;
+/* Slot 0's flags in a finished t_os_t (t_os_fini): no open, pipe or socket
+ * ever stores it (their flags never set bit 31), so a slot cannot hold it
+ * by chance. t_os_init clears it. */
+static const t_u32 os_flags_done = (t_u32)0xFFFFFFFFUL;
 
 /* T_TRUE when bit is set in flags. */
 static t_bool os_has(t_u32 flags, t_os_flag_t bit)
@@ -66,17 +71,23 @@ static t_os_status_t os_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd, t_u32
     return st;
 }
 
-/* The first closed slot of os at or after first in *slot, or ERR_FULL. */
+/* The first closed slot of os at or after first in *slot, or ERR_FULL;
+ * ERR_ARG for a finished os (t_os_fini). Every open goes through here. */
 static t_os_status_t os_free_slot_from(const t_os_t *os, t_u32 first, t_u32 *slot)
 {
     t_os_status_t st = T_OS_ERR_FULL;
-    t_u32 s;
 
-    for (s = first; s < (t_u32)T_OS_OPEN_MAX; ++s) {
-        if (os->slot[s].open == T_FALSE) {
-            *slot = s;
-            st = T_OS_OK;
-            break;
+    if (os->slot[0].flags == os_flags_done) {
+        st = T_OS_ERR_ARG;
+    } else {
+        t_u32 s;
+
+        for (s = first; s < (t_u32)T_OS_OPEN_MAX; ++s) {
+            if (os->slot[s].open == T_FALSE) {
+                *slot = s;
+                st = T_OS_OK;
+                break;
+            }
         }
     }
     t_assert(((st != T_OS_OK) || ((*slot >= first) && (*slot < (t_u32)T_OS_OPEN_MAX))) ? T_TRUE
@@ -84,7 +95,8 @@ static t_os_status_t os_free_slot_from(const t_os_t *os, t_u32 first, t_u32 *slo
     return st;
 }
 
-/* The first closed slot of os in *slot, or ERR_FULL. */
+/* The first closed slot of os in *slot, ERR_FULL, or ERR_ARG for a
+ * finished os. */
 static t_os_status_t os_free_slot(const t_os_t *os, t_u32 *slot)
 {
     return os_free_slot_from(os, 0U, slot);
@@ -375,20 +387,67 @@ t_os_status_t t_os_close(t_os_t *os, t_os_fd_t fd)
     return st;
 }
 
-t_os_status_t t_os_halt(t_os_t *os, t_u8 code)
+/* Close every open slot of os, whatever the backend reports; the number
+ * closed. */
+static t_u32 os_close_all(t_os_t *os)
 {
-    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 n = 0U;
+    t_u32 s;
+
+    for (s = 0U; s < (t_u32)T_OS_OPEN_MAX; ++s) {
+        if (os->slot[s].open == T_TRUE) {
+            os->slot[s].open = T_FALSE;
+            (void)t_os_be_close(os->slot[s].bfd);
+            n = n + 1U;
+        }
+    }
+    /* Every slot was visited, so nothing is open any more. */
+    t_assert(((s == (t_u32)T_OS_OPEN_MAX) && (n <= (t_u32)T_OS_OPEN_MAX)) ? T_TRUE : T_FALSE);
+    return n;
+}
+
+t_u32 t_os_open_count(const t_os_t *os)
+{
+    t_u32 n = 0U;
 
     if (os != NULL) {
         t_u32 s;
         for (s = 0U; s < (t_u32)T_OS_OPEN_MAX; ++s) {
             if (os->slot[s].open == T_TRUE) {
-                os->slot[s].open = T_FALSE;
-                (void)t_os_be_close(os->slot[s].bfd);
+                n = n + 1U;
             }
         }
-        /* Every slot was visited, so nothing is open any more. */
-        t_assert((s == (t_u32)T_OS_OPEN_MAX) ? T_TRUE : T_FALSE);
+    }
+    t_assert((n <= (t_u32)T_OS_OPEN_MAX) ? T_TRUE : T_FALSE);
+    return n;
+}
+
+t_os_status_t t_os_fini(t_os_t *os)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (os != NULL) {
+        t_u32 n = os_close_all(os);
+        os->slot[0].flags = os_flags_done;
+        st = (n == 0U) ? T_OS_OK : T_OS_ERR_LEAK;
+    }
+    t_assert(((st == T_OS_ERR_ARG) || (t_os_open_count(os) == 0U)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
+t_os_status_t t_os_halt(t_os_t *os, t_u8 code)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+
+    if (os != NULL) {
+        t_u32 n = os_close_all(os);
+
+        t_assert((t_os_open_count(os) == 0U) ? T_TRUE : T_FALSE);
+        /* A handle the program left open (Dir 4.13): the run-time gates
+         * fail on this line unless the test declares it (open_at_halt). */
+        if (n > 0U) {
+            t_rt_print_line(2, "T_OS_LEAK", "", ":", (t_usys)n, NULL);
+        }
         t_os_be_exit((t_i32)code);
         /* Reached only on the none backend (posix and uart never return). */
         t_rt_report_site("T_OS_HALT code=", (t_u32)code);

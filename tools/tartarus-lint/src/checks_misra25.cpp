@@ -7098,6 +7098,312 @@ public:
     }
 };
 
+// Dir 4.13 (CP 8.21a): a handle an acquirer writes into a local (&v) is held
+// once the acquirer reported T_OS_OK, and must be released on every path, or
+// handed to the caller (returned, or stored anywhere but a local). Forward
+// may-dataflow over the CFG with one transfer per element (setAllAlwaysAdd
+// lists every subexpression once, in evaluation order); the state is the set
+// of held handles, joined by union. A function of the slice that hands one of
+// its parameters to a releaser (t_host's host_finish) releases that argument
+// at its call sites. A handle copied into another local is not followed.
+class ResourceHandles {
+    struct Handle {
+        const clang::CallExpr *call; // the acquiring call
+        const clang::VarDecl *var;   // the handle variable
+        const clang::VarDecl *tie;   // the status variable, or null
+        bool operator<(const Handle &other) const {
+            if (call != other.call) return call < other.call;
+            if (var != other.var) return var < other.var;
+            return tie < other.tie;
+        }
+    };
+    using State = std::set<Handle>;
+    Misra25Ctx &ctx;
+    const clang::FunctionDecl *func = nullptr;
+    std::map<std::string, std::string> releaserTypes; // written type -> releaser
+    std::map<const clang::FunctionDecl *, std::set<unsigned>> paramReleases;
+    std::map<const clang::CallExpr *, const clang::VarDecl *> ties;
+    State state;
+
+    static bool local(const clang::VarDecl *var) {
+        return var && var->hasLocalStorage() && !var->isStaticLocal() &&
+               var->getDeclContext() && var->getDeclContext()->isFunctionOrMethod();
+    }
+
+    static const clang::VarDecl *refVar(const clang::Expr *expr) {
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(expr->IgnoreParenCasts());
+        return ref ? llvm::dyn_cast<clang::VarDecl>(ref->getDecl()) : nullptr;
+    }
+
+    std::string writtenType(clang::QualType type) const {
+        return type.getUnqualifiedType().getAsString(ctx.ast.getPrintingPolicy());
+    }
+
+    static std::string calleeName(const clang::CallExpr *call) {
+        const clang::FunctionDecl *callee = call->getDirectCallee();
+        return callee ? callee->getNameAsString() : std::string();
+    }
+
+    bool isAcquirer(const clang::CallExpr *call) const {
+        return ctx.cfg.resource_acquirers.count(calleeName(call)) != 0;
+    }
+
+    // A releaser's non-pointer parameters name the written type of the handles
+    // it takes back: t_os_close(const t_os_t *os, t_os_fd_t fd) gives "t_os_fd_t".
+    void collectReleasers() {
+        const clang::TranslationUnitDecl *tu = ctx.ast.getTranslationUnitDecl();
+        if (!tu) return;
+        for (const clang::Decl *decl : tu->decls()) {
+            const auto *fd = llvm::dyn_cast<clang::FunctionDecl>(decl);
+            if (!fd || !ctx.cfg.resource_releasers.count(fd->getNameAsString())) continue;
+            for (const clang::ParmVarDecl *param : fd->parameters()) {
+                auto type = param->getType();
+                if (type->isAnyPointerType() || type->isReferenceType()) continue;
+                releaserTypes.emplace(writtenType(type), fd->getNameAsString());
+            }
+        }
+    }
+
+    static void calls(const clang::Stmt *stmt, std::vector<const clang::CallExpr *> &out) {
+        if (!stmt) return;
+        if (const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt)) out.push_back(call);
+        for (const clang::Stmt *child : stmt->children()) calls(child, out);
+    }
+
+    // Whether the call takes back the handle passed as argument i.
+    bool releasesArg(const clang::CallExpr *call, unsigned i) const {
+        const clang::FunctionDecl *callee = call->getDirectCallee();
+        if (!callee) return false;
+        if (ctx.cfg.resource_releasers.count(callee->getNameAsString())) return true;
+        auto it = paramReleases.find(callee->getCanonicalDecl());
+        return it != paramReleases.end() && it->second.count(i) != 0;
+    }
+
+    // The parameters each function with a body hands to a releaser, directly
+    // or through another such function (to a fixpoint).
+    void collectParamReleases() {
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (const auto *fd : ctx.functions) {
+                const clang::FunctionDecl *def = nullptr;
+                if (!fd || !fd->getBody(def) || !def) continue;
+                std::vector<const clang::CallExpr *> found;
+                calls(def->getBody(), found);
+                for (const auto *call : found) {
+                    for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+                        const auto *ref =
+                            llvm::dyn_cast<clang::DeclRefExpr>(call->getArg(i)->IgnoreParenCasts());
+                        const auto *parm =
+                            ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
+                        if (!parm || parm->getDeclContext() != def || !releasesArg(call, i)) continue;
+                        if (paramReleases[def->getCanonicalDecl()]
+                                .insert(parm->getFunctionScopeIndex())
+                                .second)
+                            changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // The status variable each acquiring call is assigned to (st = acq(...),
+    // T st = acq(...)).
+    void collectTies(const clang::Stmt *stmt) {
+        using namespace clang;
+        if (!stmt) return;
+        if (const auto *op = llvm::dyn_cast<BinaryOperator>(stmt)) {
+            if (op->getOpcode() == BO_Assign) {
+                const auto *call = llvm::dyn_cast<CallExpr>(op->getRHS()->IgnoreParenCasts());
+                const VarDecl *var = refVar(op->getLHS());
+                if (call && local(var) && isAcquirer(call)) ties[call] = var;
+            }
+        }
+        if (const auto *decl = llvm::dyn_cast<DeclStmt>(stmt)) {
+            for (const Decl *d : decl->decls()) {
+                const auto *var = llvm::dyn_cast<VarDecl>(d);
+                if (!local(var) || !var->hasInit()) continue;
+                const auto *call = llvm::dyn_cast<CallExpr>(var->getInit()->IgnoreParenCasts());
+                if (call && isAcquirer(call)) ties[call] = var;
+            }
+        }
+        for (const Stmt *child : stmt->children()) collectTies(child);
+    }
+
+    void release(const clang::VarDecl *var) {
+        if (!var) return;
+        for (auto it = state.begin(); it != state.end();) {
+            if (it->var == var) it = state.erase(it);
+            else ++it;
+        }
+    }
+
+    // Assigning the status variable anything else breaks the tie: a later
+    // test of it says nothing about the handle.
+    void untie(const clang::VarDecl *status) {
+        State kept;
+        for (const Handle &handle : state) {
+            Handle next = handle;
+            if (next.tie == status) next.tie = nullptr;
+            kept.insert(next);
+        }
+        state.swap(kept);
+    }
+
+    void callEffects(const clang::CallExpr *call) {
+        using namespace clang;
+        const std::string name = calleeName(call);
+        if (name.empty()) return;
+        if (ctx.cfg.resource_release_all.count(name)) {
+            state.clear();
+            return;
+        }
+        const bool acquires = isAcquirer(call);
+        auto tie = ties.find(call);
+        for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+            const Expr *arg = call->getArg(i)->IgnoreParenCasts();
+            if (llvm::isa<DeclRefExpr>(arg) && releasesArg(call, i)) release(refVar(arg));
+            const auto *addr = llvm::dyn_cast<UnaryOperator>(arg);
+            if (!addr || addr->getOpcode() != UO_AddrOf) continue;
+            const VarDecl *var = refVar(addr->getSubExpr());
+            if (!acquires) {
+                release(var); // handed to a callee that may keep it
+                continue;
+            }
+            if (!local(var) || !releaserTypes.count(writtenType(var->getType()))) continue;
+            state.insert(Handle{call, var, tie == ties.end() ? nullptr : tie->second});
+        }
+    }
+
+    void transfer(const clang::Stmt *stmt) {
+        using namespace clang;
+        if (const auto *call = llvm::dyn_cast<CallExpr>(stmt)) {
+            callEffects(call);
+            return;
+        }
+        if (const auto *ret = llvm::dyn_cast<ReturnStmt>(stmt)) {
+            // Returning the handle hands it to the caller.
+            if (const Expr *value = ret->getRetValue()) release(refVar(value));
+            return;
+        }
+        const auto *op = llvm::dyn_cast<BinaryOperator>(stmt);
+        if (!op || !op->isAssignmentOp()) return;
+        const VarDecl *lhs = refVar(op->getLHS());
+        if (local(lhs)) {
+            const auto *call = llvm::dyn_cast<CallExpr>(op->getRHS()->IgnoreParenCasts());
+            auto tie = call ? ties.find(call) : ties.end();
+            if (tie == ties.end() || tie->second != lhs) untie(lhs);
+            return;
+        }
+        // Stored anywhere but a local (*out = v, p->fd = v): the handle leaves.
+        release(refVar(op->getRHS()));
+    }
+
+    static bool isOkConstant(const clang::Expr *expr) {
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(expr->IgnoreParenCasts());
+        return ref && ref->getDecl()->getNameAsString() == "T_OS_OK";
+    }
+
+    // CFG successor zero is the true edge. On the failing edge of a status
+    // test the acquisition did not hold, so its handle is gone there.
+    static void guard(const clang::Expr *tested, bool truth, State &edge) {
+        using namespace clang;
+        if (!tested) return;
+        const Expr *expr = tested->IgnoreParenCasts();
+        while (const auto *un = llvm::dyn_cast<UnaryOperator>(expr)) {
+            if (un->getOpcode() != UO_LNot) return;
+            expr = un->getSubExpr()->IgnoreParenCasts();
+            truth = !truth;
+        }
+        const auto *cmp = llvm::dyn_cast<BinaryOperator>(expr);
+        if (!cmp || (cmp->getOpcode() != BO_EQ && cmp->getOpcode() != BO_NE)) return;
+        const Expr *status = nullptr;
+        if (isOkConstant(cmp->getRHS())) status = cmp->getLHS()->IgnoreParenCasts();
+        else if (isOkConstant(cmp->getLHS())) status = cmp->getRHS()->IgnoreParenCasts();
+        else return;
+        const bool success = cmp->getOpcode() == BO_EQ ? truth : !truth;
+        if (success) return;
+        const VarDecl *var = refVar(status);
+        for (auto it = edge.begin(); it != edge.end();) {
+            if ((it->tie && it->tie == var) || status == it->call) it = edge.erase(it);
+            else ++it;
+        }
+    }
+
+    void report(const State &exit) {
+        if (exit.empty() || !func) return;
+        const auto &sm = ctx.ast.getSourceManager();
+        std::vector<Handle> found(exit.begin(), exit.end());
+        std::sort(found.begin(), found.end(), [&sm](const Handle &a, const Handle &b) {
+            auto left = sm.getExpansionLoc(a.call->getBeginLoc()).getRawEncoding();
+            auto right = sm.getExpansionLoc(b.call->getBeginLoc()).getRawEncoding();
+            if (left != right) return left < right;
+            return a.var->getNameAsString() < b.var->getNameAsString();
+        });
+        std::set<const clang::CallExpr *> seen;
+        for (const Handle &handle : found) {
+            if (!seen.insert(handle.call).second) continue;
+            auto releaser = releaserTypes.find(writtenType(handle.var->getType()));
+            ctx.addM25Diag(
+                "T-M25-D4-13", handle.call->getExprLoc(),
+                "handle '" + handle.var->getNameAsString() + "' from " + calleeName(handle.call) +
+                    "() can reach the end of " + func->getNameAsString() +
+                    "() still open on some path; release it with " +
+                    (releaser == releaserTypes.end() ? std::string("its releaser")
+                                                    : releaser->second) +
+                    "() on every path, or hand it to the caller (Dir 4.13)",
+                "Release the handle on every path, error paths included, or hand it to the "
+                "caller through an out-parameter or the return value.");
+        }
+    }
+
+public:
+    explicit ResourceHandles(Misra25Ctx &context) : ctx(context) {
+        collectReleasers();
+        collectParamReleases();
+    }
+
+    void run(const clang::FunctionDecl *fd) {
+        using namespace clang;
+        func = fd;
+        ties.clear();
+        collectTies(fd->getBody());
+        CFG::BuildOptions opts;
+        opts.setAllAlwaysAdd();
+        auto graph = CFG::buildCFG(fd, fd->getBody(), &ctx.ast, opts);
+        if (!graph) return;
+        std::map<const CFGBlock *, State> incoming;
+        std::vector<const CFGBlock *> work{&graph->getEntry()};
+        while (!work.empty()) {
+            const CFGBlock *block = work.back();
+            work.pop_back();
+            state = incoming[block];
+            for (const auto &element : *block) {
+                if (auto stmt = element.getAs<CFGStmt>()) transfer(stmt->getStmt());
+            }
+            const Stmt *term = block->getTerminatorStmt();
+            // A short-circuit operand's block tests only that operand.
+            const Expr *tested = block->getLastCondition();
+            if (!tested) tested = llvm::dyn_cast_or_null<Expr>(block->getTerminatorCondition());
+            unsigned index = 0;
+            for (const CFGBlock *next : block->succs()) {
+                bool truth = index++ == 0;
+                if (!next) continue;
+                State edge = state;
+                if (block->succ_size() == 2 && !llvm::isa_and_nonnull<SwitchStmt>(term))
+                    guard(tested, truth, edge);
+                // First visit must run even with an empty incoming set.
+                auto [it, changed] = incoming.try_emplace(next);
+                for (const Handle &handle : edge) {
+                    if (it->second.insert(handle).second) changed = true;
+                }
+                if (changed) work.push_back(next);
+            }
+        }
+        report(incoming[&graph->getExit()]);
+    }
+};
+
 } // namespace
 
 static void checkD414(Misra25Ctx &ctx) {
@@ -7106,6 +7412,16 @@ static void checkD414(Misra25Ctx &ctx) {
         if (fd && fd->isThisDeclarationADefinition() && !fd->isDependentContext() &&
             fd->getBody() && ctx.locInSlice(fd->getLocation(), true))
             BoundaryTaint(ctx).run(fd);
+    }
+}
+
+static void checkD413(Misra25Ctx &ctx) {
+    if (ctx.cfg.resource_acquirers.empty() || ctx.cfg.resource_releasers.empty()) return;
+    ResourceHandles handles(ctx);
+    for (const auto *fd : ctx.functions) {
+        if (fd && fd->isThisDeclarationADefinition() && !fd->isDependentContext() &&
+            fd->getBody() && ctx.locInSlice(fd->getLocation(), true))
+            handles.run(fd);
     }
 }
 
@@ -7899,6 +8215,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD48,
+    },
+    {
+        "T-M25-D4-13",
+        "Dir 4.13",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkD413,
     },
     {
         "T-M25-D4-14",
