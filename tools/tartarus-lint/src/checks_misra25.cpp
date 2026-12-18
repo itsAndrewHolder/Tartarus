@@ -1,4 +1,5 @@
 #include "checks_misra25.h"
+#include "reserved_names.h"
 
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/FileManager.h"
@@ -291,6 +292,12 @@ void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
     if (id == clang::diag::ext_embedded_directive || id == clang::diag::err_embedded_directive) {
         if (auto current = state.lock()) {
             current->argumentDirectives.push_back(info.getLocation());
+        }
+        return;
+    }
+    if (id == clang::diag::err_defined_macro_name) {
+        if (auto current = state.lock()) {
+            current->macroDirectives.push_back({info.getLocation(), "defined"});
         }
         return;
     }
@@ -9138,6 +9145,175 @@ static void checkR208(Misra25Ctx &ctx) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Reserved names (CP 8.27, Q39b): Rule 20.15 on #define and #undef, Rule 5.10
+// on declarations. The names are in reserved_names.h.
+
+struct ReservedRow {
+    const ReservedNames *group; // null for a C23 word
+};
+
+static const std::multimap<std::string, ReservedRow> &reservedIndex() {
+    static const std::multimap<std::string, ReservedRow> index = [] {
+        std::multimap<std::string, ReservedRow> out;
+        const auto add = [&out](const char *words, const ReservedNames *group) {
+            llvm::SmallVector<llvm::StringRef, 64> parts;
+            llvm::StringRef(words).split(parts, ' ', -1, false);
+            for (llvm::StringRef word : parts) out.insert({word.str(), ReservedRow{group}});
+        };
+        add(kC23Words, nullptr);
+        for (const ReservedNames &group : kReservedNames) add(group.names, &group);
+        return out;
+    }();
+    return index;
+}
+
+static unsigned dialectYear(const std::string &dialect) {
+    if (dialect == "c89") return 1989;
+    if (dialect == "c99") return 1999;
+    return 2011; // C11 and C17 have the same library names
+}
+
+// What a name is used for decides which rows reserve it. A macro name, an
+// underscore name and a C23 word are reserved everywhere. The library's other
+// names are reserved at file scope and wherever a declaration has external
+// linkage (a tag against tags, the rest against objects, functions, typedefs
+// and enumerators): a local or a parameter named time takes nothing from the
+// library. Those, members and labels are Other.
+enum class NameUse { MacroName, Ordinary, Tag, Other };
+
+// reservedReason says why name is reserved for this use, or returns "".
+static std::string reservedReason(const std::string &name, NameUse use, unsigned year) {
+    if (name.empty()) return "";
+    if (name[0] == '_') return "every name that begins with an underscore is reserved";
+    const auto rows = reservedIndex().equal_range(name);
+    for (auto it = rows.first; it != rows.second; ++it) {
+        const ReservedNames *group = it->second.group;
+        if (!group) return "C23 gives this word a meaning of its own";
+        if (group->since > year || (group->until != 0 && group->until <= year)) continue;
+        const bool hit = use == NameUse::MacroName || group->kind == ReservedNames::MACRO ||
+                         (use == NameUse::Tag && group->kind == ReservedNames::TAG) ||
+                         (use == NameUse::Ordinary && group->kind == ReservedNames::ORDINARY);
+        if (hit) return std::string("it belongs to <") + group->header + ">";
+    }
+    return "";
+}
+
+// The macros that ask a system's headers for more declarations.
+static bool isFeatureTestMacro(llvm::StringRef name) {
+    if (name.starts_with("__STDC_WANT_") || name.starts_with("_ISOC")) return true;
+    static const std::set<llvm::StringRef> names = {
+        "_ALL_SOURCE", "_ATFILE_SOURCE", "_BSD_SOURCE", "_DARWIN_C_SOURCE", "_DEFAULT_SOURCE",
+        "_DYNAMIC_STACK_SIZE_SOURCE", "_FILE_OFFSET_BITS", "_FORTIFY_SOURCE", "_GNU_SOURCE",
+        "_LARGEFILE64_SOURCE", "_LARGEFILE_SOURCE", "_NETBSD_SOURCE", "_OPENBSD_SOURCE",
+        "_POSIX_C_SOURCE", "_POSIX_SOURCE", "_REENTRANT", "_SVID_SOURCE", "_THREAD_SAFE",
+        "_TIME_BITS", "_XOPEN_SOURCE", "_XOPEN_SOURCE_EXTENDED", "__BSD_VISIBLE",
+        "__EXTENSIONS__",
+    };
+    return names.count(name) != 0;
+}
+
+static void checkR2015(Misra25Ctx &ctx) {
+    const unsigned year = dialectYear(ctx.dialect);
+    for (const auto &directive : ctx.ppState.macroDirectives) {
+        const std::string &name = directive.name;
+        if (!ctx.locInSlice(directive.loc)) continue; // Clang's own refusal of `defined` has no filter
+        if (isFeatureTestMacro(name)) {
+            ctx.addM25Diag("T-M25-R20-15", directive.loc,
+                           "Feature-test macro '" + name + "' is set in source.",
+                           "Ask the capability probe, never define it: the lane's probe "
+                           "(arch/<lane>/os_decls.json) records which functions the headers declare "
+                           "without it, and core/t_os supplies the rest.");
+            continue;
+        }
+        const std::string reason = name == "defined"
+                                       ? "the preprocessor owns this word"
+                                       : reservedReason(name, NameUse::MacroName, year);
+        if (reason.empty()) continue;
+        ctx.addM25Diag("T-M25-R20-15", directive.loc,
+                       "#define or #undef of the reserved name '" + name + "': " + reason + ".",
+                       "Leave the name alone and use one of your own: the slice's prefix first, no "
+                       "leading underscore (an include guard is SLICE_H).");
+    }
+}
+
+class ReservedDeclarationRule {
+public:
+    explicit ReservedDeclarationRule(Misra25Ctx &ctx)
+        : ctx_(ctx), sm_(ctx.ast.getSourceManager()), year_(dialectYear(ctx.dialect)) {}
+
+    // The syntax tree walk misses a label and a tag first written inside a
+    // parameter list, a cast or a sizeof; the function holding one lists it.
+    void run() {
+        for (const auto *decl : ctx_.names) add(decl);
+        for (const auto *fn : ctx_.functions) {
+            for (const auto *decl : fn->decls()) add(decl);
+        }
+    }
+
+private:
+    void add(const clang::Decl *decl) {
+        if (!seen_.insert(decl).second) return;
+        const auto *named = llvm::dyn_cast<clang::NamedDecl>(decl);
+        if (named && named->getIdentifier() && !named->isImplicit()) judge(named);
+        if (const auto *tag = llvm::dyn_cast<clang::TagDecl>(decl)) {
+            for (const auto *member : tag->decls()) add(member);
+        }
+    }
+
+    // systemSpelled: a system header's macro spells the name, such as a loop
+    // variable inside it. A pasted name is judged where the macro that pastes
+    // it is called.
+    bool systemSpelled(clang::SourceLocation loc) const {
+        while (loc.isMacroID() && sm_.isWrittenInScratchSpace(sm_.getSpellingLoc(loc))) {
+            loc = sm_.getImmediateMacroCallerLoc(loc);
+        }
+        return sm_.isInSystemHeader(sm_.getSpellingLoc(loc));
+    }
+
+    void judge(const clang::NamedDecl *decl) {
+        const auto loc = decl->getLocation();
+        if (!ctx_.locInSlice(loc) || systemSpelled(loc)) return;
+        const bool libraryScope = !llvm::isa<clang::ParmVarDecl>(decl) &&
+                                  (decl->getDeclContext()->getRedeclContext()->isFileContext() ||
+                                   decl->hasExternalFormalLinkage());
+        NameUse use = libraryScope ? NameUse::Ordinary : NameUse::Other;
+        const char *what = "Object";
+        if (llvm::isa<clang::FunctionDecl>(decl)) {
+            what = "Function";
+        } else if (llvm::isa<clang::ParmVarDecl>(decl)) {
+            what = "Parameter";
+        } else if (llvm::isa<clang::TypedefNameDecl>(decl)) {
+            what = "Type name";
+        } else if (llvm::isa<clang::EnumConstantDecl>(decl)) {
+            what = "Enumerator";
+        } else if (llvm::isa<clang::TagDecl>(decl)) {
+            what = "Tag";
+            if (libraryScope) use = NameUse::Tag;
+        } else if (llvm::isa<clang::FieldDecl, clang::IndirectFieldDecl>(decl)) {
+            what = "Member";
+            use = NameUse::Other;
+        } else if (llvm::isa<clang::LabelDecl>(decl)) {
+            what = "Label";
+            use = NameUse::Other;
+        }
+        const std::string name = decl->getNameAsString();
+        const std::string reason = reservedReason(name, use, year_);
+        if (reason.empty()) return;
+        ctx_.addM25Diag("T-M25-R5-10", loc,
+                        std::string(what) + " '" + name + "' declares a reserved name: " + reason + ".",
+                        "To use the library's own, include its header and declare nothing; otherwise "
+                        "pick a name with the slice's prefix and no leading underscore.");
+    }
+
+    Misra25Ctx &ctx_;
+    const clang::SourceManager &sm_;
+    unsigned year_;
+    std::set<const clang::Decl *> seen_;
+};
+
+static void checkR510(Misra25Ctx &ctx) { ReservedDeclarationRule(ctx).run(); }
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9186,6 +9362,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD415,
+    },
+    {
+        "T-M25-R5-10",
+        "5.10",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR510,
     },
     {
         "T-M25-R10-2",
@@ -9340,6 +9524,14 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkR208,
     },
     {
+        "T-M25-R20-15",
+        "20.15",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR2015,
+    },
+    {
         "T-M25-R21-15",
         "21.15",
         Misra25Rule::SCOPE_ALL,
@@ -9481,8 +9673,28 @@ void Misra25PPCallbacks::Elif(clang::SourceLocation loc, clang::SourceRange rang
     If(loc, range, value);
 }
 
+// The compiler's own definitions and -D options are in no slice file; the
+// manifest side of Rule 20.15 is CP 8.44.
+void Misra25PPCallbacks::noteMacroDirective(const clang::Token &macroNameTok) {
+    const auto loc = macroNameTok.getLocation();
+    if (!State_ || loc.isInvalid() ||
+        !isPathInSlice(PP_.getSourceManager().getFilename(loc).str(), Cfg_)) {
+        return;
+    }
+    State_->macroDirectives.push_back({loc, PP_.getSpelling(macroNameTok)});
+}
+
+void Misra25PPCallbacks::MacroUndefined(const clang::Token &macroNameTok,
+                                        const clang::MacroDefinition &md,
+                                        const clang::MacroDirective *undef) {
+    (void)md;
+    (void)undef;
+    noteMacroDirective(macroNameTok);
+}
+
 void Misra25PPCallbacks::MacroDefined(const clang::Token &macroNameTok,
                                       const clang::MacroDirective *md) {
+    noteMacroDirective(macroNameTok);
     if (!State_ || !md) {
         return;
     }

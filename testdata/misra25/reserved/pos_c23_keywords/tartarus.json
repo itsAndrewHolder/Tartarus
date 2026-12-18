@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "reserved",
+  "purpose": "Use the C23 keywords in a C23 slice with no reserved-name finding",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c23_strict",
+  "compliance_reason": "C23 parse smoke test for the words C23 turned into keywords (CP 8.27)",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "reserved.h",
+  "sources": [
+    "reserved.c"
+  ],
+  "tests": [
+    "test_reserved.c"
+  ],
+  "formal_harnesses": []
+}

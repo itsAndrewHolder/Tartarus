@@ -561,17 +561,18 @@
   },
   {
    "id": "Rule 5.10",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R5-10",
     "T-MISRA-5.10"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/reserved/neg_declare_exit",
    "owner_checkpoint": "8.27",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native finding: A declaration uses a name reserved for the compiler or the C library."
   },
   {
    "id": "Rule 6.1",
@@ -1972,17 +1973,18 @@
   },
   {
    "id": "Rule 20.15",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R20-15",
     "T-MISRA-20.15"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/reserved/neg_define_gnu_source",
    "owner_checkpoint": "8.27",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native finding: #define or #undef of a reserved name, feature-test macros included."
   },
   {
    "id": "Rule 21.3",

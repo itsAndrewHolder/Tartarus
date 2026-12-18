@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "reserved",
+  "purpose": "Ask the lane what it offers instead of defining a feature-test macro",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "kind": "executable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "static",
+  "header": "reserved.h",
+  "sources": [
+    "reserved.c"
+  ],
+  "tests": [
+    "test_reserved.c"
+  ],
+  "formal_harnesses": [],
+  "deps": [
+    "../t_os"
+  ]
+}

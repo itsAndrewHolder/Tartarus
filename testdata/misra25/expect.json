@@ -995,5 +995,62 @@
     "rule": "T-M25-R20-8",
     "file": "preproc.c",
     "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_define_gnu_source",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 2,
+    "hint": "capability probe"
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_define_reserved",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 5
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_declare_exit",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 4
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_probe_style",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_probe_style",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_c23_keywords",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_c23_keywords",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 0
   }
 ]

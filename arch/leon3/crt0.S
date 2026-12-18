@@ -21,7 +21,7 @@
     .align 4096
     .global _trap_table
     .global _start
-    .global _leon3_halt
+    .global t_leon3_halt
     .global t_leon3_enable_traps
 
 _trap_table:
@@ -90,7 +90,7 @@ _start:
     call t_leon3_start
     nop
 
-_leon3_halt:
+t_leon3_halt:
     rd  %psr, %g1
     andn %g1, 0x20, %g1
     wr  %g1, %psr
@@ -205,5 +205,5 @@ _fatal_trap:
     mov %g2, %o0
     call t_leon3_report_trap
     mov %g3, %o1
-    ba  _leon3_halt
+    ba  t_leon3_halt
     nop

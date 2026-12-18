@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "reserved",
+  "purpose": "Reject a feature-test macro defined in source",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "reserved.h",
+  "sources": [
+    "reserved.c"
+  ],
+  "tests": [
+    "test_reserved.c"
+  ],
+  "formal_harnesses": []
+}

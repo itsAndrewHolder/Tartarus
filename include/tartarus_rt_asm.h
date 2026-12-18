@@ -22,14 +22,14 @@
 t_isys t_rt_write(t_irt fd, const char *buf, t_usys n);
 
 /* Ends the program on a trap; never returns. Linux: an illegal instruction
- * (SIGILL); DOS: QEMU exit port 0xF4 with code 0x13; LEON3: _leon3_halt. */
+ * (SIGILL); DOS: QEMU exit port 0xF4 with code 0x13; LEON3: t_leon3_halt. */
 void t_rt_trap(void);
 
 /* Ends the program with exit status code on a UART lane (CP 7.12, the
  * core/t_os uart backend's halt); never returns. It prints the lane's own
  * exit marker, as a return from main does, then stops: DOS
  * "T_DOS_EXIT:<code>" and the QEMU exit port (arch/dos/t_os_uart.c),
- * LEON3 "T_LEON3_EXIT:<code>" and _leon3_halt (arch/leon3/t_os_uart.c).
+ * LEON3 "T_LEON3_EXIT:<code>" and t_leon3_halt (arch/leon3/t_os_uart.c).
  * Linked only into a program that calls it; the Linux lanes have none
  * (their halt is the C library's _exit). */
 void t_rt_halt(t_irt code);

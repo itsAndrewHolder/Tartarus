@@ -15,13 +15,13 @@ enum { T_LEON3_GPTIMER_START = 7 };
 
 static t_u8 g_leon3_scratch[64];
 
-/* Entry points called by the startup code and trap handlers. */
+/* Called by crt0.S, and by compiled code (leon3.ld gives the last four their C names). */
 void t_leon3_start(void);
 void t_leon3_report_trap(t_urt tt, t_urt pc);
-void *memcpy(void *dst, const void *src, size_t n);
-void *memset(void *dst, t_irt c, size_t n);
-t_irt memcmp(const void *a, const void *b, size_t n);
-size_t strlen(const char *s);
+void *t_leon3_memcpy(void *dst, const void *src, size_t n);
+void *t_leon3_memset(void *dst, t_irt c, size_t n);
+t_irt t_leon3_memcmp(const void *a, const void *b, size_t n);
+size_t t_leon3_strlen(const char *s);
 
 static void uart_init(void)
 {
@@ -69,7 +69,7 @@ t_isys t_rt_write(t_irt fd, const char *buf, t_usys n)
 /* The lane's t_rt_trap: the existing halt in crt0.S; never returns. */
 void t_rt_trap(void)
 {
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 static void uart_puts(const char *s)
@@ -130,7 +130,7 @@ static void uart_put_hex32(t_u32 v)
 void t_leon3_report_trap(t_urt tt, t_urt pc)
 {
     t_leon3_enable_traps();
-    /* crt0.S passes the 8-bit SPARC trap type. A failure ends in _leon3_halt
+    /* crt0.S passes the 8-bit SPARC trap type. A failure ends in t_leon3_halt
      * with traps disabled (error mode), so it cannot recurse (CP 3.5). */
     t_assert(tt <= 0xFFU);
     uart_init();
@@ -159,7 +159,7 @@ void t_leon3_report_trap(t_urt tt, t_urt pc)
     uart_puts(" pc=");
     uart_put_hex32((t_u32)pc);
     uart_putc('\n');
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 void t_assert_fail(t_u32 site)
@@ -230,10 +230,10 @@ t_u8 *t_canary_scratch(void)
     return g_leon3_scratch;
 }
 
-void *memcpy(void *dst, const void *src, size_t n)
+void *t_leon3_memcpy(void *dst, const void *src, size_t n)
 {
-    /* SAFETY: byte views of caller buffers that hold at least n bytes each (memcpy contract). */
-    t_u8 *d = (t_u8 *)dst;
+    /* SAFETY: byte views of n-byte buffers; volatile: the loop must not become a memcpy call. */
+    volatile t_u8 *d = (volatile t_u8 *)dst;
     /* SAFETY: see above; src is only read. */
     const t_u8 *s = (const t_u8 *)src;
     size_t i;
@@ -243,10 +243,10 @@ void *memcpy(void *dst, const void *src, size_t n)
     return dst;
 }
 
-void *memset(void *dst, t_irt c, size_t n)
+void *t_leon3_memset(void *dst, t_irt c, size_t n)
 {
-    /* SAFETY: byte view of a caller buffer that holds at least n bytes (memset contract). */
-    t_u8 *d = (t_u8 *)dst;
+    /* SAFETY: byte view of a caller buffer of n bytes or more; volatile: see t_leon3_memcpy. */
+    volatile t_u8 *d = (volatile t_u8 *)dst;
     size_t i;
     for (i = 0U; i < n; ++i) {
         d[i] = (t_u8)c;
@@ -254,7 +254,7 @@ void *memset(void *dst, t_irt c, size_t n)
     return dst;
 }
 
-t_irt memcmp(const void *a, const void *b, size_t n)
+t_irt t_leon3_memcmp(const void *a, const void *b, size_t n)
 {
     /* SAFETY: read-only byte views of n-byte caller buffers (memcmp contract). */
     const t_u8 *pa = (const t_u8 *)a;
@@ -271,10 +271,12 @@ t_irt memcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 
-size_t strlen(const char *s)
+size_t t_leon3_strlen(const char *s)
 {
+    /* SAFETY: read-only byte view of a terminated string; volatile: see t_leon3_memcpy. */
+    const volatile t_u8 *text = (const volatile t_u8 *)s;
     size_t n = 0U;
-    while (s[n] != '\0') {
+    while (text[n] != 0U) {
         ++n;
     }
     return n;
@@ -318,14 +320,14 @@ void t_leon3_start(void)
     uart_puts("T_LEON3_EXIT:");
     uart_put_i32((t_i32)rc);
     uart_putc('\n');
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 /*
  * Zero n_words whole words at p (CP 6.9). Every store goes through the
  * volatile-qualified p, so the compiler must keep each one: no dead-store
- * elimination and no memset call. This is the one volatile access to ordinary
- * data in the runtime, kept here on purpose (secrets are wiped word by word).
+ * elimination and no memset call. The volatile access to ordinary
+ * data is here on purpose (secrets are wiped word by word).
  */
 void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
 {

@@ -75,6 +75,14 @@ struct Misra25PPState {
     std::set<unsigned> filesWithCode;
     std::vector<clang::SourceLocation> lateIncludes, badHeaderNames;
     std::vector<clang::SourceLocation> argumentDirectives, nonBooleanConditions;
+    // Every #define and #undef a slice file writes (CP 8.27, Rule 20.15).
+    // Clang refuses `defined` as a macro name before any callback, so that
+    // one arrives through Misra25Diagnostics.
+    struct MacroDirectiveEvent {
+        clang::SourceLocation loc;
+        std::string name;
+    };
+    std::vector<MacroDirectiveEvent> macroDirectives;
     std::vector<MacroEvent> macros;
     std::vector<IncludeEvent> includes;
     std::vector<MacroUse> macroUses;
@@ -261,6 +269,10 @@ public:
     void MacroDefined(const clang::Token &macroNameTok,
                       const clang::MacroDirective *md) override;
 
+    void MacroUndefined(const clang::Token &macroNameTok,
+                        const clang::MacroDefinition &md,
+                        const clang::MacroDirective *undef) override;
+
     void InclusionDirective(clang::SourceLocation hashLoc,
                             const clang::Token &includeTok,
                             llvm::StringRef fileName,
@@ -296,6 +308,8 @@ public:
     void EndOfMainFile() override;
 
 private:
+    void noteMacroDirective(const clang::Token &macroNameTok);
+
     unsigned ConditionCounters_ = 0;
     clang::Preprocessor &PP_;
     const LintConfig &Cfg_;

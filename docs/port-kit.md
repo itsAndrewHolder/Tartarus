@@ -42,7 +42,7 @@ link, where the assembler would turn those addresses into GOT offsets.
 
 | File | Symbols | Instructions C has no syntax for |
 | :- | :- | :- |
-| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `_leon3_halt`, `t_leon3_enable_traps` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
+| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `t_leon3_halt`, `t_leon3_enable_traps` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
 
 The DOS port kit in C (CP 8.21c, was `arch/dos/t_rt_asm.asm` and
 `arch/dos/cycles.asm`):
@@ -273,7 +273,10 @@ program. It is admitted only when the family ships our own system-call code
 and no other lane already runs that ABI on a real kernel.
 
 The C side of each lane: `arch/leon3/leon3_runtime.c` (`t_rt_write`,
-`t_rt_trap`, `.bss` zeroing, trap enabling, the fatal-trap report),
+`t_rt_trap`, `.bss` zeroing, trap enabling, the fatal-trap report, and the
+copy, fill, compare and length routines a compiler calls; `leon3.ld` binds
+`memcpy`, `memset`, `memcmp` and `strlen` to them, because C source may not
+declare a name the library owns, MISRA C:2025 Rule 5.10, CP 8.27),
 `arch/leon3/cycles.c` (`t_cycles_lo`, `t_cycles_hi`, timer start),
 `arch/dos/t_rt_port.c` and `arch/dos/cycles.c` (the port kit above). The DOS
 runtime still runs on Open Watcom's startup code and DOS itself

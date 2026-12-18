@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 51,
+    "compliant": 53,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
-    "finding": 11,
-    "unenforced": 96
+    "finding": 10,
+    "unenforced": 95
   },
   "rows": [
     {
@@ -634,18 +634,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "finding",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "own-findings: arch/leon3/leon3_runtime.c:21",
-        "own-findings: arch/leon3/leon3_runtime.c:22",
-        "own-findings: arch/leon3/leon3_runtime.c:23",
-        "own-findings: arch/leon3/leon3_runtime.c:24"
+        "T-M25-R5-10",
+        "T-MISRA-5.10",
+        "testdata/misra25/reserved/neg_declare_exit"
       ],
-      "owner_checkpoint": "8.27"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 6.1",
@@ -2205,15 +2204,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-20.15"
+        "T-M25-R20-15",
+        "T-MISRA-20.15",
+        "testdata/misra25/reserved/neg_define_gnu_source"
       ],
-      "owner_checkpoint": "8.27"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 21.3",

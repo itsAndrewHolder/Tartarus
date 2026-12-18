@@ -1,6 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */
 /* Private declarations for the Layer 3 LEON3 runtime (CP 0.13): symbols the
- * runtime calls but the slice (main) or crt0.S (_leon3_halt,
+ * runtime calls but the slice (main) or crt0.S (t_leon3_halt,
  * t_leon3_enable_traps) defines. The
  * register blocks and cycles.c's start routine are in t_leon3_regs.h. */
 #ifndef T_LEON3_RUNTIME_H
@@ -10,7 +10,7 @@
 int main(void);
 
 /* Defined in crt0.S: stops the CPU; never returns. */
-void _leon3_halt(void);
+void t_leon3_halt(void);
 
 /* Defined in crt0.S (CP 8.21c, v0.4.1 grill-me B8): sets PSR.ET. The entry
  * leaves traps off; C calls this once static storage is set up, and the

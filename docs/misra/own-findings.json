@@ -123,30 +123,6 @@
    "note": "g_leon3_scratch canary scratch buffer; linker-placed state (13.20)"
   },
   {
-   "guideline": "Rule 5.10",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 22,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 5.10",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 23,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 5.10",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 24,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
    "guideline": "Rule 17.8",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 82,
@@ -269,7 +245,7 @@
   {
    "guideline": "Rule 8.7",
    "file": "arch/leon3/leon3_runtime.c",
-   "line": 313,
+   "line": 315,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"
@@ -278,14 +254,6 @@
    "guideline": "Rule 11.5",
    "file": "arch/leon3/leon3_runtime.c",
    "line": 260,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
-   "guideline": "Rule 5.10",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 21,
    "tool_or_manual": "cppcheck",
    "owner_checkpoint": "13.20",
    "note": "runtime; 13.20 brings the runtimes to full Tier 0"

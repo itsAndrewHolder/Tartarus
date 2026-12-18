@@ -34,6 +34,14 @@ rulings (Go until Ambrosia, the century-path review).
 
 Interleaved with v0.7.x-v0.8.x, one goal at a time:
 1. An Ambrosia grill-me with Andrew (one session).
+   Questions already waiting for it (Andrew, 2026-12-18; open, nothing decided):
+   - **Weak contracts.** A proof shows that the code keeps its contract, not that the contract says what was meant,
+     and an agent that writes both can promise almost nothing. Should a contract be refused when a deliberately broken
+     body also passes it (mutation testing of contracts)? Should every contract-only change need a reviewer other than
+     its author, and not only a change to a trusted component?
+   - **Distinct types.** Should the language let two types with the same representation refuse to mix (metres and
+     seconds, a user ID and a file ID)? It catches a swapped argument with no contract written. What does it cost in
+     explicit conversions, and how does it lower to readable C89?
 2. The Ambrosia core specification (one milestone). It covers:
    - the memory model, before any syntax;
    - the Stage 1 subset grammar;

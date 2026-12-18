@@ -172,6 +172,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "preproc" {
 				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
 			}
+			if slug == "reserved" {
+				t.Run("probe", func(t *testing.T) { checkReservedNames(t, image) })
+			}
 			if slug == "r21_15" {
 				t.Run("probe", func(t *testing.T) { checkCopyArgumentTypes(t, image) })
 			}
@@ -2676,6 +2679,248 @@ int b = PICK(
 		}
 		for key, id := range want {
 			t.Errorf("%s: missing %s at %s:%d", std, id, key.file, key.line)
+		}
+	}
+}
+
+// checkReservedNames (CP 8.27) runs the lint over every place a name can be
+// declared, defined or undefined, in each dialect. A line's "want" comments
+// name the rules that report it: "want 5.10" in every MISRA dialect, "want
+// 5.10 c99" from that standard on, "want 5.10 -c17" up to C99 only (gets left
+// the library in C11), "x2" two reports.
+func checkReservedNames(t *testing.T, image string) {
+	files := map[string]string{
+		"sys/probe_sys.h": `#define SYS_LOOP(n) do { int __i = (n); (void)__i; } while (0)
+#define SYS_NAMED(name) static int name = 0
+#define SYS_PRIVATE 1
+#define _SYS_OWN 1
+extern int _sys_value;
+struct _sys_tag { int _sys_member; };
+`,
+		"shared/probe_shared.h": `#define SHARED_DECLARE static int _shared = 0
+#define defined 1
+`,
+		"slice/probe.h": `#ifndef _PROBE_H
+#define _PROBE_H /* want 20.15 */
+#define PROBE_OK_H
+typedef int _probe_t; /* want 5.10 */
+int probe_use(int count);
+#endif
+`,
+		// `defined` is refused by the preprocessor itself, so it stands alone.
+		"slice/refused.c": `#include "probe_shared.h"
+#define defined 1 /* want 20.15 */
+#undef defined /* want 20.15 */
+int probe_one;
+SHARED_DECLARE; /* want 5.10 */
+`,
+		// A C23 unit makes no MISRA claim and reports nothing.
+		"slice/modern.c": `#define _GNU_SOURCE
+#undef snprintf
+extern void *memcpy(void *d, const void *s, unsigned long n);
+static constexpr int _modern = 1;
+bool probe_modern(void) { return _modern == 1; }
+`,
+		"slice/probe.c": `#define _GNU_SOURCE /* want 20.15 feature */
+#define _POSIX_C_SOURCE 200809L /* want 20.15 feature */
+#define __STDC_WANT_LIB_EXT1__ 1 /* want 20.15 feature */
+#include <errno.h>
+#include <stddef.h>
+#include <probe_sys.h>
+#include "probe.h"
+#define NDEBUG
+#define PROBE_NAME 1
+#undef PROBE_NAME
+#undef PROBE_NEVER_DEFINED
+#undef SYS_PRIVATE
+#define __STDC_VERSION__ 202311L /* want 20.15 */
+#undef __LINE__ /* want 20.15 */
+#define _lower 1 /* want 20.15 */
+#define __has_embed(x) 0 /* want 20.15 */
+#undef errno /* want 20.15 */
+#define errno probe_errno /* want 20.15 */
+#undef errno /* want 20.15 */
+#define memcpy(d, s, n) probe_copy((d), (s), (n)) /* want 20.15 */
+#undef memcpy /* want 20.15 */
+#undef tm /* want 20.15 */
+#define bool int /* want 20.15 */
+#undef bool /* want 20.15 */
+#define nullptr 0 /* want 20.15 */
+#undef nullptr /* want 20.15 */
+#undef snprintf /* want 20.15 c99 */
+#undef thrd_create /* want 20.15 c17 */
+#undef gets /* want 20.15 -c17 */
+#define isneg(x) ((x) < 0)
+#define strprobe 1
+#if 0
+#define _skipped 1
+#endif
+extern void *memcpy(void *d, const void *s, size_t n); /* want 5.10 */
+void _exit(int code); /* want 5.10 */
+int __probe; /* want 5.10 */
+int _ = 0; /* want 5.10 */
+int probe_ = 0;
+int p_robe__x = 0;
+int probe_proto(int _first, int second); /* want 5.10 */
+int probe_proto2(int time, int errno); /* want 5.10 */
+int probe_proto3(struct _proto_tag *p); /* want 5.10 */
+int (*probe_hook2)(struct _hook_tag *p); /* want 5.10 */
+typedef int (*probe_fn_t)(struct _type_tag *p, int _n); /* want 5.10 x2 */
+typedef struct { int (*call)(struct _call_tag *p); } probe_s0; /* want 5.10 */
+enum { PROBE_SIZE = sizeof(struct _const_tag { int a; }) }; /* want 5.10 */
+static int probe_dims[sizeof(struct _dim_tag { int a; })]; /* want 5.10 */
+int (*probe_hook)(int _arg); /* want 5.10 */
+typedef int size_probe_t;
+typedef int FILE; /* want 5.10 */
+static int qsort; /* want 5.10 */
+static int abort(void) { return qsort; } /* want 5.10 */
+int probe_proto4(struct lconv *p);
+typedef struct { int _member; } probe_s1; /* want 5.10 */
+typedef struct { int time; int errno_; } probe_s2;
+typedef struct { int offsetof; } probe_s3; /* want 5.10 */
+typedef struct { int char8_t; } probe_s4; /* want 5.10 */
+struct _tag { int a; }; /* want 5.10 */
+struct tm { int a; }; /* want 5.10 */
+struct time { int a; };
+struct timespec { int a; }; /* want 5.10 c17 */
+int tm;
+enum _kind { PROBE_A }; /* want 5.10 */
+enum probe_kind { _PROBE_B, PROBE_C }; /* want 5.10 */
+enum probe_kind2 { raise }; /* want 5.10 */
+int snprintf; /* want 5.10 c99 */
+int INFINITY; /* want 5.10 c99 */
+int thrd_create; /* want 5.10 c17 */
+int gets; /* want 5.10 -c17 */
+SYS_NAMED(_passed); /* want 5.10 */
+#define PROBE_DECLARE static int _built = 0
+PROBE_DECLARE; /* want 5.10 */
+#define PROBE_PASTE(a, b) static int a ## b = 0
+PROBE_PASTE(_pa, sted); /* want 5.10 */
+static int probe_old(_k, n) int _k; int n; { return _k + n; } /* want 5.10 */
+static int probe_tag_param(struct _hidden *p) { return p != 0; } /* want 5.10 */
+int probe_use(int count)
+{
+    int _local = count; /* want 5.10 */
+    int time = 0;
+    typedef int div_t;
+    struct tm { div_t a; } day = { 0 };
+    extern int clock; /* want 5.10 */
+    int stderr = 0; /* want 5.10 */
+    extern int _outer; /* want 5.10 */
+    unsigned long size = sizeof(struct _in_sizeof { int b; }); /* want 5.10 */
+    unsigned long kinds = sizeof(enum { _IN_ENUM }); /* want 5.10 */
+    void *cast = (struct _in_cast *)0; /* want 5.10 */
+    SYS_LOOP(count);
+    if (count > 3) {
+        goto _done; 
+    }
+    if (count > 2) {
+        goto time;
+    }
+    _sys_value = count;
+time:
+    size += kinds;
+_done: /* want 5.10 */
+    (void)cast;
+    (void)abort();
+    (void)day.a;
+    (void)clock;
+    (void)probe_old(1, 2);
+    (void)probe_tag_param(0);
+    (void)probe_dims;
+    return _local + time + stderr + _outer + (int)size + _passed + _built + _pasted;
+}
+`,
+	}
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	order := []string{"c89", "c99", "c17"}
+	type site struct {
+		file, rule string
+		line       int
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	for _, run := range []struct{ unit, std string }{
+		{"probe.c", "c89"}, {"probe.c", "c99"}, {"probe.c", "c17"},
+		{"refused.c", "c89"}, {"refused.c", "c17"}, {"modern.c", "c23"},
+	} {
+		unit, std := run.unit, run.std
+		at := slices.Index(order, std)
+		want := map[site]int{}
+		feature := map[site]bool{}
+		read := []string{unit}
+		if unit == "probe.c" {
+			read = append(read, "probe.h")
+		}
+		for _, name := range read {
+			for i, line := range strings.Split(files["slice/"+name], "\n") {
+				_, rest, marked := strings.Cut(line, "/* want ")
+				if !marked {
+					continue
+				}
+				words := strings.Fields(strings.TrimSuffix(strings.TrimSpace(rest), "*/"))
+				s := site{name, "T-M25-R" + strings.ReplaceAll(words[0], ".", "-"), i + 1}
+				if len(words) > 1 {
+					switch word := words[1]; {
+					case word == "feature":
+						feature[s] = true
+					case word == "x2":
+						want[s]++
+					case strings.HasPrefix(word, "-"):
+						if at >= slices.Index(order, word[1:]) {
+							continue
+						}
+					case at < slices.Index(order, word):
+						continue
+					}
+				}
+				want[s]++
+			}
+		}
+		if (len(want) == 0) != (unit == "modern.c") {
+			t.Fatalf("%s %s: %d expectations read", unit, std, len(want))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src/slice",
+			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
+			"/workspace/src/slice/"+unit, "--", "-std="+std, "-I/workspace/src/slice", "-I/workspace/src/shared", "-D_FROM_COMMAND_LINE=1",
+			"-isystem/workspace/src/sys")
+		ctxErr := ctx.Err()
+		cancel()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil || ctxErr != nil {
+			t.Fatalf("%s %s: lint %v parse %v: %s", unit, std, runErr, err, stderr)
+		}
+		for _, d := range ds {
+			if d.RuleID == "T-LINT-PARSE" && unit != "refused.c" {
+				t.Fatalf("%s %s: %+v", unit, std, d)
+			}
+			if d.RuleID != "T-M25-R5-10" && d.RuleID != "T-M25-R20-15" {
+				continue
+			}
+			s := site{d.File, d.RuleID, d.Line}
+			if want[s] == 0 || len(d.Fixes) != 0 {
+				t.Errorf("%s %s: unexpected %s:%d %s %s", unit, std, d.File, d.Line, d.RuleID, d.Message)
+			}
+			if feature[s] != strings.Contains(d.Message, "Feature-test macro") {
+				t.Errorf("%s %s: %s:%d: wrong message: %s", unit, std, d.File, d.Line, d.Message)
+			}
+			want[s]--
+		}
+		for s, n := range want {
+			if n > 0 {
+				t.Errorf("%s %s: missing %s at %s:%d", unit, std, s.rule, s.file, s.line)
+			}
 		}
 	}
 }
