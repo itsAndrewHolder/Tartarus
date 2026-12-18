@@ -2126,17 +2126,18 @@
   },
   {
    "id": "Rule 21.15",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R21-15",
     "T-MISRA-21.15"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r21_15/neg_u8_to_struct",
    "owner_checkpoint": "8.25",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native: memcpy, memmove and memcmp arguments, as written, point to compatible types."
   },
   {
    "id": "Rule 21.16",

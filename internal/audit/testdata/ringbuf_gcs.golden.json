@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 46,
+    "compliant": 47,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 12,
-    "unenforced": 100
+    "unenforced": 99
   },
   "rows": [
     {
@@ -2381,15 +2381,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-21.15"
+        "T-M25-R21-15",
+        "T-MISRA-21.15",
+        "testdata/misra25/r21_15/neg_u8_to_struct"
       ],
-      "owner_checkpoint": "8.25"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 21.16",

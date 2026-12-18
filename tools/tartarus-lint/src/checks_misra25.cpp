@@ -9015,6 +9015,87 @@ static void checkR1713(Misra25Ctx &ctx) {
     }
 }
 
+// Rule 21.15, in Tartarus's own words: memcpy, memmove and memcmp work on the
+// bytes of two objects, so both pointers must point to compatible types. The
+// parameters are void pointers, which hides the types from the compiler; the
+// rule reads the arguments as written, before that conversion:
+//   memcpy(&rec, bytes, n)     bytes is t_u8 *: reported
+//   memcpy(shorts, ints, n)    an array counts as its element type: reported
+//   memcpy((void *)a, b, n)    the cast is looked through: a decides
+//   memcmp(text, bytes, n)     char and t_u8 are different types: reported
+//   memcpy(&array, array, n)   the array against its element: reported
+//   memcpy(blob, ints, n)      blob is itself a void *: reported, void is not
+//                              the type of any object
+//   memcpy(to, from, n)        both are void *: not reported
+// const and volatile on the pointed-to type itself do not matter; deeper down
+// (int ** against const int **) they make a different type, as in C.
+// char, signed char and unsigned char are three different types here, as in C.
+// Both points are as strict as the guideline (Andrew 2026-12-18).
+static const char *const kR2115Hint =
+    "Pass two pointers to the same type; move a record to or from bytes field by field, "
+    "through an accessor or a pack and an unpack function.";
+
+class CopyArgumentRule : public clang::RecursiveASTVisitor<CopyArgumentRule> {
+public:
+    explicit CopyArgumentRule(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    void run() { TraverseDecl(ctx_.ast.getTranslationUnitDecl()); }
+
+    bool VisitCallExpr(clang::CallExpr *call) {
+        const clang::FunctionDecl *callee = call->getDirectCallee();
+        if (!callee || !callee->getIdentifier() || call->getNumArgs() < 3) return true;
+        llvm::StringRef name = callee->getName();
+        name.consume_front("__builtin_");
+        if (name != "memcpy" && name != "memmove" && name != "memcmp") return true;
+        // A call a C library's own macro makes is not the slice's, but a
+        // library may also define the name, or an argument, as a macro: the
+        // slice wrote the call when it spelled any of the three.
+        const clang::SourceLocation loc = call->getBeginLoc();
+        if (!ctx_.locInSlice(loc) ||
+            (spelledOutside(ctx_, loc) && spelledOutside(ctx_, call->getArg(0)->getBeginLoc()) &&
+             spelledOutside(ctx_, call->getArg(1)->getBeginLoc())))
+            return true;
+        const clang::QualType a = pointedTo(call->getArg(0));
+        const clang::QualType b = pointedTo(call->getArg(1));
+        if (a.isNull() || b.isNull()) return true;
+        if (ctx_.ast.typesAreCompatible(a, b)) return true;
+        // The walk meets an initializer list's expressions twice.
+        if (!seen_.insert(call).second) return true;
+        ctx_.addM25Diag("T-M25-R21-15", loc,
+                        "The pointers given to " + name.str() + " point to different types: '" +
+                            a.getAsString() + "' and '" + b.getAsString() + "'.",
+                        kR2115Hint);
+        return true;
+    }
+
+private:
+    // pointedTo: the unqualified type an argument points to as written, an
+    // array as its element type; null for anything else (a null constant).
+    clang::QualType pointedTo(const clang::Expr *arg) const {
+        const clang::Expr *e = arg->IgnoreParenImpCasts();
+        while (const auto *cast = llvm::dyn_cast<clang::ExplicitCastExpr>(e)) {
+            if (!cast->getType()->isVoidPointerType()) break;
+            e = cast->getSubExpr()->IgnoreParenImpCasts();
+        }
+        clang::QualType t = e->getType();
+        if (const auto *atomic = t->getAs<clang::AtomicType>()) t = atomic->getValueType();
+        if (const clang::ArrayType *array = ctx_.ast.getAsArrayType(t)) {
+            t = array->getElementType();
+        } else if (const auto *pointer = t->getAs<clang::PointerType>()) {
+            t = pointer->getPointeeType();
+        } else {
+            return clang::QualType();
+        }
+        clang::Qualifiers dropped;
+        return ctx_.ast.getUnqualifiedArrayType(t, dropped);
+    }
+
+    Misra25Ctx &ctx_;
+    std::set<const clang::CallExpr *> seen_;
+};
+
+static void checkR2115(Misra25Ctx &ctx) { CopyArgumentRule(ctx).run(); }
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9183,6 +9264,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR193,
+    },
+    {
+        "T-M25-R21-15",
+        "21.15",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR2115,
     },
     {
         "T-L1-TAGGED-UNION",

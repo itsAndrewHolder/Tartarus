@@ -16,9 +16,9 @@ t_i32 q_iconv_utf8_to_ascii(const t_u8 *in_buf,
     iconv_t cd = iconv_open("ASCII//TRANSLIT", "UTF-8");
     /* The host glibc ABI uses an all-ones error descriptor. Inspect its
        bytes without manufacturing a pointer from an integer. */
-    t_u8 failed[sizeof cd];
-    (void)memset(failed, UCHAR_MAX, sizeof failed);
-    if (memcmp(&cd, failed, sizeof cd) == 0) {
+    iconv_t failed;
+    (void)memset(&failed, UCHAR_MAX, sizeof failed);
+    if (memcmp(&cd, &failed, sizeof cd) == 0) {
         return -1;
     }
     /* POSIX iconv advances the cursor but never writes the input bytes. */

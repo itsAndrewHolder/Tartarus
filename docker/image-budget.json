@@ -238,6 +238,11 @@
       "checkpoint": "8.24",
       "bytes": 11885,
       "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.24 (b0fd36ac3fa4, 3679459082 bytes, up from 3679447197). CP 8.24: the qualified-function-type rule in tartarus-lint (T-M25-R17-13). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.25",
+      "bytes": 308952,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.25 (c75ae0f45fb2, 3679768034 bytes, up from 3679459082). CP 8.25: the memcpy, memmove and memcmp argument rule in tartarus-lint (T-M25-R21-15; one new AST visitor). Code growth only; no new component, so no ledger entry."
     }
   ],
   "wine_allowance_bytes": 0

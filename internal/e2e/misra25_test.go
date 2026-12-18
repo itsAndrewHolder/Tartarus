@@ -169,6 +169,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r17_13" {
 				t.Run("probe", func(t *testing.T) { checkQualifiedFunctionTypes(t, image) })
 			}
+			if slug == "r21_15" {
+				t.Run("probe", func(t *testing.T) { checkCopyArgumentTypes(t, image) })
+			}
 			if slug == "d4_8" {
 				t.Run("uses", func(t *testing.T) { checkStructHidingUses(t, image) })
 			}
@@ -2557,6 +2560,134 @@ const	 probe_fn *w3; /* want */
 		}
 		if t.Failed() {
 			t.Fatalf("%s lint output: %s %s", std, out, stderr)
+		}
+	}
+}
+
+// checkCopyArgumentTypes (CP 8.25) runs the lint on one translation unit that
+// calls memcpy, memmove and memcmp with every kind of argument, in C89 and
+// C17. A line holding "want" has exactly one report of Rule 21.15, every other
+// line none.
+func checkCopyArgumentTypes(t *testing.T, image string) {
+	body := `#include <stdio.h>
+#include <string.h>
+struct probe_a { int v; };
+struct probe_b { int v; };
+typedef int probe_int;
+typedef unsigned char probe_u8;
+enum probe_e { PROBE_E0 };
+#define PROBE_COPY(d, s, n) memcpy((d), (s), (n))
+#define PROBE_FIXED(d) memcpy((d), probe_shorts, 4U)
+static short probe_shorts[4];
+void probe(int *ip, const int *cip, volatile int *vip, probe_int *tip, unsigned int *up, void *vp, const void *cvp);
+void probe(int *ip, const int *cip, volatile int *vip, probe_int *tip, unsigned int *up, void *vp, const void *cvp)
+{
+    struct probe_a a;
+    struct probe_a a2;
+    struct probe_b b;
+    int grid[2][3];
+    int row[3];
+    const int crow[3] = { 1, 2, 3 };
+    int (*rp)[3] = grid;
+    const int (*crp)[3] = (const int (*)[3])grid;
+    char text[4];
+    signed char sc[4];
+    unsigned char uc[4];
+    probe_u8 u8[4];
+    float f;
+    enum probe_e e;
+    int *ptrs[2];
+    short *sptrs[2];
+    int *p2 = ip;
+    const int *cp2 = cip;
+    int eq[1] = { memcmp(text, uc, 4U) }; /* want */
+    (void)memcpy(ip, cip, 4U);
+    (void)memcpy(ip, tip, 4U);
+    (void)memcpy(row, crow, sizeof(row));
+    (void)memcpy(row, (const void *)cip, 4U);
+    (void)memcpy((void *)vip, ip, 4U);
+    (void)memcpy(ip, up, 4U); /* want */
+    (void)memcpy(&a, &a2, sizeof(a));
+    (void)memcpy(&a, &b, sizeof(a)); /* want */
+    (void)memcpy(&a, uc, sizeof(a)); /* want */
+    (void)memcpy(uc, &a, sizeof(a)); /* want */
+    (void)memcpy(&a.v, ip, 4U);
+    (void)memmove(probe_shorts, ip, 4U); /* want */
+    (void)memmove(&probe_shorts[1], probe_shorts, 4U);
+    (void)memcmp(text, "abc", 4U);
+    (void)memcmp(uc, "abc", 4U); /* want */
+    (void)memcmp(text, sc, 4U); /* want */
+    (void)memcmp(sc, uc, 4U); /* want */
+    (void)memcmp(uc, u8, 4U);
+    (void)memcpy(&f, ip, 4U); /* want */
+    (void)memcpy((unsigned char *)&f, uc, 4U);
+    (void)memcpy((void *)&f, (const void *)ip, 4U); /* want */
+    (void)memcpy((void *)(const void *)(&f), ((ip)), 4U); /* want */
+    (void)memcpy(vp, ip, 4U); /* want */
+    (void)memcpy(ip, cvp, 4U); /* want */
+    (void)memcpy((void *)vp, (const void *)cvp, 4U);
+    (void)memcpy(vp, cvp, 4U);
+    (void)memcpy(&row, row, sizeof(row)); /* want */
+    (void)memcpy(&row, &grid[1], sizeof(row));
+    (void)memcpy(grid, rp, sizeof(row));
+    (void)memcpy(rp, crp, sizeof(row));
+    (void)memcpy(grid, row, sizeof(row)); /* want */
+    (void)memcpy(grid[0], row, sizeof(row));
+    (void)memcpy(ptrs, sptrs, sizeof(ptrs)); /* want */
+    (void)memcpy(ptrs, &ip, sizeof(ip));
+    (void)memcpy(&e, &a, sizeof(e)); /* want */
+    (void)memcpy(ip, 0, 0U);
+    (void)memcpy(ip, NULL, 0U);
+    (void)PROBE_COPY(ip, cip, 4U);
+    (void)PROBE_COPY(ip, uc, 4U); /* want */
+    (void)PROBE_FIXED(ip); /* want */
+    (void)PROBE_FIXED(&probe_shorts[0]);
+    (void)(memcpy)(ip, uc, 4U); /* want */
+    (void)__builtin_memcpy(ip, uc, 4U); /* want */
+    (void)__builtin_memcmp(ip, cip, 4U);
+    (void)sizeof(memcpy(ip, uc, 4U)); /* want */
+    (void)memcpy(stdout, ip, 4U); /* want */
+    (void)memcpy(&p2, &cp2, sizeof(p2)); /* want */
+    (void)memcpy(&p2, &ip, sizeof(p2));
+    (void)memset(ip, 0, 4U);
+    (void)memchr(uc, 1, 4U);
+    (void)strncpy(text, "ab", 3U);
+    (void)eq;
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(body, "\n")
+	release := acquireProcessSlot(t)
+	defer release()
+	for _, std := range []string{"c89", "c17"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
+			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
+		ctxErr := ctx.Err()
+		cancel()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil || ctxErr != nil {
+			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
+		}
+		got := make([]int, len(lines)+1)
+		for _, d := range ds {
+			if d.RuleID == "T-LINT-PARSE" || (d.RuleID == "T-M25-R21-15" && (d.Line < 1 || d.Line > len(lines) || len(d.Fixes) != 0)) {
+				t.Fatalf("%s: %+v", std, d)
+			}
+			if d.RuleID == "T-M25-R21-15" {
+				got[d.Line]++
+			}
+		}
+		for i, line := range lines {
+			want := strings.Count(line, "/* want */")
+			if got[i+1] != want {
+				t.Errorf("%s: line %d: %d reports, want %d: %s", std, i+1, got[i+1], want, strings.TrimSpace(line))
+			}
 		}
 	}
 }

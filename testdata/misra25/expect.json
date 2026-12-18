@@ -899,5 +899,37 @@
     "rule": "T-M25-R17-13",
     "file": "r17_13.c",
     "line": 0
+  },
+  {
+    "slug": "r21_15",
+    "kind": "neg",
+    "dir": "neg_u8_to_struct",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 10
+  },
+  {
+    "slug": "r21_15",
+    "kind": "neg",
+    "dir": "neg_int_to_short",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 10
+  },
+  {
+    "slug": "r21_15",
+    "kind": "pos",
+    "dir": "pos_same_type",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_15",
+    "kind": "pos",
+    "dir": "pos_void_args",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 0
   }
 ]
