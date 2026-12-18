@@ -271,7 +271,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | done |
 | 8.24 | Check Rule 17.13 | 8.1 | D17 | 8.16 (split, part 2/3) | done |
 | 8.25 | Check Rule 21.15 | 8.1 | D17 | 8.16 (split, part 3/3) | done |
-| 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | todo |
+| 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | done |
 | 8.27 | Check reserved names and macros (20.15, 5.10) in source | 8.26, 3.1 | Q39b | 8.17 (split, part 2/3) | todo |
 | 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | todo |
 | 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | todo |

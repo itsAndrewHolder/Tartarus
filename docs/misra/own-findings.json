@@ -35,14 +35,6 @@
    "note": "g_canary_arena guard words; linker-placed state (13.20)"
   },
   {
-   "guideline": "Rule 20.1",
-   "file": "arch/dos/tartarus_dos_runtime.c",
-   "line": 33,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
-  },
-  {
    "guideline": "Rule 17.8",
    "file": "arch/dos/tartarus_dos_runtime.c",
    "line": 69,
@@ -129,14 +121,6 @@
    "tool_or_manual": "tartarus-lint",
    "owner_checkpoint": "13.20",
    "note": "g_leon3_scratch canary scratch buffer; linker-placed state (13.20)"
-  },
-  {
-   "guideline": "Rule 20.1",
-   "file": "arch/leon3/leon3_runtime.c",
-   "line": 18,
-   "tool_or_manual": "cppcheck",
-   "owner_checkpoint": "13.20",
-   "note": "runtime; 13.20 brings the runtimes to full Tier 0"
   },
   {
    "guideline": "Rule 5.10",

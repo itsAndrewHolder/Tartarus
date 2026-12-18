@@ -243,6 +243,11 @@
       "checkpoint": "8.25",
       "bytes": 308952,
       "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.25 (c75ae0f45fb2, 3679768034 bytes, up from 3679459082). CP 8.25: the memcpy, memmove and memcmp argument rule in tartarus-lint (T-M25-R21-15; one new AST visitor). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.26",
+      "bytes": 54983,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.26 (0bec3e021b69, 3679823017 bytes, up from 3679768034). Four native preprocessor checks in tartarus-lint and earlier includes in the DOS and LEON3 runtimes. No new component."
     }
   ],
   "wine_allowance_bytes": 0

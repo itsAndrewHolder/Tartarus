@@ -1771,31 +1771,33 @@
   },
   {
    "id": "Rule 20.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R20-1",
     "T-MISRA-20.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/preproc/neg_late_include",
    "owner_checkpoint": "8.26",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native finding: An include appears after program text in the same file."
   },
   {
    "id": "Rule 20.2",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R20-2",
     "T-MISRA-20.2"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/preproc/neg_bad_header_name",
    "owner_checkpoint": "8.26",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native finding: A header name contains a quote, backslash or comment opener."
   },
   {
    "id": "Rule 20.3",
@@ -1842,14 +1844,17 @@
   },
   {
    "id": "Rule 20.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-6"
+   ],
+   "fixture": "testdata/misra25/preproc/neg_directive_in_arg",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Native finding: A directive occurs inside a macro argument."
   },
   {
    "id": "Rule 20.7",
@@ -1866,17 +1871,18 @@
   },
   {
    "id": "Rule 20.8",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R20-8",
     "T-MISRA-20.8"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/preproc/neg_if_two",
    "owner_checkpoint": "8.26",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native finding: A conditional directive evaluates to a value outside 0 and 1."
   },
   {
    "id": "Rule 20.9",

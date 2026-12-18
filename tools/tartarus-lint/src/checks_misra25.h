@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -70,6 +71,10 @@ struct Misra25PPState {
         std::string name;
         std::string origin;
     };
+    // Per inclusion, even when two headers have the same basename.
+    std::set<unsigned> filesWithCode;
+    std::vector<clang::SourceLocation> lateIncludes, badHeaderNames;
+    std::vector<clang::SourceLocation> argumentDirectives, nonBooleanConditions;
     std::vector<MacroEvent> macros;
     std::vector<IncludeEvent> includes;
     std::vector<MacroUse> macroUses;
@@ -273,6 +278,11 @@ public:
                       clang::SourceRange range,
                       const clang::MacroArgs *args) override;
 
+    void If(clang::SourceLocation loc, clang::SourceRange condition,
+            ConditionValueKind value) override;
+    void Elif(clang::SourceLocation loc, clang::SourceRange condition,
+              ConditionValueKind value, clang::SourceLocation ifLoc) override;
+
     void FileChanged(clang::SourceLocation loc,
                      FileChangeReason reason,
                      clang::SrcMgr::CharacteristicKind fileType,
@@ -286,6 +296,7 @@ public:
     void EndOfMainFile() override;
 
 private:
+    unsigned ConditionCounters_ = 0;
     clang::Preprocessor &PP_;
     const LintConfig &Cfg_;
     std::vector<LintDiagnostic> &Diags_;

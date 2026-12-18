@@ -5,8 +5,8 @@
 #include <stddef.h>
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
-/* APBUART0, GPTIMER and .bss: linker-placed objects (CP 6.10c). */
-#include "t_leon3_regs.h"
+#include "t_leon3_regs.h" /* APBUART0, GPTIMER and .bss: linker-placed objects (CP 6.10c). */
+#include "t_leon3_runtime.h"
 
 enum { UART_SR_THE = 0x0004 };  /* Transmitter hold register empty */
 enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
@@ -15,7 +15,7 @@ enum { T_LEON3_GPTIMER_START = 7 };
 
 static t_u8 g_leon3_scratch[64];
 
-#include "t_leon3_runtime.h"
+/* Entry points called by the startup code and trap handlers. */
 void t_leon3_start(void);
 void t_leon3_report_trap(t_urt tt, t_urt pc);
 void *memcpy(void *dst, const void *src, size_t n);

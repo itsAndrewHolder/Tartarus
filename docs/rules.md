@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 60669f5cce435a6c03e83afa8afdb18c8e0cd1523278901cbcf476b9895ec0da -->
+<!-- source-sha256: 80c392f222e214b158d08c1f735c8c7a86e23b332b31977e257aa283e92237e4 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **266 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **270 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **266 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (91 rules)
+## Layer L1 (95 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -158,6 +158,10 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **266 static rules** a
 | `T-M25-R18-6` | `L1` | Address of an automatic object escapes its lifetime (Rule 18.6). | Pass caller-supplied storage as a parameter (Q20) or return an index/handle instead of an automatic object's address. _(fix: `none`)_ | CWE-562 (T) |
 | `T-M25-R18-9` | `L1` | Array of a temporary value converted to a pointer (Rule 18.9). | Store the structure or union value in a local object first, then index or pass the local object's array member. _(fix: `none`)_ | CWE-562 (M) |
 | `T-M25-R19-3` | `L1` | Union member read after a different member was stored (Rule 19.3). | Keep reading the member that was last stored, or use the tagged-union pattern (checked tag on every read). _(fix: `none`)_ | - |
+| `T-M25-R20-1` | `L1` | An include appears after program text in the same file (Rule 20.1). | Group includes before the first declaration in each source and header. _(fix: `none`)_ | - |
+| `T-M25-R20-2` | `L1` | A header name contains a quote, backslash or comment opener (Rule 20.2). | Use portable names and single forward slashes between directories. _(fix: `none`)_ | - |
+| `T-M25-R20-6` | `L1` | A directive occurs inside a macro argument (Rule 20.6). | Choose the value outside the invocation and pass it as one argument. _(fix: `none`)_ | - |
+| `T-M25-R20-8` | `L1` | A conditional directive evaluates to a value outside 0 and 1 (Rule 20.8). | Use an explicit comparison in #if and #elif expressions. _(fix: `none`)_ | - |
 | `T-M25-R21-15` | `L1` | memcpy, memmove or memcmp given pointers to different types (Rule 21.15). | Pass two pointers to the same type; move a record to or from bytes field by field, through an accessor or a pack and an unpack function. _(fix: `none`)_ | - |
 | `T-MISRA-10.3` | `L1` | Implicit narrowing or signedness-changing assignment conversion. | Check the value fits, then cast it to the target type; tartarus fix --apply adds the cast when the target and operand are unambiguous. _(fix: `machine`)_ | - |
 | `T-MISRA-10.4` | `L1` | Binary operator mixes mismatched essential types (e.g. signed vs unsigned). | Cast or declare both operands with the exact same essential type before operating. _(fix: `none`)_ | - |

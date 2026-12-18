@@ -11,6 +11,7 @@
  */
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
+#include "t_dos_runtime.h"
 
 enum { COM1_DATA = 0x3F8 };
 enum { COM1_IER = 0x3F9 };
@@ -26,12 +27,11 @@ struct t_dos_canary_arena_s {
     t_u8 scratch[64];
     t_u16 post_guard[8];
 };
-
 static struct t_dos_canary_arena_s g_canary_arena;
 static t_irt g_com_ready = 0;
 
-#include "t_dos_runtime.h"
-
+/* Set up the serial port once. Both main and the first write
+ * through com1_putc can request initialization. */
 static void com1_init(void)
 {
     if (g_com_ready != 0) {

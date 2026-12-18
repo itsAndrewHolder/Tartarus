@@ -5,6 +5,11 @@
 #include "clang/AST/ExprCXX.h"
 #include "clang/AST/ParentMapContext.h"
 #include "clang/Basic/DiagnosticSema.h"
+#include "clang/Basic/DiagnosticLex.h"
+#include "clang/Lex/HeaderSearchOptions.h"
+#include "clang/Lex/MacroArgs.h"
+#include "clang/Lex/ModuleLoader.h"
+#include "clang/Lex/PreprocessorOptions.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/Lexer.h"
 #include "clang/Lex/MacroInfo.h"
@@ -281,6 +286,14 @@ void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                                           const clang::Diagnostic &info) {
     clang::DiagnosticConsumer::HandleDiagnostic(level, info);
     const unsigned id = info.getID();
+    // Clang executes or rejects embedded directives while gathering the
+    // arguments, before MacroExpands can see their tokens.
+    if (id == clang::diag::ext_embedded_directive || id == clang::diag::err_embedded_directive) {
+        if (auto current = state.lock()) {
+            current->argumentDirectives.push_back(info.getLocation());
+        }
+        return;
+    }
     if (id == clang::diag::ext_typecheck_function_qualifiers_unspecified) {
         auto current = state.lock();
         if (!current || info.getLocation().isInvalid()) return;
@@ -8959,6 +8972,7 @@ static const char *const kR1713Hint =
     "name its type (typedef step_fn *step_t; const step_t p) or write step_fn *const p.";
 
 void pinJudgedDiagnostics(clang::DiagnosticsEngine &diags, clang::SourceLocation loc) {
+    diags.setSeverity(clang::diag::ext_embedded_directive, clang::diag::Severity::Warning, loc);
     diags.setSeverity(clang::diag::ext_typecheck_function_qualifiers_unspecified,
                       clang::diag::Severity::Warning, loc);
 }
@@ -9095,6 +9109,34 @@ private:
 };
 
 static void checkR2115(Misra25Ctx &ctx) { CopyArgumentRule(ctx).run(); }
+
+static void checkR201(Misra25Ctx &ctx) {
+    for (auto loc : ctx.ppState.lateIncludes) {
+        ctx.addM25Diag("T-M25-R20-1", loc, "Include follows a program token in this file.",
+                       "Group includes before declarations and definitions.");
+    }
+}
+
+static void checkR202(Misra25Ctx &ctx) {
+    for (auto loc : ctx.ppState.badHeaderNames) {
+        ctx.addM25Diag("T-M25-R20-2", loc, "Header name contains a quote, backslash or comment opener.",
+                       "Use a portable header name with single forward slashes.");
+    }
+}
+
+static void checkR206(Misra25Ctx &ctx) {
+    for (auto loc : ctx.ppState.argumentDirectives) {
+        ctx.addM25Diag("T-M25-R20-6", loc, "Preprocessing directive inside a macro argument.",
+                       "Select the argument before invoking the macro.");
+    }
+}
+
+static void checkR208(Misra25Ctx &ctx) {
+    for (auto loc : ctx.ppState.nonBooleanConditions) {
+        ctx.addM25Diag("T-M25-R20-8", loc, "Conditional directive has a value outside 0 and 1.",
+                       "Compare the expression explicitly with zero.");
+    }
+}
 
 static const Misra25Rule kMisra25Rules[] = {
     {
@@ -9266,6 +9308,38 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkR193,
     },
     {
+        "T-M25-R20-1",
+        "20.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR201,
+    },
+    {
+        "T-M25-R20-2",
+        "20.2",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR202,
+    },
+    {
+        "T-M25-R20-6",
+        "20.6",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR206,
+    },
+    {
+        "T-M25-R20-8",
+        "20.8",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR208,
+    },
+    {
         "T-M25-R21-15",
         "21.15",
         Misra25Rule::SCOPE_ALL,
@@ -9321,7 +9395,91 @@ Misra25PPCallbacks::Misra25PPCallbacks(clang::Preprocessor &pp,
                                        const LintConfig &cfg,
                                        std::vector<LintDiagnostic> &diags,
                                        std::shared_ptr<Misra25PPState> state)
-    : PP_(pp), Cfg_(cfg), Diags_(diags), State_(std::move(state)) {}
+    : PP_(pp), Cfg_(cfg), Diags_(diags), State_(std::move(state)) {
+    // Watch the final token stream. Directives and comments never appear
+    // here, and tokens from an included file belong to its own FileID.
+    PP_.setTokenWatcher([this](const clang::Token &tok) {
+        if (!State_ || tok.isOneOf(clang::tok::eof, clang::tok::eod, clang::tok::comment)) return;
+        const auto &sm = PP_.getSourceManager();
+        auto loc = sm.getExpansionLoc(tok.getLocation());
+        if (loc.isValid()) State_->filesWithCode.insert(sm.getFileID(loc).getHashValue());
+    });
+}
+
+// The callbacks expose truth only. False is exactly zero. For a true
+// condition ask a separate Clang preprocessor whether its value equals
+// one. Never inject tokens into the parser or expand macros in the live PP.
+// Read from the directive keyword: Clang's expression range can start or
+// end inside a macro, and can omit parentheses.
+static bool conditionIsOne(clang::Preprocessor &pp, clang::SourceLocation loc,
+                           unsigned counter) {
+    const auto &sm = pp.getSourceManager();
+    const auto &lang = pp.getLangOpts();
+    auto pos = sm.getDecomposedLoc(loc);
+    auto buf = sm.getBufferData(pos.first);
+    clang::Lexer lex(sm.getLocForStartOfFile(pos.first), lang, buf.begin(),
+                     buf.begin() + pos.second, buf.end());
+    clang::Token token;
+    lex.LexFromRawLexer(token); // if / elif
+    const auto start = sm.getFileOffset(token.getLocation()) + token.getLength();
+    auto end = start;
+    bool needsMacros = false;
+    for (;;) {
+        lex.LexFromRawLexer(token);
+        if (token.is(clang::tok::eof) || token.isAtStartOfLine()) break;
+        needsMacros |= token.is(clang::tok::raw_identifier);
+        end = sm.getFileOffset(token.getLocation()) + token.getLength();
+    }
+    // Keep physical line splices for __LINE__. Only the definitions live
+    // at this point count, including definitions from included headers.
+    const auto expr = buf.slice(start, end).str();
+    std::string source;
+    if (needsMacros) {
+        for (const auto &entry : pp.macros()) {
+            auto mi = pp.getMacroInfo(entry.first);
+            if (!mi || mi->isBuiltinMacro()) continue;
+            auto range = clang::CharSourceRange::getTokenRange(mi->getDefinitionLoc(),
+                                                               mi->getDefinitionEndLoc());
+            auto def = clang::Lexer::getSourceText(range, sm, lang);
+            if (def.empty()) continue;
+            source += "#define ";
+            source += def.str();
+            source += '\n';
+        }
+    }
+    source += "#line " + std::to_string(sm.getPresumedLineNumber(loc)) + "\n";
+    source += "#if (" + expr + ") == 1\n1\n#endif\n";
+
+    clang::DiagnosticsEngine diagnostics(new clang::DiagnosticIDs, new clang::DiagnosticOptions,
+                                         new clang::IgnoringDiagConsumer);
+    clang::SourceManager files(diagnostics, sm.getFileManager());
+    files.setMainFileID(files.createFileID(llvm::MemoryBuffer::getMemBufferCopy(source)));
+    clang::HeaderSearch headers(std::make_shared<clang::HeaderSearchOptions>(), files,
+                                diagnostics, lang, &pp.getTargetInfo());
+    clang::TrivialModuleLoader modules;
+    clang::Preprocessor replay(std::make_shared<clang::PreprocessorOptions>(), diagnostics,
+                               lang, files, headers, modules);
+    replay.Initialize(pp.getTargetInfo());
+    replay.setCounterValue(counter);
+    replay.EnterMainSourceFile();
+    replay.Lex(token);
+    return token.isNot(clang::tok::eof);
+}
+
+void Misra25PPCallbacks::If(clang::SourceLocation loc, clang::SourceRange,
+                             ConditionValueKind value) {
+    const unsigned counter = std::exchange(ConditionCounters_, 0U);
+    if (!State_ || value != CVK_True || !loc.isFileID()) return;
+    const auto &sm = PP_.getSourceManager();
+    if (isPathInSlice(sm.getFilename(loc).str(), Cfg_) && !conditionIsOne(PP_, loc, PP_.getCounterValue() - counter)) {
+        State_->nonBooleanConditions.push_back(loc);
+    }
+}
+
+void Misra25PPCallbacks::Elif(clang::SourceLocation loc, clang::SourceRange range,
+                               ConditionValueKind value, clang::SourceLocation) {
+    If(loc, range, value);
+}
 
 void Misra25PPCallbacks::MacroDefined(const clang::Token &macroNameTok,
                                       const clang::MacroDirective *md) {
@@ -9362,7 +9520,6 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
                                             bool moduleImported,
                                             clang::SrcMgr::CharacteristicKind fileType) {
     (void)includeTok;
-    (void)filenameRange;
     (void)file;
     (void)searchPath;
     (void)relativePath;
@@ -9382,6 +9539,20 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
     if (!isPathInSlice(srcFile, Cfg_)) {
         return;
     }
+    if (State_->filesWithCode.count(SM.getFileID(expLoc).getHashValue())) {
+        State_->lateIncludes.push_back(expLoc);
+    }
+    // Check both the lookup name (macro includes) and the written name
+    // before path normalization. Delimiters are not part of the name.
+    auto badName = [](llvm::StringRef name) {
+        return name.find_first_of("'\"\\") != llvm::StringRef::npos ||
+               name.contains("/*") || name.contains("//");
+    };
+    auto raw = clang::Lexer::getSourceText(filenameRange, SM, PP_.getLangOpts());
+    if (badName(fileName) || (raw.size() >= 2 && (raw.front() == '"' || raw.front() == '<') &&
+                             badName(raw.drop_front().drop_back()))) {
+        State_->badHeaderNames.push_back(expLoc);
+    }
     Misra25PPState::IncludeEvent ev;
     ev.header = fileName.str();
     ev.file = makeRelativeFile(srcFile, Cfg_);
@@ -9400,10 +9571,13 @@ void Misra25PPCallbacks::MacroExpands(const clang::Token &macroNameTok,
                                       clang::SourceRange range,
                                       const clang::MacroArgs *args) {
     (void)range;
-    (void)args;
     const clang::IdentifierInfo *ii = macroNameTok.getIdentifierInfo();
     const clang::MacroInfo *mi = md.getMacroInfo();
     clang::SourceLocation loc = macroNameTok.getLocation();
+    if (mi && mi->isBuiltinMacro() && ii && ii->getName() == "__COUNTER__" &&
+        PP_.isParsingIfOrElifDirective()) {
+        ++ConditionCounters_;
+    }
     if (!State_ || !ii || !mi || !loc.isFileID()) {
         return;
     }
@@ -9411,6 +9585,18 @@ void Misra25PPCallbacks::MacroExpands(const clang::Token &macroNameTok,
     clang::PresumedLoc PL = SM.getPresumedLoc(loc);
     if (PL.isInvalid() || !isPathInSlice(PL.getFilename(), Cfg_)) {
         return;
+    }
+    if (args) {
+        for (unsigned i = 0; i < args->getNumMacroArguments(); ++i) {
+            for (auto t = args->getUnexpArgument(i); t->isNot(clang::tok::eof); ++t) {
+                if (!t->isAtStartOfLine() || !t->is(clang::tok::hash)) continue;
+                auto keyword = t[1].getIdentifierInfo();
+                if (!t[1].isAtStartOfLine() && keyword &&
+                    keyword->getPPKeywordID() != clang::tok::pp_not_keyword) {
+                    State_->argumentDirectives.push_back(t[1].getLocation());
+                }
+            }
+        }
     }
     Misra25PPState::MacroUse use;
     use.loc = loc;

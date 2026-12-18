@@ -931,5 +931,69 @@
     "rule": "T-M25-R21-15",
     "file": "r21_15.c",
     "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_late_include",
+    "rule": "T-M25-R20-1",
+    "file": "preproc.c",
+    "line": 3
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-1",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_bad_header_name",
+    "rule": "T-M25-R20-2",
+    "file": "preproc.c",
+    "line": 2
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-2",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_directive_in_arg",
+    "rule": "T-M25-R20-6",
+    "file": "preproc.c",
+    "line": 5
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-6",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_if_two",
+    "rule": "T-M25-R20-8",
+    "file": "preproc.c",
+    "line": 3
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-8",
+    "file": "preproc.c",
+    "line": 0
   }
 ]

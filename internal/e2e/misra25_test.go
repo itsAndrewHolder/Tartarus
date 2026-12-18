@@ -169,6 +169,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r17_13" {
 				t.Run("probe", func(t *testing.T) { checkQualifiedFunctionTypes(t, image) })
 			}
+			if slug == "preproc" {
+				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
+			}
 			if slug == "r21_15" {
 				t.Run("probe", func(t *testing.T) { checkCopyArgumentTypes(t, image) })
 			}
@@ -2560,6 +2563,119 @@ const	 probe_fn *w3; /* want */
 		}
 		if t.Failed() {
 			t.Fatalf("%s lint output: %s %s", std, out, stderr)
+		}
+	}
+}
+
+// The Tier 0 directive allowlist also rejects conditionals. Exercise the
+// four rules directly on another tier, including directives in headers.
+// The skipped elif and nested if have no evaluated value in this configuration.
+func checkPreprocessor(t *testing.T, image string) {
+	files := map[string]string{
+		"empty.h": "/* empty */\n",
+		"probe.h": `#ifndef PROBE_H
+#define PROBE_H
+#include "empty.h"
+typedef int probe_int;
+#include "empty.h" /* 20.1 */
+#if -1 /* 20.8 */
+#endif
+#endif
+`,
+		"probe.c": `#include "probe.h"
+#include "empty.h"
+#define PATH ".//empty.h"
+#include PATH /* 20.2 */
+#define DOUBLE(x) ((x) + (x))
+#define ONE 1
+#if DOUBLE(ONE) /* 20.8 */
+#elif 42
+#endif
+#if 0
+#elif 3 - ONE /* 20.8 */
+#endif
+#if defined(ONE) && (DOUBLE(ONE) == 2)
+#endif
+#if (2 - ONE)
+#endif
+#undef ONE
+#if defined(ONE) + 1
+#endif
+#if __COUNTER__
+#endif
+#if __COUNTER__
+#endif
+#if __COUNTER__ /* 20.8 */
+#endif
+#if 1 + /* 20.8 */ \
+    2 /* continued */
+#endif
+#if 0
+#if 2
+#endif
+#endif
+#define PICK(x) (x)
+int a = PICK(
+#define SELECTED 1 /* 20.6 */
+    SELECTED
+);
+int b = PICK(
+    2
+);
+#include "empty.h" /* 20.1 */
+`,
+	}
+	dir := t.TempDir()
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	for _, std := range []string{"c89", "c17"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
+			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
+		ctxErr := ctx.Err()
+		cancel()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil || ctxErr != nil {
+			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
+		}
+		type site struct {
+			file string
+			line int
+		}
+		want := map[site]string{}
+		for name, body := range files {
+			for i, line := range strings.Split(body, "\n") {
+				if _, rest, found := strings.Cut(line, "/* 20."); found {
+					suffix, _, ok := strings.Cut(rest, " */")
+					if !ok || suffix == "" {
+						t.Fatalf("bad expectation at %s:%d", name, i+1)
+					}
+					want[site{name, i + 1}] = "T-M25-R20-" + suffix
+				}
+			}
+		}
+		for _, d := range ds {
+			if d.RuleID == "T-LINT-PARSE" {
+				t.Fatalf("%s: %+v", std, d)
+			}
+			if !strings.HasPrefix(d.RuleID, "T-M25-R20-") {
+				continue
+			}
+			key := site{d.File, d.Line}
+			if want[key] != d.RuleID || len(d.Fixes) != 0 {
+				t.Errorf("%s: unexpected %+v", std, d)
+			}
+			delete(want, key)
+		}
+		for key, id := range want {
+			t.Errorf("%s: missing %s at %s:%d", std, id, key.file, key.line)
 		}
 	}
 }

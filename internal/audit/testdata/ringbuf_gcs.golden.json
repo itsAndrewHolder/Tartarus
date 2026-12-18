@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 47,
+    "compliant": 51,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
-    "finding": 12,
-    "unenforced": 99
+    "finding": 11,
+    "unenforced": 96
   },
   "rows": [
     {
@@ -1983,31 +1983,34 @@
       "kind": "rule",
       "original_category": "advisory",
       "tier0_category": "required",
-      "status": "finding",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "own-findings: arch/dos/tartarus_dos_runtime.c:33",
-        "own-findings: arch/leon3/leon3_runtime.c:18"
+        "T-M25-R20-1",
+        "T-MISRA-20.1",
+        "testdata/misra25/preproc/neg_late_include"
       ],
-      "owner_checkpoint": "8.26"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 20.2",
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-20.2"
+        "T-M25-R20-2",
+        "T-MISRA-20.2",
+        "testdata/misra25/preproc/neg_bad_header_name"
       ],
-      "owner_checkpoint": "8.26"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 20.3",
@@ -2061,12 +2064,16 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.26"
+      "evidence": [
+        "T-M25-R20-6",
+        "testdata/misra25/preproc/neg_directive_in_arg"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 20.7",
@@ -2087,15 +2094,17 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-20.8"
+        "T-M25-R20-8",
+        "T-MISRA-20.8",
+        "testdata/misra25/preproc/neg_if_two"
       ],
-      "owner_checkpoint": "8.26"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 20.9",
