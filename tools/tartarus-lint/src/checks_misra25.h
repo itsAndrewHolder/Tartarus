@@ -238,6 +238,7 @@ struct Misra25Ctx {
     std::vector<const clang::FunctionDecl *> functions;
     const std::vector<const clang::NamedDecl *> &names;
     const std::vector<const clang::FieldDecl *> &bitFields;
+    const std::vector<const clang::UnaryExprOrTypeTraitExpr *> &sizeofExprs;
     const std::vector<PointerTest> &pointerTests;
     const std::vector<DiscardedCall> &discardedCalls;
 
@@ -350,6 +351,7 @@ private:
     std::vector<const clang::FunctionDecl *> Functions_;
     std::vector<const clang::NamedDecl *> Names_;
     std::vector<const clang::FieldDecl *> BitFields_;
+    std::vector<const clang::UnaryExprOrTypeTraitExpr *> SizeofExprs_;
     std::vector<PointerTest> PointerTests_;
     std::vector<DiscardedCall> DiscardedCalls_;
     std::unordered_set<const clang::CallExpr *> SeenDiscardedCalls_;

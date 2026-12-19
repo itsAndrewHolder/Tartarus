@@ -351,6 +351,11 @@ static void checkR114(Misra25Ctx &ctx) {
 }
 
 bool Misra25Visitor::VisitStmt(clang::Stmt *stmt) {
+    if (const auto *size = llvm::dyn_cast_or_null<clang::UnaryExprOrTypeTraitExpr>(stmt)) {
+        if (size->getKind() == clang::UETT_SizeOf && !size->isArgumentType()) {
+            SizeofExprs_.push_back(size);
+        }
+    }
     // Recursive traversal includes implicit conversions in compound literal
     // initializers. NullToPointer and PointerToBoolean (11.11) are distinct.
     if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(stmt)) {
@@ -10145,6 +10150,29 @@ private:
 
 static void checkR132(Misra25Ctx &ctx) { EvaluationOrderRule(ctx).run(); }
 
+// Rule 12.5: a parameter declared as an array is a pointer, so sizeof it
+// measures the pointer. The declared type is read from the parameter before
+// the compiler adjusts it, through typedefs. Parentheses and casts around the
+// parameter change nothing; an element, a local array, or a pointer to an
+// array is measured as written.
+static void checkR125(Misra25Ctx &ctx) {
+    // The walk meets an initializer list's expressions twice.
+    std::set<const clang::UnaryExprOrTypeTraitExpr *> seen;
+    for (const clang::UnaryExprOrTypeTraitExpr *e : ctx.sizeofExprs) {
+        const auto *ref =
+            llvm::dyn_cast<clang::DeclRefExpr>(e->getArgumentExpr()->IgnoreParenCasts());
+        const auto *param = ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
+        if (!param || !param->getOriginalType()->isArrayType()) continue;
+        if (!ctx.locInSlice(e->getBeginLoc()) || !seen.insert(e).second) continue;
+        ctx.addM25Diag("T-M25-R12-5", e->getBeginLoc(),
+                       "sizeof measures a pointer here, not an array: parameter '" +
+                           param->getNameAsString() + "' is declared as '" +
+                           param->getOriginalType().getAsString() +
+                           "', and an array parameter is a pointer.",
+                       "Pass the length with the pointer (a t_u32 count or a t_bytes_t) and use it here.");
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -10289,6 +10317,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR1111,
+    },
+    {
+        "T-M25-R12-5",
+        "12.5",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR125,
     },
     {
         "T-M25-R13-2",
@@ -10780,6 +10816,7 @@ void Misra25Visitor::runRules() {
         Functions_,
         Names_,
         BitFields_,
+        SizeofExprs_,
         PointerTests_,
         DiscardedCalls_,
     };

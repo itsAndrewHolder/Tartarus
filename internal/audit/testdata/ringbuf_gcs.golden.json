@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 58,
+    "compliant": 59,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 90
+    "unenforced": 89
   },
   "rows": [
     {
@@ -1350,12 +1350,15 @@
       "kind": "rule",
       "original_category": "mandatory",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.33"
+      "evidence": [
+        "T-M25-R12-5",
+        "testdata/misra25/r12_5/neg_sizeof_param"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 13.2",

@@ -1205,5 +1205,37 @@
     "rule": "T-M25-R13-2",
     "file": "tick.c",
     "line": 0
+  },
+  {
+    "slug": "r12_5",
+    "kind": "neg",
+    "dir": "neg_sizeof_param",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 6
+  },
+  {
+    "slug": "r12_5",
+    "kind": "neg",
+    "dir": "neg_sizeof_param_tier1",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 6
+  },
+  {
+    "slug": "r12_5",
+    "kind": "pos",
+    "dir": "pos_sizeof_local_array",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 0
+  },
+  {
+    "slug": "r12_5",
+    "kind": "pos",
+    "dir": "pos_length_param",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 0
   }
 ]

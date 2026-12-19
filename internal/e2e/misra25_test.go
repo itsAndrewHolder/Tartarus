@@ -177,6 +177,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "preproc" {
 				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
 			}
+			if slug == "r12_5" {
+				t.Run("probe", func(t *testing.T) { checkSizeofParameters(t, image) })
+			}
 			if slug == "r13_2" {
 				t.Run("probe", func(t *testing.T) { checkEvaluationOrder(t, image) })
 			}
@@ -3527,6 +3530,99 @@ int g = L'\12!';
 		t.Fatalf("missing escape findings %v: %s %s", want, out, stderr)
 	}
 }
+
+// checkSizeofParameters (CP 8.33) runs the Rule 12.5 check over the operand
+// shapes the fixtures leave out: the lines marked "want", once each, and no
+// other line.
+func checkSizeofParameters(t *testing.T, image string) {
+	for std, tier := range map[string]string{"c89": "c89_lp64", "gnu11": "gnu11_linux"} {
+		source := sizeofParametersC89
+		if std == "gnu11" {
+			source += sizeofParametersGNU11
+		}
+		t.Run(std, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+				t.Fatal(err)
+			}
+			release := acquireProcessSlot(t)
+			defer release()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+				"--mode=concurrent", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+				"--slice-name=probe", "--slice-mode=greenfield", "--compliance="+tier,
+				"/workspace/src/a.c", "--", "-std="+std)
+			ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+			if err != nil || ctx.Err() != nil {
+				t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+			}
+			got := map[int]int{}
+			for _, d := range ds {
+				if d.RuleID == "T-M25-R12-5" {
+					got[d.Line]++
+				}
+			}
+			for i, line := range strings.Split(source, "\n") {
+				want := strings.Count(line, "want")
+				if got[i+1] != want {
+					t.Errorf("line %d: %d finding(s), want %d: %s", i+1, got[i+1], want, line)
+				}
+			}
+		})
+	}
+}
+
+const sizeofParametersC89 = `typedef int row[4];
+typedef row grid[2];
+typedef int step_fn(void);
+struct box { int cells[4]; };
+extern int far_table[];
+static int table[4];
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define LEN 4
+static unsigned long plain(int v[4]) { return sizeof(v); } /* want */
+static unsigned long bare(int v[4]) { return sizeof v; } /* want */
+static unsigned long open_end(int v[]) { return sizeof(v); } /* want */
+static unsigned long constant(const int v[LEN]) { return sizeof(v); } /* want */
+static unsigned long named(row v) { return sizeof(v); } /* want */
+static unsigned long named_twice(grid v) { return sizeof(v); } /* want */
+static unsigned long nested(int v[2][4]) { return sizeof(v); } /* want */
+static unsigned long parens(int v[4]) { return sizeof(((v))); } /* want */
+static unsigned long cast(int v[4]) { return sizeof((char *)v); } /* want */
+static unsigned long cast_twice(int v[4]) { return sizeof((int *)((void *)v)); } /* want */
+static unsigned long counted(int v[4]) { return COUNT(v); } /* want */
+static unsigned long pair(int v[4], int w[4]) { return sizeof(v) + sizeof(w); } /* want want */
+static unsigned long inner(int v[4]) { return sizeof(sizeof(v)); } /* want */
+static unsigned long listed(int v[4]) { unsigned long n[1] = { sizeof(v) }; return n[0]; } /* want */
+static unsigned long sized(int v[4]) { char n[sizeof(v)]; n[0] = 1; return (unsigned long)n[0]; } /* want */
+static unsigned long old_style(v) int v[4]; { return sizeof(v); } /* want */
+static unsigned long element(int v[4]) { return sizeof(v[0]) + sizeof(*v); }
+static unsigned long sub_array(int v[2][4], grid w) { return sizeof(v[0]) + sizeof(*w); }
+static unsigned long pointer(int *v) { return sizeof(v) + sizeof(*v); }
+static unsigned long to_array(int (*v)[4]) { return sizeof(v) + sizeof(*v); }
+static unsigned long called(step_fn v) { return sizeof(v); }
+static unsigned long scalar(int v) { return sizeof(v); }
+static unsigned long whole(struct box v) { return sizeof(v) + sizeof(v.cells); }
+static unsigned long member(const struct box *v) { return sizeof(v->cells) + sizeof(*v); }
+static unsigned long row_of(int v[4]) { return sizeof(*(row *)v); }
+static unsigned long local(int v[4]) { int w[4]; w[0] = v[0]; return sizeof(w) + COUNT(w); }
+static unsigned long hidden(int v[4]) { unsigned long n = (unsigned long)v[0]; { int v[4]; v[0] = 1; n += sizeof(v); } return n; }
+static unsigned long global(void) { return sizeof(table) + sizeof("text") + sizeof(row); }
+int main(void) { return 0; }
+`
+
+const sizeofParametersGNU11 = `static unsigned long least(int v[static 4]) { return sizeof(v); } /* want */
+static unsigned long variable(int n, int v[n]) { return sizeof(v); } /* want */
+static unsigned long later(int v[4], int w[sizeof(v)]) { return sizeof(w[0]); } /* want */
+static unsigned long extended(int v[4]) { return sizeof(__extension__(v)); } /* want */
+static unsigned long checked(int v[4]) { _Static_assert(sizeof(v) > 1, "pointer"); return sizeof(v[0]); } /* want */
+static unsigned long literal(int v[4]) { return (struct { unsigned long n; }){ .n = sizeof(v) }.n; } /* want */
+static unsigned long statement(int v[4]) { return ({ unsigned long n = sizeof(v); n; }); } /* want */
+static unsigned long aligned(int v[4]) { return _Alignof(int) + (unsigned long)v[0]; }
+static unsigned long local_vla(int n) { int w[n]; w[0] = 1; return sizeof(w); }
+`
 
 // checkEvaluationOrder (CP 8.32) runs Rule 13.2 over one line per case. A line
 // is a finding exactly when its comment says want. Lines marked gcc hold a

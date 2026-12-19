@@ -1201,14 +1201,16 @@
   },
   {
    "id": "Rule 12.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R12-5"
+   ],
+   "fixture": "testdata/misra25/r12_5/neg_sizeof_param",
    "owner_checkpoint": "8.33",
-   "note": "No gate checks this yet."
+   "note": "Checks the declared type of the parameter, through typedefs, parentheses and casts."
   },
   {
    "id": "Rule 13.2",

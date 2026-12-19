@@ -802,6 +802,17 @@ func TestD415RuleMetadata(t *testing.T) {
 	}
 }
 
+// TestSizeofParameterIsMandatoryInEveryTier (CP 8.33): Rule 12.5 is Mandatory
+// in MISRA C:2025, so no C tier lowers it.
+func TestSizeofParameterIsMandatoryInEveryTier(t *testing.T) {
+	for _, c := range []string{"portable", "c89_lp64", "c99_strict", "c11_strict", "c17_strict", "gnu99_linux",
+		"gnu11_linux", "gnu17_linux", "gnu11_kernel"} {
+		if cat, ok := MisraCategoryForCompliance("T-M25-R12-5", c); !ok || cat != "mandatory" {
+			t.Errorf("%s: Rule 12.5 category = (%q, %v), want (mandatory, true)", c, cat, ok)
+		}
+	}
+}
+
 func TestLintRelatedIdentifier(t *testing.T) {
 	ds, err := ParseTartarusLintJSON("L1-tartarus-lint", `[{
 		"rule_id":"T-M25-D4-5","file":"b.c","line":7,"column":8,
