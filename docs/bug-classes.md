@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 94 classes, 136 items, 58 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -49,6 +49,8 @@ Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled except
 | `INT-ONES` | two's complement assumed (ones' complement and sign-magnitude are legal C89) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no bitwise operations on possibly negative signed values; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
 | `INT-PAD` | integer types assumed to have no padding bits or trap representations | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no reads of an object's bytes outside a plain copy |  |  | `pilot:msvcrt` (v0.5.0) |
 | `CHAR-SIGN` | plain char signedness assumed | `lane:dos16` (v0.4.0): unsigned plain char (Open Watcom); `lane:dos32` (v0.4.0): unsigned plain char; `gate:L4-unsigned-char` (v0.4.1): -funsigned-char build and diff-exec on x86_64 |  |  |  |
+| `INT-NARROW` | a conversion loses value or changes sign | `gate:L1-gcc` (v0.4.0): -Wconversion, -Wsign-conversion; `gate:L1-clang` (v0.4.0): -Wconversion, -Wsign-conversion |  |  |  |
+| `INT-WRAP` | unsigned arithmetic wraps where it was not meant to | `gate:L4-asan-ubsan` (v0.4.0): unsigned-integer-overflow; `gate:L5-cbmc` (v0.4.0): --unsigned-overflow-check |  |  |  |
 
 ## pointer
 
@@ -183,6 +185,8 @@ Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled except
 | `UB-ALIAS` | access through an incompatible type (effective type) | `gate:L4-tysan` (v0.4.0): TypeSanitizer |  |  |  |
 | `UB-OOB` | out-of-bounds access | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `gate:L5-cbmc` (v0.4.0): --bounds-check, --pointer-check; `lane:cheriot` (v0.4.1): bounds trap |  |  | `pilot:msvcrt` (v0.5.0) |
 | `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
+| `UB-NULL` | a null pointer is dereferenced, or a null result is used unchecked | `gate:L4-asan-ubsan` (v0.4.0): UBSan and the fault report; `gate:L5-cbmc` (v0.4.0): --pointer-check |  |  |  |
+| `UB-OVERLAP` | an object is copied or assigned onto an overlapping object | `card:8.34` (v0.4.0): static overlap rule plus CBMC evidence |  |  |  |
 
 ## resource
 
@@ -191,6 +195,10 @@ Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled except
 | `RES-EXHAUST` | resources assumed available | `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0; `gate:hostile-os-seam` (v0.4.1): ENOSPC and allocation failure from the OS |  |  |  |
 | `RES-HANDLE-LEAK` | an OS handle is still open when its program ends | `card:8.21a` (v0.4.0): t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint |  |  |  |
 | `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.1): Dir 4.13 lint on declared t_pool and t_arena pairs; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
+| `RES-SECRET-WIPE` | a secret is left in memory on some exit path, or its wipe is optimised away | `card:9.21` (v0.4.0): T-L1-SECRET-WIPE |  |  |  |
+| `RES-WORK-GROWTH` | chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort) | `gate:work-growth` (v0.4.1): counted work against a declared bound |  |  |  |
+| `STATE-PARTIAL` | a failed call leaves caller-visible state half-updated | `gate:state-on-failure` (v0.4.1): each failure path checked by test and CBMC |  |  |  |
+| `STATE-ORDER` | calls made in the wrong order: use before init, use after close, close twice | `gate:call-order` (v0.4.1): each forbidden order must be refused |  |  |  |
 
 ## harness
 
@@ -203,6 +211,7 @@ Counts: 85 classes, 129 items, 57 decisions, 4 risks; 3 classes are ruled except
 | `HARN-TIMING-LAYOUT` | a per-process code or stack layout regime decides a timing verdict | `card:8.21k` (v0.4.0): rounds in fresh processes with a warm-up round |  |  |  |
 | `HARN-TIMING-SHORT` | a 10-30-cycle routine flips between speed states, so its measured verdict is noise | `gate:pipeline-model` (v0.4.1): instruction counts plus a static pipeline model |  |  |  |
 | `HARN-TIMING-BUSYHOST` | a timing step shares the host with other work and fails as inconclusive | `card:8.21k` (v0.4.0): exclusive quiet mode |  |  |  |
+| `HARN-WEAK-TEST` | the tests pass on code that computes a wrong result | `card:10.12` (v0.4.0): full mutation audit; `card:10.13` (v0.4.0): changed functions mutated on every verify |  |  |  |
 
 ## Risks and their owners
 
@@ -276,3 +285,4 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `asm-A2` | `docs/v0.4.0/STATE.md` | CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model |  |
 | `asm-A3` | `docs/v0.4.0/STATE.md` | one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane |  |
 | `asm-A4` | `docs/v0.4.0/STATE.md` | whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region |  |
+| `v041-A19` | `docs/v0.4.1/grill_me_questions_decisions.md` | work per input size, half-updated state and call order each get a catcher in v0.4.1 |  |

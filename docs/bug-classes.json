@@ -482,6 +482,12 @@
       "source": "docs/v0.4.0/STATE.md",
       "anchor": "**Assembly ruling A4 (memory maps and stack bounds):**",
       "summary": "whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region"
+    },
+    {
+      "id": "v041-A19",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| A19 |",
+      "summary": "work per input size, half-updated state and call order each get a catcher in v0.4.1"
     }
   ],
   "items": [
@@ -1653,6 +1659,69 @@
         "Arch facts: startup and memory map"
       ],
       "note": "startup generator for every lane (LEON3 crt0 regenerated), whole memory maps, generated linker scripts, LEON3 guard region (asm-A3, asm-A4)"
+    },
+    {
+      "id": "card:8.34",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "rev82-plan",
+      "note": "overlapping copies and assignments (19.1), static plus CBMC"
+    },
+    {
+      "id": "card:9.21",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "secret wipe rule"
+    },
+    {
+      "id": "card:10.12",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M10.md",
+      "decision": "rev82-plan",
+      "note": "full mutation audit"
+    },
+    {
+      "id": "card:10.13",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M10.md",
+      "decision": "rev82-plan",
+      "note": "mutate changed functions on every verify"
+    },
+    {
+      "id": "gate:work-growth",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "work counted against input size, hostile inputs included, on slices that take outside data"
+    },
+    {
+      "id": "gate:state-on-failure",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "a failed call leaves the object unchanged or in the state its header names"
+    },
+    {
+      "id": "gate:call-order",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "declared init, use and close order, broken on purpose"
     }
   ],
   "classes": [
@@ -2982,6 +3051,121 @@
       ],
       "needed_by": [
         "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "UB-NULL",
+      "axis": "ub-core",
+      "definition": "a null pointer is dereferenced, or a null result is used unchecked",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UBSan and the fault report"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--pointer-check"
+        }
+      ]
+    },
+    {
+      "id": "INT-NARROW",
+      "axis": "int-repr",
+      "definition": "a conversion loses value or changes sign",
+      "catchers": [
+        {
+          "item": "gate:L1-gcc",
+          "how": "-Wconversion, -Wsign-conversion"
+        },
+        {
+          "item": "gate:L1-clang",
+          "how": "-Wconversion, -Wsign-conversion"
+        }
+      ]
+    },
+    {
+      "id": "INT-WRAP",
+      "axis": "int-repr",
+      "definition": "unsigned arithmetic wraps where it was not meant to",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "unsigned-integer-overflow"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--unsigned-overflow-check"
+        }
+      ]
+    },
+    {
+      "id": "UB-OVERLAP",
+      "axis": "ub-core",
+      "definition": "an object is copied or assigned onto an overlapping object",
+      "catchers": [
+        {
+          "item": "card:8.34",
+          "how": "static overlap rule plus CBMC evidence"
+        }
+      ]
+    },
+    {
+      "id": "RES-SECRET-WIPE",
+      "axis": "resource",
+      "definition": "a secret is left in memory on some exit path, or its wipe is optimised away",
+      "catchers": [
+        {
+          "item": "card:9.21",
+          "how": "T-L1-SECRET-WIPE"
+        }
+      ]
+    },
+    {
+      "id": "HARN-WEAK-TEST",
+      "axis": "harness",
+      "definition": "the tests pass on code that computes a wrong result",
+      "catchers": [
+        {
+          "item": "card:10.12",
+          "how": "full mutation audit"
+        },
+        {
+          "item": "card:10.13",
+          "how": "changed functions mutated on every verify"
+        }
+      ]
+    },
+    {
+      "id": "RES-WORK-GROWTH",
+      "axis": "resource",
+      "definition": "chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort)",
+      "catchers": [
+        {
+          "item": "gate:work-growth",
+          "how": "counted work against a declared bound"
+        }
+      ]
+    },
+    {
+      "id": "STATE-PARTIAL",
+      "axis": "resource",
+      "definition": "a failed call leaves caller-visible state half-updated",
+      "catchers": [
+        {
+          "item": "gate:state-on-failure",
+          "how": "each failure path checked by test and CBMC"
+        }
+      ]
+    },
+    {
+      "id": "STATE-ORDER",
+      "axis": "resource",
+      "definition": "calls made in the wrong order: use before init, use after close, close twice",
+      "catchers": [
+        {
+          "item": "gate:call-order",
+          "how": "each forbidden order must be refused"
+        }
       ]
     }
   ],

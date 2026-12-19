@@ -108,5 +108,6 @@ Detail: `draft.md`, "Prove the guards, simplify the rest" and "Function size and
 | Q# | Decision | Option | Notes / conditions |
 | :- | :- | :- | :- |
 | A18 | A14's caps land before the m4 baseline. An assertion that cannot fail does not count. Functions that promise nothing about their result are reported for v0.5.0. | With ("Yes, make these part of the 0.4.1 plans") | Two assertions per function was rejected as filler. |
+| A19 | Work growth under hostile input, half-updated state after a failed call, and calls in the wrong order each get a catcher in v0.4.1. | With ("Yes please.") | About 1 to 2 checkpoints each; no exception recorded. |
 | Guards | The MISRA checks and other gates stay until Ambrosia can do their job, findings or not. Test code proves that each one fires. | Own | Andrew: "There's a trust issue when it comes to AI." |
 | Plan pack | The v0.4.1 pack and later ones are organized and deterministic. | Own | The shape in the draft (structured cards, generated views) is the agent's proposal, fixed at the plan pack. |
