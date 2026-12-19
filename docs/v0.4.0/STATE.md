@@ -375,7 +375,18 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 - **Why the clock and not a fixed wait.** 8 s, the first idea, is shorter than the measured climb (about 9 s), and any fixed wait long enough would be paid on AC too, before each of the many timed programs. A test for "speed no longer changes" would stop in the flat 43% stretch.
 - **On the charger** (power-saver): `TestObjConstZeroCostE2E/bench` passes at the first measurement with spreads of 0.03% to 2.31%, in 146 s against 121 s in CP 8.33's card-verify.
 - **Review.** DeepSeek read the change against four criteria. Its two objections are the card's own design: a host that reports no clock is not waited for, and a spent wait times the program anyway.
-- **On battery: not measured yet.** `make test-timing` on battery decides whether a card can close unplugged. Until it passes there, close on AC. `TestRestrictParity` still uses its own timed script and does not wait for the clock.
+- **On battery: measured 2026-12-19, not steady enough. Keep closing cards on AC.** Power-saver, battery 100% to 94%, no sample on AC during any run. `make test-timing` failed twice, each time after 10 s at its first step, so the later steps were then run one at a time, twice each: 4 of 8 passed.
+
+| Step | Run 1 | Run 2 |
+| :- | :- | :- |
+| `TestSlowSyntheticCoreFails` (3-4 s) | FAIL: A/A 1.0002x, spread 4.78%; the core made 5% slower read 0.9519x, spread 4.85%, and was passed | FAIL: A/A 1.0018x, spread 1.06%; 5% slower 1.0105x, spread 49.33%, inconclusive |
+| `TestBenchRepeatStability` (limit 3%) | pass, 0.02% (15 s) | FAIL, 6.54% (12 s) |
+| `TestBenchRatioStability` (limit 3%) | pass, 0.03% (34 s) | pass, 0.04% (34 s) |
+| `TestSiteAssertGate` | FAIL (189 s): `t_sha256` 1.0039x, 0.78%; `t_json` 1.0388x, 10.47%, inconclusive; `t_lock` not reached | pass (242 s): `t_sha256` 1.0003x, 0.38%; `t_json` 1.0405x, 0.53%; `t_lock` 1.0079x, 0.25% |
+| `TestObjConstZeroCostE2E/bench` | FAIL (216 s): `ringbuf` 1.0006x, 17.80%, inconclusive; `t_json` 1.0019x, 1.58%; `t_lock` 1.0269x, 1.20%; `t_sha256` 0.9998x, 1.30% | FAIL (265 s): `ringbuf` 0.9999x, 10.82% and `t_json` 0.9991x, 18.47%, both inconclusive; `t_lock` 1.0254x, 2.82%; `t_sha256` 1.0022x, 0.47% |
+
+- **What the battery runs show.** The medians now match AC (`ringbuf` 32.6M ticks; about 77M on battery in CP 8.32), so the warm-up does its part. Single rounds still stray past the ceiling. Why is not proven: the clock falling again during a timed round, or the 20 s allowance running out, would both look like this. `TestSlowSyntheticCoreFails` times its own loop in the test process and never used the new warm-up; CP 8.33a missed that. Logs: `~/Work/.research/power-state/battery-timing-2026-12-19/`.
+- **Open for Andrew, not blocking:** make battery runs work (log the clock during each timed round, give the synthetic test the warm-up) or leave timing to AC. Recommended: leave it to AC. `TestRestrictParity` also keeps its own timed script and does not wait for the clock.
 
 ### Found during CP 8.33 (2026-12-19)
 
