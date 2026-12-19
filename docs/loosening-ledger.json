@@ -929,6 +929,18 @@
       ],
       "reason": "Andrew 2026-12-17 ('Strict now (Recommended)', CP 8.23): T-M25-R17-12 follows the rule with no initializer exemption (the card had one), so 17.12 is enforced in fact; every bare function name in core and examples gets &, and each slice whose locked files hold one is amended once; no file, slice or rule is exempted",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPu1FEp4DCZxKakdsfAUMieRNuuuo+FNWIjQVkz9TeyZrG\nuI404YVuQre+SZHgERVvPJUOEP/1LGwjzPBbol9gs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-070",
+      "date": "2026-12-18",
+      "checkpoint": "8.28",
+      "kind": "e",
+      "what": "t_list max_amendments 3 -> 4: one amendment so that formal_t_list_remove.c proves its six (list length, removed position) cases one after another with both numbers concrete, instead of one case with both symbolic. Same domain (lengths 1 to 3, every position, symbolic payloads), same assertions, every case shown reachable; the proof takes 9 s instead of 125 s on the power-saver profile against the 120 s limit",
+      "paths": [
+        "core/t_list/tartarus.json:45 max_amendments 3 -> 4"
+      ],
+      "reason": "Andrew 2026-12-18 ('Split the proof (Recommended)', CP 8.28 repair): the trailing run of 94d7bfc failed when the cache audit re-proved this harness and it timed out; splitting the proof fixes the cause, raising the project-wide proof limit would have loosened it for every slice",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAKajDeMi0xgtRAE0DMkHfxacTL5HrRUv4maehcIfxeTrO\nko4rhOQboqZLNpCilHOmfSnWlpwBCU3qKP052uaw4=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -275,7 +275,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.27 | Check reserved names and macros (20.15, 5.10) in source | 8.26, 3.1 | Q39b | 8.17 (split, part 2/3) | done |
 | 8.27a | Faster card close: slices side by side in the preflight, Go tests once | 8.27, 8.21e, 8.21j | Andrew 2026-12-18 (during CP 8.27) | new in Rev 8.3 (2026-12-18) | done |
 | 8.27b | Faster card close, part 2: the preflight test in its own package, the E2E suite without its long tail | 8.27a, 8.21e, 8.21j | Andrew 2026-12-18 (after CP 8.27a) | new in Rev 8.3 (2026-12-18) | done |
-| 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | todo |
+| 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | done |
 | 8.28a | Recognize live trailing verification across PID namespaces | 8.21j, 8.21k, 8.27b, 8.28 | Andrew 2026-12-18 (after CP 8.28) | new in Rev 8.3 (2026-12-18) | todo |
 | 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | todo |
 | 8.30 | Check escape-sequence termination (4.1) | 8.1 | D17 | 8.18 (split, part 2/4) | todo |
