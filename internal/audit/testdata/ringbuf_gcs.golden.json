@@ -2486,10 +2486,13 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-21.19"
+        "T-M25-R21-19",
+        "T-MISRA-21.19",
+        "testdata/misra25/r21_19_20/neg_getenv_write_tier1"
       ],
       "owner_checkpoint": "8.36"
     },
@@ -2500,10 +2503,13 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-21.20"
+        "T-M25-R21-20",
+        "T-MISRA-21.20",
+        "testdata/misra25/r21_19_20/neg_strerror_stale_tier1"
       ],
       "owner_checkpoint": "8.36"
     },

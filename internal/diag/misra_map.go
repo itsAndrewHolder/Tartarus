@@ -136,7 +136,7 @@ var cppcheckLegacyInputs = map[string]ruleTranslation{
 	"21.5":    {"T-MISRA-21.5", "<signal.h> signal handling used.", replacementHintForRule("T-L1-NO-SIGNAL", "Avoid asynchronous signal handlers; use ", " and poll with t_os_flag_take.")},
 	"21.6":    {"T-MISRA-21.6", "Standard I/O (<stdio.h>) stream call inside production slice.", replacementHintForBanned("Keep pure cores I/O-free; in kind: executable slices use ", " (also t_host_write_file, t_host_out, t_host_err).", "<stdio.h>")},
 	"21.7":    {"T-MISRA-21.7", "Unsafe string-to-number conversion (atoi/atol/atof) used.", replacementHintForBanned("Use checked core/t_str parsers: ", " (also t_str_parse_u32, t_str_parse_u64).", "atoi", "atol")},
-	"21.8":    {"T-MISRA-21.8", "Unchecked process control or environment call (abort/exit/getenv/system) used.", replacementHintForRule("T-MISRA-21.8", "Route fatal invariants through t_assert or return status codes from main: ", ".")},
+	"21.8":    {"T-MISRA-21.8", "Program termination function (abort, exit, _Exit or quick_exit) used.", replacementHintForBanned("Route fatal invariants through t_assert or return status codes from main: ", ".", "exit", "getenv")},
 	"21.9":    {"T-MISRA-21.9", "Standard library bsearch or qsort used.", replacementHintForBanned("Use bounded, deterministic core/t_sort replacements: ", ".", "qsort", "bsearch")},
 	"21.10":   {"T-MISRA-21.10", "Standard library time and date (<time.h>) facility used.", replacementHintForBanned("Use core/t_os clocks instead of <time.h>: ", " (also t_os_sleep).", "<time.h>", "time")},
 	"21.11":   {"T-MISRA-21.11", "<tgmath.h> type-generic math used (C99 and later).", "Call the explicitly typed math function instead."},

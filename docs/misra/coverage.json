@@ -2212,27 +2212,31 @@
    "id": "Rule 21.19",
    "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R21-19",
     "T-MISRA-21.19"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r21_19_20/neg_getenv_write_tier1",
    "owner_checkpoint": "8.36",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Follows results through local aliases. Results passed between functions or stored in objects need review."
   },
   {
    "id": "Rule 21.20",
    "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R21-20",
     "T-MISRA-21.20"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r21_19_20/neg_strerror_stale_tier1",
    "owner_checkpoint": "8.36",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Straight-line code in one function. Branches that disagree, loops and other functions need review."
   },
   {
    "id": "Rule 21.21",

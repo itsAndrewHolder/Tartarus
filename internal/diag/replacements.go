@@ -6,7 +6,8 @@ import (
 )
 
 // Replacement maps a banned standard-library function or header to its
-// compliant Tartarus replacement in core/ (CP 7.27, Axiom 11, Q39).
+// compliant Tartarus replacement (CP 7.27, Axiom 11, Q39): a core/ function,
+// or a mechanism with a verified example.
 //
 // M8/M9 contract: every M8 checkpoint (including CP 8.20 and CP 8.21) and
 // every later checkpoint that adds a library-facility ban in tartarus-lint MUST
@@ -14,16 +15,33 @@ import (
 // to internal/diag/replacement_gaps.json; every new ban must name a replacement
 // symbol that already exists in core/ with a manifest, unit tests, and a CBMC
 // formal harness.
+//
+// Mechanism rows (CP 8.36, ledger L-074): setlocale, localeconv and strerror
+// have no single function to call instead, so their rows name a
+// docs/misra/mechanisms.json id and a Tier 0 example slice that shows it.
+// The set is closed: a fourth name needs Andrew's ruling and a ledger entry.
+// A row has ReplacementSymbol, Slice and Header, or Mechanism and Example.
 type Replacement struct {
 	Banned            string `json:"banned"`
 	RuleID            string `json:"rule_id"`
-	ReplacementSymbol string `json:"replacement_symbol"`
-	Slice             string `json:"slice"`
-	Header            string `json:"header"`
+	ReplacementSymbol string `json:"replacement_symbol,omitempty"`
+	Slice             string `json:"slice,omitempty"`
+	Header            string `json:"header,omitempty"`
+	Mechanism         string `json:"mechanism,omitempty"`
+	Example           string `json:"example,omitempty"`
+}
+
+// target is what the row offers in place of the banned name and where to
+// read it: a symbol and its header, or a mechanism and its example.
+func (r Replacement) target() (name, where string) {
+	if r.Mechanism != "" {
+		return r.Mechanism, r.Example
+	}
+	return r.ReplacementSymbol, r.Header
 }
 
 // Replacements is the single source of truth mapping banned C standard library
-// functions and headers to verified Tier 0 core/ symbols. Rule hints for
+// functions and headers to verified Tier 0 core/ symbols or mechanisms. Rule hints for
 // T-L1-BANNED-LIBC, T-L1-NO-MALLOC, T-L1-NO-SIGNAL, and the MISRA 21.x
 // library/time/stdio rules are generated from this table.
 var Replacements = []Replacement{
@@ -78,6 +96,12 @@ var Replacements = []Replacement{
 	{Banned: "strcmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_str_cmp", Slice: "core/t_str", Header: "core/t_str/t_str.h"},
 	{Banned: "strncmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_str_cmp", Slice: "core/t_str", Header: "core/t_str/t_str.h"},
 
+	// Rules 21.19 and 21.20 library-owned results, banned in Tier 0 (CP 8.36)
+	{Banned: "getenv", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_host_getenv", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
+	{Banned: "setlocale", RuleID: "T-L1-BANNED-LIBC", Mechanism: "mech-explicit-state", Example: "testdata/mechanism_ok/explicit_conventions"},
+	{Banned: "localeconv", RuleID: "T-L1-BANNED-LIBC", Mechanism: "mech-explicit-state", Example: "testdata/mechanism_ok/explicit_conventions"},
+	{Banned: "strerror", RuleID: "T-L1-BANNED-LIBC", Mechanism: "mech-explicit-state", Example: "testdata/mechanism_ok/status_text"},
+
 	// T-L1-NO-SIGNAL (calls; the table's FUNCTION rows with that rule)
 	{Banned: "signal", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "raise", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_raise", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
@@ -91,7 +115,6 @@ var Replacements = []Replacement{
 	// Built M7 replacements for MISRA 21.x bans still owned by later cards
 	{Banned: "<fenv.h>", RuleID: "T-MISRA-21.12", ReplacementSymbol: "t_os_fp_round_get", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "<stdio.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
-	{Banned: "getenv", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_getenv", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 	{Banned: "exit", RuleID: "T-MISRA-21.8", ReplacementSymbol: "t_host_exit_code", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
 }
 
@@ -145,21 +168,22 @@ func formatReplacementMappings(rows []Replacement) string {
 	var headers []*headerGroup
 	headerIdx := map[string]int{}
 	for _, r := range rows {
-		hi, ok := headerIdx[r.Header]
+		name, where := r.target()
+		hi, ok := headerIdx[where]
 		if !ok {
 			hi = len(headers)
-			headerIdx[r.Header] = hi
+			headerIdx[where] = hi
 			headers = append(headers, &headerGroup{
-				header: r.Header,
+				header: where,
 				symIdx: map[string]int{},
 			})
 		}
 		hg := headers[hi]
-		si, ok := hg.symIdx[r.ReplacementSymbol]
+		si, ok := hg.symIdx[name]
 		if !ok {
 			si = len(hg.syms)
-			hg.symIdx[r.ReplacementSymbol] = si
-			hg.syms = append(hg.syms, &symGroup{symbol: r.ReplacementSymbol})
+			hg.symIdx[name] = si
+			hg.syms = append(hg.syms, &symGroup{symbol: name})
 		}
 		hg.syms[si].banned = append(hg.syms[si].banned, r.Banned)
 	}

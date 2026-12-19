@@ -983,6 +983,19 @@
       ],
       "reason": "Andrew approved both increases on 2026-12-19 for CP 8.30. Split numeric escapes from following text in locked JSON and OS test literals while preserving the input bytes and all assertions. Both slices have spent their amendment budgets. Rule 4.1 stays active on all tests.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDdmGVBkLAUZTOo4JMrFGbIYoStw942zGYeCXjBzuOCkWh\nSied65h+brnaG9Cmal7X0eaHMjNPM41P4BVIFkQgI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-074",
+      "date": "2026-12-19",
+      "checkpoint": "8.36",
+      "kind": "j",
+      "what": "The replacement invariant (CP 7.27) accepts a second kind of row for exactly three banned names, setlocale, localeconv and strerror: a mechanism listed in docs/misra/mechanisms.json with a running, verified Tier 0 example, instead of a function declared in core/. Every other banned name still needs its core/ symbol or an existing gap row, and replacement_gaps.json does not change.",
+      "paths": [
+        "internal/diag/replacement_test.go:0 validateReplacementTable accepts a mechanism row for setlocale, localeconv and strerror only",
+        "internal/diag/replacements.go:0 Replacement rows may name a mechanism and an example instead of a core/ symbol"
+      ],
+      "reason": "Andrew approved this on 2026-12-19 (\"Yes, for these three\"). Axiom 11 asks for a compliant mechanism that exists and is tested, and no single core/ function stands for these three. The test fails on a fourth name, on a missing mechanism or example, and on an example that fails tartarus check. The same card adds the Tier 0 bans, so Tier 0 accepts less code than before.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBKLNz09Ce1NurgOF9E8c85of9zgspLTCJoH3dUNlK+wJY\npLaikHg+kMyBrki10kdMBpn3E39zeqeMr7o1UVWQw=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "status_text",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "CP 8.36 example for mech-explicit-state: a status code written as text into the caller's buffer, in place of strerror",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "status_text.h",
+  "sources": [
+    "status_text.c"
+  ],
+  "tests": [
+    "test_status_text.c"
+  ],
+  "formal_harnesses": [
+    "formal_status_text.c"
+  ],
+  "cbmc_unwind": 22,
+  "unverified_boundary": "none: the harness covers every code and every capacity from 0 to one past the longest message",
+  "max_retries": 10,
+  "max_amendments": 3
+}

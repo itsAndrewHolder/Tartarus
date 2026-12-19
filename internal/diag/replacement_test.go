@@ -42,6 +42,7 @@ var initialReplacementGaps = map[string]bool{
 type sliceManifestInfo struct {
 	Name            string   `json:"name"`
 	Header          string   `json:"header"`
+	Compliance      string   `json:"compliance"`
 	Tests           []string `json:"tests"`
 	FormalHarness   string   `json:"formal_harness"`
 	FormalHarnesses []string `json:"formal_harnesses"`
@@ -320,9 +321,10 @@ func validateLintTableAgainstReplacements(rows []lintBannedRow, repl []Replaceme
 		if !ok {
 			return fmt.Errorf("kBannedFacilities %s %s names %s but internal/diag/replacements.go has no row", r.Kind, r.Name, r.Replacement)
 		}
-		if g.ReplacementSymbol != r.Replacement || g.Header != r.Header || g.RuleID != r.Rule {
+		name, where := g.target()
+		if name != r.Replacement || where != r.Header || g.RuleID != r.Rule {
 			return fmt.Errorf("kBannedFacilities %s %s = {%s, %s, %s}, replacements.go = {%s, %s, %s}",
-				r.Kind, r.Name, r.Rule, r.Replacement, r.Header, g.RuleID, g.ReplacementSymbol, g.Header)
+				r.Kind, r.Name, r.Rule, r.Replacement, r.Header, g.RuleID, name, where)
 		}
 	}
 	return nil
@@ -487,7 +489,105 @@ func dogfoodSlices(repoRoot string) (map[string]bool, error) {
 	return slices, nil
 }
 
+// mechanismBanned is the closed set of banned names a mechanism row may
+// replace (Andrew, 2026-12-19, "Yes, for these three"; ledger L-074). Every
+// other name needs a core/ symbol.
+var mechanismBanned = map[string]bool{"setlocale": true, "localeconv": true, "strerror": true}
+
+const mechanismExamples = "testdata/mechanism_ok/"
+
+// loadMechanismIDs reads the ids in docs/misra/mechanisms.json.
+func loadMechanismIDs(repoRoot string) (map[string]bool, error) {
+	b, err := os.ReadFile(filepath.Join(repoRoot, "docs", "misra", "mechanisms.json"))
+	if err != nil {
+		return nil, err
+	}
+	var ms []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(b, &ms); err != nil {
+		return nil, fmt.Errorf("mechanisms.json: %w", err)
+	}
+	ids := map[string]bool{}
+	for _, m := range ms {
+		ids[m.ID] = true
+	}
+	return ids, nil
+}
+
+// validateMechanismRow checks a row that names a mechanism instead of a
+// core/ symbol: one of three names, a catalogued mechanism, and a Tier 0
+// example slice with a test and a CBMC harness.
+func validateMechanismRow(repoRoot string, r Replacement, mechIDs map[string]bool) error {
+	if !mechanismBanned[r.Banned] {
+		return fmt.Errorf("%q may not rest on a mechanism: only setlocale, localeconv and strerror may; name a core/ symbol", r.Banned)
+	}
+	if r.ReplacementSymbol != "" || r.Slice != "" || r.Header != "" {
+		return fmt.Errorf("replacement row for %q names both a core/ symbol and a mechanism", r.Banned)
+	}
+	if r.RuleID == "" || r.Mechanism == "" || r.Example == "" {
+		return fmt.Errorf("incomplete mechanism row for %q: %+v", r.Banned, r)
+	}
+	if !mechIDs[r.Mechanism] {
+		return fmt.Errorf("%q names mechanism %q, which docs/misra/mechanisms.json does not list", r.Banned, r.Mechanism)
+	}
+	if !strings.HasPrefix(r.Example, mechanismExamples) || strings.Contains(r.Example, "..") {
+		return fmt.Errorf("%q example %q must live under %s", r.Banned, r.Example, mechanismExamples)
+	}
+	return validateReplacementSlice(repoRoot, r.Example)
+}
+
+// validateReplacementSlice checks what every replacement slice carries: a
+// Tier 0 manifest named after its directory, a lockfile, its declared tests
+// and at least one CBMC harness.
+func validateReplacementSlice(repoRoot, slice string) error {
+	sliceDir := filepath.Join(repoRoot, filepath.FromSlash(slice))
+	mBytes, err := os.ReadFile(filepath.Join(sliceDir, "tartarus.json"))
+	if err != nil {
+		return fmt.Errorf("replacement slice %s missing manifest: %w", slice, err)
+	}
+	var m sliceManifestInfo
+	if err := json.Unmarshal(mBytes, &m); err != nil {
+		return fmt.Errorf("replacement slice %s invalid manifest: %w", slice, err)
+	}
+	if wantName := filepath.Base(sliceDir); m.Name != wantName {
+		return fmt.Errorf("replacement slice %s manifest name = %q, want %q", slice, m.Name, wantName)
+	}
+	if m.Compliance != "portable" {
+		return fmt.Errorf("replacement slice %s has compliance %q, want Tier 0 \"portable\"", slice, m.Compliance)
+	}
+	lockPath := filepath.Join(sliceDir, ".tartarus-lock.json")
+	if _, err := os.Stat(lockPath); err != nil {
+		return fmt.Errorf("replacement slice %s missing lockfile %s: %w", slice, lockPath, err)
+	}
+	if len(m.Tests) == 0 {
+		return fmt.Errorf("replacement slice %s declares no tests in tartarus.json", slice)
+	}
+	for _, tf := range m.Tests {
+		if _, err := os.Stat(filepath.Join(sliceDir, filepath.FromSlash(tf))); err != nil {
+			return fmt.Errorf("replacement slice %s missing declared test %s: %w", slice, tf, err)
+		}
+	}
+	harnesses := append([]string(nil), m.FormalHarnesses...)
+	if m.FormalHarness != "" {
+		harnesses = append(harnesses, m.FormalHarness)
+	}
+	if len(harnesses) == 0 {
+		return fmt.Errorf("replacement slice %s declares no CBMC formal harness in tartarus.json", slice)
+	}
+	for _, fh := range harnesses {
+		if _, err := os.Stat(filepath.Join(sliceDir, filepath.FromSlash(fh))); err != nil {
+			return fmt.Errorf("replacement slice %s missing declared CBMC harness %s: %w", slice, fh, err)
+		}
+	}
+	return nil
+}
+
 func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []Replacement, gaps replacementGapsFile) error {
+	mechIDs, err := loadMechanismIDs(repoRoot)
+	if err != nil {
+		return err
+	}
 	rowByBanned := map[string]Replacement{}
 	for _, r := range rows {
 		key := normalizeBannedName(r.Banned)
@@ -496,6 +596,13 @@ func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []R
 		}
 		if _, dup := rowByBanned[key]; dup {
 			return fmt.Errorf("duplicate replacement row for %q", r.Banned)
+		}
+		if r.Mechanism != "" || r.Example != "" {
+			if err := validateMechanismRow(repoRoot, r, mechIDs); err != nil {
+				return err
+			}
+			rowByBanned[key] = r
+			continue
 		}
 		if r.RuleID == "" || r.ReplacementSymbol == "" || r.Slice == "" || r.Header == "" {
 			return fmt.Errorf("incomplete replacement row for %q: %+v", r.Banned, r)
@@ -546,6 +653,9 @@ func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []R
 	headerCache := map[string]string{}
 	checkedSlices := map[string]bool{}
 	for _, r := range rows {
+		if r.Mechanism != "" {
+			continue
+		}
 		hdrSrc, ok := headerCache[r.Header]
 		if !ok {
 			hdrPath := filepath.Join(repoRoot, filepath.FromSlash(r.Header))
@@ -565,43 +675,8 @@ func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []R
 		}
 		checkedSlices[r.Slice] = true
 
-		sliceDir := filepath.Join(repoRoot, filepath.FromSlash(r.Slice))
-		manifestPath := filepath.Join(sliceDir, "tartarus.json")
-		mBytes, err := os.ReadFile(manifestPath)
-		if err != nil {
-			return fmt.Errorf("replacement slice %s missing manifest: %w", r.Slice, err)
-		}
-		var m sliceManifestInfo
-		if err := json.Unmarshal(mBytes, &m); err != nil {
-			return fmt.Errorf("replacement slice %s invalid manifest: %w", r.Slice, err)
-		}
-		wantName := filepath.Base(sliceDir)
-		if m.Name != wantName {
-			return fmt.Errorf("replacement slice %s manifest name = %q, want %q", r.Slice, m.Name, wantName)
-		}
-		lockPath := filepath.Join(sliceDir, ".tartarus-lock.json")
-		if _, err := os.Stat(lockPath); err != nil {
-			return fmt.Errorf("replacement slice %s missing lockfile %s: %w", r.Slice, lockPath, err)
-		}
-		if len(m.Tests) == 0 {
-			return fmt.Errorf("replacement slice %s declares no tests in tartarus.json", r.Slice)
-		}
-		for _, tf := range m.Tests {
-			if _, err := os.Stat(filepath.Join(sliceDir, filepath.FromSlash(tf))); err != nil {
-				return fmt.Errorf("replacement slice %s missing declared test %s: %w", r.Slice, tf, err)
-			}
-		}
-		harnesses := append([]string(nil), m.FormalHarnesses...)
-		if m.FormalHarness != "" {
-			harnesses = append(harnesses, m.FormalHarness)
-		}
-		if len(harnesses) == 0 {
-			return fmt.Errorf("replacement slice %s declares no CBMC formal harness in tartarus.json", r.Slice)
-		}
-		for _, fh := range harnesses {
-			if _, err := os.Stat(filepath.Join(sliceDir, filepath.FromSlash(fh))); err != nil {
-				return fmt.Errorf("replacement slice %s missing declared CBMC harness %s: %w", r.Slice, fh, err)
-			}
+		if err := validateReplacementSlice(repoRoot, r.Slice); err != nil {
+			return err
 		}
 		if !dfSlices[r.Slice] {
 			return fmt.Errorf("replacement slice %s is not in Makefile dogfood list", r.Slice)
@@ -861,8 +936,9 @@ func TestReplacementInvariant(t *testing.T) {
 	}
 	for _, r := range ReplacementsForRule("T-L1-BANNED-LIBC") {
 		doc, _ := LookupRule("T-L1-BANNED-LIBC")
-		if !strings.Contains(doc.Hint, r.ReplacementSymbol) {
-			t.Errorf("T-L1-BANNED-LIBC hint missing %q: %q", r.ReplacementSymbol, doc.Hint)
+		name, where := r.target()
+		if !strings.Contains(doc.Hint, name) || !strings.Contains(doc.Hint, where) {
+			t.Errorf("T-L1-BANNED-LIBC hint missing %q (%s): %q", name, where, doc.Hint)
 		}
 	}
 	for _, r := range ReplacementsForRule("T-L1-NO-MALLOC") {
@@ -890,6 +966,7 @@ func TestReplacementInvariant(t *testing.T) {
 		{"T-MISRA-21.6", "t_host_read_file"},
 		{"T-MISRA-21.7", "t_str_parse_i32"},
 		{"T-MISRA-21.8", "t_host_exit_code"},
+		{"T-MISRA-21.8", "getenv -> t_host_getenv"},
 		{"T-MISRA-21.9", "t_sort_records"},
 		{"T-MISRA-21.10", "t_os_clock_mono"},
 	} {
@@ -910,6 +987,92 @@ func TestReplacementInvariant(t *testing.T) {
 		}
 		if err := validateReplacementTable(repoRoot, bannedFromLint, trimmed, gaps); err == nil {
 			t.Fatal("validateReplacementTable passed after removing 'rand'")
+		}
+	})
+	// Mechanism rows (CP 8.36, L-074): each mutation of a valid row must fail.
+	t.Run("rejects_bad_mechanism_row", func(t *testing.T) {
+		good, ok := LookupReplacement("strerror")
+		if !ok || good.Mechanism == "" {
+			t.Fatalf("strerror has no mechanism row: %+v", good)
+		}
+		mechIDs, err := loadMechanismIDs(repoRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateMechanismRow(repoRoot, good, mechIDs); err != nil {
+			t.Fatalf("the unchanged row was refused: %v", err)
+		}
+		for _, tc := range []struct {
+			name, want string
+			edit       func(*Replacement)
+		}{
+			{"fourth_name", "only setlocale, localeconv and strerror", func(r *Replacement) { r.Banned = "tmpfile" }},
+			{"getenv", "only setlocale, localeconv and strerror", func(r *Replacement) { r.Banned = "getenv" }},
+			{"unknown_mechanism", "does not list", func(r *Replacement) { r.Mechanism = "mech-none-such" }},
+			{"no_mechanism", "incomplete", func(r *Replacement) { r.Mechanism = "" }},
+			{"no_example", "incomplete", func(r *Replacement) { r.Example = "" }},
+			{"missing_example", "missing manifest", func(r *Replacement) { r.Example = mechanismExamples + "none_such" }},
+			{"example_elsewhere", "must live under", func(r *Replacement) { r.Example = "testdata/misra25/r21_19_20/pos_const_copy" }},
+			{"symbol_as_well", "both a core/ symbol and a mechanism", func(r *Replacement) { r.ReplacementSymbol = "t_host_getenv" }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				rows := append([]Replacement(nil), Replacements...)
+				for i := range rows {
+					if rows[i].Banned == "strerror" {
+						tc.edit(&rows[i])
+					}
+				}
+				if tc.name == "getenv" {
+					kept := rows[:0]
+					for _, r := range rows {
+						if r.Banned != "getenv" || r.Mechanism != "" {
+							kept = append(kept, r)
+						}
+					}
+					rows = kept
+				}
+				err := validateReplacementTable(repoRoot, nil, rows, gaps)
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tc.want)
+				}
+			})
+		}
+	})
+	t.Run("rejects_bare_example", func(t *testing.T) {
+		const example = mechanismExamples + "status_text"
+		for _, tc := range []struct{ name, key, want string }{
+			{"no_test", "tests", "declares no tests"},
+			{"no_harness", "formal_harnesses", "declares no CBMC formal harness"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				dir := filepath.Join(root, filepath.FromSlash(example))
+				if err := copyDirNoState(filepath.Join(repoRoot, filepath.FromSlash(example)), dir); err != nil {
+					t.Fatal(err)
+				}
+				if err := validateReplacementSlice(root, example); err != nil {
+					t.Fatalf("the unchanged example was refused: %v", err)
+				}
+				path := filepath.Join(dir, "tartarus.json")
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var m map[string]any
+				if err := json.Unmarshal(b, &m); err != nil {
+					t.Fatal(err)
+				}
+				m[tc.key] = []string{}
+				if b, err = json.Marshal(m); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, b, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := validateReplacementSlice(root, example); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want an error containing %q", err, tc.want)
+				}
+			})
 		}
 	})
 	t.Run("rejects_missing_header_decl", func(t *testing.T) {
@@ -946,50 +1109,96 @@ func TestReplacementInvariant(t *testing.T) {
 		seen := map[string]bool{}
 		var uniqueSlices []string
 		for _, r := range Replacements {
-			if !seen[r.Slice] {
-				seen[r.Slice] = true
-				uniqueSlices = append(uniqueSlices, r.Slice)
+			slice := r.Slice
+			if r.Mechanism != "" {
+				slice = r.Example
+			}
+			if !seen[slice] {
+				seen[slice] = true
+				uniqueSlices = append(uniqueSlices, slice)
 			}
 		}
 		sort.Strings(uniqueSlices)
 
-		allNeeded, err := collectTransitiveCoreSlices(repoRoot, uniqueSlices)
-		if err != nil {
-			t.Fatalf("collect replacement slice deps: %v", err)
-		}
 		tmpRoot := t.TempDir()
-		for _, s := range allNeeded {
-			src := filepath.Join(repoRoot, filepath.FromSlash(s))
-			dst := filepath.Join(tmpRoot, filepath.FromSlash(s))
-			if err := copyDirNoState(src, dst); err != nil {
-				t.Fatalf("copy %s: %v", s, err)
-			}
-		}
-
+		copyReplacementSlices(t, repoRoot, tmpRoot, uniqueSlices)
 		for _, s := range uniqueSlices {
-			sliceDir := filepath.Join(tmpRoot, filepath.FromSlash(s))
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			cmd := exec.CommandContext(ctx, binPath, "check", sliceDir, "--phase", "verify", "--image", image, "--json")
-			env := os.Environ()
-			if os.Getenv("TARTARUS_FORMAL_TIMEOUT") == "" {
-				env = append(env, "TARTARUS_FORMAL_TIMEOUT=210")
-			}
-			cmd.Env = env
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout = &stdout
-			cmd.Stderr = &stderr
-			runErr := cmd.Run()
-			cancel()
-
-			var rep Report
-			if jerr := json.Unmarshal(stdout.Bytes(), &rep); jerr != nil {
-				t.Fatalf("tartarus check %s failed (%v); non-JSON stdout:\n%s\nstderr:\n%s", s, runErr, stdout.String(), stderr.String())
-			}
-			if runErr != nil || rep.Status != StatusPass {
-				t.Fatalf("tartarus check %s status=%q err=%v\nstderr:\n%s", s, rep.Status, runErr, stderr.String())
+			if err := checkReplacementSlice(binPath, image, filepath.Join(tmpRoot, filepath.FromSlash(s))); err != nil {
+				t.Fatal(err)
 			}
 		}
+
+		// An example that stops passing tartarus check fails the invariant.
+		t.Run("rejects_broken_example", func(t *testing.T) {
+			const example = mechanismExamples + "status_text"
+			brokenRoot := t.TempDir()
+			copyReplacementSlices(t, repoRoot, brokenRoot, []string{example})
+			dir := filepath.Join(brokenRoot, filepath.FromSlash(example))
+			src := filepath.Join(dir, "status_text.c")
+			b, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const guard = "n < cap"
+			if strings.Count(string(b), guard) != 1 {
+				t.Fatalf("%s: want exactly one %q to break", src, guard)
+			}
+			if err := os.WriteFile(src, []byte(strings.Replace(string(b), guard, "n <= cap", 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err = checkReplacementSlice(binPath, image, dir)
+			if err == nil || !strings.Contains(err.Error(), "L5-cbmc") {
+				t.Fatalf("an example that writes one byte past the buffer: got %v, want a failure at L5-cbmc", err)
+			}
+		})
 	})
+}
+
+// copyReplacementSlices copies the slices and the core/ slices they depend
+// on from one tree to another.
+func copyReplacementSlices(t *testing.T, from, to string, slices []string) {
+	t.Helper()
+	needed, err := collectTransitiveCoreSlices(from, slices)
+	if err != nil {
+		t.Fatalf("collect replacement slice deps: %v", err)
+	}
+	for _, s := range needed {
+		if err := copyDirNoState(filepath.Join(from, filepath.FromSlash(s)), filepath.Join(to, filepath.FromSlash(s))); err != nil {
+			t.Fatalf("copy %s: %v", s, err)
+		}
+	}
+}
+
+// checkReplacementSlice runs tartarus check on one slice; the error names
+// the gates that failed.
+func checkReplacementSlice(binPath, image, sliceDir string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binPath, "check", sliceDir, "--phase", "verify", "--image", image, "--json")
+	cmd.Env = os.Environ()
+	if os.Getenv("TARTARUS_FORMAL_TIMEOUT") == "" {
+		cmd.Env = append(cmd.Env, "TARTARUS_FORMAL_TIMEOUT=210")
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+
+	name := filepath.Base(sliceDir)
+	var rep Report
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		return fmt.Errorf("tartarus check %s failed (%v); non-JSON stdout:\n%s\nstderr:\n%s", name, runErr, stdout.String(), stderr.String())
+	}
+	if runErr != nil || rep.Status != StatusPass {
+		var failed []string
+		for _, g := range rep.Gates {
+			if g.Status == StatusFail {
+				failed = append(failed, g.Name)
+			}
+		}
+		return fmt.Errorf("tartarus check %s status=%q err=%v failed gates %v\nstderr:\n%s", name, rep.Status, runErr, failed, stderr.String())
+	}
+	return nil
 }
 
 // TestReplacementGapsShrinkOnly (CP 7.27, Q39) enforces that

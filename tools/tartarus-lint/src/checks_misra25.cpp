@@ -22,6 +22,7 @@
 #include "llvm/Support/Path.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -29,6 +30,7 @@
 #include <iterator>
 #include <cctype>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -9211,6 +9213,532 @@ static void checkR2118(Misra25Ctx &ctx) {
     StringCountRule(ctx).TraverseDecl(ctx.ast.getTranslationUnitDecl());
 }
 
+// Rules 21.19 and 21.20 (CP 8.36). getenv, setlocale, localeconv, strerror
+// and the time functions return pointers into storage the library owns. The
+// walk follows one function in program order and remembers which local
+// pointer holds which result. A result must reach only pointers to const,
+// must not be written through, and is over once a later call may reuse its
+// storage. Tartarus applies the read-only half to the time results too.
+//
+// Only a straight line is judged. Where paths join, a pointer keeps its
+// result when every path agrees, and a result counts as over when every path
+// ended it. A label forgets everything, and a loop body is read as its first
+// pass. Calls made by other functions are not seen. A search such as strchr
+// returns a pointer into its argument, so it keeps the argument's result.
+class LibraryResultRule {
+    enum Group { GETENV, SETLOCALE, LOCALECONV, STRERROR, TIME_TEXT, TIME_PARTS, GROUPS };
+
+    // Borrow is one library result held by a value: when it was handed out
+    // and the local pointer it was last read from.
+    struct Borrow {
+        Group group = GETENV;
+        unsigned born = 0;
+        std::string source;
+        const clang::VarDecl *via = nullptr;
+        bool reported = false;
+    };
+    using Held = std::optional<Borrow>;
+
+    // Place is what an lvalue names: a whole variable, or library storage.
+    struct Place {
+        const clang::VarDecl *var = nullptr;
+        Held storage;
+    };
+
+    struct State {
+        std::map<const clang::VarDecl *, Borrow> vars;
+        std::array<unsigned, GROUPS> ended{}; // when a call last reused the group's storage
+        bool dead = false;                    // control left by return, break, continue or goto
+    };
+
+    struct Finding {
+        const char *rule;
+        clang::SourceLocation loc;
+        std::string message;
+        std::string hint;
+        const clang::VarDecl *declared = nullptr; // the declaration a const would fix
+    };
+
+    // Changes lists what a statement may assign, and whether it can jump out.
+    struct Changes : clang::RecursiveASTVisitor<Changes> {
+        std::set<const clang::VarDecl *> assigned, addressed;
+        bool jumps = false;
+
+        void note(std::set<const clang::VarDecl *> &set, const clang::Expr *e) {
+            if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e->IgnoreParens()))
+                if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) set.insert(var);
+        }
+        bool VisitBinaryOperator(clang::BinaryOperator *op) {
+            if (op->isAssignmentOp()) note(assigned, op->getLHS());
+            return true;
+        }
+        bool VisitUnaryOperator(clang::UnaryOperator *op) {
+            if (op->getOpcode() == clang::UO_AddrOf) note(addressed, op->getSubExpr());
+            return true;
+        }
+        bool VisitGCCAsmStmt(clang::GCCAsmStmt *stmt) {
+            for (const clang::Expr *out : stmt->outputs()) note(addressed, out);
+            return true;
+        }
+        bool VisitVarDecl(clang::VarDecl *var) { assigned.insert(var); return true; }
+        bool VisitBreakStmt(clang::BreakStmt *) { return jumps = true; }
+        bool VisitContinueStmt(clang::ContinueStmt *) { return jumps = true; }
+        bool VisitGotoStmt(clang::GotoStmt *) { return jumps = true; }
+        bool VisitIndirectGotoStmt(clang::IndirectGotoStmt *) { return jumps = true; }
+    };
+
+    Misra25Ctx &ctx_;
+    State state_;
+    unsigned clock_ = 0;
+    std::vector<State> switches_;
+    std::set<const clang::VarDecl *> addressed_, mutated_;
+    std::map<const clang::VarDecl *, const clang::DeclStmt *> single_;
+    std::vector<Finding> findings_;
+    std::set<std::pair<std::string, clang::SourceLocation>> seen_;
+
+    static bool libraryName(const clang::FunctionDecl *fn) {
+        return fn && fn->getIdentifier() && fn->isExternallyVisible();
+    }
+
+    // searches says whether a call returns a pointer into its first argument.
+    static bool searches(const clang::FunctionDecl *fn) {
+        static const std::set<std::string> names = {"strchr", "strrchr", "strstr", "strpbrk", "memchr"};
+        return libraryName(fn) && names.count(fn->getName().str()) != 0;
+    }
+
+    static bool sourceGroup(const clang::FunctionDecl *fn, Group &group) {
+        if (!libraryName(fn)) return false;
+        static const std::map<std::string, Group> table = {
+            {"getenv", GETENV},       {"setlocale", SETLOCALE},   {"localeconv", LOCALECONV},
+            {"strerror", STRERROR},   {"asctime", TIME_TEXT},     {"ctime", TIME_TEXT},
+            {"gmtime", TIME_PARTS},   {"localtime", TIME_PARTS},
+        };
+        const auto it = table.find(fn->getName().str());
+        if (it == table.end()) return false;
+        group = it->second;
+        return true;
+    }
+
+    bool over(const Borrow &b) const { return b.born < state_.ended[b.group]; }
+
+    void report(const char *rule, clang::SourceLocation loc, std::string message, std::string hint,
+                const clang::VarDecl *declared = nullptr) {
+        if (seen_.insert({rule, ctx_.ast.getSourceManager().getExpansionLoc(loc)}).second)
+            findings_.push_back({rule, loc, std::move(message), std::move(hint), declared});
+    }
+
+    // used reports a result read after a later call ended it, once per read.
+    void used(Held &held, clang::SourceLocation loc) {
+        if (!held || held->reported || !over(*held)) return;
+        held->reported = true;
+        const std::string what = held->via ? "'" + held->via->getNameAsString() + "' holds a"
+                                           : std::string("This expression holds a");
+        report("T-M25-R21-20", loc,
+               what + " result of " + held->source +
+                   " that a later library call may already have overwritten.",
+               "Copy the data before the next call, or call " + held->source + " again before this use.");
+    }
+
+    std::string readOnlyNote(const Borrow &b) const {
+        return b.group == TIME_TEXT || b.group == TIME_PARTS
+                   ? " Tartarus applies the read-only limit to time results too."
+                   : "";
+    }
+
+    // converted reports a result handed to a pointer type that allows writes.
+    void converted(const Held &held, clang::QualType type, clang::SourceLocation loc,
+                   const clang::VarDecl *declared = nullptr) {
+        if (!held || !type->isPointerType()) return;
+        const clang::QualType target = type->getPointeeType();
+        if (target.isConstQualified() || target->isFunctionType()) return;
+        if (held->via) mutated_.insert(held->via);
+        report("T-M25-R21-19", loc,
+               "A result of " + held->source + " reaches a pointer that allows writes." + readOnlyNote(*held),
+               "Use a pointer to const, and copy the data into your own buffer before editing it.",
+               declared);
+    }
+
+    void written(const Held &held, clang::SourceLocation loc) {
+        if (!held) return;
+        if (held->via) mutated_.insert(held->via);
+        report("T-M25-R21-19", loc,
+               "This writes to storage that " + held->source + " returned." + readOnlyNote(*held),
+               "Copy the data into your own buffer and edit the copy.");
+    }
+
+    void hold(const clang::VarDecl *var, const Held &held) {
+        if (held && var->isLocalVarDeclOrParm() && var->getType()->isPointerType() &&
+            !var->getType().isVolatileQualified() && !addressed_.count(var)) {
+            state_.vars[var] = *held;
+        } else {
+            state_.vars.erase(var);
+        }
+    }
+
+    static State joined(const State &a, const State &b) {
+        if (a.dead) return b;
+        if (b.dead) return a;
+        State out;
+        for (const auto &[var, left] : a.vars) {
+            const auto it = b.vars.find(var);
+            if (it == b.vars.end() || it->second.group != left.group) continue;
+            out.vars[var] = it->second.born > left.born ? it->second : left;
+        }
+        for (size_t i = 0; i < out.ended.size(); ++i) out.ended[i] = std::min(a.ended[i], b.ended[i]);
+        return out;
+    }
+
+    template <typename Other> void branch(Other other) {
+        const State before = state_;
+        other();
+        state_ = joined(state_, before);
+    }
+
+    void forget(const Changes &changes) {
+        for (const auto *var : changes.assigned) state_.vars.erase(var);
+    }
+
+    static Changes changesOf(std::initializer_list<const clang::Stmt *> parts) {
+        Changes out;
+        for (const auto *part : parts)
+            if (part) out.TraverseStmt(const_cast<clang::Stmt *>(part));
+        return out;
+    }
+
+    void visit(const clang::Stmt *s) {
+        const auto *e = llvm::dyn_cast_or_null<clang::Expr>(s);
+        if (!e) {
+            exec(s);
+        } else if (e->isGLValue()) {
+            (void)place(e);
+        } else {
+            (void)value(e);
+        }
+    }
+
+    Place place(const clang::Expr *e) {
+        e = e->IgnoreParens();
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            return {llvm::dyn_cast<clang::VarDecl>(ref->getDecl()), std::nullopt};
+        }
+        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            const auto *base = member->getBase();
+            return {nullptr, member->isArrow() || !base->isGLValue() ? value(base) : place(base).storage};
+        }
+        if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+            Held left = value(sub->getLHS()), right = value(sub->getRHS());
+            return {nullptr, left ? left : right};
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->getOpcode() == clang::UO_Deref) return {nullptr, value(op->getSubExpr())};
+            if (op->getOpcode() == clang::UO_Extension) return place(op->getSubExpr());
+        }
+        for (const auto *child : e->children()) visit(child);
+        return {};
+    }
+
+    // load reads an lvalue. A pointer kept inside library storage, such as a
+    // member of struct lconv, leads to library storage as well.
+    Held load(const clang::Expr *sub, clang::QualType type) {
+        Place from = place(sub);
+        used(from.storage, sub->getExprLoc());
+        if (!type->isPointerType()) return std::nullopt;
+        if (!from.var) return from.storage;
+        const auto it = state_.vars.find(from.var);
+        if (it == state_.vars.end()) return std::nullopt;
+        Held held = it->second;
+        held->via = from.var;
+        used(held, sub->getExprLoc());
+        return held;
+    }
+
+    Held call(const clang::CallExpr *c) {
+        if (c->isUnevaluatedBuiltinCall(ctx_.ast)) return std::nullopt;
+        const auto *fn = c->getDirectCallee();
+        if (!fn) visit(c->getCallee());
+        const auto *type = c->getCallee()->getType()->isPointerType()
+                               ? c->getCallee()->getType()->getPointeeType()->getAs<clang::FunctionProtoType>()
+                               : nullptr;
+        std::vector<Held> held;
+        for (const auto *arg : c->arguments()) {
+            if (arg->isGLValue()) {
+                (void)place(arg);
+                held.push_back(std::nullopt);
+            } else {
+                held.push_back(value(arg));
+            }
+        }
+        // Every argument is evaluated before the call, so a result that one
+        // argument fetched is over if another argument's call reused it.
+        for (unsigned i = 0; i < held.size(); ++i) {
+            used(held[i], c->getArg(i)->getExprLoc());
+            // Without a prototype nothing promises to leave the storage alone.
+            if (!type || i < type->getNumParams()) {
+                converted(held[i], c->getArg(i)->getType(), c->getArg(i)->getExprLoc());
+            }
+        }
+        if (fn && fn->isNoReturn()) state_.dead = true;
+        if (searches(fn) && !held.empty()) return held[0];
+        Group group;
+        if (!sourceGroup(fn, group)) return std::nullopt;
+        state_.ended[group] = ++clock_;
+        if (group == SETLOCALE) state_.ended[LOCALECONV] = clock_;
+        Borrow out;
+        out.group = group;
+        out.born = clock_;
+        out.source = fn->getName().str();
+        return out;
+    }
+
+    Held assign(const clang::BinaryOperator *op) {
+        Place to = place(op->getLHS());
+        Held held = value(op->getRHS());
+        used(to.storage, op->getOperatorLoc());
+        written(to.storage, op->getOperatorLoc());
+        if (op->getOpcode() == clang::BO_Assign) {
+            used(held, op->getRHS()->getExprLoc());
+            converted(held, op->getRHS()->getType(), op->getRHS()->getExprLoc());
+            if (to.var) hold(to.var, held);
+            return held;
+        }
+        return op->getType()->isPointerType() && to.var ? load(op->getLHS(), op->getType()) : std::nullopt;
+    }
+
+    Held binary(const clang::BinaryOperator *op) {
+        if (op->isAssignmentOp()) return assign(op);
+        if (op->getOpcode() == clang::BO_Comma) {
+            visit(op->getLHS());
+            return value(op->getRHS());
+        }
+        if (op->isLogicalOp()) {
+            visit(op->getLHS());
+            branch([&] { visit(op->getRHS()); });
+            return std::nullopt;
+        }
+        Held left = value(op->getLHS()), right = value(op->getRHS());
+        used(left, op->getLHS()->getExprLoc());
+        used(right, op->getRHS()->getExprLoc());
+        if (!op->getType()->isPointerType()) return std::nullopt;
+        return left ? left : right;
+    }
+
+    // either evaluates two alternatives of one expression.
+    Held either(const clang::Expr *yes, const clang::Expr *no) {
+        const State before = state_;
+        Held left = value(yes);
+        const State after = state_;
+        state_ = before;
+        Held right = value(no);
+        state_ = joined(after, state_);
+        return left ? left : right;
+    }
+
+    Held value(const clang::Expr *e) {
+        e = e->IgnoreParens();
+        if (e->isGLValue()) {
+            return place(e).storage;
+        }
+        if (const auto *full = llvm::dyn_cast<clang::FullExpr>(e)) return value(full->getSubExpr());
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr, clang::OffsetOfExpr>(e)) return std::nullopt;
+        if (const auto *c = llvm::dyn_cast<clang::CallExpr>(e)) return call(c);
+        if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
+            const auto *sub = cast->getSubExpr();
+            if (cast->getCastKind() == clang::CK_LValueToRValue) return load(sub, e->getType());
+            if (cast->getCastKind() == clang::CK_ArrayToPointerDecay) return place(sub).storage;
+            // (void)p discards p without using it.
+            if (cast->getCastKind() == clang::CK_ToVoid &&
+                llvm::isa<clang::DeclRefExpr>(sub->IgnoreParenImpCasts())) return std::nullopt;
+            if (sub->isGLValue()) {
+                (void)place(sub);
+                return std::nullopt;
+            }
+            Held held = value(sub);
+            return e->getType()->isPointerType() ? held : std::nullopt;
+        }
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) return binary(op);
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->getOpcode() == clang::UO_AddrOf) return place(op->getSubExpr()).storage;
+            if (op->getOpcode() == clang::UO_Extension) return value(op->getSubExpr());
+            if (op->isIncrementDecrementOp()) {
+                Place at = place(op->getSubExpr());
+                if (at.var) return load(op->getSubExpr(), op->getType());
+                used(at.storage, op->getOperatorLoc());
+                written(at.storage, op->getOperatorLoc());
+                return std::nullopt;
+            }
+        }
+        if (const auto *cond = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            visit(cond->getCond());
+            return either(cond->getTrueExpr(), cond->getFalseExpr());
+        }
+        if (const auto *cond = llvm::dyn_cast<clang::BinaryConditionalOperator>(e)) {
+            Held left = value(cond->getCommon()), right;
+            branch([&] { right = value(cond->getFalseExpr()); });
+            return left ? left : right;
+        }
+        if (const auto *pick = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            return pick->isResultDependent() ? std::nullopt : value(pick->getResultExpr());
+        }
+        if (const auto *pick = llvm::dyn_cast<clang::ChooseExpr>(e)) return value(pick->getChosenSubExpr());
+        if (const auto *block = llvm::dyn_cast<clang::StmtExpr>(e)) {
+            Held held;
+            for (const auto *s : block->getSubStmt()->body()) {
+                const auto *last = llvm::dyn_cast<clang::Expr>(s);
+                if (last && s == block->getSubStmt()->body_back()) {
+                    held = value(last);
+                } else {
+                    visit(s);
+                }
+            }
+            return held;
+        }
+        if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e)) {
+            if (const auto *semantic = list->getSemanticForm()) list = semantic;
+            const bool scalar = !e->getType()->isRecordType() && !e->getType()->isArrayType();
+            if (scalar && list->getNumInits() == 1) return value(list->getInit(0));
+            for (const auto *init : list->inits()) {
+                if (!init) continue;
+                Held held = value(init);
+                used(held, init->getExprLoc());
+                converted(held, init->getType(), init->getExprLoc());
+            }
+            return std::nullopt;
+        }
+        for (const auto *child : e->children())
+            if (child) visit(child);
+        return std::nullopt;
+    }
+
+    void declare(const clang::DeclStmt *s) {
+        for (const auto *decl : s->decls()) {
+            const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+            if (!var) continue;
+            state_.vars.erase(var);
+            const auto *init = var->getInit();
+            if (!init) continue;
+            Held held = value(init);
+            if (!var->getType()->isPointerType()) continue;
+            used(held, init->getExprLoc());
+            converted(held, init->getType(), init->getExprLoc(), s->isSingleDecl() ? var : nullptr);
+            hold(var, held);
+        }
+    }
+
+    void exec(const clang::Stmt *s) {
+        if (!s) return;
+        if (const auto *e = llvm::dyn_cast<clang::Expr>(s)) return visit(e);
+        if (const auto *decl = llvm::dyn_cast<clang::DeclStmt>(s)) return declare(decl);
+        if (const auto *branchStmt = llvm::dyn_cast<clang::IfStmt>(s)) {
+            visit(branchStmt->getCond());
+            const State before = state_;
+            exec(branchStmt->getThen());
+            const State after = state_;
+            state_ = before;
+            exec(branchStmt->getElse());
+            state_ = joined(after, state_);
+            return;
+        }
+        if (const auto *loop = llvm::dyn_cast<clang::WhileStmt>(s)) {
+            visit(loop->getCond());
+            const State before = state_;
+            exec(loop->getBody());
+            state_ = before;
+            return forget(changesOf({loop->getCond(), loop->getBody()}));
+        }
+        if (const auto *loop = llvm::dyn_cast<clang::ForStmt>(s)) {
+            exec(loop->getInit());
+            if (loop->getCond()) visit(loop->getCond());
+            const State before = state_;
+            exec(loop->getBody());
+            if (loop->getInc()) visit(loop->getInc());
+            state_ = before;
+            return forget(changesOf({loop->getCond(), loop->getInc(), loop->getBody()}));
+        }
+        if (const auto *loop = llvm::dyn_cast<clang::DoStmt>(s)) {
+            const State before = state_;
+            exec(loop->getBody());
+            visit(loop->getCond());
+            const Changes changes = changesOf({loop->getBody(), loop->getCond()});
+            if (changes.jumps) {
+                state_ = before;
+                forget(changes);
+            }
+            return;
+        }
+        if (const auto *choice = llvm::dyn_cast<clang::SwitchStmt>(s)) {
+            visit(choice->getCond());
+            const State before = state_;
+            switches_.push_back(before);
+            state_.dead = true;
+            exec(choice->getBody());
+            switches_.pop_back();
+            state_ = before;
+            return forget(changesOf({choice->getBody()}));
+        }
+        if (const auto *label = llvm::dyn_cast<clang::SwitchCase>(s)) {
+            if (!switches_.empty()) state_ = joined(state_, switches_.back());
+            return exec(label->getSubStmt());
+        }
+        if (const auto *label = llvm::dyn_cast<clang::LabelStmt>(s)) {
+            state_.vars.clear();
+            state_.dead = false;
+            return exec(label->getSubStmt());
+        }
+        if (const auto *ret = llvm::dyn_cast<clang::ReturnStmt>(s)) {
+            if (const auto *e = ret->getRetValue()) {
+                Held held = value(e);
+                used(held, e->getExprLoc());
+                converted(held, e->getType(), e->getExprLoc());
+            }
+            state_.dead = true;
+            return;
+        }
+        for (const auto *child : s->children())
+            if (child) visit(child);
+        if (llvm::isa<clang::BreakStmt, clang::ContinueStmt, clang::GotoStmt, clang::IndirectGotoStmt>(s))
+            state_.dead = true;
+    }
+
+    // constFix inserts const before the type a declaration names. It is not
+    // offered when the function also writes through the pointer or passes it
+    // on as writable: const alone would only move the error.
+    std::vector<LintFix> constFix(const clang::VarDecl *var) const {
+        if (!var || mutated_.count(var) || !var->getTypeSourceInfo() ||
+            var->getTypeSourceInfo()->getTypeLoc().getUnqualifiedLoc().getAs<clang::PointerTypeLoc>().isNull()) return {};
+        const auto at = var->getTypeSpecStartLoc();
+        LintFix fix;
+        if (!at.isFileID() || !var->getLocation().isFileID() ||
+            !ctx_.makeLintFix(clang::CharSourceRange::getCharRange(at, at), "const ", "suggested",
+                              "T-M25-R21-19-const", fix)) return {};
+        return {fix};
+    }
+
+public:
+    explicit LibraryResultRule(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    void run(const std::string &rule) {
+        for (const auto *fn : ctx_.functions) {
+            if (!fn->doesThisDeclarationHaveABody() || !ctx_.locInSlice(fn->getLocation())) continue;
+            state_ = State();
+            addressed_ = changesOf({fn->getBody()}).addressed;
+            mutated_.clear();
+            findings_.clear();
+            exec(fn->getBody());
+            for (const auto &f : findings_) {
+                if (rule == f.rule) ctx_.addM25Diag(f.rule, f.loc, f.message, f.hint, constFix(f.declared));
+            }
+        }
+    }
+};
+
+static void checkLibraryResults(Misra25Ctx &ctx, const char *rule) {
+    LibraryResultRule(ctx).run(rule);
+}
+
+static void checkR2119(Misra25Ctx &ctx) { checkLibraryResults(ctx, "T-M25-R21-19"); }
+
+static void checkR2120(Misra25Ctx &ctx) { checkLibraryResults(ctx, "T-M25-R21-20"); }
+
 // Rule 19.1. Keep the address of a pointer distinct from its value. Each
 // load starts a new byte range, identified by the location of the load.
 // Thus p->a and p->b share storage but p->a.ptr and p->b.ptr need not.
@@ -10693,6 +11221,22 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkR2118,
     },
     {
+        "T-M25-R21-19",
+        "21.19",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR2119,
+    },
+    {
+        "T-M25-R21-20",
+        "21.20",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR2120,
+    },
+    {
         "T-L1-TAGGED-UNION",
         "19.2",
         Misra25Rule::SCOPE_TIER0,
@@ -11071,7 +11615,8 @@ void Misra25Visitor::runRules() {
 
 // kBannedFacilities is the banned-library table (CP 8.20, Q39). Every row
 // with a replacement names a symbol declared in an existing, tested core/
-// slice; internal/diag/replacements.go carries the same rows (the hint
+// slice or, for setlocale, localeconv and strerror only, a mechanism with a
+// verified example (CP 8.36); internal/diag/replacements.go carries the same rows (the hint
 // source for docs) and replacement_test.go checks both agree. Rows without a
 // replacement are the CP 7.27 gaps (internal/diag/replacement_gaps.json).
 // One row per line: replacement_test.go parses this table.
@@ -11116,6 +11661,12 @@ static const BannedFacility kBannedFacilities[] = {
     // Rule 21.5: <signal.h> (calls keep their CP 7.15 rule)
     {"signal", BannedFacility::FUNCTION, "T-L1-NO-SIGNAL", "21.5", "t_os_signal_watch", "core/t_os/t_os.h", "Watch the signal and poll the flag with t_os_flag_take.", false},
     {"raise", BannedFacility::FUNCTION, "T-L1-NO-SIGNAL", "21.5", "t_os_raise", "core/t_os/t_os.h", "", false},
+    // Rules 21.19 and 21.20: results in storage the library owns. Tier 0 alone
+    // bans the calls; a mechanism replaces three of them (Andrew, 2026-12-19).
+    {"getenv", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.19", "t_host_getenv", "core/t_host/t_host.h", "Copy the value into your own buffer.", true},
+    {"setlocale", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.19", "mech-explicit-state", "testdata/mechanism_ok/explicit_conventions", "Keep the conventions in a const object and pass it to each call that formats text.", true},
+    {"localeconv", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.19", "mech-explicit-state", "testdata/mechanism_ok/explicit_conventions", "Keep the conventions in a const object and pass it to each call that formats text.", true},
+    {"strerror", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.19", "mech-explicit-state", "testdata/mechanism_ok/status_text", "Turn the status into text in a buffer the caller passes.", true},
     // Headers (T-L1-BANNED-HEADER)
     {"stdarg.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
     {"setjmp.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
@@ -11149,7 +11700,9 @@ std::string bannedFacilityHint(const BannedFacility &row) {
         if (!out.empty()) {
             out += " ";
         }
-        out += "Replacement: " + std::string(row.replacement) + " (" + row.header + ").";
+        const bool mechanism = std::strncmp(row.replacement, "mech-", 5) == 0;
+        out += std::string(mechanism ? "Mechanism: " : "Replacement: ") + row.replacement +
+               (mechanism ? " (docs/misra/mechanisms.md; example " : " (") + row.header + ").";
     }
     return out;
 }

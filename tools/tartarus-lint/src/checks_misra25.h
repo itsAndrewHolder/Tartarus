@@ -128,7 +128,8 @@ std::string normalizeComplianceTier(const std::string &compliance);
 // reports it, the MISRA C:2025 guideline it serves ("" for a Tartarus-only
 // ban), and its replacement: a core/ symbol and the header declaring it, which
 // internal/diag/replacements.go must list identically (replacement_test.go
-// checks it), or "" with a method in words when the replacement is pending
+// checks it), or a docs/misra/mechanisms.json id and its example directory
+// (three names only, CP 8.36), or "" with a method in words when the replacement is pending
 // (internal/diag/replacement_gaps.json). CHAR_DATA rows are calls banned only
 // when an argument is plain-char data or a string literal; tier0_only rows
 // apply to Tier 0 alone.

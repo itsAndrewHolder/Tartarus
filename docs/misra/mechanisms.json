@@ -224,5 +224,25 @@
    "a T_F64_NAN or T_F64_INF result of t_f64_div_checked discarded by the caller"
   ],
   "replaces_removed_scheme": "the core/t_f64 Dir 4.15 lint and float-divide-by-zero sanitizer exemptions (removed 2026-12-14, CP 8.11b)"
+ },
+ {
+  "id": "mech-explicit-state",
+  "need": "Writing numbers in several regional conventions, and reporting a failure as text, without the library functions that keep the current setting or the message in storage of their own (setlocale, localeconv, strerror).",
+  "guidelines_avoided": [
+   "Rule 21.19",
+   "Rule 21.20"
+  ],
+  "mechanism": "The caller passes in what the library would otherwise hold. Conventions are a const object given to every formatting call (testdata/mechanism_ok/explicit_conventions: decimal mark, group mark and group size, with three ready sets and any the program defines). A failure is a status code, and one function writes its text into a buffer the caller passes (testdata/mechanism_ok/status_text). Looking up a user's regional conventions from the system is not provided: the program supplies them, for example from its own configuration.",
+  "compliance_reasoning": "Rule 21.19 guards storage the library owns, and Rule 21.20 guards a result that a later call may replace. Neither exists here: each text is in the caller's buffer, no call changes what another call returned, and two conventions or two messages can be in use at once. A buffer too short for the text is refused and left unchanged. CBMC proves the buffer bounds and the text of both examples over the inputs their harnesses state.",
+  "built_by_checkpoint": [
+   "8.36"
+  ],
+  "evidence_kind": "formal",
+  "banned_loopholes": [
+   "a file-scope object that holds the current conventions for later calls to read",
+   "a message function that returns a pointer to its own writable buffer",
+   "cutting a message short without reporting it"
+  ],
+  "replaces_removed_scheme": "the bans without a named replacement first planned for these three functions (CP 8.36 card before 2026-12-19)"
  }
 ]

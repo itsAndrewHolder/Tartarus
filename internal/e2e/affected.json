@@ -358,6 +358,7 @@
         "testdata/hot_assert/**",
         "testdata/hot_assert_refuse/**",
         "testdata/kernel_ok/**",
+        "testdata/mechanism_ok/**",
         "testdata/migrate_c99/**",
         "testdata/migrate_c99_weaker/**",
         "testdata/migrate_cxx_extract/**",

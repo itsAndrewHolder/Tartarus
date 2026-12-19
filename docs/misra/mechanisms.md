@@ -15,6 +15,7 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
 | [mech-generated-call-gates](#mech-generated-call-gates) | Calls into code whose identity is known only at run time, which the guideline on function-pointer conversions appears to forbid. | Rule 11.1, Rule 11.4 | CP 12.33, CP 12.34 | formal |
 | [mech-compile-time-constants](#mech-compile-time-constants) | Compile-time constants (counts, array bounds, bitmasks, negative sentinels, floats, 64-bit values, and dispatch tables) in a preprocessor-free Tier 0 that keeps only #include and one whole-file include guard per header. | Rule 2.5, Rule 5.4, Rule 5.5, Rule 7.2, Rule 8.9, Rule 10.3, Rule 10.4, Rule 20.7 | CP 5.12, CP 5.12a | static-decidable |
 | [mech-ieee-detected](#mech-ieee-detected) | Correctly rounded binary64 division whose IEEE 754 special results (infinities and NaNs from a zero, infinite or NaN operand) a program sometimes wants on purpose, which the floating-point boundary directive appears to rule out. | Dir 4.15 | CP 8.11b | dynamic |
+| [mech-explicit-state](#mech-explicit-state) | Writing numbers in several regional conventions, and reporting a failure as text, without the library functions that keep the current setting or the message in storage of their own (setlocale, localeconv, strerror). | Rule 21.19, Rule 21.20 | CP 8.36 | formal |
 
 ## mech-static-containers
 
@@ -142,3 +143,16 @@ Tier 0 has no deviations and no permits (Q39): every capability below is provide
   - a slice-name or manifest-name exemption in the lint or the sanitizer flags
   - a native division reached with a zero, infinite or NaN operand
   - a T_F64_NAN or T_F64_INF result of t_f64_div_checked discarded by the caller
+
+## mech-explicit-state
+
+- **Need:** Writing numbers in several regional conventions, and reporting a failure as text, without the library functions that keep the current setting or the message in storage of their own (setlocale, localeconv, strerror).
+- **Guidelines met:** Rule 21.19, Rule 21.20
+- **Mechanism:** The caller passes in what the library would otherwise hold. Conventions are a const object given to every formatting call (testdata/mechanism_ok/explicit_conventions: decimal mark, group mark and group size, with three ready sets and any the program defines). A failure is a status code, and one function writes its text into a buffer the caller passes (testdata/mechanism_ok/status_text). Looking up a user's regional conventions from the system is not provided: the program supplies them, for example from its own configuration.
+- **Why the guidelines are met:** Rule 21.19 guards storage the library owns, and Rule 21.20 guards a result that a later call may replace. Neither exists here: each text is in the caller's buffer, no call changes what another call returned, and two conventions or two messages can be in use at once. A buffer too short for the text is refused and left unchanged. CBMC proves the buffer bounds and the text of both examples over the inputs their harnesses state.
+- **Built by:** CP 8.36
+- **Evidence kind:** formal
+- **Banned loopholes:**
+  - a file-scope object that holds the current conventions for later calls to read
+  - a message function that returns a pointer to its own writable buffer
+  - cutting a message short without reporting it

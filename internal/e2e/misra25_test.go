@@ -195,6 +195,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r21_18" {
 				t.Run("probe", func(t *testing.T) { checkStringCounts(t, image) })
 			}
+			if slug == "r21_19_20" {
+				t.Run("probe", func(t *testing.T) { checkLibraryResults(t, image) })
+			}
 			if slug == "r19_1" {
 				t.Run("probe", func(t *testing.T) { checkOverlap(t, image) })
 			}
@@ -3209,6 +3212,129 @@ void edges(char in[4], struct record *s, int i)
 	checkCopyLines(t, image, body, "T-M25-R21-18")
 }
 
+// checkLibraryResults (CP 8.36): where a result of getenv, setlocale,
+// localeconv, strerror or a time function may be written (Rule 21.19) or is
+// read after a later call ended it (Rule 21.20).
+func checkLibraryResults(t *testing.T, image string) {
+	const head = `#include <locale.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+extern void use(const char *s);
+extern void edit(char *s);
+extern void unknown();
+extern int pick(void);
+`
+	const writes = head + `struct holder { const char *s; };
+const char *probe(int n, char *buf, const time_t *t)
+{
+    char *a = getenv("A"); /* want */ /* add const */
+    char *const b = getenv("B"); /* want */ /* add const */
+    const char *c = getenv("C");
+    char *d = (char *)strerror(n); /* want */ /* add const */
+    struct lconv *e = localeconv(); /* want */ /* add const */
+    const struct lconv *f = localeconv();
+    char *g = f->decimal_point; /* want */ /* add const */
+    char *h = getenv("H"); /* want */
+    char *x = NULL, *y = getenv("Y"); /* want */
+    struct tm *m = gmtime(t); /* want */ /* add const */
+    struct holder s;
+    s.s = getenv("S");
+    h[0] = 'x'; /* want */
+    edit(setlocale(LC_ALL, "C")); /* want */
+    unknown(setlocale(LC_ALL, "C")); /* want */
+    unknown(c);
+    use(setlocale(LC_ALL, "C"));
+    *(char *)c = 'x'; /* want */
+    f = localeconv();
+    f->decimal_point[0] = 'x'; /* want */
+    ++*f->decimal_point; /* want */
+    (void)strcpy(strerror(n), "x"); /* want */
+    (void)strcpy(buf, strerror(n));
+    c = getenv("C");
+    x = strchr(c, 'x'); /* want */
+    c = strchr(c, 'x');
+    x = buf;
+    x[0] = 'x';
+    (void)a; (void)b; (void)d; (void)e; (void)g; (void)y; (void)m; (void)s;
+    return (c != NULL) ? c : buf;
+}
+char *leak(void)
+{
+    return getenv("A"); /* want */
+}
+`
+	checkCopyLines(t, image, writes, "T-M25-R21-19")
+
+	const stale = head + `int probe(int n, const time_t *t)
+{
+    const char *a = strerror(1);
+    const char *b = a;
+    const struct lconv *l;
+    const struct tm *m;
+    char first;
+    use(a);
+    (void)strerror(2);
+    use(a); /* want */
+    first = b[0]; /* want */
+    a = strerror(3);
+    use(a);
+    first = a[0];
+    (void)strerror(4);
+    (void)a;
+    l = localeconv();
+    (void)setlocale(LC_ALL, "C");
+    use(l->decimal_point); /* want */
+    a = setlocale(LC_ALL, NULL);
+    (void)localeconv();
+    use(a);
+    a = ctime(t);
+    m = gmtime(t);
+    (void)asctime(m);
+    use(a); /* want */
+    (void)localtime(t);
+    n = m->tm_mon; /* want */
+    a = getenv("A");
+    b = getenv("B");
+    use(b);
+    n += strcmp(a, b); /* want */
+    n += strcmp(getenv("A"), getenv("B")); /* want */
+    n += strcmp(getenv("A"), strerror(1));
+    return n + (int)first;
+}
+void paths(int n)
+{
+    const char *a = getenv("A");
+    unsigned i;
+    if (a == NULL) { a = getenv("B"); }
+    use(a);
+    if (n != 0) { (void)getenv("C"); return; }
+    use(a);
+    if (n != 0) { (void)getenv("C"); }
+    use(a);
+    if (n != 0) { (void)getenv("C"); } else { (void)getenv("D"); }
+    use(a); /* want */
+    for (i = 0U; i < 3U; ++i) { a = getenv("E"); use(a); }
+    a = getenv("A");
+    while (pick()) { (void)getenv("B"); use(a); } /* want */
+    a = getenv("A");
+    switch (n) {
+    case 1: (void)getenv("B"); break;
+    case 2: use(a); break;
+    default: (void)getenv("B"); use(a); break; /* want */
+    }
+    a = pick() ? getenv("A") : getenv("B");
+    use(a);
+    (void)getenv("B");
+    n = (int)sizeof(*a);
+    goto out;
+out:
+    use(a);
+}
+`
+	checkCopyLines(t, image, stale, "T-M25-R21-20")
+}
+
 func checkCopyLines(t *testing.T, image, body, rule string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -3236,11 +3362,16 @@ func checkCopyLines(t *testing.T, image, body, rule string) {
 				t.Fatalf("%s: %+v", std, d)
 			}
 			if d.RuleID == rule {
-				wantMove := rule == "T-M25-R19-1" && strings.Contains(lines[d.Line-1], "(void)memcpy(")
-				if wantMove {
-					if len(d.Fixes) != 1 || d.Fixes[0].Replacement != "memmove" ||
+				wantEdit := ""
+				if rule == "T-M25-R19-1" && strings.Contains(lines[d.Line-1], "(void)memcpy(") {
+					wantEdit = "memmove"
+				} else if strings.Contains(lines[d.Line-1], "/* add const */") {
+					wantEdit = "const "
+				}
+				if wantEdit != "" {
+					if len(d.Fixes) != 1 || d.Fixes[0].Replacement != wantEdit ||
 						d.Fixes[0].Applicability != diag.ApplicabilitySuggested {
-						t.Errorf("%s: expected one suggested memmove edit: %+v", std, d)
+						t.Errorf("%s: expected one suggested %q edit: %+v", std, wantEdit, d)
 					}
 				} else if len(d.Fixes) != 0 {
 					t.Errorf("%s: unexpected edit: %+v", std, d)

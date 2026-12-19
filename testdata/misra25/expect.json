@@ -1320,5 +1320,73 @@
     "rule": "T-M25-R21-18",
     "file": "r21_18.c",
     "line": 0
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_getenv_write_tier1",
+    "rule": "T-M25-R21-19",
+    "file": "r21_19_20.c",
+    "line": 7
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_strerror_stale_tier1",
+    "rule": "T-M25-R21-20",
+    "file": "r21_19_20.c",
+    "line": 9
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_getenv_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "t_host_getenv (core/t_host/t_host.h)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_setlocale_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/explicit_conventions)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_localeconv_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/explicit_conventions)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_strerror_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/status_text)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "pos",
+    "dir": "pos_const_copy",
+    "rule": "T-M25-R21-19",
+    "file": "r21_19_20.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "pos",
+    "dir": "pos_reacquired",
+    "rule": "T-M25-R21-20",
+    "file": "r21_19_20.c",
+    "line": 0
   }
 ]

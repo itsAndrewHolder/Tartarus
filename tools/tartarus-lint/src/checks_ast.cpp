@@ -1004,7 +1004,9 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
 
     // CP 8.20: the banned-library table (checks_misra25.cpp). A call spelled
     // through a banned macro of the same name is reported by the macro check.
-    if (const BannedFacility *B = findBannedFacility(cname, BannedFacility::FUNCTION)) {
+    const bool tier0 = normalizeComplianceTier(Cfg_.compliance) == "tier0";
+    const BannedFacility *B = findBannedFacility(cname, BannedFacility::FUNCTION);
+    if (B && (!B->tier0_only || tier0)) {
         const bool signalRule = std::string(B->rule) == "T-L1-NO-SIGNAL";
         bool viaBannedMacro = false;
         if (CE->getBeginLoc().isMacroID()) {
@@ -1025,7 +1027,7 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
     }
 
     if (const BannedFacility *B = findBannedFacility(cname, BannedFacility::CHAR_DATA)) {
-        if (!B->tier0_only || normalizeComplianceTier(Cfg_.compliance) == "tier0") {
+        if (!B->tier0_only || tier0) {
             for (unsigned i = 0; i < 2 && i < CE->getNumArgs(); ++i) {
                 if (isPlainCharData(CE->getArg(i))) {
                     addDiag(B->rule, CE->getBeginLoc(),
