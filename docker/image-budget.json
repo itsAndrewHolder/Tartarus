@@ -273,6 +273,11 @@
       "checkpoint": "8.31",
       "bytes": 976,
       "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.31 (47ec6d744880, 3680245357 bytes, up from 3680244381). Native Rule 6.3 union bit-field check in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.32",
+      "bytes": 65270,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.32 (af593345675a, 3680310627 bytes, up from 3680245357). Native Rule 13.2 evaluation-order check in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

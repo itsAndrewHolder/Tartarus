@@ -1212,14 +1212,18 @@
   },
   {
    "id": "Rule 13.2",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R13-2",
+    "T-L4-DIFF-DIVERGENCE"
+   ],
+   "fixture": "testdata/misra25/r13_2/neg_args_shared_global",
    "owner_checkpoint": "8.32",
-   "note": "No gate checks this yet."
+   "note": "T-M25-R13-2 checks one source file; L4-diff-exec compares gcc and clang runs."
   },
   {
    "id": "Rule 13.3",

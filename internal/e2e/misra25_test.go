@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -175,6 +176,9 @@ func TestMisra25(t *testing.T) {
 			}
 			if slug == "preproc" {
 				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
+			}
+			if slug == "r13_2" {
+				t.Run("probe", func(t *testing.T) { checkEvaluationOrder(t, image) })
 			}
 			if slug == "r4_1" {
 				t.Run("probe", func(t *testing.T) { checkEscapeTokens(t, image) })
@@ -413,6 +417,19 @@ func TestMisra25(t *testing.T) {
 						}
 						if fx.Range.StartLine != r.Line || fx.Range.EndLine != r.Line || fx.Range.StartCol <= 0 || fx.Range.EndCol <= fx.Range.StartCol {
 							t.Fatalf("T-M25-R0-0 unexpected fix range: %+v", fx.Range)
+						}
+					}
+
+					if r.Rule == "T-L4-DIFF-DIVERGENCE" {
+						// Only the two compilers' runs may show this conflict.
+						code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+						if code != 0 || rep.Status != diag.StatusPass {
+							t.Fatalf("%s has a static finding (exit %d):\n%s", dirName, code, out)
+						}
+						for _, lane := range []string{"gcc", "clang"} {
+							if !strings.Contains(strings.ToLower(matched.Message), lane) {
+								t.Fatalf("%s: message does not name %s: %q", dirName, lane, matched.Message)
+							}
 						}
 					}
 
@@ -3510,3 +3527,307 @@ int g = L'\12!';
 		t.Fatalf("missing escape findings %v: %s %s", want, out, stderr)
 	}
 }
+
+// checkEvaluationOrder (CP 8.32) runs Rule 13.2 over one line per case. A line
+// is a finding exactly when its comment says want. Lines marked gcc hold a
+// conflict in plain sight: the rule may leave those to -Wsequence-point, so gcc
+// must report each of them. The second source holds what C89 has no words for.
+func checkEvaluationOrder(t *testing.T, image string) {
+	t.Run("c89", func(t *testing.T) { t.Parallel(); probeEvaluationOrder(t, image, "c89", evaluationOrderC89) })
+	t.Run("gnu11", func(t *testing.T) { t.Parallel(); probeEvaluationOrder(t, image, "gnu11", evaluationOrderGNU11) })
+}
+
+func probeEvaluationOrder(t *testing.T, image, std, source string) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want, gcc := map[int]bool{}, map[int]bool{}
+	for i, line := range strings.Split(source, "\n") {
+		_, note, _ := strings.Cut(line, "/*")
+		if strings.Contains(note, "want") {
+			want[i+1] = true
+		}
+		if strings.Contains(note, "gcc") {
+			gcc[i+1] = true
+		}
+	}
+	if len(want) == 0 || len(gcc) == 0 {
+		t.Fatal("the probe marks no line")
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=concurrent", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier3",
+		"/workspace/src/a.c", "--", "-std="+std)
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	got := map[int]bool{}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R13-2" {
+			continue
+		}
+		got[d.Line] = true
+		if !want[d.Line] {
+			t.Errorf("unexpected finding on line %d: %s", d.Line, d.Message)
+		}
+		if len(d.Related) != 1 || len(d.Fixes) != 0 {
+			t.Errorf("line %d: want the other operand as related and no fix: %+v", d.Line, d)
+		}
+	}
+	for line := range want {
+		if !got[line] {
+			t.Errorf("no finding on line %d", line)
+		}
+	}
+	out, stderr, runErr = docker.RunToolInSandbox(ctx, image, dir, "gcc",
+		"-std="+std, "-Wall", "-Wextra", "-fsyntax-only", "/workspace/src/a.c")
+	for line := range gcc {
+		if !regexp.MustCompile(fmt.Sprintf(`a\.c:%d:.*sequence-point`, line)).MatchString(out + stderr) {
+			t.Errorf("gcc (%v) does not report line %d:\n%s%s", runErr, line, out, stderr)
+		}
+	}
+}
+
+const evaluationOrderC89 = `struct item { int x; int y; struct item *next; int buf[4]; };
+union word { int whole; char bytes[4]; };
+typedef int step_fn(void);
+int join(int first, int second);
+int fill(int *to);
+int look(const int *from);
+int far_next(void);
+void stop(void) __attribute__((noreturn));
+static int g;
+static int g2;
+static int table[4];
+static struct item one;
+static union word mix;
+static volatile int port;
+static volatile int other;
+static volatile int ports[2];
+static int bump(void) { g = g + 1; return g; }
+static int bump2(void) { g2++; return g2; }
+static int peek(void) { return g; }
+static int serial(void) { static int n = 0; n++; return n; }
+static int quiet(int a) { int b = a; b++; return b; }
+static void die(void) __attribute__((noreturn));
+static void die(void) { g = 0; stop(); }
+static int checked(int a) { if (a < 0) { die(); } return a; }
+static int fails(void) { stop(); }
+static int d4(void) { g = 4; return 4; }
+static int d3(void) { return d4(); }
+static int d2(void) { return d3(); }
+static int d1(void) { return d2(); }
+static int d0(void) { return d1(); }
+static int take(struct item *s) { s->x++; return s->x; }
+static int take_all(int *p) { int i; for (i = 0; i < 4; i++) { p[i] = 0; } return 0; }
+static int first_of(int *p) { p[0] = 1; return 1; }
+static int walk_on(int *p) { int n = 0; while (*p != 0) { *p++ = 1; n++; } return n; }
+static int moved(struct item *p) { p = p->next; p->x = 1; return 1; }
+static int relay(struct item *s) { return take(s); }
+static int odd(int n);
+static int even(int n) { if (n == 0) { return 1; } g--; return odd(n - 1); }
+static int odd(int n) { if (n == 0) { return 0; } return even(n - 1); }
+static int by_value(struct item s) { s.x = 1; s.next->x = 1; return s.x; }
+static int read_port(void) { return port; }
+static int read_other(void) { return other; }
+static int read_fixed(void) { return *(volatile int *)4096; }
+#define TWICE() (bump() + bump())
+int probe(struct item *p, struct item *q, int *ip, step_fn *fp, int (*fill_fp)(int *), int i, int j);
+int probe(struct item *p, struct item *q, int *ip, step_fn *fp, int (*fill_fp)(int *), int i, int j)
+{
+    int r = 0;
+    int x = 0;
+    int y = 0;
+    int a[4];
+    struct item s;
+    struct item t;
+    s = one;
+    t = one;
+    a[0] = 0;
+    r = join(bump(), bump()); /* want */
+    r = join(bump(), bump2());
+    r = join(bump(), peek()); /* want */
+    r = join(peek(), peek());
+    r = join(bump(), g); /* want */
+    r = g + bump(); /* want */
+    r = bump() - bump(); /* want */
+    r = serial() * 2 + serial(); /* want */
+    r = quiet(r) + quiet(r);
+    r = checked(r) + checked(x);
+    r = join(peek(), x ? fails() : 0);
+    g += bump(); /* want */
+    g = bump();
+    g = g + 1;
+    g = bump() + 1;
+    table[bump()] = g; /* want */
+    table[i] = bump();
+    table[g] = bump(); /* want */
+    r = bump() && bump();
+    r = bump() || peek();
+    r = bump() ? bump() : peek();
+    r = (bump(), bump());
+    r = (bump() && x) + peek(); /* want */
+    r = (x ? bump() : 0) + g; /* want */
+    r = join((bump(), 1), g); /* want */
+    r = quiet(quiet(bump()));
+    r = join(quiet(bump()), g); /* want */
+    r = d1() + g; /* want */
+    r = d0() + g;
+    r = even(x) + g; /* want */
+    r = odd(x) + even(x); /* want */
+    r = TWICE(); /* want */
+    r = (int)sizeof(bump()) + g;
+    r = fill(&x) + x; /* want */
+    r = join(x, fill(&x)); /* want */
+    r = look(&x) + x;
+    r = look(&x) + fill(&x); /* want */
+    r = fill(&x) + y;
+    r = fill(&x) + fill(&y);
+    r = join(quiet(fill(&x)), quiet(x)); /* want */
+    r = fill(a) + a[3]; /* want */
+    r = fill(&a[0]) + fill(&a[1]);
+    r = fill(&a[i]) + fill(&a[j]);
+    r = fill(&a[i]) + fill(&a[i]); /* want */
+    r = fill(ip) + ip[2]; /* want */
+    r = fill(ip) + *ip; /* want */
+    r = fill((ip)) + fill((int *)ip); /* want */
+    r = fill(&s.x) + s.y;
+    r = fill(&s.x) + s.x; /* want */
+    r = fill(&p->x) + p->y;
+    r = fill(&p->x) + p->x; /* want */
+    r = fill_fp(&x) + x; /* want */
+    r = fp() + g;
+    r = far_next() + far_next();
+    r = take(&s) + take(&s); /* want */
+    r = take(&s) + take(&t);
+    r = take(p) + take(p); /* want */
+    r = take(p) + take(q);
+    r = take(p) + p->x; /* want */
+    r = take(p) + p->y;
+    r = relay(p) + p->x; /* want */
+    r = s.buf[s.x] + take(&s); /* want */
+    s.buf[s.x] = take(&s); /* want */
+    s.buf[s.y] = take(&s);
+    p->next->y = take(p);
+    x = take(&s) + (t = s, t.x); /* want */
+    r = take_all(a) + a[1]; /* want */
+    r = first_of(a) + a[1];
+    r = first_of(a) + a[0]; /* want */
+    r = first_of(&a[1]) + a[1]; /* want */
+    r = first_of(a + 1) + a[1]; /* want */
+    r = first_of(&a[i]) + a[i]; /* want */
+    r = first_of(&a[i]) + a[j];
+    r = walk_on(a) + a[2]; /* want */
+    r = moved(p) + p->x;
+    r = by_value(s) + s.x;
+    r = by_value(s) + s.next->x; /* want */
+    r = fill(&mix.whole) + mix.bytes[1]; /* want */
+    r = port + port; /* want */
+    r = join(port, port); /* want */
+    r = port + other;
+    r = ports[0] + ports[1];
+    r = ports[i] + ports[i]; /* want */
+    r = read_port() + port; /* want */
+    r = read_port() + read_other();
+    r = read_fixed() + read_fixed(); /* want */
+    r = port + (other = 1); /* want */
+    port = other = 1; /* want */
+    port = port | 1;
+    port |= 1;
+    port++;
+    port = other;
+    x = y = bump();
+    r = join(x, join(bump(), y));
+    r = join(g, join(bump(), y)); /* want */
+    a[fill(&i)] = i; /* want */
+    a[i] = fill(&i); /* want */
+    x += fill(&x); /* want */
+    x = fill(&x);
+    if (bump() == peek()) { r = 1; } /* want */
+    while (bump() < peek()) { r = 2; } /* want */
+    for (i = bump(); i < peek(); i++) { r = 3; }
+    switch (bump() + peek()) { default: break; } /* want */
+    s.x = s.x++; /* gcc */
+    r = (*ip)++ + ip[0]; /* gcc want */
+    r = join(p->x++, p->x); /* gcc */
+    r = join(a[0]++, a[0]); /* gcc */
+    r = join(a[0]++, *a); /* want */
+    r = join(s.x++, (s = t, 1)); /* want */
+    r = (x++, 1) + x; /* want */
+    r = quiet(x++) + x; /* gcc want */
+    return bump() + peek(); /* want */
+}
+`
+
+const evaluationOrderGNU11 = `#include <stdarg.h>
+struct bits { unsigned a : 3; unsigned b : 3; };
+struct outer { int tag; union { int i; float f; }; struct { int in; }; };
+struct blob { int *p; int a[3]; };
+static int g;
+static struct outer o;
+int old_style();
+int vari(int n, ...);
+int fill(int *to);
+int bytes_of(void *to);
+static int bump(void) { return ++g; }
+static int kr(a, b) int a; int *b; { *b = a; return a; }
+static int extra() { g++; return 1; }
+static int vla(int n, int m[n][n]) { m[0][1] = 2; return n; }
+static int sum(int n, ...) { va_list ap; int r; va_start(ap, n); r = va_arg(ap, int) - va_arg(ap, int); /* want */ va_end(ap); return r; }
+static int blob_set(struct blob b) { b.p[1] = 4; b.a[1] = 3; return 0; }
+static int setf(struct outer *x) { x->f = 1.0F; return 0; }
+static int sete(struct outer *x) { x->in = 1; return 0; }
+static int nest(struct outer **x) { (*x)->tag = 1; return 0; }
+static _Atomic int at;
+static int bump_at(void) { at++; return at; }
+int run(int c, int d, int (*tab[2])(void), struct outer *h, volatile int *vp);
+int run(int c, int d, int (*tab[2])(void), struct outer *h, volatile int *vp)
+{
+    int r = 0; int x = 0; int arr[4] = { bump(), bump() }; /* want */
+    int m[3][3]; struct bits b; struct blob w; struct outer *hp = h; _Complex double z = 0.0;
+    int des[4] = { [1] = bump(), [0] = g }; /* want */
+    struct blob lit = { .p = &x, .a = { 1, 2 } };
+    w = lit; b.a = 1; b.b = 2;
+    r = old_style(&x) + x;
+    r = vari(1, &x, bump()) + x;
+    r = kr(1, &x) + x; /* want */
+    r = extra(1, 2, 3) + g; /* want */
+    r = vla(3, m) + m[0][1]; /* want */
+    r = vla(3, m) + m[1][1];
+    r = blob_set(w) + w.a[1];
+    r = blob_set(w) + w.p[1]; /* want */
+    r = setf(&o) + o.i; /* want */
+    r = setf(&o) + o.tag;
+    r = sete(&o) + o.in; /* want */
+    r = sete(&o) + o.i;
+    r = nest(&hp) + hp->tag; /* want */
+    r = bump_at() + at; /* want */
+    r = (*tab[0])() + (tab[1])();
+    r = (bump() ?: c) + g; /* want */
+    r = ({ int q = bump(); q; }) + g; /* want */
+    r = _Generic(c, int: bump(), default: 0) + g; /* want */
+    r = __builtin_choose_expr(1, bump(), 0) + g; /* want */
+    r = __builtin_constant_p(bump()) + g;
+    r = __builtin_expect(bump(), 1) + g; /* want */
+    r = (int)(*(char *)4096) + fill((int *)4096);
+    r = fill((int[2]){ 1, 2 }) + fill((int[2]){ bump(), 2 });
+    r = bytes_of(&o) + o.tag; /* want */
+    r = bytes_of((char *)&arr[0] + 4) + arr[1]; /* want */
+    r = fill(&arr[c ? 1 : 2]) + fill(&arr[d]);
+    r = fill(&2[arr]) + arr[2]; /* want */
+    r = "abc"[bump()] + g; /* want */
+    r = vp[0] + vp[0]; /* want */
+    r = vp[0] + vp[1];
+    r = *vp++ + *vp++; /* gcc want */
+    z = z + bump();
+    (void)tab; (void)b; (void)des;
+    for (int k = bump(); k < bump(); k += bump()) { r += k; }
+    return sum(r, c, d) + (int)sizeof(int[bump()]) + (int)__real__ z;
+}
+`

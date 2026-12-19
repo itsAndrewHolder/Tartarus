@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "order",
+  "purpose": "Show argument evaluation order for Rule 13.2 by running two compilers",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "order.h",
+  "sources": ["order.c"],
+  "tests": ["test_order.c"],
+  "formal_harnesses": []
+}

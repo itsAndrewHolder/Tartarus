@@ -1172,5 +1172,38 @@
     "rule": "T-M25-R6-3",
     "file": "flags.c",
     "line": 0
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_args_shared_global",
+    "rule": "T-M25-R13-2",
+    "file": "tick.c",
+    "line": 41
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_volatile_twice",
+    "rule": "T-M25-R13-2",
+    "file": "port.c",
+    "line": 6
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_diff_exec",
+    "rule": "T-L4-DIFF-DIVERGENCE",
+    "file": "",
+    "line": 0,
+    "gate": "L4-diff-exec"
+  },
+  {
+    "slug": "r13_2",
+    "kind": "pos",
+    "dir": "pos_sequenced",
+    "rule": "T-M25-R13-2",
+    "file": "tick.c",
+    "line": 0
   }
 ]

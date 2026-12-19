@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "tick",
+  "purpose": "Check sequenced calls for Rule 13.2",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "tick.h",
+  "sources": ["tick.c"],
+  "tests": ["test_tick.c"],
+  "formal_harnesses": []
+}

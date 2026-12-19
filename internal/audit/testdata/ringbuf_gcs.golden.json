@@ -1364,9 +1364,14 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
-        "review"
+        "static-decidable",
+        "dynamic"
       ],
-      "evidence": [],
+      "evidence": [
+        "T-M25-R13-2",
+        "T-L4-DIFF-DIVERGENCE",
+        "testdata/misra25/r13_2/neg_args_shared_global"
+      ],
       "owner_checkpoint": "8.32"
     },
     {

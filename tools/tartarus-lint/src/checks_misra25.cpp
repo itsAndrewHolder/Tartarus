@@ -9572,6 +9572,579 @@ static void checkR63(Misra25Ctx &ctx) {
     }
 }
 
+// Rule 13.2 (CP 8.32): the result of an expression must not depend on the
+// order its operands run in. The walk collects what every operand reads and
+// writes, then compares the operands C leaves unordered: the sides of a binary
+// operator, the arguments of one call, and so on.
+//
+// Two writes to one lvalue in plain sight (i = i++) are gcc's -Wsequence-point,
+// an error in every compile gate. This rule adds what no compiler reports: what
+// a called function reads and writes, and a second volatile access.
+class EvaluationOrderRule {
+public:
+    explicit EvaluationOrderRule(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    void run() {
+        reporting_ = true;
+        for (const auto *fn : ctx_.functions) {
+            if (!fn->isThisDeclarationADefinition() || !fn->getBody()) continue;
+            if (!ctx_.locInSlice(fn->getLocation())) continue;
+            walk(fn->getBody(), kCallDepth);
+        }
+    }
+
+private:
+    // Calls followed below the expression under test, within this source file.
+    static constexpr unsigned kCallDepth = 4;
+
+    // One step from an object to the part an access touches.
+    struct Step {
+        enum Kind { Field, Element, Target } kind; // Target: what a pointer points to
+        enum Index { Constant, Symbol, Unknown } index = Unknown;
+        const clang::FieldDecl *field = nullptr;
+        int64_t value = 0; // a constant index, or the hash of an index expression
+
+        bool operator==(const Step &o) const {
+            return kind == o.kind && index == o.index && field == o.field && value == o.value;
+        }
+    };
+    struct Place {
+        const clang::VarDecl *root = nullptr; // null: not a named object
+        std::vector<Step> steps;
+
+        bool operator==(const Place &o) const { return root == o.root && steps == o.steps; }
+    };
+    struct Access {
+        Place place;
+        bool write = false;
+        bool isVolatile = false;
+        // The operator that uses the operand's value waits for this access: it
+        // is inside a call, or left of a sequence point.
+        bool settled = false;
+        // The compilers see it: not made by a called function.
+        bool direct = true;
+        const clang::Expr *site = nullptr;
+
+        bool sameEffect(const Access &o) const {
+            return place == o.place && write == o.write && isVolatile == o.isVolatile &&
+                   settled == o.settled && direct == o.direct;
+        }
+    };
+    using Accesses = std::vector<Access>;
+
+    static Step element(int64_t value) {
+        Step s{Step::Element};
+        s.index = Step::Constant;
+        s.value = value;
+        return s;
+    }
+    static Step target() { return Step{Step::Target}; }
+
+    static void add(Accesses &to, const Access &access) {
+        if (!access.place.root && !access.isVolatile) return;
+        for (const auto &known : to) {
+            if (known.sameEffect(access)) return;
+        }
+        to.push_back(access);
+    }
+    static void addAll(Accesses &to, const Accesses &from, bool settled = false) {
+        for (Access access : from) {
+            access.settled |= settled;
+            add(to, access);
+        }
+    }
+
+    Step indexStep(const clang::Expr *index) {
+        Step s{Step::Element};
+        int64_t value = 0;
+        if (evalConstIndex(index, ctx_.ast, value)) {
+            s.index = Step::Constant;
+            s.value = value;
+        } else if (!index->HasSideEffects(ctx_.ast)) {
+            llvm::FoldingSetNodeID id;
+            index->IgnoreParenImpCasts()->Profile(id, ctx_.ast, true);
+            s.index = Step::Symbol;
+            s.value = id.ComputeHash();
+        }
+        return s;
+    }
+
+    // move: the place a pointer refers to after the index is added to it. Only
+    // an array element moves; a pointer to a lone object stays on that object.
+    static Place move(Place place, const Step &by) {
+        if (place.steps.empty() || place.steps.back().kind != Step::Element) return place;
+        Step &at = place.steps.back();
+        const bool fromStart = at.index == Step::Constant && at.value == 0;
+        if (fromStart) {
+            at = by;
+        } else if (at.index == Step::Constant && by.index == Step::Constant) {
+            at.value += by.value;
+        } else if (!(by.index == Step::Constant && by.value == 0)) {
+            at.index = Step::Unknown;
+            at.value = 0;
+        }
+        return place;
+    }
+    static Place blurred(Place place) {
+        Step unknown{Step::Element};
+        return move(std::move(place), unknown);
+    }
+
+    // placeOf: the object an lvalue names.
+    Place placeOf(const clang::Expr *expr) {
+        const clang::Expr *e = expr->IgnoreParens();
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            Place place;
+            if (const auto *var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+                place.root = var->getCanonicalDecl();
+                // Each declaration of a function has its own parameters.
+                if (llvm::isa<clang::ParmVarDecl>(var)) place.root = var;
+            }
+            return place;
+        }
+        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            Place place = member->isArrow() ? targetOf(member->getBase()) : placeOf(member->getBase());
+            const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+            if (!place.root || !field) return Place();
+            Step s{Step::Field};
+            s.field = field;
+            place.steps.push_back(s);
+            return place;
+        }
+        if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+            return move(targetOf(sub->getBase()), indexStep(sub->getIdx()));
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->getOpcode() == clang::UO_Deref) return targetOf(op->getSubExpr());
+            if (op->getOpcode() == clang::UO_Extension) return placeOf(op->getSubExpr());
+        }
+        return Place();
+    }
+
+    // targetOf: the object a pointer value refers to.
+    Place targetOf(const clang::Expr *expr) {
+        const clang::Expr *e = expr->IgnoreParens();
+        if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
+            const clang::Expr *sub = cast->getSubExpr();
+            if (cast->getCastKind() == clang::CK_ArrayToPointerDecay ||
+                cast->getCastKind() == clang::CK_LValueToRValue) {
+                Place place = placeOf(sub);
+                if (!place.root) return place;
+                if (cast->getCastKind() == clang::CK_LValueToRValue) place.steps.push_back(target());
+                place.steps.push_back(element(0));
+                return place;
+            }
+            if (!sub->getType()->isPointerType() || !cast->getType()->isPointerType()) return Place();
+            Place place = targetOf(sub);
+            // A new element type changes what the index counts.
+            const auto from = sub->getType()->getPointeeType().getUnqualifiedType();
+            const auto to = cast->getType()->getPointeeType().getUnqualifiedType();
+            if (!to->isVoidType() && !ctx_.ast.typesAreCompatible(from, to)) {
+                return blurred(std::move(place));
+            }
+            return place;
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->getOpcode() == clang::UO_AddrOf) return placeOf(op->getSubExpr());
+            if (op->getOpcode() == clang::UO_Extension) return targetOf(op->getSubExpr());
+            if (op->isIncrementDecrementOp()) {
+                Place place = placeOf(op->getSubExpr());
+                if (!place.root) return place;
+                place.steps.push_back(target());
+                place.steps.push_back(Step{Step::Element});
+                return place;
+            }
+        }
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (op->isAdditiveOp()) {
+                const bool left = op->getLHS()->getType()->isPointerType();
+                const clang::Expr *index = left ? op->getRHS() : op->getLHS();
+                Step by = indexStep(index);
+                if (op->getOpcode() == clang::BO_Sub) {
+                    if (by.index == Step::Constant) by.value = -by.value;
+                    else by.index = Step::Unknown;
+                }
+                return move(targetOf(left ? op->getLHS() : op->getRHS()), by);
+            }
+        }
+        return Place();
+    }
+
+    // overlap: both places can hold the same bytes. Two different index
+    // expressions (a[i], a[j]) are taken as two elements; an index known only
+    // inside a called function is not.
+    static bool overlap(const Place &a, const Place &b) {
+        if (!a.root || a.root != b.root) return false;
+        const size_t shared = std::min(a.steps.size(), b.steps.size());
+        for (size_t i = 0; i < shared; ++i) {
+            const Step &x = a.steps[i];
+            const Step &y = b.steps[i];
+            if (x.kind != y.kind) return false;
+            if (x.kind == Step::Field && x.field->getCanonicalDecl() != y.field->getCanonicalDecl()) {
+                return x.field->getParent()->isUnion() &&
+                       x.field->getParent()->getCanonicalDecl() ==
+                           y.field->getParent()->getCanonicalDecl();
+            }
+            if (x.kind == Step::Element && x.index != Step::Unknown && y.index != Step::Unknown &&
+                (x.index != y.index || x.value != y.value)) {
+                return false;
+            }
+        }
+        // The longer one is a part of the other, unless it leaves the object
+        // through a pointer.
+        const auto &longer = a.steps.size() > shared ? a.steps : b.steps;
+        return std::none_of(longer.begin() + static_cast<std::ptrdiff_t>(shared), longer.end(),
+                            [](const Step &s) { return s.kind == Step::Target; });
+    }
+
+    // sameLvalue: gcc matches two lvalues by their shape (a[0] is not *a).
+    bool sameLvalue(const Access &a, const Access &b) const {
+        llvm::FoldingSetNodeID left, right;
+        a.site->IgnoreParens()->Profile(left, ctx_.ast, true);
+        b.site->IgnoreParens()->Profile(right, ctx_.ast, true);
+        return left == right;
+    }
+
+    bool conflict(const Access &a, const Access &b) const {
+        // Two reads of different volatile objects are left out (STATE.md, CP
+        // 8.32). An address that names no object may be either one.
+        if (a.isVolatile && b.isVolatile &&
+            (a.write || b.write || !a.place.root || !b.place.root)) {
+            return true;
+        }
+        if (!a.write && !b.write) return a.isVolatile && b.isVolatile && overlap(a.place, b.place);
+        // The plain case belongs to -Wsequence-point. gcc misses some once a
+        // comma or a call stands between, (n++, 1) + n, so those stay here.
+        if (a.direct && b.direct && !a.settled && !b.settled && sameLvalue(a, b)) return false;
+        return overlap(a.place, b.place);
+    }
+
+    static std::string nameOf(const Place &place) {
+        if (!place.root) return "an object reached through an address";
+        std::string name = place.root->getNameAsString();
+        bool pointer = false;
+        for (size_t i = 0; i < place.steps.size(); ++i) {
+            const Step &s = place.steps[i];
+            if (s.kind == Step::Target) {
+                pointer = true;
+            } else if (s.kind == Step::Field) {
+                if (!s.field->getIdentifier()) continue;
+                name += (pointer ? "->" : ".") + s.field->getNameAsString();
+                pointer = false;
+            } else if (!(pointer && i + 1 < place.steps.size() &&
+                         place.steps[i + 1].kind == Step::Field)) {
+                const bool whole = pointer && s.index == Step::Constant && s.value == 0;
+                name = whole ? "*" + name : name + "[]";
+                pointer = false;
+            }
+        }
+        return "'" + name + "'";
+    }
+
+    static std::string describe(const Access &access) {
+        std::string who = "one operand";
+        if (!access.direct) {
+            who = "a called function";
+            if (const auto *call = llvm::dyn_cast_or_null<clang::CallExpr>(access.site)) {
+                if (const auto *callee = call->getDirectCallee()) {
+                    who = callee->getNameAsString() + "()";
+                }
+            }
+        }
+        return who + (access.write ? " writes " : " reads ") + nameOf(access.place);
+    }
+
+    void report(const Access &first, const Access &second) {
+        const auto &sm = ctx_.ast.getSourceManager();
+        const auto loc = second.site->getBeginLoc();
+        const auto firstLoc = sm.getExpansionLoc(first.site->getBeginLoc());
+        // A C library macro is not the slice's code.
+        if (spelledOutside(ctx_, loc) && spelledOutside(ctx_, first.site->getBeginLoc()) &&
+            sm.getExpansionLoc(loc) == firstLoc) {
+            return;
+        }
+        const bool isVolatile = first.isVolatile && second.isVolatile;
+        const auto before = ctx_.diags.size();
+        ctx_.addM25Diag(
+            "T-M25-R13-2", loc,
+            std::string(isVolatile ? "Two volatile accesses have no fixed order: "
+                                   : "The result depends on which operand runs first: ") +
+                describe(first) + " and " + describe(second) + ".",
+            "Do one step per statement: store the first value in a local variable, then use that "
+            "local in the next expression.");
+        if (ctx_.diags.size() == before) return;
+        const auto pl = sm.getPresumedLoc(firstLoc);
+        if (pl.isInvalid()) return;
+        ctx_.diags.back().related.push_back(
+            IdentifierSite{describe(first),
+                           {makeRelativeFile(pl.getFilename(), ctx_.cfg), pl.getLine(), pl.getColumn()}});
+    }
+
+    // One finding per pair of operands is enough to make the split happen.
+    void compare(const Accesses &left, const Accesses &right) {
+        if (!reporting_) return;
+        for (const auto &a : left) {
+            for (const auto &b : right) {
+                if (!conflict(a, b)) continue;
+                report(a, b);
+                return;
+            }
+        }
+    }
+    // A store waits for the value it stores, not for a side effect beside it.
+    void compareStore(const Accesses &operand, const Access &store) {
+        if (!reporting_) return;
+        for (const auto &a : operand) {
+            if (!a.write || a.settled || !conflict(a, store)) continue;
+            report(a, store);
+            return;
+        }
+    }
+
+    Access access(const clang::Expr *lvalue, bool write) {
+        Access a;
+        a.place = placeOf(lvalue);
+        a.write = write;
+        a.isVolatile = lvalue->getType().isVolatileQualified();
+        a.site = lvalue;
+        return a;
+    }
+
+    Accesses unordered(const std::vector<const clang::Expr *> &operands, unsigned depth) {
+        Accesses all;
+        std::vector<Accesses> each;
+        for (const auto *operand : operands) {
+            // A long table of constants leaves nothing to compare.
+            auto found = walk(operand, depth);
+            if (!found.empty()) each.push_back(std::move(found));
+        }
+        for (size_t right = 0; right < each.size(); ++right) {
+            for (size_t left = 0; left < right; ++left) compare(each[left], each[right]);
+            addAll(all, each[right]);
+        }
+        return all;
+    }
+
+    // A parameter the function points elsewhere no longer tells what the
+    // caller passed; one that only steps along does, at an unknown index.
+    void noteParameterWrite(const clang::Expr *lvalue, bool steps) {
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(lvalue->IgnoreParens());
+        const auto *parm = ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
+        if (parm) (steps ? stepped_ : redirected_).insert(parm);
+    }
+
+    Accesses walk(const clang::Stmt *stmt, unsigned depth) {
+        Accesses out;
+        if (!stmt) return out;
+        const auto *e = llvm::dyn_cast<clang::Expr>(stmt);
+        if (!e) {
+            for (const auto *child : stmt->children()) addAll(out, walk(child, depth), true);
+            return out;
+        }
+        if (llvm::isa<clang::UnaryExprOrTypeTraitExpr, clang::OffsetOfExpr>(e)) return out;
+        if (const auto *generic = llvm::dyn_cast<clang::GenericSelectionExpr>(e)) {
+            return walk(generic->getResultExpr(), depth);
+        }
+        if (const auto *choose = llvm::dyn_cast<clang::ChooseExpr>(e)) {
+            return walk(choose->getChosenSubExpr(), depth);
+        }
+        if (const auto *block = llvm::dyn_cast<clang::StmtExpr>(e)) {
+            return walk(block->getSubStmt(), depth);
+        }
+        if (llvm::isa<clang::OpaqueValueExpr>(e)) return out; // x ?: y evaluates x once, below.
+        if (const auto *pick = llvm::dyn_cast<clang::BinaryConditionalOperator>(e)) {
+            addAll(out, walk(pick->getCommon(), depth), true);
+            addAll(out, walk(pick->getFalseExpr(), depth));
+            return out;
+        }
+        if (const auto *pick = llvm::dyn_cast<clang::ConditionalOperator>(e)) {
+            addAll(out, walk(pick->getCond(), depth), true);
+            addAll(out, walk(pick->getTrueExpr(), depth));
+            addAll(out, walk(pick->getFalseExpr(), depth));
+            return out;
+        }
+        if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e)) {
+            return unordered({list->inits().begin(), list->inits().end()}, depth);
+        }
+        if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(e)) {
+            return unordered({sub->getLHS(), sub->getRHS()}, depth);
+        }
+        if (const auto *va = llvm::dyn_cast<clang::VAArgExpr>(e)) {
+            const auto *list = va->getSubExpr();
+            out = walk(list, depth);
+            Access a = access(list, true);
+            if (!a.place.root) a.place = targetOf(list);
+            a.direct = false; // no compiler reports two va_arg on one list
+            a.site = va;
+            add(out, a);
+            return out;
+        }
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (op->isLogicalOp() || op->isCommaOp()) {
+                addAll(out, walk(op->getLHS(), depth), true);
+                addAll(out, walk(op->getRHS(), depth));
+                return out;
+            }
+            if (!op->isAssignmentOp()) return unordered({op->getLHS(), op->getRHS()}, depth);
+            Accesses left = walk(op->getLHS(), depth);
+            const Accesses right = walk(op->getRHS(), depth);
+            if (op->isCompoundAssignmentOp()) add(left, access(op->getLHS(), false));
+            compare(left, right);
+            const Access store = access(op->getLHS(), true);
+            compareStore(left, store);
+            compareStore(right, store);
+            noteParameterWrite(op->getLHS(), op->isCompoundAssignmentOp());
+            addAll(out, left);
+            addAll(out, right);
+            add(out, store);
+            return out;
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            out = walk(op->getSubExpr(), depth);
+            if (op->isIncrementDecrementOp()) {
+                const Access store = access(op->getSubExpr(), true);
+                compareStore(out, store);
+                noteParameterWrite(op->getSubExpr(), true);
+                add(out, access(op->getSubExpr(), false));
+                add(out, store);
+            }
+            return out;
+        }
+        if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
+            out = walk(cast->getSubExpr(), depth);
+            if (cast->getCastKind() == clang::CK_LValueToRValue) {
+                add(out, access(cast->getSubExpr(), false));
+            }
+            return out;
+        }
+        if (const auto *call = llvm::dyn_cast<clang::CallExpr>(e)) return walkCall(call, depth);
+        for (const auto *child : e->children()) addAll(out, walk(child, depth));
+        return out;
+    }
+
+    Accesses walkCall(const clang::CallExpr *call, unsigned depth) {
+        Accesses out;
+        if (call->isUnevaluatedBuiltinCall(ctx_.ast)) return out;
+        std::vector<const clang::Expr *> operands{call->getCallee()};
+        operands.insert(operands.end(), call->arg_begin(), call->arg_end());
+        addAll(out, unordered(operands, depth), true);
+
+        // The body starts after every argument, so it is compared with the
+        // operands beside the call, never with the call's own arguments.
+        const clang::FunctionDecl *callee = call->getDirectCallee();
+        if (callee && callee->isNoReturn()) return out;
+        const clang::FunctionDecl *def = nullptr;
+        if (depth > 0 && callee && callee->hasBody(def)) {
+            for (Access a : visibleEffects(def, depth)) {
+                if (const auto *parm = llvm::dyn_cast_or_null<clang::ParmVarDecl>(a.place.root)) {
+                    a.place = mapped(a.place, call, parm->getFunctionScopeIndex());
+                }
+                addCalled(out, a, call);
+            }
+            return out;
+        }
+        // No body to read here: the parameter types tell what it may touch.
+        const auto *proto = calledType(call);
+        for (unsigned i = 0; proto && i < proto->getNumParams() && i < call->getNumArgs(); ++i) {
+            const auto type = proto->getParamType(i);
+            if (!type->isPointerType() || type->isFunctionPointerType()) continue;
+            Access a;
+            a.place = targetOf(call->getArg(i));
+            // &slot[i] hands over one element, an array or a pointer them all.
+            const auto *arg = llvm::dyn_cast<clang::UnaryOperator>(call->getArg(i)->IgnoreParenCasts());
+            if (!arg || arg->getOpcode() != clang::UO_AddrOf) a.place = blurred(std::move(a.place));
+            a.write = !type->getPointeeType().isConstQualified();
+            a.isVolatile = type->getPointeeType().isVolatileQualified();
+            addCalled(out, a, call);
+        }
+        return out;
+    }
+
+    static const clang::FunctionProtoType *calledType(const clang::CallExpr *call) {
+        auto type = call->getCallee()->getType();
+        if (const auto *pointer = type->getAs<clang::PointerType>()) type = pointer->getPointeeType();
+        return type->getAs<clang::FunctionProtoType>();
+    }
+
+    static void addCalled(Accesses &out, Access a, const clang::CallExpr *call) {
+        a.direct = false;
+        a.settled = true;
+        a.site = call;
+        add(out, a);
+    }
+
+    // mapped: a callee's place under one of its parameters, as the caller
+    // names it.
+    Place mapped(const Place &place, const clang::CallExpr *call, unsigned parameter) {
+        if (parameter >= call->getNumArgs()) return Place();
+        const clang::Expr *arg = call->getArg(parameter);
+        Place base;
+        size_t next = 0;
+        if (place.steps.front().kind == Step::Target) {
+            base = targetOf(arg);
+            next = 1;
+            if (base.root && next < place.steps.size() && place.steps[next].kind == Step::Element) {
+                base = move(std::move(base), place.steps[next]);
+                ++next;
+            }
+        } else {
+            // A struct passed by value: only what its pointers reach is shared.
+            const auto *load = llvm::dyn_cast<clang::ImplicitCastExpr>(arg->IgnoreParens());
+            if (load && load->getCastKind() == clang::CK_LValueToRValue) {
+                base = placeOf(load->getSubExpr());
+            }
+        }
+        if (!base.root) return Place();
+        base.steps.insert(base.steps.end(),
+                          place.steps.begin() + static_cast<std::ptrdiff_t>(next), place.steps.end());
+        return base;
+    }
+
+    // visibleEffects: what a call of fn reads and writes outside its own
+    // locals. depth counts this function and the calls still to follow.
+    const Accesses &visibleEffects(const clang::FunctionDecl *fn, unsigned depth) {
+        const auto key = std::make_pair(fn, depth);
+        const auto known = effects_.find(key);
+        if (known != effects_.end()) return known->second;
+        const bool outer = reporting_;
+        reporting_ = false;
+        const Accesses inside = walk(fn->getBody(), depth - 1);
+        reporting_ = outer;
+        Accesses visible;
+        for (Access a : inside) {
+            const auto *parm = llvm::dyn_cast_or_null<clang::ParmVarDecl>(a.place.root);
+            const bool pointed = std::any_of(a.place.steps.begin(), a.place.steps.end(),
+                                             [](const Step &s) { return s.kind == Step::Target; });
+            if (a.place.root && !a.place.root->hasGlobalStorage() && !pointed) continue;
+            for (auto &s : a.place.steps) {
+                if (s.kind == Step::Element && s.index == Step::Symbol) {
+                    s.index = Step::Unknown;
+                    s.value = 0;
+                }
+            }
+            if (a.place.root && !a.place.root->hasGlobalStorage() && (!parm || redirected_.count(parm))) {
+                a.place = Place();
+            }
+            if (parm && stepped_.count(parm) && a.place.steps.size() > 1 &&
+                a.place.steps[1].kind == Step::Element) {
+                a.place.steps[1] = Step{Step::Element};
+            }
+            a.settled = true;
+            a.direct = false;
+            a.site = nullptr;
+            add(visible, a);
+        }
+        return effects_.emplace(key, std::move(visible)).first->second;
+    }
+
+    Misra25Ctx &ctx_;
+    bool reporting_ = false;
+    std::set<const clang::ParmVarDecl *> stepped_, redirected_;
+    std::map<std::pair<const clang::FunctionDecl *, unsigned>, Accesses> effects_;
+};
+
+static void checkR132(Misra25Ctx &ctx) { EvaluationOrderRule(ctx).run(); }
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9716,6 +10289,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR1111,
+    },
+    {
+        "T-M25-R13-2",
+        "13.2",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR132,
     },
     {
         "T-M25-R14-1",

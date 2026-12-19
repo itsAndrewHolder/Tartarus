@@ -18,6 +18,13 @@ type misra25ExpectRow struct {
 	Rule string `json:"rule"`
 	File string `json:"file"`
 	Line int    `json:"line"`
+	Gate string `json:"gate,omitempty"`
+}
+
+// comparesRuns (CP 8.32): the row expects a finding about whole runs, which
+// has no source line. The e2e row then matches only a finding without one.
+func (r misra25ExpectRow) comparesRuns() bool {
+	return r.Kind == "neg" && strings.HasPrefix(r.Gate, "L4-") && r.File == "" && r.Line == 0
 }
 
 func (r misra25ExpectRow) fixtureDirName() string {
@@ -53,7 +60,7 @@ func TestM25RulesHaveFixtures(t *testing.T) {
 	hasNeg := map[string]bool{}
 	hasPos := map[string]bool{}
 	for i, r := range rows {
-		if r.Slug == "" || r.Rule == "" || r.File == "" {
+		if r.Slug == "" || r.Rule == "" || (r.File == "" && !r.comparesRuns()) {
 			t.Errorf("row %d missing required slug/rule/file: %+v", i, r)
 			continue
 		}
@@ -61,7 +68,7 @@ func TestM25RulesHaveFixtures(t *testing.T) {
 			t.Errorf("row %d invalid kind %q (want neg or pos): %+v", i, r.Kind, r)
 			continue
 		}
-		if r.Kind == "neg" && r.Line <= 0 {
+		if r.Kind == "neg" && r.Line <= 0 && !r.comparesRuns() {
 			t.Errorf("row %d neg fixture must specify positive line number: %+v", i, r)
 		}
 		dir := filepath.Join(root, "testdata", "misra25", r.Slug, r.fixtureDirName())
