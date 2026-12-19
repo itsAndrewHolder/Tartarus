@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 64957d7aec456b423afaa7940fdb55445135166fcd00a4527df44fd2ed1c3152 -->
+<!-- source-sha256: d950bed4827e688da07d4bdb0deb362c54e4dd132b22bfe63a68a5293733175a -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **279 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **280 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **279 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (104 rules)
+## Layer L1 (105 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -159,6 +159,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **279 static rules** a
 | `T-M25-R18-3` | `L1` | Relational comparison between pointers not provably into the same object (Rule 18.3). | Replace address ordering with integer array indices or t_pool handles instead of comparing pointer addresses. _(fix: `none`)_ | - |
 | `T-M25-R18-6` | `L1` | Address of an automatic object escapes its lifetime (Rule 18.6). | Pass caller-supplied storage as a parameter (Q20) or return an index/handle instead of an automatic object's address. _(fix: `none`)_ | CWE-562 (T) |
 | `T-M25-R18-9` | `L1` | Array of a temporary value converted to a pointer (Rule 18.9). | Store the structure or union value in a local object first, then index or pass the local object's array member. _(fix: `none`)_ | CWE-562 (M) |
+| `T-M25-R19-1` | `L1` | Overlapping storage in a copy or record assignment (Rule 19.1). | Use separate storage or a temporary. If overlap is intended for a byte copy, use memmove. _(fix: `suggested`)_ | - |
 | `T-M25-R19-3` | `L1` | Union member read after a different member was stored (Rule 19.3). | Keep reading the member that was last stored, or use the tagged-union pattern (checked tag on every read). _(fix: `none`)_ | - |
 | `T-M25-R2-6` | `L1` | A label that nothing jumps to (Rule 2.6). | Delete the label, or restore the goto that should reach it. _(fix: `none`)_ | - |
 | `T-M25-R2-8` | `L1` | An object that nothing uses (Rule 2.8). | Delete the definition and its declarations, or use the object. An object meant for other slices is declared in the public header. _(fix: `none`)_ | - |

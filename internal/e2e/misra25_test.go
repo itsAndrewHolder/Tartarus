@@ -192,6 +192,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "reserved" {
 				t.Run("probe", func(t *testing.T) { checkReservedNames(t, image) })
 			}
+			if slug == "r19_1" {
+				t.Run("probe", func(t *testing.T) { checkOverlap(t, image) })
+			}
 			if slug == "r21_15" {
 				t.Run("probe", func(t *testing.T) { checkCopyArgumentTypes(t, image) })
 			}
@@ -266,6 +269,18 @@ func TestMisra25(t *testing.T) {
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if slug == "r19_1" && dirName == "neg_cbmc_overlap" {
+						if matched.Tool != "cbmc" || !strings.Contains(matched.Message, "memcpy src/dst overlap") {
+							t.Fatalf("expected CBMC's memcpy overlap property, got %+v", matched)
+						}
+						t.Log(matched.Message)
+					}
+					if slug == "r19_1" && dirName == "neg_memcpy_shift" {
+						if len(matched.Fixes) != 1 || matched.Fixes[0].Replacement != "memmove" ||
+							matched.Fixes[0].Applicability != diag.ApplicabilitySuggested {
+							t.Fatalf("expected a suggested memmove edit, got %+v", matched.Fixes)
+						}
 					}
 					if slug == "r4_1" {
 						want := map[string]string{
@@ -3066,6 +3081,43 @@ void probe(int *ip, const int *cip, volatile int *vip, probe_int *tip, unsigned 
     (void)eq;
 }
 `
+	checkCopyLines(t, image, body, "T-M25-R21-15")
+}
+
+func checkOverlap(t *testing.T, image string) {
+	const body = `#include <string.h>
+struct item { int n; };
+struct pair { struct item a, b; };
+union slot { struct item a, b; };
+void probe(int *p, int *q, unsigned i, size_t n, union slot *u, struct pair *s)
+{
+    struct item rows[3];
+    int grid[2][4];
+    (void)memcpy(p + 1, p, 2 * sizeof(*p)); /* want */
+    (void)memcpy(p, &p[1], sizeof(*p));
+    (void)memcpy(p + i, p, sizeof(*p)); /* want */
+    (void)memcpy(p + 1, p, n); /* want */
+    (void)memcpy(p + i, p, 0);
+    (void)memcpy(p + i, q, n);
+    (void)memmove(p + i, p, n);
+    (void)memcpy(&grid[1][0], &grid[0][3], sizeof(int));
+    (void)memcpy(&grid[1][0], &grid[0][3], sizeof(int) + 1); /* want */
+    (void)memcpy((char *)p + 1, (void *)p, 2); /* want */
+    (void)__builtin_memcpy(1 + p, p + 2 - 1, sizeof(int)); /* want */
+    u->a = u->b; /* want */
+    *u = *u; /* want */
+    s->a = s->b;
+    rows[1] = rows[1]; /* want */
+    rows[1] = rows[0];
+    rows[i] = rows[0];
+    p[1] = p[0];
+}
+`
+	checkCopyLines(t, image, body, "T-M25-R19-1")
+}
+
+func checkCopyLines(t *testing.T, image, body, rule string) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -3087,10 +3139,19 @@ void probe(int *ip, const int *cip, volatile int *vip, probe_int *tip, unsigned 
 		}
 		got := make([]int, len(lines)+1)
 		for _, d := range ds {
-			if d.RuleID == "T-LINT-PARSE" || (d.RuleID == "T-M25-R21-15" && (d.Line < 1 || d.Line > len(lines) || len(d.Fixes) != 0)) {
+			if d.RuleID == "T-LINT-PARSE" || (d.RuleID == rule && (d.Line < 1 || d.Line > len(lines))) {
 				t.Fatalf("%s: %+v", std, d)
 			}
-			if d.RuleID == "T-M25-R21-15" {
+			if d.RuleID == rule {
+				wantMove := rule == "T-M25-R19-1" && strings.Contains(lines[d.Line-1], "(void)memcpy(")
+				if wantMove {
+					if len(d.Fixes) != 1 || d.Fixes[0].Replacement != "memmove" ||
+						d.Fixes[0].Applicability != diag.ApplicabilitySuggested {
+						t.Errorf("%s: expected one suggested memmove edit: %+v", std, d)
+					}
+				} else if len(d.Fixes) != 0 {
+					t.Errorf("%s: unexpected edit: %+v", std, d)
+				}
 				got[d.Line]++
 			}
 		}

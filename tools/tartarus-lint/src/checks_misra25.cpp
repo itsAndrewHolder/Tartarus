@@ -9124,6 +9124,141 @@ private:
 
 static void checkR2115(Misra25Ctx &ctx) { CopyArgumentRule(ctx).run(); }
 
+// Rule 19.1. Keep the address of a pointer distinct from its value. Each
+// load starts a new byte range, identified by the location of the load.
+// Thus p->a and p->b share storage but p->a.ptr and p->b.ptr need not.
+class OverlapRule : public clang::RecursiveASTVisitor<OverlapRule> {
+    struct Address {
+        const clang::Decl *root = nullptr;
+        std::vector<int64_t> loads;
+        int64_t offset = 0;
+        bool known = true;
+
+        bool sharesBase(const Address &other) const {
+            return root && root == other.root && loads == other.loads;
+        }
+
+        // Subtract in unsigned arithmetic even when the offsets straddle zero.
+        bool intersects(const Address &other, uint64_t bytes) const {
+            const auto lo = std::min(offset, other.offset);
+            const auto hi = std::max(offset, other.offset);
+            return uint64_t(hi) - uint64_t(lo) < bytes;
+        }
+    };
+
+    Misra25Ctx &ctx_;
+    std::set<const clang::Expr *> seen_;
+
+    Address indexed(const clang::Expr *base, const clang::Expr *index, bool subtract) {
+        Address a = address(base);
+        if (!a.root || !a.known) return a;
+        if (!base->getType()->isPointerType()) return {};
+        clang::QualType elem = base->getType()->getPointeeType();
+        int64_t n, delta;
+        a.known = !elem->isIncompleteType() && !elem->isVariablyModifiedType() &&
+                  evalConstIndex(index, ctx_.ast, n) &&
+                  !__builtin_mul_overflow(n, ctx_.ast.getTypeSizeInChars(elem).getQuantity(), &delta) &&
+                  !(subtract ? __builtin_sub_overflow(a.offset, delta, &a.offset)
+                             : __builtin_add_overflow(a.offset, delta, &a.offset));
+        return a;
+    }
+
+    Address address(const clang::Expr *expr) {
+        const clang::Expr *e = expr->IgnoreParens();
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            Address a;
+            a.root = ref->getDecl()->getCanonicalDecl();
+            return a;
+        }
+        if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
+            if (cast->getCastKind() == clang::CK_LValueToRValue && e->getType()->isPointerType()) {
+                Address a = address(cast->getSubExpr());
+                if (!a.known || e->HasSideEffects(ctx_.ast)) return {};
+                a.loads.push_back(a.offset);
+                a.offset = 0;
+                return a;
+            }
+            if (cast->getCastKind() == clang::CK_ArrayToPointerDecay ||
+                cast->getCastKind() == clang::CK_NoOp ||
+                cast->getCastKind() == clang::CK_LValueToRValue ||
+                (cast->getCastKind() == clang::CK_BitCast && e->getType()->isPointerType()))
+                return address(cast->getSubExpr());
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->getOpcode() == clang::UO_AddrOf || op->getOpcode() == clang::UO_Deref)
+                return address(op->getSubExpr());
+        }
+        if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(e))
+            return indexed(sub->getBase(), sub->getIdx(), false);
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (op->isAdditiveOp() && e->getType()->isPointerType()) {
+                if (op->getLHS()->getType()->isPointerType())
+                    return indexed(op->getLHS(), op->getRHS(), op->getOpcode() == clang::BO_Sub);
+                return indexed(op->getRHS(), op->getLHS(), false);
+            }
+        }
+        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
+            const auto *field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+            if (!field || field->isBitField()) return {};
+            Address a = address(member->getBase());
+            const uint64_t bytes = ctx_.ast.getFieldOffset(field) / ctx_.ast.getCharWidth();
+            a.known = a.known && !__builtin_add_overflow(a.offset, bytes, &a.offset);
+            return a;
+        }
+        return {};
+    }
+
+public:
+    explicit OverlapRule(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    bool VisitBinaryOperator(clang::BinaryOperator *op) {
+        if (op->getOpcode() != clang::BO_Assign || !op->getType()->isRecordType() ||
+            !ctx_.locInSlice(op->getOperatorLoc()) || op->getType()->isIncompleteType()) return true;
+        const Address dst = address(op->getLHS()), src = address(op->getRHS());
+        if (dst.sharesBase(src) && dst.known && src.known &&
+            dst.intersects(src, ctx_.ast.getTypeSizeInChars(op->getType()).getQuantity()) &&
+            seen_.insert(op).second)
+            ctx_.addM25Diag("T-M25-R19-1", op->getOperatorLoc(),
+                            "Record assignment reads and writes overlapping storage.",
+                            "Remove a redundant assignment or copy through a separate temporary.");
+        return true;
+    }
+
+    bool VisitCallExpr(clang::CallExpr *call) {
+        const auto *fn = call->getDirectCallee();
+        if (!fn || !fn->getIdentifier() || call->getNumArgs() < 3 ||
+            !ctx_.locInSlice(call->getBeginLoc())) return true;
+        const auto name = fn->getName();
+        if (name != "memcpy" && name != "__builtin_memcpy" &&
+            name != "__builtin___memcpy_chk") return true;
+        const Address dst = address(call->getArg(0)), src = address(call->getArg(1));
+        if (!dst.sharesBase(src)) return true;
+        int64_t bytes = 0;
+        const bool sized = evalConstIndex(call->getArg(2), ctx_.ast, bytes) && bytes >= 0;
+        const bool known = sized && dst.known && src.known;
+        if ((sized && bytes == 0) || (known && !dst.intersects(src, bytes)) ||
+            !seen_.insert(call).second) return true;
+
+        std::vector<LintFix> fixes;
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(call->getCallee()->IgnoreParenImpCasts());
+        if (ref && name == "memcpy" && ref->getLocation().isFileID()) {
+            LintFix fix;
+            const auto range = clang::CharSourceRange::getTokenRange(ref->getSourceRange());
+            if (ctx_.makeLintFix(range, "memmove", "suggested", "T-M25-R19-1-move", fix))
+                fixes.push_back(fix);
+        }
+        ctx_.addM25Diag("T-M25-R19-1", call->getBeginLoc(),
+                        known ? "The byte ranges passed to memcpy overlap."
+                              : "Cannot establish disjoint ranges for memcpy on the same base.",
+                        "Check the offsets and length. Use memmove if overlap is intended.", fixes);
+        return true;
+    }
+};
+
+static void checkR191(Misra25Ctx &ctx) {
+    OverlapRule(ctx).TraverseDecl(ctx.ast.getTranslationUnitDecl());
+}
+
 static void checkR201(Misra25Ctx &ctx) {
     for (auto loc : ctx.ppState.lateIncludes) {
         ctx.addM25Diag("T-M25-R20-1", loc, "Include follows a program token in this file.",
@@ -10397,6 +10532,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR189,
+    },
+    {
+        "T-M25-R19-1",
+        "19.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR191,
     },
     {
         "T-M25-R19-3",

@@ -1959,10 +1959,15 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
-        "dynamic"
+        "static-decidable",
+        "dynamic",
+        "formal"
       ],
       "evidence": [
-        "T-L4-ASAN-UBSAN"
+        "T-M25-R19-1",
+        "T-L4-ASAN-UBSAN",
+        "T-L5-CBMC",
+        "testdata/misra25/r19_1/neg_memcpy_shift"
       ],
       "owner_checkpoint": "8.34"
     },

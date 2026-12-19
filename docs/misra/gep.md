@@ -135,7 +135,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 18.5 | advisory | required | partial | T-L1-PTR-DEPTH, T-MISRA-18.5 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 18.6 | required | mandatory | enforced | T-M25-R18-6 | static-decidable, review | — | Intraprocedural check for escaping automatic addresses; callee-stored pointers are not tracked. |
 | Rule 18.9 | required | mandatory | enforced | T-M25-R18-9 | static-decidable | CP 8.23 | Native: no array-to-pointer conversion of an array that is not an lvalue. |
-| Rule 19.1 | mandatory | mandatory | partial | T-L4-ASAN-UBSAN | dynamic | CP 8.34 | Detected, but no negative fixture proves it yet. |
+| Rule 19.1 | mandatory | mandatory | partial | T-M25-R19-1, T-L4-ASAN-UBSAN, T-L5-CBMC | static-decidable, dynamic, formal | CP 8.34 | CBMC checks memcpy overlap on bounded harness paths (neg_cbmc_overlap), excluding general record assignments. |
 | Rule 19.2 | advisory | disapplied → replaced by T-L1-TAGGED-UNION | disapplied | T-L1-TAGGED-UNION | static-decidable | — (disapplied) | Disapplied by Tier 0 GRP; replaced by T-L1-TAGGED-UNION. |
 | Rule 19.3 | required | mandatory | partial | T-M25-R19-3 | static-decidable, review | CP 8.6 | Same-function union tracking via T-M25-R19-3; pointer/param cases closed by 8.6. |
 | Rule 20.1 | advisory | required | enforced | T-M25-R20-1, T-MISRA-20.1 | static-decidable, review | CP 8.26 | Native finding: An include appears after program text in the same file. |

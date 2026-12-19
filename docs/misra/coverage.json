@@ -1746,14 +1746,18 @@
    "id": "Rule 19.1",
    "status": "partial",
    "evidence_kind": [
-    "dynamic"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
    "enforcing_rule_ids": [
-    "T-L4-ASAN-UBSAN"
+    "T-M25-R19-1",
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r19_1/neg_memcpy_shift",
    "owner_checkpoint": "8.34",
-   "note": "Detected, but no negative fixture proves it yet."
+   "note": "CBMC checks memcpy overlap on bounded harness paths (neg_cbmc_overlap), excluding general record assignments."
   },
   {
    "id": "Rule 19.2",

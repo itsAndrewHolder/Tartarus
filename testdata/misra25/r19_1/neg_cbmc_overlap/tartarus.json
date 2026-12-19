@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r19_1",
+  "purpose": "Exercise Rule 19.1 on overlapping and adjacent storage",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r19_1.h",
+  "sources": [
+    "r19_1.c"
+  ],
+  "tests": [
+    "test_r19_1.c"
+  ],
+  "formal_harnesses": [
+    "formal_overlap.c"
+  ]
+}
