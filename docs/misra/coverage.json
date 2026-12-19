@@ -442,16 +442,17 @@
   },
   {
    "id": "Rule 5.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R5-1",
     "T-MISRA-5.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r5_1/neg_collision_at_31",
    "owner_checkpoint": "8.28",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Native length and case-sensitive prefix checks across translation units and dependency headers."
   },
   {
    "id": "Rule 5.2",

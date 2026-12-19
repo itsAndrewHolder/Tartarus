@@ -253,6 +253,11 @@
       "checkpoint": "8.27",
       "bytes": 53225,
       "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.27 (6051e9d0ad2e, 3679876242 bytes, up from 3679823017). The two reserved-name checks in tartarus-lint and their table of library names. No new component."
+    },
+    {
+      "checkpoint": "8.28",
+      "bytes": 20650,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.28 (901419e6a555, 3679896892 bytes, up from 3679876242). Native Rule 5.1 external identifier checks in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

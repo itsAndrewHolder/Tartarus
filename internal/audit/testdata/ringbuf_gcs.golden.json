@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 53,
+    "compliant": 54,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 95
+    "unenforced": 94
   },
   "rows": [
     {
@@ -506,14 +506,16 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
         "static-decidable"
       ],
       "evidence": [
-        "T-MISRA-5.1"
+        "T-M25-R5-1",
+        "T-MISRA-5.1",
+        "testdata/misra25/r5_1/neg_collision_at_31"
       ],
-      "owner_checkpoint": "8.28"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 5.2",

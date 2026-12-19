@@ -9312,6 +9312,56 @@ private:
     std::set<const clang::Decl *> seen_;
 };
 
+// Rule 5.1 runs at TU finalization. Retain values only: each AST and its
+// source manager go away before the next translation unit is parsed.
+static void checkR51(Misra25Ctx &ctx) {
+    auto &index = ctx.crossTU.externalNames;
+    auto &sm = ctx.ast.getSourceManager();
+    const auto limit = ctx.cfg.ext_ident_limit;
+    const auto count = std::to_string(limit);
+    for (const auto *decl : ctx.names) {
+        if (!llvm::isa<clang::FunctionDecl, clang::VarDecl>(decl) ||
+            !decl->hasExternalFormalLinkage()) continue;
+        const auto loc = sm.getExpansionLoc(decl->getLocation());
+        if (loc.isInvalid()) continue;
+        const auto path = sm.getFilename(loc).str();
+        const auto file = makeRelativeFile(path, ctx.cfg);
+        if (!isPathInSlice(path, ctx.cfg) && !ctx.cfg.ext_ident_headers.count(file)) continue;
+        const auto word = decl->getNameAsString();
+        if (!index.reported.insert(word).second) continue; // same entity redeclared
+
+        // Clang gives us UTF-8, including for universal character names.
+        size_t end = 0;
+        unsigned chars = 0;
+        for (; end < word.size(); ++end) {
+            if ((word[end] & 0xc0) != 0x80 && ++chars > limit) break;
+        }
+        auto entry = index.first.emplace(word.substr(0, end), IdentifierSite{word,
+            {file, sm.getExpansionLineNumber(loc), sm.getExpansionColumnNumber(loc)}});
+        if (entry.second && end == word.size()) continue;
+
+        LintDiagnostic d;
+        d.rule_id = "T-M25-R5-1";
+        d.severity = "error";
+        d.file = file;
+        d.line = sm.getExpansionLineNumber(loc);
+        d.column = sm.getExpansionColumnNumber(loc);
+        if (end < word.size()) {
+            d.message = "External identifier '" + word + "' exceeds " + count + " characters.";
+        }
+        if (!entry.second) {
+            const auto &first = entry.first->second;
+            if (!d.message.empty()) d.message += " ";
+            d.message += "'" + word + "' and '" + first.spelling +
+                         "' share the first " + count + " characters.";
+            d.related.push_back(first);
+        }
+        d.hint = "Keep the slice prefix and shorten the suffix to make the name unique within " +
+                 count + " characters.";
+        ctx.diags.push_back(std::move(d));
+    }
+}
+
 static void checkR510(Misra25Ctx &ctx) { ReservedDeclarationRule(ctx).run(); }
 
 static const Misra25Rule kMisra25Rules[] = {
@@ -9362,6 +9412,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD415,
+    },
+    {
+        "T-M25-R5-1",
+        "5.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR51,
     },
     {
         "T-M25-R5-10",

@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/itsAndrewHolder/Tartarus/docs/impl"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
@@ -438,6 +440,38 @@ func lintOwnedRootArgs() []string {
 	return args
 }
 
+// Layer 1 runs once for all lanes. Enforce the shortest measured prefix.
+// With no measurements, omit the flag and use the lint's Q40 default.
+func externalIdentifierArgs(profile []byte) ([]string, error) {
+	var p ImplProfile
+	if len(profile) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(profile, &p); err != nil {
+		return nil, err
+	}
+	limit := 0
+	for _, lane := range p.Lanes {
+		if lane.Error != "" || (lane.Values == nil && lane.NotProbed == "") {
+			return nil, fmt.Errorf("missing external identifier measurement for %s: %s", lane.Lane, lane.Error)
+		}
+		if lane.Values == nil {
+			continue
+		}
+		names := lane.Values.ExtNameSignificance
+		if names.Significant <= 0 || !names.CaseSensitive {
+			return nil, fmt.Errorf("unsupported external identifier profile for %s", lane.Lane)
+		}
+		if limit == 0 || names.Significant < limit {
+			limit = names.Significant
+		}
+	}
+	if limit == 0 {
+		return nil, nil
+	}
+	return []string{fmt.Sprintf("--ext-ident-limit=%d", limit)}, nil
+}
+
 func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
@@ -450,8 +484,29 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--triage=" + m.Triage,
 	}
 	args = append(args, lintOwnedRootArgs()...)
+	identArgs, err := externalIdentifierArgs(impldoc.Profile)
+	if err != nil {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "invalid implementation profile"},
+			Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: err.Error()}},
+		}
+	}
+	args = append(args, identArgs...)
 	for _, name := range m.TaintSanitizers {
 		args = append(args, "--taint-sanitizer="+name)
+	}
+	// The MISRA C rules use C translation units. Feed them every public
+	// header on the analysis include path, including the spill program's.
+	if !contract.IsCxxTier(m.EffectiveCompliance()) {
+		for _, dep := range contract.SpillManifest(m).ResolvedDeps {
+			if dep.Manifest == nil || dep.Manifest.Header == "" {
+				return gateOutput{
+					Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "missing dependency header"},
+					Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: "missing public header for " + dep.Name}},
+				}
+			}
+			args = append(args, "--ext-ident-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
+		}
 	}
 	for _, dep := range m.ResolvedDeps {
 		if dep.Name == "t_os" || dep.Name == "t_host" {

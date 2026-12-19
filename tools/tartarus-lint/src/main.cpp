@@ -136,6 +136,14 @@ llvm::cl::list<std::string> OptTaintSanitizers(
     "taint-sanitizer", llvm::cl::desc("Validated input function (repeatable)"),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<unsigned> OptExtIdentLimit(
+    "ext-ident-limit", llvm::cl::desc("Significant characters in external identifiers"),
+    llvm::cl::init(31), llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptExtIdentHeaders(
+    "ext-ident-header", llvm::cl::desc("Dependency public header for Rule 5.1 (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptTaintHeaders(
     "taint-header", llvm::cl::desc("Resolved t_os or t_host dependency header"),
     llvm::cl::cat(TartarusLintCat));
@@ -753,6 +761,14 @@ int main(int argc, const char **argv) {
     cfg.env = OptEnv;
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
+    if (!OptExtIdentLimit) {
+        llvm::errs() << "--ext-ident-limit must be positive\n";
+        return 2;
+    }
+    cfg.ext_ident_limit = OptExtIdentLimit;
+    for (const auto &header : OptExtIdentHeaders) {
+        cfg.ext_ident_headers.insert(tartarus::makeRelativeFile(header, cfg));
+    }
     cfg.owned_roots.assign(OptOwnedRoots.begin(), OptOwnedRoots.end());
     cfg.sized_types_headers.assign(OptSizedTypesHeaders.begin(), OptSizedTypesHeaders.end());
     cfg.slice_name = OptSliceName;
@@ -840,14 +856,29 @@ int main(int argc, const char **argv) {
         }
     }
 
-    clang::tooling::ClangTool Tool(
-        OptionsParser.getCompilations(),
-        OptionsParser.getSourcePathList());
-
-    // Suppress Clang's stderr diagnostics during AST linting so stdout remains clean JSON
-    // (Clang compilation errors are reported separately by the L1-clang gate).
     tartarus::CrossTUState crossTU;
     TartarusActionFactory Factory(cfg, diags, crossTU);
+
+    // L1-clang checks the sources, but a dependency may never be included.
+    // Parse its public header independently and fail if we cannot index it.
+    if (!OptExtIdentHeaders.empty()) {
+        const std::vector<std::string> headers(OptExtIdentHeaders.begin(), OptExtIdentHeaders.end());
+        clang::tooling::ClangTool dependencies(OptionsParser.getCompilations(), headers);
+        dependencies.setDiagnosticConsumer(&Factory.diagnostics);
+        if (dependencies.run(&Factory) != 0) {
+            tartarus::LintDiagnostic d;
+            d.line = 0;
+            d.column = 0;
+            d.rule_id = "T-LINT-ERROR";
+            d.severity = "error";
+            d.message = "Cannot index dependency headers for external identifier checks.";
+            d.hint = "Check that each public header compiles on the analysis include path.";
+            diags.push_back(std::move(d));
+        }
+    }
+
+    clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
+                                   OptionsParser.getSourcePathList());
     Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Tool.run(&Factory);
 

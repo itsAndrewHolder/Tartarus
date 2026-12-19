@@ -997,6 +997,30 @@
     "line": 0
   },
   {
+    "slug": "r5_1",
+    "kind": "neg",
+    "dir": "neg_too_long",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 8
+  },
+  {
+    "slug": "r5_1",
+    "kind": "neg",
+    "dir": "neg_collision_at_31",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 9
+  },
+  {
+    "slug": "r5_1",
+    "kind": "pos",
+    "dir": "pos_exactly_31",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 0
+  },
+  {
     "slug": "reserved",
     "kind": "neg",
     "dir": "neg_define_gnu_source",

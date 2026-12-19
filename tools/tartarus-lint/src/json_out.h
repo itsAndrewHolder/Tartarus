@@ -26,6 +26,7 @@ struct IdentifierIndex {
 
 struct CrossTUState {
     IdentifierIndex fileNames;
+    IdentifierIndex externalNames; // first site per significant prefix, seen full spellings
     std::map<std::string, ExportedFuncLoc> exported_header_funcs;
     std::set<std::string> test_referenced_funcs;
 };
@@ -85,6 +86,8 @@ struct LintConfig {
     // manifests. Empty keeps the schema=1 presence check.
     std::string compliance;
     std::set<std::string> taint_sanitizers;
+    unsigned ext_ident_limit = 0;
+    std::set<std::string> ext_ident_headers;
     std::set<std::string> taint_headers;
     // CP 8.21a: the resource pairs the slice's and its dependencies' headers
     // declare with @tartarus-resource (--resource-acquire, --resource-release,

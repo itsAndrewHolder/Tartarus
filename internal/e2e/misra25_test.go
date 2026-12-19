@@ -145,6 +145,9 @@ func TestMisra25(t *testing.T) {
 		slugRows := bySlug[slug]
 		t.Run(slug, func(t *testing.T) {
 			t.Parallel()
+			if slug == "r5_1" {
+				t.Run("limit", func(t *testing.T) { checkExternalIdentifiers(t, image) })
+			}
 			if slug == "r11_4" {
 				t.Run("conversions", func(t *testing.T) { checkPointerConversions(t, image) })
 			}
@@ -262,6 +265,16 @@ func TestMisra25(t *testing.T) {
 						}
 						if !failed {
 							t.Fatalf("neg fixture %s/%s: gate %s did not fail:\n%s", r.Slug, dirName, gate, out)
+						}
+					}
+					if slug == "r5_1" {
+						if dirName == "neg_collision_at_31" && (len(matched.Related) != 1 || matched.Related[0].File != r.File || matched.Related[0].Line != 8) {
+							t.Fatalf("missing related function declaration: %+v", matched)
+						}
+						for _, d := range rep.Diagnostics {
+							if d.RuleID == "T-MISRA-5.1" && d.File == matched.File && d.Line == matched.Line {
+								t.Fatalf("duplicate Cppcheck finding: %+v", d)
+							}
 						}
 					}
 					if slug == "d4_5" {
@@ -3221,5 +3234,49 @@ func TestMisraAddonInventory(t *testing.T) {
 		if !inImage[n] {
 			t.Errorf("cppcheck-addon-rules.txt lists %s, which the image's addon no longer implements", n)
 		}
+	}
+}
+
+// The CLI has no lint flag override. Exercise the lint directly with an
+// unreferenced dependency, a cross-TU redeclaration and a block extern.
+func checkExternalIdentifiers(t *testing.T, image string) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "slice"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"dep.h":     "void sample(void);\n",
+		"slice/a.c": "extern int record;\nstatic int sampler;\nvoid SAMPLE(void);\n",
+		"slice/b.c": "extern int record;\nint samples;\nvoid f(void) { extern int records; }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src/slice",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
+		"--ext-ident-limit=6", "--ext-ident-header=/workspace/src/dep.h",
+		"/workspace/src/slice/a.c", "/workspace/src/slice/b.c", "--", "-std=c89")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	want := map[int]string{2: "/workspace/src/dep.h", 3: "a.c"}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R5-1" {
+			continue
+		}
+		if d.File != "b.c" || want[d.Line] == "" || len(d.Related) != 1 || d.Related[0].File != want[d.Line] || d.Related[0].Line != 1 || !strings.Contains(d.Message, "exceeds 6") {
+			t.Fatalf("unexpected external name finding: %+v", d)
+		}
+		delete(want, d.Line)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing collisions %v: %s %s", want, out, stderr)
 	}
 }
