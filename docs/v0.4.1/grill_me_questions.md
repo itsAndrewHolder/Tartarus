@@ -39,7 +39,7 @@ It does not decide the questions that belong to one later release alone. Those a
 | Input | What it holds |
 | :- | :- |
 | `docs/roadmap.md` | The direction: axioms, the order of work, each release in outline, the lane plan, research inputs |
-| `docs/v0.4.1/draft.md` | The candidate items for v0.4.1 with acceptance checks, and a first triage (Must, Should, Could) |
+| `docs/v0.4.1/draft.md` | The draft plan: every item in one milestone, with when it is done. Reasons and acceptance checks are in `docs/v0.4.1/details.md` |
 | `docs/v0.4.1/refinement-2026-12-09.md` | A coverage check of the draft, a first grouping into cards, eight questions (dated snapshot) |
 | `docs/v0.5.0/draft.md`, `tier0-upgrade-path.md`, `vision.md` | Zeus plan of attack (stages Z1 to Z6), the upgrade path, their open questions |
 | `docs/v0.5.0/refinement-2026-12-09.md` | Dependency check of v0.5.0 to v0.7.0, sequencing proposals, eight decisions (dated snapshot) |
@@ -76,7 +76,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - (Recommended) The "Must" and "Should" rows of the triage, plus the agent tools of A7. Everything else moves to v0.5.0 by name. This keeps v0.4.1 a cleanup release and still gives v0.5.0 the baselines it needs.
 - "Must" only: fastest to v0.5.0, but the runtime split, the proof budgets and the agent tools wait.
 - Everything: the thorough option, and v0.4.1 becomes a full-size release.
-- Source: `draft.md`, "Triage".
+- Source: `details.md`, "Triage".
 
 **A2. Which items are promoted to "Must" because v0.5.0 cannot be judged without them?**
 - (Recommended) Promote three: the frozen L5 baseline (after per-harness unwind), three-valued verdicts with `settled_by` and the declared-gap ledger, and the per-harness L5 cache grain. *Refresh 2026-12-10:* the cache grain is already a v0.4.1 item by ruling (STATE "Andrew's ruling on L5 speed": a cache hit must replay the API-boundary assert records), so only the first two are a choice. None of the three exists in the tree today (no `settled_by`, no ledger, no `docs/bench/l5-baseline.json`, one manifest-wide `cbmc_unwind`). Four v0.5.0 exit criteria cannot be judged without the baseline, and four places in the later drafts read the verdicts and the ledger as if they exist.
@@ -96,7 +96,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 **A5. Which agent benchmark is the handholding row, and when does it block a release?** Three texts disagree: the draft (only "handholding no worse than v0.4.1" blocks, from v0.5.0), the roadmap's handholding audit (the write-loop benchmark blocks from v0.5.0), the refinement (report until v0.6.0).
 - (Recommended) v0.4.1 reports both TartarusBench v1 (detection, 12 tasks) and the write-loop benchmark (about 8 slice-authoring tasks). The write-loop number is the handholding row. It blocks from v0.5.0 only on "no worse than v0.4.1"; every other row reports until v0.6.1.
 - Nothing blocks before v0.6.0, the handholding row included (the refinement's recommendation).
-- Source: `draft.md` "Scope reconciliation"; roadmap "Candidates from the agent-handholding audit"; `docs/v0.5.0/refinement-2026-12-09.md` §5 item 5.
+- Source: `details.md` "Scope reconciliation"; roadmap "Candidates from the agent-handholding audit"; `docs/v0.5.0/refinement-2026-12-09.md` §5 item 5.
 
 **A6. Does any v0.4.1 measurement fail a build?** The size-attribution item says unused linked bytes above 0 are "a failing row"; the scoreboard rule says rows only report before v0.6.1.
 - (Recommended) Report only in v0.4.1; the row becomes blocking with the automated scoreboard.
@@ -105,7 +105,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 
 **A7. Do the agent tools land in v0.4.1?** `tartarus new` (a correct first lock with zero amendments), an L1 preview before the lock, `tartarus relock`, `tartarus mutate`, first-hour errors that state the next action, and the `gen container` name check.
 - *Refresh 2026-12-10:* none of `new`, `relock` or `mutate` exists in `cmd/tartarus/main.go` today; `init` and `amend` are the nearest. A `--type-header` option for `gen pool` (CP 7.5) joins this group in the draft.
-- *Refresh 2026-12-12:* `amend` guards join the group (`draft.md`, "Proposals from the CP 7.13c–7.16 findings"): CP 7.16 spent two extra `core/t_os` amendments because the review attestation was recorded after the amend and L1 had not run on the amended files.
+- *Refresh 2026-12-12:* `amend` guards join the group (`details.md`, "Proposals from the CP 7.13c–7.16 findings"): CP 7.16 spent two extra `core/t_os` amendments because the review attestation was recorded after the amend and L1 had not run on the amended files.
 - (Recommended) Yes, as their own milestone. They are the friction the frontier agent hit most often while building M6 and M7, and v0.5.0 and v0.6.0 write far more slices than v0.4.0 did.
 - Only `tartarus new` and `relock` now; the rest in v0.5.0.
 - Source: roadmap "Candidates from the agent-handholding audit"; `draft.md`, CP 6.5–7.13 proposals.
@@ -163,6 +163,17 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 **A19. Which of three uncaught bug classes get a catcher in v0.4.1?** (Added and answered 2026-12-19: the recommended option.) A review of `docs/bug-classes.json` found no catcher for: input chosen to make work explode (for example colliding keys in `t_map`, whose hash is fixed and public); state left half-updated when a call fails; and calls made in the wrong order (use before init, close twice). The ruling "every bug class caught before the pilot" covers them once they are registered.
 - (Recommended) Register all three. The first gets a work count per input size on the slices that take outside data; the other two get contract checks on slices that hold state. Rough cost: 1 to 2 checkpoints each.
 - Register them and rule the last two over to v0.5.0's contracts, as a recorded exception.
+
+**A20. Is v0.4.1 one release or two, and is the milestone order right?** (Added 2026-12-19, for the follow-up pass.) The draft now has fifteen milestones, m0 to m14, because every bug class must be caught before the Windows runtime pilot.
+- (Recommended) Two tags, same scope and same order: v0.4.1 ends after m8 (proven guards, baselines, tools, library) and v0.4.2 takes the new machines, the front end, Kampe and the interpreter. The pilot still waits for both. Users get the proven guards sooner. Cost: one more release close, and "every bug class caught in v0.4.1" becomes "before the pilot", so the register's gate release needs Andrew's ruling.
+- One release, as drafted. Simpler numbers; nothing ships until Kampe is done.
+- Cut scope. This reopens the ruling that every bug class is caught first.
+- Source: `draft.md`, "The milestones at a glance".
+
+**A21. Which domain gaps get a release?** (Added 2026-12-19, for the follow-up pass.) The draft places binary hardening and format strings in m7, and device register order and barriers in m9. Worst-case timing, safety certification evidence, deeper HPC and OS work, and garbage collectors have no release.
+- (Recommended) Keep those two and leave the rest without a release until a kit or OlympOS needs them.
+- Give each of the rest a release now.
+- Source: `details.md`, "Domain-coverage gaps".
 
 ### Part B: promises and rules
 
@@ -297,7 +308,7 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 
 ### Part E: the standard library's scope (added 2026-12-12, for the follow-up pass)
 
-Source for every question: `draft.md`, "The standard library's scope", which holds the terms, the cost figures, the fit table for every v0.4.0 slice and the candidate list. Andrew's question: does adding domain after domain turn the library into "primitive spam", what else is needed as a primitive, and are the terms right?
+Source for every question: `details.md`, "The standard library's scope", which holds the terms, the cost figures, the fit table for every v0.4.0 slice and the candidate list. Andrew's question: does adding domain after domain turn the library into "primitive spam", what else is needed as a primitive, and are the terms right?
 
 **Order and dependencies.** E1 frames the rest: ask it first. E2, E3, E7 and E10 assume E1's recommended test; if Andrew picks the looser test or none, re-read the fit table under that answer before asking them. E9's numbers move with E7. No answer changes a v0.4.0 card: what concerns a v0.4.0 slice is recorded as a STATE.md carry-forward note (the mechanism notes already use) and applied in v0.4.1 after the tag. Matters of fact (which slices users call, which slices the harness uses) are answered from the fit table, not asked.
 

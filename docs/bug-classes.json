@@ -45,6 +45,7 @@
   "plan_files": [
     "docs/roadmap.md",
     "docs/v0.4.1/draft.md",
+    "docs/v0.4.1/details.md",
     "docs/v0.5.0/draft.md",
     "docs/v0.5.1/draft.md",
     "docs/v0.6.0/draft.md",
@@ -287,13 +288,13 @@
     },
     {
       "id": "cheri-2026-12-16",
-      "source": "docs/v0.4.1/draft.md",
+      "source": "docs/v0.4.1/details.md",
       "anchor": "## CHERI lanes (Andrew, 2026-12-16",
       "summary": "CHERIoT and Morello, full tier, in v0.4.1"
     },
     {
       "id": "contortion-2026-12-16",
-      "source": "docs/v0.4.1/draft.md",
+      "source": "docs/v0.4.1/details.md",
       "anchor": "## Every bug class caught: the contortion scope (Andrew, 2026-12-16)",
       "summary": "every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane"
     },

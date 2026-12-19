@@ -252,8 +252,8 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `gua-Q4` | `docs/research/go-until-ambrosia_decisions.md` | Go until Ambrosia: v0.6.0 Tempering; microkernel PoC and weak memory to v0.6.x |  |
 | `rev9-R1` | `docs/research/path-to-ambrosia_decisions.md` | Ambrosia Stage 1 entry: the C mastery gate, Firewall and the readiness set |  |
 | `rev9-v041` | `docs/research/path-to-ambrosia_decisions.md` | Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions |  |
-| `cheri-2026-12-16` | `docs/v0.4.1/draft.md` | CHERIoT and Morello, full tier, in v0.4.1 |  |
-| `contortion-2026-12-16` | `docs/v0.4.1/draft.md` | every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane |  |
+| `cheri-2026-12-16` | `docs/v0.4.1/details.md` | CHERIoT and Morello, full tier, in v0.4.1 |  |
+| `contortion-2026-12-16` | `docs/v0.4.1/details.md` | every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane |  |
 | `closure-gates-2026-12-13` | `docs/roadmap.md` | bug-class closure gates table |  |
 | `mcu-rulings-2026-12-10` | `docs/roadmap.md` | MCU lane rulings: AVR constants in RAM, MSP430 dropped |  |
 | `rev82-plan` | `docs/v0.4.0/STATE.md` | the v0.4.0 plan pack (cards in docs/v0.4.0/checkpoints) |  |
