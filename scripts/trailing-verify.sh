@@ -11,7 +11,8 @@
 #   trailing-verify.sh start <rev>         start the trailing run of <rev> in the
 #                                          background; prints its log path
 #   trailing-verify.sh status <rev>        one line: pass <log> | fail <log> |
-#                                          running <log> | crashed <log> | missing
+#                                          running <log> | crashed <log> |
+#                                          uncertain <log> | missing
 #   trailing-verify.sh check [--wait] <rev>
 #                                          exit 0 only on a pass stamp; --wait
 #                                          waits while the run is going
@@ -53,10 +54,28 @@
 # Stamps, under ${TARTARUS_STAMP_DIR:-~/.cache/tartarus/verify-stamps}:
 #   <sha>           one line "<sha> pass|fail <log>", written once, at the end
 #   <sha>.running   "<sha> running <pid> <starttime> <log>" while it runs
+#   <sha>.<pid>.<starttime>.live
+#                   the run's liveness lock (below): the same line, then the
+#                   PID namespace the run started in
 # A crash or kill writes no stamp (the .running record of a dead process reads
 # as crashed, and `start` may run it again); only a finished run writes pass
 # or fail. A fail is a verdict: it is never rerun to look for a pass. Its card
 # is reopened (checkpoint-close.sh <cp> --reopen) and the fix is the next work.
+#
+# Liveness (CP 8.28a): a pid means nothing in another PID namespace, so a
+# sandbox that shares the stamp directory would read a live run as crashed.
+# The run therefore holds an exclusive flock on its .live file from before the
+# file has its name (and before the .running record) until its cleanup is over;
+# readers try a shared lock, which never disturbs each other. Held = live,
+# wherever the reader is; free = the owner is gone. Only the run's own shell
+# has the descriptor (every child is started without it), so a step that
+# outlives a killed run cannot keep the lock. A final stamp always wins, and is
+# read again after the lock was looked at: the run writes it first. A run
+# without a .live file (started before CP 8.28a, or a damaged record) is judged
+# by its process, which only the host's PID namespace can do; elsewhere, and
+# when a .live file cannot be read, the status is `uncertain`: it counts as
+# busy (no start, no sweep, no signal, waiters keep waiting up to their limit).
+# docs/gate-keys.md section 4.
 #
 # The previous card's close commit: the newest commit on HEAD's first-parent
 # line that flips a checkpoint row of docs/*/checkpoints/index.md to done,
@@ -74,7 +93,7 @@
 # 2 usage.
 set -euo pipefail
 
-TV_SHA= TV_WT= TV_IMG= TV_VERDICT=none
+TV_SHA= TV_WT= TV_IMG= TV_LIVE= TV_VERDICT=none
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT_PATH=$SCRIPT_DIR/$(basename -- "$0")
 STAMPS=${TARTARUS_STAMP_DIR:-$HOME/.cache/tartarus/verify-stamps}
@@ -159,31 +178,131 @@ alive() {
 	[ "$st" = "$2" ]
 }
 
-# status_of <sha>: pass <log> | fail <log> | running <log> | crashed <log> | missing
+# in_host_pidns: this shell is in the host's first PID namespace (its inode is
+# a kernel constant, PROC_PID_INIT_INO), so a pid it cannot see is dead.
+in_host_pidns() {
+	[ "$(readlink /proc/self/ns/pid 2>/dev/null)" = "pid:[4026531836]" ]
+}
+
+# is_num <word...>: every word is a non-empty decimal number.
+is_num() {
+	local w
+	for w in "$@"; do
+		case $w in '' | *[!0-9]*) return 1 ;; esac
+	done
+}
+
+# lock_state <live file>: held | free | gone | unreadable. A shared lock on a
+# read-only descriptor: it needs no write access, creates nothing, and two
+# readers at once never look like an owner to each other.
+lock_state() {
+	local rc=0
+	(
+		exec 5<"$1" || exit 3
+		flock -s -n -E 4 5
+	) 2>/dev/null || rc=$?
+	case $rc in
+	0) echo free ;;
+	4) echo held ;;
+	*) if [ -e "$1" ]; then echo unreadable; else echo gone; fi ;;
+	esac
+}
+
+# runner_pids [<sha>]: the processes executing a private copy's `run` (of that
+# commit): how a run that left no usable record is found. Meaningful only in
+# the host's PID namespace.
+runner_pids() {
+	local f a prev hit
+	while IFS= read -r f; do
+		prev='' hit=
+		while IFS= read -r -d '' a; do
+			if [ "$hit" = run ]; then
+				case $a in "${1:-$a}") f=${f#/proc/} && printf '%s\n' "${f%/cmdline}" ;; esac
+				break
+			fi
+			case $prev in "$TRAIL_DIR"/trailing-verify.??????) [ "$a" != run ] || hit=run ;; esac
+			prev=$a
+		done 2>/dev/null <"$f" || true
+	done < <(grep -lsaF -- "$TRAIL_DIR/trailing-verify." /proc/[0-9]*/cmdline 2>/dev/null || true)
+}
+
+# owner_of <sha>: live | dead | uncertain | none, then the log it names (if
+# any). Says nothing about a verdict: status_of reads the stamp around it.
+owner_of() {
+	local sha=$1 r=$STAMPS/$1.running f s w pid st lg seen=0 unsure=0 rlog=
+	[ ! -f "$r" ] || read -r s w pid st rlog <"$r" || true
+	for f in "$STAMPS/$sha".*.live; do
+		[ -e "$f" ] || continue
+		case $(lock_state "$f") in
+		held)
+			lg=
+			read -r _ _ _ _ lg <"$f" 2>/dev/null || true
+			printf 'live %s\n' "${lg:-$rlog}"
+			return 0
+			;;
+		unreadable) unsure=1 ;;
+		# The record's own .live file, and nobody holds it: proof of death
+		# in any PID namespace.
+		free) [ "${f##*/}" != "$sha.${pid:-}.${st:-}.live" ] || seen=1 ;;
+		esac
+	done
+	if [ "$unsure" -eq 1 ]; then
+		printf 'uncertain %s\n' "$rlog"
+	elif [ ! -f "$r" ]; then
+		printf 'none\n'
+	elif [ "$seen" -eq 1 ]; then
+		printf 'dead %s\n' "$rlog"
+	elif [ "${s:-}" = "$sha" ] && [ "${w:-}" = running ] && is_num "${pid:-}" "${st:-}"; then
+		# A run from before CP 8.28a.
+		if alive "$pid" "$st"; then
+			printf 'live %s\n' "$rlog"
+		elif in_host_pidns; then
+			printf 'dead %s\n' "$rlog"
+		else
+			printf 'uncertain %s\n' "$rlog"
+		fi
+	elif ! in_host_pidns; then
+		printf 'uncertain damaged record %s\n' "$r"
+	elif [ -n "$(runner_pids "$sha")" ]; then
+		printf 'live damaged record %s\n' "$r"
+	else
+		printf 'dead damaged record %s\n' "$r"
+	fi
+}
+
+# verdict_of <sha>: pass <log> | fail <log> once the final stamp exists; a
+# stamp that does not parse is no pass.
+verdict_of() {
+	local f=$STAMPS/$1 s= verdict= rest=
+	[ -f "$f" ] || return 1
+	read -r s verdict rest <"$f" 2>/dev/null || true
+	if [ "$s" = "$1" ] && { [ "$verdict" = pass ] || [ "$verdict" = fail ]; }; then
+		printf '%s %s\n' "$verdict" "$rest"
+	else
+		printf 'fail unreadable stamp %s\n' "$f"
+	fi
+}
+
+# status_of <sha>: pass <log> | fail <log> | running <log> | crashed <log> |
+# uncertain <log> | missing
 status_of() {
-	local sha=$1 f r s verdict rest pid st
-	f=$STAMPS/$sha
-	r=$STAMPS/$sha.running
-	if [ -f "$f" ]; then
-		read -r s verdict rest <"$f" || true
-		if [ "$s" = "$sha" ] && { [ "$verdict" = pass ] || [ "$verdict" = fail ]; }; then
-			printf '%s %s\n' "$verdict" "$rest"
-		else
-			# A stamp that does not parse is no pass.
-			printf 'fail unreadable stamp %s\n' "$f"
-		fi
-		return 0
-	fi
-	if [ -f "$r" ]; then
-		read -r s _ pid st rest <"$r" || true
-		if [ "$s" = "$sha" ] && [ -n "${pid:-}" ] && alive "$pid" "${st:-}"; then
-			printf 'running %s\n' "$rest"
-		else
-			printf 'crashed %s\n' "$rest"
-		fi
-		return 0
-	fi
-	printf 'missing\n'
+	local o
+	verdict_of "$1" && return 0
+	o=$(owner_of "$1")
+	# The run may have finished while its owner was looked at: it writes the
+	# stamp before it lets go of anything, so one more look is enough.
+	verdict_of "$1" && return 0
+	case $o in
+	live*) printf 'running %s\n' "${o#live }" ;;
+	dead*) printf 'crashed %s\n' "${o#dead }" ;;
+	none) printf 'missing\n' ;;
+	*) printf 'uncertain %s\n' "${o#uncertain }" ;;
+	esac
+}
+
+# uncertain_why <sha> <log>: the one diagnostic for an uncertain owner.
+uncertain_why() {
+	printf 'cannot tell from here whether the trailing verify-run of %s is still going (log %s): its process is not visible in this PID namespace and it has no readable .live lock, so it counts as busy; nothing is started, swept or signalled. Ask outside the sandbox, where its process is visible: scripts/trailing-verify.sh status %s' "${1:0:12}" "$2" "$1"
 }
 
 # check_sha <sha> <what>: exit status 0 only on pass; waits while running when
@@ -209,37 +328,62 @@ check_sha() {
 			printf 'trailing-verify: %s: the trailing run stopped before it finished (no stamp; log %s); start it again: scripts/trailing-verify.sh start %s\n' "$what" "${st#crashed }" "$sha" >&2
 			return 1
 			;;
-		running*)
+		running* | uncertain*)
 			if [ "$wait" -eq 1 ] && [ "$waited" -lt "$WAIT_S" ]; then
 				refuse_inside_work "$sha"
 				if [ "$announced" -eq 0 ]; then
-					printf 'trailing-verify: %s: waiting for its trailing verify-run (log %s; at most %ss)\n' "$what" "${st#running }" "$WAIT_S" >&2
+					printf 'trailing-verify: %s: waiting for its trailing verify-run (log %s; at most %ss)\n' "$what" "${st#* }" "$WAIT_S" >&2
 					announced=1
 				fi
 				sleep "$POLL_S"
 				waited=$((waited + POLL_S))
 				continue
 			fi
-			printf 'trailing-verify: %s: its trailing verify-run is still running (log %s)\n' "$what" "${st#running }" >&2
+			case $st in
+			running*) printf 'trailing-verify: %s: its trailing verify-run is still running (log %s)\n' "$what" "${st#running }" >&2 ;;
+			*) printf 'trailing-verify: %s: %s\n' "$what" "$(uncertain_why "$sha" "${st#uncertain }")" >&2 ;;
+			esac
 			return 1
 			;;
+		*) die "unexpected status of $sha: $st" ;;
 		esac
 	done
 }
 
-# running_other: the sha of a live trailing run, if any.
-running_other() {
-	local r sha
+# busy_run: "<live|cleanup|uncertain> <sha>" of a trailing run that still owns
+# something, or nothing: live = no verdict yet; cleanup = the verdict is out
+# and the run is still removing its checkout, script copy and image.
+busy_run() {
+	local f sha seen=" " unsure=
 	[ -d "$STAMPS" ] || return 0
-	for r in "$STAMPS"/*.running; do
-		[ -e "$r" ] || continue
-		sha=$(basename -- "$r" .running)
-		case $(status_of "$sha") in running*)
-			printf '%s\n' "$sha"
+	for f in "$STAMPS"/*.live "$STAMPS"/*.running; do
+		[ -e "$f" ] || continue
+		sha=${f##*/}
+		sha=${sha%%.*}
+		case $seen in *" $sha "*) continue ;; esac
+		seen="$seen$sha "
+		case $(status_of "$sha") in
+		running*)
+			printf 'live %s\n' "$sha"
 			return 0
+			;;
+		uncertain*) unsure=${unsure:-$sha} ;;
+		pass* | fail*)
+			# Only a .live lock says so: a record alone may be a leftover.
+			for f in "$STAMPS/$sha".*.live; do
+				[ -e "$f" ] || continue
+				case $(lock_state "$f") in
+				held)
+					printf 'cleanup %s\n' "$sha"
+					return 0
+					;;
+				unreadable) unsure=${unsure:-$sha} ;;
+				esac
+			done
 			;;
 		esac
 	done
+	[ -z "$unsure" ] || printf 'uncertain %s\n' "$unsure"
 }
 
 # git_history <mode>: last-close | last-pass, from git history (python3 -I).
@@ -320,6 +464,7 @@ trail_drift() {
 	pass*) printf 'OK CP %s close commit %s has a pass stamp\n' "$cp" "${sha:0:12}" ;;
 	running*) printf 'OK CP %s close commit %s: trailing verify-run running (log %s)\n' "$cp" "${sha:0:12}" "${st#running }" ;;
 	fail*) printf 'DRIFT CP %s close commit %s: trailing verify-run FAILED (log %s); reopen the card: scripts/checkpoint-close.sh %s --reopen --reason "..."\n' "$cp" "${sha:0:12}" "${st#fail }" "$cp" ;;
+	uncertain*) printf 'DRIFT CP %s close commit %s: %s\n' "$cp" "${sha:0:12}" "$(uncertain_why "$sha" "${st#uncertain }")" ;;
 	crashed*) printf 'DRIFT CP %s close commit %s: trailing verify-run stopped before it finished (log %s); start it again: scripts/trailing-verify.sh start %s\n' "$cp" "${sha:0:12}" "${st#crashed }" "$sha" ;;
 	*) printf 'DRIFT CP %s close commit %s has no trailing verify-run stamp; start it: scripts/trailing-verify.sh start %s\n' "$cp" "${sha:0:12}" "$sha" ;;
 	esac
@@ -335,10 +480,12 @@ refuse_inside_work() {
 }
 
 trail_wait_idle() {
-	local other waited=0 announced=0
-	while other=$(running_other) && [ -n "$other" ]; do
+	local busy other st waited=0 announced=0
+	while busy=$(busy_run) && [ -n "$busy" ]; do
+		other=${busy#* }
 		refuse_inside_work "$other"
 		if [ "$waited" -ge "$WAIT_S" ]; then
+			case $busy in uncertain*) st=$(status_of "$other") && die "after ${WAIT_S}s: $(uncertain_why "$other" "${st#* }")" ;; esac
 			die "the trailing verify-run of ${other:0:12} is still running after ${WAIT_S}s; a timing job never runs beside it"
 		fi
 		if [ "$announced" -eq 0 ]; then
@@ -352,10 +499,18 @@ trail_wait_idle() {
 }
 
 trail_start() {
-	local sha st other copy i
+	local sha st busy other copy i child stray
 	sha=$(resolve "$1")
-	# One start at a time: the checks below and the launch are one step (the
-	# lock is released once the run's .running record exists).
+	# A run whose verdict is out is seconds from done: give its cleanup a
+	# minute. The check that counts is the one under the start lock.
+	for ((i = 0; i < 60 && i < WAIT_S; i++)); do
+		! verdict_of "$sha" >/dev/null || break
+		case $(busy_run) in cleanup*) sleep 1 ;; *) break ;; esac
+	done
+	# One start at a time: the checks below and the launch are one step. The
+	# launched run inherits the lock and drops it once its own .live lock and
+	# .running record exist, so no other start can look in between, even if
+	# this one gives up on a slow launch.
 	mkdir -p "$STAMPS/logs" "$TRAIL_DIR"
 	exec 7>>"$STAMPS/start.lock"
 	flock -w 120 7 || die "another trailing-verify.sh start still holds $STAMPS/start.lock after 120s"
@@ -370,12 +525,28 @@ trail_start() {
 		printf 'trailing-verify: %s is already running (log %s)\n' "$sha" "${st#running }"
 		return 0
 		;;
+	uncertain*) die "$(uncertain_why "$sha" "${st#uncertain }")" ;;
 	esac
-	other=$(running_other)
-	[ -z "$other" ] || die "one trailing run at a time: $other is still running"
+	busy=$(busy_run)
+	other=${busy#* }
+	case $busy in
+	live*) die "one trailing run at a time: $other is still running" ;;
+	cleanup*) die "one trailing run at a time: $other has its verdict and is still cleaning up; start again when it is done" ;;
+	uncertain*) st=$(status_of "$other") && die "one trailing run at a time: $(uncertain_why "$other" "${st#* }")" ;;
+	esac
+	# A run from before CP 8.28a has no .live lock to show while it cleans up.
+	if in_host_pidns; then
+		# (Asked again for a second: a run that has just let go is exiting.)
+		for ((i = 0; i < 10; i++)); do
+			stray=$(runner_pids | tr '\n' ' ')
+			[ -n "$stray" ] || break
+			sleep 0.1
+		done
+		[ -z "$stray" ] || die "one trailing run at a time: a run without a record is still going (pid ${stray% })"
+	fi
 	sweep_leftovers
 	log=$STAMPS/logs/$sha-$(date +%Y%m%dT%H%M%S).log
-	rm -f "$STAMPS/$sha.running"
+	rm -f "$STAMPS/$sha.running" "$STAMPS/$sha".*.live
 	# The run executes a private copy: a shell reads its script as it goes, so
 	# an edit to this file during the run must not change the running one.
 	copy=$(mktemp "$TRAIL_DIR/trailing-verify.XXXXXX")
@@ -400,49 +571,77 @@ trail_start() {
 	while IFS= read -r v; do
 		scrub+=(-u "BASH_FUNC_${v}%%")
 	done < <(declare -Fx | sed -n 's/^declare -[a-z]* //p')
-	env "${scrub[@]}" setsid nohup bash "$copy" run "$sha" --root "$root" --log "$log" >"$log" 2>&1 </dev/null 7>&- &
+	env "${scrub[@]}" setsid nohup bash "$copy" run "$sha" --root "$root" --log "$log" >"$log" 2>&1 </dev/null &
+	child=$!
 	for i in $(seq 1 100); do
 		[ -f "$STAMPS/$sha.running" ] || [ -f "$STAMPS/$sha" ] && break
+		kill -0 "$child" 2>/dev/null || break
 		sleep 0.1
 	done
 	exec 7>&-
-	[ -f "$STAMPS/$sha.running" ] || [ -f "$STAMPS/$sha" ] || die "the trailing run of $sha did not start (log $log)"
+	[ -f "$STAMPS/$sha.running" ] || [ -f "$STAMPS/$sha" ] || die "the trailing run of $sha did not start within 10s (log $log)"
 	printf 'trailing-verify: started the trailing make verify-run of %s (log %s)\n' "$sha" "$log"
 }
 
 # sweep_leftovers: what a run killed by SIGKILL (which skips its EXIT trap)
 # left behind: its checkout, its private script copy and its image tag. Only
-# called by start once no trailing run is live.
+# called by start, under the start lock, once no trailing run is live or
+# uncertain. Outside the host's PID namespace only what a free .live lock
+# proves dead is touched, and a process is signalled only from the PID
+# namespace its run was started in (elsewhere the number is someone else's).
 HEX12='[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
 sweep_leftovers() {
-	local d n=0 tag r rsha rpid lock=$STAMPS/timing.lock fdp pid sid dead=" "
+	local d n=0 tag f base rsha rpid rst ns here host=0 lock=$STAMPS/timing.lock fdp pid sid st
+	local kills=" " runs=" " shas=" "
+	here=$(readlink /proc/self/ns/pid 2>/dev/null) || here=
+	! in_host_pidns || host=1
 	# Processes of a dead run: it ran under setsid, so its pid is the session
 	# id of every step it started. One that still holds the timing lock (an
 	# orphaned step after a SIGKILL) would keep every timing test and the next
 	# run waiting; it is killed. Both tests must hold: a pid reused since is
 	# never in that session holding that lock.
-	for r in "$STAMPS"/*.running; do
-		[ -e "$r" ] || continue
-		read -r rsha _ rpid _ _ <"$r" || continue
-		case $(status_of "$rsha") in crashed*) dead="$dead$rpid " ;; esac
+	for f in "$STAMPS"/*.live "$STAMPS"/*.running; do
+		[ -e "$f" ] || continue
+		rsha= rpid= rst= ns=
+		{ read -r rsha _ rpid rst _ && read -r ns; } <"$f" 2>/dev/null || true
+		# A damaged line names nobody.
+		base=${f##*/}
+		[ "$rsha" = "${base%%.*}" ] && is_num "$rpid" "$rst" || continue
+		case $f in
+		*.live) [ "$(lock_state "$f")" = free ] || continue ;;
+		*) case $(status_of "$rsha") in crashed*) ;; *) continue ;; esac ;;
+		esac
+		runs="$runs${rsha:0:12}.$rpid " shas="$shas${rsha:0:12} "
+		case $f in
+		*.live) [ -n "$ns" ] && [ "$ns" = "$here" ] || continue ;;
+		*) [ "$host" -eq 1 ] || continue ;;
+		esac
+		# The pid belongs to another process by now: so does its session.
+		if st=$(starttime "$rpid") && [ "$st" != "$rst" ]; then continue; fi
+		kills="$kills$rpid:$rst "
 	done
-	if [ "$dead" != " " ] && [ -e "$lock" ]; then
+	if [ "$kills" != " " ] && [ -e "$lock" ]; then
 		for fdp in /proc/[0-9]*/fd/*; do
 			[ "$fdp" -ef "$lock" ] 2>/dev/null || continue
 			pid=${fdp#/proc/}
 			pid=${pid%%/*}
 			sid=$(sed -n 's/^.*) [A-Za-z] [0-9-]* [0-9-]* \([0-9-]*\) .*$/\1/p' "/proc/$pid/stat" 2>/dev/null) || continue
-			case $dead in *" $sid "*)
-				kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
-				;;
-			esac
+			case $kills in *" $sid:"*) ;; *) continue ;; esac
+			# Nothing in the run's session is older than the run.
+			rst=${kills#*" $sid:"} && rst=${rst%% *}
+			st=$(starttime "$pid") && [ "$st" -ge "$rst" ] || continue
+			kill -KILL "$pid" 2>/dev/null && n=$((n + 1))
 		done
 	fi
 	for d in "$TRAIL_DIR"/*; do
 		[ -e "$d" ] || continue
 		case ${d##*/} in
-		trailing-verify.*) rm -f -- "$d" ;;
+		trailing-verify.*)
+			[ "$host" -eq 1 ] || continue
+			rm -f -- "$d"
+			;;
 		$HEX12.[0-9]*)
+			case "$host$runs" in 1* | *" ${d##*/} "*) ;; *) continue ;; esac
 			timeout -k 30 300 git -C "$root" worktree remove --force "$d" >/dev/null 2>&1 ||
 				timeout -k 30 300 rm -rf -- "$d"
 			;;
@@ -455,10 +654,20 @@ sweep_leftovers() {
 		while IFS= read -r tag; do
 			# shellcheck disable=SC2254
 			case $tag in trail-$HEX12) ;; *) continue ;; esac
+			case "$host$shas" in 1* | *" ${tag#trail-} "*) ;; *) continue ;; esac
 			timeout -k 30 300 docker image rm "tartarus:$tag" >/dev/null 2>&1 || true
 			n=$((n + 1))
 		done < <(timeout -k 10 60 docker image ls tartarus --format '{{.Tag}}' 2>/dev/null || true)
 	fi
+	# Free .live files go last; one whose record is still there stays with it:
+	# it is what proves that run dead to a sandbox.
+	for f in "$STAMPS"/*.live "$STAMPS"/.live.??????; do
+		[ -e "$f" ] && [ "$(lock_state "$f")" = free ] || continue
+		rsha=${f##*/}
+		rsha=${rsha%%.*}
+		if [ -n "$rsha" ] && [ -f "$STAMPS/$rsha.running" ] && [ ! -f "$STAMPS/$rsha" ]; then continue; fi
+		rm -f -- "$f"
+	done
 	[ "$n" -eq 0 ] || printf 'trailing-verify: removed %s leftover(s) of an earlier killed run\n' "$n"
 }
 
@@ -473,23 +682,38 @@ step() {
 	return "$rc"
 }
 
+# trail_run <sha>: takes the run's liveness lock on a file nobody knows yet,
+# gives the file its name, and does the rest with that descriptor closed
+# (`6>&-`): bash keeps its own copy for the length of the call and marks it
+# close-on-exec, so this shell holds the lock until it exits and no program it
+# starts ever has it.
 trail_run() {
-	# The EXIT trap (finish) runs after this function returns, so everything it
-	# reads is global (TV_*), never local.
-	local me st0 short t0 t1 t2 t3 rep
-	TV_SHA=$1
-	TV_VERDICT=none
-	local sha=$TV_SHA
+	local sha=$1 me=$$ st0 tmp
 	[ -n "$log" ] || die "run needs --log"
 	# Only the private copy `start` makes may run (it deletes itself at the end).
 	case $SCRIPT_PATH in "$TRAIL_DIR"/trailing-verify.*) ;; *) die "run is internal: use start <rev>" ;; esac
-	me=$$
 	st0=$(starttime "$me") || die "cannot read /proc/$me/stat"
+	mkdir -p "$STAMPS"
+	tmp=$(mktemp "$STAMPS/.live.XXXXXX") || die "no .live file in $STAMPS"
+	exec 6>>"$tmp"
+	flock -x -n 6 || die "cannot lock $tmp"
+	printf '%s running %s %s %s\n%s\n' "$sha" "$me" "$st0" "$log" "$(readlink /proc/self/ns/pid 2>/dev/null || true)" >&6
+	TV_LIVE=$STAMPS/$sha.$me.$st0.live
+	mv -f "$tmp" "$TV_LIVE"
+	trail_run_locked "$sha" "$me" "$st0" 6>&-
+}
+
+trail_run_locked() {
+	# The EXIT trap (finish) runs after this function returns, so everything it
+	# reads is global (TV_*), never local.
+	local me=$2 st0=$3 short t0 t1 t2 t3 rep
+	TV_SHA=$1
+	TV_VERDICT=none
+	local sha=$TV_SHA
 	short=${sha:0:12}
 	TV_WT=$TRAIL_DIR/$short.$me
 	TV_IMG=tartarus:trail-$short
 	local wt=$TV_WT img=$TV_IMG
-	mkdir -p "$STAMPS"
 	printf '%s running %s %s %s\n' "$sha" "$me" "$st0" "$log" >"$STAMPS/$sha.running.tmp"
 	mv -f "$STAMPS/$sha.running.tmp" "$STAMPS/$sha.running"
 
@@ -527,6 +751,9 @@ trail_run() {
 		fi
 		[ -z "$TV_IMG" ] || timeout -k 30 300 docker image rm "$TV_IMG" >/dev/null 2>&1
 		rm -f -- "$SCRIPT_PATH"
+		# Last: the lock itself goes with this process. Without a verdict the
+		# file stays beside the record, unlocked: a crash, proven anywhere.
+		[ ! -f "$STAMPS/$TV_SHA" ] || rm -f -- "$TV_LIVE"
 	}
 	# A signal stops the step that is running before the run exits: GNU
 	# timeout (every step runs under it) forwards the TERM to the step's
@@ -541,8 +768,11 @@ trail_run() {
 		fi
 		exit 130
 	}
-	trap finish EXIT
+	trap 'finish 6>&-' EXIT
 	trap on_signal INT TERM HUP
+
+	# The record and the .live lock are out: let the next start look.
+	exec 7>&-
 
 	# The timing lock (fd 9, inherited by every step), held to the end. A
 	# descriptor of the lock inherited from whoever ran `start` is closed
@@ -589,7 +819,9 @@ trail_run() {
 		exit 1
 	fi
 	t2=$(date +%s)
-	rep=$(./bin/tartarus cleanup --json 2>/dev/null) || true
+	# exec: no shell of this run's own waits inside the substitution, where it
+	# would keep the .live lock if this process were killed.
+	rep=$(exec ./bin/tartarus cleanup --json 2>/dev/null) || true
 	if ! printf '%s' "$rep" | jq -e '.status == "pass"' >/dev/null 2>&1; then
 		echo "trailing-verify: cleanup after the run FAILED: $rep"
 		TV_VERDICT=fail

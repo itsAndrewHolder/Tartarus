@@ -33,9 +33,22 @@ func TestCardVerifySpine(t *testing.T) {
 // stamps of the trailing make verify-run (pass, fail, running, crashed,
 // missing, unreadable), last-close across reopens and every index.md,
 // last-pass, check --wait, the close gate, the drift line, wait-idle, and
-// start's refusals; it never starts a run.
+// start's refusals, and real runs on a stub repository.
+//
+// Its liveness half (CP 8.28a) runs scripts/test-trailing-liveness.sh: a live
+// run whose process is hidden by a PID namespace, the verdict published while
+// it is looked at, legacy and damaged records on both sides of the boundary,
+// a start during a paused cleanup, SIGKILL with a surviving step, and a
+// reused pid. The two scripts share nothing and run side by side.
 func TestTrailingVerify(t *testing.T) {
-	runScriptTest(t, 5*time.Minute, "test-trailing-verify: all tests passed", "bash", "scripts/test-trailing-verify.sh")
+	t.Run("stamps", func(t *testing.T) {
+		t.Parallel()
+		runScriptTest(t, 5*time.Minute, "test-trailing-verify: all tests passed", "bash", "scripts/test-trailing-verify.sh")
+	})
+	t.Run("liveness", func(t *testing.T) {
+		t.Parallel()
+		runScriptTest(t, 5*time.Minute, "test-trailing-liveness: all tests passed", "bash", "scripts/test-trailing-liveness.sh")
+	})
 }
 
 // TestHostBoundedQuiet (CP 8.21k) runs scripts/test-host-bounded.sh: quiet

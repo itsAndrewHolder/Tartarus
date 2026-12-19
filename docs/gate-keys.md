@@ -226,6 +226,38 @@ and prints what the bench CPU took during the step. A milestone merge commit is 
 close of its own (it flips rows against its first parent): its own trailing run must pass
 before a tag on it and before the next milestone's first close.
 
+**Who owns a trailing run** (CP 8.28a). A pid means nothing in another PID namespace: a
+sandbox that shares the stamp directory used to read a live run as `crashed`. The run now
+holds an exclusive `flock` on `<sha>.<pid>.<starttime>.live`, beside its `.running` record.
+
+1. *Order.* `start` takes `start.lock`, looks, and launches the run, which inherits that
+   lock. The run locks a file with a temporary name, renames it to its `.live` name, writes
+   the `.running` record and only then drops `start.lock`. At the end it writes the stamp,
+   removes the record, cleans up (checkout, script copy, image) and removes the `.live` file
+   last; the lock goes with the process. A run that ends without a verdict leaves the file,
+   unlocked, beside its record: a proven crash.
+2. *Reading.* A final stamp wins, and is read again after the lock was looked at. Then: a
+   held lock is `running`, wherever the reader is; a free one is `crashed`. Readers try a
+   shared lock on a read-only descriptor, so they never disturb the run or each other. The
+   timing lock says nothing about a run: other work takes it too.
+3. *Children.* The run's own shell keeps the descriptor close-on-exec and passes it to
+   nobody, so a step that outlives a killed run holds the timing lock, as before, and not
+   the liveness lock.
+4. *Without a `.live` lock* (a run started by an older script, a damaged record) only the
+   host can tell: it sees every process. Anywhere else, and when a `.live` file cannot be
+   read, the status is `uncertain <log>`. It counts as busy: no start, no sweep, no signal;
+   waiters wait up to `TARTARUS_TRAILING_WAIT` and say what to run outside the sandbox.
+5. *While a verdict is out and the cleanup still runs*, `status` and `check` answer at once;
+   `start` waits for it for at most a minute and then refuses, and `wait-idle` waits.
+6. *Sweeping.* `start` sweeps only when no run is live or uncertain. Outside the host's PID
+   namespace it removes only what a free `.live` lock proves dead, and it signals a process
+   only from the PID namespace the dead run was started in, only in that run's session, and
+   never when the pid belongs to a newer process.
+
+Changing harnesses during a run needs nothing: the run is detached, and the next harness
+reads the same stamp directory. A sandbox must mount that directory itself (a bind mount);
+locks do not cross a copy.
+
 **`check --fast` shares Layer 1 with the full verify.** The full verify's `layer1`
 invocation is `RunLayer1(lockedDir, original)`, the same `runLayer1` on the same unstaged
 tree and manifest that `verify-fast` runs (assertion fixes off). So a `verify-fast` run

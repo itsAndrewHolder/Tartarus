@@ -52,6 +52,19 @@ bash -n "$0" || fail "bash -n failed on $0"
 # host-bounded.sh) names the real stamp dir, never this suite's.
 unset TARTARUS_HOST_WORK_FD
 
+# CP 8.28a: this suite's records are judged by their pids, as the host does,
+# also when the suite itself runs in a sandbox's PID namespace (the two sides
+# of that boundary are scripts/test-trailing-liveness.sh).
+mkdir "$WORK/hostbin"
+cat >"$WORK/hostbin/readlink" <<EOF
+#!/bin/sh
+[ "\$1" = /proc/self/ns/pid ] && echo 'pid:[4026531836]' && exit 0
+exec "$(command -v readlink)" "\$@"
+EOF
+chmod +x "$WORK/hostbin/readlink"
+PATH="$WORK/hostbin:$PATH"
+export PATH
+
 # The stamp dir and the checkout dir live under $WORK: never the real cache.
 TARTARUS_TRAILING_DIR="$WORK/trailing"
 TARTARUS_TRAILING_POLL=1
