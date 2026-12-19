@@ -38,13 +38,25 @@ RUNNER_DIGEST_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.runnerD
 # CP 8.21e: bin/tartarus is replaced only when its bytes change, so the Go
 # test cache (which keys on the mtime of files a test reads) survives a no-op
 # build: tests reading bin/tartarus re-ran on every preflight before.
+# CP 8.27a: the binary is linked outside the repo (one file, overwritten by
+# the next build, under a lock because two checkouts may build at once) and
+# enters bin/ only when it differs. Tests that walk the repo (internal/gates,
+# 210 s) key on bin/'s own mtime, which a temporary file there changed on
+# every build. Without flock (not Linux) the link stays in this checkout's bin/.
+BUILD_LINK_DIR := $(HOME)/.cache/tartarus/build
 build:
-	mkdir -p bin
+	mkdir -p bin "$(BUILD_LINK_DIR)"
 	go run ./internal/gates/closuregen || { echo "build: gate code table FAILED" >&2; exit 1; }
 	@RD=$$(go run ./internal/docker/installrunner) || { echo "build: runner build FAILED" >&2; exit 1; }; \
-		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o bin/.tartarus.new ./cmd/tartarus || \
-		{ rm -f bin/.tartarus.new; echo "build: tartarus build FAILED" >&2; exit 1; }; \
-		if cmp -s bin/.tartarus.new bin/tartarus; then rm -f bin/.tartarus.new; else mv -f bin/.tartarus.new bin/tartarus; fi; \
+		NEW="$(BUILD_LINK_DIR)/tartarus"; \
+		if command -v flock >/dev/null 2>&1; then \
+		exec 9>"$(BUILD_LINK_DIR)/lock"; flock 9 || { echo "build: lock FAILED" >&2; exit 1; }; \
+		else NEW=bin/.tartarus.link; fi; \
+		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o "$$NEW" ./cmd/tartarus || \
+		{ echo "build: tartarus build FAILED" >&2; exit 1; }; \
+		cmp -s "$$NEW" bin/tartarus || \
+		{ cp "$$NEW" bin/.tartarus.new && mv -f bin/.tartarus.new bin/tartarus; } || \
+		{ echo "build: installing bin/tartarus FAILED" >&2; exit 1; }; \
 		echo "build: bin/tartarus pins runner $$RD" >&2
 
 build-docker:

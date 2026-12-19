@@ -269,6 +269,26 @@ deleted earlier in the milestone is still found. An uncommitted change that touc
 sources for the built target) rebuilds the image before the slices are checked.
 `--plan` prints what the diff touches and why, and runs nothing.
 
+**Slices side by side, Go tests once** (CP 8.27a). The slices step starts several checks
+at once (`scripts/preflight-slices.sh`): Layer 1 two at a time, because the sandbox size
+is part of the gate cache key and dogfood shares those results; the L3 gates three at a
+time, 4 CPUs each, because an `--only` run uses no gate cache. `TARTARUS_CHECK_JOBS` sets
+both. The host-wide ledger (§5) still holds every sandbox inside the island and the memory
+budget. Results are judged in list order, the first failure stops the running checks, and a
+stopped preflight removes its own job's containers. The same (slice, gate) checks run as
+one at a time (`TestPreflightSlices`).
+
+Go replays a package's test result while the files, directories and variables its tests
+read are unchanged; a directory counts with the modification time of each entry. Four
+things changed such an input with no source changed, so a card's `go test ./...` repeated
+what the preflight had just passed: `make build` made a temporary file in `bin/` (it now
+links in `~/.cache/tartarus/build/`), a `git status` behind a build touched `.git`
+(`GIT_OPTIONAL_LOCKS=0` in both card scripts), the E2E paging test checked `core/t_spill`
+in place and wrote its state there (it now checks a copy), and the quiet-mode descriptor
+number was read through `os.Getenv`. Find the next one with `GODEBUG=gocachehash=1 go test <package>`
+before and after, and compare the `testInputs` lines. `cmd/tartarus` still runs twice:
+`TestCardPreflight` runs the preflight, so it must skip inside one and run after it.
+
 ## 5. Keyed by what runs (CP 8.21e, Hecatoncheires)
 
 **Gyges: program runs keyed by the program.** The L2 DOS run, the L3 user and kernel

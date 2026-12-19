@@ -3880,9 +3880,15 @@ func TestKernelLanesE2E(t *testing.T) {
 // The native trace must survive the runner, invocation cache and CLI.
 // Bare targets in the same verification are intentionally resident.
 func TestPagingStateE2E(t *testing.T) {
-	// CP 7.19b: serial (never t.Parallel): checks the repo slice core/t_spill in place (writes its state there).
+	// CP 8.27a: core/t_spill with its committed lock and its dependencies,
+	// copied: checked in place, it wrote its state into the repo, and every
+	// Go package whose tests read core/ ran again after an E2E run.
 	bin, image, root := requireE2E(t)
-	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(root, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
+	tmp := t.TempDir()
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(tmp, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {
 		t.Fatalf("expected hosted spill, code=%d report=%s", code, raw)
 	}

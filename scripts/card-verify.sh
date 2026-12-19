@@ -76,6 +76,10 @@ export TARTARUS_FORMAL_TIMEOUT
 # TARTARUS_IMAGE wins.
 : "${TARTARUS_IMAGE:=tartarus:dev}"
 export TARTARUS_IMAGE
+# CP 8.27a: no git status behind a build (go's version stamp, docker buildx)
+# refreshes the index: that changes .git's mtime, which the tests that walk
+# the repo key on, so Go would run them again with nothing changed.
+export GIT_OPTIONAL_LOCKS=0
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)

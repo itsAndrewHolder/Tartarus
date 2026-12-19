@@ -21,9 +21,10 @@
 #   4 slices     Layer 1 (`check --fast`, through the gate cache) for every
 #                slice whose gate-cache inputs the diff touches; then the L3
 #                lanes (`check --only L3-*`) for every slice the uncommitted
-#                change touches. A diff touching the image's inputs rebuilds
-#                the image first (`make image`), so the slices are checked
-#                against the tree, not an older image.
+#                change touches, several slices side by side (CP 8.27a,
+#                scripts/preflight-slices.sh). A diff touching the image's
+#                inputs rebuilds the image first (`make image`), so the slices
+#                are checked against the tree, not an older image.
 #   5 deleted    `git grep` for every path the diff deletes: any mention in a
 #                non-Markdown file, and link targets `](path)` in Markdown
 #                (Andrew 2026-12-16; prose and plan history may name retired
@@ -89,6 +90,10 @@ export TARTARUS_PREFLIGHT=1
 export TARTARUS_IMAGE
 : "${TARTARUS_FORMAL_TIMEOUT:=120}"
 export TARTARUS_FORMAL_TIMEOUT
+# CP 8.27a: no git status behind a build (go's version stamp, docker buildx)
+# refreshes the index: that changes .git's mtime, which the tests that walk
+# the repo key on, so Go would run them again with nothing changed.
+export GIT_OPTIONAL_LOCKS=0
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 	echo "card-preflight: $ROOT is not a git work tree" >&2
@@ -123,7 +128,9 @@ done
 
 START=$(date +%s)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/card-preflight.XXXXXX")
-trap 'rm -rf "$WORK"' EXIT
+# shellcheck source=scripts/preflight-slices.sh
+. "$ROOT/scripts/preflight-slices.sh"
+trap 'pool_stop; rm -rf "$WORK"' EXIT
 STEP_N=0
 STEP_NAME=""
 STEP_T=0
@@ -435,33 +442,7 @@ if [ "$IMAGE_STALE" = 1 ] && [ "$((${#L1_SLICES[@]} + ${#L3_SLICES[@]}))" -gt 0 
 	echo "card-preflight $CP: the uncommitted change touches image inputs: make image first"
 	run "make image" make --no-print-directory image
 fi
-for s in "${L1_SLICES[@]}"; do
-	out="$WORK/l1-$s.json"
-	./bin/tartarus check "core/$s" --phase verify --fast --image "$TARTARUS_IMAGE" --json >"$out" 2>"$WORK/l1-$s.err" || true
-	if ! jq -e '.status == "pass"' "$out" >/dev/null 2>&1; then
-		jq -r '.diagnostics[]? | "  \(.rule_id // .ruleId // "?") \(.file // "")\(if .line then ":" + (.line|tostring) else "" end) \(.message)"' "$out" 2>/dev/null | head -20 >&2 || true
-		tail -5 "$WORK/l1-$s.err" >&2 || true
-		fail "Layer 1 of core/$s ($(jq -r '.status // "no report"' "$out" 2>/dev/null))"
-	fi
-	cached=$(jq -r '[.gates[] | select(.summary == "cached" or (.summary // "" | endswith(" (cached)")))] | length' "$out" 2>/dev/null || echo "?")
-	total=$(jq -r '.gates | length' "$out" 2>/dev/null || echo "?")
-	echo "card-preflight $CP: L1 core/$s pass ($cached of $total gates cached)"
-done
-for s in "${L3_SLICES[@]}"; do
-	for g in L3-sparc-leon3 L3-sparc-user L3-kernel L3-sparc64-user; do
-		out="$WORK/l3-$s-$g.json"
-		./bin/tartarus check "core/$s" --phase verify --only "$g" --image "$TARTARUS_IMAGE" --json >"$out" 2>"$WORK/l3.err" || true
-		st=$(jq -r --arg g "$g" '[.gates[]? | select(.name == $g) | .status][0] // .status // "no report"' "$out" 2>/dev/null || echo "no report")
-		case "$st" in
-		pass | skipped) ;;
-		*)
-			jq -r '.diagnostics[]? | "  \(.rule_id // "?") \(.message)"' "$out" 2>/dev/null | head -20 >&2 || true
-			fail "$g of core/$s ($st)"
-			;;
-		esac
-	done
-	echo "card-preflight $CP: L3 core/$s pass"
-done
+preflight_slices
 step_ok
 
 # ---------------------------------------------------------------------------

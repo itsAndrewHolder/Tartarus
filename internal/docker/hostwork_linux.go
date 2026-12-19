@@ -52,7 +52,20 @@ func registerHostWork(ctx context.Context) error { return hostWorkRegister(ctx) 
 // hostWorkRegister is registerHostWork's body; TestContainerStartsRegister
 // swaps it to see every call site use it.
 var hostWorkRegister = func(ctx context.Context) error {
-	return processHostWork.register(ctx, os.Getenv, os.Setenv, os.Stderr)
+	return processHostWork.register(ctx, hostWorkGetenv, os.Setenv, os.Stderr)
+}
+
+// hostWorkGetenv is os.Getenv, but the registration's descriptor is read past
+// Go's test log (CP 8.27a). go test keys a package's cached result on every
+// variable os.Getenv read; the descriptor only says whether the caller is
+// registered already, so the preflight's `host-bounded.sh go test` and a
+// card's bare `go test ./...` would never share a result.
+func hostWorkGetenv(name string) string {
+	if name == HostWorkFDEnv {
+		v, _ := syscall.Getenv(name)
+		return v
+	}
+	return os.Getenv(name)
 }
 
 // quietSeconds reads a whole-seconds setting, as host-quiet.sh does.

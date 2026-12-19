@@ -70,6 +70,15 @@ func TestBenchIRQs(t *testing.T) {
 	runScriptTest(t, 2*time.Minute, "test-bench-irqs: all tests passed", "bash", "scripts/test-bench-irqs.sh")
 }
 
+// TestPreflightSlices (CP 8.27a) runs scripts/test-preflight-slices.sh with a
+// fake tartarus: the preflight's slices step side by side runs exactly the
+// (slice, gate) checks of the one-at-a-time loop it replaced, a failure names
+// the first failing check of the list and stops the rest, and a stopped step
+// leaves no check running.
+func TestPreflightSlices(t *testing.T) {
+	runScriptTest(t, 2*time.Minute, "test-preflight-slices: all tests passed", "bash", "scripts/test-preflight-slices.sh")
+}
+
 // TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
 // planted faults, each in its own fixture tree, each caught by
 // scripts/card-preflight.sh at its own step within five minutes. It needs
