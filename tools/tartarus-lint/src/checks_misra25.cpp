@@ -16,6 +16,7 @@
 #include "clang/Lex/MacroInfo.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APSInt.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/Path.h"
 
@@ -9237,6 +9238,16 @@ static void checkR2015(Misra25Ctx &ctx) {
     }
 }
 
+// spelledBySystemHeader: a system header's macro spells the name, such as a
+// loop variable inside it. A pasted name is judged where the macro that pastes
+// it is called.
+static bool spelledBySystemHeader(const clang::SourceManager &sm, clang::SourceLocation loc) {
+    while (loc.isMacroID() && sm.isWrittenInScratchSpace(sm.getSpellingLoc(loc))) {
+        loc = sm.getImmediateMacroCallerLoc(loc);
+    }
+    return sm.isInSystemHeader(sm.getSpellingLoc(loc));
+}
+
 class ReservedDeclarationRule {
 public:
     explicit ReservedDeclarationRule(Misra25Ctx &ctx)
@@ -9261,19 +9272,9 @@ private:
         }
     }
 
-    // systemSpelled: a system header's macro spells the name, such as a loop
-    // variable inside it. A pasted name is judged where the macro that pastes
-    // it is called.
-    bool systemSpelled(clang::SourceLocation loc) const {
-        while (loc.isMacroID() && sm_.isWrittenInScratchSpace(sm_.getSpellingLoc(loc))) {
-            loc = sm_.getImmediateMacroCallerLoc(loc);
-        }
-        return sm_.isInSystemHeader(sm_.getSpellingLoc(loc));
-    }
-
     void judge(const clang::NamedDecl *decl) {
         const auto loc = decl->getLocation();
-        if (!ctx_.locInSlice(loc) || systemSpelled(loc)) return;
+        if (!ctx_.locInSlice(loc) || spelledBySystemHeader(sm_, loc)) return;
         const bool libraryScope = !llvm::isa<clang::ParmVarDecl>(decl) &&
                                   (decl->getDeclContext()->getRedeclContext()->isFileContext() ||
                                    decl->hasExternalFormalLinkage());
@@ -9364,6 +9365,133 @@ static void checkR51(Misra25Ctx &ctx) {
 
 static void checkR510(Misra25Ctx &ctx) { ReservedDeclarationRule(ctx).run(); }
 
+// Rule 2.6: a label no goto and no address-of-label names. The parser marks a
+// label when it reads such a use; the function that holds a label lists it.
+static void checkR26(Misra25Ctx &ctx) {
+    const auto &sm = ctx.ast.getSourceManager();
+    for (const auto *fn : ctx.functions) {
+        for (const auto *decl : fn->decls()) {
+            const auto *label = llvm::dyn_cast<clang::LabelDecl>(decl);
+            if (!label || label->isUsed(false) || label->isReferenced()) continue;
+            if (spelledBySystemHeader(sm, label->getLocation())) continue;
+            ctx.addM25Diag("T-M25-R2-6", label->getLocation(),
+                           "No goto names label '" + label->getNameAsString() + "'.",
+                           "Delete the label, or restore the goto that should reach it.");
+        }
+    }
+}
+
+// Rule 2.8: an object is unused when the program still compiles without its
+// definition and declarations. So any mention counts as a use (a write, sizeof,
+// a cast to void), but not one inside the object's own initializer.
+class UnusedObjectRule {
+public:
+    explicit UnusedObjectRule(Misra25Ctx &ctx)
+        : ctx_(ctx), sm_(ctx.ast.getSourceManager()), index_(ctx.crossTU.objects),
+          header_(publicHeader(ctx.cfg)) {}
+
+    void run() {
+        const auto main = sm_.getFileEntryRefForID(sm_.getMainFileID());
+        const bool inTest = main && isTestFile(main->getName().str(), ctx_.cfg);
+        for (const auto *decl : ctx_.names) {
+            const auto *var = llvm::dyn_cast<clang::VarDecl>(decl);
+            if (var && !llvm::isa<clang::ParmVarDecl>(var)) record(var, inTest);
+        }
+    }
+
+private:
+    static std::string publicHeader(const LintConfig &cfg) {
+        if (cfg.header_file.empty()) return "";
+        llvm::SmallString<256> path(cfg.header_file);
+        if (llvm::sys::path::is_relative(path)) {
+            path = cfg.slice_dir;
+            llvm::sys::path::append(path, cfg.header_file);
+        }
+        return makeRelativeFile(path.str().str(), cfg);
+    }
+
+    struct Mentions : clang::RecursiveASTVisitor<Mentions> {
+        const clang::VarDecl *target = nullptr;
+        unsigned count = 0;
+        bool VisitDeclRefExpr(clang::DeclRefExpr *ref) {
+            count += ref->getDecl()->getCanonicalDecl() == target;
+            return true;
+        }
+    };
+
+    bool used(const clang::VarDecl *var) const {
+        if (!var->isReferenced() && !var->isUsed(false)) return false;
+        const clang::VarDecl *holder = nullptr;
+        const clang::Expr *init = var->getAnyInitializer(holder);
+        if (!init) return true;
+        // Every mention inside the initializer goes away with the definition.
+        Mentions own;
+        own.target = var->getCanonicalDecl();
+        own.TraverseStmt(const_cast<clang::Expr *>(init));
+        if (own.count == 0) return true;
+        Mentions all;
+        all.target = own.target;
+        all.TraverseDecl(ctx_.ast.getTranslationUnitDecl());
+        return all.count > own.count;
+    }
+
+    void record(const clang::VarDecl *var, bool inTest) {
+        const auto loc = sm_.getExpansionLoc(var->getLocation());
+        if (loc.isInvalid()) return;
+        const auto file = makeRelativeFile(sm_.getFilename(loc).str(), ctx_.cfg);
+        const bool inSlice = ctx_.locInSlice(loc);
+        // Only a file-scope object is interface, not a local in a header function.
+        const bool published = inSlice && !header_.empty() && file == header_ && var->isFileVarDecl();
+        const bool external = var->hasExternalFormalLinkage();
+        const auto name = var->getNameAsString();
+        const ExportedFuncLoc site{file, sm_.getExpansionLineNumber(loc),
+                                   sm_.getExpansionColumnNumber(loc)};
+        const auto place = file + ":" + std::to_string(site.line) + ":" +
+                           std::to_string(site.column) + ":" + name;
+        const auto &key = external ? name : place;
+        if (external && published) index_.published.insert(name);
+        // A test that includes a source file sees its static objects. That is
+        // no use: the program itself still has none.
+        const bool borrowed = inTest && !external && ctx_.locInSlice(loc, true) &&
+                              llvm::sys::path::extension(file) == ".c";
+        if (!borrowed && used(var)) index_.used.insert(key);
+        // One report per object: `static int n; static int n;` defines it once.
+        for (const auto *prior = var->getPreviousDecl(); prior; prior = prior->getPreviousDecl()) {
+            if (prior->isThisDeclarationADefinition() != clang::VarDecl::DeclarationOnly) return;
+        }
+        if (var->isThisDeclarationADefinition() == clang::VarDecl::DeclarationOnly || !inSlice ||
+            (published && !external) || spelledBySystemHeader(sm_, var->getLocation())) {
+            return;
+        }
+        index_.definitions.emplace(place, ObjectDefinition{key, name, site});
+    }
+
+    Misra25Ctx &ctx_;
+    const clang::SourceManager &sm_;
+    ObjectIndex &index_;
+    std::string header_;
+};
+
+static void checkR28(Misra25Ctx &ctx) { UnusedObjectRule(ctx).run(); }
+
+void reportUnusedObjects(const ObjectIndex &objects, std::vector<LintDiagnostic> &diags) {
+    for (const auto &entry : objects.definitions) {
+        const auto &object = entry.second;
+        if (objects.used.count(object.useKey)) continue;
+        if (object.useKey == object.name && objects.published.count(object.name)) continue;
+        LintDiagnostic d;
+        d.rule_id = "T-M25-R2-8";
+        d.severity = "error";
+        d.file = object.location.file;
+        d.line = object.location.line;
+        d.column = object.location.column;
+        d.message = "Nothing uses object '" + object.name + "'.";
+        d.hint = "Delete the definition and its declarations, or use the object. An object meant "
+                 "for other slices is declared in the public header.";
+        diags.push_back(std::move(d));
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9412,6 +9540,22 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkD415,
+    },
+    {
+        "T-M25-R2-6",
+        "2.6",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR26,
+    },
+    {
+        "T-M25-R2-8",
+        "2.8",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR28,
     },
     {
         "T-M25-R5-1",

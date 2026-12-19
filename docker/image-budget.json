@@ -258,6 +258,11 @@
       "checkpoint": "8.28",
       "bytes": 20650,
       "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.28 (901419e6a555, 3679896892 bytes, up from 3679876242). Native Rule 5.1 external identifier checks in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.29",
+      "bytes": 331629,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.29 (9a62ffefde7f, 3680228521 bytes, up from 3679896892). Native Rules 2.6 and 2.8 in tartarus-lint; most of it is one more syntax tree walker compiled in. No new component."
     }
   ],
   "wine_allowance_bytes": 0

@@ -735,6 +735,7 @@ func runL1QuarantineShell(
 		"--env=" + m.Env,
 		"--memory=" + m.Memory,
 		"--slice-dir=" + sliceDir,
+		"--header=" + filepath.Clean(m.Header),
 	}
 	args = append(args, lintOwnedRootArgs()...)
 	for _, tf := range m.Tests {

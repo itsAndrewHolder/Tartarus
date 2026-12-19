@@ -24,8 +24,23 @@ struct IdentifierIndex {
     std::set<std::string> reported;
 };
 
+// Rule 2.8 (CP 8.29) judges the whole run: an object is unused when no
+// translation unit uses it.
+struct ObjectDefinition {
+    std::string useKey;
+    std::string name;
+    ExportedFuncLoc location;
+};
+
+struct ObjectIndex {
+    std::map<std::string, ObjectDefinition> definitions; // by place and name
+    std::set<std::string> used;
+    std::set<std::string> published; // external names the slice's public header declares
+};
+
 struct CrossTUState {
     IdentifierIndex fileNames;
+    ObjectIndex objects;
     IdentifierIndex externalNames; // first site per significant prefix, seen full spellings
     std::map<std::string, ExportedFuncLoc> exported_header_funcs;
     std::set<std::string> test_referenced_funcs;

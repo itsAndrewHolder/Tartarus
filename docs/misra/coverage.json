@@ -361,16 +361,18 @@
   },
   {
    "id": "Rule 2.6",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
-    "compiler"
+    "compiler",
+    "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-M25-R2-6"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/unused/neg_unused_label",
    "owner_checkpoint": "8.29",
-   "note": "gcc -Wunused-label."
+   "note": "Native check per function; an unused attribute does not silence it. gcc -Wunused-label as well."
   },
   {
    "id": "Rule 2.7",
@@ -389,14 +391,16 @@
   },
   {
    "id": "Rule 2.8",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R2-8"
+   ],
+   "fixture": "testdata/misra25/unused/neg_unused_static",
    "owner_checkpoint": "8.29",
-   "note": "No gate checks this yet."
+   "note": "Native check over all sources and tests of a slice; public-header objects are its interface."
   },
   {
    "id": "Rule 3.1",

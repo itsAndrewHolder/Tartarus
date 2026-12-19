@@ -348,6 +348,10 @@ private:
     std::unordered_set<const clang::CallExpr *> SeenDiscardedCalls_;
 };
 
+// reportUnusedObjects (CP 8.29, Rule 2.8) runs once, after the last translation
+// unit: only then is it known that nothing uses an object.
+void reportUnusedObjects(const ObjectIndex &objects, std::vector<LintDiagnostic> &diags);
+
 } // namespace tartarus
 
 #endif // TARTARUS_LINT_CHECKS_MISRA25_H

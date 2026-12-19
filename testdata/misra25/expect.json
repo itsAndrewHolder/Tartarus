@@ -1076,5 +1076,37 @@
     "rule": "T-M25-R5-10",
     "file": "reserved.c",
     "line": 0
+  },
+  {
+    "slug": "unused",
+    "kind": "neg",
+    "dir": "neg_unused_label",
+    "rule": "T-M25-R2-6",
+    "file": "unused.c",
+    "line": 9
+  },
+  {
+    "slug": "unused",
+    "kind": "pos",
+    "dir": "pos_used_label",
+    "rule": "T-M25-R2-6",
+    "file": "test_unused.c",
+    "line": 0
+  },
+  {
+    "slug": "unused",
+    "kind": "neg",
+    "dir": "neg_unused_static",
+    "rule": "T-M25-R2-8",
+    "file": "unused.c",
+    "line": 4
+  },
+  {
+    "slug": "unused",
+    "kind": "pos",
+    "dir": "pos_header_object",
+    "rule": "T-M25-R2-8",
+    "file": "unused.c",
+    "line": 0
   }
 ]

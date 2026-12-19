@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 54,
+    "compliant": 56,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 94
+    "unenforced": 92
   },
   "rows": [
     {
@@ -418,14 +418,17 @@
       "kind": "rule",
       "original_category": "advisory",
       "tier0_category": "required",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "compiler"
+        "compiler",
+        "static-decidable"
       ],
       "evidence": [
-        "T-GCC-*"
+        "T-GCC-*",
+        "T-M25-R2-6",
+        "testdata/misra25/unused/neg_unused_label"
       ],
-      "owner_checkpoint": "8.29"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 2.7",
@@ -448,12 +451,15 @@
       "kind": "rule",
       "original_category": "advisory",
       "tier0_category": "required",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.29"
+      "evidence": [
+        "T-M25-R2-8",
+        "testdata/misra25/unused/neg_unused_static"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 3.1",

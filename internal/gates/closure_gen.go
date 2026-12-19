@@ -6,21 +6,21 @@ package gates
 // other gate name), to the sha256 of its code closure (CP 7.19e; the
 // declarations are in closure_gen.json).
 var gateCodeDigests = map[string]string{
-	"core-lock":      "ef0480d546a2ada2c0d04ba3ffb6047b0ef8242a5210ea3d3390ec2de2d1c96a",
-	"exec-oracle":    "de174faf0bcbd89eb999bab8bf32b9fe0f07169b0b9a77face6d53d00dd87fe7",
-	"layer1":         "cef6146889607ee8dacecb42a4be64c2a71b11daaf0a963f08adedcdceec1e25",
-	"layer2":         "9dd3c2386403b5c1e0231356c64b42eb6fae3b70788e82460ae6cac7caaa459c",
-	"layer3":         "2625f017631ceb9eb612df624b5d236e4f86a6ee323f91ce499fcc113d7698f9",
-	"layer3-kernel":  "b0bdce0740b1f0aba8e4041233d85537c4e008a6adc97aab1a1daf1b6a542ac2",
-	"layer3-sparc64": "2511b605ddf355e54c45f5700e756cc2435f208a444c2ecf67b9cd85d294df42",
-	"layer4":         "244c28b160b96003ff7d5d22d4e2f00c783da599176c5a95ba3ac557da9e6e05",
-	"layer5":         "9f5e1a5d2070fa1f882dde4512316670c22b86df608154d09fcbfa57f8f5fc8c",
-	"runner":         "b27cec1a7bc616ec8b1f2107cb843bd3005b9b60b51430d459743a14f0f13ffc",
+	"core-lock":      "1954fe75f1f843e72331f404b5a174b996f39edb7736e02de783ad1503994eec",
+	"exec-oracle":    "95dbda23a8304fcf8628476b0b16e76c8012230907ed568a89890c77199ec5dd",
+	"layer1":         "3eda8fe05305ee12595f319a910e6f14f6e02ced72a7b853abcb3d426214e03d",
+	"layer2":         "6871e73cea014017d815b5c2470bacfd66a0e06e132ea0b21904fea63c87ee93",
+	"layer3":         "2537e0d2a1ca0f498e348c8287147e223e17645817953958b26acfd0cc7c8aba",
+	"layer3-kernel":  "34e7840b9cc55bfbac5136ed56f552ad78b4cd8b8602f72e8a7503d7b132169d",
+	"layer3-sparc64": "c07763eafeadbee00d9c2b7d46e081d023e41747afff90f60c5b438d41142121",
+	"layer4":         "292db8cae564a17b14b6b4f1c32bcabeb48ca9bee801e4e504abb2135760becd",
+	"layer5":         "6f05939951872e300ed192c0791b17dbf45e45829b6dc368d2d5093452a79fc2",
+	"runner":         "7d7c192a6909ac625f199b333aa0a11c57f2efe58b5657fc851821fb21f59d5f",
 }
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "82b14b45a292f7986adf87bfb053c4495709b060a5e3a83002b183a490264f36"
+const closureSourceDigest = "598d4e14eb65c6dd70c0df43c40e0242f9a25804ec4cefdb0b229057ef7659cb"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.

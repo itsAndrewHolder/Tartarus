@@ -881,6 +881,7 @@ int main(int argc, const char **argv) {
                                    OptionsParser.getSourcePathList());
     Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Tool.run(&Factory);
+    tartarus::reportUnusedObjects(crossTU.objects, diags);
 
     if (!cfg.quarantine && !cfg.test_files.empty()) {
         for (const auto &kv : crossTU.exported_header_funcs) {

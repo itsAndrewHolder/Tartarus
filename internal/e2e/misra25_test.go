@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,6 +175,9 @@ func TestMisra25(t *testing.T) {
 			}
 			if slug == "preproc" {
 				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
+			}
+			if slug == "unused" {
+				t.Run("probe", func(t *testing.T) { checkUnusedEntities(t, image) })
 			}
 			if slug == "reserved" {
 				t.Run("probe", func(t *testing.T) { checkReservedNames(t, image) })
@@ -3278,5 +3282,176 @@ func checkExternalIdentifiers(t *testing.T, image string) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing collisions %v: %s %s", want, out, stderr)
+	}
+}
+
+// checkUnusedEntities (CP 8.29) runs the lint once over a small program whose
+// uses cross files, and once over GNU C. A line's "want" comments name the
+// rules that report it; every other line reports neither.
+func checkUnusedEntities(t *testing.T, image string) {
+	std := map[string][]string{"c89": {"a.c", "b.c", "test_a.c"}, "c17": {"a.c", "b.c", "test_a.c"}, "gnu11": {"gnu.c"}}
+	files := map[string]string{
+		"sys/probe_sys.h": `#define SYS_IDLE(n) do { int sys_idle = (n); sys_label: ; } while (0)
+#define SYS_MAKE(name) static int name = 0
+`,
+		"slice/probe.h": `extern int published;
+extern int elsewhere;
+static const int header_const = 3;
+static int header_fn(void);
+static int header_fn(void)
+{
+    int header_idle; /* want 2.8 */
+    return 1;
+}
+`,
+		"slice/inner.h": `static const int inner_used = 3;
+static const int inner_idle = 4; /* want 2.8 */
+extern int inner_decl;
+`,
+		"slice/a.c": `#include <probe_sys.h>
+#include "probe.h"
+#include "inner.h"
+struct node { struct node *next; };
+typedef int probe_fn(void);
+int published = 1;
+int inner_decl = 2; /* want 2.8 */
+int shared = 2;
+int lonely = 2; /* want 2.8 */
+int test_reads = 2;
+static int tentative; /* want 2.8 */
+static int tentative;
+static int included_only = 4; /* want 2.8 */
+SYS_MAKE(pasted); /* want 2.8 */
+static int sized[4];
+static int bound = 2;
+static int written;
+static int aimed = 2;
+static int *aim = &aimed; /* want 2.8 */
+static struct node ring = { &ring }; /* want 2.8 */
+static struct node loop = { &loop };
+static volatile int port; /* want 2.8 */
+extern volatile int placed;
+static int only_addr;
+extern int never_defined;
+typedef char width_t[sizeof(sized)];
+int work(int given);
+int work(int given)
+{
+    int idle; /* want 2.8 */
+    int voided;
+    static int kept = 1; /* want 2.8 */
+    int inner = inner_used + (int)sizeof(width_t);
+    int self = (int)sizeof(self); /* want 2.8 */
+    extern int reach;
+    struct node *here = loop.next;
+    (void)voided;
+    written = inner;
+    (void)&only_addr;
+    (void)sizeof(char[sizeof(bound)]);
+    SYS_IDLE(1);
+    if (given > 0) { goto done; }
+spare: /* want 2.6 */
+    given++;
+    switch (given) { case 1: break; default: break; }
+done:
+    (void)here;
+    return reach;
+}
+int late = 3; /* want 2.8 */
+`,
+		"slice/b.c": `#include "probe.h"
+extern int shared;
+extern int lonely;
+int elsewhere = 1;
+int reach = 1;
+int touch(void);
+int touch(void) { return shared; }
+`,
+		"slice/test_a.c": `#include "a.c"
+static int test_idle; /* want 2.8 */
+int main(void) { return work(included_only) + test_reads; }
+`,
+		"slice/gnu.c": `static int target = 1;
+extern int other __attribute__((alias("target"))); /* want 2.8 */
+static int held __attribute__((used)) = 1; /* want 2.8 */
+static int asm_in = 1;
+#define LAB(n) n##_lab: (void)0
+int g(void);
+int g(void)
+{
+    void *p = &&taken;
+    __label__ local_idle;
+    asm("" : : "r"(asm_in));
+    asm goto("" : : : : jumped);
+    LAB(made); /* want 2.6 */
+taken:
+jumped:
+marked: __attribute__((unused)); /* want 2.6 */
+local_idle: /* want 2.6 */
+    return __extension__({ int t = 2; t; }) + (p == 0);
+}
+`,
+	}
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	for flag, units := range std {
+		args := []string{"tartarus-lint", "--mode=pure", "--env=hosted", "--memory=no_alloc",
+			"--slice-dir=/workspace/src/slice", "--slice-name=probe", "--slice-mode=greenfield",
+			"--header=probe.h", "--compliance=tier3", "--test-file=test_a.c"}
+		want := map[string]int{}
+		for _, unit := range units {
+			args = append(args, "/workspace/src/slice/"+unit)
+		}
+		scanned := units
+		if flag != "gnu11" {
+			scanned = append([]string{"probe.h", "inner.h"}, units...)
+		}
+		for _, name := range scanned {
+			for i, line := range strings.Split(files["slice/"+name], "\n") {
+				for _, rule := range []string{"2.6", "2.8"} {
+					if strings.Contains(line, "/* want "+rule+" */") {
+						want[fmt.Sprintf("%s:%d %s", name, i+1, rule)]++
+					}
+				}
+			}
+		}
+		args = append(args, "--", "-std="+flag, "-isystem", "/workspace/src/sys")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, args...)
+		ctxErr := ctx.Err()
+		cancel()
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil || ctxErr != nil {
+			t.Fatalf("%s: lint %v parse %v: %s", flag, runErr, err, stderr)
+		}
+		got := map[string]int{}
+		for _, d := range ds {
+			if d.RuleID == "T-LINT-PARSE" {
+				t.Fatalf("%s: %+v", flag, d)
+			}
+			if rule := map[string]string{"T-M25-R2-6": "2.6", "T-M25-R2-8": "2.8"}[d.RuleID]; rule != "" {
+				got[fmt.Sprintf("%s:%d %s", d.File, d.Line, rule)]++
+			}
+		}
+		for at, n := range want {
+			if got[at] != n {
+				t.Errorf("%s: %s: %d reports, want %d", flag, at, got[at], n)
+			}
+		}
+		for at := range got {
+			if want[at] == 0 {
+				t.Errorf("%s: unexpected report at %s", flag, at)
+			}
+		}
 	}
 }
