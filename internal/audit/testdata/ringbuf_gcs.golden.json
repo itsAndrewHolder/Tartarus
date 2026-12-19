@@ -2467,10 +2467,15 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
-        "dynamic"
+        "static-decidable",
+        "dynamic",
+        "formal"
       ],
       "evidence": [
-        "T-L4-ASAN-UBSAN"
+        "T-M25-R21-18",
+        "T-L4-ASAN-UBSAN",
+        "T-L5-CBMC",
+        "testdata/misra25/r21_18/neg_const_overrun"
       ],
       "owner_checkpoint": "8.35"
     },

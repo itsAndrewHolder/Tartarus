@@ -288,6 +288,11 @@
       "checkpoint": "8.34",
       "bytes": 310828,
       "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.34 (55ab80f2e644, 3680627522 bytes, up from 3680316694). Native Rule 19.1 overlap checker in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.35",
+      "bytes": 318040,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.35 (3079a3df7af8, 3680945562 bytes, up from 3680627522). Native Rule 21.18 count checker in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

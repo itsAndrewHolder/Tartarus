@@ -285,7 +285,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.33 | Check `sizeof` on array parameters (Mandatory 12.5) | 8.1 | Q6, D17 | new in Rev 8 | done |
 | 8.33a | Warm the bench CPU until its clock is up | 8.24, 8.33 | Andrew 2026-12-19 (after CP 8.33) | new in Rev 8.3 (2026-12-19) | done |
 | 8.34 | Check overlapping copies and assignments (Mandatory 19.1) with CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | done |
-| 8.35 | Check `<string.h>` size arguments (Mandatory 21.18) with ASan/CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | todo |
+| 8.35 | Check `<string.h>` size arguments (Mandatory 21.18) with ASan/CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | done |
 | 8.36 | Check library-returned pointers (Mandatory 21.19, 21.20) | 8.1 | Q6, D17 | new in Rev 8 | todo |
 | 8.37 | Check that only allocated memory is freed (Mandatory 22.2) | 8.1 | Q6, D17 (Tier 0 holds by construction: no allocation) | new in Rev 8 | todo |
 | 8.38 | Check stream lifecycle (Mandatory 22.4–22.6) | 8.1 | Q6, D17 (Tier 0 holds by construction: no `<stdio.h>`, 8.21) | new in Rev 8 | todo |

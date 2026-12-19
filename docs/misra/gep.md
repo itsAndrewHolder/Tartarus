@@ -166,7 +166,7 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 21.15 | required | mandatory | enforced | T-M25-R21-15, T-MISRA-21.15 | static-decidable, review | CP 8.25 | Native: memcpy, memmove and memcmp arguments, as written, point to compatible types. |
 | Rule 21.16 | required | mandatory | enforced | T-L1-NO-MEMCMP-STRUCT, T-MISRA-21.16 | static-decidable | — | memcmp-on-struct fixture fails tartarus-lint. |
 | Rule 21.17 | mandatory | mandatory | enforced | T-L4-ASAN-UBSAN | dynamic | CP 8.16 | memcpy past its source object fails L4-asan-ubsan (CP 8.16). |
-| Rule 21.18 | mandatory | mandatory | partial | T-L4-ASAN-UBSAN | dynamic | CP 8.35 | Detected, but no negative fixture proves it yet. |
+| Rule 21.18 | mandatory | mandatory | partial | T-M25-R21-18, T-L4-ASAN-UBSAN, T-L5-CBMC | static-decidable, dynamic, formal | CP 8.35 | Constant counts checked statically, zero included. ASan and CBMC cover run-time counts. |
 | Rule 21.19 | mandatory | mandatory | partial | T-MISRA-21.19 | review | CP 8.36 | Cppcheck addon reports it since CP 8.16; no failing fixture yet. |
 | Rule 21.20 | mandatory | mandatory | partial | T-MISRA-21.20 | review | CP 8.36 | Cppcheck addon reports it since CP 8.16; no failing fixture yet. |
 | Rule 21.21 | required | mandatory | partial | T-L1-BANNED-LIBC, T-MISRA-21.21 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |

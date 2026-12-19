@@ -2195,14 +2195,18 @@
    "id": "Rule 21.18",
    "status": "partial",
    "evidence_kind": [
-    "dynamic"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
    "enforcing_rule_ids": [
-    "T-L4-ASAN-UBSAN"
+    "T-M25-R21-18",
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r21_18/neg_const_overrun",
    "owner_checkpoint": "8.35",
-   "note": "Detected, but no negative fixture proves it yet."
+   "note": "Constant counts checked statically, zero included. ASan and CBMC cover run-time counts."
   },
   {
    "id": "Rule 21.19",

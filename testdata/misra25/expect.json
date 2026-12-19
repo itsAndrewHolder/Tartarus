@@ -1278,5 +1278,47 @@
     "rule": "T-M25-R19-1",
     "file": "r19_1.c",
     "line": 0
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_const_overrun",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 9
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_sizeof_plus_one",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 8
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_asan_dynamic",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r21_18.c",
+    "line": 7,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_cbmc_dynamic",
+    "rule": "T-L5-CBMC",
+    "file": "r21_18.c",
+    "line": 7,
+    "gate": "L5-cbmc"
+  },
+  {
+    "slug": "r21_18",
+    "kind": "pos",
+    "dir": "pos_exact",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 0
   }
 ]

@@ -192,6 +192,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "reserved" {
 				t.Run("probe", func(t *testing.T) { checkReservedNames(t, image) })
 			}
+			if slug == "r21_18" {
+				t.Run("probe", func(t *testing.T) { checkStringCounts(t, image) })
+			}
 			if slug == "r19_1" {
 				t.Run("probe", func(t *testing.T) { checkOverlap(t, image) })
 			}
@@ -251,6 +254,9 @@ func TestMisra25(t *testing.T) {
 								t.Fatalf("pos fixture %s/%s unexpectedly reported %s:\n%s", r.Slug, dirName, r.Rule, out)
 							}
 						}
+						if slug == "r21_18" {
+							checkExactCountGates(t, bin, workDir, image)
+						}
 						return
 					}
 
@@ -269,6 +275,19 @@ func TestMisra25(t *testing.T) {
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if slug == "r21_18" && r.Gate != "" {
+						want := "AddressSanitizer: stack-buffer-overflow"
+						if gate == "L5-cbmc" {
+							want = "memcpy destination region writeable"
+							if matched.Tool != "cbmc" {
+								t.Fatalf("expected CBMC, got %+v", matched)
+							}
+						}
+						if !strings.Contains(matched.Message, want) {
+							t.Fatalf("expected %q, got %+v", want, matched)
+						}
+						t.Log(matched.Tool, matched.Message)
 					}
 					if slug == "r19_1" && dirName == "neg_cbmc_overlap" {
 						if matched.Tool != "cbmc" || !strings.Contains(matched.Message, "memcpy src/dst overlap") {
@@ -3114,6 +3133,80 @@ void probe(int *p, int *q, unsigned i, size_t n, union slot *u, struct pair *s)
 }
 `
 	checkCopyLines(t, image, body, "T-M25-R19-1")
+}
+
+// checkExactCountGates (CP 8.35): an exact count passes every gate, and the two
+// that catch a count known only at run time must have run.
+func checkExactCountGates(t *testing.T, bin, workDir, image string) {
+	t.Helper()
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
+		"--image", image, "--json")
+	if code != 0 || rep.Status != diag.StatusPass {
+		t.Fatalf("pos_exact did not pass every gate (exit %d):\n%s", code, out)
+	}
+	for _, gate := range []string{"L4-asan-ubsan", "L5-cbmc"} {
+		ran := false
+		for _, g := range rep.Gates {
+			ran = ran || (g.Name == gate && g.Status == diag.StatusPass)
+		}
+		if !ran {
+			t.Fatalf("pos_exact: %s did not run and pass:\n%s", gate, out)
+		}
+	}
+}
+
+func checkStringCounts(t *testing.T, image string) {
+	const body = `#include <string.h>
+struct record { char text[4]; char tail[12]; };
+void probe(struct record *p, char *q, size_t count)
+{
+    struct record r;
+    char a[4], b[8];
+    int words[2];
+    (void)memcpy(b, a, 5); /* want */
+    (void)memmove(a, b, sizeof(b)); /* want */
+    (void)memset(r.text, 0, sizeof(r)); /* want */
+    (void)memcmp(q, p->text, 5); /* want */
+    (void)memchr(&a[1], 0, 4); /* want */
+    (void)strncpy(a, b, 5); /* want */
+    (void)strncat(b, a, 5); /* want */
+    (void)strncmp("abc", b, 5); /* want */
+    (void)memset(words + 1, 0, sizeof(int) + 1); /* want */
+    (void)strxfrm(a, b, 5); /* want */
+    (void)memset(a + 5, 0, 1); /* want */
+    (void)memset(q, 0, 0); /* want */
+    (void)__builtin_memcpy(b, a, 5); /* want */
+    (void)__builtin___memcpy_chk(b, a, 5, 8); /* want */
+    (void)__builtin___strncpy_chk(a, b, 5, 4); /* want */
+    (void)__builtin___memset_chk(a, 0, 4, 4);
+    (void)strxfrm(b, q, sizeof(b));
+    (void)memset(&r, 0, sizeof(r));
+    (void)memcpy(b, a, sizeof(a));
+    (void)memset(words, 0, sizeof(words));
+    (void)memchr(a + 1, 0, 3);
+    (void)memset(q, 0, 100);
+    (void)memset(a, 0, count);
+}
+static char grid[2][4];
+void edges(char in[4], struct record *s, int i)
+{
+    char a[4], z[8];
+    (void)memset(a, 0, -1); /* want */
+    (void)memset(&grid[1][1], 0, 4); /* want */
+    (void)memset(1 + a, 0, 4); /* want */
+    (void)memset(*(&a), 0, 5); /* want */
+    (void)memset(&s->tail[10], 0, 3); /* want */
+    (void)memcpy(z, "abc", 5); /* want */
+    (void)memcpy(z, "abc", 4);
+    (void)memset(grid, 0, sizeof(grid));
+    (void)memset(&grid[1][0], 0, 4);
+    (void)memset(in, 0, 9);
+    (void)memset(&*in, 0, 9);
+    (void)memset(&a[i], 0, 4);
+    (void)memset(s, 0, sizeof(*s));
+}
+`
+	checkCopyLines(t, image, body, "T-M25-R21-18")
 }
 
 func checkCopyLines(t *testing.T, image, body, rule string) {

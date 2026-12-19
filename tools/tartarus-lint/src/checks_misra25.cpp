@@ -9124,6 +9124,93 @@ private:
 
 static void checkR2115(Misra25Ctx &ctx) { CopyArgumentRule(ctx).run(); }
 
+// Rule 21.18. A count must be positive and fit each object passed. Measure
+// the named object, including an array member but excluding neighbouring
+// fields. A pointer load carries no declared bound.
+class StringCountRule : public clang::RecursiveASTVisitor<StringCountRule> {
+    Misra25Ctx &ctx_;
+    std::set<const clang::CallExpr *> seen_;
+
+    bool indexed(const clang::Expr *base, const clang::Expr *index, uint64_t &bytes) {
+        int64_t n;
+        if (!base->getType()->isPointerType() || !evalConstIndex(index, ctx_.ast, n) ||
+            n < 0 || !extent(base, bytes)) return false;
+        auto elem = base->getType()->getPointeeType();
+        if (elem->isIncompleteType() || elem->isVariablyModifiedType()) return false;
+        const uint64_t width = ctx_.ast.getTypeSizeInChars(elem).getQuantity();
+        if (!width) return false;
+        bytes = uint64_t(n) > bytes / width ? 0 : bytes - uint64_t(n) * width;
+        return true;
+    }
+
+    bool extent(const clang::Expr *arg, uint64_t &bytes) {
+        const auto *e = arg->IgnoreParenCasts();
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (op->getOpcode() == clang::BO_Add)
+                return op->getLHS()->getType()->isPointerType()
+                           ? indexed(op->getLHS(), op->getRHS(), bytes)
+                           : indexed(op->getRHS(), op->getLHS(), bytes);
+        }
+        const auto *u = llvm::dyn_cast<clang::UnaryOperator>(e);
+        if (u && u->getOpcode() == clang::UO_AddrOf) {
+            e = u->getSubExpr()->IgnoreParens();
+            if (const auto *sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(e))
+                return indexed(sub->getBase(), sub->getIdx(), bytes);
+            if (const auto *ptr = llvm::dyn_cast<clang::UnaryOperator>(e))
+                if (ptr->getOpcode() == clang::UO_Deref) return extent(ptr->getSubExpr(), bytes);
+        } else if (!e->getType()->isArrayType()) {
+            return false;
+        }
+        auto type = e->getType();
+        if (type->isIncompleteType() || type->isVariablyModifiedType() ||
+            !type->isObjectType()) return false;
+        bytes = ctx_.ast.getTypeSizeInChars(type).getQuantity();
+        return true;
+    }
+
+public:
+    explicit StringCountRule(Misra25Ctx &ctx) : ctx_(ctx) {}
+
+    bool VisitCallExpr(clang::CallExpr *call) {
+        const auto *fn = call->getDirectCallee();
+        if (!fn || !fn->getIdentifier() || call->getNumArgs() < 3 ||
+            !ctx_.locInSlice(call->getBeginLoc())) return true;
+        auto name = fn->getName();
+        if (name.consume_front("__builtin_") && name.consume_front("__") &&
+            !name.consume_back("_chk")) return true;
+        const bool single = name == "memset" || name == "memchr";
+        if (!single && name != "memcpy" && name != "memmove" && name != "memcmp" &&
+            name != "strncpy" && name != "strncat" && name != "strncmp" &&
+            name != "strxfrm") return true;
+        clang::Expr::EvalResult result;
+        const auto *count = call->getArg(2);
+        if (count->isValueDependent() || !count->EvaluateAsInt(result, ctx_.ast) ||
+            !result.Val.isInt() || !seen_.insert(call).second) return true;
+        const uint64_t size = result.Val.getInt().getLimitedValue();
+        if (size == 0) {
+            ctx_.addM25Diag("T-M25-R21-18", call->getBeginLoc(),
+                            name.str() + " count is zero.",
+                            "Pass a positive count or remove the call.");
+            return true;
+        }
+        for (unsigned i = 0; i < (single ? 1U : 2U); ++i) {
+            uint64_t bytes;
+            if (!extent(call->getArg(i), bytes) || size <= bytes) continue;
+            ctx_.addM25Diag("T-M25-R21-18", call->getBeginLoc(),
+                            name.str() + " count " + std::to_string(size) +
+                                " exceeds the " + std::to_string(bytes) +
+                                " bytes available at argument " + std::to_string(i + 1) + ".",
+                            "Check the count against the available bytes at each pointer.");
+            break;
+        }
+        return true;
+    }
+};
+
+static void checkR2118(Misra25Ctx &ctx) {
+    StringCountRule(ctx).TraverseDecl(ctx.ast.getTranslationUnitDecl());
+}
+
 // Rule 19.1. Keep the address of a pointer distinct from its value. Each
 // load starts a new byte range, identified by the location of the load.
 // Thus p->a and p->b share storage but p->a.ptr and p->b.ptr need not.
@@ -10596,6 +10683,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR2115,
+    },
+    {
+        "T-M25-R21-18",
+        "21.18",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR2118,
     },
     {
         "T-L1-TAGGED-UNION",
