@@ -841,6 +841,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel() // CP 8.27b: each fixture has its own directory
 			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 
 			code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -2011,6 +2012,7 @@ func TestReportSchemaE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel() // CP 8.27b: each fixture has its own directory
 			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			validateAgainstSchema(t, schemaPath, []byte(raw))

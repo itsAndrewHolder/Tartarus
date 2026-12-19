@@ -713,7 +713,9 @@ expect_rc 2 "T15 nonexistent root"
 # ---------------------------------------------------------------------------
 # T16. Live-repo guard: no card uses `command grep` bypassing the SIGPIPE guard.
 # ---------------------------------------------------------------------------
-if grep -Eq 'command[[:space:]]+grep' "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md; then
+set -- "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md
+[ -f "$1" ] || fail "T16: no checkpoint cards to read (docs/v0.4.0/checkpoints/M*.md)"
+if grep -Eq 'command[[:space:]]+grep' "$@"; then
     fail "T16: found 'command grep' in a checkpoint card, which bypasses card-verify.sh's SIGPIPE-safe grep wrapper"
 fi
 

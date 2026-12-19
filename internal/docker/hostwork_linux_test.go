@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 // quietEnv is a test environment for hostWork.register: getenv reads env,
@@ -207,10 +209,7 @@ func TestHostWorkRefusals(t *testing.T) {
 // TestHostWorkLockDirMatchesScripts: the binary and the scripts must lock the
 // same files, or a timing step would not see the binary's work.
 func TestHostWorkLockDirMatchesScripts(t *testing.T) {
-	script, err := filepath.Abs("../../scripts/trailing-verify.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := filepath.Join(scripttest.Stage(t, "../..", "scripts"), "scripts", "trailing-verify.sh")
 	home := t.TempDir()
 	for _, stamp := range []string{"", filepath.Join(t.TempDir(), "elsewhere")} {
 		cmd := exec.Command("bash", script, "timing-lock")
@@ -238,10 +237,7 @@ func TestHostWorkRunAloneWaits(t *testing.T) {
 	if _, err := exec.LookPath("flock"); err != nil {
 		t.Fatal("flock(1) (util-linux) is required: quiet mode and run-alone.sh need it")
 	}
-	runAlone, err := filepath.Abs("../../scripts/run-alone.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runAlone := filepath.Join(scripttest.Stage(t, "../..", "scripts"), "scripts", "run-alone.sh")
 	work := t.TempDir()
 	stamps := filepath.Join(work, "stamps")
 	var env []string

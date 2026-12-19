@@ -107,6 +107,62 @@ func objConstDocker(t *testing.T, image, dir, script string) string {
 	return string(out)
 }
 
+// objConstSlice checks one core against the recorded baseline: L4-size,
+// L4-asm-check and the MISRA pass, in that order. runtime is each lane's
+// runtime-only .text.
+func objConstSlice(t *testing.T, bin, image, dir, n string, base objConstBaseline, runtime map[string]int64) {
+	t.Helper()
+	for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
+		var rep objConstGates
+		runObjConstJSON(t, bin, image, &rep, "check", dir, "--only", gate, "--json", "--image", image)
+		var found bool
+		for _, g := range rep.Gates {
+			if g.Name != gate {
+				continue
+			}
+			found = true
+			if g.Status != "pass" {
+				t.Errorf("%s %s: status %s", n, gate, g.Status)
+			}
+			for _, s := range g.Sizes {
+				b, ok := base.TextSize[s.Lane][n]
+				if !ok {
+					continue
+				}
+				rt, measured := runtime[s.Lane]
+				if !measured {
+					t.Errorf("%s %s: no runtime probe size for the lane", n, s.Lane)
+				} else if s.Text-rt > b {
+					t.Errorf("%s %s: slice text %d (%d - runtime %d) > baseline %d", n, s.Lane, s.Text-rt, s.Text, rt, b)
+				}
+			}
+			if gate == "L4-asm-check" {
+				for lane, calls := range base.AsmCheckCalls {
+					want := calls[n]
+					if want == nil {
+						want = []string{}
+					}
+					got := g.AsmCalls[lane]
+					if got == nil {
+						got = []string{}
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("%s %s: asm calls %v, baseline %v", n, lane, got, want)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: gate %s missing from the report", n, gate)
+		}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-MISRA-8.9" || strings.Contains(strings.ToLower(d.RuleID), "unused") {
+				t.Errorf("%s: %s at %s:%d", n, d.RuleID, d.File, d.Line)
+			}
+		}
+	}
+}
+
 // TestObjConstZeroCostE2E (CP 5.12a) proves the move from object-like macros
 // to enums and typed const objects costs nothing: per-lane literal folding
 // leaves Open Watcom an immediate operand, every core keeps its L4-size and
@@ -200,57 +256,16 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 				runtime[s.Lane] = s.Text
 			}
 		}
+		// CP 8.27b: the slices run side by side, each with its gates in order.
+		// One after another, their 24 checks were the suite's longest chain,
+		// and its last two minutes had one sandbox busy. Each gets its own
+		// copy of the tree, so no check reads a dependency another one is
+		// writing state into.
 		for _, n := range names {
-			dir := filepath.Join(work, base.Cores[n].Dir)
-			for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
-				var rep objConstGates
-				runObjConstJSON(t, bin, image, &rep, "check", dir, "--only", gate, "--json", "--image", image)
-				var found bool
-				for _, g := range rep.Gates {
-					if g.Name != gate {
-						continue
-					}
-					found = true
-					if g.Status != "pass" {
-						t.Errorf("%s %s: status %s", n, gate, g.Status)
-					}
-					for _, s := range g.Sizes {
-						b, ok := base.TextSize[s.Lane][n]
-						if !ok {
-							continue
-						}
-						rt, measured := runtime[s.Lane]
-						if !measured {
-							t.Errorf("%s %s: no runtime probe size for the lane", n, s.Lane)
-						} else if s.Text-rt > b {
-							t.Errorf("%s %s: slice text %d (%d - runtime %d) > baseline %d", n, s.Lane, s.Text-rt, s.Text, rt, b)
-						}
-					}
-					if gate == "L4-asm-check" {
-						for lane, calls := range base.AsmCheckCalls {
-							want := calls[n]
-							if want == nil {
-								want = []string{}
-							}
-							got := g.AsmCalls[lane]
-							if got == nil {
-								got = []string{}
-							}
-							if !slices.Equal(got, want) {
-								t.Errorf("%s %s: asm calls %v, baseline %v", n, lane, got, want)
-							}
-						}
-					}
-				}
-				if !found {
-					t.Errorf("%s: gate %s missing from the report", n, gate)
-				}
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == "T-MISRA-8.9" || strings.Contains(strings.ToLower(d.RuleID), "unused") {
-						t.Errorf("%s: %s at %s:%d", n, d.RuleID, d.File, d.Line)
-					}
-				}
-			}
+			t.Run(n, func(t *testing.T) {
+				t.Parallel()
+				objConstSlice(t, bin, image, filepath.Join(objConstTree(t, root), base.Cores[n].Dir), n, base, runtime)
+			})
 		}
 	})
 

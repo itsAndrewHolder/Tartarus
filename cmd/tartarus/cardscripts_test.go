@@ -1,27 +1,22 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"os"
-	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 // runScriptTest runs one of the repo's script test suites and requires its
-// final success line.
-func runScriptTest(t *testing.T, limit time.Duration, want string, argv ...string) {
+// final success line. The suite runs on a copy that holds all of scripts/ and
+// the reads named, nothing else, so Go runs the test again when one of them
+// changes and a read nobody named is missing (internal/scripttest). These
+// tests replay after a preflight; TestCardPreflight, which cannot, has a
+// package of its own (internal/cardpreflight).
+func runScriptTest(t *testing.T, limit time.Duration, want, shell, script string, reads ...string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = "../.."
-	out, err := cmd.CombinedOutput()
-	if err != nil || !bytes.Contains(out, []byte(want)) {
-		t.Fatalf("%v: %v\n%s", argv, err, out)
-	}
-	t.Logf("%s", bytes.TrimSpace(out))
+	dir := scripttest.Stage(t, "../..", append([]string{"scripts"}, reads...)...)
+	scripttest.Run(t, dir, limit, want, shell, script)
 }
 
 // TestCardVerifySpine (CP 8.21d) runs scripts/test-card-verify.sh: besides the
@@ -31,7 +26,7 @@ func runScriptTest(t *testing.T, limit time.Duration, want string, argv ...strin
 // (T18), and that a failing preflight stops the run before any card line
 // (T19).
 func TestCardVerifySpine(t *testing.T) {
-	runScriptTest(t, 5*time.Minute, "card-verify: all tests passed", "sh", "scripts/test-card-verify.sh")
+	runScriptTest(t, 5*time.Minute, "card-verify: all tests passed", "sh", "scripts/test-card-verify.sh", "docs/v0.4.0/checkpoints/M*.md")
 }
 
 // TestTrailingVerify (CP 8.21j) runs scripts/test-trailing-verify.sh: the
@@ -77,21 +72,4 @@ func TestBenchIRQs(t *testing.T) {
 // leaves no check running.
 func TestPreflightSlices(t *testing.T) {
 	runScriptTest(t, 2*time.Minute, "test-preflight-slices: all tests passed", "bash", "scripts/test-preflight-slices.sh")
-}
-
-// TestCardPreflight (CP 8.21d) runs scripts/test-card-preflight.sh: six
-// planted faults, each in its own fixture tree, each caught by
-// scripts/card-preflight.sh at its own step within five minutes. It needs
-// docker and the tartarus:dev image (the lock and lint faults are found by
-// check --fast). Inside a preflight it skips: the preflight's own go test
-// would otherwise run the preflight again.
-func TestCardPreflight(t *testing.T) {
-	if os.Getenv("TARTARUS_PREFLIGHT") == "1" {
-		t.Skip("inside scripts/card-preflight.sh, which this test runs")
-	}
-	limit := 9 * time.Minute
-	if d, ok := t.Deadline(); ok && time.Until(d) < limit {
-		limit = time.Until(d) - 10*time.Second
-	}
-	runScriptTest(t, limit, "test-card-preflight: all 6 planted faults caught, and the base rule holds", "bash", "scripts/test-card-preflight.sh")
 }

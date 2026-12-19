@@ -286,8 +286,21 @@ links in `~/.cache/tartarus/build/`), a `git status` behind a build touched `.gi
 (`GIT_OPTIONAL_LOCKS=0` in both card scripts), the E2E paging test checked `core/t_spill`
 in place and wrote its state there (it now checks a copy), and the quiet-mode descriptor
 number was read through `os.Getenv`. Find the next one with `GODEBUG=gocachehash=1 go test <package>`
-before and after, and compare the `testInputs` lines. `cmd/tartarus` still runs twice:
-`TestCardPreflight` runs the preflight, so it must skip inside one and run after it.
+before and after, and compare the `testInputs` lines.
+
+**Tests that start a script** (CP 8.27b). Go's test cache sees only what the test process
+itself opens, stats or reads from the environment, never what a script it starts reads: a
+test that just starts a script can replay an old pass although the script changed. So such a
+test runs its script through `internal/scripttest`: `Stage` copies all of `scripts/` and the
+other files the script reads into a fresh directory, and the script runs there. The copy is
+the declaration: the test process opened every file, and a read nobody named is missing. A
+test whose inputs cannot be declared calls `scripttest.NeverReplay`, which adds an input
+that differs in every process, so Go always runs it. `TestReplay` holds both to the
+installed Go. `TestCardPreflight` is the one such test (it depends on the whole repo, on git
+and on the image); it skips inside a preflight and must run after it, so it has its own
+package, `internal/cardpreflight`, and the other `cmd/tartarus` tests replay. Its fixture
+worktrees hang off a scratch mirror, because a worktree added to this repo changes `.git`'s
+modification time and with it every test that walks the repo.
 
 ## 5. Keyed by what runs (CP 8.21e, Hecatoncheires)
 

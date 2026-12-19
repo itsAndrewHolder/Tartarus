@@ -17,9 +17,12 @@
 # A fixture tree is a git worktree of a snapshot of the current tree
 # (tracked and untracked files, written through a throwaway index, so the
 # real index is untouched), plus the planted fault; the preflight runs with
-# --base at the snapshot, so the fault is the card's whole change. Worktrees
-# live under $HOME/.cache/tartarus (disk, not the RAM-backed /tmp) and are
-# removed on exit.
+# --base at the snapshot, so the fault is the card's whole change. The
+# worktrees belong to a scratch mirror that borrows this repo's objects, never
+# to this repo (CP 8.27b): adding one here changes .git's modification time,
+# and Go would run again every package whose tests walk the repo. Mirror and
+# worktrees live under $HOME/.cache/tartarus (disk, not the RAM-backed /tmp)
+# and are removed on exit.
 #
 # Usage: scripts/test-card-preflight.sh [fault ...]   (default: all six)
 # Exit 0 when every fault fails at its step in time; prints one line each.
@@ -35,8 +38,6 @@ mkdir -p "$HOME/.cache/tartarus"
 WORK=$(mktemp -d "$HOME/.cache/tartarus/preflight-fixtures.XXXXXX")
 FX="$WORK/fx"
 cleanup() {
-	git -C "$REPO" worktree remove --force "$FX" >/dev/null 2>&1 || true
-	git -C "$REPO" worktree prune >/dev/null 2>&1 || true
 	rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -48,12 +49,22 @@ fail() {
 }
 
 GIT_ID=(-c user.name=card-preflight-fixture -c user.email=fixture@invalid -c commit.gpgsign=false)
+export GIT_OPTIONAL_LOCKS=0
+HEAD_SHA=$(git rev-parse HEAD)
+MIRROR="$WORK/repo.git"
+git clone -q --mirror --shared "$REPO" "$MIRROR" || fail "could not make the scratch mirror"
+EXCLUDE=$(git rev-parse --git-path info/exclude)
+if [ -f "$EXCLUDE" ]; then
+	mkdir -p "$MIRROR/info"
+	cp "$EXCLUDE" "$MIRROR/info/exclude"
+fi
+mgit() { git --git-dir="$MIRROR" "$@"; }
 export GIT_INDEX_FILE="$WORK/index"
-git read-tree HEAD
-git add -A
-TREE=$(git write-tree)
+mgit read-tree "$HEAD_SHA"
+mgit --work-tree="$REPO" add -A
+TREE=$(mgit write-tree)
 unset GIT_INDEX_FILE
-SNAP=$(git "${GIT_ID[@]}" commit-tree "$TREE" -p HEAD -m "card-preflight fixture snapshot")
+SNAP=$(mgit "${GIT_ID[@]}" commit-tree "$TREE" -p "$HEAD_SHA" -m "card-preflight fixture snapshot")
 
 # subst <file> <old> <new>: replace exactly one occurrence.
 subst() {
@@ -182,10 +193,10 @@ check_base() {
 }
 
 for f in "${FAULTS[@]}"; do
-	git worktree add -q --detach "$FX" "$SNAP"
+	mgit worktree add -q --detach "$FX" "$SNAP"
 	if [ "$f" = base ]; then
 		check_base
-		git worktree remove --force "$FX"
+		mgit worktree remove --force "$FX"
 		continue
 	fi
 	BASE=$SNAP
@@ -212,7 +223,7 @@ for f in "${FAULTS[@]}"; do
 		fail "$f: caught after ${dt} s, over the ${LIMIT_S} s limit"
 	fi
 	echo "test-card-preflight: $f caught at '${step%%:*}' in ${dt} s"
-	git worktree remove --force "$FX"
+	mgit worktree remove --force "$FX"
 done
 nf=0
 base_ok=""

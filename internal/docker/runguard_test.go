@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 // TestContainerRunArgs (CP 7.15a): every Tartarus container is reaped by
@@ -131,7 +132,8 @@ func TestNoBareDockerRun(t *testing.T) {
 // docker-bounded.sh and host-bounded.sh) computes the same island and bench
 // CPU as envcfg, for this host and a few reserves.
 func TestShellIslandMatchesGo(t *testing.T) {
-	script := filepath.Join("..", "..", "scripts", "docker-bounded.sh")
+	scripts := filepath.Join(scripttest.Stage(t, "../..", "scripts"), "scripts") // CP 8.27b: Go sees what they read
+	script := filepath.Join(scripts, "docker-bounded.sh")
 	for _, tc := range []struct{ reserve, bench string }{
 		{"", ""}, {"0", ""}, {"2", ""}, {"4", ""}, {"64", ""}, {" 2 ", ""}, {"+2", ""}, {"9999999", ""},
 		{"x", ""}, {"-1", ""}, {"0", " 03 "}, {"", "5"}, {"", "15"}, {"", "+3"},
@@ -147,7 +149,7 @@ func TestShellIslandMatchesGo(t *testing.T) {
 		if got := strings.TrimSpace(string(out)); got != b.IslandList() {
 			t.Fatalf("reserve %q: shell island %q, Go island %q", reserve, got, b.IslandList())
 		}
-		out, err = exec.Command(filepath.Join("..", "..", "scripts", "host-budget.sh"), "bench-cpu").CombinedOutput()
+		out, err = exec.Command(filepath.Join(scripts, "host-budget.sh"), "bench-cpu").CombinedOutput()
 		if err != nil || strings.TrimSpace(string(out)) != strconv.Itoa(b.BenchCPU) {
 			t.Fatalf("reserve %q: shell bench CPU %q (%v), Go %d", reserve, out, err, b.BenchCPU)
 		}
