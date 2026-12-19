@@ -1140,5 +1140,37 @@
     "rule": "T-M25-R4-1",
     "file": "escapes.c",
     "line": 0
+  },
+  {
+    "slug": "r6_3",
+    "kind": "neg",
+    "dir": "neg_union_bitfield",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 5
+  },
+  {
+    "slug": "r6_3",
+    "kind": "neg",
+    "dir": "neg_anon_struct_in_union",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 6
+  },
+  {
+    "slug": "r6_3",
+    "kind": "pos",
+    "dir": "pos_struct_bitfield_unsigned",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 0
+  },
+  {
+    "slug": "r6_3",
+    "kind": "pos",
+    "dir": "pos_masks",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 0
   }
 ]

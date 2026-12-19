@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 57,
+    "compliant": 58,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 91
+    "unenforced": 90
   },
   "rows": [
     {
@@ -690,12 +690,15 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "review"
+        "static-decidable"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.31"
+      "evidence": [
+        "T-M25-R6-3",
+        "testdata/misra25/r6_3/neg_union_bitfield"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 7.1",

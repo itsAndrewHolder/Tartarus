@@ -609,14 +609,16 @@
   },
   {
    "id": "Rule 6.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R6-3"
+   ],
+   "fixture": "testdata/misra25/r6_3/neg_union_bitfield",
    "owner_checkpoint": "8.31",
-   "note": "No gate checks this yet."
+   "note": "Checks direct union members and bit-fields exposed through anonymous structs."
   },
   {
    "id": "Rule 7.1",

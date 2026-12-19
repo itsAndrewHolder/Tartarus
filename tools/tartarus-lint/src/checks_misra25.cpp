@@ -9556,6 +9556,22 @@ static void checkR41(Misra25Ctx &ctx) {
     }
 }
 
+// An anonymous struct injects its members into the enclosing record.
+// A named member, even of an untagged struct type, ends that chain.
+static void checkR63(Misra25Ctx &ctx) {
+    for (const clang::FieldDecl *field : ctx.bitFields) {
+        const clang::RecordDecl *record = field->getParent();
+        while (record && record->isStruct() && record->isAnonymousStructOrUnion()) {
+            record = llvm::dyn_cast<clang::RecordDecl>(record->getDeclContext());
+        }
+        if (record && record->isUnion() && ctx.locInSlice(field->getLocation())) {
+            ctx.addM25Diag("T-M25-R6-3", field->getLocation(),
+                           "A union member is a bit-field.",
+                           "Use a whole unsigned field with masks or move the bit-field to a struct.");
+        }
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9644,6 +9660,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR510,
+    },
+    {
+        "T-M25-R6-3",
+        "6.3",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR63,
     },
     {
         "T-M25-R10-2",
@@ -10146,6 +10170,10 @@ Misra25Visitor::Misra25Visitor(clang::ASTContext &ctx,
       PPState_(ppState ? std::move(ppState) : std::make_shared<Misra25PPState>()) {}
 
 bool Misra25Visitor::VisitNamedDecl(clang::NamedDecl *decl) {
+    // Rule 6.3 includes unnamed bit-fields, which have no identifier.
+    if (const auto *field = llvm::dyn_cast<clang::FieldDecl>(decl)) {
+        if (field->isBitField()) BitFields_.push_back(field);
+    }
     if (!decl->isImplicit() && decl->getIdentifier()) {
         Names_.push_back(decl);
     }
@@ -10170,6 +10198,7 @@ void Misra25Visitor::runRules() {
         normalizeComplianceTier(Cfg_.compliance),
         Functions_,
         Names_,
+        BitFields_,
         PointerTests_,
         DiscardedCalls_,
     };

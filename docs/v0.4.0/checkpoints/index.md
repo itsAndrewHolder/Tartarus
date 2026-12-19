@@ -280,7 +280,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.28b | Raise this repo's own proof time limit to 210 s | 8.17, 8.28, 8.28a | Andrew 2026-12-18 (after CP 8.28a) | new in Rev 8.3 (2026-12-18) | done |
 | 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | done |
 | 8.30 | Check escape-sequence termination (4.1) | 8.1 | D17 | 8.18 (split, part 2/4) | done |
-| 8.31 | Forbid bit-fields in unions (6.3) | 8.1 | D17 | 8.18 (split, part 3/4) | todo |
+| 8.31 | Forbid bit-fields in unions (6.3) | 8.1 | D17 | 8.18 (split, part 3/4) | done |
 | 8.32 | Check evaluation order (13.2) with dynamic evidence | 8.1 | D17 | 8.18 (split, part 4/4) | todo |
 | 8.33 | Check `sizeof` on array parameters (Mandatory 12.5) | 8.1 | Q6, D17 | new in Rev 8 | todo |
 | 8.34 | Check overlapping copies and assignments (Mandatory 19.1) with CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | todo |
