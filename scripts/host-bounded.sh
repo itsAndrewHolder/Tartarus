@@ -49,6 +49,15 @@ if [[ $OSTYPE == linux* ]]; then
 	}
 fi
 
+# A Go test binary gets 20 minutes instead of go's own 10 (Andrew 2026-12-18
+# for the power-saver profile, ledger L-072): with an empty proof store
+# internal/diag alone takes 9. A -timeout on the command line or in GOFLAGS
+# wins. scripts/card-verify.sh sets the same for lines that run go directly.
+case " ${GOFLAGS:-}" in
+*" -timeout="* | *" --timeout="*) ;;
+*) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-timeout=20m" ;;
+esac
+
 if [ "${TARTARUS_HOST_BOUNDED:-1}" = "0" ] || [ "${TARTARUS_HOST_BOUNDED_INNER:-}" = "1" ]; then
 	exec "$@"
 fi

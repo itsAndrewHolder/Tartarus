@@ -65,11 +65,19 @@
 # and printed as a table on stdout before the result line, with each line's
 # gate cache use (gates reused of gates reported, from TARTARUS_CACHE_LOG,
 # which card-verify sets for every check the block runs).
-# The Verify block runs with TARTARUS_FORMAL_TIMEOUT=120 (nightly's value)
-# unless the caller sets one (Andrew 2026-12-16, ledger L-032), as the
-# Makefile's verification targets do.
-: "${TARTARUS_FORMAL_TIMEOUT:=120}"
+# The Verify block runs with TARTARUS_FORMAL_TIMEOUT=210 and the slow-proof
+# note at 28% of it unless the caller sets them (Andrew 2026-12-18, ledger
+# L-071; 120 s before, L-032), as the Makefile's verification targets do.
+: "${TARTARUS_FORMAL_TIMEOUT:=210}"
 export TARTARUS_FORMAL_TIMEOUT
+: "${TARTARUS_L5_BUDGET_SHARE:=28}"
+export TARTARUS_L5_BUDGET_SHARE
+# The same for go's limit on a test binary (ledger L-072), as
+# scripts/host-bounded.sh sets it: a block line may run go directly.
+case " ${GOFLAGS:-}" in
+*" -timeout="* | *" --timeout="*) ;;
+*) export GOFLAGS="${GOFLAGS:+$GOFLAGS }-timeout=20m" ;;
+esac
 # A Verify block runs `make image`, then commands that may omit --image: they
 # must test that image (the Makefile's IMAGE, tartarus:dev), not the pinned
 # published release the binary falls back to (CP 8.19). A caller's

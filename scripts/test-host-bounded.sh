@@ -20,6 +20,8 @@
 #       recipe gives the recipe its shared registration back
 #   T8  a step waiting for the timing lock drops its registration, so the
 #       step that holds the timing lock is not stuck behind it
+#   T12 go's test limit: 20 minutes by default, after the caller's other
+#       GOFLAGS; the caller's own -timeout wins
 #   T9  refusals and progress: an unreachable inherited registration, a wait
 #       that outlives TARTARUS_QUIET_WAIT, a line per TARTARUS_QUIET_NOTE
 set -eu
@@ -403,5 +405,11 @@ out=$(BENCH_IRQS_PROC="$WORK/irq-noisy/proc" BENCH_IRQS_SYS="$WORK/irq-noisy/sys
 printf '%s\n' "$out" | grep -qF 'run-alone: warning: bench-irqs: check FAILED: 1 interrupt(s) can land on the bench CPUs 10-11' ||
 	fail "T11: no warning for a movable interrupt on the bench CPUs: $out"
 printf '%s\n' "$out" | grep -qF -- '--- PASS: TestQ' || fail "T11: the step did not run: $out"
+
+# --- T12: go's limit on a test binary ---
+for pair in '|-timeout=20m' '-mod=mod|-mod=mod -timeout=20m' '-timeout=5m|-timeout=5m' '-mod=mod -timeout=5m|-mod=mod -timeout=5m'; do
+	got=$(GOFLAGS=${pair%%|*} "$HB" bash -c 'printf %s "$GOFLAGS"') || fail "T12: host-bounded failed with GOFLAGS='${pair%%|*}'"
+	[ "$got" = "${pair#*|}" ] || fail "T12: GOFLAGS='${pair%%|*}' became '$got', want '${pair#*|}'"
+done
 
 printf '%s\n' 'test-host-bounded: all tests passed'

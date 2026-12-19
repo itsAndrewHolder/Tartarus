@@ -972,7 +972,7 @@ func TestReplacementInvariant(t *testing.T) {
 			cmd := exec.CommandContext(ctx, binPath, "check", sliceDir, "--phase", "verify", "--image", image, "--json")
 			env := os.Environ()
 			if os.Getenv("TARTARUS_FORMAL_TIMEOUT") == "" {
-				env = append(env, "TARTARUS_FORMAL_TIMEOUT=120")
+				env = append(env, "TARTARUS_FORMAL_TIMEOUT=210")
 			}
 			cmd.Env = env
 			var stdout, stderr bytes.Buffer

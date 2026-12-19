@@ -1,8 +1,13 @@
 package envcfg
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 func TestFormalTimeout(t *testing.T) {
@@ -25,6 +30,80 @@ func TestFormalTimeout(t *testing.T) {
 		}
 		if got := FormalTimeoutExtra(); got != tc.want-30*time.Second {
 			t.Errorf("FormalTimeoutExtra(%q) = %v", tc.env, got)
+		}
+	}
+}
+
+// TestRepoFormalTimeout (CP 8.28b) holds every place that sets this repo's own
+// CBMC limit, or the share of it after which a slow proof gets a note, to the
+// Makefile's numbers. nightly.yml is changed on its own (a workflow push).
+func TestRepoFormalTimeout(t *testing.T) {
+	places := []struct {
+		file, limit, share string // share "" = the file must not set one
+	}{
+		{"Makefile", `(?m)^TARTARUS_FORMAL_TIMEOUT \?= (\d+)\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^TARTARUS_L5_BUDGET_SHARE \?= (\d+)\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/card-verify.sh", `(?m)^: "\$\{TARTARUS_FORMAL_TIMEOUT:=(\d+)\}"\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^: "\$\{TARTARUS_L5_BUDGET_SHARE:=(\d+)\}"\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/card-preflight.sh", `(?m)^: "\$\{TARTARUS_FORMAL_TIMEOUT:=(\d+)\}"\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^: "\$\{TARTARUS_L5_BUDGET_SHARE:=(\d+)\}"\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/measure-assert-forms.sh", `(?m)^FORMAL_TIMEOUT="\$\{TARTARUS_FORMAL_TIMEOUT:-(\d+)\}"$`, ""},
+		{"internal/diag/replacement_test.go", `"TARTARUS_FORMAL_TIMEOUT=(\d+)"`, ""},
+	}
+	var limit, share string
+	root := scripttest.Stage(t, "../..", "Makefile", "scripts", "internal/diag/replacement_test.go")
+	for _, p := range places {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p.file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		one := func(name, pattern string) string {
+			m := regexp.MustCompile(pattern).FindAllSubmatch(data, -1)
+			if len(m) != 1 {
+				t.Fatalf("%s: %d places set and export %s, want 1", p.file, len(m), name)
+			}
+			return string(m[0][1])
+		}
+		got := one(FormalTimeoutEnv, p.limit)
+		if limit == "" {
+			limit = got
+		}
+		if got != limit {
+			t.Errorf("%s: %s is %s, the Makefile says %s", p.file, FormalTimeoutEnv, got, limit)
+		}
+		if p.share == "" {
+			if regexp.MustCompile(L5BudgetShareEnv).Match(data) {
+				t.Errorf("%s sets %s: add its pattern here", p.file, L5BudgetShareEnv)
+			}
+			continue
+		}
+		got = one(L5BudgetShareEnv, p.share)
+		if share == "" {
+			share = got
+		}
+		if got != share {
+			t.Errorf("%s: %s is %s, the Makefile says %s", p.file, L5BudgetShareEnv, got, share)
+		}
+	}
+}
+
+// TestRepoGoTestTimeout (CP 8.28b) holds the two scripts that raise go's
+// 10-minute limit on a test binary to one number.
+func TestRepoGoTestTimeout(t *testing.T) {
+	re := regexp.MustCompile(`(?m)^\*\) export GOFLAGS="\$\{GOFLAGS:\+\$GOFLAGS \}-timeout=(\w+)" ;;$`)
+	var want string
+	root := scripttest.Stage(t, "../..", "scripts")
+	for _, file := range []string{"host-bounded.sh", "card-verify.sh"} {
+		data, err := os.ReadFile(filepath.Join(root, "scripts", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := re.FindAllSubmatch(data, -1)
+		if len(m) != 1 {
+			t.Fatalf("scripts/%s: %d places set the go test limit, want 1", file, len(m))
+		}
+		if want == "" {
+			want = string(m[0][1])
+		}
+		if got := string(m[0][1]); got != want {
+			t.Errorf("scripts/%s: the go test limit is %s, host-bounded.sh says %s", file, got, want)
 		}
 	}
 }

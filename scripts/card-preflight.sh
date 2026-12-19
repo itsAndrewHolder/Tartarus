@@ -88,8 +88,10 @@ cd "$ROOT"
 export TARTARUS_PREFLIGHT=1
 : "${TARTARUS_IMAGE:=tartarus:dev}"
 export TARTARUS_IMAGE
-: "${TARTARUS_FORMAL_TIMEOUT:=120}"
+: "${TARTARUS_FORMAL_TIMEOUT:=210}"
 export TARTARUS_FORMAL_TIMEOUT
+: "${TARTARUS_L5_BUDGET_SHARE:=28}"
+export TARTARUS_L5_BUDGET_SHARE
 # CP 8.27a: no git status behind a build (go's version stamp, docker buildx)
 # refreshes the index: that changes .git's mtime, which the tests that walk
 # the repo key on, so Go would run them again with nothing changed.

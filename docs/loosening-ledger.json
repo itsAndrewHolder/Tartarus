@@ -941,6 +941,35 @@
       ],
       "reason": "Andrew 2026-12-18 ('Split the proof (Recommended)', CP 8.28 repair): the trailing run of 94d7bfc failed when the cache audit re-proved this harness and it timed out; splitting the proof fixes the cause, raising the project-wide proof limit would have loosened it for every slice",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAKajDeMi0xgtRAE0DMkHfxacTL5HrRUv4maehcIfxeTrO\nko4rhOQboqZLNpCilHOmfSnWlpwBCU3qKP052uaw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-071",
+      "date": "2026-12-18",
+      "checkpoint": "8.28b",
+      "kind": "j",
+      "what": "The repo's own verification (Makefile dogfood/test-e2e/verify-run, scripts/card-verify.sh, scripts/card-preflight.sh, scripts/measure-assert-forms.sh and the replacement-hint E2E test) defaults TARTARUS_FORMAL_TIMEOUT to 210 s when unset instead of 120 s, so a proof step may run up to 210 s before it fails as a timeout; a sandbox's whole deadline follows (270 s to 360 s). Supersedes the 120 s of L-032. The slow-proof note stays at about 60 s (TARTARUS_L5_BUDGET_SHARE 28 instead of 50 in these runs)",
+      "paths": [
+        "Makefile:0 TARTARUS_FORMAL_TIMEOUT ?= 120 -> 210",
+        "scripts/card-verify.sh:0 TARTARUS_FORMAL_TIMEOUT:=120 -> 210",
+        "scripts/card-preflight.sh:0 TARTARUS_FORMAL_TIMEOUT:=120 -> 210",
+        "scripts/measure-assert-forms.sh:0 TARTARUS_FORMAL_TIMEOUT:-120 -> 210",
+        "internal/diag/replacement_test.go:0 TARTARUS_FORMAL_TIMEOUT=120 -> 210"
+      ],
+      "reason": "Andrew 2026-12-18 (after CP 8.28a): 'Since I'm on power saver mode now, the 120s limit doesn't make sense' and 'Just to be safe make it 210s' (over the proposed 180 s). The one proof with times from before and after the switch went from 87.7 s to 124.8 s (the profile is the likely cause, not measured by itself), and formal_t_sb_paged.c took 119.8 s cold on 2026-12-18. Assertions, bounds and unwinding do not change and a timeout still fails; tartarus check's own 30 s default, used by everyone else, is unchanged; a caller-set value still wins",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMkwvdECOubGPnqRIHnOWm//za/1VNTIk7njjRYuM/Tak6\n7sOlqCT7DsmNRdkCobhg2A8XMCNajCNa1DZsgHOw0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-072",
+      "date": "2026-12-18",
+      "checkpoint": "8.28b",
+      "kind": "j",
+      "what": "Go tests run through scripts/host-bounded.sh (every make step) and scripts/card-verify.sh may take 20 minutes per package before go stops them as hung, instead of go's own default of 10 minutes; a -timeout on the command line or in the caller's GOFLAGS still wins",
+      "paths": [
+        "scripts/host-bounded.sh:0 GOFLAGS -timeout 10m (go's default) -> 20m",
+        "scripts/card-verify.sh:0 GOFLAGS -timeout 10m (go's default) -> 20m"
+      ],
+      "reason": "Andrew 2026-12-18 (CP 8.28b): 'Increase the Go test limit to a clean, rounded number, similar to the increase we just did for the 210s limit.' With an empty proof store internal/diag took 543.7 s of the 600 s on the power-saver profile, because its replacement check proves every replacement slice. 10 minutes times the same 1.75 is 17.5, rounded to 20. No test is skipped or changed and a test that hangs still fails",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIypiVftdAuzS9mP7acVOdZ4xtkTCO6FxyE0stmBcoMw39\nTr37P7q2xm0Y5cW81KZoCL0ieM58EqO0FGYUztOA0=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }
