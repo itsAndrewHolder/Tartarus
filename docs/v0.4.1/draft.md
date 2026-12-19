@@ -138,18 +138,20 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
    - The register should also check that a catcher marked `exists` really ran on a core slice in the last full run.
    - The drop list for rules that do not apply to C90 (9.4, 18.8) also drops them on Tiers 1 to 3, where they apply.
    - The linter's self-test rules are compiled into the image: the CMake option defaults to on and the Dockerfile does not turn it off.
-3. **Nine bug classes added to the register (2026-12-19).** Six have a catcher that exists or a v0.4.0 card: null dereference, lossy conversion, unsigned wrap, overlapping copies (8.34), secrets not wiped (9.21), weak tests (10.12, 10.13). Three had none and get one in v0.4.1 (A19, Andrew 2026-12-19), each with a failing example under item 1 and roughly 1 to 2 checkpoints. They land after A13's vacuity gate, so their proofs cannot pass empty, and before the Windows runtime pilot.
+3. **Nine bug classes added to the register (2026-12-19).** Six have a catcher that exists or a v0.4.0 card: null dereference, lossy conversion, unsigned wrap, overlapping copies (8.34), secrets not wiped (9.21), weak tests (10.12, 10.13). Three had none and get one in v0.4.1 (A19, Andrew 2026-12-19) at roughly 1 to 2 checkpoints each. They land in m5 after A13's vacuity gate, so their proofs cannot pass empty, each with its failing example in the same card, and before the Windows runtime pilot. Their proofs join the frozen L5 baseline as new rows; they do not change the old ones.
    - **Work growth** (`gate:work-growth`). Each slice that takes outside data declares how its work may grow with input size; the gate counts work, not time, on hostile inputs at doubling sizes. `t_map` is the first case: its hash is fixed and public and it probes linearly, so chosen keys can all collide. Whether `t_map` is fixed by a caller-supplied seed or by a documented bound is settled in the card, before the v0.5.1 API freeze.
    - **State on failure** (`gate:state-on-failure`). A call that fails leaves the object unchanged, or in the state its header names. Tests force every failure path and CBMC compares the state before and after.
    - **Call order** (`gate:call-order`). A slice that holds state declares its init, use and close order; each forbidden order must be refused, not merely survive.
    - The last two are written so that v0.5.0's per-function contracts can take the same declarations over.
-4. **A simpler process.** New process machinery replaces old machinery. The cost of closing a card is measured at the start and the end of the release. No guard is removed or loosened to get there.
+4. **A simpler process (m0 measures, m9 compares).** New process machinery replaces old machinery. The cost of closing a card is measured at the start and the end of the release. No guard is removed or loosened to get there.
 5. **The plan pack is data.** v0.4.0's pack grew by hand: `STATE.md` passed 900 KB, about 350 KB of it done log and 520 KB notes, and 172 of 203 done cards still have open "Done when" boxes. From v0.4.1 on:
    - one small structured file per card: status, dependencies, done-when items with their evidence, decisions;
    - the index, counts, current and next card, done log and review page are generated from those files, and the same input gives the same bytes;
    - a changed decision replaces the old text, and git keeps the history; no inline "changed by" markers;
    - every note has an owner card or is closed; a check fails on one that has neither.
-   The file format and the generator are the plan pack's first card. This replaces "in the same shape as v0.4.0's" in `docs/roadmap.md`.
+   The file format and the generator come first, before the pack's cards are written and before m0 starts. This replaces "in the same shape as v0.4.0's" in `docs/roadmap.md`.
+
+**Load (for the plan pack).** m0 is the fullest milestone: gate truth, the compiler spikes, the layer-skip catcher, the holes above and the guard-fire tests. The lanes that returned on 2026-12-17 have no milestone yet. If m0 is split, the holes and the guard-fire tests go first, because every later check relies on them.
 
 ## Function size and assertion strength (Andrew, 2026-12-19)
 
@@ -157,11 +159,11 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
 
 Counted on 0de291f with a text script (the slices' own `.c` sources in `core/`, no tests or fuzz drivers; approximate, not the linter's logical lines): 646 functions, the longest 61 lines, one over 60. Of the 295 over 10 lines, 268 have exactly one assertion and 27 have two or more.
 
-- **Caps before the baseline.** A14's caps (60 lines, complexity 10, nesting 3) move from m7 to before m4 freezes the L5 baseline, because splitting functions afterwards changes the proofs under it. Measure in m0, split together with the m1 runtime split where they share a slice, then turn the caps on.
+- **Caps before the baseline.** A14's caps (60 lines, complexity 10, nesting 3) move from m7 to before m4 freezes the L5 baseline, because splitting functions afterwards changes the proofs under it. Measure in m0, split together with the m1 runtime split where they share a slice, and turn the caps on when m1 closes.
   - Length looks nearly free. Complexity and nesting are not measured yet, and nesting needs a new check. Complexity counts each `&&` and `||`.
   - New helpers stay out of the public headers, so the v0.5.1 API freeze is untouched. A split in a hot loop must hold its benchmark. v0.5.0's one function per translation unit decides how helpers are linked, so split once with that in mind.
 - **Assertions: strength, not count.** Two per function would ask for about 268 more, many of them filler, against the ruling "assert only where a real precondition exists" (2026-12-04), and v0.7.0 must classify every site.
-  - `T-L1-ASSERT-DENSITY` only looks for a call, so `t_assert(T_TRUE)` or a bare `t_assert_fail` call satisfies it. From v0.4.1 neither counts, nor does a condition the compiler can fold to true, nor a repeat of an earlier assertion in the same function.
+  - `T-L1-ASSERT-DENSITY` only looks for a call, so `t_assert(T_TRUE)` or a bare `t_assert_fail` call satisfies it. From m1 neither counts (a changed assertion changes its proof, so this too comes before m4), nor does a condition the compiler can fold to true, nor a repeat of an earlier assertion in the same function.
   - A13's vacuity gate covers sites that are never reached.
   - A report, not a gate, lists functions over 10 lines that check their inputs but state nothing about their result: the work list for v0.5.0's contracts.
 - **Long horizon.** What a function promises belongs to v0.5.0's per-function contracts, which Horkos checks and Ambrosia carries on. Letting a proved contract stand in for the assertion rule would loosen a gate, so it needs Andrew's own ruling then.
@@ -264,6 +266,7 @@ Horkos code, anything assembly or libc. New gates and lanes are not banned (Andr
 - Rule guidance coverage at 100% (every rule has a fix, or a hint plus an example).
 - The full suite is green at the release commit, and no fixture has been failing since an earlier release.
 - Every CP 5.10 gate defect is closed, each with a regression fixture.
+- Every guard that a tool can check has a failing example that makes it fire, and the list of guards without one is empty (Andrew, 2026-12-19).
 
 ## Open questions
 
