@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **330 checkpoint rows (304 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 61 (59 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **331 checkpoint rows (305 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 62 (60 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -226,7 +226,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.26 | Add `t_prng` on `t_u64` | 6.4 | Q15 | 7.16 (modified) | done |
 | 7.27 | Enforce the replacement invariant | 7.14, 7.15, 7.20, 7.25, 7.26 | — | 7.9 (renumbered) | done |
 
-## M8: Native MISRA C:2025 engine (61)
+## M8: Native MISRA C:2025 engine (62)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -274,6 +274,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | done |
 | 8.27 | Check reserved names and macros (20.15, 5.10) in source | 8.26, 3.1 | Q39b | 8.17 (split, part 2/3) | done |
 | 8.27a | Faster card close: slices side by side in the preflight, Go tests once | 8.27, 8.21e, 8.21j | Andrew 2026-12-18 (during CP 8.27) | new in Rev 8.3 (2026-12-18) | done |
+| 8.27b | Faster card close, part 2: the preflight test in its own package, the E2E suite without its long tail | 8.27a, 8.21e, 8.21j | Andrew 2026-12-18 (after CP 8.27a) | new in Rev 8.3 (2026-12-18) | todo |
 | 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | todo |
 | 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | todo |
 | 8.30 | Check escape-sequence termination (4.1) | 8.1 | D17 | 8.18 (split, part 2/4) | todo |
