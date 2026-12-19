@@ -160,6 +160,10 @@ Each question names its source. "Recommended" is the agent's recommendation toda
 - Milestone closes only, no nightly history: a stale fixture can sit for a whole milestone. (Corrected during the session: "less CI" was not a real saving. The repository is public, so Actions minutes are unmetered, and the nightly already runs on a schedule.)
 - Source: `draft.md` open question 3; roadmap SQLite triage.
 
+**A19. Which of three uncaught bug classes get a catcher in v0.4.1?** (Added 2026-12-19, for the follow-up pass.) A review of `docs/bug-classes.json` found no catcher for: input chosen to make work explode (for example colliding keys in `t_map`, whose hash is fixed and public); state left half-updated when a call fails; and calls made in the wrong order (use before init, close twice). The ruling "every bug class caught before the pilot" covers them once they are registered.
+- (Recommended) Register all three. The first gets a work count per input size on the slices that take outside data; the other two get contract checks on slices that hold state. Rough cost: 1 to 2 checkpoints each.
+- Register them and rule the last two over to v0.5.0's contracts, as a recorded exception.
+
 ### Part B: promises and rules
 
 **B1. Are the Tier 0 integer types exact-width or minimum-width?** The lane headers assert `sizeof(t_u16) == 2` and `sizeof(t_u32) == 4`, which hold only for 8-bit bytes. On a 16-bit-byte target no 8-bit object exists; on a 32-bit-byte target no 16-bit object exists either.

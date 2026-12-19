@@ -19,7 +19,7 @@ The grill-me was held 2026-12-10, so this draft is scope-decided; the plan pack 
 - **A11:** one pair-against-native harness with two backends covers what the lemma cannot; the residue is a named declared-gap row.
 - **A12:** proof budgets: floor 10 s, k = 2, re-tuned once from the frozen L5 baseline.
 - **A13:** the vacuity gate: an unreachable site reports `not_checked`, never `pass`.
-- **A14:** caps of 60 logical lines, complexity 10 and nesting 3 in m5, measured before and after; the nesting cap is a new lint rule.
+- **A14:** caps of 60 logical lines, complexity 10 and nesting 3 in m5, measured before and after; the nesting cap is a new lint rule. *[Moved before the m4 baseline by A18, Andrew 2026-12-19.]*
 - **A15:** the Horkos behavioural spec is written privately, off the critical path.
 - **A16:** abstracts are structured comments in the slice header; one core is the dry run.
 - **A17:** the nightly gains a per-fixture pass and flake history; a manual release checklist of about 20 items starts here.
@@ -122,6 +122,46 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
   - the per-run layer-skip catcher (mode-aware audit sampling, the L-049 skip removed) in the first milestone;
   - short-routine timing verdicts from instruction counts plus a static pipeline model in m4 (layout spread and quiet mode are v0.4.0 CP 8.21k);
   - the unverified-path rule's gap ledger: owner, release, containment claim, and stale rows fail.
+
+## Prove the guards, simplify the rest (Andrew, 2026-12-19)
+
+**Decided (Andrew, 2026-12-19):** the MISRA checks and the other gates are guardrails, because AI-written code cannot be trusted. They stay until Ambrosia can do their job, whether or not they find anything today. v0.4.1 proves that each guard fires and simplifies the process around the guards. v0.4.0 is still being built; where one of its remaining cards owns an item, the card is named.
+
+1. **Guard-fire tests (m0).** 82 MISRA rows in `docs/misra/coverage.json` are `partial` with no owner and no failing fixture; none of the remaining v0.4.0 cards takes the group. Most say "Cppcheck addon only; no negative fixture yet". No test or fixture names six of Tartarus's own rules: `T-L1-FUNC-LEN`, `T-L1-COMPLEXITY`, `T-L1-PARAMS`, `T-L1-FNPTR-CONST`, `T-L1-QUARANTINE-LOC`, `T-L1-QUARANTINE-COMPLEXITY`.
+   - Shape: a few slices under `testdata/`, one small bad file per rule, and a table of file, line and expected rule, so one check run proves many rules at once.
+   - A test fails when a static rule has no row. The list of rules without one starts measured and only shrinks.
+   - Done when every row with a static or compiler check has a failing example, and a rule that does not fire is fixed, not excused. Rows that only a review can settle name the review.
+2. **Holes already found (m0).**
+   - `#line` hides native findings below Tier 0: on a `c89_lp64` slice the Rule 6.3 finding vanished once `#line 4 "elsewhere.h"` stood above it (run 2026-12-19; another rule still failed the slice). Tier 0 bans `#line`. Fix: decide ownership by the real file.
+   - `#pragma GCC system_header` has the same shape in rules that ask clang for system headers (21 uses in `tools/tartarus-lint/src`; shown for `T-M25-R17-12` in CP 8.24's notes; Rule 6.3 is not affected).
+   - `L3-sparc64-user` is skipped on all 28 core slices, because they are freestanding, while the bug-class table counts it as the catcher of `END-BE64`. Five slices get 64-bit big-endian runs through `L3-kernel`. Running it on freestanding slices took 0.2 to 0.6 s each when measured in CP 7.13e, with no finding.
+   - The register should also check that a catcher marked `exists` really ran on a core slice in the last full run.
+   - The drop list for rules that do not apply to C90 (9.4, 18.8) also drops them on Tiers 1 to 3, where they apply.
+   - The linter's self-test rules are compiled into the image: the CMake option defaults to on and the Dockerfile does not turn it off.
+3. **Bug classes missing from the register.** Caught already, to be listed: null dereference, lossy integer conversion, unsigned wrap. Owned by v0.4.0 cards, to be listed: weak tests (10.12, 10.13), secrets not wiped (9.21), overlapping copies (8.34). No catcher found: question A19.
+4. **A simpler process.** New process machinery replaces old machinery. The cost of closing a card is measured at the start and the end of the release. No guard is removed or loosened to get there.
+5. **The plan pack is data.** v0.4.0's pack grew by hand: `STATE.md` passed 900 KB, about 350 KB of it done log and 520 KB notes, and 172 of 203 done cards still have open "Done when" boxes. From v0.4.1 on:
+   - one small structured file per card: status, dependencies, done-when items with their evidence, decisions;
+   - the index, counts, current and next card, done log and review page are generated from those files, and the same input gives the same bytes;
+   - a changed decision replaces the old text, and git keeps the history; no inline "changed by" markers;
+   - every note has an owner card or is closed; a check fails on one that has neither.
+   The file format and the generator are the plan pack's first card. This replaces "in the same shape as v0.4.0's" in `docs/roadmap.md`.
+
+## Function size and assertion strength (Andrew, 2026-12-19)
+
+**Decided (Andrew, 2026-12-19; row A18 in `grill_me_questions_decisions.md`).** MISRA C:2025 stays the one standard Tartarus claims. Rules from elsewhere are taken only where they catch something MISRA and the gates do not. Two came out of a comparison with the Power of 10.
+
+Counted on 0de291f with a text script (the slices' own `.c` sources in `core/`, no tests or fuzz drivers; approximate, not the linter's logical lines): 646 functions, the longest 61 lines, one over 60. Of the 295 over 10 lines, 268 have exactly one assertion and 27 have two or more.
+
+- **Caps before the baseline.** A14's caps (60 lines, complexity 10, nesting 3) move from m7 to before m4 freezes the L5 baseline, because splitting functions afterwards changes the proofs under it. Measure in m0, split together with the m1 runtime split where they share a slice, then turn the caps on.
+  - Length looks nearly free. Complexity and nesting are not measured yet, and nesting needs a new check. Complexity counts each `&&` and `||`.
+  - New helpers stay out of the public headers, so the v0.5.1 API freeze is untouched. A split in a hot loop must hold its benchmark. v0.5.0's one function per translation unit decides how helpers are linked, so split once with that in mind.
+- **Assertions: strength, not count.** Two per function would ask for about 268 more, many of them filler, against the ruling "assert only where a real precondition exists" (2026-12-04), and v0.7.0 must classify every site.
+  - `T-L1-ASSERT-DENSITY` only looks for a call, so `t_assert(T_TRUE)` or a bare `t_assert_fail` call satisfies it. From v0.4.1 neither counts, nor does a condition the compiler can fold to true, nor a repeat of an earlier assertion in the same function.
+  - A13's vacuity gate covers sites that are never reached.
+  - A report, not a gate, lists functions over 10 lines that check their inputs but state nothing about their result: the work list for v0.5.0's contracts.
+- **Long horizon.** What a function promises belongs to v0.5.0's per-function contracts, which Horkos checks and Ambrosia carries on. Letting a proved contract stand in for the assertion rule would loosen a gate, so it needs Andrew's own ruling then.
+- **Not adopted:** one pointer level and no function pointers.
 
 ## Theme
 
