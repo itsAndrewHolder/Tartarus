@@ -164,7 +164,7 @@ static void test_args(t_os_t *os)
     os_is(t_os_open(os, bad, (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("/dev/null", 9U), (t_u32)T_OS_FLAG_READ, NULL), T_OS_ERR_ARG);
     os_is(t_os_open(os, view_of("", 0U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
-    os_is(t_os_open(os, view_of("a\0b", 3U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
+    os_is(t_os_open(os, view_of("a\0" "b", 3U), (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);
     bad.ptr = g_long_path;
     bad.len = (t_u32)T_OS_PATH_MAX + 1U;
     os_is(t_os_open(os, bad, (t_u32)T_OS_FLAG_READ, &fd), T_OS_ERR_ARG);

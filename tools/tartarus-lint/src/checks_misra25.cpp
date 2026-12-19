@@ -1,5 +1,6 @@
 #include "checks_misra25.h"
 #include "reserved_names.h"
+#include "llvm/ADT/StringExtras.h"
 
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/FileManager.h"
@@ -9492,6 +9493,69 @@ void reportUnusedObjects(const ObjectIndex &objects, std::vector<LintDiagnostic>
     }
 }
 
+// Rule 4.1. Work within one literal at a time. An escaped backslash
+// consumes both bytes, so the following x or digit is ordinary text.
+static void checkR41(Misra25Ctx &ctx) {
+    const auto &sm = ctx.ast.getSourceManager();
+    std::set<unsigned> seen;
+    for (const auto &literal : ctx.ppState.escapedLiterals) {
+        auto loc = sm.getSpellingLoc(literal.loc);
+        if (sm.isWrittenInScratchSpace(loc)) loc = sm.getExpansionLoc(literal.loc);
+        if (!ctx.locInSlice(loc) || !seen.insert(loc.getRawEncoding()).second) continue;
+        const auto &s = literal.spelling;
+        const auto open = s.find_first_of("\"'");
+        if (open == std::string::npos || open + 1 >= s.size() || s.back() != s[open]) continue;
+        const auto end = s.size() - 1;
+        std::string split;
+        size_t from = 0;
+        for (size_t i = open + 1; i < end;) {
+            if (s[i++] != '\\' || i == end) continue;
+            const bool hex = s[i] == 'x';
+            if (hex) ++i;
+            const size_t start = i;
+            if (hex) {
+                while (i < end && llvm::isHexDigit(s[i])) ++i;
+            } else {
+                while (i < end && i - start < 3 && s[i] >= '0' && s[i] <= '7') ++i;
+            }
+            if (i == start) {
+                if (!hex) ++i;
+                continue;
+            }
+            // An escape too large for the literal element can
+            // swallow the intended next digit. Keep leading zeroes.
+            size_t boundary = i;
+            if (hex) {
+                clang::QualType element = ctx.ast.CharTy;
+                if (s[0] == 'L') element = ctx.ast.WCharTy;
+                if (s[0] == 'u' && open == 1) element = ctx.ast.Char16Ty;
+                if (s[0] == 'U') element = ctx.ast.Char32Ty;
+                const size_t digits = ctx.ast.getTypeSize(element) / 4;
+                size_t first = start;
+                while (first < i && s[first] == '0') ++first;
+                if (digits && i - first > digits) boundary = first + digits;
+            }
+            if (boundary == end || s[boundary] == '\\') continue;
+            split.append(s, from, boundary - from);
+            split += "\" " + s.substr(0, open) + "\"";
+            from = boundary;
+        }
+        if (!from) continue;
+        std::vector<LintFix> fixes;
+        // Adjacent character constants cannot be concatenated. Never
+        // replace a macro invocation with a fragment of its expansion.
+        if (s[open] == '"' && literal.loc.isFileID()) {
+            LintFix fix;
+            auto range = clang::CharSourceRange::getTokenRange(loc, loc);
+            if (ctx.makeLintFix(range, split + s.substr(from), "suggested", "T-M25-R4-1", fix))
+                fixes.push_back(fix);
+        }
+        ctx.addM25Diag("T-M25-R4-1", loc, "Text runs into a numeric escape.",
+                       "Check the intended digits. Split the string or encode the next character "
+                       "as another escape.", fixes);
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -9556,6 +9620,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR28,
+    },
+    {
+        "T-M25-R4-1",
+        "4.1",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR41,
     },
     {
         "T-M25-R5-1",
@@ -9797,6 +9869,16 @@ Misra25PPCallbacks::Misra25PPCallbacks(clang::Preprocessor &pp,
         const auto &sm = PP_.getSourceManager();
         auto loc = sm.getExpansionLoc(tok.getLocation());
         if (loc.isValid()) State_->filesWithCode.insert(sm.getFileID(loc).getHashValue());
+        // Keep individual spellings before concatenation and error recovery
+        // (an overflowing hex escape can leave no StringLiteral in the AST).
+        if (clang::tok::isStringLiteral(tok.getKind()) ||
+            tok.isOneOf(clang::tok::char_constant, clang::tok::wide_char_constant,
+                        clang::tok::utf8_char_constant, clang::tok::utf16_char_constant,
+                        clang::tok::utf32_char_constant)) {
+            auto spelling = PP_.getSpelling(tok);
+            if (spelling.find('\\') != std::string::npos)
+                State_->escapedLiterals.push_back({tok.getLocation(), std::move(spelling)});
+        }
     });
 }
 

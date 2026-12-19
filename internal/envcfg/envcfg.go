@@ -472,3 +472,14 @@ func CheckJobs(b Budget) int {
 	}
 	return min(n, MaxSandboxSlots(b))
 }
+
+// ToolSlots (CP 8.30) is how many tools one runner process starts at once:
+// the sandbox's CPU count ($TARTARUS_SANDBOX_CPUS, which the container is
+// given), never more than Go's own count of usable CPUs.
+func ToolSlots() int {
+	n := runtime.GOMAXPROCS(0)
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(SandboxCPUsEnv))); err == nil && v > 0 {
+		n = min(n, v)
+	}
+	return max(n, 1)
+}

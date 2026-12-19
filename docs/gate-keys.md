@@ -394,6 +394,15 @@ process narrows itself to the island at start (`envcfg.PinToIsland`), however it
 started. `TestSchedulerHostSafety` (run by name) checks it all with more checks than the
 island holds.
 
+**One tool per CPU inside a sandbox** (CP 8.30). A check starts all its gates at once, so a
+runner used to start over 20 compilers, analyzers and proofs on 6 CPUs, and every tool's
+time limit ran while it shared them. `runCmd` (`internal/gates/executil.go`) now hands out
+one slot per sandbox CPU (`envcfg.ToolSlots`): a tool waits for a slot, and its limit and
+its reported duration start when it has one. No limit changed; the sandbox's own deadline
+still bounds the whole check, waiting included. A tool stopped by its limit says so in its
+diagnostic (`clang-20 timed out after 30s.`), and a build stopped that way has the fault
+class `timeout`, so it no longer counts as the compile error a negative probe expects.
+
 **No per-layer split.** Item 5 of the card (Andrew's Q8: only if timing shows real
 minutes won): `internal/gates` stays one package. The per-gate code keys (§3) already
 confine a gate edit to that gate's cached results, and the exec and proof keys above

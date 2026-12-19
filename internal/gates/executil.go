@@ -95,7 +95,36 @@ func hasCoreBin() bool {
 	return err == nil && !info.IsDir()
 }
 
+// toolSlots (CP 8.30) holds one slot per CPU of this process. runCmd starts a
+// tool only with a slot, so a tool's time limit measures the tool and not the
+// queue for a CPU: a full check of core/t_os once started over 20 tools on 6
+// CPUs, and a compile that needs 11 s of CPU ran into its 30 s limit.
+var toolSlots = make(chan struct{}, envcfg.ToolSlots())
+
+// toolSlotHeld marks a context whose owner already holds a slot.
+type toolSlotHeld struct{}
+
+// holdToolSlot waits for a free slot (or for ctx to end) and returns a
+// context whose runCmd calls use that slot, with the function that frees it.
+func holdToolSlot(ctx context.Context) (context.Context, func()) {
+	if ctx.Value(toolSlotHeld{}) != nil {
+		return ctx, func() {}
+	}
+	slots := toolSlots
+	select {
+	case slots <- struct{}{}:
+		return context.WithValue(ctx, toolSlotHeld{}, true), func() { <-slots }
+	case <-ctx.Done():
+		return ctx, func() {}
+	}
+}
+
+// runCmd runs one tool to its end or to timeout, which starts once the tool
+// has a CPU slot; Duration leaves the wait out. A timed-out tool's Stderr ends
+// with a line saying so, or a caller that prints Stderr would report nothing.
 func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin string, args ...string) cmdResult {
+	ctx, release := holdToolSlot(ctx)
+	defer release()
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -124,6 +153,12 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		res.TimedOut = true
 		res.ExitCode = -1
+		if ctx.Err() == nil {
+			if res.Stderr != "" && !strings.HasSuffix(res.Stderr, "\n") {
+				res.Stderr += "\n"
+			}
+			res.Stderr += fmt.Sprintf("%s timed out after %s.\n", filepath.Base(bin), timeout)
+		}
 		return res
 	}
 	if err != nil {

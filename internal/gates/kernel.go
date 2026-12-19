@@ -654,6 +654,9 @@ func bootKernelWith(ctx context.Context, row lanes.Lane, tmpDir, kernel string, 
 	if id, err := kernelInitramfsKey(row, initData, progs); err == nil {
 		spec.pinned = map[string]string{initrd: id}
 	}
+	// The slot comes first: the watch and the emulator count one budget.
+	ctx, release := holdToolSlot(ctx)
+	defer release()
 	stop := watchKernelBoot(ctx, filepath.Join(tmpDir, kernelControlSocket), kernelBootBudget(row))
 	res := runExec(ctx, spec)
 	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res, guest: stop()}

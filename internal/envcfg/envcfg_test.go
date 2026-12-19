@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
 	"time"
 
@@ -259,6 +260,20 @@ func TestL5AssertFormEnv(t *testing.T) {
 		t.Setenv(L5AssertFormEnv, in)
 		if got := L5AssertForm(); got != want {
 			t.Fatalf("%s=%q: got %q, want %q", L5AssertFormEnv, in, got, want)
+		}
+	}
+}
+
+// TestToolSlots (CP 8.30): one tool per sandbox CPU, at least one, and never
+// more than Go may use.
+func TestToolSlots(t *testing.T) {
+	usable := runtime.GOMAXPROCS(0)
+	for env, want := range map[string]int{
+		"1": 1, "": usable, "0": usable, "x": usable, "100000": usable,
+	} {
+		t.Setenv(SandboxCPUsEnv, env)
+		if got := ToolSlots(); got != want {
+			t.Errorf("ToolSlots with %q CPUs = %d, want %d", env, got, want)
 		}
 	}
 }

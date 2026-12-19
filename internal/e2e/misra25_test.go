@@ -176,6 +176,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "preproc" {
 				t.Run("probe", func(t *testing.T) { checkPreprocessor(t, image) })
 			}
+			if slug == "r4_1" {
+				t.Run("probe", func(t *testing.T) { checkEscapeTokens(t, image) })
+			}
 			if slug == "unused" {
 				t.Run("probe", func(t *testing.T) { checkUnusedEntities(t, image) })
 			}
@@ -256,6 +259,16 @@ func TestMisra25(t *testing.T) {
 					}
 					if matched == nil {
 						t.Fatalf("neg fixture %s/%s missing %s at %s:%d:\n%s", r.Slug, dirName, r.Rule, r.File, r.Line, out)
+					}
+					if slug == "r4_1" {
+						want := map[string]string{
+							"neg_hex_runon":   "\"\\x2e\" \"Z\"",
+							"neg_octal_runon": "\"\\012\" \"3\"",
+						}[dirName]
+						if len(matched.Fixes) != 1 || matched.Fixes[0].Replacement != want ||
+							matched.Fixes[0].Applicability != diag.ApplicabilitySuggested {
+							t.Fatalf("%s: want suggested split %q, got %+v", dirName, want, matched.Fixes)
+						}
 					}
 					if r.Hint != "" && !strings.Contains(matched.Hint, r.Hint) {
 						t.Fatalf("neg fixture %s/%s: %s hint %q does not name %q", r.Slug, dirName, r.Rule, matched.Hint, r.Hint)
@@ -3453,5 +3466,47 @@ local_idle: /* want 2.6 */
 				t.Errorf("%s: unexpected report at %s", flag, at)
 			}
 		}
+	}
+}
+
+// Include a hex overflow that Clang can reject before creating an AST node.
+func checkEscapeTokens(t *testing.T, image string) {
+	const source = `int a = '\123Z';
+int b = '\x2e';
+const char *c = "\\0123\n\x0002e";
+const char *d = "\07X\x2eY";
+const char *e = "\x41B";
+int f = L'\x41B';
+int g = L'\12!';
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	release := acquireProcessSlot(t)
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
+		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier3",
+		"/workspace/src/a.c", "--", "-std=c89")
+	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+	if err != nil || ctx.Err() != nil {
+		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+	}
+	want := map[int]string{1: "", 4: `"\07" "X\x2e" "Y"`, 5: `"\x41" "B"`, 7: ""}
+	for _, d := range ds {
+		if d.RuleID != "T-M25-R4-1" {
+			continue
+		}
+		repl, ok := want[d.Line]
+		if !ok || (repl == "" && len(d.Fixes) != 0) || (repl != "" && (len(d.Fixes) != 1 || d.Fixes[0].Replacement != repl || d.Fixes[0].Applicability != diag.ApplicabilitySuggested)) {
+			t.Fatalf("unexpected escape finding: %+v", d)
+		}
+		delete(want, d.Line)
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing escape findings %v: %s %s", want, out, stderr)
 	}
 }

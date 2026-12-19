@@ -970,6 +970,19 @@
       ],
       "reason": "Andrew 2026-12-18 (CP 8.28b): 'Increase the Go test limit to a clean, rounded number, similar to the increase we just did for the 210s limit.' With an empty proof store internal/diag took 543.7 s of the 600 s on the power-saver profile, because its replacement check proves every replacement slice. 10 minutes times the same 1.75 is 17.5, rounded to 20. No test is skipped or changed and a test that hangs still fails",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIypiVftdAuzS9mP7acVOdZ4xtkTCO6FxyE0stmBcoMw39\nTr37P7q2xm0Y5cW81KZoCL0ieM58EqO0FGYUztOA0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-073",
+      "date": "2026-12-19",
+      "checkpoint": "8.30",
+      "kind": "e",
+      "what": "Raise max_amendments once per slice, from 6 to 7 for t_json and from 27 to 28 for t_os. The paths show the cumulative changes since the milestone base.",
+      "paths": [
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 7",
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 28"
+      ],
+      "reason": "Andrew approved both increases on 2026-12-19 for CP 8.30. Split numeric escapes from following text in locked JSON and OS test literals while preserving the input bytes and all assertions. Both slices have spent their amendment budgets. Rule 4.1 stays active on all tests.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDdmGVBkLAUZTOo4JMrFGbIYoStw942zGYeCXjBzuOCkWh\nSied65h+brnaG9Cmal7X0eaHMjNPM41P4BVIFkQgI=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -104,8 +104,8 @@ static const tv_acc_t tv_acc[TV_ACC_ROWS] = {
     { "{\"a\":0}", 7U, 5U, 3U }, /* A04 */
     { "{\"a\":[]}", 8U, 8U, 3U }, /* A05 */
     { "{\"a\":{},\"b\":{}}", 15U, 11U, 5U }, /* A06 */
-    { "{\012 \"Day\": 26,\012 \"Month\": 9,\012 \"Year\": 12"
-        "\012 }", 41U, 16U, 7U }, /* A07 */
+    { "{\012" " \"Day\": 26,\012" " \"Month\": 9,\012" " \"Year\": 12"
+        "\012" " }", 41U, 16U, 7U }, /* A07 */
     { "{\"a\": 0, \"b\": \"c\"}", 18U, 23U, 5U }, /* A08 */
     { "[10]", 4U, 28U, 2U }, /* A09 */
     { "{\"boolVar\" : true }", 19U, 30U, 3U }, /* A10 */
@@ -137,12 +137,12 @@ static const tv_acc_t tv_acc[TV_ACC_ROWS] = {
     { "{\"\":\"\"}", 7U, 98U, 3U }, /* A36 */
     { "\"\\uD83D\\uDE00\"", 14U, 101U, 1U }, /* A37 */
     { "\"\\ud800\\udc00\"", 14U, 102U, 1U }, /* A38 */
-    { "\"caf\303\251 \342\202\254 \360\237\230\200\"", 16U, 103U, 1U }, /* A39 */
+    { "\"caf\303\251" " \342\202\254" " \360\237\230\200\"", 16U, 103U, 1U }, /* A39 */
     { "\"\177\"", 3U, 104U, 1U }, /* A40 */
     { "\"/\"", 3U, 105U, 1U }, /* A41 */
     { "[[],[[]],{}]", 12U, 106U, 5U }, /* A42 */
     { "{\"a\":{\"b\":{\"c\":[1,{\"d\":null}]}}}", 32U, 111U, 11U }, /* A43 */
-    { " \011\015\012{ \"k\" : [ 1 , 2 ] } \011\015\012", 27U, 122U, 5U }, /* A44 */
+    { " \011\015\012" "{ \"k\" : [ 1 , 2 ] } \011\015\012", 27U, 122U, 5U }, /* A44 */
     { "\"\357\273\277\"", 5U, 127U, 1U }, /* A45 */
     { "\"\302\200\"", 4U, 128U, 1U }, /* A47 */
     { "\"\337\277\"", 4U, 129U, 1U }, /* A48 */
@@ -294,7 +294,7 @@ static const exp_tok_t tv_toks[TV_TOKEN_COUNT] = {
 
 /* Refused rows (R102 and R103 are built at run time): input, length, status. */
 static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
-    { "{\"a\"\0120}", 7U, T_JSON_ERR_INVAL }, /* R01 */
+    { "{\"a\"\012" "0}", 7U, T_JSON_ERR_INVAL }, /* R01 */
     { "{\"a\", 0}", 8U, T_JSON_ERR_INVAL }, /* R02 */
     { "{\"a\": {2}}", 10U, T_JSON_ERR_INVAL }, /* R03 */
     { "{\"a\": {2: 3}}", 13U, T_JSON_ERR_INVAL }, /* R04 */
@@ -323,7 +323,7 @@ static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
     { "[10}", 4U, T_JSON_ERR_INVAL }, /* R26 */
     { "[1,,3]", 6U, T_JSON_ERR_INVAL }, /* R27 */
     { "[\"a\": 1]", 8U, T_JSON_ERR_INVAL }, /* R28 */
-    { "key1: \"value\"\012key2 : 123", 24U, T_JSON_ERR_INVAL }, /* R29 */
+    { "key1: \"value\"\012" "key2 : 123", 24U, T_JSON_ERR_INVAL }, /* R29 */
     { "a: 0garbage", 11U, T_JSON_ERR_INVAL }, /* R30 */
     { "\"key {1\": 1234", 14U, T_JSON_ERR_INVAL }, /* R31 */
     { "", 0U, T_JSON_ERR_PART }, /* R32 */
@@ -354,8 +354,8 @@ static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
     { "{} x", 4U, T_JSON_ERR_INVAL }, /* R57 */
     { "{}{}", 4U, T_JSON_ERR_INVAL }, /* R58 */
     { "{}\000", 3U, T_JSON_ERR_INVAL }, /* R59 */
-    { "\013{}", 3U, T_JSON_ERR_INVAL }, /* R60 */
-    { "\014{}", 3U, T_JSON_ERR_INVAL }, /* R61 */
+    { "\013" "{}", 3U, T_JSON_ERR_INVAL }, /* R60 */
+    { "\014" "{}", 3U, T_JSON_ERR_INVAL }, /* R61 */
     { "[1]]", 4U, T_JSON_ERR_INVAL }, /* R62 */
     { "[1}", 3U, T_JSON_ERR_INVAL }, /* R63 */
     { "{\"a\":1]", 7U, T_JSON_ERR_INVAL }, /* R64 */
@@ -369,10 +369,10 @@ static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
     { "\"\\u12\"", 6U, T_JSON_ERR_INVAL }, /* R72 */
     { "\"\\u12", 5U, T_JSON_ERR_PART }, /* R73 */
     { "\"\\U0041\"", 8U, T_JSON_ERR_INVAL }, /* R74 */
-    { "\"a\000b\"", 5U, T_JSON_ERR_INVAL }, /* R75 */
-    { "\"a\037b\"", 5U, T_JSON_ERR_INVAL }, /* R76 */
-    { "\"a\011b\"", 5U, T_JSON_ERR_INVAL }, /* R77 */
-    { "\"a\012b\"", 5U, T_JSON_ERR_INVAL }, /* R78 */
+    { "\"a\000" "b\"", 5U, T_JSON_ERR_INVAL }, /* R75 */
+    { "\"a\037" "b\"", 5U, T_JSON_ERR_INVAL }, /* R76 */
+    { "\"a\011" "b\"", 5U, T_JSON_ERR_INVAL }, /* R77 */
+    { "\"a\012" "b\"", 5U, T_JSON_ERR_INVAL }, /* R78 */
     { "'a'", 3U, T_JSON_ERR_INVAL }, /* R79 */
     { "\"\\uD800\"", 8U, T_JSON_ERR_INVAL }, /* R80 */
     { "\"\\uDC00\"", 8U, T_JSON_ERR_INVAL }, /* R81 */
@@ -394,12 +394,12 @@ static const tv_rej_t tv_rej[TV_REJ_ROWS] = {
     { "\"\340\200\200\"", 5U, T_JSON_ERR_INVAL }, /* R97 */
     { "\"\360\200\200\200\"", 6U, T_JSON_ERR_INVAL }, /* R98 */
     { "\"\365\200\200\200\"", 6U, T_JSON_ERR_INVAL }, /* R99 */
-    { "\357\273\277{}", 5U, T_JSON_ERR_INVAL }, /* R100 */
-    { "[\303\251]", 4U, T_JSON_ERR_INVAL }, /* R101 */
+    { "\357\273\277" "{}", 5U, T_JSON_ERR_INVAL }, /* R100 */
+    { "[\303\251" "]", 4U, T_JSON_ERR_INVAL }, /* R101 */
     { "\"\340\237\277\"", 5U, T_JSON_ERR_INVAL }, /* R104 */
     { "\"\355\277\277\"", 5U, T_JSON_ERR_INVAL }, /* R105 */
     { "\"\360\217\277\277\"", 6U, T_JSON_ERR_INVAL }, /* R106 */
-    { "\"\342(\241\"", 5U, T_JSON_ERR_INVAL } /* R107 */
+    { "\"\342" "(\241\"", 5U, T_JSON_ERR_INVAL } /* R107 */
 };
 
 /* Count-mode rows: input, length, count. */
@@ -448,7 +448,7 @@ static const tv_esc_t tv_esc[TV_ESC_ROWS] = {
       "\360\237\230\200", 4U }, /* E12 */
     { "\"\\", 2U, T_JSON_OK,
       "\\\"\\\\", 4U }, /* E13 */
-    { "line1\012line2", 11U, T_JSON_OK,
+    { "line1\012" "line2", 11U, T_JSON_OK,
       "line1\\nline2", 12U }, /* E14 */
     { "\303", 1U, T_JSON_ERR_INVAL,
       "", 0U }, /* E15 */

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "escapes",
+  "purpose": "Check numeric escape boundaries for Rule 4.1",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "escapes.h",
+  "sources": ["escapes.c"],
+  "tests": ["test_escapes.c"],
+  "formal_harnesses": []
+}

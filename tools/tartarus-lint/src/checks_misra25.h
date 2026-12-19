@@ -73,6 +73,11 @@ struct Misra25PPState {
     };
     // Per inclusion, even when two headers have the same basename.
     std::set<unsigned> filesWithCode;
+    struct Literal {
+        clang::SourceLocation loc;
+        std::string spelling;
+    };
+    std::vector<Literal> escapedLiterals;
     std::vector<clang::SourceLocation> lateIncludes, badHeaderNames;
     std::vector<clang::SourceLocation> argumentDirectives, nonBooleanConditions;
     // Every #define and #undef a slice file writes (CP 8.27, Rule 20.15).

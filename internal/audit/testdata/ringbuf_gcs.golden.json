@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 56,
+    "compliant": 57,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 92
+    "unenforced": 91
   },
   "rows": [
     {
@@ -482,15 +482,16 @@
       "kind": "rule",
       "original_category": "required",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
-        "static-decidable",
-        "review"
+        "static-decidable"
       ],
       "evidence": [
-        "T-MISRA-4.1"
+        "T-MISRA-4.1",
+        "T-M25-R4-1",
+        "testdata/misra25/r4_1/neg_hex_runon"
       ],
-      "owner_checkpoint": "8.30"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 4.2",

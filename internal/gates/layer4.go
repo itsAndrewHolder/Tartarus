@@ -375,16 +375,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
 	}
 	if compRes.ExitCode != 0 {
-		ds := diag.ParseCompilerDiagnostics(p.Gate, p.Compiler, compRes.Stderr)
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate:     p.Gate,
-				Tool:     p.Compiler,
-				RuleID:   p.RuleID + "-COMPILE",
-				Severity: "error",
-				Message:  strings.TrimSpace(compRes.Stderr),
-			}}
-		}
+		ds := buildDiags(p.Gate, p.Compiler, p.RuleID+"-COMPILE", compRes)
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:       p.Gate,
@@ -393,7 +384,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Summary:    "compile failed",
 			},
 			Diags:    ds,
-			RunClass: diag.FaultCompile,
+			RunClass: buildFaultClass(compRes),
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
@@ -1093,13 +1084,7 @@ func coverageProgram(ctx context.Context, sliceDir, covTmp string, m *contract.M
 	}
 	totalMs := compRes.Duration.Milliseconds()
 	if compRes.ExitCode != 0 {
-		ds := diag.ParseCompilerDiagnostics(gateName, covCompiler, compRes.Stderr)
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate: gateName, Tool: covCompiler, RuleID: "T-L4-COVERAGE-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
-			}}
-		}
+		ds := buildDiags(gateName, covCompiler, "T-L4-COVERAGE-COMPILE", compRes)
 		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "compile failed"},
 			Diags: ds,

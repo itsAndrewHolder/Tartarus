@@ -1108,5 +1108,37 @@
     "rule": "T-M25-R2-8",
     "file": "unused.c",
     "line": 0
+  },
+  {
+    "slug": "r4_1",
+    "kind": "neg",
+    "dir": "neg_hex_runon",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 6
+  },
+  {
+    "slug": "r4_1",
+    "kind": "neg",
+    "dir": "neg_octal_runon",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 6
+  },
+  {
+    "slug": "r4_1",
+    "kind": "pos",
+    "dir": "pos_split_literal",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 0
+  },
+  {
+    "slug": "r4_1",
+    "kind": "pos",
+    "dir": "pos_terminated_by_quote",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 0
   }
 ]

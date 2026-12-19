@@ -418,17 +418,17 @@
   },
   {
    "id": "Rule 4.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
-    "static-decidable",
-    "review"
+    "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-4.1"
+    "T-MISRA-4.1",
+    "T-M25-R4-1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r4_1/neg_hex_runon",
    "owner_checkpoint": "8.30",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Native token check before string concatenation, plus the Cppcheck addon."
   },
   {
    "id": "Rule 4.2",
