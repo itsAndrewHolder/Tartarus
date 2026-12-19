@@ -55,7 +55,9 @@ var timingChecks = []timingCheck{
 		"a slice's bench run: one bench process (executeBench) per program, its harness warming up first; every check " +
 			"that compares bench numbers runs it once per round, each in its own sandbox"},
 	{"internal/gates/bench.go", "runOnBenchCPU", perRound,
-		"starts every timed bench program, one process per call, after keeping the bench CPU busy so its clock is up (CP 8.24)"},
+		"starts every timed bench program, one process per call, after keeping the bench CPU busy until its clock is up (CP 8.24, 8.33a)"},
+	{"internal/gates/bench.go", "wakeBurst", noCode,
+		"runs an empty loop on the bench CPU before a timed program and reads that CPU's clock; the loop is not timed (CP 8.33a)"},
 	{"internal/gates/bench.go", "calibrateBenchTicks", noCode,
 		"reads the TSC against wall time to turn ticks into seconds; no routine is timed, so no code layout enters it"},
 	{"internal/e2e/objconst_test.go", "TestObjConstZeroCostE2E", perRound,

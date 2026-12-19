@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -249,22 +250,93 @@ func compileBench(ctx context.Context, slice, bin string, inputs []string, adapt
 	return nil
 }
 
-// benchWakeSeconds is how long the bench CPU is kept busy before each timed
-// program (CP 8.24, Andrew 2026-12-18).
-const benchWakeSeconds = "0.5"
+// Before each timed program the bench CPU runs a busy loop in bursts of
+// benchWakeSeconds (CP 8.24) until benchWakeSteady bursts in a row end with its
+// clock up (CP 8.33a, Andrew 2026-12-19). benchWakeExtra is how many bursts
+// beyond the first benchWakeSteady one process may spend waiting: 20 s in all,
+// so a CPU that never gets there cannot use up a sandbox's time.
+const (
+	benchWakeSeconds = "0.5"
+	benchWakeSteady  = 2
+)
 
-// runOnBenchCPU runs one timed program on the bench CPU, after keeping that
-// CPU busy for benchWakeSeconds. While a bench compiles, its CPU idles and
-// drops to its lowest clock; on a power-saving profile it climbs back slowly,
-// and the counter ticks at a fixed rate, so the climb read as slower code
-// (identical ringbuf runs 23% apart, under 1% after the wake-up). The program
-// starts only if the wake-up ran its full time: timeout reports that as 124.
-func runOnBenchCPU(ctx context.Context, dir, cpu string, command ...string) (cmdResult, error) {
-	wake := runCmd(ctx, ArchTimeout, nil, dir, "timeout", benchWakeSeconds, "taskset", "-c", cpu, "sh", "-c", "while :; do :; done")
-	if wake.ExitCode != 124 {
-		return cmdResult{}, fmt.Errorf("wake bench CPU %s: exit %d, want 124 (busy until timeout ended it): %v: %s", cpu, wake.ExitCode, wake.Err, wake.Stderr)
+var benchWakeExtra atomic.Int64
+
+func init() { benchWakeExtra.Store(40) }
+
+// cpufreqDir is where Linux reports each CPU's clock.
+var cpufreqDir = "/sys/devices/system/cpu"
+
+// benchClockUp says whether a CPU runs at 80% or more of the highest clock its
+// power profile allows. A host that does not report its clock counts as up:
+// there is nothing to wait for.
+func benchClockUp(cpu string) bool {
+	var khz [2]int
+	for i, name := range []string{"scaling_cur_freq", "scaling_max_freq"} {
+		raw, err := os.ReadFile(filepath.Join(cpufreqDir, "cpu"+cpu, "cpufreq", name))
+		if err != nil {
+			return true
+		}
+		if khz[i], err = strconv.Atoi(strings.TrimSpace(string(raw))); err != nil || khz[i] <= 0 {
+			return true
+		}
 	}
-	return runCmd(ctx, ArchTimeout, nil, dir, "taskset", append([]string{"-c", cpu}, command...)...), nil
+	return khz[0] >= khz[1]/5*4
+}
+
+// wakeBurst keeps the bench CPU busy for benchWakeSeconds and returns whether
+// its clock was up at the end, read while the loop still ran: an idle CPU
+// reports no current clock. timeout says 124 when the loop ran its full time.
+func wakeBurst(ctx context.Context, dir, cpu string) (bool, error) {
+	done, last := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		up := false
+		for {
+			select {
+			case <-done:
+				last <- up
+				return
+			case <-tick.C:
+				up = benchClockUp(cpu)
+			}
+		}
+	}()
+	wake := runCmd(ctx, ArchTimeout, nil, dir, "timeout", benchWakeSeconds, "taskset", "-c", cpu, "sh", "-c", "while :; do :; done")
+	close(done)
+	up := <-last
+	if wake.ExitCode != 124 {
+		return false, fmt.Errorf("wake bench CPU %s: exit %d, want 124 (busy until timeout ended it): %v: %s", cpu, wake.ExitCode, wake.Err, wake.Stderr)
+	}
+	return up, nil
+}
+
+// runOnBenchCPU runs one timed program on the bench CPU once that CPU's clock
+// is up. While a bench compiles, its CPU idles and drops to its lowest clock;
+// on a power-saving profile it climbs back slowly, and the counter ticks at a
+// fixed rate, so the climb read as slower code (identical ringbuf runs 23%
+// apart). On battery the climb took 9 s, the first 6.5 s of it flat at 43%, so
+// the clock itself is read instead of a fixed wait or a steady speed. If the
+// clock is not up when the extra bursts are spent, the program is timed anyway
+// and the A/A ceiling judges the result.
+func runOnBenchCPU(ctx context.Context, dir, cpu string, command ...string) (cmdResult, error) {
+	for steady, n := 0, 1; steady < benchWakeSteady; n++ {
+		if n > benchWakeSteady && benchWakeExtra.Add(-1) < 0 {
+			break
+		}
+		up, err := wakeBurst(ctx, dir, cpu)
+		if err != nil {
+			return cmdResult{}, err
+		}
+		if up {
+			steady++
+		} else {
+			steady = 0
+		}
+	}
+	timed := append([]string{"taskset", "-c", cpu}, command...)
+	return runCmd(ctx, ArchTimeout, nil, dir, timed[0], timed[1:]...), nil
 }
 
 func executeBench(ctx context.Context, slice, program string, hz float64, cpu string, command []string) ([]BenchResult, error) {

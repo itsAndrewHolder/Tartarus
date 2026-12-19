@@ -146,8 +146,9 @@ func TestBenchOutput(t *testing.T) {
 	}
 }
 
-// TestBenchWakesCPU (CP 8.24): the bench CPU is kept busy right before every
-// timed program, and a wake-up that ends early stops the bench.
+// TestBenchWakesCPU (CP 8.24, CP 8.33a): the bench CPU is kept busy right
+// before every timed program until its clock is up, for a bounded time, and a
+// wake-up that ends early stops the bench.
 func TestBenchWakesCPU(t *testing.T) {
 	const program = "T_BENCH:foo median=100 p95=125 cpb=2.000000 bytes=50"
 	// The stand-in taskset logs its arguments; $WAKE says how it behaves
@@ -163,7 +164,68 @@ func TestBenchWakesCPU(t *testing.T) {
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 		return log
 	}
+	const burst = "-c 3 sh -c while :; do :; done\n"
+	// The stand-in clock files of CPU 3, whose limit is 3301000 kHz.
+	clock := func(t *testing.T, khz string) string {
+		t.Helper()
+		old, extra := cpufreqDir, benchWakeExtra.Load()
+		t.Cleanup(func() { cpufreqDir = old; benchWakeExtra.Store(extra) })
+		cpufreqDir = t.TempDir()
+		dir := filepath.Join(cpufreqDir, "cpu3", "cpufreq")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, v := range map[string]string{"scaling_cur_freq": khz, "scaling_max_freq": "3301000"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(v+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return filepath.Join(dir, "scaling_cur_freq")
+	}
+	bursts := func(t *testing.T, log string) int {
+		t.Helper()
+		if _, err := executeBench(context.Background(), "", "bench.c", 2e9, "3", []string{"/bench"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(log)
+		if err != nil || !strings.HasSuffix(string(got), burst+"-c 3 /bench\n") {
+			t.Fatalf("the program did not run right after a burst: %v\n%s", err, got)
+		}
+		return strings.Count(string(got), burst)
+	}
+	t.Run("clock_limits", func(t *testing.T) {
+		for khz, want := range map[string]bool{"1419430": false, "2640000": false, "2640800": true, "3268000": true, "junk": true} {
+			clock(t, khz)
+			if got := benchClockUp("3"); got != want {
+				t.Errorf("%s of 3301000 kHz: up = %v, want %v", khz, got, want)
+			}
+		}
+		if !benchClockUp("4") {
+			t.Error("a CPU that reports no clock must not be waited for")
+		}
+	})
+	t.Run("waits_for_the_clock", func(t *testing.T) {
+		cur := clock(t, "1400000")
+		// The third burst brings the clock up: it and the next one count.
+		log := fake(t, "if [ \"$(grep -c 'while :' "+"$0.n 2>/dev/null)\" = 2 ]; then echo 3268000 > "+cur+"; fi; echo 'while :' >> $0.n; exec sleep 10")
+		if n := bursts(t, log); n != 4 {
+			t.Fatalf("%d bursts, want 4", n)
+		}
+	})
+	t.Run("wait_is_bounded", func(t *testing.T) {
+		clock(t, "1400000")
+		benchWakeExtra.Store(3)
+		log := fake(t, "exec sleep 10")
+		if n := bursts(t, log); n != benchWakeSteady+3 {
+			t.Fatalf("%d bursts, want %d", n, benchWakeSteady+3)
+		}
+		// The allowance is the process's, not each program's.
+		if n := bursts(t, log); n != 2*benchWakeSteady+3 {
+			t.Fatalf("%d bursts after the second program, want %d", n, 2*benchWakeSteady+3)
+		}
+	})
 	t.Run("order", func(t *testing.T) {
+		clock(t, "3268000")
 		log := fake(t, "exec sleep 10")
 		for range 2 {
 			if out, err := executeBench(context.Background(), "", "bench.c", 2e9, "3", []string{"/bench", "arg"}); err != nil || len(out) != 1 {
@@ -174,7 +236,7 @@ func TestBenchWakesCPU(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := strings.Repeat("-c 3 sh -c while :; do :; done\n-c 3 /bench arg\n", 2)
+		want := strings.Repeat(burst+burst+"-c 3 /bench arg\n", 2)
 		if string(got) != want {
 			t.Fatalf("runs on the bench CPU:\n%swant:\n%s", got, want)
 		}
