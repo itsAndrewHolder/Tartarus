@@ -102,3 +102,9 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `113_c11_22_14` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-14` (`c11_strict` `mtx_lock` without dominating `mtx_init`, Rule 22.14, CP 9.3) |
 | `114_c11_22_15` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-15` (`c11_strict` `mtx_destroy` while mutex is locked, Rule 22.15, CP 9.3) |
 | `115_c11_on_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` (`portable` Tier 0 rejects C11 source with dialect error and no `T-L1-MISRA-22-*` finding, CP 9.3) |
+| `116_c11_22_16` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-16` (`c11_strict` Mutex left locked by its owner, Rule 22.16, CP 9.4) |
+| `117_c11_22_17` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-17` (`c11_strict` Unlock or condition wait without ownership, Rule 22.17, CP 9.4) |
+| `118_c11_22_18` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-18` (`c11_strict` Repeated acquisition of a non-recursive mutex, Rule 22.18, CP 9.4) |
+| `119_c11_22_19` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-19` (`c11_strict` Condition variable paired with different mutexes, Rule 22.19, CP 9.4) |
+| `120_c11_22_20` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-20` (`c11_strict` Thread-specific key accessed before creation or overwritten while live, Rule 22.20, CP 9.4) |
+| `121_c11_21_26` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-21-26` (`c11_strict` Timed lock on a mutex without timed support, Rule 21.26, CP 9.4) |

@@ -2487,6 +2487,90 @@
    "fixture": "testdata/negative/114_c11_22_15",
    "owner_checkpoint": "9.3",
    "note": "C11/C17 strict slices: native checker flags destroy while locked or unjoined."
+  },
+  {
+   "id": "Rule 22.16",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-16"
+   ],
+   "fixture": "testdata/negative/116_c11_22_16",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Mutex left locked by its owner. Review indirect calls."
+  },
+  {
+   "id": "Rule 22.17",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-17"
+   ],
+   "fixture": "testdata/negative/117_c11_22_17",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Unlock or condition wait without ownership. Review indirect calls."
+  },
+  {
+   "id": "Rule 22.18",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-18"
+   ],
+   "fixture": "testdata/negative/118_c11_22_18",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Repeated acquisition of a non-recursive mutex. Review indirect calls."
+  },
+  {
+   "id": "Rule 22.19",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-19"
+   ],
+   "fixture": "testdata/negative/119_c11_22_19",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Condition variable paired with different mutexes. Review indirect calls."
+  },
+  {
+   "id": "Rule 22.20",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-20"
+   ],
+   "fixture": "testdata/negative/120_c11_22_20",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Thread-specific key accessed before creation or overwritten while live. Review indirect calls."
+  },
+  {
+   "id": "Rule 21.26",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-21-26"
+   ],
+   "fixture": "testdata/negative/121_c11_21_26",
+   "owner_checkpoint": "9.4",
+   "note": "C11/C17 strict slices: Timed lock on a mutex without timed support. Review indirect calls."
   }
  ]
 }

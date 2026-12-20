@@ -2,7 +2,7 @@
 #include <threads.h>
 #include "c11_threads.h"
 
-// C11 threads positive fixture source
+// C11 threads positive fixture source. CP 9.4 pairs every wait with g_lock.
 static mtx_t g_lock;
 static cnd_t g_ready;
 static tss_t g_slot;
@@ -40,7 +40,7 @@ t_bool c11_threads_run(t_u32 input, t_u32 *out_value) {
     if ((out_value == NULL) || (input > 1000U)) {
         return T_FALSE;
     }
-    rc = mtx_init(&g_lock, mtx_plain);
+    rc = mtx_init(&g_lock, mtx_timed);
     t_assert(rc == thrd_success);
     rc = cnd_init(&g_ready);
     t_assert(rc == thrd_success);

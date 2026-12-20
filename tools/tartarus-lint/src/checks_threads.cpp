@@ -293,6 +293,70 @@ struct FuncThreadSummary {
     }
 };
 
+// A thread entry starts with no locks, even if its creator holds some.
+// Keep alternatives per identity, not the cross product of whole paths.
+// A small saturated depth makes loop joins finite while retaining recursion.
+struct Ownership {
+    std::map<MutexId, std::set<unsigned>> depths;
+    std::set<MutexId> liveKeys;
+    std::map<MutexId, unsigned> flags;
+
+    bool lacks(const MutexId &id, unsigned bit) const {
+        auto it = flags.find(id);
+        return bit && it != flags.end() && !(it->second & bit);
+    }
+
+    bool join(const Ownership &other) {
+        auto before = depths;
+        for (auto &[id, levels] : depths) {
+            if (!other.depths.count(id)) levels.insert(0);
+        }
+        for (const auto &[id, levels] : other.depths) {
+            auto &dst = depths[id];
+            if (dst.empty()) dst.insert(0);
+            dst.insert(levels.begin(), levels.end());
+        }
+        bool changed = false;
+        for (auto &[id, bits] : flags) {
+            auto it = other.flags.find(id);
+            unsigned merged = bits | (it == other.flags.end() ? ~0U : it->second);
+            changed |= merged != bits;
+            bits = merged;
+        }
+        auto count = liveKeys.size();
+        liveKeys.insert(other.liveKeys.begin(), other.liveKeys.end());
+        return changed || depths != before || count != liveKeys.size();
+    }
+};
+
+bool knownObject(const MutexId &id) {
+    auto *var = llvm::dyn_cast_or_null<clang::VarDecl>(id.root);
+    return var && !id.opaque && !var->getType()->isPointerType() &&
+           !llvm::isa<clang::ParmVarDecl>(var);
+}
+
+// Read the bits from the target's <threads.h>, not the host ABI.
+struct MutexTypes {
+    unsigned recursive = 0, timed = 0;
+    std::map<MutexId, unsigned> possible;
+
+    explicit MutexTypes(clang::ASTContext &ctx) {
+        for (auto *decl : ctx.getTranslationUnitDecl()->decls()) {
+            auto *en = llvm::dyn_cast<clang::EnumDecl>(decl);
+            if (!en || !en->isCompleteDefinition()) continue;
+            for (auto *value : en->enumerators()) {
+                if (value->getName() == "mtx_recursive") recursive = value->getInitVal().getLimitedValue();
+                if (value->getName() == "mtx_timed") timed = value->getInitVal().getLimitedValue();
+            }
+        }
+    }
+
+    static unsigned evaluate(const clang::Expr *flags, clang::ASTContext &ctx) {
+        clang::Expr::EvalResult result;
+        return flags->EvaluateAsInt(result, ctx) ? result.Val.getInt().getLimitedValue() : ~0U;
+    }
+};
+
 struct Block2211State {
     // Bit 1 = mayJoined, Bit 2 = mayDetached
     std::map<MutexId, unsigned> flags;
@@ -360,6 +424,35 @@ void collectSyncUseArgs(const clang::CallExpr *ce,
 
 } // namespace
 
+const clang::CallExpr *checkedAcquisition(const clang::Expr *condition, clang::ASTContext &ctx,
+                                          bool &successOnTrue) {
+    if (!condition) return nullptr;
+    auto *cmp = llvm::dyn_cast<clang::BinaryOperator>(condition->IgnoreParenImpCasts());
+    if (!cmp || !cmp->isEqualityOp()) return nullptr;
+    auto *lhs = cmp->getLHS()->IgnoreParenImpCasts();
+    auto *rhs = cmp->getRHS()->IgnoreParenImpCasts();
+    if (!llvm::isa<clang::CallExpr>(lhs)) std::swap(lhs, rhs);
+    auto *call = llvm::dyn_cast<clang::CallExpr>(lhs);
+    if (!call || !call->getNumArgs()) return nullptr;
+    clang::Expr::EvalResult value;
+    if (!rhs->EvaluateAsInt(value, ctx)) return nullptr;
+    bool success = false;
+    for (auto *decl : ctx.getTranslationUnitDecl()->lookup(&ctx.Idents.get("thrd_success"))) {
+        auto *item = llvm::dyn_cast<clang::EnumConstantDecl>(decl);
+        if (item && llvm::APSInt::isSameValue(item->getInitVal(), value.Val.getInt())) {
+            success = true;
+            break;
+        }
+    }
+    if (!success) return nullptr;
+    auto *target = call->getDirectCallee();
+    if (!target) return nullptr;
+    auto name = target->getName();
+    if (name != "mtx_lock" && name != "mtx_timedlock" && name != "mtx_trylock") return nullptr;
+    successOnTrue = cmp->getOpcode() == clang::BO_EQ;
+    return call;
+}
+
 bool threadsRulesActive(const clang::ASTContext &Ctx, const LintConfig &Cfg) {
     if (Cfg.quarantine) {
         return false;
@@ -402,7 +495,7 @@ bool ThreadsVisitor::locInSlice(clang::SourceLocation Loc) const {
 void ThreadsVisitor::addDiag(const std::string &RuleID,
                              clang::SourceLocation Loc,
                              const std::string &Msg,
-                             const std::string &Hint) {
+                             const std::string &Hint, const char *Severity) {
     const clang::SourceManager &SM = Ctx_.getSourceManager();
     clang::SourceLocation expLoc = SM.getExpansionLoc(Loc);
     if (expLoc.isInvalid()) {
@@ -421,7 +514,7 @@ void ThreadsVisitor::addDiag(const std::string &RuleID,
     }
     LintDiagnostic d;
     d.rule_id = RuleID;
-    d.severity = "error";
+    d.severity = Severity;
     d.file = relFile;
     d.line = line;
     d.column = col;
@@ -656,6 +749,11 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
     std::map<const clang::FunctionDecl *, FuncThreadSummary> summaries;
     std::set<MutexId> tuInits;
 
+    MutexTypes types(Ctx_);
+    std::map<MutexId, MutexId> pairs;
+    std::set<MutexId> keys;
+    std::set<const clang::FunctionDecl *> called, workers;
+
     // Seed direct facts from each function body.
     std::map<const clang::FunctionDecl *, std::set<const clang::FunctionDecl *>> directCallees;
     std::map<const clang::FunctionDecl *, std::set<MutexId>> localInitsInFunc;
@@ -703,6 +801,18 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
             // If a function references a void* param (typical worker arg) and
             // casts it to a sync pointer, mark touchesParamSync.
             directCallees[canon].insert(callee->getCanonicalDecl());
+            called.insert(callee->getCanonicalDecl());
+            if (cname == "thrd_create" && ce->getNumArgs() >= 2) {
+                workers.insert(extractFunctionArg(ce->getArg(1)));
+            } else if (cname == "mtx_init" && ce->getNumArgs() >= 2) {
+
+                // A flag is absent only when every known initialization lacks it.
+                types.possible[threadObjId(ce->getArg(0), Ctx_)] |=
+                    MutexTypes::evaluate(ce->getArg(1), Ctx_);
+            } else if ((cname == "tss_get" || cname == "tss_set" || cname == "tss_delete" ||
+                        cname == "tss_create") && ce->getNumArgs()) {
+                keys.insert(threadObjId(ce->getArg(0), Ctx_));
+            }
         }
         // Check if worker uses its void* parameter in any sync call via cast/local.
         if (fn->getNumParams() >= 1) {
@@ -913,6 +1023,41 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
         summaries = std::move(next);
     }
 
+    // CP 9.1 summaries are sets. A straight-line leaf with timed or
+    // recursive locking needs the actual order and multiplicity instead.
+    // Cache just those direct lock events. Keep the fixed point for calls
+    // with control flow and for transitive effects.
+    using LockEvent = std::pair<MutexId, std::string>;
+    std::map<const clang::FunctionDecl *, std::vector<LockEvent>> ordered;
+    for (auto *fn : SliceFuncs_) {
+        auto *canon = fn->getCanonicalDecl();
+        if (!called.count(canon)) continue;
+        auto cfg = clang::CFG::buildCFG(fn, fn->getBody(), &Ctx_, cfgOpts);
+        if (!cfg || cfg->size() != 3) continue;
+        std::vector<const clang::CallExpr *> calls;
+        collectAllCallsInStmt(fn->getBody(), calls);
+        std::vector<LockEvent> events;
+        bool precise = false;
+        std::set<MutexId> seen;
+        for (auto *ce : calls) {
+            auto *callee = ce->getDirectCallee();
+            if (!callee || summaries.count(callee->getCanonicalDecl()) ||
+                callee->getName() == "t_mutex_lock" || callee->getName() == "t_mutex_unlock") {
+                precise = false;
+                break;
+            }
+            auto name = callee->getName();
+            if (ce->getNumArgs() && (name == "mtx_lock" || name == "mtx_unlock" ||
+                                     name == "mtx_trylock" || name == "mtx_timedlock")) {
+                auto id = threadObjId(ce->getArg(0), Ctx_);
+                precise |= name == "mtx_trylock" || name == "mtx_timedlock" ||
+                           (name == "mtx_lock" && !seen.insert(id).second);
+                events.emplace_back(id, name.str());
+            }
+        }
+        if (precise) ordered.emplace(canon, std::move(events));
+    }
+
     // 2. Analyze each function in deterministic declaration order for Rules 22.11, 22.14, 22.15.
     for (const clang::FunctionDecl *fn : SliceFuncs_) {
         if (!fn || !fn->hasBody()) {
@@ -935,6 +1080,164 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
             for (const auto &el : *blk) {
                 if (auto cs = el.getAs<clang::CFGStmt>()) {
                     allCfgStmts.insert(cs->getStmt());
+                }
+            }
+        }
+
+        // CP 9.4. A helper may receive a held lock or return one. Apply
+        // CP 9.1's bound effects at its call site, checking thread boundaries
+        // only on roots and actual thrd_create entries.
+        const bool root = workers.count(canon) || !called.count(canon);
+        std::map<const clang::CFGBlock *, Ownership> incoming;
+        std::vector<const clang::CFGBlock *> pending{&graph->getEntry()};
+        incoming[&graph->getEntry()].flags = types.possible;
+        while (!pending.empty()) {
+            auto *block = pending.back();
+            pending.pop_back();
+            Ownership state = incoming.at(block);
+            // The failing edge of a checked acquisition retains the old depth.
+            int failureEdge = -1;
+            MutexId checked;
+            std::set<unsigned> previous;
+            std::vector<const clang::CallExpr *> calls;
+            for (const auto &elem : *block) {
+                if (auto stmt = elem.getAs<clang::CFGStmt>()) {
+                    collectOwnedCalls(stmt->getStmt(), stmt->getStmt(), allCfgStmts, calls);
+                }
+            }
+            for (auto *call : calls) {
+                auto *target = call->getDirectCallee();
+                if (!target) continue;
+                auto name = target->getName();
+                auto loc = call->getBeginLoc();
+                auto resolved = [&](const MutexId &id) {
+                    if (knownObject(id)) return true;
+                    addDiag("T-L1-MUTEX-IDENTITY", loc,
+                            "Unresolved mutex identity '" + id.label + "'.",
+                            "Review the pointee and its ownership at the caller.", "note");
+                    return false;
+                };
+                auto use = [&](const MutexId &id, bool acquire, bool change) {
+                    if (!resolved(id)) return;
+                    auto &depths = state.depths[id];
+                    if (depths.empty()) depths.insert(0);
+                    if (acquire && *depths.rbegin() && state.lacks(id, types.recursive)) {
+                        addDiag("T-L1-MISRA-22-18", loc,
+                                "Non-recursive mutex '" + id.label + "' acquired again by the same thread.",
+                                "Release the mutex before acquiring it again.");
+                    }
+                    if (!acquire && depths.count(0) && root) {
+                        addDiag("T-L1-MISRA-22-17", loc,
+                                "Thread may unlock or wait without owning '" + id.label + "'.",
+                                "Acquire the mutex in this thread before the unlock or wait.");
+                    }
+                    if (!change) return;
+                    std::set<unsigned> next;
+                    for (unsigned d : depths) {
+                        next.insert(acquire ? std::min(8U, d + 1) : (d ? d - 1 : 0));
+                    }
+                    depths = std::move(next);
+                };
+                bool wait = name == "cnd_wait" || name == "cnd_timedwait";
+                bool lock = name == "mtx_lock" || name == "mtx_trylock" || name == "mtx_timedlock";
+                if ((lock || wait || name == "mtx_unlock") && call->getNumArgs() > unsigned(wait)) {
+                    auto id = threadObjId(call->getArg(wait ? 1 : 0), Ctx_);
+                    if (lock && knownObject(id)) {
+                        auto *cond = llvm::dyn_cast_or_null<clang::Expr>(block->getTerminatorCondition());
+                        bool successOnTrue = false;
+                        if (checkedAcquisition(cond, Ctx_, successOnTrue) == call) {
+                            failureEdge = successOnTrue ? 1 : 0;
+                            checked = id;
+                            previous = state.depths[id];
+                            if (previous.empty()) previous.insert(0);
+                        }
+                    }
+                    use(id, lock, !wait);
+                    if (name == "mtx_timedlock" && knownObject(id) && state.lacks(id, types.timed)) {
+                        addDiag("T-L1-MISRA-21-26", loc,
+                                "Timed lock on mutex '" + id.label + "' initialized without mtx_timed.",
+                                "Initialize with mtx_timed or use mtx_lock().");
+                    }
+                    if (wait && knownObject(id)) {
+                        auto cond = threadObjId(call->getArg(0), Ctx_);
+                        if (resolved(cond) && !(pairs.emplace(cond, id).first->second == id)) {
+                            addDiag("T-L1-MISRA-22-19", loc,
+                                    "Condition '" + cond.label + "' used with more than one mutex.",
+                                    "Use the same mutex for every wait on this condition.");
+                        }
+                    }
+                } else if (name == "mtx_init" && call->getNumArgs() >= 2) {
+                    auto id = threadObjId(call->getArg(0), Ctx_);
+                    if (resolved(id)) state.flags[id] = MutexTypes::evaluate(call->getArg(1), Ctx_);
+                } else if (name == "thrd_create" && call->getNumArgs() >= 2) {
+                    auto *worker = extractFunctionArg(call->getArg(1));
+                    auto it = summaries.find(worker);
+                    if (it == summaries.end()) continue;
+                    for (const auto &key : it->second.usesBeforeInit) {
+                        if (keys.count(key) && !state.liveKeys.count(key) &&
+                            (localInitsInFunc[canon].count(key) || !tuInits.count(key))) {
+                            addDiag("T-L1-MISRA-22-20", loc,
+                                    "Worker may access key '" + key.label + "' before creation.",
+                                    "Create the key before starting the worker.");
+                        }
+                    }
+                } else if ((name == "tss_create" || name == "tss_delete") && call->getNumArgs()) {
+                    auto key = threadObjId(call->getArg(0), Ctx_);
+                    if (name == "tss_delete") {
+                        state.liveKeys.erase(key);
+                    } else if (knownObject(key) && !state.liveKeys.insert(key).second) {
+                        addDiag("T-L1-MISRA-22-20", loc,
+                                "Repeated creation overwrites live key '" + key.label + "'.",
+                                "Create the key once outside the loop or repeated call.");
+                    }
+                } else {
+                    auto sequence = ordered.find(target->getCanonicalDecl());
+                    if (sequence != ordered.end()) {
+                        for (const auto &[formal, op] : sequence->second) {
+                            auto id = bindMutex(formal, call, Ctx_);
+                            use(id, op != "mtx_unlock", true);
+                            if (op == "mtx_timedlock" && knownObject(id) &&
+                                state.lacks(id, types.timed)) {
+                                addDiag("T-L1-MISRA-21-26", loc,
+                                        "Helper uses a timed lock on '" + id.label + "' without mtx_timed.",
+                                        "Initialize with mtx_timed or use mtx_lock().");
+                            }
+                        }
+                        continue;
+                    }
+                    auto it = LockSummaries_.find(target->getCanonicalDecl());
+                    if (it == LockSummaries_.end()) continue;
+                    const auto &effects = it->second;
+                    for (const auto &id : effects.consumes) use(bindMutex(id, call, Ctx_), false, true);
+                    for (const auto &entry : effects.acquires) use(bindMutex(entry.first, call, Ctx_), true, false);
+                    for (const auto &id : effects.leaves_held) use(bindMutex(id, call, Ctx_), true, true);
+                }
+            }
+            int index = 0;
+            for (auto edge = block->succ_begin(); edge != block->succ_end(); ++edge, ++index) {
+                const clang::CFGBlock *succ = *edge;
+                if (!succ) continue;
+                Ownership out = state;
+                if (index == failureEdge) out.depths[checked] = previous;
+                auto [it, first] = incoming.emplace(succ, out);
+                if (first || it->second.join(out)) pending.push_back(succ);
+            }
+        }
+        // A reusable public routine must not overwrite a live static key
+        // on its next invocation. Balanced create/delete pairs are safe.
+        if (!isMain && fn->isExternallyVisible()) {
+            for (const auto &key : incoming[&graph->getExit()].liveKeys) {
+                addDiag("T-L1-MISRA-22-20", fn->getEndLoc(),
+                        "Repeated calls may overwrite live key '" + key.label + "'.",
+                        "Move creation to one-time initialization or delete after the last user.");
+            }
+        }
+        if (root) {
+            for (const auto &[id, levels] : incoming[&graph->getExit()].depths) {
+                if (*levels.rbegin()) {
+                    addDiag("T-L1-MISRA-22-16", fn->getEndLoc(),
+                            "Thread can leave '" + id.label + "' locked on exit.",
+                            "Unlock it in the acquiring thread on every exit path.");
                 }
             }
         }
@@ -1098,6 +1401,11 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
                 if (!isMain && !isInternalOrLocalMutexId(id) &&
                     localInitsInFunc[canon].count(id) == 0 && tuInits.count(id) == 0) {
                     return;
+                }
+                if (keys.count(id) && knownObject(id)) {
+                    addDiag("T-L1-MISRA-22-20", loc,
+                            "Key '" + id.label + "' accessed before creation by " + what + ".",
+                            "Ensure tss_create() dominates every access, including deletion.");
                 }
                 addDiag("T-L1-MISRA-22-14", loc,
                         "Synchronization object '" + id.label + "' used by " + what +

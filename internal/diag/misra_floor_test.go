@@ -128,6 +128,12 @@ func TestC11ThreadRulesFloorAndSeverity(t *testing.T) {
 		{"T-L1-MISRA-22-13", "Rule 22.13", "required"},
 		{"T-L1-MISRA-22-14", "Rule 22.14", "mandatory"},
 		{"T-L1-MISRA-22-15", "Rule 22.15", "required"},
+		{"T-L1-MISRA-21-26", "Rule 21.26", "required"},
+		{"T-L1-MISRA-22-20", "Rule 22.20", "mandatory"},
+		{"T-L1-MISRA-22-19", "Rule 22.19", "required"},
+		{"T-L1-MISRA-22-18", "Rule 22.18", "required"},
+		{"T-L1-MISRA-22-17", "Rule 22.17", "required"},
+		{"T-L1-MISRA-22-16", "Rule 22.16", "required"},
 	}
 	for _, tc := range rules {
 		doc, ok := LookupRule(tc.ruleID)
@@ -154,7 +160,7 @@ func TestC11ThreadRulesFloorAndSeverity(t *testing.T) {
 	if byID["Rule 22.11"] != "finding" {
 		t.Errorf("Rule 22.11 status with finding = %q, want finding", byID["Rule 22.11"])
 	}
-	for _, id := range []GuidelineID{"Rule 22.12", "Rule 22.13", "Rule 22.14", "Rule 22.15"} {
+	for _, id := range []GuidelineID{"Rule 22.12", "Rule 22.13", "Rule 22.14", "Rule 22.15", "Rule 22.16", "Rule 22.17", "Rule 22.18", "Rule 22.19", "Rule 22.20", "Rule 21.26"} {
 		if byID[id] != "enforced" {
 			t.Errorf("%s status on c11_strict floor = %q, want enforced", id, byID[id])
 		}

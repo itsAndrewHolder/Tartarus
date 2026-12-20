@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_22_17",
+  "purpose": "Negative test fixture 117_c11_22_17: Unlock or condition wait without ownership (Rule 22.17, CP 9.4)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict negative fixture for MISRA Rule 22.17 (CP 9.4)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_22_17.h",
+  "sources": ["c11_22_17.c"],
+  "tests": ["test_c11_22_17.c"],
+  "formal_harnesses": []
+}

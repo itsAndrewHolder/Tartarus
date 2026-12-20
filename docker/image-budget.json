@@ -328,6 +328,11 @@
       "checkpoint": "9.3",
       "bytes": 524665,
       "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.3 (812144130cd6, 3682812564 bytes, up from 3682287899). C11 thread-object checks for Rules 22.11-22.15 in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.4",
+      "bytes": 96047,
+      "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.4 (f41237ca0c17, 3682908611 bytes, up from 3682812564). C11 ownership, wait, key and timed-lock checks in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

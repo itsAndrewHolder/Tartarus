@@ -13,7 +13,7 @@
 
 namespace tartarus {
 
-// CP 9.3: C11 thread-object rules (MISRA C:2025 Rules 22.11-22.15) are active
+// C11 thread rules (MISRA C:2025 Rules 21.26 and 22.11-22.20) are active
 // only on C11 and C17 dialects (never on Tier 0 C89, C99, C23, or C++).
 bool threadsRulesActive(const clang::ASTContext &Ctx, const LintConfig &Cfg);
 
@@ -24,6 +24,11 @@ bool isC11ThreadOrSyncType(clang::QualType QT);
 // True if Name is a standard C11 <threads.h> mutex or condition-variable call
 // whose arguments are synchronization primitives rather than shared data.
 bool isC11SyncApiCallName(const std::string &Name);
+
+// Match a direct acquisition compared to the target's thrd_success.
+// On a match, successOnTrue selects the control-flow edge that owns the lock.
+const clang::CallExpr *checkedAcquisition(const clang::Expr *condition, clang::ASTContext &ctx,
+                                          bool &successOnTrue);
 
 class ThreadsVisitor : public clang::RecursiveASTVisitor<ThreadsVisitor> {
 public:
@@ -55,7 +60,7 @@ private:
     void addDiag(const std::string &RuleID,
                  clang::SourceLocation Loc,
                  const std::string &Msg,
-                 const std::string &Hint);
+                 const std::string &Hint, const char *Severity = "error");
 
     void checkThreadLifecycleAndDestroy();
 };

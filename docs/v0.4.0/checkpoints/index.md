@@ -303,7 +303,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.1 | Track mutex identity inter-procedurally | 8.1 | — | 9.1 | done |
 | 9.2 | Build the cross-TU lock-order graph (Dir 5.2) | 9.1 | — | 9.2 | done |
 | 9.3 | Check Rules 22.11–22.15 | 9.1, 4.3 | Q41 | 9.3 (modified) | done |
-| 9.4 | Check Rules 22.16–22.20 | 9.3 | Q41 | 9.4 | todo |
+| 9.4 | Check Rules 22.16–22.20 | 9.3 | Q41 | 9.4 | done |
 | 9.5 | Build `t_atomic_u32` on isolated `.S` and publish `t_ring` with acquire/release | 3.4, 5.4, 7.23 | Q25, Q39 | 9.5 (split, part 1/3) | todo |
 | 9.6 | Add static atomic-ordering rules and the weak-memory limitation | 9.5, 8.19 | Q26 | 9.5 (split, part 2/3) | todo |
 | 9.7 | Check the C11 atomics Rules 12.6 and 11.10 | 8.1, 4.3 | Q41 | 9.5 (split, part 3/3) | todo |

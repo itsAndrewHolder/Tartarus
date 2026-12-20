@@ -1580,9 +1580,37 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
 
     if (const auto *IS = llvm::dyn_cast<clang::IfStmt>(S)) {
         checkExprForUnlockedShared(FD, IS->getCond(), HeldLocks);
+        bool successOnTrue = false;
+        auto *acquisition = threadsRulesActive(Ctx_, Cfg_)
+            ? checkedAcquisition(IS->getCond(), Ctx_, successOnTrue) : nullptr;
+        HeldLocksList before = HeldLocks;
         applyLockCalls(FD, IS->getCond(), HeldLocks);
         HeldLocksList thenLocks = HeldLocks;
         HeldLocksList elseLocks = HeldLocks;
+        // A timed/try acquisition can protect the success branch only.
+        // Keep duplicate entries for a recursive mutex. The C11 visitor
+        // diagnoses non-recursive re-entry from the initialization flags.
+        if (acquisition) {
+            if (acquisition->getDirectCallee()->getName() == "mtx_lock") {
+                (successOnTrue ? elseLocks : thenLocks) = before;
+            } else {
+                auto id = mutexId(acquisition->getArg(0), Ctx_);
+                auto &success = successOnTrue ? thenLocks : elseLocks;
+                if (id.root && !id.opaque) {
+                    if (Building_) Building_->acquires.emplace(id, FD->getNameAsString());
+                    for (const auto &prior : HeldLocks) {
+                        if (prior == id) continue;
+                        if (Building_) {
+                            Building_->edges[prior].insert(id);
+                        } else {
+                            LockOrderEdges_[prior].insert(id);
+                            recordLockOrderEdge(prior, id, FD, acquisition->getBeginLoc());
+                        }
+                    }
+                    success.push_back(id);
+                }
+            }
+        }
         bool thenRet = false;
         bool elseRet = false;
         walkLockStmt(FD, IS->getThen(), thenLocks, thenRet);

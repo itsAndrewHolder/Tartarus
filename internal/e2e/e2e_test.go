@@ -487,6 +487,12 @@ var negativeFixtures = []struct {
 	{"113_c11_22_14", "L1-tartarus-lint", "T-L1-MISRA-22-14"},
 	{"114_c11_22_15", "L1-tartarus-lint", "T-L1-MISRA-22-15"},
 	{"115_c11_on_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
+	{"116_c11_22_16", "L1-tartarus-lint", "T-L1-MISRA-22-16"},
+	{"117_c11_22_17", "L1-tartarus-lint", "T-L1-MISRA-22-17"},
+	{"118_c11_22_18", "L1-tartarus-lint", "T-L1-MISRA-22-18"},
+	{"119_c11_22_19", "L1-tartarus-lint", "T-L1-MISRA-22-19"},
+	{"120_c11_22_20", "L1-tartarus-lint", "T-L1-MISRA-22-20"},
+	{"121_c11_21_26", "L1-tartarus-lint", "T-L1-MISRA-21-26"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must

@@ -18,7 +18,7 @@ func loadCov(t *testing.T) (*Table, *Coverage) {
 }
 
 // TestCoverageAllC90Rows: every C90 guideline has a row, and any extra rows
-// belong to non-C90 guidelines in the facts table (e.g. C11 rules 22.11-22.15).
+// belong to non-C90 guidelines in the facts table (e.g. C11 rules 21.26 and 22.11-22.20).
 func TestCoverageAllC90Rows(t *testing.T) {
 	tb, c := loadCov(t)
 	n := 0
@@ -49,8 +49,8 @@ func TestCoverageAllC90Rows(t *testing.T) {
 		}
 	}
 	want(t, "C90 coverage rows", c90Rows, 173)
-	want(t, "non-C90 coverage rows", nonC90Rows, 5)
-	want(t, "total coverage rows", len(c.Rows), 178)
+	want(t, "non-C90 coverage rows", nonC90Rows, 11)
+	want(t, "total coverage rows", len(c.Rows), 184)
 	statuses := map[string]bool{StatusEnforced: true, StatusPartial: true, StatusUnenforced: true, StatusDisapplied: true, StatusNAEdition: true}
 	kinds := map[string]bool{EvidenceCompiler: true, EvidenceStatic: true, EvidenceDynamic: true, EvidenceFormal: true, EvidenceReview: true}
 	unenforced := 0

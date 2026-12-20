@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: a3d1a86b1a6e774fd4247a05b3d4d53fc93e391bab711305c02fa422b6f48877 -->
+<!-- source-sha256: b230eaad75f1dfb54201eb5c06e31c3847484da264a4c25f75ca4616bb7ed12d -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **295 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **295 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (119 rules)
+## Layer L1 (126 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -111,11 +111,18 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **295 static rules** a
 | `T-L1-KERNEL-NO-FLOAT` | `L1` | Floating-point type or operation used in a gnu11_kernel slice. | Replace float/double types and operations with integer or fixed-point arithmetic. _(fix: `none`)_ | - |
 | `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best. _(fix: `machine`)_ | - |
 | `T-L1-LOCK-ORDER` | `L1` | Cross-translation-unit lock-order cycle (ABBA deadlock hazard, Dir 5.2). | Establish a single global lock acquisition order across all translation units so every call path acquires mutexes in the same order. _(fix: `none`)_ | - |
+| `T-L1-MISRA-21-26` | `L1` | C11 timed lock on a mutex without timed support (Rule 21.26). | Include mtx_timed at initialization or use an ordinary lock. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-11` | `L1` | C11 thread object is joined or detached more than once, or both joined and detached (Rule 22.11). | Ensure each started thrd_t is either joined once or detached once on every execution path. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-12` | `L1` | C11 thread or synchronization object accessed outside the standard <threads.h> API (Rule 22.12). | Interact with thrd_t, mtx_t, cnd_t and tss_t solely through the standard <threads.h> functions (and compare threads with thrd_equal). _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-13` | `L1` | C11 thread or synchronization object lacks static or thread storage duration (Rule 22.13). | Declare thread and synchronization objects with static or _Thread_local storage duration instead of automatic or heap storage. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-14` | `L1` | C11 mutex, condition variable or TSS key used before initialization dominates the use (Rule 22.14). | Call mtx_init(), cnd_init() or tss_create() on a path that dominates every subsequent use and check its return status. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-15` | `L1` | C11 synchronization object destroyed while still locked or while an unjoined thread uses it (Rule 22.15). | Unlock the mutex and join every thread that references the synchronization object before calling mtx_destroy(), cnd_destroy() or tss_delete(). _(fix: `none`)_ | - |
+| `T-L1-MISRA-22-16` | `L1` | C11 mutex left locked by its owner (Rule 22.16). | Release the mutex in the acquiring thread before it exits. _(fix: `none`)_ | - |
+| `T-L1-MISRA-22-17` | `L1` | C11 unlock or condition wait without ownership (Rule 22.17). | Lock the associated mutex in this thread before waiting or unlocking. _(fix: `none`)_ | - |
+| `T-L1-MISRA-22-18` | `L1` | C11 repeated acquisition of a non-recursive mutex (Rule 22.18). | Release the first lock or remove the nested acquisition. _(fix: `none`)_ | - |
+| `T-L1-MISRA-22-19` | `L1` | C11 condition variable paired with different mutexes (Rule 22.19). | Use one mutex for every wait on this condition variable. _(fix: `none`)_ | - |
+| `T-L1-MISRA-22-20` | `L1` | C11 thread-specific key accessed before creation or overwritten while live (Rule 22.20). | Create the key once before starting users and delete it after they finish. _(fix: `none`)_ | - |
+| `T-L1-MUTEX-IDENTITY` | `L1` | Unresolved C11 synchronization object identity. | Review the pointee and ownership at each call site. _(fix: `none`)_ | - |
 | `T-L1-NO-BITFIELD-PACK` | `L1` | #pragma pack, __attribute__((packed)), or signed bit-field detected. | Order struct fields naturally and serialize/deserialize wire bytes explicitly. _(fix: `none`)_ | - |
 | `T-L1-NO-FN-MACRO` | `L1` | Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9). | Replace function-like macros with typed static/public C89 functions. _(fix: `none`)_ | - |
 | `T-L1-NO-MALLOC` | `L1` | Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used, by its own name, a __builtin_ name or its address. | Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): malloc/alloca/__builtin_alloca -> t_arena_alloc, calloc -> t_arena_alloc_zero, aligned_alloc -> t_arena_alloc_aligned (core/t_arena/t_arena.h); realloc -> t_vec_reserve (core/t_vec/t_vec.h); free -> t_pool_free (core/t_pool/t_pool.h). _(fix: `none`)_ | - |
