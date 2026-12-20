@@ -385,7 +385,7 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 - **Overlap.** A 15.6 edit spans the whole body, so when a body also has a 10.3 fix, the later of the two in the report is skipped as overlapping and needs a second `tartarus fix --apply` (`TestBraceFixOverlap`).
 - **Review.** Two delegated reviews of the diff ended in a network timeout (41 and 19 minutes), so the frontier model reviewed it alone: the strip-and-restore run above, 26 s of fuzzing and the end-to-end fixtures.
 - **Battery.** On battery the timing step was inconclusive (A/A spread 18.00% on `ringbuf`, 13.47% on `t_json`, ceiling 5%). The same step passed on the charger in the next full run.
-- **Line length is ours, not MISRA's (for CP 8.41, Andrew asked).** MISRA C:2025 sets no limit on the length of a source line or a function and leaves layout to the project. The 100-column limit is the Tartarus rule `T-L1-LINE-LEN`. It carries no MISRA claim and the card keeps it.
+- **Line length is ours, not MISRA's (for CP 8.41, Andrew asked).** A search of the licensed MISRA C:2025 found no limit on the length of a source line. The 100-column limit is the Tartarus rule `T-L1-LINE-LEN`. It carries no MISRA claim and the card keeps it.
 - **Fixtures.** `testdata/fix/T-MISRA-15.7/suggested.diff` holds the proposal both modes must print. `TestMachineFixRulesHaveFixtures` now also requires a fixture for every producer's rule, and identical `before/` and `after/` for a suggested one. Both coverage rows name their fixture; the ringbuf GCS golden changed in those two rows only.
 
 ### Found during CP 8.39 (2026-12-19)
