@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 9b6d0d234cbe1aec828e0cb0577a288d6302521f508041abed2e86d42ac0563a -->
+<!-- source-sha256: e2e34bbba1c836179fd7422c34a88d5498a53a0877b42ad435bdca5265856c26 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **284 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **287 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **284 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (109 rules)
+## Layer L1 (112 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -173,6 +173,9 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **284 static rules** a
 | `T-M25-R21-19` | `L1` | A library result reaches a pointer that allows writes, or is written through (Rule 21.19). | Use a pointer to const and make a private copy before editing. _(fix: `suggested`)_ | - |
 | `T-M25-R21-20` | `L1` | A library result is used after a later call that may have overwritten it (Rule 21.20). | Copy the data before the next call or reacquire the pointer before use. _(fix: `none`)_ | - |
 | `T-M25-R22-2` | `L1` | free or realloc is given memory that no allocator returned, or that is already released (Rule 22.2). | Release only the pointer the allocator returned, once, and set it to NULL afterwards. _(fix: `none`)_ | CWE-119 (M), CWE-401 (M), CWE-415 (M), CWE-416 (M), CWE-590 (M), CWE-680 (M), CWE-761 (M), CWE-762 (M), CWE-763 (M), CWE-825 (M) |
+| `T-M25-R22-4` | `L1` | A write targets a read-only stream (Rule 22.4). | Choose an output mode appropriate for the file or remove the write. _(fix: `none`)_ | - |
+| `T-M25-R22-5` | `L1` | An expression accesses the contents of a FILE (Rule 22.5). | Pass the pointer to a stream function and keep the object opaque. _(fix: `none`)_ | - |
+| `T-M25-R22-6` | `L1` | A pointer is used after its stream was closed (Rule 22.6). | Move the use before fclose or assign a fresh pointer first. _(fix: `none`)_ | - |
 | `T-M25-R4-1` | `L1` | Text follows a numeric escape inside a literal (Rule 4.1). | Check the intended digits. Split the string or encode the next character as another escape. _(fix: `suggested`)_ | - |
 | `T-M25-R5-1` | `L1` | An external name exceeds the lane limit or shares its significant prefix with another name (Rule 5.1). | Keep the slice prefix and shorten the suffix so each external name is unique within the lane limit. _(fix: `none`)_ | - |
 | `T-M25-R5-10` | `L1` | A declaration uses a name reserved for the compiler or the C library (Rule 5.10). | Include the standard header when the library's own name is meant; otherwise pick a name with the slice's prefix and no leading underscore. _(fix: `none`)_ | - |

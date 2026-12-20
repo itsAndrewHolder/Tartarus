@@ -1439,5 +1439,64 @@
     "rule": "T-M25-R22-2",
     "file": "r22_2.c",
     "line": 0
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_write_readonly_tier1",
+    "rule": "T-M25-R22-4",
+    "file": "r22_4_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_deref_file_tier1",
+    "rule": "T-M25-R22-5",
+    "file": "r22_4_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_use_after_close_tier1",
+    "rule": "T-M25-R22-6",
+    "file": "r22_4_6.c",
+    "line": 10
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-4",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-5",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-6",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_tier0_stdio_banned",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "r22_4_6.c",
+    "line": 7
   }
 ]

@@ -10186,6 +10186,204 @@ public:
 
 static void checkR222(Misra25Ctx &ctx) { FreedMemoryRule(ctx).run(); }
 
+// Rules 22.4-6. A local copy shares the stream's identity. Reassigning
+// either variable replaces just its binding, closing affects every copy.
+struct Streams {
+    struct Handle {
+        unsigned id = 0;
+        bool readOnly = false;
+        bool closed = false;
+    };
+    struct State {
+        std::map<const clang::VarDecl *, Handle> vars;
+        bool dead = false;
+    };
+};
+
+class StreamRule : Streams, StraightLine<StreamRule, Streams::State, Streams::Handle> {
+    friend StraightLine;
+    Misra25Ctx &ctx_;
+    const unsigned rule_;
+    clang::QualType file_;
+    unsigned next_ = 0;
+
+    bool file(clang::QualType type) const {
+        return !type.isNull() && !file_.isNull() && ctx_.ast.hasSameUnqualifiedType(type, file_);
+    }
+
+    Handle either(const Handle &a, const Handle &b) {
+        return {a.id == b.id ? a.id : 0, a.readOnly && b.readOnly, a.closed && b.closed};
+    }
+
+    State joined(const State &a, const State &b) {
+        if (a.dead) return b;
+        if (b.dead) return a;
+        State out;
+        for (const auto &[var, left] : a.vars) {
+            const auto it = b.vars.find(var);
+            if (it != b.vars.end()) out.vars[var] = either(left, it->second);
+        }
+        return out;
+    }
+
+    void forget(const Changes &c) {
+        for (const auto *v : c.assigned) state_.vars.erase(v);
+        for (const auto *v : c.addressed) state_.vars.erase(v);
+    }
+    void forgetAll() { state_.vars.clear(); }
+    void tested() {}
+
+    Handle bind(const clang::VarDecl *v, Handle h) {
+        if (v && v->getType()->isPointerType()) {
+            if (!h.id) h.id = ++next_;
+            state_.vars[v] = h;
+        }
+        return h;
+    }
+
+    void declare(const clang::DeclStmt *s) {
+        for (const auto *d : s->decls())
+            if (const auto *v = llvm::dyn_cast<clang::VarDecl>(d))
+                bind(v, v->hasInit() ? value(v->getInit()) : Handle());
+    }
+    void returned(const clang::Expr *e) { visit(e); }
+
+    void deref(const clang::Expr *e) {
+        if (rule_ == 5 && ctx_.locInSlice(e->getExprLoc()))
+            ctx_.addM25Diag("T-M25-R22-5", e->getExprLoc(),
+                            "This expression accesses the contents of a FILE.",
+                            "Keep the stream opaque and pass its pointer to a stream function.");
+    }
+
+    void place(const clang::Expr *e) { (void)value(e); }
+
+    // A plain assignment and &f take the location without reading the handle.
+    const clang::VarDecl *location(const clang::Expr *e) {
+        e = e->IgnoreParens();
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e))
+            return llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+        (void)value(e);
+        return nullptr;
+    }
+
+    Handle call(const clang::CallExpr *c) {
+        if (c->isUnevaluatedBuiltinCall(ctx_.ast)) return {};
+        const auto *fn = c->getDirectCallee();
+        if (!fn) visit(c->getCallee());
+        std::vector<Handle> args;
+        for (const auto *arg : c->arguments()) args.push_back(value(arg));
+        if (!fn || !fn->getIdentifier() || !fn->isExternallyVisible()) return {};
+        if (fn->isNoReturn()) state_.dead = true;
+        llvm::StringRef name = fn->getName();
+        name.consume_front("__builtin_");
+        if (name == "fopen" && args.size() == 2) {
+            Handle h{++next_};
+            if (const auto *lit = llvm::dyn_cast<clang::StringLiteral>(c->getArg(1)->IgnoreParenCasts())) {
+                if (lit->getCharByteWidth() == 1) {
+                    const auto mode = lit->getString().split('\0').first;
+                    h.readOnly = !mode.empty() && mode.front() == 'r' && !mode.contains('+');
+                }
+            }
+            return h;
+        }
+        if (name == "fclose" && args.size() == 1 && args[0].id) {
+            for (auto &[var, h] : state_.vars)
+                if (h.id == args[0].id) h.closed = true;
+        }
+        if (rule_ != 4 || state_.dead || !ctx_.locInSlice(c->getBeginLoc())) return {};
+        unsigned index;
+        if (name == "fprintf" || name == "__fprintf_chk" || name == "fflush") index = 0;
+        else if (name == "fputc" || name == "putc" || name == "fputs") index = 1;
+        else if (name == "fwrite") index = 3;
+        else return {};
+        if (index < args.size() && args[index].readOnly)
+            ctx_.addM25Diag("T-M25-R22-4", c->getBeginLoc(),
+                            "'" + name.str() + "' targets a stream opened for reading only.",
+                            "Use a stream opened for output or remove the write.");
+        return {};
+    }
+
+    Handle value(const clang::Expr *e) {
+        e = e->IgnoreParens();
+        Handle out;
+        if (compound(e, out)) return out;
+        if (const auto *c = llvm::dyn_cast<clang::CallExpr>(e)) return call(c);
+        if (const auto *cast = llvm::dyn_cast<clang::CastExpr>(e)) {
+            const Handle h = value(cast->getSubExpr());
+            return e->getType()->isPointerType() ? h : Handle();
+        }
+        if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e)) {
+            const auto *v = llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+            const auto it = state_.vars.find(v);
+            if (it == state_.vars.end()) return bind(v, {});
+            if (rule_ == 6 && it->second.closed && !state_.dead && ctx_.locInSlice(e->getExprLoc()))
+                ctx_.addM25Diag("T-M25-R22-6", e->getExprLoc(),
+                                "This pointer refers to a stream already closed by fclose.",
+                                "Replace the pointer before using it again.");
+            return it->second;
+        }
+        if (const auto *op = llvm::dyn_cast<clang::BinaryOperator>(e)) {
+            if (op->isCompoundAssignmentOp()) {
+                (void)value(op->getLHS());
+                (void)value(op->getRHS());
+                if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(op->getLHS()->IgnoreParens()))
+                    state_.vars.erase(llvm::dyn_cast<clang::VarDecl>(ref->getDecl()));
+                return {};
+            }
+            if (op->getOpcode() == clang::BO_Assign) {
+                const Handle h = value(op->getRHS());
+                return bind(location(op->getLHS()), h);
+            }
+        }
+        if (const auto *op = llvm::dyn_cast<clang::UnaryOperator>(e)) {
+            if (op->isIncrementDecrementOp()) {
+                (void)value(op->getSubExpr());
+                if (const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(op->getSubExpr()->IgnoreParens()))
+                    state_.vars.erase(llvm::dyn_cast<clang::VarDecl>(ref->getDecl()));
+                return {};
+            }
+            if (op->getOpcode() == clang::UO_AddrOf) {
+                state_.vars.erase(location(op->getSubExpr()));
+                return {};
+            }
+            if (op->getOpcode() == clang::UO_Deref && file(e->getType())) deref(e);
+        }
+        if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e))
+            if (member->isArrow() && file(member->getBase()->getType()->getPointeeType())) deref(e);
+        if (llvm::isa<clang::ArraySubscriptExpr>(e) && file(e->getType())) deref(e);
+        if (const auto *list = llvm::dyn_cast<clang::InitListExpr>(e))
+            if (e->getType()->isPointerType() && list->getNumInits() == 1) return value(list->getInit(0));
+        for (const auto *child : e->children())
+            if (child) visit(child);
+        return {};
+    }
+
+public:
+    StreamRule(Misra25Ctx &ctx, unsigned rule) : ctx_(ctx), rule_(rule) {}
+
+    void run() {
+        // Match the underlying type even through qualified aliases.
+        for (const auto *d : ctx_.ast.getTranslationUnitDecl()->decls()) {
+            const auto *td = llvm::dyn_cast<clang::TypedefNameDecl>(d);
+            if (td && td->getName() == "FILE") {
+                file_ = td->getUnderlyingType();
+                break;
+            }
+        }
+        if (rule_ == 5 && file_.isNull()) return;
+        for (const auto *fn : ctx_.functions) {
+            if (!fn->doesThisDeclarationHaveABody() || !ctx_.locInSlice(fn->getLocation())) continue;
+            state_ = State();
+            for (const auto *parm : fn->parameters()) bind(parm, {});
+            exec(fn->getBody());
+        }
+    }
+};
+
+static void checkR224(Misra25Ctx &ctx) { StreamRule(ctx, 4).run(); }
+static void checkR225(Misra25Ctx &ctx) { StreamRule(ctx, 5).run(); }
+static void checkR226(Misra25Ctx &ctx) { StreamRule(ctx, 6).run(); }
+
 // Rule 19.1. Keep the address of a pointer distinct from its value. Each
 // load starts a new byte range, identified by the location of the load.
 // Thus p->a and p->b share storage but p->a.ptr and p->b.ptr need not.
@@ -11690,6 +11888,30 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_MISRA,
         {"c89", "c99", "c11", "c17", nullptr},
         &checkR222,
+    },
+    {
+        "T-M25-R22-4",
+        "22.4",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR224,
+    },
+    {
+        "T-M25-R22-5",
+        "22.5",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR225,
+    },
+    {
+        "T-M25-R22-6",
+        "22.6",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_MISRA,
+        {"c89", "c99", "c11", "c17", nullptr},
+        &checkR226,
     },
     {
         "T-L1-TAGGED-UNION",

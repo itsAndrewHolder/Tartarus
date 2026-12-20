@@ -198,6 +198,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r21_19_20" {
 				t.Run("probe", func(t *testing.T) { checkLibraryResults(t, image) })
 			}
+			if slug == "r22_4_6" {
+				t.Run("probe", func(t *testing.T) { checkStreams(t, image) })
+			}
 			if slug == "r22_2" {
 				t.Run("probe", func(t *testing.T) { checkFreedMemory(t, image) })
 			}
@@ -262,6 +265,9 @@ func TestMisra25(t *testing.T) {
 						}
 						if slug == "r21_18" {
 							checkExactCountGates(t, bin, workDir, image)
+						}
+						if dirName == "pos_stream_ok_tier1" {
+							checkOnlyStreamBan(t, bin, workDir, image)
 						}
 						if dirName == "pos_free_once_tier1" {
 							checkOnlyAllocationBan(t, bin, workDir, image)
@@ -3575,6 +3581,93 @@ void probe(char *p, size_t n)
 }
 `
 	checkCopyLines(t, image, banned, "T-L1-NO-MALLOC")
+}
+
+// Rule 21.6 rejects the header even in Tier 1. Require that rejection
+// alongside the successful run under ASan and fail on any other finding.
+func checkOnlyStreamBan(t *testing.T, bin, workDir, image string) {
+	t.Helper()
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
+		"--fast", "--image", image, "--json")
+	if code == 0 || len(rep.Diagnostics) == 0 {
+		t.Fatalf("expected the Tier 1 stdio ban:\n%s", out)
+	}
+	for _, d := range rep.Diagnostics {
+		if d.RuleID != "T-MISRA-21.6" {
+			t.Errorf("unexpected finding %s at %s:%d: %s", d.RuleID, d.File, d.Line, d.Message)
+		}
+	}
+}
+
+// Check exact locations in both dialects, including clean operations next to
+// violations. A single slice verdict cannot tell which stream was tracked.
+func checkStreams(t *testing.T, image string) {
+	const head = `#include <stdio.h>
+extern void use(FILE *);
+`
+	checkCopyLines(t, image, head+`void writes(const char *path, const char *mode)
+{
+    FILE *f = fopen(path, "rb");
+    FILE *a = f;
+    fputs("x", a); /* want */
+    fputc('x', f); /* want */
+    putc('x', f); /* want */
+    fprintf(f, "%s", "x"); /* want */
+    fwrite("x", 1, 1, f); /* want */
+    fflush(f); /* want */
+    f = fopen(path, "r+");
+    fflush(f);
+    f = fopen(path, "rb+");
+    fputs("x", f);
+    fflush(a); /* want */
+    f = fopen(path, mode);
+    fflush(f);
+    f = fopen(path, "r");
+    fflush(f); /* want */
+}
+`, "T-M25-R22-4")
+	checkCopyLines(t, image, `typedef struct stream { int field; } FILE;
+typedef FILE Handle;
+struct other { int field; };
+void access(const Handle *f, struct other *p)
+{
+    FILE copy = *f; /* want */
+    copy.field = f->field; /* want */
+    copy.field = (*f).field; /* want */
+    copy = f[0]; /* want */
+    copy.field = p->field;
+    (void)sizeof(*f);
+}
+`, "T-M25-R22-5")
+	checkCopyLines(t, image, head+`void closed(FILE *f, const char *path)
+{
+    FILE *a = f;
+    fclose(a);
+    use(f); /* want */
+    (void)f; /* want */
+    (void)(a == NULL); /* want */
+    fclose(f); /* want */
+    f = fopen(path, "w");
+    use(f);
+    use(a); /* want */
+    a = f;
+    fclose(a);
+    (void)sizeof(f);
+    f = NULL;
+    use(f);
+}
+void branch(FILE *f, int n)
+{
+    switch (n) {
+    case 1:
+        fclose(f);
+        use(f); /* want */
+        break;
+    default:
+        use(f);
+    }
+}
+`, "T-M25-R22-6")
 }
 
 func checkCopyLines(t *testing.T, image, body, rule string) {

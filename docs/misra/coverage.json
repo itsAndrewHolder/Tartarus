@@ -2312,38 +2312,52 @@
   },
   {
    "id": "Rule 22.4",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
-   ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
-  },
-  {
-   "id": "Rule 22.5",
-   "status": "partial",
-   "evidence_kind": [
+    "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-22.5"
+    "T-M25-R22-4",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r22_4_6/neg_write_readonly_tier1",
    "owner_checkpoint": "8.38",
-   "note": "Cppcheck addon reports it since CP 8.16; no failing fixture yet."
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-4 plus review."
+  },
+  {
+   "id": "Rule 22.5",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-M25-R22-5",
+    "T-MISRA-22.5",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/r22_4_6/neg_deref_file_tier1",
+   "owner_checkpoint": "8.38",
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-5 plus review."
   },
   {
    "id": "Rule 22.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R22-6",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/r22_4_6/neg_use_after_close_tier1",
    "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-6 plus review."
   },
   {
    "id": "Rule 22.7",

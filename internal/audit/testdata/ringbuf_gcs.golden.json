@@ -6,11 +6,11 @@
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
   "summary": {
-    "compliant": 59,
+    "compliant": 62,
     "disapplied-by-GRP": 3,
     "evidence-missing": 12,
     "finding": 10,
-    "unenforced": 89
+    "unenforced": 86
   },
   "rows": [
     {
@@ -2599,38 +2599,55 @@
       "kind": "rule",
       "original_category": "mandatory",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.38"
+      "evidence": [
+        "T-M25-R22-4",
+        "T-L1-BANNED-HEADER",
+        "T-M25-OS-CONFINE",
+        "testdata/misra25/r22_4_6/neg_write_readonly_tier1"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.5",
       "kind": "rule",
       "original_category": "mandatory",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
       "evidence": [
-        "T-MISRA-22.5"
+        "T-M25-R22-5",
+        "T-MISRA-22.5",
+        "T-L1-BANNED-HEADER",
+        "T-M25-OS-CONFINE",
+        "testdata/misra25/r22_4_6/neg_deref_file_tier1"
       ],
-      "owner_checkpoint": "8.38"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.6",
       "kind": "rule",
       "original_category": "mandatory",
       "tier0_category": "mandatory",
-      "status": "unenforced",
+      "status": "compliant",
       "evidence_kind": [
+        "static-decidable",
         "review"
       ],
-      "evidence": [],
-      "owner_checkpoint": "8.38"
+      "evidence": [
+        "T-M25-R22-6",
+        "T-L1-BANNED-HEADER",
+        "T-M25-OS-CONFINE",
+        "testdata/misra25/r22_4_6/neg_use_after_close_tier1"
+      ],
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 22.7",
